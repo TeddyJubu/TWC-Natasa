@@ -7,6 +7,7 @@ const auth = vi.hoisted(() => ({ $fetch: vi.fn(), listAccounts: vi.fn(), request
 const emitted = vi.hoisted(() => [] as string[]);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@/app/auth-events", async (orig) => ({ ...(await orig<object>()), emitAuthEvent: (e: string) => emitted.push(e) }));
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { TwoStepSettings } from "./SecondFactor";
 
@@ -36,6 +37,26 @@ describe("TwoStepSettings", () => {
     expect(await screen.findByText(/two-step sign-in is on/i)).toBeTruthy();
     expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-totp", { method: "POST", body: { code: "123456" } });
     expect(emitted).toEqual(["SIGNED_IN"]);
+    // /admin sent her here: the way back is on the row (ADM-15).
+    expect(screen.getByRole("link", { name: "Go to admin" }).getAttribute("href")).toBe("/admin");
+  });
+
+  it("a wrong code keeps focus on the code field, which names the error (ADM-6)", async () => {
+    render(<TwoStepSettings state="set-up" onSignOut={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: /set up/i }));
+    auth.$fetch.mockResolvedValueOnce({ data: { totpURI: URI, backupCodes: ["aaaaa-bbbbb"] }, error: null });
+    fireEvent.change(screen.getByLabelText(/your password/i), { target: { value: "correct horse" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue/i }));
+    const code = await screen.findByLabelText(/6-digit code/i);
+    auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "INVALID_CODE", status: 400 } });
+    fireEvent.change(code, { target: { value: "000000" } });
+    const turnOn = screen.getByRole("button", { name: /turn on/i });
+    turnOn.focus();
+    fireEvent.click(turnOn);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/code didn’t work/);
+    expect(document.activeElement).toBe(code);
+    expect(code.getAttribute("aria-describedby")).toBe("two-step-error");
+    expect(screen.queryByRole("link", { name: "Go to admin" })).toBeNull();
   });
 
   it("says a wrong password, and goes no further", async () => {
@@ -46,6 +67,7 @@ describe("TwoStepSettings", () => {
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/password didn’t match/);
     expect(screen.queryByLabelText("Key")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText(/your password/i));
   });
 
   it("a session without the code: admin tools wait for a sign-in with it, and a failed sign-out says so", () => {

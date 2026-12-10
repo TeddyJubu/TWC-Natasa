@@ -1057,6 +1057,45 @@ describe("/account", () => {
   describe("account settings (A3)", () => {
     const settings = () => within(screen.getByRole("region", { name: "Account settings" }));
 
+    it("tells an admin without two-step why admin pages sent her here (ADM-2)", async () => {
+      const admin = (secondFactor?: string) => [["viewer"], { signedIn: true, member: true, admin: false, ...(secondFactor ? { secondFactor } : {}) }] as [unknown[], unknown];
+      const { unmount } = renderAccount({}, [], [], false, [admin("set-up")]);
+      expect(settings().getByText("Admin pages need two-step sign-in. Set it up below.")).toBeTruthy();
+      unmount();
+      const again = renderAccount({}, [], [], false, [admin("sign-in-again")]);
+      expect(settings().getByText("Admin pages need a sign-in with your authenticator code. Sign in again below.")).toBeTruthy();
+      again.unmount();
+      renderAccount();
+      expect(settings().queryByText(/Admin pages need/)).toBeNull();
+    });
+
+    describe("arriving at #settings (ADM-2)", () => {
+      const real = { scroll: Element.prototype.scrollIntoView, observer: globalThis.ResizeObserver };
+      afterEach(() => {
+        Element.prototype.scrollIntoView = real.scroll;
+        globalThis.ResizeObserver = real.observer;
+        window.history.replaceState(null, "", "/");
+      });
+
+      it("keeps the card at the top while the cards above it take their height, until she scrolls herself", () => {
+        const scrolled = vi.fn();
+        Element.prototype.scrollIntoView = scrolled;
+        let resized = () => {};
+        globalThis.ResizeObserver = class { constructor(cb: () => void) { resized = cb; } observe() {} unobserve() {} disconnect() { resized = () => {}; } } as unknown as typeof ResizeObserver;
+        window.history.replaceState(null, "", "/account#settings");
+        renderAccount();
+        const card = screen.getByRole("region", { name: "Account settings" });
+        expect(scrolled.mock.contexts.at(-1)).toBe(card);
+        const before = scrolled.mock.calls.length;
+        act(() => resized());
+        expect(scrolled.mock.calls.length).toBe(before + 1);
+        expect(scrolled.mock.contexts.at(-1)).toBe(card);
+        act(() => { window.dispatchEvent(new Event("wheel")); });
+        act(() => resized());
+        expect(scrolled.mock.calls.length).toBe(before + 1);
+      });
+    });
+
     it("comes after the member cards, with her email, a password change and Delete my account (moved from Membership)", () => {
       renderAccount();
       const order = [...document.querySelectorAll("main section[id]")].map((el) => el.id);

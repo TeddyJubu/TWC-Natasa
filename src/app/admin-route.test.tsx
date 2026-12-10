@@ -24,6 +24,7 @@ vi.mock("@/features/forms/fns", async (orig) => (await import("@/test/fake-fns")
 vi.mock("@/features/forms-state/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/form-copy/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/badges/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 
 import { Route as GuardRoute } from "@/routes/_authenticated/_admin/route";
 import { Route } from "@/routes/_authenticated/_admin/admin";
@@ -159,6 +160,8 @@ const demoForm = (over: Record<string, unknown> = {}) => ({
   opens_at: null, closes_at: null, max_responses: null, confirm: false, state: over.open === false ? "closed" : "open", ...over,
 });
 const card = (name: string) => screen.getByRole("region", { name });
+/** One member in All members: her row and, under it, her Details and Notes across the table (ADM-1). */
+const memberRow = (name: RegExp) => within(card("All members")).getByRole("rowheader", { name }).closest("tbody")!;
 
 describe("/admin", () => {
   // Decisions (approve / decline / undo / booking confirm) ask first (CRM-071), through askConfirm.
@@ -494,7 +497,7 @@ describe("/admin", () => {
       renderAdmin({ members: Array.from({ length: 25 }, (_, i) => member(`m${i}`, `Member ${i}`)) });
       // Rows are counted with a selector: role queries over the whole admin page take seconds on the VPS's CPU.
       const all = card("All members");
-      const rows = () => all.querySelectorAll("tbody > tr").length;
+      const rows = () => all.querySelectorAll("tbody > tr > th[scope=row]").length;
       expect(rows()).toBe(20);
       fireEvent.click(within(all).getByText("Show 5 more · 5 not shown"));
       expect(rows()).toBe(25);
@@ -549,10 +552,10 @@ describe("/admin", () => {
     it("show the account's address, the application's beside it when it differs, and find her by either (A-27)", () => {
       renderAdmin({ members: [...members, member("u3", "June Park", { email: "june@x.test", applicationEmail: "june.old@x.test" })] });
       const all = card("All members");
-      const row = within(all).getByRole("rowheader", { name: "June Park" }).closest("tr")!;
+      const row = within(all).getByRole("rowheader", { name: "June Park" }).closest("tbody")!;
       expect(within(row).getByText("june@x.test")).toBeTruthy();
       expect(within(row).getByText("Applied as june.old@x.test")).toBeTruthy();
-      const rosa = within(all).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!;
+      const rosa = within(all).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tbody")!;
       expect(within(rosa).queryByText(/Applied as/)).toBeNull();
       fireEvent.change(screen.getByRole("searchbox"), { target: { value: "june.old" } });
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["June Park"]);
@@ -582,7 +585,7 @@ describe("/admin", () => {
       const all = card("All members");
       expect(within(all).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["Natasa Admin", "Nell Ames", "Rosa Diaz"]);
       expect(within(all).getByText(/2 profiles · 1 not signed up yet/)).toBeTruthy();
-      const row = within(all).getByRole("rowheader", { name: "Nell Ames" }).closest("tr")!;
+      const row = within(all).getByRole("rowheader", { name: "Nell Ames" }).closest("tbody")!;
       expect(within(row).getByText("Not signed up yet")).toBeTruthy();
       expect(within(row).getByText("nell@x.test")).toBeTruthy();
       expect(within(row).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Remove Nell Ames’s imported record"]);
@@ -592,7 +595,7 @@ describe("/admin", () => {
 
     it("removes an imported record only once the admin confirms, and says why when it is refused (task M-9b)", async () => {
       renderAdmin({ "imported-members": [{ id: "m-1", email: "nell@x.test", full_name: "Nell Ames", business: "Bakery", neighborhood: "Ridgewood", member_since: null }] });
-      const row = within(card("All members")).getByRole("rowheader", { name: "Nell Ames" }).closest("tr")!;
+      const row = within(card("All members")).getByRole("rowheader", { name: "Nell Ames" }).closest("tbody")!;
       const button = within(row).getByRole("button", { name: "Remove Nell Ames’s imported record" });
       confirm.mockReturnValueOnce(false);
       fireEvent.click(button);
@@ -618,7 +621,7 @@ describe("/admin", () => {
         application("old", "Rosa Diaz", { user_id: "u1", created_at: "2025-01-01T00:00:00Z", answers: { story: "Old story" } }),
         application("new", "Rosa Diaz", { user_id: "u1", status: "approved", neighborhood: "Ridgewood", answers: { base_area: "Other", goal_codes: ["x"], legacy: { origin: "Old HeyForm" } } }),
       ] }, [[["neighborhoods"], [{ slug: "astoria", name: "Astoria", color: "#ff9a1f", logoUrl: null, active: true }, { slug: "sunnyside", name: "Sunnyside", color: "#9b64ff", logoUrl: null, active: true }]]]);
-      const row = within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!;
+      const row = within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tbody")!;
       const details = within(row).getByText("Details").closest("details")!;
       expect(details.textContent).toContain("Old HeyForm");
       expect(details.textContent).toContain("Neighborhood given: Ridgewood");
@@ -637,7 +640,7 @@ describe("/admin", () => {
     it("a member's Details tick the badges an admin awarded her, and each tick is one call the server checks (SYE-87)", async () => {
       const rosa = (awarded: string[]) => [member("admin-1", "Natasa Admin"), member("u1", "Rosa Diaz", { email: "rosa@x.test", awarded })];
       renderAdmin({ members: rosa(["host"]) });
-      const box = () => within(within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!)
+      const box = () => within(within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tbody")!.querySelector("details")!)
         .getByRole("group", { name: "Badges awarded to Rosa Diaz" });
       const tick = (name: string) => within(box()).getByRole("checkbox", { name }) as HTMLInputElement;
       expect([tick("Collaborator").checked, tick("Host").checked, tick("Wellness Champion").checked]).toEqual([false, true, false]);
@@ -660,7 +663,7 @@ describe("/admin", () => {
         payments: false, subscription: null, price: null, trial: null, ...over,
       });
       renderAdmin({ standings: { u1: standing() }, "registered-2026": [{ id: "u1", name: "Rosa Diaz", cohort: null, account: "2026-06-01T12:00:00.000Z", application: null }] });
-      const details = within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
+      const details = within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tbody")!.querySelector("details")!;
       const box = within(details).getByRole("region", { name: "Billing standing for Rosa Diaz" });
       expect(box.textContent).toContain("Tier set by: an admin");
       expect(box.textContent).toContain("Nonprofit status: not verified");
@@ -737,7 +740,7 @@ describe("/admin", () => {
     it("a member's neighborhood picker follows a refetch, so Save can't put an old copy back", async () => {
       const hoods = [{ slug: "astoria", name: "Astoria", color: "#ff9a1f", logoUrl: null, active: true }, { slug: "sunnyside", name: "Sunnyside", color: "#9b64ff", logoUrl: null, active: true }];
       const { queryClient } = renderAdmin({}, [[["neighborhoods"], hoods]]);
-      const details = () => within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.querySelector("details")!;
+      const details = () => within(card("All members")).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tbody")!.querySelector("details")!;
       const picker = () => within(details()).getByLabelText("Neighborhood for Rosa Diaz");
       expect(picker().textContent).toContain("Astoria");
       // At 390 the row's column is narrow: the picker wraps Save under it instead of shrinking to 38px.
@@ -747,6 +750,92 @@ describe("/admin", () => {
       await waitFor(() => expect(picker().textContent).toContain("Sunnyside"));
       // Nothing of hers is unsaved, so there is nothing to save: the old "Astoria" is gone from the picker.
       expect((within(details()).getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+  });
+
+  describe("the review's fixes (TWCN-21, ADM)", () => {
+    const realMatchMedia = window.matchMedia;
+    afterEach(() => { window.matchMedia = realMatchMedia; });
+
+    it("a member's Details and Notes open in a row of their own across the table, never in her actions cell (ADM-1)", () => {
+      renderAdmin();
+      const rosa = memberRow(/Rosa Diaz/);
+      const [row, more] = [...rosa.querySelectorAll(":scope > tr")];
+      expect(row!.querySelector("details")).toBeNull();
+      expect(within(row as HTMLElement).getByRole("button", { name: "Make review link for Rosa Diaz" })).toBeTruthy();
+      const across = more!.querySelector("td")!;
+      expect(across.getAttribute("colspan")).toBe("7");
+      expect([...across.querySelectorAll(":scope > div > details > summary")].map((s) => s.textContent)).toEqual(["Details", "Notes (0)"]);
+      // Open, a disclosure takes the whole line.
+      expect(across.firstElementChild!.className).toMatch(/\[&>details\[open\]\]:basis-full/);
+      expect(card("All members").querySelector("table")!.className).not.toMatch(/min-w-/);
+    });
+
+    it("below 78rem the members are stacked rows, her actions at the row's start and Details under them (ADM-1)", () => {
+      window.matchMedia = ((query: string) => ({
+        matches: query.startsWith("not all"), media: query, onchange: null,
+        addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+      })) as unknown as typeof window.matchMedia;
+      renderAdmin({ members: [...members, member("u2", "Lena Ortiz", { status: "pending", catalogue_number: null, neighborhood: null, directory_visible: false })] });
+      const all = card("All members");
+      expect(all.querySelector("table")).toBeNull();
+      const rows = [...within(all).getByRole("list", { name: "Members" }).querySelectorAll<HTMLElement>(":scope > li")];
+      expect(rows.map((r) => r.querySelector(":scope > div > h3")!.textContent)).toEqual(["Lena Ortiz", "Natasa Admin", "Rosa Diaz"]);
+      expect(rows[0]!.className).toMatch(/flex-col items-start/);
+      expect(rows[0]!.textContent).toContain("No neighborhood · Not listed · —");
+      expect(within(rows[0]!).getByRole("button", { name: "Approve Lena Ortiz" })).toBeTruthy();
+      expect(within(rows[2]!).getByText("Details").closest("details")).toBeTruthy();
+    });
+
+    it("a member's tier is picked, then saved with its own button: picking sends nothing (ADM-14)", async () => {
+      renderAdmin({ members: [members[0], member("u1", "Rosa Diaz", { email: "rosa@x.test", tier: "member", founding: false, ambassador: false })] });
+      const details = memberRow(/Rosa Diaz/).querySelector("details")!;
+      const save = within(details).getByRole("button", { name: "Save tier" }) as HTMLButtonElement;
+      expect(save.disabled).toBe(true);
+      fake.reset();
+      chooseValue(within(details).getByLabelText("Tier for Rosa Diaz"), "business");
+      await settle();
+      expect(fake.calls).toEqual([]);
+      expect(save.disabled).toBe(false);
+      fake.results = [undefined];
+      fireEvent.click(save);
+      await settle();
+      expect(fake.calls[0]).toEqual(["setMemberTierFn", { id: "u1", tier: "business" }]);
+    });
+
+    it("Approve's question says where the welcome goes, and the outcome line takes the focus the button lost (ADM-7, ADM-6)", async () => {
+      renderAdmin({ applications: [application("a1", "Pia Pending")] });
+      const row = within(card("Applications")).getByRole("article");
+      fake.results = [{ applicationId: "a1", welcome: { queued: true } }, [application("a1", "Pia Pending", { status: "approved" })], members];
+      fireEvent.click(within(row).getByRole("button", { name: "Approve Pia Pending" }));
+      expect(confirm).toHaveBeenCalledWith("Approve Pia Pending? We’ll email the welcome to a1@x.test.");
+      (document.activeElement as HTMLElement | null)?.blur();
+      const said = await within(card("Applications")).findByRole("status");
+      expect(said.textContent).toMatch(/^Approved Pia Pending\. The welcome email is on its way/);
+      await waitFor(() => expect(document.activeElement).toBe(said));
+    });
+
+    it("the outcome line leaves focus where she put it since", async () => {
+      renderAdmin({ applications: [application("a1", "Pia Pending")] });
+      const elsewhere = document.body.appendChild(document.createElement("button"));
+      fake.results = [{ applicationId: "a1", welcome: { queued: true } }, [application("a1", "Pia Pending", { status: "approved" })], members];
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve Pia Pending" }));
+      elsewhere.focus();
+      await within(card("Applications")).findByRole("status");
+      expect(document.activeElement).toBe(elsewhere);
+      elsewhere.remove();
+    });
+
+    it("after Add note, focus goes back to the note field (ADM-6)", async () => {
+      renderAdmin({ applications: [application("a1", "Pia Baker")] });
+      const field = within(card("Applications")).getByLabelText(/Add a note about Pia Baker/) as HTMLTextAreaElement;
+      fake.results = ["n1", [], []];
+      fireEvent.change(field, { target: { value: "Wants May salon" } });
+      const add = within(card("Applications")).getByRole("button", { name: "Add note" });
+      add.focus();
+      fireEvent.click(add);
+      await waitFor(() => expect(field.value).toBe(""));
+      await waitFor(() => expect(document.activeElement).toBe(field));
     });
   });
 
@@ -857,10 +946,13 @@ describe("/admin", () => {
         entry(1, "The site", "removed 2 accounts never confirmed in 30 days", "2026-11-01T10:00:00Z"),
       ], more: true } });
       const activity = card("Admin activity");
+      // The date and the time of day, in the admin's own zone (ADM-16): same-day actions read in order.
+      const time = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
       expect(within(activity).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-        "Natasa put Rosa Diaz in the North Brooklyn Founding 50 cohort · Nov 2, 2026",
-        "The site removed 2 accounts never confirmed in 30 days · Nov 1, 2026",
+        `Natasa put Rosa Diaz in the North Brooklyn Founding 50 cohort · Nov 2, 2026, ${time("2026-11-02T10:00:00Z")}`,
+        `The site removed 2 accounts never confirmed in 30 days · Nov 1, 2026, ${time("2026-11-01T10:00:00Z")}`,
       ]);
+      expect([...activity.querySelectorAll("time")].map((t) => t.getAttribute("datetime"))).toEqual(["2026-11-02T10:00:00Z", "2026-11-01T10:00:00Z"]);
       expect(activity.textContent).toContain("2+ recorded actions");
       fake.results = [{ entries: [], more: false }];
       fireEvent.click(within(activity).getByRole("button", { name: "Show older activity" }));
@@ -1076,7 +1168,7 @@ describe("/admin", () => {
           members: [member("u2", "Lena Ortiz", { status: "pending", catalogue_number: null, email: "lena@x.test" })],
           applications: [application("a2", "Lena O.", { email: "applied@x.test", user_id: "u2" })],
         });
-        const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+        const row = memberRow(/Lena Ortiz/);
         fireEvent.click(within(row).getByRole("button", { name: "Decline Lena Ortiz" }));
         const dialog = within(row).getByRole("alertdialog", { name: "Decline Lena Ortiz?" });
         expect(within(dialog).getByText("applied@x.test")).toBeTruthy();
@@ -1089,7 +1181,7 @@ describe("/admin", () => {
 
       it("members: with no address on file, sending is off but declining still works", () => {
         renderAdmin({ members: [member("u3", "Noor Haddad", { status: "pending", catalogue_number: null, email: null })] });
-        const row = screen.getByRole("row", { name: /Noor Haddad/ });
+        const row = memberRow(/Noor Haddad/);
         fireEvent.click(within(row).getByRole("button", { name: "Decline Noor Haddad" }));
         const dialog = within(row).getByRole("alertdialog");
         expect(within(dialog).getByText("No email address on file")).toBeTruthy();
@@ -1181,7 +1273,7 @@ describe("/admin", () => {
 
   it("members: Make review link shows the URL once, to copy, and refreshes the link state", async () => {
     renderAdmin({ members: [member("u1", "Rosa Diaz")], "review-links": {} });
-    const row = screen.getByRole("row", { name: /Rosa Diaz/ });
+    const row = memberRow(/Rosa Diaz/);
     fake.results = [{ url: "https://new.example/review?t=abc", expires_at: "2026-12-09T15:00:00Z" },
       { u1: { state: "active", created_at: "2026-11-09T15:00:00Z", expires_at: "2026-12-09T15:00:00Z", used_at: null } }];
     fireEvent.click(within(row).getByRole("button", { name: "Make review link for Rosa Diaz" }));
@@ -1197,8 +1289,8 @@ describe("/admin", () => {
   it("members: Revoke closes a live link; pending members get no link control", async () => {
     const live = { state: "active", created_at: "2026-11-09T15:00:00Z", expires_at: "2026-12-09T15:00:00Z", used_at: null };
     renderAdmin({ members: [member("u1", "Rosa Diaz"), member("u2", "Lena Ortiz", { status: "pending" })], "review-links": { u1: live } });
-    expect(within(screen.getByRole("row", { name: /Lena Ortiz/ })).queryByRole("button", { name: /review link/ })).toBeNull();
-    const row = screen.getByRole("row", { name: /Rosa Diaz/ });
+    expect(within(memberRow(/Lena Ortiz/)).queryByRole("button", { name: /review link/ })).toBeNull();
+    const row = memberRow(/Rosa Diaz/);
     fake.results = [1, { u1: { ...live, state: "expired" } }];
     fireEvent.click(within(row).getByRole("button", { name: "Revoke the review link for Rosa Diaz" }));
     await waitFor(() => expect(row.textContent).toMatch(/Review link closed/));
@@ -1207,7 +1299,7 @@ describe("/admin", () => {
 
   it("members: Invite to Spotlight makes a separate Spotlight link, shown once (CRM-083)", async () => {
     renderAdmin({ members: [member("u1", "Rosa Diaz")] });
-    const row = screen.getByRole("row", { name: /Rosa Diaz/ });
+    const row = memberRow(/Rosa Diaz/);
     fake.results = [{ url: "https://new.example/spotlight?t=abc", expires_at: "2026-12-09T15:00:00Z" },
       { u1: { state: "active", created_at: "2026-11-09T15:00:00Z", expires_at: "2026-12-09T15:00:00Z", used_at: null } }];
     fireEvent.click(within(row).getByRole("button", { name: "Invite to Spotlight for Rosa Diaz" }));
@@ -1729,7 +1821,7 @@ describe("/admin", () => {
 
   it("members: approve sets the profile status directly", async () => {
     renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "pending", catalogue_number: null, email: "lena@x.test" })] });
-    const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+    const row = memberRow(/Lena Ortiz/);
     expect(row.textContent).toMatch(/lena@x\.test/);
     fake.results = [{ applicationId: null, welcome: { queued: false, reason: "no-application" } }];
     fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
@@ -1747,13 +1839,13 @@ describe("/admin", () => {
       member("u2", "Lena Ortiz", { status: "declined", catalogue_number: null }),
       member("u3", "Pat Pending", { status: "pending", catalogue_number: null }),
     ] });
-    expect(within(screen.getByRole("row", { name: /Lena Ortiz/ })).getByRole("button", { name: /undo decline/i })).toBeTruthy();
-    expect(within(screen.getByRole("row", { name: /Pat Pending/ })).queryByRole("button", { name: /undo decline/i })).toBeNull();
+    expect(within(memberRow(/Lena Ortiz/)).getByRole("button", { name: /undo decline/i })).toBeTruthy();
+    expect(within(memberRow(/Pat Pending/)).queryByRole("button", { name: /undo decline/i })).toBeNull();
   });
 
   it("members: approve is the same one command, and the welcome it queues is followed on her row", async () => {
     renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "pending", catalogue_number: null })] });
-    const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+    const row = memberRow(/Lena Ortiz/);
     fake.results = [{ applicationId: "app-9", welcome: { queued: true } }];
     fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
     expect((await within(card("All members")).findByRole("status")).textContent).toBe("Approved Lena Ortiz. The welcome email is on its way; whether it went shows on the row.");
@@ -1767,7 +1859,7 @@ describe("/admin", () => {
       applications: [application("app-9", "Lena Ortiz", { status: "approved", user_id: "u2" })],
       "decision-mails": { "welcome:app-9": { state: "failed", at: "2026-11-08T12:00:00Z" } },
     });
-    const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+    const row = memberRow(/Lena Ortiz/);
     expect(within(row).getByRole("alert").textContent).toBe("Welcome email: failed, so this person hasn’t been told · Nov 8, 2026");
     fake.results = [{ "welcome:app-9": { state: "waiting", at: "2026-11-08T12:05:00Z" } }];
     fireEvent.click(within(row).getByRole("button", { name: "Send the welcome email to Lena Ortiz again" }));
@@ -1783,7 +1875,7 @@ describe("/admin", () => {
       ],
       "decision-mails": { "welcome:app-3": { state: "failed", at: "2026-10-08T12:00:00Z" } },
     });
-    const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+    const row = memberRow(/Lena Ortiz/);
     expect(within(row).getByRole("alert").textContent).toBe("Welcome email: failed, so this person hasn’t been told · Oct 8, 2026");
     fireEvent.click(within(row).getByRole("button", { name: "Send the welcome email to Lena Ortiz again" }));
     await waitFor(() => expect(emailApproval.mock.calls).toEqual([["app-3"]]));
@@ -1795,7 +1887,7 @@ describe("/admin", () => {
       applications: [application("app-3", "Lena Ortiz", { status: "approved", user_id: "u2" })],
       "decision-mails": { "welcome:app-3": { state: "failed", at: "2026-10-08T12:00:00Z" } },
     });
-    const row = screen.getByRole("row", { name: /Lena Ortiz/ });
+    const row = memberRow(/Lena Ortiz/);
     expect(within(row).getByText(/Welcome email: failed/)).toBeTruthy();
     expect(within(row).queryByRole("button", { name: "Send the welcome email to Lena Ortiz again" })).toBeNull();
   });

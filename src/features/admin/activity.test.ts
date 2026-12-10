@@ -139,5 +139,11 @@ describe("Activity's sentences", () => {
     expect(ev("event.access_changed", { fields: "access" })).toBe("changed who an event is for");
     expect(ev("event.cancelled", { emailed: 4, note: true })).toBe("cancelled an event (emailed 4)");
     expect(ev("event.rsvp_set", { status: "yes" })).toBe("set an RSVP on an event");
+    const form = (kind: string, detail: Record<string, unknown>) => say(kind, detail, ["form", "qg7qf83w"]);
+    expect(form("form.created", { name: "ADM review form", open: true })).toBe("created the form “ADM review form”");
+    expect(form("form.created", { name: "ADM review form", open: false })).toBe("created the form “ADM review form”, closed");
+    expect(form("form.opened", { name: "ADM review form" })).toBe("opened the form “ADM review form”");
+    expect(form("form.closed", { name: "ADM review form", via: "eve", proposal: "p1" })).toBe("closed the form “ADM review form”, through Eve");
+    expect(form("form.closed", {})).toBe("closed a form");
   });
 });

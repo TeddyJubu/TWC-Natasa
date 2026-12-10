@@ -31,6 +31,8 @@ const HEADSHOT_REFUND: Record<string, string> = {
   seat_failed: "her account was gone when it was paid", duplicate: "her session was already paid for", admin: "an admin refunded it", dashboard: "refunded in Stripe",
 };
 const WHY: Record<string, string> = { cant_come: "she can’t come", host: "the club changed the event", error: "paid by mistake", other: "another reason" };
+/** A form by the name it had when the row was written. */
+const formName = (name: unknown) => (typeof name === "string" && name ? `the form “${name}”` : "a form");
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** A mail action's object: one message, or a whole conversation of so many. */
 /** What went wrong around a send that went out: the Sent copy missing, addresses it never reached. */
@@ -114,6 +116,9 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "event.access_changed": return "changed who an event is for";
     case "event.cancelled": return `cancelled an event (emailed ${num(d.emailed)})`;
     case "event.rsvp_set": return "set an RSVP on an event";
+    case "form.created": return `created ${formName(d.name)}${d.open === false ? ", closed" : ""}`;
+    case "form.opened": return `opened ${formName(d.name)}`;
+    case "form.closed": return `closed ${formName(d.name)}`;
     case "review.handled": return `marked ${whose(d.member)} review handled`;
     case "guestbook.remove": return `removed a guestbook note from ${person(d.writer)} to ${person(d.owner)}`;
     case "guest.invited": return "invited a guest to an event";

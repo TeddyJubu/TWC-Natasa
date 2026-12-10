@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { chooseValue, renderWithQueries } from "@/test/dom";
 import { matchCategory, nextWeekly } from "./admin-state";
-import { AdminEventsTable, CancelEventDialog, EventEditorForm, PublishBar, RsvpTable, WaitlistCard } from "./admin-ui";
+import { AdminEventsTable, CancelEventDialog, EventEditorForm, EventTypeEditor, PublishBar, RsvpTable, WaitlistCard } from "./admin-ui";
 import { EVENT_CHANGED, type AdminCalEvent, type EventVisibility } from "./types";
 
 const { save, list, rsvps, waitlist } = vi.hoisted(() => ({ save: vi.fn(), list: vi.fn(), rsvps: vi.fn(), waitlist: vi.fn() }));
@@ -365,6 +365,54 @@ describe("where people RSVP", () => {
     renderWithQueries(<CancelEventDialog event={{ ...upcoming, rsvp: luma }} />);
     fireEvent.click(screen.getByRole("button", { name: "Cancel event" }));
     expect(screen.getByText("Guests on Luma must be told there.")).toBeTruthy();
+  });
+});
+
+describe("the review's fixes (TWCN-21, ADM)", () => {
+  const upcoming = { ...event, startTime: "2099-01-08T14:00:00.000Z", endTime: "2099-01-08T15:30:00.000Z" };
+
+  it("a save the checks refuse puts focus on the first field they name, in the form's order (ADM-3)", async () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    renderWithQueries(<EventEditorForm />);
+    const save = screen.getByRole("button", { name: "Save draft" });
+    save.focus();
+    fireEvent.click(save);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^Title/)));
+    expect(screen.getByLabelText(/^Title/).getAttribute("aria-invalid")).toBe("true");
+    // With a title, the next one it names: the start.
+    fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Supper" } });
+    fireEvent.click(save);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^Starts/)));
+    expect(save).not.toBe(document.activeElement);
+  });
+
+  it("an appointment type's refused save focuses its first named field too (ADM-3)", async () => {
+    renderWithQueries(<EventTypeEditor onDone={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^Title/)));
+  });
+
+  it("with nobody going, maybe or waiting, cancelling promises no email and asks for no note (ADM-8); its button is wine (ADM-21)", () => {
+    renderWithQueries(<CancelEventDialog event={{ ...upcoming, goingCount: 0, maybeCount: 0, waiting: 0 }} />);
+    const open = screen.getByRole("button", { name: "Cancel event" });
+    expect(open.className).toMatch(/air-btn--wine/);
+    fireEvent.click(open);
+    expect(screen.queryByRole("button", { name: "Cancel and email" })).toBeNull();
+    expect(screen.queryByLabelText(/A note for them/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Cancel event" })).toHaveLength(2);
+  });
+
+  it("with someone to tell, it still asks for the note and says it emails", () => {
+    renderWithQueries(<CancelEventDialog event={{ ...upcoming, goingCount: 0, maybeCount: 0, waiting: 1 }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel event" }));
+    expect(screen.getByRole("button", { name: "Cancel and email" })).toBeTruthy();
+    expect(screen.getByLabelText(/A note for them/)).toBeTruthy();
+  });
+
+  it("tickets paid online are refunded by email, so a cancel with no RSVPs still says it emails", () => {
+    renderWithQueries(<CancelEventDialog event={{ ...upcoming, goingCount: 0, maybeCount: 0, waiting: 0, access: { kind: "ticketed", memberPrice: "10", guestPrice: "15", online: true } }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel event" }));
+    expect(screen.getByRole("button", { name: "Cancel and email" })).toBeTruthy();
   });
 });
 
