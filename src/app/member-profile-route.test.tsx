@@ -113,7 +113,7 @@ describe("/members/:slug page", () => {
     expect(within(crumbs).getByRole("link", { name: "Directory" }).getAttribute("href")).toBe("/directory");
     // A 44px tap target on a phone, as the header's links are (SYE-73).
     expect(within(crumbs).getByRole("link", { name: "Directory" }).className).toMatch(/\bmin-h-11\b/);
-    expect(within(screen.getByRole("main")).queryByRole("link", { name: /sign in/i })).toBeNull();
+    expect(within(screen.getByRole("main")).queryByRole("link", { name: /sign in|log in/i })).toBeNull();
     // Only members and admins reach it: the member header (Feed, Directory, Calendar, My profile), not the public nav.
     const nav = screen.getByRole("navigation", { name: "Members" });
     expect(within(nav).getByRole("link", { name: "Feed" })).toBeTruthy();
@@ -372,12 +372,12 @@ describe("/members/:slug page", () => {
     expect(side.read.guestbook).toBeLessThan(5);
   });
 
-  it("its 404 sends Sign in back to this page", () => {
+  it("its 404 sends Log in back to this page", () => {
     window.history.replaceState(null, "", "/members/simone-brooks-7");
     try {
       const NotFoundC = Route.options.notFoundComponent as React.ComponentType;
       renderWithQueries(<NotFoundC />);
-      expect(within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Sign in" }).getAttribute("href"))
+      expect(within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Log in" }).getAttribute("href"))
         .toBe(`/auth?next=${encodeURIComponent("/members/simone-brooks-7")}`);
     } finally {
       window.history.replaceState(null, "", "/");

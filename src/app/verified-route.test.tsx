@@ -61,7 +61,7 @@ describe("/verified", () => {
     renderWithQueries(<Page />);
     expect(screen.getByRole("heading", { level: 1, name: "This link has run its course." })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /open my account/i })).toBeNull();
-    expect(screen.getByRole("link", { name: /already confirmed\? sign in/i }).getAttribute("href")).toBe("/auth");
+    expect(screen.getByRole("link", { name: /already confirmed\? log in/i }).getAttribute("href")).toBe("/auth");
   });
 
   // Success and a rate limit read the same, so the form can't be used to probe for accounts.
