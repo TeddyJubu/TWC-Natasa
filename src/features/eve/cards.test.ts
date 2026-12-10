@@ -7,7 +7,7 @@ import { saveAdminForm } from "@/features/forms/forms.server";
 import { COPY_FIELDS } from "@/features/form-copy/manifest";
 import { CARDS, refuseOtherKeys } from "./cards.server";
 import { EVE_OPERATIONS } from "./catalog.server";
-import { CARD_CHANGED, decideProposal, listProposals, propose } from "./eve.server";
+import { CARD_CHANGED, decideProposal, listProposals, propose, resetWriteLimits } from "./eve.server";
 
 // Audit A-11: the confirm card showed the model's keys and one name guessed from them. Each write now has a card read
 // from the database or the calendar: what it acts on, what is stored now and what it becomes, and whom it emails.
@@ -47,6 +47,8 @@ beforeEach(() => {
   vi.stubEnv("CAL_API_KEY", "secret-test-key");
   vi.stubEnv("CAL_API_URL", "http://cal.test");
   vi.stubEnv("APP_URL", "https://club.test");
+  vi.stubEnv("EVE_ADMIN_WRITES", "on");
+  resetWriteLimits();
   clearCalCache();
   db = openDb(":memory:");
   const now = new Date().toISOString();
@@ -81,7 +83,8 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); clearCalCache(); })
 describe("every write has a card", () => {
   it("one per write in the catalogue, and none for anything else", () => {
     const writes = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.kind === "write").map(([name]) => name).sort();
-    expect(Object.keys(CARDS).sort()).toEqual(writes);
+    // An area module's write (ops/*.server.ts) carries its own card; every other write has one here.
+    expect(Object.keys(CARDS).sort()).toEqual(writes.filter((name) => !EVE_OPERATIONS[name]!.card));
     for (const name of writes) expect(EVE_OPERATIONS[name]).toMatchObject({ keys: expect.any(Array), describe: expect.any(Function) });
   });
 });
@@ -550,7 +553,7 @@ describe("events and appointments", () => {
     expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
     expect(await EVE_OPERATIONS.get_event.run(ctx(), { uid: "e1" })).toMatchObject({ access, version: 1 });
     expect(db.prepare("select actor_id, kind, subject_id, detail from audit_log where kind like 'event.%'").all())
-      .toEqual([{ actor_id: ADMIN, kind: "event.access_changed", subject_id: "e1", detail: JSON.stringify({ calendar: null, fields: "access" }) }]);
+      .toEqual([{ actor_id: ADMIN, kind: "event.access_changed", subject_id: "e1", detail: JSON.stringify({ calendar: null, fields: "access", via: "eve", proposal: shown.id }) }]);
     // Ticketed with no way to pay yet: the card says nobody RSVPs.
     const soon = await cardFor("update_event", { uid: "e1", version: 1, event: { access: { kind: "ticketed", memberPrice: "$20", guestPrice: null } } });
     expect(soon.rows).toEqual([{ label: "Who it’s for", before: "Ticketed: member price $20, guest price $35, paid at the door (members and guests RSVP here)", after: "Ticketed: member price $20 (tickets open soon: nobody RSVPs)" }]);
@@ -728,7 +731,8 @@ describe("a change the write itself would refuse", () => {
   });
 
   it("only writes that touch nothing but the database are rehearsed", () => {
-    const rehearsed = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.rehearse).map(([name]) => name);
+    // The catalogue's own writes; an area module's are counted in its own test.
+    const rehearsed = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.rehearse && !op.card).map(([name]) => name);
     for (const name of ["decline_and_email", "send_approval_email", "create_event", "cancel_event", "add_event_rsvp", "save_appointment_type", "delete_post"]) expect(rehearsed).not.toContain(name);
     expect(rehearsed).toHaveLength(22);
   });

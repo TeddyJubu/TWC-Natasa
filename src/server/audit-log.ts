@@ -2,7 +2,14 @@
 // transaction so a change and its record land together, never updated or deleted (the table's triggers refuse both).
 // Kinds are open (`member.removed`, `review.opened`, …) but shaped: lower case, digits, `_`, `.` and `-`, at most 64.
 // `detail` holds ids and short facts only; never a note's text, a message, an email address or a token.
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { DB } from "./db";
+
+/**
+ * Set while a change the admin confirmed on one of Eve's cards runs (eve.server.ts): every row written meanwhile says
+ * it was made through Eve, and by which proposal, besides the acting admin it already names (TWCN-20).
+ */
+export const viaEve = new AsyncLocalStorage<{ proposal: string }>();
 
 export type AuditEntry = {
   /** Who did it; null for the system (a scheduled job, a migration). */
@@ -25,7 +32,8 @@ export function logAudit(db: DB, entry: AuditEntry): number {
   if (entry.actor !== null && (entry.actor.includes("\0") || [...entry.actor].length > 64)) throw new Error("audit log: an actor is an id of at most 64 characters");
   if (subject?.id.includes("\0")) throw new Error("audit log: a subject is a type and an id");
   if (entry.detail !== undefined && (typeof entry.detail !== "object" || entry.detail === null || Array.isArray(entry.detail))) throw new Error("audit log: detail is an object");
-  const detail = JSON.stringify(entry.detail ?? {});
+  const eve = viaEve.getStore();
+  const detail = JSON.stringify(eve ? { ...entry.detail, via: "eve", proposal: eve.proposal } : entry.detail ?? {});
   // Counted as SQLite's length() counts, in characters, not UTF-16 units.
   if ([...detail].length > MAX_DETAIL) throw new Error(`audit log: detail is over ${MAX_DETAIL} characters`);
   const row = db.prepare("insert into audit_log (actor_id, kind, subject_type, subject_id, detail) values (?, ?, ?, ?, ?) returning id")

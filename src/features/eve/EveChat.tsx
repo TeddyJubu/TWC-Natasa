@@ -13,10 +13,12 @@ import { createEveLLM } from "./eve-llm";
 import { ProposalCard, type Proposal } from "./ProposalCard";
 import "./eve.css";
 
-type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean } };
+type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean }; undo?: true };
 
 const STARTERS = ["What’s waiting on me today?", "Find a member by name", "Show upcoming events", "Which forms are open?"];
 const POLL_MS = 2500;
+/** How long Undo stays offered after a change: the server's own limit (UNDO_MS in eve.server.ts). */
+const UNDO_MS = 15 * 60_000;
 
 const textOf = (message: Message): string => {
   const content = message.content as unknown;
@@ -67,6 +69,8 @@ function Conversation({ onClose }: { onClose: () => void }) {
   const [draft, setDraft] = React.useState("");
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<{ text: string; url?: string; error?: boolean } | null>(null);
+  // Changes she can still undo, kept apart from the passing notice so a next message doesn't take Undo away.
+  const [undos, setUndos] = React.useState<{ id: string; label: string; until: number }[]>([]);
   const log = React.useRef<HTMLDivElement>(null);
   const input = React.useRef<HTMLTextAreaElement>(null);
 
@@ -111,8 +115,22 @@ function Conversation({ onClose }: { onClose: () => void }) {
     setNotice(body.ok
       ? { text: url ? `Done: ${proposal.label}. This link is shown only once.` : did ? did.text : `Done: ${proposal.label}.`, url, error: did ? !did.ok : undefined }
       : { text: body.error ?? "That didn’t work.", error: true });
+    if (body.ok && body.undo) setUndos((list) => [...list, { id: proposal.id, label: proposal.label, until: Date.now() + UNDO_MS }]);
     const outcome = !body.ok ? `It failed: ${body.error ?? "unknown error"}.` : did ? `It ran: ${did.text}` : "It succeeded.";
     if (!isRunning) void processMessage({ role: "user", content: `I confirmed “${proposal.label}”. ${outcome}` });
+  };
+
+  // Undo prepares the change that puts it back, as a new card to confirm: the server reads it from what was there before.
+  const undo = async (done: { id: string; label: string }) => {
+    setUndos((list) => list.filter((u) => u.id !== done.id));
+    setBusyId(done.id);
+    const response = await fetch("/api/eve-proposals", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: done.id, decision: "undo" }),
+    }).catch(() => null);
+    const body = await response?.json().catch(() => null) as { error?: string } | null | undefined;
+    setBusyId(null);
+    await refresh();
+    setNotice(response?.ok ? { text: `Undo of “${done.label}” is ready below. Confirm it to put things back.` } : { text: body?.error ?? "That couldn’t be undone from here.", error: true });
   };
 
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
@@ -155,6 +173,12 @@ function Conversation({ onClose }: { onClose: () => void }) {
             {notice.url && <input readOnly aria-label="One-time link" value={notice.url} onFocus={(e) => e.currentTarget.select()} className="eve-link" />}
           </div>
         )}
+        {undos.filter((u) => u.until > Date.now()).map((u) => (
+          <div key={u.id} className="flex items-center justify-between gap-2 text-sm">
+            <span>Done: {u.label}</span>
+            <Button variant="outline" size="sm" aria-label={`Undo: ${u.label}`} disabled={busyId === u.id} onClick={() => void undo(u)}>Undo</Button>
+          </div>
+        ))}
         {threadError && <p role="alert" className="eve-warn">{threadError.message}</p>}
       </div>
 

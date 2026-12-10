@@ -29,42 +29,15 @@ import { adminWeeks } from "@/features/weekly/weekly.server";
 import { entitlementsOf } from "@/server/entitlements";
 import { memberSlug } from "@/features/members/map";
 import { isObject, str } from "@/server/validate";
-import { appointmentCard, cancelCard, changeCard, CARDS, type CardSpec, type EveCard } from "./cards.server";
+import { appointmentCard, cancelCard, changeCard, CARDS, type CardSpec } from "./cards.server";
+import { read, write, type EveOperation, type Outcome } from "./define.server";
+import { EVENT_OPS } from "./ops/events.server";
+import { MAIL_OPS } from "./ops/mail.server";
+import { MEMBER_OPS } from "./ops/members.server";
+import { PAYMENT_OPS } from "./ops/payments.server";
+import { PEOPLE_OPS } from "./ops/people.server";
 
-export type EveOperation = {
-  kind: "read" | "write";
-  area: string;
-  label: string;
-  /** The input's shape, for the model. The domain function still validates it. */
-  input: string;
-  /** The confirm card warns that this reaches someone outside the admin team. */
-  notifies?: boolean;
-  /** Irreversible: the confirm card says so. */
-  destructive?: boolean;
-  /** The result goes to the admin's screen only (a one-time link), never to the model. */
-  revealResult?: boolean;
-  /**
-   * What the write did, in words, read from what it returned: shown to the admin after Confirm and told to Eve, so an
-   * email that didn't go is never reported as "Done". `ok` is false when someone still hasn't been told.
-   */
-  outcome?: (c: Ctx, input: Record<string, unknown>, result: unknown) => Outcome;
-  /** Refuses an input this operation never takes, when it is proposed: no card is made for it. */
-  check?: (input: unknown) => void;
-  /** Every write has both (cards.server.ts): the keys it takes, and its confirm card read from the database. */
-  keys?: CardSpec["keys"];
-  describe?: CardSpec["describe"];
-  rehearse?: CardSpec["rehearse"];
-  /**
-   * `agreed` is passed at Confirm to a write that reads again what it is about to do after its first `await`: it
-   * hands over the card for that, before writing anything, and the call throws if it isn't the card the admin saw.
-   */
-  run: (c: Ctx, input: unknown, agreed?: (card: () => EveCard) => void) => unknown;
-};
-
-const read = (area: string, label: string, input: string, run: EveOperation["run"]): EveOperation => ({ kind: "read", area, label, input, run });
-export type Outcome = { text: string; ok: boolean };
-const write = (area: string, label: string, input: string, run: EveOperation["run"], flags: Pick<EveOperation, "notifies" | "destructive" | "revealResult" | "check" | "outcome"> = {}): EveOperation =>
-  ({ kind: "write", area, label, input, run, ...flags });
+export type { EveOperation, Outcome } from "./define.server";
 
 /** `save_form` only creates: an `id` names an existing form, and a change to one is `update_form`'s, with its version. */
 function newFormOnly(input: unknown): void {
@@ -198,13 +171,19 @@ const OPERATIONS: Record<string, EveOperation> = {
     { notifies: true, outcome: (c, i, result) => said(decisionText(nameOf(c, i.kind === "member" ? "member" : "application", i.id), { did: "declined", email: emailOf(result as DeclineEmailResult) })) }),
   send_approval_email: write("people", "Send the approval welcome email", `{ applicationId }`, (c, i) => admin.approvalEmail(c, str(isObject(i) ? i.applicationId : undefined, "application", 64)),
     { notifies: true, outcome: (c, i, result) => resent(nameOf(c, "application", i.applicationId), result as ApprovalEmailResult) }),
-  set_member_neighborhood: write("people", "Set a member's neighborhood", `{ id, neighborhood: string|null }`, (c, i) => admin.setMemberNeighborhood(c, i)),
+  set_member_neighborhood: write("people", "Set a member's neighborhood", `{ id, neighborhood: string|null }`, (c, i) => admin.setMemberNeighborhood(c, i),
+    { undo: (c, i) => {
+      const was = c.db.prepare("select neighborhood from profiles where id = ?").get(String(i.id)) as { neighborhood: string | null } | undefined;
+      return was && (was.neighborhood ?? null) !== (i.neighborhood || null) ? { operation: "set_member_neighborhood", input: { id: i.id, neighborhood: was.neighborhood ?? null } } : null;
+    } }),
   add_note: write("people", "Add a private note", `{ applicationId, body } or { memberId, body }`, (c, i) => admin.addNote(c, i)),
   delete_note: write("people", "Delete a private note", `{ id }`, (c, i) => { noteExists(c, i); return admin.deleteNote(c, i); }, { destructive: true }),
   add_logged_action: write("people", "Log an action", `{ applicationId or memberId, ${LOGGED} }`, (c, i) => admin.addLoggedAction(c, i)),
   edit_logged_action: write("people", "Edit a logged action", `{ id, ${LOGGED} }`, (c, i) => admin.editLoggedAction(c, i)),
-  remove_logged_action: write("people", "Remove a logged action", `{ id }`, (c, i) => admin.removeLoggedAction(c, i)),
-  restore_logged_action: write("people", "Restore a logged action", `{ id }`, (c, i) => admin.restoreLoggedAction(c, i)),
+  remove_logged_action: write("people", "Remove a logged action", `{ id }`, (c, i) => admin.removeLoggedAction(c, i),
+    { undo: (_c, i) => ({ operation: "restore_logged_action", input: { id: i.id } }) }),
+  restore_logged_action: write("people", "Restore a logged action", `{ id }`, (c, i) => admin.restoreLoggedAction(c, i),
+    { undo: (_c, i) => ({ operation: "remove_logged_action", input: { id: i.id } }) }),
   mint_personal_link: write("people", "Create a personal review or Spotlight link", `{ member_id, purpose?: "review" | "spotlight" }`, (c, i) => mintReviewLink(c, i), { revealResult: true }),
   revoke_personal_link: write("people", "Revoke a personal link", `{ member_id, purpose?: "review" | "spotlight" }`, (c, i) => {
     if (revokeReviewLink(c, i) === 0) throw new AccessError("She has no unused link of this kind, so nothing changed.", 409);
@@ -279,7 +258,18 @@ const OPERATIONS: Record<string, EveOperation> = {
     (c, i) => { newFormOnly(i); return saveAdminForm(c, isObject(i) ? { ...i, id: undefined } : i); }, { check: newFormOnly }),
   update_form: write("forms", "Change a custom form", `{ id, expected_version, name?, slug?, intro?, thanks?, closed_message?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions?: [${QUESTION}] } (expected_version: the form's version as get_form gave it; send only the fields that change, a field left out stays as it is; questions, when sent, replace the whole list, so send every question that should remain with its key and its choices' values unchanged (answers are stored under them); null clears opens_at, closes_at or max_responses; set_form_open opens or closes it)`,
     (c, i) => saveAdminForm(c, i)),
-  set_form_open: write("forms", "Open or close a custom form", `{ id, open: boolean, message? }`, (c, i) => setFormOpen(c, i)),
+  set_form_open: write("forms", "Open or close a custom form", `{ id, open: boolean, message? }`, (c, i) => setFormOpen(c, i),
+    { undo: (c, i) => {
+      const was = c.db.prepare("select open, closed_message from custom_forms where id = ?").get(String(i.id)) as { open: number; closed_message: string } | undefined;
+      if (!was || typeof i.open !== "boolean") return null;
+      // What setFormOpen will store: an empty message on opening keeps the one saved; on closing it clears it.
+      const sent = typeof i.message === "string" ? i.message.trim() : undefined;
+      const message = sent !== undefined && (sent || !i.open) ? sent : was.closed_message;
+      if (!!was.open === i.open && message === was.closed_message) return null;
+      // Both put back exactly: reopening can't clear a message, so a form that was open with none gets no undo once one is set.
+      if (was.open && !was.closed_message && message) return null;
+      return { operation: "set_form_open", input: { id: i.id, open: !!was.open, message: was.closed_message } };
+    } }),
   delete_form: write("forms", "Delete a custom form and all its answers", `{ id }`, (c, i) => deleteAdminForm(c, i), { destructive: true }),
   set_membership_form_open: write("forms", "Open or close Join or Review", `{ kind: "application" | "review", open: boolean, message? }`, (c, i) => setMembershipFormOpen(c, i)),
   save_form_wording: write("forms", "Change a built-in form's wording", `{ form, values: { "<default text>": "<new text>" } }`, (c, i) => saveFormCopy(c, i)),
@@ -290,10 +280,21 @@ const OPERATIONS: Record<string, EveOperation> = {
   delete_reply: write("feed", "Delete a newsfeed reply", `{ id }`, (c, i) => deleteReply(c, i), { destructive: true }),
 };
 
-/** A write without a card can't be confirmed knowingly, so there is none: this fails when the module loads. */
-export const EVE_OPERATIONS: Record<string, EveOperation> = Object.fromEntries(Object.entries(OPERATIONS).map(([name, op]) => {
-  if (op.kind === "read") return [name, op];
-  const spec = Object.hasOwn(CARDS, name) ? (CARDS as Record<string, CardSpec>)[name] : undefined;
+/** Every area's operations, one name each: a name used twice fails when the module loads. */
+const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, MAIL_OPS];
+const ALL: [string, EveOperation][] = AREAS.flatMap((area) => Object.entries(area));
+for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1) throw new Error(`Eve's ${name} is defined twice.`);
+
+/**
+ * A write without a card can't be confirmed knowingly, so there is none: this fails when the module loads. Every
+ * operation, read or write, checks the admin first, whatever its own domain function does next (TWCN-20): a read
+ * that serves the site's member pages to an admin, or a check that reads a row before the page's function runs, never
+ * answers anyone else.
+ */
+export const EVE_OPERATIONS: Record<string, EveOperation> = Object.fromEntries(ALL.map(([name, op]) => {
+  const run: EveOperation["run"] = (c, input, agreed) => { requireAdmin(c.db, c.actor); return op.run(c, input, agreed); };
+  if (op.kind === "read") return [name, { ...op, run }];
+  const spec = op.card ?? (Object.hasOwn(CARDS, name) ? (CARDS as Record<string, CardSpec>)[name] : undefined);
   if (!spec) throw new Error(`Eve's ${name} has no confirm card.`);
-  return [name, { ...op, ...spec }];
+  return [name, { ...op, ...spec, run }];
 }));
