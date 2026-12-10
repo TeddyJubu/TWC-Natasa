@@ -521,6 +521,23 @@ describe("/account", () => {
       expect(screen.getByText("Owner")).toBeTruthy();
     });
 
+    it("Save and Discard hand focus to the card's Edit button as their buttons leave, never to the page's body (TWCN-21, MEM-1)", async () => {
+      renderAccount();
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Owner" } });
+      const discard = button(/discard changes/i);
+      discard.focus();
+      fireEvent.click(discard);
+      expect(document.activeElement).toBe(button(/edit directory card/i));
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Owner" } });
+      fake.results = [{ ...base, role_title: "Owner" }];
+      save().focus();
+      fireEvent.click(save());
+      await waitFor(() => expect(status()).toBe("All changes saved"));
+      expect(document.activeElement).toBe(button(/edit directory card/i));
+    });
+
     it("shows a quiet error when the save fails, keeping the edit", async () => {
       renderAccount();
       editDirectoryCard();

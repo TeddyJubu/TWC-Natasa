@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { renderWithQueries } from "@/test/dom";
+import { paragraph, renderWithQueries } from "@/test/dom";
 import { headingSkips } from "@/test/headings";
 import { fake } from "@/test/fake-fns";
 
@@ -99,7 +99,8 @@ describe("/feed", () => {
   it("on the guest tier: the feed to read, the locked line instead of the composer, and no Comment button", () => {
     const locked = "News feed posts come with Member. Become a Member.";
     renderWithQueries(<Page />, seed({ signedIn: true, member: true, admin: false, locked: { feedPosts: locked, directory: "Directory and chat rooms come with Member. Become a Member." } } as never));
-    expect(screen.getByText(locked)).toBeTruthy();
+    expect(screen.getByText(paragraph(locked))).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Become a Member." }).getAttribute("href")).toBe("/membership");
     expect(screen.getAllByRole("article").length).toBeGreaterThan(0);
     expect(screen.queryAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/members/"))).toEqual([]);
     expect(screen.queryByRole("button", { name: /^Comment/ })).toBeNull();
@@ -237,7 +238,7 @@ describe("/feed", () => {
     });
     it("on the guest tier: the locked line instead of an answer, and only her own answer to take back", () => {
       renderWithQueries(<Page />, withQuestion({ ...question, canAnswer: false }));
-      expect(within(item()).getByText("This week’s question comes with Member. Become a Member.")).toBeTruthy();
+      expect(within(item()).getByText(paragraph("This week’s question comes with Member. Become a Member."))).toBeTruthy();
       expect(within(item()).queryByRole("button", { name: "Coffee" })).toBeNull();
       cleanup();
       renderWithQueries(<Page />, withQuestion({ ...question, canAnswer: false, mine: "Coffee" }));

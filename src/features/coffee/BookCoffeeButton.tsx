@@ -6,6 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { cn } from "@/index";
 import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { bookCoffeeFn } from "./fns";
 
 const NOTE_MAX = 280;
@@ -30,6 +31,9 @@ function CoffeeDialog({ member, onClose }: { member: { name: string; catalogueNu
   const send = useMutation({ mutationFn: () => bookCoffeeFn({ data: { member: member.catalogueNumber, note } }) });
   const ids = { note: React.useId(), count: React.useId() };
   const name = first(member.name);
+  // Sending swaps the form for "Sent.": focus goes to its Done (MEM-1).
+  const land = useFocusLanding();
+  const done = React.useRef<HTMLButtonElement>(null);
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(520px,calc(100vw-32px))] overflow-y-auto rounded-lg bg-sb-paper p-6 text-left text-sb-ink shadow-xl backdrop:bg-black/50">
@@ -37,10 +41,10 @@ function CoffeeDialog({ member, onClose }: { member: { name: string; catalogueNu
         {send.isSuccess ? (
           <>
             <p role="status" className="mt-3 text-[15px]/[1.5]">Sent. We emailed {name} your name and your note; she’ll write to you to say yes or find a time.</p>
-            <div className="mt-6 flex justify-end"><DialogClose className={primaryButton}>Done</DialogClose></div>
+            <div className="mt-6 flex justify-end"><DialogClose ref={done} className={primaryButton}>Done</DialogClose></div>
           </>
         ) : (
-          <form className="mt-3 grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!send.isPending) send.mutate(); }}>
+          <form className="mt-3 grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!send.isPending) send.mutate(undefined, { onSuccess: () => land(() => done.current) }); }}>
             <DialogDescription className="text-[15px]/[1.5] text-app-muted">
               We’ll email {name} your name and your email address, so she can reply to you directly, with a link to your profile when she can open it. Her address stays private.
             </DialogDescription>

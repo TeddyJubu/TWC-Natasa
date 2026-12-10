@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { cn, SelectControl } from "@/index";
 import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { introduceFn, introductionChoicesFn } from "./fns";
 
 const NOTE_MAX = 280;
@@ -36,21 +37,34 @@ function IntroduceDialog({ member, onClose }: { member: { name: string; catalogu
   const pick = others.data ?? [];
   const chosen = pick.find((m) => String(m.catalogueNumber) === to);
   const ids = { to: React.useId(), note: React.useId(), count: React.useId() };
+  // Focus starts on the picker, the one choice Send waits for (MEM-10). While its list loads the dialog holds focus and
+  // hands it on once the picker can take it.
+  const content = React.useRef<HTMLDivElement>(null);
+  const picker = () => {
+    const el = document.getElementById(ids.to);
+    return el && !el.matches(":disabled") ? el : null;
+  };
+  React.useEffect(() => {
+    if (others.data && document.activeElement === content.current) picker()?.focus();
+  }, [others.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Sending swaps the form for "Sent.": focus goes to its Done (MEM-1).
+  const land = useFocusLanding();
+  const done = React.useRef<HTMLButtonElement>(null);
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(520px,calc(100vw-32px))] overflow-y-auto rounded-lg bg-sb-paper p-6 text-left text-sb-ink shadow-xl backdrop:bg-black/50">
+      <DialogContent ref={content} initialFocus={() => picker() ?? content.current} className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(520px,calc(100vw-32px))] overflow-y-auto rounded-lg bg-sb-paper p-6 text-left text-sb-ink shadow-xl backdrop:bg-black/50">
         <DialogTitle className="font-serif text-3xl">Introduce {first(member.name)}</DialogTitle>
         {send.isSuccess ? (
           <>
             <p role="status" className="mt-3 text-[15px]/[1.5]">
               Sent. We emailed {first(member.name)} and {chosen ? first(chosen.name) : "her"} with {note.trim() ? "your note and " : ""}links to each other’s profiles. Their addresses stay private.
             </p>
-            <div className="mt-6 flex justify-end"><DialogClose className={primaryButton}>Done</DialogClose></div>
+            <div className="mt-6 flex justify-end"><DialogClose ref={done} className={primaryButton}>Done</DialogClose></div>
           </>
         ) : (
           <form
             className="mt-3 grid gap-4"
-            onSubmit={(e) => { e.preventDefault(); if (to) send.mutate(); }}
+            onSubmit={(e) => { e.preventDefault(); if (to) send.mutate(undefined, { onSuccess: () => land(() => done.current) }); }}
           >
             <DialogDescription className="text-[15px]/[1.5] text-app-muted">
               We’ll email them both links to each other’s profiles, with your note if you add one. Neither sees the other’s email address.

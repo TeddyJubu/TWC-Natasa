@@ -46,6 +46,23 @@ describe("NotFound", () => {
   });
 });
 
+describe("NotFound for someone signed in (TWCN-21, MEM-9)", () => {
+  it("keeps the answer but offers her account instead of Join and Sign in, on a member's page and under /events too", async () => {
+    const signedIn: [readonly unknown[], unknown][] = [[["viewer"], { signedIn: true, member: false, admin: false, declined: false }]];
+    window.history.replaceState(null, "", "/events/inner-circle");
+    try {
+      renderWithQueries(<NotFoundPage returnTo="/members/simone-brooks-7" />, signedIn);
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("We couldn’t find that page.");
+      const nav = screen.getByRole("navigation", { name: "Try instead" });
+      await within(nav).findByRole("link", { name: "Back to your account" });
+      expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Events", "/events"], ["Back to your account", "/account"]]);
+      expect(screen.queryByRole("link", { name: "log in to see it" })).toBeNull();
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+});
+
 describe("NotFoundPage returnTo (a member's page)", () => {
   const signIn = () => within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Sign in" }).getAttribute("href");
   it("Sign in comes back to her page after signing in", () => {

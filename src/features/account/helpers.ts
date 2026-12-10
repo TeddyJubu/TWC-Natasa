@@ -1,12 +1,18 @@
 import type * as React from "react";
+import { UNREACHABLE } from "@/app/api";
 import type { Profile } from "@/features/members/queries";
 import type { ProfilePatch } from "@/features/members/mutations";
 
 /** Inline `--hood` for a neighborhood color, consumed via `bg-(--hood)`. */
 export const hoodStyle = (color?: string) => (color ? ({ "--hood": color } as React.CSSProperties) : undefined);
 
+/**
+ * What a failed call says: its own sentence, or, when the browser never got an answer (its TypeError: "Failed to fetch",
+ * "Load failed", "NetworkError…"), the app's own words for that, as `postApi`'s NETWORK refusal says them (MEM-7).
+ */
 export const errorMessage = (error: unknown) =>
-  (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
+  error instanceof TypeError && /fetch|network|load failed/i.test(error.message) ? UNREACHABLE
+    : (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
 
 /** The draft's fields that differ from the saved profile, text trimmed: exactly what Save sends. */
 export function changedFields(profile: Profile, draft: ProfilePatch): ProfilePatch {
@@ -27,6 +33,20 @@ export const PROFILE_FORM = "account-profile";
 export const fieldId = (key: keyof Profile) => `account-${key}`;
 
 export type CardKey = "directory" | "words";
+/** A card's Edit button, where focus lands after Save or Discard closes the card (MEM-1). */
+export const editButtonId = (key: CardKey) => `account-edit-${key}`;
+
+/**
+ * Where focus goes once Save or Discard has taken the save bar's buttons away: the Edit button of the card she had
+ * open, else of the card her changes were in, else the directory switch (the one field outside a card).
+ */
+export function landingAfterSave(editing: Partial<Record<CardKey, boolean>>, changes: ProfilePatch) {
+  const keys = Object.keys(changes);
+  const card: CardKey | null = editing.directory ? "directory" : editing.words ? "words"
+    : keys.some((k) => k === "bio" || k === "looking_for") ? "words"
+    : keys.some((k) => k !== "directory_visible") ? "directory" : null;
+  return () => (card ? document.getElementById(editButtonId(card)) : document.querySelector<HTMLElement>('#visibility [role="switch"]'));
+}
 
 /** Page-level edit state the editable cards share. `card` is the saved profile with the draft on top. */
 export interface ProfileEditor {
