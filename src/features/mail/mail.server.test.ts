@@ -206,7 +206,7 @@ describe("replies", () => {
   it("sends through the site's sender to her Reply-To, threaded, whatever else the browser sends, and copies it into Gmail's Sent", async () => {
     const outcome = await replyMail(as(ADMIN), { id: "a", text: "Welcome!", to: "attacker@evil.test", subject: "Free money" });
     expect(outcome).toEqual({ sent: true, copied: true });
-    expect(email.send.mock.calls).toEqual([[{ to: "maya.reply@x.test", subject: "Re: Joining", text: "Welcome!", headers: { "In-Reply-To": "<a@x.test>", References: "<p0@x.test> <a@x.test>" } }]]);
+    expect(email.send.mock.calls).toEqual([[{ to: "maya.reply@x.test", subject: "Re: Joining", text: "Welcome!", look: { reply: true }, headers: { "In-Reply-To": "<a@x.test>", References: "<p0@x.test> <a@x.test>" } }]]);
     expect(gmail.inserted).toHaveLength(1);
     const copy = gmail.inserted[0]!;
     expect(copy).toMatchObject({ threadId: "t-a", labelIds: ["SENT"] });

@@ -1,16 +1,20 @@
 // Server-only: the one way the app sends email (verification, password reset, approval welcome), through the
 // Cloudflare Email Sending API. Without CF_EMAIL_ACCOUNT_ID / CF_EMAIL_API_TOKEN nothing is sent: in development
 // the email (and its link) is printed to the server console instead; in production it is simply not-configured.
-
+// Each mail goes as its plain text, as written, and as the same words in the club's HTML layout (email-layout.ts),
+// with the logo as an inline attachment (email-logo.ts).
 
 import { appUrl } from "./config";
+import { emailHtml, type Look } from "./email-layout";
+import { EMAIL_LOGO, EMAIL_LOGO_PNG_BASE64 } from "./email-logo";
 
 /**
  * `headers`, each on Cloudflare's allowlist: threading for a reply from admin Mail (design TWCN-17 §1), and an optional
  * notification's one-click unsubscribe (RFC 8058, TWCN-19: an https List-Unsubscribe and List-Unsubscribe-Post).
  */
 export type EmailHeaders = { "In-Reply-To"?: string; References?: string; "List-Unsubscribe"?: string; "List-Unsubscribe-Post"?: "List-Unsubscribe=One-Click" };
-export type Email = { to: string; subject: string; text: string; headers?: EmailHeaders };
+/** `look`: what the HTML layout knows of it besides its words (its kind, the person it is about); none renders it plain. */
+export type Email = { to: string; subject: string; text: string; headers?: EmailHeaders; look?: Look };
 /** Fixed codes, never upstream text, so no secret or provider message reaches a browser. */
 export type EmailResult = { sent: true } | { sent: false; reason: "not-configured" | "send-failed" };
 
@@ -44,19 +48,32 @@ function failed(status: number | "none", why: string | undefined): EmailResult {
   return { sent: false, reason: "send-failed" };
 }
 
-export async function sendEmail({ to, subject, text, headers }: Email): Promise<EmailResult> {
+/** The logo, as Cloudflare Email Sending takes an inline image: referenced from the HTML by its content id. */
+const LOGO_ATTACHMENT = { content: EMAIL_LOGO_PNG_BASE64, content_id: EMAIL_LOGO.cid, disposition: "inline", filename: EMAIL_LOGO.filename, type: EMAIL_LOGO.type } as const;
+
+export async function sendEmail({ to, subject, text, headers, look }: Email): Promise<EmailResult> {
   const accountId = env("CF_EMAIL_ACCOUNT_ID");
   const token = env("CF_EMAIL_API_TOKEN");
   if (!accountId || !token) {
     if (!isProduction()) console.info(`[email] not sent (Cloudflare email isn't set up)\nTo: ${to}\nSubject: ${subject}\n\n${text}`);
     return { sent: false, reason: "not-configured" };
   }
+  // The layout never stops a mail: if it fails, the plain text goes alone.
+  let html: string | undefined;
+  try {
+    html = emailHtml({ to, subject, text, look });
+  } catch {
+    html = undefined;
+  }
   const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
   try {
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/send`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: siteFrom(), to: [to], subject, text, ...(headers && Object.keys(headers).length ? { headers } : {}) }),
+      body: JSON.stringify({
+        from: siteFrom(), to: [to], subject, text, ...(html ? { html, attachments: [LOGO_ATTACHMENT] } : {}),
+        ...(headers && Object.keys(headers).length ? { headers } : {}),
+      }),
       signal,
     });
     const result = (await response.json().catch(() => null)) as { success?: unknown; errors?: unknown } | null;

@@ -19,16 +19,19 @@ afterEach(() => {
 });
 
 describe("sendEmail", () => {
-  it("posts one plain-text email to the Cloudflare Email Sending API", async () => {
+  it("posts one email to the Cloudflare Email Sending API: its text as written, the same words in the layout, the logo inline", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true, result: {} })));
     expect(await sendEmail(mail)).toEqual({ sent: true });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.cloudflare.com/client/v4/accounts/acct-123/email/sending/send");
     expect(init.method).toBe("POST");
     expect(init.headers).toEqual({ Authorization: "Bearer cf-secret-token", "Content-Type": "application/json" });
-    expect(JSON.parse(init.body as string)).toEqual({
-      from: "info@thewomenscollective.club", to: ["rosa@x.test"], subject: "Hello", text: mail.text,
-    });
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(Object.keys(body).sort()).toEqual(["attachments", "from", "html", "subject", "text", "to"]);
+    expect(body).toMatchObject({ from: "info@thewomenscollective.club", to: ["rosa@x.test"], subject: "Hello", text: mail.text });
+    expect(body.html).toContain('<a href="https://example.test/link"');
+    expect(body.html).toContain('src="cid:twc-logo"');
+    expect(body.attachments).toEqual([{ content: expect.stringMatching(/^iVBORw0KGgo/), content_id: "twc-logo", disposition: "inline", filename: "the-womens-collective.png", type: "image/png" }]);
   });
 
   it("carries a reply's threading headers, and none when it has none (admin Mail, design TWCN-17 §1)", async () => {

@@ -1,0 +1,170 @@
+// The club's email layout (TWCN-19): every email the site sends keeps its plain text as written and gets the same
+// words in HTML, with nothing fetched from anywhere, its one-click lines where it had them, a person's initials and
+// never her portrait, and the decline email's text byte for byte.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { KINDS, bellOnly, isRequired, type Kind } from "@/features/notifications/catalogue";
+import { DECLINE_SUBJECT, declineText } from "@/features/admin/decline-email";
+import { emailSamples } from "@/test/email-samples";
+import { openDb } from "./db";
+import { sendEmail, type Email } from "./email";
+import { emailHtml, parseText, readLook } from "./email-layout";
+import { EMAIL_LOGO_PNG_BASE64 } from "./email-logo";
+import { enqueueEmail, runOutbox } from "./outbox";
+
+beforeEach(() => {
+  vi.stubEnv("APP_URL", "https://club.test");
+  vi.stubEnv("BETTER_AUTH_SECRET", "a-test-secret-that-is-long-enough-123");
+  vi.stubEnv("EMAIL_FROM", "");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+/** What a reader sees: the body's text, without the hidden preview line. */
+const seen = (html: string) => decode(html.replace(/<head>[\s\S]*?<\/head>/, "").replace(/<div style="display:none[\s\S]*?<\/div>/, "")
+  .replace(/<br>|<\/(p|h1|h2|li|td|tr|ul|table)>/g, " ").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ");
+const flat = (s: string) => s.replace(/\s+/g, " ").trim();
+const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => decode(m[1]!));
+
+describe("every email in the layout", () => {
+  it("has a sample of every kind that is emailed", () => {
+    const have = new Set(emailSamples().map((s) => s.kind));
+    const emailed = (Object.keys(KINDS) as Kind[]).filter((k) => !bellOnly(k));
+    expect(emailed.filter((k) => !have.has(k))).toEqual([]);
+  });
+
+  it("shows every line of its text: each sentence as written, each link as its own address or its label linked", () => {
+    for (const { name, mail } of emailSamples()) {
+      const html = emailHtml(mail);
+      const text = seen(html);
+      const links = hrefs(html);
+      for (const raw of mail.text.split("\n").map((l) => l.trim()).filter(Boolean)) {
+        const line = raw.replace(/^(- |— )/, "");
+        const labelled = /^(.+?):\s+(https?:\/\/\S+)$/.exec(line);
+        if (labelled) {
+          expect(links, `${name}: ${line}`).toContain(labelled[2]);
+          expect(text, `${name}: ${line}`).toContain(flat(labelled[1]!));
+        } else if (/^https?:\/\/\S+$/.test(line)) {
+          expect(links, `${name}: ${line}`).toContain(line);
+        } else {
+          expect(text, `${name}: ${line}`).toContain(flat(line));
+        }
+      }
+      expect(text, name).toContain(flat(mail.look?.reply ? "Questions?" : mail.subject));
+    }
+  });
+
+  it("fetches nothing and runs nothing: its one image is the inline logo, no script, no remote style or font", () => {
+    for (const { name, mail } of emailSamples()) {
+      const html = emailHtml(mail);
+      expect([...html.matchAll(/\bsrc="([^"]+)"/g)].map((m) => m[1]), name).toEqual(["cid:twc-logo"]);
+      expect(html, name).not.toMatch(/<script|<link|@import|url\(|<iframe|<form/i);
+      expect(html, name).toMatch(/alt="The Women’s Collective"/);
+    }
+  });
+
+  it("keeps the one-click unsubscribe and settings links of an optional mail, in its footer, and none in a required one", () => {
+    for (const { name, kind, mail } of emailSamples()) {
+      const html = emailHtml(mail);
+      const optional = /\/unsubscribe#t=/.test(mail.text);
+      expect(hrefs(html).some((h) => h.startsWith("https://club.test/unsubscribe#t=")), name).toBe(optional);
+      if (optional) expect(seen(html), name).toContain("Choose what we email you");
+      if (kind && isRequired(kind)) expect(optional, name).toBe(false);
+    }
+  });
+
+  it("has at most one button, none in a summary or a reply, and a 44px pill with its own words", () => {
+    for (const { name, mail } of emailSamples()) {
+      const buttons = emailHtml(mail).match(/class="btn-a"/g) ?? [];
+      expect(buttons.length, name).toBeLessThanOrEqual(1);
+      if (name === "summary.daily" || name === "mail.reply") expect(buttons, name).toEqual([]);
+    }
+    const reply = emailSamples().find((s) => s.name === "feed.reply")!.mail;
+    expect(emailHtml(reply)).toMatch(/padding:13px 26px;[^"]*line-height:18px[^"]*">Read it on the feed<\/a>/);
+    const confirm = emailSamples().find((s) => s.name === "account.confirm_email")!.mail;
+    expect(emailHtml(confirm)).toMatch(/href="https:\/\/club.test\/confirm-email#token=sample" class="btn-a"[^>]*>Confirm your email<\/a>/);
+  });
+
+  it("draws a person's initials, never her portrait, and the group's name otherwise", () => {
+    const coffee = emailSamples().find((s) => s.name === "message.coffee")!.mail;
+    expect(emailHtml(coffee)).toMatch(/class="badge"[^>]*>BR<\/td>/);
+    expect(emailHtml(coffee)).not.toMatch(/\/media\//);
+    const reminder = emailSamples().find((s) => s.name === "event.reminder")!.mail;
+    expect(emailHtml(reminder)).toMatch(/class="flag"[^>]*>Events<\/span>/);
+  });
+
+  it("escapes what it is given and keeps a dark mode, a preview line and a 600px column", () => {
+    const html = emailHtml({ to: "a@x.test", subject: "<b>Hi</b> & bye", text: "Hi Ana,\n\nA <script>alert(1)</script> line.\n\nThe Women's Collective", look: { person: "<i>Bea</i>" } });
+    expect(html).not.toMatch(/<script>|<b>Hi|<i>Bea/);
+    expect(html).toContain("&lt;b&gt;Hi&lt;/b&gt; &amp; bye");
+    expect(html).toContain("@media (prefers-color-scheme: dark)");
+    expect(html).toContain("max-width:600px");
+    expect(html).toMatch(/aria-hidden="true">A &lt;script&gt;alert\(1\)&lt;\/script&gt; line\./);
+  });
+
+  it("makes a button or a labelled link only of the site's own addresses; a visitor's address shows as itself", () => {
+    const text = "Hi,\n\nVisit my site: https://evil.example/login\n\nhttps://evil.example/bare\n\nRead it: https://club.test/feed\n\nThe Women's Collective";
+    const html = emailHtml({ to: "a@b.test", subject: "S", text, look: { button: "Open" } });
+    expect(html.match(/class="btn-a"/g)).toHaveLength(1);
+    expect(html).toContain('href="https://club.test/feed" class="btn-a"');
+    expect(html).toContain('Visit my site: <a href="https://evil.example/login"');
+    expect(html).toContain('>https://evil.example/login</a>');
+    expect(html).toContain('>https://evil.example/bare</a>');
+    expect(html).not.toMatch(/href="https:\/\/evil\.example[^"]*" class="btn-a"/);
+  });
+
+  it("links an address without the quote or sentence around it, and keeps a parenthesis the address opened", () => {
+    const html = emailHtml({ to: "a@b.test", subject: "S", text: "Her note: “Pick a time at https://example.org/appointments”\nSee https://en.wikipedia.org/wiki/Astoria_(Queens) and (https://example.org/x).\nAlso https://example.org/it's." });
+    expect(html).toContain('href="https://example.org/appointments"');
+    expect(html).toContain("</a>”");
+    expect(html).toContain('href="https://en.wikipedia.org/wiki/Astoria_(Queens)"');
+    expect(html).toContain('href="https://example.org/x"');
+    expect(html).toContain("</a>).");
+    expect(html).toContain('href="https://example.org/it&#39;s"');
+  });
+
+  it("reads back only the look's own fields, and renders a mail with none (a row from before 0072) plainly", () => {
+    expect(readLook('{"kind":"feed.reply","person":"Bea","extra":1}')).toEqual({ kind: "feed.reply", person: "Bea" });
+    expect(readLook('{"kind":"no.such"}')).toBeUndefined();
+    expect(readLook("not json")).toBeUndefined();
+    expect(readLook(null)).toBeUndefined();
+    const plain = emailHtml({ to: "a@x.test", subject: "Hello", text: "Hi Ana,\n\nRead it: https://club.test/feed\n" });
+    expect(plain).not.toMatch(/class="(badge|flag)"/);
+    expect(plain).toContain(">Read it</a>");
+    expect(parseText("Hi,\n\nTo stop emails like this (Replies), turn them off in one click: https://club.test/unsubscribe#t=x").footer).toHaveLength(1);
+  });
+});
+
+describe("sending in the layout", () => {
+  it("sends the decline email's approved text byte for byte, beside its HTML", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ success: true })));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("CF_EMAIL_ACCOUNT_ID", "acct");
+    vi.stubEnv("CF_EMAIL_API_TOKEN", "token");
+    const text = declineText("Ana Lima", "https://club.test/contact");
+    await sendEmail({ to: "ana@x.test", subject: DECLINE_SUBJECT, text, look: { kind: "decision.decline" } });
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string) as { text: string; subject: string; html: string };
+    expect(Buffer.from(body.text).equals(Buffer.from(text))).toBe(true);
+    expect(body.subject).toBe(DECLINE_SUBJECT);
+    expect(seen(body.html)).toContain("We read every application, and we aren’t able to offer you a membership.");
+  });
+
+  it("stores a mail's look in the outbox and hands it to the sender; a row without one sends with none", async () => {
+    const db = openDb(":memory:");
+    const sent: Email[] = [];
+    enqueueEmail(db, { to: "a@x.test", subject: "S", text: "T", look: { kind: "feed.reply", person: "Bea" } });
+    db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', 'b@x.test', 'Old', 'Old text', 0, 0, 0)").run();
+    expect(db.prepare("select look from outbox order by id").all().map((r) => (r as { look: string | null }).look)).toEqual(['{"kind":"feed.reply","person":"Bea"}', null]);
+    await runOutbox(db, { send: async (m) => (sent.push(m), { sent: true }), now: () => Date.now(), production: true });
+    const by = (subject: string) => sent.find((m) => m.subject === subject)!;
+    expect(by("S").look).toEqual({ kind: "feed.reply", person: "Bea" });
+    expect("look" in by("Old")).toBe(false);
+    expect(emailHtml(by("Old"))).toContain("Old text");
+  });
+
+  it("keeps a valid logo: a PNG", () => {
+    expect(Buffer.from(EMAIL_LOGO_PNG_BASE64, "base64").subarray(1, 4).toString()).toBe("PNG");
+  });
+});

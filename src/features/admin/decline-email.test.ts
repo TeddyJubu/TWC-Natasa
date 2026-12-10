@@ -74,7 +74,7 @@ The Women’s Collective
     expect(decisionMails(as(ADMIN))[`decline:application:${app}`]!.state).toBe("sent");
     expect(sendEmail).toHaveBeenCalledTimes(1);
     expect(sendEmail).toHaveBeenCalledWith({
-      to: "rosa@x.test", subject: DECLINE_SUBJECT, text: declineText("Rosa Diaz", "https://thewomenscollective.club/contact"),
+      to: "rosa@x.test", subject: DECLINE_SUBJECT, text: declineText("Rosa Diaz", "https://thewomenscollective.club/contact"), look: { kind: "decision.decline" },
     });
   });
 
