@@ -1,5 +1,5 @@
 // Admin Mail's words shared by the Mail page and the Inbox's Reply by email.
-import type { ReplyOutcome } from "./mail.server";
+import type { ForwardOutcome, ReplyOutcome } from "./mail.server";
 
 /** "Hi Maya," for a plain first name; "Hi," otherwise. Only a starting point: she edits it. */
 export const greeting = (name: string) => {
@@ -11,6 +11,9 @@ export const greeting = (name: string) => {
 export const sentWords = (r: ReplyOutcome) => (r.copied
   ? "Sent. It’s in Gmail’s Sent too."
   : "Sent, but the copy in Gmail’s Sent is missing (Gmail didn’t take it). Don’t send it again: it went out.");
+
+/** A forward's outcome: how many of the original's attachments went with it, then the reply's words. */
+export const forwardWords = (r: ForwardOutcome) => `${r.attachments ? `Its ${r.attachments} ${r.attachments === 1 ? "attachment" : "attachments"} went with it. ` : ""}${sentWords(r)}`;
 
 /** What Connect Gmail's return says (the callback puts it in the fragment, /admin/mail#gmail-<outcome>). */
 export const CONNECT_OUTCOMES: Record<string, string> = {

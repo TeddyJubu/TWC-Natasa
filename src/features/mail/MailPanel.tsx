@@ -1,24 +1,54 @@
-// /admin/mail: the club's mail from Nataša's Gmail (docs/superpowers/specs/2026-12-08-gmail-admin-mail-design.md §6).
-// Newest first from the site's header cache, a search, one message opened as plain text (React escapes it; nothing is
-// linkified and no remote image loads) with its attachments, and reply, archive, mark unread, all done in Gmail at once.
+// /admin/mail: the club's mail from Nataša's Gmail (design TWCN-17 §6), laid out as a mail app: the mailboxes, the
+// conversations in one, and the one being read, side by side in resizable panes from lg; below it the list, then the
+// conversation with Back, and the mailboxes in a drawer. The list is the site's header cache (no bodies, so no preview
+// line); a conversation is read live from Gmail as plain text (React escapes it; nothing is linkified, no remote image).
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { cn, SelectControl } from "@/index";
-import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { Card, Chip, InlineError } from "@/app/layout/app-ui";
+import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } from "@ui-sdk/react/drawer";
+import { Menu, MenuContent, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
+import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
+import { cn, initials } from "@/index";
+import { linkClass, primaryButton, ring } from "@/app/layout/app-classes";
+import { InlineError } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
+import { Icon, type IconName } from "@/app/layout/icons";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
+import { postedAgo, postedAt } from "@/features/feed/format";
 import {
-  mailOverviewQuery, openMailQuery, useChangeMail, useConnectGmail, useDisconnectGmail, useReplyMail,
-  type MailOverview, type MailSummary, type MailView,
+  mailOverviewQuery, useChangeMail, useConnectGmail, useDisconnectGmail,
+  type MailBoxCount, type MailFilter, type MailOrder, type MailOverview, type MailSummary, type MailView,
 } from "./queries";
-import { CONNECT_OUTCOMES, sentWords } from "./words";
+import { CONNECT_OUTCOMES } from "./words";
+import { namesLine, person } from "./people";
+import { MailReader, type Draft } from "./MailReader";
+import { ComposeDialog, type ComposeWhat } from "./MailCompose";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
-const pad = "px-5 sm:px-7";
-const errorMessage = (error: unknown) => (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
-const when = (iso: string) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "");
-const size = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
+export const errorMessage = (error: unknown) => (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
+const when = (iso: string) => (iso ? postedAt(iso) : "");
+
+export const BOXES: readonly { view: MailView; label: string; icon: IconName }[] = [
+  { view: "inbox", label: "Inbox", icon: "inbox" },
+  { view: "starred", label: "Starred", icon: "star" },
+  { view: "sent", label: "Sent", icon: "send" },
+  { view: "archived", label: "Archived", icon: "archive" },
+  { view: "all", label: "All mail", icon: "mails" },
+  { view: "spam", label: "Spam", icon: "octagon-alert" },
+  { view: "trash", label: "Trash", icon: "trash" },
+];
+const boxLabel = (view: MailView) => BOXES.find((b) => b.view === view)!.label;
+const ORDERS: readonly { value: MailOrder; label: string }[] = [{ value: "newest", label: "Newest first" }, { value: "oldest", label: "Oldest first" }];
+type Show = "all" | "unread";
+
+// Below lg the panes don't fit beside the admin sidebar: the list, then the conversation, one at a time.
+const NARROW = "not all and (min-width: 64rem)";
+const watchNarrow = (changed: () => void) => {
+  const query = window.matchMedia?.(NARROW);
+  query?.addEventListener?.("change", changed);
+  return () => query?.removeEventListener?.("change", changed);
+};
+const useNarrow = () => React.useSyncExternalStore(watchNarrow, () => window.matchMedia?.(NARROW).matches ?? false, () => false);
 
 function useConnectOutcome(): string | null {
   const [outcome, setOutcome] = React.useState<string | null>(null);
@@ -32,71 +62,69 @@ function useConnectOutcome(): string | null {
 }
 
 export function MailPanel() {
+  const outcome = useConnectOutcome();
   const [view, setView] = React.useState<MailView>("inbox");
+  const [show, setShow] = React.useState<Show>("all");
   const [typed, setTyped] = React.useState("");
   const [q, setQ] = React.useState("");
+  const [order, setOrder] = React.useState<MailOrder>("newest");
   const [openId, setOpenId] = React.useState<string | null>(null);
-  // Unsent replies live here, by message, so opening another message or searching keeps them.
+  const [compose, setCompose] = React.useState<ComposeWhat | null>(null);
+  // Unsent replies live here, by conversation, so reading another one, searching or changing mailbox keeps them.
   const [drafts, setDrafts] = React.useState<Record<string, string>>({});
   useUnsavedGuard(Object.values(drafts).some((text) => text.trim() !== ""), "your reply");
-  const outcome = useConnectOutcome();
-  const filter = { ...(view !== "inbox" ? { view } : {}), ...(q ? { q } : {}) };
+  React.useEffect(() => {
+    const wait = setTimeout(() => setQ(typed.trim()), 400);
+    return () => clearTimeout(wait);
+  }, [typed]);
+  const filter: MailFilter = { view, threads: true, ...(q ? { q } : {}), ...(show === "unread" ? { unread: true } : {}), ...(order === "oldest" ? { order } : {}) };
   const overview = useQuery(mailOverviewQuery(filter));
   const data = overview.data;
-  const change = (next: () => void) => { setOpenId(null); next(); };
+  const draftFor = (key: string): Draft => ({
+    draft: drafts[key] ?? "",
+    setDraft: (text) => setDrafts((all) => ({ ...all, [key]: text })),
+    clearDraft: (sent) => setDrafts((all) => (all[key] === sent ? { ...all, [key]: "" } : all)),
+  });
+  const state: MailState = {
+    view, show, typed, q, order, openId,
+    pickView: (next) => { setView(next); setOpenId(null); },
+    setShow, setTyped, search: () => setQ(typed.trim()), setOrder, open: setOpenId,
+    compose: () => setCompose({ kind: "compose" }),
+    forward: (id, subject) => setCompose({ kind: "forward", id, subject }),
+    draftFor,
+  };
   return (
-    <Card id="mail" title="Mail" subtitle={data ? `The club’s mail in ${data.account}` : "The club’s mail, from Gmail"}>
-      {outcome && <p role="status" className={cn(pad, "pt-4 text-sm text-ink")}>{outcome}</p>}
+    <section id="mail" aria-label="Mail" className="flex flex-col gap-3">
+      {outcome && <p role="status" className="text-sm text-ink">{outcome}</p>}
       {data === undefined
         ? overview.isError
           ? <InlineError message={errorMessage(overview.error)} onRetry={() => void overview.refetch()} />
-          : <p role="status" className={cn(pad, "py-4 text-sm text-app-muted")}>Loading mail…</p>
+          : <p role="status" className="py-4 text-sm text-app-muted">Loading mail…</p>
         : !data.connected
           ? <Connect overview={data} />
           : (
             <>
               <Connection overview={data} />
-              <div className={cn(pad, "flex flex-wrap items-end gap-x-6 gap-y-4 py-4")}>
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="mail-view" className={meta}>Show</label>
-                  <SelectControl id="mail-view" value={view} onValueChange={(v) => change(() => setView(v as MailView))} className={fieldClass}>
-                    <option value="inbox">Inbox</option>
-                    <option value="archived">Archived</option>
-                    <option value="all">All mail</option>
-                  </SelectControl>
-                </div>
-                <form role="search" className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); change(() => setQ(typed.trim())); }}>
-                  <div className="flex flex-col gap-1">
-                    <label htmlFor="mail-search" className={meta}>Search the club’s mail</label>
-                    <input id="mail-search" type="search" value={typed} maxLength={200} onChange={(e) => setTyped(e.currentTarget.value)} autoComplete="off" className={cn(fieldClass, "max-w-80")} />
-                  </div>
-                  <button type="submit" className={secondaryButton}>Search</button>
-                </form>
-              </div>
               {overview.isError && <InlineError message={errorMessage(overview.error)} onRetry={() => void overview.refetch()} />}
-              {data.messages.length === 0
-                ? <p className={cn(pad, "py-4 text-[15px] text-app-muted")}>{q ? "No messages match." : view === "inbox" ? "Nothing in the inbox." : "No mail here."}</p>
-                : (
-                  <ul className="flex flex-col">
-                    {data.messages.map((m) => (
-                      <MailRow key={m.id} message={m} open={openId === m.id} onToggle={() => setOpenId(openId === m.id ? null : m.id)}
-                        draft={drafts[m.id] ?? ""}
-                        setDraft={(text) => setDrafts((all) => ({ ...all, [m.id]: text }))}
-                        clearDraft={(sent) => setDrafts((all) => (all[m.id] === sent ? { ...all, [m.id]: "" } : all))} />
-                    ))}
-                  </ul>
-                )}
-              {data.more && <p className={cn(pad, "border-t border-app-rule py-4 text-sm text-app-muted")}>Older mail is in Gmail: search to find it here.</p>}
+              <MailApp overview={data} state={state} />
             </>
           )}
-    </Card>
+      {compose && <ComposeDialog what={compose} onClose={() => setCompose(null)} />}
+    </section>
   );
 }
+
+type MailState = {
+  view: MailView; show: Show; typed: string; q: string; order: MailOrder; openId: string | null;
+  pickView: (view: MailView) => void; setShow: (show: Show) => void; setTyped: (typed: string) => void; search: () => void;
+  setOrder: (order: MailOrder) => void; open: (id: string | null) => void; compose: () => void;
+  forward: (id: string, subject: string) => void; draftFor: (key: string) => Draft;
+};
 
 function Connect({ overview }: { overview: MailOverview }) {
   const connect = useConnectGmail();
   return (
-    <div className={cn(pad, "flex flex-col gap-3 py-4 text-[15px] text-ink")}>
+    <div className="flex flex-col gap-3 border-t border-ink py-4 text-[15px] text-ink">
       <p>{overview.error === "disconnected"
         ? `Gmail is disconnected (the permission was removed, or the Google password changed). Connect ${overview.account} again to see the club’s mail here.`
         : `Connect ${overview.account} to see the club’s mail here. Only mail to or from the club’s addresses ever reaches this site.`}</p>
@@ -110,14 +138,15 @@ function Connect({ overview }: { overview: MailOverview }) {
 function Connection({ overview }: { overview: MailOverview }) {
   const disconnect = useDisconnectGmail();
   return (
-    <div className={cn(pad, "flex flex-wrap items-center gap-x-4 gap-y-2 pt-4", meta)}>
+    <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1", meta)}>
+      <span className="font-medium text-ink">{overview.account}</span>
       <span role="status">{overview.fetching
         ? overview.fetching.total === null
           ? "Fetching the club’s mail from Gmail…"
           : `Fetching the club’s mail from Gmail: ${overview.fetching.done} of ${overview.fetching.total} so far. Gmail lets the site read a few a second; the rest appear as they arrive.`
         : overview.syncedAt ? `In step with Gmail as of ${when(overview.syncedAt)}` : "Reading the club’s mail from Gmail…"}</span>
       {overview.error && <span role="status" className="text-danger">The last look at Gmail failed; it tries again every minute.</span>}
-      <button type="button" className={cn(linkClass, ring)} disabled={disconnect.isPending} onClick={() => {
+      <button type="button" className={cn(linkClass, "inline-flex min-h-11 items-center lg:min-h-0")} disabled={disconnect.isPending} onClick={() => {
         void askConfirm("Disconnect Gmail? The site stops reading the club’s mail and forgets what it kept. Gmail itself keeps everything.", "Disconnect", true)
           .then((yes) => { if (yes) disconnect.mutate(); });
       }}>Disconnect Gmail</button>
@@ -126,82 +155,269 @@ function Connection({ overview }: { overview: MailOverview }) {
   );
 }
 
-/** A reply's unsent text, kept by the panel; `clearDraft` empties it after a send unless it has changed since. */
-type Draft = { draft: string; setDraft: (text: string) => void; clearDraft: (sent: string) => void };
+const handle = cn(
+  "relative w-px shrink-0 bg-air-line transition-colors duration-150 motion-reduce:transition-none",
+  "data-[hovering]:bg-ink data-[dragging]:bg-ink focus-visible:bg-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-app-accent",
+);
 
-function MailRow({ message: m, open, onToggle, ...draft }: { message: MailSummary; open: boolean; onToggle: () => void } & Draft) {
-  const who = m.sent ? `To ${m.to}` : m.from;
+function MailApp({ overview, state }: { overview: MailOverview; state: MailState }) {
+  const narrow = useNarrow();
+  const back = React.useRef<string | null>(null);
+  const open = state.openId ? overview.messages.find((m) => m.id === state.openId) : undefined;
+  const reader = state.openId
+    ? <MailReader key={state.openId} id={state.openId} row={open} draftFor={state.draftFor} onForward={state.forward} onClose={() => state.open(null)} />
+    : null;
+  if (narrow) {
+    return state.openId
+      ? (
+        <div className="flex flex-col border-t border-ink">
+          <BackButton label={boxLabel(state.view)} onBack={() => { back.current = state.openId; state.open(null); }} />
+          {reader}
+        </div>
+      )
+      : (
+        <div className="flex flex-col border-t border-ink">
+          <ListPane overview={overview} state={state} focusRow={back} lead={<MailboxDrawer overview={overview} state={state} />} />
+        </div>
+      );
+  }
   return (
-    <li className={cn(pad, "flex flex-col gap-3 border-t border-app-rule py-4")}>
-      <button type="button" aria-expanded={open} onClick={onToggle} className={cn("flex flex-col items-start gap-0.5 rounded-sm text-left", ring)}>
-        <span className="flex flex-wrap items-center gap-2">
-          <span className={cn("text-base break-all text-ink", m.unread ? "font-semibold" : "font-normal")}>{m.subject}</span>
-          {m.unread && <Chip tone="pending">Unread</Chip>}
-          {m.sent && <Chip tone="muted">Sent</Chip>}
-          {m.attachments && <Chip tone="muted">Attachment</Chip>}
-        </span>
-        <span className={cn(meta, "break-all")}>{who} · {when(m.at)}</span>
-      </button>
-      {open && <MailMessage id={m.id} {...draft} />}
-    </li>
+    <Resizable autoSaveId="twc-admin-mail" className="h-[calc(100dvh_-_var(--twc-header-h,8rem)_-_2rem)] min-h-[34rem] border-y border-ink bg-air-paper">
+      <ResizablePanel id="mail-boxes" defaultSize={19} minSize="176px" maxSize="300px" collapsible collapsedSize="64px" className="group/nav min-w-0 overflow-y-auto bg-sb-ground">
+        <MailboxNav overview={overview} state={state} />
+      </ResizablePanel>
+      <ResizableHandle aria-label="Resize mailboxes" className={handle} />
+      <ResizablePanel id="mail-list" defaultSize={33} minSize="264px" className="flex min-w-0 flex-col">
+        <ListPane overview={overview} state={state} focusRow={back} />
+      </ResizablePanel>
+      <ResizableHandle aria-label="Resize the list" className={handle} />
+      <ResizablePanel id="mail-reader" minSize="320px" className="flex min-w-0 flex-col">
+        {reader ?? <Empty icon="mail" title="No message selected" line="Choose a conversation to read it here." />}
+      </ResizablePanel>
+    </Resizable>
   );
 }
 
-function MailMessage({ id, ...draft }: { id: string } & Draft) {
-  const detail = useQuery(openMailQuery(id));
-  const act = useChangeMail();
-  if (detail.data === undefined) {
-    return detail.isError
-      ? <InlineError message={errorMessage(detail.error)} onRetry={() => void detail.refetch()} />
-      : <p role="status" className="text-sm text-app-muted">Opening the message…</p>;
-  }
-  const d = detail.data;
+function BackButton({ label, onBack }: { label: string; onBack: () => void }) {
+  const ref = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => { ref.current?.focus(); }, []);
   return (
-    <div className="flex flex-col gap-3">
-      <dl className={cn(meta, "grid grid-cols-[auto_1fr] gap-x-3 break-all")}>
-        <dt>From</dt><dd>{d.from}</dd>
-        <dt>To</dt><dd>{d.to}</dd>
-        {d.cc && <><dt>Cc</dt><dd>{d.cc}</dd></>}
-        {!d.sent && d.replyTo && !d.from.toLowerCase().includes(d.replyTo) && <><dt>Reply-To</dt><dd>{d.replyTo}</dd></>}
-        <dt>Date</dt><dd>{when(d.at)}</dd>
-      </dl>
-      {d.text === null
-        ? <p className="text-sm text-app-muted">This message has no text to show. Open it in Gmail to read it.</p>
-        : <div className="max-h-120 overflow-auto rounded-md bg-app-sunken px-3.5 py-3.5 text-sm break-words whitespace-pre-wrap text-ink">{d.text}</div>}
-      {d.files.length > 0 && (
-        <ul aria-label="Attachments" className="flex flex-col gap-1 text-sm">
-          {d.files.map((f) => (
-            <li key={f.part}><a href={`/api/gmail/attachment/${encodeURIComponent(id)}/${encodeURIComponent(f.part)}`} download className={linkClass}>{f.name}</a> <span className={meta}>({size(f.size)})</span></li>
-          ))}
-        </ul>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={secondaryButton} disabled={act.isPending} onClick={() => act.mutate({ id, action: d.inbox ? "archive" : "inbox" })}>{d.inbox ? "Archive" : "Move to inbox"}</button>
-        <button type="button" className={secondaryButton} disabled={act.isPending} onClick={() => act.mutate({ id, action: "unread" })}>Mark unread</button>
-        <a href={d.link} target="_blank" rel="noopener noreferrer" className={linkClass}>Open in Gmail</a>
-      </div>
-      {act.isError && <p role="alert" className="text-sm text-danger">{errorMessage(act.error)}</p>}
-      {d.replyTo && <ReplyForm id={id} to={d.replyTo} {...draft} />}
+    <div className="border-b border-air-rule px-1 py-1">
+      <button ref={ref} type="button" onClick={onBack} className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink hover:bg-air-tint", ring)}>
+        <Icon name="chevron-left" className="size-4.5" /><span className="sr-only">Back to </span>{label}
+      </button>
     </div>
   );
 }
 
-function ReplyForm({ id, to, draft: text, setDraft: setText, clearDraft }: { id: string; to: string } & Draft) {
-  const reply = useReplyMail();
-  const fieldId = `mail-reply-${id}`;
+function Empty({ icon, title, line }: { icon: IconName; title: string; line: string }) {
   return (
-    <form className="flex flex-col gap-2" onSubmit={(e) => {
-      e.preventDefault();
-      // The send's own promise, not a per-call callback: the list's refresh can take this message away (and this
-      // form with it) before the send settles, and the sent words must not wait there to be sent again.
-      reply.mutateAsync({ id, text }).then(() => clearDraft(text), () => undefined);
-    }}>
-      <label htmlFor={fieldId} className="text-sm font-medium text-ink">Reply to {to}</label>
-      <textarea id={fieldId} value={text} rows={6} maxLength={10_000} onChange={(e) => setText(e.currentTarget.value)} className={cn(fieldClass, "min-h-32")} />
-      <p className="twc-hint">It goes out as the club, in the same conversation, and lands in Gmail’s Sent.</p>
-      {reply.isError && <p role="alert" className="text-sm text-danger">{errorMessage(reply.error)}</p>}
-      {reply.data && !text && <p role="status" className="text-sm text-app-muted">{sentWords(reply.data)}</p>}
-      <div><button type="submit" className={primaryButton} disabled={reply.isPending || !text.trim()}>{reply.isPending ? "Sending…" : "Send reply"}</button></div>
-    </form>
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-12 text-center">
+      <Icon name={icon} className="size-9 text-air-line" />
+      <p className="text-sm font-semibold text-ink">{title}</p>
+      <p className="text-[13px] text-app-muted">{line}</p>
+    </div>
+  );
+}
+
+function MailboxNav({ overview, state, onPicked }: { overview: MailOverview; state: MailState; onPicked?: () => void }) {
+  return (
+    <div className="flex flex-col">
+      <div className="p-3 group-data-[collapsed]/nav:px-2">
+        <button type="button" onClick={() => { onPicked?.(); state.compose(); }} title="Compose"
+          className={cn(primaryButton, "w-full min-h-11 lg:min-h-9 group-data-[collapsed]/nav:px-0")}>
+          <Icon name="square-pen" className="size-4" /><span className="group-data-[collapsed]/nav:sr-only">Compose</span>
+        </button>
+      </div>
+      <p aria-hidden className="air-lbl border-t border-air-rule px-4 pt-3 group-data-[collapsed]/nav:invisible">Mailboxes</p>
+      <nav aria-label="Mailboxes">
+        <ul className="flex flex-col pb-3">
+          {BOXES.map((b) => (
+            <li key={b.view}>
+              <BoxButton box={b} count={overview.counts[b.view]} here={state.view === b.view} onPick={() => { state.pickView(b.view); onPicked?.(); }} />
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </div>
+  );
+}
+
+function BoxButton({ box, count, here, onPick }: { box: (typeof BOXES)[number]; count: MailBoxCount | undefined; here: boolean; onPick: () => void }) {
+  const unread = count?.unread ?? 0;
+  return (
+    <button type="button" onClick={onPick} aria-current={here ? "true" : undefined} title={box.label}
+      className={cn(
+        "relative flex min-h-11 w-full items-center gap-3 pr-3 pl-4 text-left text-sm/[1.3] transition-colors duration-150 motion-reduce:transition-none lg:min-h-9",
+        "before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:bg-ink before:opacity-0 group-data-[collapsed]/nav:justify-center group-data-[collapsed]/nav:px-0",
+        here ? "bg-air-tint font-semibold text-ink before:opacity-100" : "font-medium text-app-muted hover:bg-air-sky hover:text-ink", ring,
+      )}>
+      <Icon name={box.icon} className="size-4" />
+      <span className="flex-1 truncate group-data-[collapsed]/nav:sr-only">{box.label}</span>
+      {unread > 0 && (
+        <span className="text-xs font-semibold text-ink tabular-nums group-data-[collapsed]/nav:sr-only">
+          <span aria-hidden>{unread}</span><span className="sr-only">, {unread} unread</span>
+        </span>
+      )}
+    </button>
+  );
+}
+
+function MailboxDrawer({ overview, state }: { overview: MailOverview; state: MailState }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <Drawer side="left" open={open} onOpenChange={setOpen}>
+      <DrawerTrigger aria-label="Mailboxes" className={cn("grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-air-tint", ring)}>
+        <Icon name="menu" className="size-5" />
+      </DrawerTrigger>
+      <DrawerBackdrop className="fixed inset-0 bg-black/40" />
+      <DrawerContent aria-label="Mailboxes" className="h-dvh w-[min(18rem,85vw)] overflow-y-auto bg-sb-ground text-ink shadow-[1.5px_0_0_var(--color-ink)]">
+        <div className="flex items-center justify-between gap-2 border-b border-ink px-4 py-3">
+          <p className="font-display text-2xl/none">Mail</p>
+          <DrawerClose aria-label="Close mailboxes" className={cn("air-icon-btn shrink-0 text-ink", ring)}>
+            <Icon name="x" className="size-5" />
+          </DrawerClose>
+        </div>
+        <MailboxNav overview={overview} state={state} onPicked={() => setOpen(false)} />
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
+const tabClass = (current: boolean) => cn(
+  "inline-flex min-h-11 items-center rounded-full px-3 text-[13px] font-semibold whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none lg:min-h-8",
+  current ? "bg-ink text-app" : "text-ink hover:bg-air-tint", ring,
+);
+
+function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview; state: MailState; focusRow: React.RefObject<string | null>; lead?: React.ReactNode }) {
+  const unread = overview.counts[state.view]?.unread ?? 0;
+  const title = boxLabel(state.view);
+  const list = <MailList overview={overview} state={state} focusRow={focusRow} />;
+  return (
+    <Tabs value={state.show} onValueChange={(next) => { if (next) state.setShow(next as Show); }} className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-air-rule px-4 py-3">
+        {lead}
+        <h2 className="min-w-0 flex-1 truncate font-display text-[26px]/[1.1] text-ink">{title}</h2>
+        <TabsList aria-label="Show" className="flex gap-0.5 rounded-full p-0.5 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
+          <TabsTab value="all" className={tabClass(state.show === "all")}>All mail</TabsTab>
+          <TabsTab value="unread" className={tabClass(state.show === "unread")}>Unread{unread > 0 ? ` (${unread})` : ""}</TabsTab>
+        </TabsList>
+      </div>
+      <div className="flex items-center gap-2 border-b border-air-rule px-4 py-3">
+        <form role="search" className="relative min-w-0 flex-1" onSubmit={(e) => { e.preventDefault(); state.search(); }}>
+          <label htmlFor="mail-search" className="sr-only">Search the club’s mail</label>
+          <Icon name="search" className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-app-muted" />
+          <input id="mail-search" type="search" value={state.typed} maxLength={200} autoComplete="off" placeholder="Search mail"
+            onChange={(e) => state.setTyped(e.currentTarget.value)}
+            className={cn("h-11 w-full rounded-full bg-air-paper pr-4 pl-10 text-sm text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] placeholder:text-app-muted lg:h-9", ring)} />
+        </form>
+        <SortMenu order={state.order} onOrder={state.setOrder} />
+      </div>
+      <TabsPanel value="all" className="flex min-h-0 flex-1 flex-col">{state.show === "all" && list}</TabsPanel>
+      <TabsPanel value="unread" className="flex min-h-0 flex-1 flex-col">{state.show === "unread" && list}</TabsPanel>
+    </Tabs>
+  );
+}
+
+function SortMenu({ order, onOrder }: { order: MailOrder; onOrder: (order: MailOrder) => void }) {
+  const label = ORDERS.find((o) => o.value === order)!.label;
+  return (
+    <Menu>
+      <MenuTrigger aria-label={`Sort: ${label}`} title="Sort" className={cn("grid size-11 shrink-0 place-items-center rounded-full text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] hover:bg-air-tint lg:size-9", ring)}>
+        <Icon name="arrow-up-down" className="size-4" />
+      </MenuTrigger>
+      <MenuContent align="end" sideOffset={6} className="z-30 min-w-48 bg-air-paper text-sm text-ink shadow-air-menu">
+        <MenuRadioGroup value={order} onValueChange={(next) => onOrder(next as MailOrder)}>
+          {ORDERS.map((o) => (
+            <MenuRadioItem key={o.value} value={o.value} closeOnSelect className="flex min-h-11 cursor-default items-center gap-2.5 border-t border-air-rule px-4 outline-none first:border-0 data-[highlighted]:bg-air-sky lg:min-h-10">
+              <span className="grid size-4 place-items-center"><MenuItemIndicator><Icon name="check" className="size-4" /></MenuItemIndicator></span>
+              {o.label}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+function MailList({ overview, state, focusRow }: { overview: MailOverview; state: MailState; focusRow: React.RefObject<string | null> }) {
+  const list = React.useRef<HTMLUListElement>(null);
+  const [focused, setFocused] = React.useState<string | null>(null);
+  const star = useChangeMail();
+  const rows = overview.messages;
+  const has = (id: string | null) => !!id && rows.some((m) => m.id === id);
+  const stop = has(focused) ? focused : has(state.openId) ? state.openId : rows[0]?.id;
+  React.useEffect(() => {
+    const id = focusRow.current;
+    if (!id) return;
+    focusRow.current = null;
+    list.current?.querySelector<HTMLButtonElement>(`button[data-row="${CSS.escape(id)}"]`)?.focus();
+  }, [focusRow]);
+  if (rows.length === 0) {
+    return <Empty icon="inbox" title="No messages" line={state.q ? `Nothing here matches “${state.q}”.` : state.show === "unread" ? "Nothing unread here." : "This mailbox is empty."} />;
+  }
+  const move = (e: React.KeyboardEvent) => {
+    const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button[data-row]") ?? [])];
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (at < 0) return;
+    const to = e.key === "ArrowDown" ? at + 1 : e.key === "ArrowUp" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 : null;
+    if (to === null) return;
+    e.preventDefault();
+    buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus();
+  };
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <ul ref={list} aria-label={`Conversations in ${boxLabel(state.view)}`} onKeyDown={move}>
+        {rows.map((m) => (
+          <MailRow key={m.id} message={m} view={state.view} selected={state.openId === m.id} tabbable={stop === m.id}
+            onFocus={() => setFocused(m.id)} onOpen={() => state.open(m.id)}
+            onStar={m.spam || m.trash ? undefined : () => star.mutate({ id: m.id, action: m.starred ? "unstar" : "star", thread: true })} />
+        ))}
+      </ul>
+      {star.isError && <p role="alert" className="px-4 py-3 text-sm text-danger">{errorMessage(star.error)}</p>}
+      {overview.more && (
+        <p className="border-t border-air-rule px-4 py-4 text-[13px] text-app-muted">
+          {state.order === "oldest" ? `Showing the oldest ${rows.length}. Search to find newer mail.` : `Showing the newest ${rows.length}. Search to find older mail.`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar }: {
+  message: MailSummary; view: MailView; selected: boolean; tabbable: boolean; onFocus: () => void; onOpen: () => void; onStar?: () => void;
+}) {
+  const toThem = view === "sent" || (m.sent && !m.inbox);
+  const who = toThem ? namesLine(m.to) : person(m.from).name;
+  const face = toThem ? person(m.to).name : who;
+  return (
+    <li className={cn(
+      "relative border-b border-air-rule before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-ink",
+      selected ? "bg-air-tint before:opacity-100" : "before:opacity-0 hover:bg-air-sky",
+    )}>
+      <button type="button" data-row={m.id} tabIndex={tabbable ? 0 : -1} aria-current={selected ? "true" : undefined} onFocus={onFocus} onClick={onOpen}
+        className={cn("flex w-full items-start gap-3 py-3 pr-12 pl-4 text-left focus-visible:-outline-offset-2", ring)}>
+        <span aria-hidden className="air-avatar">{initials(face)}</span>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex items-baseline gap-2">
+            <span className={cn("min-w-0 flex-1 truncate text-sm text-ink", m.unread ? "font-semibold" : "font-normal")}>
+              {m.unread && <span className="sr-only">Unread, </span>}{toThem && <span className="text-app-muted">To: </span>}{who}
+            </span>
+            <time dateTime={m.at} title={when(m.at)} className="shrink-0 text-xs text-app-muted tabular-nums">{m.at ? postedAgo(m.at) : ""}</time>
+          </span>
+          <span className={cn("flex min-w-0 items-center gap-1.5 text-[13px]", m.unread ? "font-semibold text-ink" : "text-app-muted")}>
+            <span className="truncate">{m.subject}</span>
+            {m.threadCount > 1 && <span className="shrink-0 font-normal text-app-muted">({m.threadCount})<span className="sr-only"> messages</span></span>}
+            {m.attachments && <><Icon name="paperclip" className="size-3.5 text-app-muted" /><span className="sr-only">, with attachments</span></>}
+          </span>
+        </span>
+      </button>
+      {onStar && (
+        <button type="button" tabIndex={-1} aria-label="Star" aria-pressed={m.starred} onClick={onStar} title={m.starred ? "Unstar" : "Star"}
+          className={cn("absolute top-1.5 right-1.5 grid size-11 place-items-center rounded-full hover:bg-air-sky lg:size-9", m.starred ? "text-ink" : "text-app-muted", ring)}>
+          <Icon name="star" className={cn("size-4", m.starred && "fill-current")} />
+        </button>
+      )}
+    </li>
   );
 }
