@@ -90,12 +90,23 @@ export class FakeGmail {
       this.inserted.push(body as { raw: string });
       return Response.json({ id: `ins-${this.inserted.length}`, threadId: (body as { threadId?: string }).threadId ?? "t-new", labelIds: ["SENT"] });
     }
-    const m = /^\/messages\/([^/]+)(\/modify|\/attachments\/([^/]+))?$/.exec(path);
+    const thread = /^\/threads\/([^/]+)$/.exec(path);
+    if (thread && method === "GET") {
+      const id = decodeURIComponent(thread[1]!);
+      const format = url.searchParams.get("format") ?? "full";
+      const messages = [...this.messages.values()].filter((m) => (m.threadId ?? `t-${m.id}`) === id).sort((a, b) => (a.date ?? 0) - (b.date ?? 0));
+      return messages.length ? Response.json({ id, messages: messages.map((m) => this.json(m, format)) }) : new Response("{}", { status: 404 });
+    }
+    const m = /^\/messages\/([^/]+)(\/modify|\/trash|\/untrash|\/attachments\/([^/]+))?$/.exec(path);
     const message = m ? this.messages.get(decodeURIComponent(m[1]!)) : undefined;
     if (!m || !message) return new Response("{}", { status: 404 });
     if (m[2] === "/modify") {
       const change = body as { addLabelIds?: string[]; removeLabelIds?: string[] };
       message.labels = [...new Set([...message.labels.filter((l) => !change.removeLabelIds?.includes(l)), ...(change.addLabelIds ?? [])])];
+      return Response.json({ id: message.id, labelIds: message.labels });
+    }
+    if (m[2] === "/trash" || m[2] === "/untrash") {
+      message.labels = m[2] === "/trash" ? [...new Set([...message.labels, "TRASH"])] : message.labels.filter((l) => l !== "TRASH");
       return Response.json({ id: message.id, labelIds: message.labels });
     }
     if (m[3]) {

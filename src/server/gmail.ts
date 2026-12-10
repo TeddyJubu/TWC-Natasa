@@ -212,6 +212,7 @@ export const quietUntilAt = () => quietUntil;
 /** What a call costs in Google's quota units (the documented costs; an unlisted method counted high). */
 export function unitsOf(method: string, path: string, query: Record<string, unknown> = {}): number {
   if (method === "GET" && /^\/messages\/[^/]+$/.test(path)) return query.format === "metadata" || query.format === "minimal" ? 20 : 60;
+  if (method === "GET" && /^\/threads\/[^/]+$/.test(path)) return query.format === "metadata" || query.format === "minimal" ? 40 : 120;
   if (method === "GET" && /^\/messages\/[^/]+\/attachments\//.test(path)) return 20;
   if (method === "GET" && path === "/messages") return 5;
   if (method === "GET" && path === "/history") return 2;

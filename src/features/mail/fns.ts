@@ -21,14 +21,14 @@ export const openMailFn = createServerFn({ method: "POST" })
   });
 
 export const changeMailFn = createServerFn({ method: "POST" })
-  .validator(pass<{ id: string; action: MailAction }>)
+  .validator(pass<{ id: string; action: MailAction; thread?: boolean }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./mail.server")]);
     return serve((c) => m.changeMail(c, data));
   });
 
 export const replyMailFn = createServerFn({ method: "POST" })
-  .validator(pass<{ id: string; text: string }>)
+  .validator(pass<{ id: string; text: string; all?: boolean }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./mail.server")]);
     return serve((c) => m.replyMail(c, data));
@@ -51,4 +51,26 @@ export const disconnectGmailFn = createServerFn({ method: "POST" })
   .handler(async () => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./mail.server")]);
     return serve((c) => m.disconnectGmail(c));
+  });
+
+/** A POST: opening a conversation marks its unread club messages read in Gmail. */
+export const openThreadFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./mail.server")]);
+    return serve((c) => m.openThread(c, data));
+  });
+
+export const composeMailFn = createServerFn({ method: "POST" })
+  .validator(pass<{ to: string; cc?: string; subject: string; text: string }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./mail.server")]);
+    return serve((c) => m.composeMail(c, data));
+  });
+
+export const forwardMailFn = createServerFn({ method: "POST" })
+  .validator(pass<{ id: string; to: string; cc?: string; text: string }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./mail.server")]);
+    return serve((c) => m.forwardMail(c, data));
   });

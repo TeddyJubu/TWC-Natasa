@@ -26,6 +26,7 @@ export const staleClub = (state: GmailStateRow, club: readonly string[]) => stat
 export type CachedMessage = {
   id: string; thread_id: string; internal_date: number; from_addr: string; to_addr: string; cc_addr: string; reply_to: string;
   subject: string; message_id: string; refs: string; unread: number; inbox: number; sent: number; spam: number; trash: number; attachments: number;
+  starred: number;
 };
 
 /** The backfill on connect (and when Gmail's history has expired): club mail of the last 180 days, at most 2,000. */
@@ -84,29 +85,31 @@ const cap = (s: string | undefined, n: number) => (s ?? "").slice(0, n);
 /** The cache row for a message Gmail returned with its headers, or null when it isn't club mail. */
 export function rowOf(message: GmailMessage, club: readonly string[]): CachedMessage | null {
   const h = headerMap(message.payload?.headers);
-  if (!isClubMail(h, club)) return null;
+  // A draft isn't mail yet: it is kept when it is sent (Gmail adds the sent message and drops the draft).
+  if (!isClubMail(h, club) || message.labelIds?.includes("DRAFT")) return null;
   const labels = message.labelIds;
   return {
     id: message.id, thread_id: message.threadId, internal_date: Number(message.internalDate ?? 0),
     from_addr: cap(h.get("from"), 1000), to_addr: cap(h.get("to"), 4000), cc_addr: cap(h.get("cc"), 4000), reply_to: cap(h.get("reply-to"), 1000),
     subject: cap(h.get("subject"), 500), message_id: cap(h.get("message-id"), 998), refs: cap(h.get("references"), 2000),
     unread: flag(labels, "UNREAD"), inbox: flag(labels, "INBOX"), sent: flag(labels, "SENT"), spam: flag(labels, "SPAM"), trash: flag(labels, "TRASH"),
-    attachments: /^multipart\/mixed/i.test(h.get("content-type") ?? "") ? 1 : 0,
+    attachments: /^multipart\/mixed/i.test(h.get("content-type") ?? "") ? 1 : 0, starred: flag(labels, "STARRED"),
   };
 }
 
 export function store(db: DB, row: CachedMessage): void {
-  db.prepare(`insert into gmail_messages (id, thread_id, internal_date, from_addr, to_addr, cc_addr, reply_to, subject, message_id, refs, unread, inbox, sent, spam, trash, attachments)
-    values (:id, :thread_id, :internal_date, :from_addr, :to_addr, :cc_addr, :reply_to, :subject, :message_id, :refs, :unread, :inbox, :sent, :spam, :trash, :attachments)
+  db.prepare(`insert into gmail_messages (id, thread_id, internal_date, from_addr, to_addr, cc_addr, reply_to, subject, message_id, refs, unread, inbox, sent, spam, trash, attachments, starred)
+    values (:id, :thread_id, :internal_date, :from_addr, :to_addr, :cc_addr, :reply_to, :subject, :message_id, :refs, :unread, :inbox, :sent, :spam, :trash, :attachments, :starred)
     on conflict (id) do update set thread_id = excluded.thread_id, internal_date = excluded.internal_date, from_addr = excluded.from_addr, to_addr = excluded.to_addr,
       cc_addr = excluded.cc_addr, reply_to = excluded.reply_to, subject = excluded.subject, message_id = excluded.message_id, refs = excluded.refs,
-      unread = excluded.unread, inbox = excluded.inbox, sent = excluded.sent, spam = excluded.spam, trash = excluded.trash, attachments = excluded.attachments`).run(row);
+      unread = excluded.unread, inbox = excluded.inbox, sent = excluded.sent, spam = excluded.spam, trash = excluded.trash, attachments = excluded.attachments,
+      starred = excluded.starred`).run(row);
 }
 
 /** A cached message's labels as Gmail now gives them. */
 export function setLabels(db: DB, id: string, labels: readonly string[]): void {
-  db.prepare("update gmail_messages set unread = ?, inbox = ?, sent = ?, spam = ?, trash = ? where id = ?")
-    .run(flag(labels, "UNREAD"), flag(labels, "INBOX"), flag(labels, "SENT"), flag(labels, "SPAM"), flag(labels, "TRASH"), id);
+  db.prepare("update gmail_messages set unread = ?, inbox = ?, sent = ?, spam = ?, trash = ?, starred = ? where id = ?")
+    .run(flag(labels, "UNREAD"), flag(labels, "INBOX"), flag(labels, "SENT"), flag(labels, "SPAM"), flag(labels, "TRASH"), flag(labels, "STARRED"), id);
 }
 
 /** One message's headers (only those the site reads), or null when Gmail no longer has it. */
@@ -117,12 +120,12 @@ export async function metadata(access: string, id: string, background = false): 
 
 const ListAnswer = z.object({ messages: z.array(z.object({ id: z.string().min(1).max(64) })).optional(), nextPageToken: z.string().optional() });
 
-/** Ids of the messages matching a server-built query, newest first, at most `max`. */
-export async function listIds(access: string, q: string, max: number, background = false): Promise<string[]> {
+/** Ids of the messages matching a server-built query, newest first, at most `max`; `spamTrash`: Spam and Trash too. */
+export async function listIds(access: string, q: string, max: number, background = false, spamTrash = false): Promise<string[]> {
   const ids: string[] = [];
   let pageToken: string | undefined;
   do {
-    const answer = parseOr(ListAnswer, await gmailApi(access, "/messages", { query: { q, maxResults: String(Math.min(500, max - ids.length)), pageToken }, background }));
+    const answer = parseOr(ListAnswer, await gmailApi(access, "/messages", { query: { q, maxResults: String(Math.min(500, max - ids.length)), pageToken, ...(spamTrash ? { includeSpamTrash: "true" } : {}) }, background }));
     ids.push(...(answer.messages ?? []).map((m) => m.id));
     pageToken = answer.nextPageToken;
   } while (pageToken && ids.length < max);
@@ -163,7 +166,8 @@ async function backfill(db: DB, config: GmailConfig, access: string): Promise<vo
   const key = planKey(state, config);
   if (plan?.key !== key) {
     const { historyId } = await profile(access, true);
-    const ids = await listIds(access, `${clubQuery(config.club)} ${BACKFILL}`, BACKFILL_MAX, true);
+    // Spam and Trash too, so their mailboxes on the page are true from the first copy.
+    const ids = await listIds(access, `${clubQuery(config.club)} ${BACKFILL}`, BACKFILL_MAX, true, true);
     plan = { key, historyId, ids, done: 0 };
     // The club list is recorded before the first row is kept, so a partial copy is dropped like a whole one when
     // CLUB_ADDRESSES changes (staleClub) and never shown under another list.
@@ -180,7 +184,7 @@ async function backfill(db: DB, config: GmailConfig, access: string): Promise<vo
 }
 
 const Labelled = z.object({ message: z.object({ id: z.string(), labelIds: z.array(z.string()).optional() }), labelIds: z.array(z.string()).optional() });
-const FLAGS: Record<string, string> = { UNREAD: "unread", INBOX: "inbox", SENT: "sent", SPAM: "spam", TRASH: "trash" };
+const FLAGS: Record<string, string> = { UNREAD: "unread", INBOX: "inbox", SENT: "sent", SPAM: "spam", TRASH: "trash", STARRED: "starred" };
 
 /** A label change as Gmail's event gives it: the labels added or removed, the cached message's other flags kept. */
 function applyDelta(db: DB, id: string, labels: readonly string[], on: boolean): void {

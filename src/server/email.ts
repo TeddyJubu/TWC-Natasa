@@ -10,7 +10,10 @@ import { appUrl } from "./config";
  * notification's one-click unsubscribe (RFC 8058, TWCN-19: an https List-Unsubscribe and List-Unsubscribe-Post).
  */
 export type EmailHeaders = { "In-Reply-To"?: string; References?: string; "List-Unsubscribe"?: string; "List-Unsubscribe-Post"?: "List-Unsubscribe=One-Click" };
-export type Email = { to: string; subject: string; text: string; headers?: EmailHeaders };
+/** A file sent with the mail (admin Mail's forward), its content in base64, as Cloudflare's send takes it. */
+export type EmailAttachment = { filename: string; type: string; content: string };
+/** `moreTo`, `cc` and `attachments` are admin Mail's alone: a new message or forward to several, Reply all, a forward's files. */
+export type Email = { to: string; moreTo?: string[]; cc?: string[]; subject: string; text: string; headers?: EmailHeaders; attachments?: EmailAttachment[] };
 /** Fixed codes, never upstream text, so no secret or provider message reaches a browser. */
 export type EmailResult = { sent: true } | { sent: false; reason: "not-configured" | "send-failed" };
 
@@ -44,11 +47,11 @@ function failed(status: number | "none", why: string | undefined): EmailResult {
   return { sent: false, reason: "send-failed" };
 }
 
-export async function sendEmail({ to, subject, text, headers }: Email): Promise<EmailResult> {
+export async function sendEmail({ to, moreTo, cc, subject, text, headers, attachments }: Email): Promise<EmailResult> {
   const accountId = env("CF_EMAIL_ACCOUNT_ID");
   const token = env("CF_EMAIL_API_TOKEN");
   if (!accountId || !token) {
-    if (!isProduction()) console.info(`[email] not sent (Cloudflare email isn't set up)\nTo: ${to}\nSubject: ${subject}\n\n${text}`);
+    if (!isProduction()) console.info(`[email] not sent (Cloudflare email isn't set up)\nTo: ${[to, ...(moreTo ?? [])].join(", ")}\nSubject: ${subject}\n\n${text}`);
     return { sent: false, reason: "not-configured" };
   }
   const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
@@ -56,7 +59,11 @@ export async function sendEmail({ to, subject, text, headers }: Email): Promise<
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/send`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: siteFrom(), to: [to], subject, text, ...(headers && Object.keys(headers).length ? { headers } : {}) }),
+      body: JSON.stringify({
+        from: siteFrom(), to: [to, ...(moreTo ?? [])], ...(cc?.length ? { cc } : {}), subject, text,
+        ...(headers && Object.keys(headers).length ? { headers } : {}),
+        ...(attachments?.length ? { attachments: attachments.map((a) => ({ ...a, disposition: "attachment" })) } : {}),
+      }),
       signal,
     });
     const result = (await response.json().catch(() => null)) as { success?: unknown; errors?: unknown } | null;
