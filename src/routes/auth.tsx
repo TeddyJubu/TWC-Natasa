@@ -6,13 +6,21 @@ import { getAuthClient } from "@/app/auth-client";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
 import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
-import { prefillEmail, readHandoffEmail } from "@/features/applications/handoff";
+import { prefillEmail, readHandoffEmail, readHandoffName } from "@/features/applications/handoff";
+import { googleOn } from "@/app/google-sign-in";
 import { SecondFactorStep } from "@/features/auth/SecondFactor";
 import { signInNext } from "@/app/same-site-path";
 import { previewOn } from "@/app/site-preview";
 
 type Mode = "signin" | "signup" | "forgot";
 const MODES: readonly string[] = ["signin", "signup", "forgot"];
+/** The tab's title for each form, and for the two-step code (PUB-3): the URL's mode on the server, the page's own after. */
+const TITLES: Record<Mode | "code", string> = {
+  signin: "Member Sign In — The Women’s Collective",
+  signup: "Create Account — The Women’s Collective",
+  forgot: "Reset Password — The Women’s Collective",
+  code: "Enter Your Code — The Women’s Collective",
+};
 
 export const Route = createFileRoute("/auth")({
   // `/auth?mode=signup` opens Create account and `/auth?mode=forgot` the reset form (e.g. from an expired link);
@@ -30,11 +38,11 @@ export const Route = createFileRoute("/auth")({
       next: signInNext(search.next),
     };
   },
-  head: () => ({
+  head: ({ match }) => ({
     meta: [
-      { title: "Member Sign In — The Women’s Collective" },
+      { title: TITLES[match.search.mode ?? "signin"] },
       { name: "description", content: "Sign in or create your account to manage your Women’s Collective member profile." },
-      { property: "og:title", content: "Member Sign In — The Women’s Collective" },
+      { property: "og:title", content: TITLES[match.search.mode ?? "signin"] },
       { property: "og:description", content: "Your profile, events, and introductions in one place." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -47,7 +55,9 @@ export const Route = createFileRoute("/auth")({
 // comes only after the right password, and the per-address ceiling counts every address typed, account or not.
 const SIGN_IN_FAILED = "That email or password didn’t match. Try again, or reset your password.";
 const NOT_CONFIRMED = "Please confirm your email first. We’ve just sent a new link to your inbox: open it and confirm with your password.";
+// The per-account ceiling (TOO_MANY_ATTEMPTS, ceilings.ts) lasts 15 minutes; Better Auth's per-IP limit clears sooner.
 const TOO_MANY_TRIES = "Too many tries for now. Please wait 15 minutes and try again, or reset your password.";
+const RATE_LIMITED = "Too many tries. Please wait a few minutes and try again.";
 // New and existing emails get the same sign-up notice, so the form can't be used to probe for accounts.
 const SIGNUP_SENT = "Check your inbox: if this email is new to us, a confirmation link is on its way. Once confirmed, sign in to finish your profile. Already have an account? Sign in, or reset your password.";
 // The resend reads the same for every address too (Better Auth answers alike for unknown and verified ones).
@@ -63,6 +73,28 @@ const COPY: Record<Mode, { script: string; title: string; lede: string; submit: 
   forgot: { script: "it happens", title: "Reset your password", lede: "We’ll send a link to choose a new password.", submit: "Send reset link" },
 };
 const TABS = [["signin", "Log in"], ["signup", "Create account"]] as const;
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+type FieldErrors = Partial<Record<"name" | "email" | "password", string>>;
+
+function prefill(id: string, value: string | undefined) {
+  const input = document.getElementById(id);
+  if (value && input instanceof HTMLInputElement && !input.value) input.value = value;
+}
+
+/** The form's own check before anything is sent (PUB-6): one message under each field, as the other public forms do. */
+function checkFields(mode: Mode, f: FormData): FieldErrors {
+  const errors: FieldErrors = {};
+  const name = String(f.get("name") ?? "").trim();
+  const email = String(f.get("email") ?? "").trim();
+  const password = String(f.get("password") ?? "");
+  if (mode === "signup" && !name) errors.name = "Please tell us your name.";
+  if (!email) errors.email = "Please enter your email.";
+  else if (!EMAIL.test(email)) errors.email = "Please check your email: it should look like name@example.com.";
+  if (mode === "signin" && !password) errors.password = "Please enter your password.";
+  if (mode === "signup" && password.length < 8) errors.password = "Please choose a password of at least 8 characters.";
+  return errors;
+}
 
 /** True when the sign-in guard put her on this history entry (`signedOut`, set in `_authenticated/route.tsx`). */
 function sentBySignInGuard(): boolean {
@@ -114,21 +146,24 @@ function AuthPage() {
   React.useEffect(() => {
     if (failures) errorRef.current?.focus({ preventScroll: true });
   }, [failures]);
+  const [fieldErrors, setFieldErrors] = React.useState<FieldErrors>({});
+  React.useEffect(() => {
+    document.title = TITLES[secondStep ? "code" : mode];
+  }, [mode, secondStep]);
   const setMode = (next: Mode) => {
     setModeState(next);
+    setFieldErrors({});
     setError(null);
     setNotice(null);
     setSignedUp(null);
   };
 
-  // A prefill only (an older email's ?email=, or the address handed on from /join/thanks): fills an empty Email
-  // field after hydration, so the server's HTML matches, and never overwrites what she has typed.
-  React.useEffect(() => {
-    const email = search.email ?? readHandoffEmail();
-    const input = document.getElementById("email");
-    if (email && input instanceof HTMLInputElement && !input.value) input.value = email;
-  }, [search.email]);
-  // Forgot password? and Back to sign in unmount themselves: hand focus to the Email field so keyboard and screen-reader users keep their place.
+  // A prefill only (an older email's ?email=, or the address and name handed on from /join/thanks): fills an empty
+  // field after hydration, so the server's HTML matches, and never overwrites what she has typed. The name field is
+  // there only on Create account, so it is filled when that form is showing.
+  React.useEffect(() => prefill("email", search.email ?? readHandoffEmail()), [search.email]);
+  React.useEffect(() => { if (mode === "signup") prefill("name", readHandoffName()); }, [mode]);
+  // Forgot password? and Back to log in unmount themselves: hand focus to the Email field so keyboard and screen-reader users keep their place.
   const switchTo = (next: Mode) => {
     setMode(next);
     requestAnimationFrame(() => document.getElementById("email")?.focus());
@@ -148,14 +183,22 @@ function AuthPage() {
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const email = String(f.get("email") ?? "");
+    const email = String(f.get("email") ?? "").trim();
     const password = String(f.get("password") ?? "");
+    const invalid = checkFields(mode, f);
+    setFieldErrors(invalid);
+    const first = (["name", "email", "password"] as const).find((k) => invalid[k]);
+    if (first) {
+      setError(null); setNotice(null);
+      document.getElementById(first)?.focus();
+      return;
+    }
     setBusy(true); setError(null); setNotice(null);
     if (mode === "signin") {
       const { data, error } = await authCall((auth) => auth.signIn.email({ email, password }));
       if (unreachable(error)) fail(UNREACHABLE_TEXT);
       else if (error?.code === "EMAIL_NOT_VERIFIED") fail(NOT_CONFIRMED);
-      else if (error?.status === 429) fail(TOO_MANY_TRIES);
+      else if (error?.status === 429) fail(error.code === "TOO_MANY_ATTEMPTS" ? TOO_MANY_TRIES : RATE_LIMITED);
       else if (error) fail(SIGN_IN_FAILED);
       // Two-step sign-in is on: no session yet, until the code (audit A-23).
       else if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) setSecondStep(true);
@@ -206,14 +249,18 @@ function AuthPage() {
   const copy = COPY[mode];
   const showTabs = mode !== "forgot";
   const errorId = error ? "auth-error" : undefined;
-  const field = (id: string, label: string, input: React.InputHTMLAttributes<HTMLInputElement>, extra?: React.ReactNode, hint?: string) => (
-    <div className="twc-field">
-      {extra ? <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><label htmlFor={id} className="twc-label">{label}</label>{extra}</div> : <label htmlFor={id}>{label}</label>}
-      <input id={id} name={id} required className="twc-input" aria-invalid={error && error !== UNREACHABLE_TEXT ? true : undefined}
-        aria-describedby={[hint && `${id}-hint`, errorId].filter(Boolean).join(" ") || undefined} {...input} />
-      {hint && <span id={`${id}-hint`} className="twc-hint">{hint}</span>}
-    </div>
-  );
+  const field = (id: keyof FieldErrors, label: string, input: React.InputHTMLAttributes<HTMLInputElement>, extra?: React.ReactNode, hint?: string) => {
+    const own = fieldErrors[id];
+    return (
+      <div className="twc-field">
+        {extra ? <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><label htmlFor={id} className="twc-label">{label}</label>{extra}</div> : <label htmlFor={id}>{label}</label>}
+        <input id={id} name={id} required className="twc-input" aria-invalid={own || (error && error !== UNREACHABLE_TEXT) ? true : undefined}
+          aria-describedby={[own && `${id}-error`, hint && `${id}-hint`, errorId].filter(Boolean).join(" ") || undefined} {...input} />
+        {hint && <span id={`${id}-hint`} className="twc-hint">{hint}</span>}
+        {own && <p id={`${id}-error`} className="twc-error">{own}</p>}
+      </div>
+    );
+  };
 
   if (secondStep) {
     return (
@@ -254,8 +301,8 @@ function AuthPage() {
           </div>
           {copy.lede && <p className="twc-lede">{copy.lede}</p>}
 
-          {/* Off unless the server has GOOGLE_CLIENT_ID/SECRET: a dead button is worse than none. */}
-          {showTabs && import.meta.env.VITE_GOOGLE_AUTH === "true" && (
+          {/* Off unless the build turns it on and the server has GOOGLE_CLIENT_ID/SECRET: a dead button is worse than none. */}
+          {showTabs && import.meta.env.VITE_GOOGLE_AUTH === "true" && googleOn() && (
             <>
               <button type="button" onClick={google} className="twc-btn twc-btn--outline w-full">
                 <svg aria-hidden viewBox="0 0 24 24" className="size-[18px]"><path fill="currentColor" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3ZM12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Zm-5.6-8c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2L6.4 14ZM12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 6 12 6Z" /></svg>
@@ -265,7 +312,7 @@ function AuthPage() {
             </>
           )}
 
-          <form onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
+          <form onSubmit={submit} noValidate className="twc-form flex flex-col gap-[18px]">
             {!signedUp && (
               <>
                 {mode === "signup" && field("name", "Full name", { autoComplete: "name", maxLength: 120 })}
@@ -296,7 +343,7 @@ function AuthPage() {
           </form>
 
           <p className="flex flex-col items-center gap-2 text-center text-sm">
-            {mode === "forgot" && <button type="button" onClick={() => switchTo("signin")} className={slink}>Back to sign in</button>}
+            {mode === "forgot" && <button type="button" onClick={() => switchTo("signin")} className={slink}>Back to log in</button>}
             <Link to="/join" className={slink}>Not a member yet? Apply</Link>
           </p>
         </div>

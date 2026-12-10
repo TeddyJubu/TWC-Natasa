@@ -265,7 +265,7 @@ test("a visitor gets the 404 for a member's page, signs in from it, and lands ba
   const page = await context.newPage();
   const answer = await page.goto(`/members/${owner.slug}`, { waitUntil: "networkidle" });
   expect(answer?.status()).toBe(404);
-  await page.getByRole("link", { name: "Sign in" }).first().click();
+  await page.getByRole("navigation", { name: "Try instead" }).getByRole("link", { name: "Log in" }).click();
   await expect(page).toHaveURL(/\/auth\?next=/);
   await page.getByLabel("Email").fill(reader.email);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);

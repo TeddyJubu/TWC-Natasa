@@ -22,12 +22,14 @@ afterEach(() => {
 });
 
 describe("NotFound", () => {
-  it("renders one h1, a link home and quick links to Events, Join and Sign in", () => {
+  it("renders one h1, a link home and quick links to Events, Join and Log in", () => {
     renderWithQueries(<NotFound />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("We couldn’t find that page.");
     expect(screen.getByRole("link", { name: /back to home/i }).getAttribute("href")).toBe("/");
     const quick = within(screen.getByRole("navigation", { name: "Try instead" })).getAllByRole("link");
-    expect(quick.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Events", "/events"], ["Join", "/join"], ["Sign in", "/account"]]);
+    expect(quick.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Events", "/events"], ["Join", "/join"], ["Log in", "/account"]]);
+    // Standalone links: each a 44px tap target on a phone (PUB-4).
+    for (const a of quick) expect(a.classList.contains("twc-hit"), a.textContent!).toBe(true);
   });
 
   it("under /events says the same line for every address, so it tells nobody which events exist; signing in comes back to it (A-51)", () => {
@@ -47,8 +49,8 @@ describe("NotFound", () => {
 });
 
 describe("NotFoundPage returnTo (a member's page)", () => {
-  const signIn = () => within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Sign in" }).getAttribute("href");
-  it("Sign in comes back to her page after signing in", () => {
+  const signIn = () => within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Log in" }).getAttribute("href");
+  it("Log in comes back to her page after signing in", () => {
     renderWithQueries(<NotFoundPage returnTo="/members/simone-brooks-7" />);
     expect(signIn()).toBe(`/auth?next=${encodeURIComponent("/members/simone-brooks-7")}`);
   });

@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { StatusPage } from "@/app/layout/StatusPages";
 import { Icon } from "@/app/layout/twc";
-import { readHandoffEmail, readPayLinkEmailed } from "@/features/applications/handoff";
+import { handoffState, readHandoffEmail, readHandoffName, readPayLinkEmailed } from "@/features/applications/handoff";
 
 /** /join/thanks: where a sent application lands. `join_` keeps it off /join's page; the PIN leaves it open (pin-open.ts). */
 export const Route = createFileRoute("/join_/thanks")({
@@ -25,9 +25,11 @@ const NEXT = [
 function JoinThanks() {
   // Handed on from /join in the history state, never the URL; read after hydration, so the server's HTML matches.
   const [email, setEmail] = React.useState<string>();
+  const [name, setName] = React.useState<string>();
   const [emailed, setEmailed] = React.useState(false);
   React.useEffect(() => {
     setEmail(readHandoffEmail());
+    setName(readHandoffName());
     setEmailed(readPayLinkEmailed());
   }, []);
   // ?setup=<Checkout session>: back from Stripe's page after step 5 (membership payments slice B3); read after hydration.
@@ -51,7 +53,7 @@ function JoinThanks() {
             <li key={step}><span className="twc-index" aria-hidden>{String(i + 1).padStart(2, "0")}</span><p>{step}</p></li>
           ))}
         </ol>
-        <Link to="/auth" search={{ mode: "signup" }} state={email ? { applicantEmail: email } : undefined} className="twc-btn self-start">
+        <Link to="/auth" search={{ mode: "signup" }} state={handoffState(email, name)} className="twc-btn self-start">
           Create your login <Icon name="arrow" className="twc-arrow" />
         </Link>
       </section>

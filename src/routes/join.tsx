@@ -5,6 +5,7 @@ import { LoadFailedPage, StatusPage } from "@/app/layout/StatusPages";
 import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { ApplicationForm } from "@/features/applications/ApplicationForm";
 import { AreaChoice, AreaSwitch } from "@/features/applications/AreaChoice";
+import { handoffState } from "@/features/applications/handoff";
 import { useSubmitApplication } from "@/features/applications/mutations";
 import { AREAS, areaById } from "@/features/applications/schema";
 import { GuestSignup, PlanChoice, PlanSwitch } from "@/features/applications/PlanChoice";
@@ -116,12 +117,12 @@ function JoinPage() {
                 submit={(application, key) => submit({ application, key })}
                 initial={applicant ?? undefined}
                 // ponytail: pre-launch an applicant only needs to apply, so no login step; the thank-you is its own page.
-                // Her email rides in the history entry's state (handoff.ts), never the URL, for the thanks page's login button.
+                // Her email and name ride in the history entry's state (handoff.ts), never the URL, for the thanks page's login button.
                 // A paid plan while payments are on goes on to step 5, saving a card (membership payments slice B3).
                 // Signed out, the link goes only to her inbox, and the thanks page says so.
-                onSent={(email, answer) => {
+                onSent={(email, answer, name) => {
                   const t = answer && "pay" in answer ? new URL(answer.pay, window.location.origin).searchParams.get("t") : null;
-                  const state = { state: { ...(email ? { applicantEmail: email } : {}), ...(answer && "emailed" in answer ? { payLinkEmailed: true } : {}) } };
+                  const state = { state: { ...handoffState(email, name), ...(answer && "emailed" in answer ? { payLinkEmailed: true } : {}) } };
                   void (t ? navigate({ to: "/join/pay", search: { t }, ...state }) : navigate({ to: "/join/thanks", ...state }));
                 }}
               />

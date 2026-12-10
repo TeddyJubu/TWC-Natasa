@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { rememberPreview } from "@/app/site-preview";
+import { rememberGoogle } from "@/app/google-sign-in";
 
 const auth = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -32,6 +33,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllEnvs();
+  rememberGoogle(undefined);
 });
 
 const fill = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -42,6 +44,8 @@ const quietWarn = () => { const spy = vi.spyOn(console, "warn").mockImplementati
 
 describe("/auth Google sign-in", () => {
   const googleButton = () => screen.queryByRole("button", { name: /continue with google/i });
+  // The server says it has GOOGLE_CLIENT_ID/SECRET (src/app/google-sign-in.ts); each test below that wants it off says so.
+  beforeEach(() => rememberGoogle(true));
 
   it.each([undefined, "", "false", "1", "TRUE"])("is hidden unless VITE_GOOGLE_AUTH is exactly \"true\" (%s)", (value) => {
     vi.stubEnv("VITE_GOOGLE_AUTH", value as string);
@@ -49,6 +53,14 @@ describe("/auth Google sign-in", () => {
     expect(googleButton()).toBeNull();
     expect(screen.queryByText(/or with email/i)).toBeNull();
     expect(screen.getByLabelText(/email/i)).toBeTruthy();
+  });
+
+  it.each([false, undefined])("is hidden when the server can't sign in with Google, whatever the build says (PUB-10; %s)", (server) => {
+    vi.stubEnv("VITE_GOOGLE_AUTH", "true");
+    rememberGoogle(server);
+    renderWithQueries(<Page />);
+    expect(googleButton()).toBeNull();
+    expect(screen.queryByText(/or with email/i)).toBeNull();
   });
 
   it("when on, signs in with Google through Better Auth, landing on /account (errors back on /auth)", async () => {
@@ -115,7 +127,8 @@ describe("/auth", () => {
     ["an unconfirmed address (the right password)", { status: 403, code: "EMAIL_NOT_VERIFIED", message: "Email not verified" }, /confirm your email first\. We’ve just sent a new link/],
     ["any other refusal (a 403 that isn't about the address)", { status: 403, code: "INVALID_ORIGIN", message: "Invalid origin" }, /didn’t match/],
     ["too many wrong passwords for the address", { status: 429, code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account." }, /too many tries for now\. Please wait 15 minutes/i],
-    ["too many sign-ins from one place", { status: 429, message: "Too many requests. Please try again later." }, /too many tries for now/i],
+    // Better Auth's per-IP limit clears in minutes: never the account ceiling's 15 (PUB-12).
+    ["too many sign-ins from one place", { status: 429, message: "Too many requests. Please try again later." }, /^Too many tries\. Please wait a few minutes and try again\.$/],
   ])("says the right thing for %s", async (_label, error, sentence) => {
     auth.signIn.email.mockResolvedValue({ data: null, error });
     renderWithQueries(<Page />);
@@ -199,6 +212,7 @@ describe("/auth", () => {
 
   it("Google that gets no answer says it couldn't reach the server", async () => {
     vi.stubEnv("VITE_GOOGLE_AUTH", "true");
+    rememberGoogle(true);
     quietWarn();
     auth.signIn.social.mockRejectedValue(new TypeError("Failed to fetch"));
     renderWithQueries(<Page />);
@@ -224,7 +238,7 @@ describe("/auth", () => {
     fill(/email/i, "a@x.test");
     submit(/send reset link/i);
     await screen.findByText(/reset link is on its way/i);
-    fireEvent.click(screen.getByRole("button", { name: /back to sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /back to log in/i }));
     expect(screen.queryByText(/reset link is on its way/i)).toBeNull();
   });
 
@@ -330,6 +344,22 @@ describe("/auth", () => {
       search.mockReturnValue({ mode: "signup" });
       renderWithQueries(<Page />);
       await vi.waitFor(() => expect(email().value).toBe("bea@x.test"));
+    });
+
+    it("fills Full name from the name handed on with it, and only on Create account (PUB-8)", async () => {
+      window.history.replaceState({ applicantEmail: "bea@x.test", applicantName: "Bea Reviewer" }, "");
+      renderWithQueries(<Page />);
+      await vi.waitFor(() => expect(email().value).toBe("bea@x.test"));
+      fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
+      await vi.waitFor(() => expect((screen.getByLabelText(/full name/i) as HTMLInputElement).value).toBe("Bea Reviewer"));
+    });
+
+    it("ignores a handed-on name that isn't a short string", async () => {
+      window.history.replaceState({ applicantName: "x".repeat(121) }, "");
+      search.mockReturnValue({ mode: "signup" });
+      renderWithQueries(<Page />);
+      await new Promise((r) => setTimeout(r, 10));
+      expect((screen.getByLabelText(/full name/i) as HTMLInputElement).value).toBe("");
     });
 
     it("ignores a handed-on value that isn't a short string", async () => {
@@ -450,13 +480,13 @@ describe("/auth", () => {
 });
 
 describe("/auth focus", () => {
-  it("moves focus to the Email field when Forgot password? and Back to sign in replace the form", async () => {
+  it("moves focus to the Email field when Forgot password? and Back to log in replace the form", async () => {
     renderWithQueries(<Page />);
     fireEvent.click(screen.getByRole("button", { name: /forgot password\?/i }));
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/email/i)));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/reset your password/i);
     (document.activeElement as HTMLElement).blur();
-    fireEvent.click(screen.getByRole("button", { name: /back to sign in/i }));
+    fireEvent.click(screen.getByRole("button", { name: /back to log in/i }));
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/email/i)));
   });
 });
@@ -489,6 +519,78 @@ describe("/auth after a password reset", () => {
   });
 });
 
+describe("/auth's own check before sending (PUB-6)", () => {
+  it("an empty Create account names each field under it, marks it invalid, focuses the first and sends nothing", async () => {
+    search.mockReturnValue({ mode: "signup" });
+    renderWithQueries(<Page />);
+    const form = screen.getByRole("button", { name: /^create account$/i }).closest("form")!;
+    expect(form.noValidate).toBe(true);
+    submit(/^create account$/i);
+    const name = screen.getByLabelText(/full name/i), email = screen.getByLabelText(/^email/i), password = screen.getByLabelText(/^password/i);
+    for (const [input, words] of [[name, "Please tell us your name."], [email, "Please enter your email."], [password, "Please choose a password of at least 8 characters."]] as const) {
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      const ids = input.getAttribute("aria-describedby")!.split(" ");
+      expect(ids.map((id) => document.getElementById(id)?.textContent)).toContain(words);
+    }
+    expect(password.getAttribute("aria-describedby")).toContain("password-hint");
+    expect(document.activeElement).toBe(name);
+    expect(auth.signUp.email).not.toHaveBeenCalled();
+  });
+
+  it("a short password or an address that isn't one is caught before sign-up; once right, it sends", async () => {
+    search.mockReturnValue({ mode: "signup" });
+    auth.signUp.email.mockResolvedValue({ data: { token: null, user: { id: "u1" } }, error: null });
+    renderWithQueries(<Page />);
+    fill(/full name/i, "Rosa");
+    fill(/^email/i, "rosa-at-x");
+    fill(/^password/i, "short");
+    submit(/^create account$/i);
+    expect(screen.getByText("Please check your email: it should look like name@example.com.")).toBeTruthy();
+    expect(screen.getByText("Please choose a password of at least 8 characters.")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText(/^email/i));
+    expect(screen.getByLabelText(/full name/i).getAttribute("aria-invalid")).toBeNull();
+    fill(/^email/i, "rosa@x.test");
+    fill(/^password/i, "longenough");
+    submit(/^create account$/i);
+    await vi.waitFor(() => expect(auth.signUp.email).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/please check your email/i)).toBeNull();
+  });
+
+  it("Log in asks for both fields, but leaves a short password to the server; the messages go with a tab switch", () => {
+    renderWithQueries(<Page />);
+    submit(/^log in$/i);
+    expect(screen.getByText("Please enter your email.")).toBeTruthy();
+    expect(screen.getByText("Please enter your password.")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText(/^email/i));
+    expect(auth.signIn.email).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
+    expect(screen.queryByText(/please enter your/i)).toBeNull();
+  });
+});
+
+describe("/auth's tab title (PUB-3)", () => {
+  const titles = () => (Route.options.head as (c: { match: { search: object } }) => { meta: { title?: string }[] });
+  it("names the form in the URL's mode, and follows the tabs and the code step", async () => {
+    expect(titles()({ match: { search: {} } }).meta[0]!.title).toBe("Member Sign In — The Women’s Collective");
+    expect(titles()({ match: { search: { mode: "signup" } } }).meta[0]!.title).toBe("Create Account — The Women’s Collective");
+    expect(titles()({ match: { search: { mode: "forgot" } } }).meta[0]!.title).toBe("Reset Password — The Women’s Collective");
+    renderWithQueries(<Page />);
+    expect(document.title).toBe("Member Sign In — The Women’s Collective");
+    fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
+    expect(document.title).toBe("Create Account — The Women’s Collective");
+    fireEvent.click(screen.getByRole("tab", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
+    expect(document.title).toBe("Reset Password — The Women’s Collective");
+    fireEvent.click(screen.getByRole("button", { name: /back to log in/i }));
+    auth.signIn.email.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
+    fill(/^email/i, "ada@x.test");
+    fill(/^password/i, "correct horse");
+    submit(/^log in$/i);
+    await screen.findByRole("heading", { name: /enter your code/i });
+    expect(document.title).toBe("Enter Your Code — The Women’s Collective");
+  });
+});
+
 describe("/auth two-step sign-in (audit A-23)", () => {
   async function toCodeStep() {
     auth.signIn.email.mockResolvedValue({ data: { twoFactorRedirect: true, twoFactorMethods: ["totp"] }, error: null });
@@ -504,7 +606,7 @@ describe("/auth two-step sign-in (audit A-23)", () => {
     expect(emitted).toEqual([]);
     auth.$fetch.mockResolvedValue({ data: { token: "t" }, error: null });
     fill(/^code$/i, "123 456");
-    submit(/^sign in$/i);
+    submit(/^log in$/i);
     await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
     expect(auth.$fetch).toHaveBeenCalledWith("/two-factor/verify-totp", { method: "POST", body: { code: "123456" } });
   });
@@ -513,13 +615,19 @@ describe("/auth two-step sign-in (audit A-23)", () => {
     await toCodeStep();
     auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "INVALID_CODE", status: 401 } });
     fill(/^code$/i, "000000");
-    submit(/^sign in$/i);
+    submit(/^log in$/i);
     expect((await screen.findByRole("alert")).textContent).toMatch(/didn’t work/);
     expect(emitted).toEqual([]);
-    fireEvent.click(screen.getByRole("button", { name: /use a backup code/i }));
+    // The disabled button dropped focus to the page: it goes back to the code, which names its error (ADM-6 d).
+    const code = screen.getByLabelText(/^code$/i);
+    await vi.waitFor(() => expect(document.activeElement).toBe(code));
+    expect(code.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+    const toBackup = screen.getByRole("button", { name: /use a backup code/i });
+    expect(toBackup.className).toMatch(/\bmin-h-11\b/); // a 44px target on a phone (ADM-11)
+    fireEvent.click(toBackup);
     auth.$fetch.mockResolvedValueOnce({ data: { token: "t" }, error: null });
     fill(/backup code/i, "abcde-fghij");
-    submit(/^sign in$/i);
+    submit(/^log in$/i);
     await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
     expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-backup-code", { method: "POST", body: { code: "abcde-fghij" } });
   });

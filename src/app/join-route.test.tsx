@@ -59,7 +59,7 @@ const inserts = () => fake.calls.filter(([name]) => name === "/api/applications"
 /** The live /join moves on to its own thank-you page once the application is in. */
 const thanks = () => (navigate.mock.calls.length ? navigate : null);
 /** Her email rides along in the history state (for the thanks page's login button), never in the URL. */
-const sentToThanks = () => waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/join/thanks", state: { applicantEmail: "rosa@x.test" } }));
+const sentToThanks = () => waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/join/thanks", state: { applicantEmail: "rosa@x.test", applicantName: "Rosa Diaz" } }));
 // Mutations call their server function asynchronously; let that settle.
 const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
 
@@ -128,11 +128,11 @@ describe("/join", () => {
       expect(next.textContent).not.toMatch(/\bdays?\b|\bweeks?\b|\$|\bpa(y|id)|\bfees?\b|\bprices?\b|\bfree\b/i);
     });
 
-    it("links only to Create account (bare chrome otherwise), with her email in the history state, not the URL", async () => {
-      window.history.replaceState({ applicantEmail: "rosa@x.test" }, "");
+    it("links only to Create account (bare chrome otherwise), with her email and name in the history state, not the URL", async () => {
+      window.history.replaceState({ applicantEmail: "rosa@x.test", applicantName: "Rosa Diaz" }, "");
       await showThanks();
       const login = screen.getByRole("link", { name: /create your login/i });
-      await waitFor(() => expect(login.getAttribute("data-state")).toBe(JSON.stringify({ applicantEmail: "rosa@x.test" })));
+      await waitFor(() => expect(login.getAttribute("data-state")).toBe(JSON.stringify({ applicantEmail: "rosa@x.test", applicantName: "Rosa Diaz" })));
       expect(login.getAttribute("href")).toBe("/auth?mode=signup");
       expect(screen.queryAllByRole("link").filter((a) => !a.closest(".twc-footer")).map((a) => a.getAttribute("href"))).toEqual(["#main", "/auth?mode=signup"]);
     });
@@ -225,7 +225,7 @@ describe("/join", () => {
     const alert = await screen.findByRole("alert");
     type(/^email address$/i, "rosa.d@x.test");
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/join/thanks", state: { applicantEmail: "rosa.d@x.test" } }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/join/thanks", state: { applicantEmail: "rosa.d@x.test", applicantName: "Rosa Diaz" } }));
     const [first, second] = inserts() as [string, { email: string }, Record<string, string>][];
     expect(second[1].email).toBe("rosa.d@x.test");
     expect(second[2]["Idempotency-Key"]).not.toBe(first[2]["Idempotency-Key"]);

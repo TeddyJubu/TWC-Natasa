@@ -51,6 +51,8 @@ describe("/constellations", () => {
     const bands = [...main().querySelectorAll("details.twc-cband")];
     expect(bands.map((b) => b.querySelector(".twc-cband__name")!.textContent)).toEqual(
       ["North Brooklyn", "Western Queens", "Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"]);
+    // The index and short code ("Nº1NB") are drawn, never read out as letters before the band's name (PUB-14).
+    for (const b of bands) expect(b.querySelector(".twc-cband__no")!.getAttribute("aria-hidden")).toBe("true");
     const nb = within(bands[0] as HTMLElement);
     expect(nb.getByAltText("Cleo Sample").getAttribute("src")).toBe("/media/roster/cleo.webp");
     expect(nb.getByText("Kiln")).toBeTruthy();
@@ -246,6 +248,26 @@ describe("/leadership", () => {
     expect(screen.getByRole("heading", { level: 3, name: "Wren Example" })).toBeTruthy();
     expect(screen.getAllByRole("heading", { level: 3, name: "Open seat" })).toHaveLength(2);
     expect(screen.getAllByRole("link", { name: "Apply for this seat" })[0].getAttribute("href")).toBe("/contact");
+  });
+
+  // Below 1100px the team list sits under the portraits: a pick whose team starts above the screen brings its heading
+  // into view (PUB-5); beside the list, nothing moves.
+  it("brings the picked team into view when it starts above the screen, and only then", async () => {
+    show(Leadership, ROSTER);
+    const team = screen.getByRole("heading", { level: 2 }).parentElement!;
+    const scrolled: unknown[] = [];
+    team.scrollIntoView = (o?: unknown) => void scrolled.push(o);
+    let top = -400;
+    team.getBoundingClientRect = () => ({ top }) as DOMRect;
+    fireEvent.click(screen.getByRole("button", { name: "Advisory Council" }));
+    await vi.waitFor(() => expect(scrolled).toHaveLength(1));
+    expect(scrolled[0]).toMatchObject({ block: "start" });
+    top = 120;
+    fireEvent.click(screen.getByRole("button", { name: "Awards Committee" }));
+    await new Promise((r) => requestAnimationFrame(r));
+    await new Promise((r) => requestAnimationFrame(r));
+    expect(scrolled).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 2, name: "Awards Committee" })).toBeTruthy();
   });
 
   it("with no roster names nobody", () => {

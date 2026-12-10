@@ -10,7 +10,7 @@ import { Icon } from "./twc";
 const QUICK = [
   { label: "Events", to: "/events" },
   { label: "Join", to: "/join" },
-  { label: "Sign in", to: "/account" },
+  { label: "Log in", to: "/account" },
 ] as const;
 
 /** The canvas page head on its own: an eyebrow, the h1, a message and the actions, with the mark at the side.
@@ -45,13 +45,13 @@ export function NotFound() {
   return <NotFoundPage />;
 }
 
-// `returnTo` (a member's page, which answers a visitor with this 404) makes Sign in come back to it; only a same-site
+// `returnTo` (a member's page, which answers a visitor with this 404) makes Log in come back to it; only a same-site
 // path that is not sign-in or an API is taken (`signInNext`), anything else keeps the plain /account.
 export function NotFoundPage({ returnTo }: { returnTo?: string }) {
   const { pathname, href } = useLocation();
   const underEvents = pathname.startsWith("/events/");
   const back = signInNext(returnTo);
-  const quick = back ? QUICK.map((l) => (l.label === "Sign in" ? { ...l, to: `/auth?next=${encodeURIComponent(back)}` } : l)) : QUICK;
+  const quick = back ? QUICK.map((l) => (l.label === "Log in" ? { ...l, to: `/auth?next=${encodeURIComponent(back)}` } : l)) : QUICK;
   return (
     <StatusPage
       script="page not found"
@@ -65,7 +65,7 @@ export function NotFoundPage({ returnTo }: { returnTo?: string }) {
         {quick.map((l, i) => (
           <React.Fragment key={l.to}>
             {i > 0 && <span aria-hidden>·</span>}
-            <a href={l.to} className="twc-inlink">{l.label}</a>
+            <a href={l.to} className="twc-inlink twc-hit">{l.label}</a>
           </React.Fragment>
         ))}
       </nav>

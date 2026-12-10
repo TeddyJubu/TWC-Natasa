@@ -107,7 +107,7 @@ export function Choices({ name, legend, options, type = "checkbox", hint, option
                 name={name}
                 value={value}
                 defaultChecked={defaultValue === value}
-                aria-invalid={formError && type === "checkbox" ? true : undefined}
+                aria-invalid={message ? true : undefined}
                 aria-describedby={message && (i === 0 || formError) ? errorId : undefined}
                 onInvalid={i === 0 && required ? () => setInvalid(true) : undefined}
                 onChange={onChange}

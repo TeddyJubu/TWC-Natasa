@@ -222,16 +222,21 @@ describe("security headers", () => {
     vi.stubEnv("DEV", true);
     vi.stubEnv("APP_URL", "https://club.test/");
     vi.stubEnv("SITE_PIN", "");
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    vi.stubEnv("GOOGLE_CLIENT_SECRET", "");
     const dev = responseOf(await run(securityHeadersMiddleware, new Request("https://example.com/"), "router", new Response("ok"), seen));
     expect(dev.headers.get("Content-Security-Policy")).toBe(contentSecurityPolicy({ inline: true }));
     vi.stubEnv("SITE_PIN", "1234");
+    vi.stubEnv("GOOGLE_CLIENT_ID", "id");
+    vi.stubEnv("GOOGLE_CLIENT_SECRET", "secret");
     await run(securityHeadersMiddleware, new Request("https://example.com/"), "router", new Response("ok"), seen);
-    // A page also gets the site's origin, APP_URL, for its canonicals (src/app/site-url.ts, audit A-20), and whether the
-    // PIN is on (src/app/site-preview.ts), read per request, so unsetting SITE_PIN needs no rebuild.
+    // A page also gets the site's origin, APP_URL, for its canonicals (src/app/site-url.ts, audit A-20), whether the
+    // PIN is on (src/app/site-preview.ts), read per request, so unsetting SITE_PIN needs no rebuild, and whether Google
+    // sign-in is configured (src/app/google-sign-in.ts, PUB-10).
     expect(seen).toEqual([
       { context: { nonce: undefined, page: {} } },
-      { context: { nonce: undefined, page: {}, site: "https://club.test", preview: false } },
-      { context: { nonce: undefined, page: {}, site: "https://club.test", preview: true } },
+      { context: { nonce: undefined, page: {}, site: "https://club.test", preview: false, google: false } },
+      { context: { nonce: undefined, page: {}, site: "https://club.test", preview: true, google: true } },
     ]);
     vi.unstubAllEnvs();
   });
