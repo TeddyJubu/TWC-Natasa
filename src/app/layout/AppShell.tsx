@@ -165,14 +165,14 @@ export type Who = { name: string; avatar?: string };
 /**
  * The page head atop the column (canvas .phd: a giant heavy condensed title over a hairline ink rule; sticky from lg,
  * where it shrinks to a bar; on phones the menu bar is the one that sticks) and who is signed in. `heading` makes the title
- * the page's h1 (pages whose body has no other h1).
+ * the page's h1 (pages whose body has no other h1). `wide` spans the whole column, over a page whose body does (Mail).
  */
-export function TopBar({ title, heading, who }: { title: string; heading?: boolean; who?: Who }) {
+export function TopBar({ title, heading, who, wide }: { title: string; heading?: boolean; who?: Who; wide?: boolean }) {
   const Title = heading ? "h1" : "p";
   const bar = React.useRef<HTMLDivElement>(null);
   useKeptClear(bar);
   return (
-    <div ref={bar} className="air-panel z-20 flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b border-ink px-4 pt-8 pb-4 sm:px-8 lg:sticky lg:top-0 lg:max-w-250 lg:pt-12">
+    <div ref={bar} className={cn("air-panel z-20 flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b border-ink px-4 pt-8 pb-4 sm:px-8 lg:sticky lg:top-0 lg:pt-12", !wide && "lg:max-w-250")}>
       <Title className="air-title min-w-0 truncate text-ink">{title}</Title>
       {who && (
         <div className="mb-1 flex min-w-0 items-center gap-2">
@@ -197,7 +197,7 @@ export function AreaTabs({ page }: { page: ShellPage }) {
   const sections = area?.sections.filter((s) => s !== "mail" || mailOn) ?? [];
   if (!area || sections.length + (area.forms ? 1 : 0) < 2) return null;
   const cls = (current: boolean) => cn(
-    "-mb-px inline-flex min-h-11 items-center border-b-2 px-0.5 text-sm transition-colors duration-150 motion-reduce:transition-none", ring,
+    "-mb-px inline-flex min-h-11 min-w-11 items-center justify-center border-b-2 px-0.5 text-sm transition-colors duration-150 motion-reduce:transition-none", ring,
     current ? "border-ink font-semibold text-ink" : "border-transparent font-medium text-app-muted hover:text-ink",
   );
   return (
