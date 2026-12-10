@@ -179,6 +179,9 @@ describe("every email in the layout", () => {
     expect(html).toContain('href="https://example.org/x"');
     expect(html).toContain("</a>).");
     expect(html).toContain('href="https://example.org/it&#39;s"');
+    const letter = emailHtml({ to: "a@b.test", subject: "S", text: "Open “\nhttps://club.test/events/supper-club”", look: { reply: true } });
+    expect(letter).toContain('href="https://club.test/events/supper-club"');
+    expect(letter).toContain("</a>”");
   });
 
   it("reads back only the look's own fields, and renders a mail with none (a row from before 0072) plainly", () => {

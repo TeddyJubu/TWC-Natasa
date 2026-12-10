@@ -74,12 +74,12 @@ const link = (href: string, label: string, style = "") =>
   `<a href="${esc(href)}" class="lnk" style="color:${C.cobalt};text-decoration:underline;${style}">${label}</a>`;
 
 /** One line of text, escaped, each address in it linked as itself. */
-function inline(line: string): string {
+function inline(line: string, style = WRAP): string {
   let out = "";
   let at = 0;
   for (const m of line.matchAll(URL_RE)) {
     const url = trimUrl(m[0]);
-    out += esc(line.slice(at, m.index)) + link(url, esc(url), WRAP);
+    out += esc(line.slice(at, m.index)) + link(url, esc(url), style);
     at = m.index + url.length;
   }
   return out + esc(line.slice(at));
@@ -213,7 +213,7 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
       flush();
       if (l === primary) out.push(button(l.url, l.label ?? look.button!));
       else if (l.label !== null) out.push(`<p class="ink" style="${PL}">${link(l.url, esc(l.label), TAP)}</p>`);
-      else out.push(`<p class="ink" style="${PL}">${link(l.url, esc(l.url), TAP + WRAP)}</p>`);
+      else out.push(`<p class="ink" style="${PL}">${inline(l.raw.trim(), TAP + WRAP)}</p>`);
     }
     flush();
     return out.join("");
