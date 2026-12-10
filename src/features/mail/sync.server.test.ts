@@ -114,6 +114,23 @@ describe("syncGmail", () => {
     expect(db.prepare("select inbox, unread, starred from gmail_messages where id = 'old'").get()).toEqual({ inbox: 0, unread: 0, starred: 1 });
   });
 
+  it("never stores again a held row erased while its refresh waited (an account deleted mid-copy)", async () => {
+    gmail.add({ ...msg("old", "info@thewomenscollective.club"), date: 1_700_000_000_000 }, { ...msg("new", "info@thewomenscollective.club"), date: 1_765_000_000_000 });
+    await syncGmail(db);
+    gmail.list = (m) => m.id !== "old";
+    db.prepare("update gmail_state set history_id = null").run();
+    gmail.fail = (c) => (c.url.pathname.endsWith("/messages/old") ? FakeGmail.quota403() : null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await syncGmail(db);
+    db.prepare("delete from gmail_messages where id = 'old'").run();
+    gmail.fail = null;
+    gmail.clock = quietUntilAt();
+    await syncGmail(db);
+    expect(gmail.api()).toContain("GET /messages/old");
+    expect(cachedIds()).toEqual(["new"]);
+    expect(gmailState(db)?.history_id).not.toBeNull();
+  });
+
   it("copies Spam and Trash in the first copy, with the star, and never keeps a draft", async () => {
     gmail.add(
       msg("s", "info@thewomenscollective.club", ["SPAM"]), msg("t", "info@thewomenscollective.club", ["TRASH", "STARRED"]),
