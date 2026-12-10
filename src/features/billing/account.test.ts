@@ -275,6 +275,7 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     expect(mail).toMatchObject({ recipient: "rosa@x.test", subject: "Please confirm your membership price" });
     expect(mail!.body).toContain("Your price has changed since you saved your card: it was free until January 1, 2028, then $250 a year, and it is now $250 a year.");
     expect(mail!.body).toMatch(/https:\/\/club\.test\/join\/pay\?t=/);
+    expect(JSON.parse(one<{ look: string }>("select look from outbox where topic = ?", `reconfirm:${application}`).look)).toEqual({ kind: "payment.reconfirm", button: "Save your card" });
     expect(card()).toBe("reconfirm");
     expect(quote().changed).toBe("Your price has changed since you saved your card: it was free until January 1, 2028, then $250 a year, and it is now $250 a year.");
     // Her card stays saved; saving it again on the link confirms the new terms, and that start goes ahead.

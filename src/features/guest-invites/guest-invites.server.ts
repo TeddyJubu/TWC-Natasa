@@ -106,7 +106,7 @@ export function invitationEmail(member: string, guest: string, event: CalEvent, 
       `Hi ${firstName(guest)},`,
       `${who}, a member of The Women's Collective, has invited you as her guest to ${oneLine(event.title)}.`,
       `When: ${formatRange(event.startTime, event.endTime, event.timeZone, "en-US")}${where ? `\nWhere: ${oneLine(where)}` : ""}`,
-      `Your first visit is free. To come, open your invitation, read the guest waiver and accept it: ${url}\nIt works once, until the event starts.`,
+      `Your first visit is free. To come, open your invitation, read the guest waiver and accept it:\n${url}\nIt works once, until the event starts.`,
       "You’re getting this because a member gave this address to invite you. If you don’t know her, you can ignore it.",
       "The Women's Collective\n",
     ].join("\n\n"),
@@ -146,7 +146,7 @@ export async function inviteGuest({ db, actor }: Ctx, input: unknown): Promise<B
       values (?, 'guest', ?, ?, ?, ?) returning id`).get(me.id, hashToken(token), me.id, at, new Date(Date.parse(event.startTime)).toISOString()) as { id: string };
     const { id } = db.prepare(`insert into guest_invitations (member_id, link_id, event_uid, guest_name, guest_email, created_at)
       values (?, ?, ?, ?, ?, ?) returning id`).get(me.id, link.id, uid, name, email, at) as { id: string };
-    notify(db, { kind: "guest.invitation", to: email, ...invitationEmail(member, name, event, `${appUrl()}/guest#token=${token}`), topic: topic(id) });
+    notify(db, { kind: "guest.invitation", to: email, ...invitationEmail(member, name, event, `${appUrl()}/guest#token=${token}`), topic: topic(id), button: "Accept the invitation" });
     logAudit(db, { actor: me.id, kind: "guest.invited", subject: { type: "guest_invitation", id }, detail: { event: uid } });
   });
   return { state: "invited", title: event.title, guest: { name, email }, acceptedAt: null };

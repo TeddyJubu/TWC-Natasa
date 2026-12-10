@@ -7,7 +7,7 @@ import { DECLINE_SUBJECT, declineText } from "@/features/admin/decline-email";
 import { emailSamples } from "@/test/email-samples";
 import { openDb } from "./db";
 import { sendEmail, type Email } from "./email";
-import { emailHtml, parseText, readLook } from "./email-layout";
+import { BUTTON_MAX, emailHtml, parseText, readLook } from "./email-layout";
 import { EMAIL_LOGO_PNG_BASE64 } from "./email-logo";
 import { enqueueEmail, runOutbox } from "./outbox";
 
@@ -87,6 +87,62 @@ describe("every email in the layout", () => {
     expect(emailHtml(confirm)).toMatch(/href="https:\/\/club.test\/confirm-email#token=sample" class="btn-a"[^>]*>Confirm your email<\/a>/);
   });
 
+  it("keeps a clause a linked phrase, never a two-line pill on a phone: a button's label is short (TWCN-21 EML-2)", () => {
+    for (const { name, mail } of emailSamples()) {
+      const label = /class="btn-a"[^>]*>([^<]*)<\/a>/.exec(emailHtml(mail))?.[1];
+      if (label !== undefined) expect(decode(label).length, `${name}: ${label}`).toBeLessThanOrEqual(BUTTON_MAX);
+    }
+    const clauses = {
+      "event.rsvp_confirmation": "To change your answer, open your link",
+      "headshot.requested": "We'll confirm the time on your account",
+      "admin.spotlight": "Read it in the Spotlight answers card",
+      "admin.spot_open": "Add the first in line from the event's page",
+    };
+    for (const [name, clause] of Object.entries(clauses)) {
+      const html = emailHtml(emailSamples().find((s) => s.name === name)!.mail);
+      expect(html, name).not.toContain('class="btn-a"');
+      expect(decode(html), name).toMatch(new RegExp(`class="lnk"[^>]*>${clause.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</a>`));
+    }
+  });
+
+  it("gives the one action of an invitation, a price reconfirmation, a failed payment and an application its labelled pill (TWCN-21 EML-3)", () => {
+    const pills = {
+      "guest.invitation": ["https://club.test/guest#token=sample", "Accept the invitation"],
+      "payment.reconfirm": ["https://club.test/pay#t=sample", "Save your card"],
+      "payment.failed": ["https://club.test/account", "Update your card"],
+      "application.received": ["https://club.test/auth?mode=signup", "Create your login"],
+    };
+    for (const [name, [href, label]] of Object.entries(pills)) {
+      const html = emailHtml(emailSamples().find((s) => s.name === name)!.mail);
+      expect(html.match(/class="btn-a"/g), name).toHaveLength(1);
+      expect(decode(html), name).toContain(`href="${href}" class="btn-a"`);
+      expect(html, name).toMatch(new RegExp(`class="btn-a"[^>]*>${label}</a>`));
+    }
+  });
+
+  it("lets an address move to its own line before it breaks, and never breaks one mid-word where it had room (TWCN-21 EML-1)", () => {
+    for (const { name, mail } of emailSamples()) {
+      const html = emailHtml(mail);
+      expect(html, name).not.toContain("break-all");
+      for (const m of html.matchAll(/<a [^>]*style="([^"]*)"[^>]*>https?:\/\/[^<]*<\/a>/g)) expect(m[1], name).toContain("overflow-wrap:anywhere;word-break:break-word;");
+    }
+  });
+
+  it("makes every link that stands alone on its line a 44px tap target: a paragraph's, a list item's and the footer's (TWCN-21 EML-4)", () => {
+    const tap = "display:inline-block;padding:12px 0;";
+    let seenFooter = 0;
+    for (const { name, mail } of emailSamples()) {
+      const html = emailHtml(mail);
+      for (const m of html.matchAll(/<(p|li) [^>]*>(<a [^>]*class="lnk"[^>]*>[^<]*<\/a>)<\/\1>/g)) expect(m[2], name).toContain(tap);
+      for (const m of html.matchAll(/<p class="muted" style="([^"]*)"><a [^>]*style="([^"]*)"/g)) {
+        expect(m[2], name).toContain(tap);
+        expect(m[1], name).toMatch(/^margin:0;/);
+        seenFooter++;
+      }
+    }
+    expect(seenFooter).toBeGreaterThan(0);
+  });
+
   it("draws a person's initials, never her portrait, and the group's name otherwise", () => {
     const coffee = emailSamples().find((s) => s.name === "message.coffee")!.mail;
     expect(emailHtml(coffee)).toMatch(/class="badge"[^>]*>BR<\/td>/);
@@ -123,6 +179,9 @@ describe("every email in the layout", () => {
     expect(html).toContain('href="https://example.org/x"');
     expect(html).toContain("</a>).");
     expect(html).toContain('href="https://example.org/it&#39;s"');
+    const letter = emailHtml({ to: "a@b.test", subject: "S", text: "Open “\nhttps://club.test/events/supper-club”", look: { reply: true } });
+    expect(letter).toContain('href="https://club.test/events/supper-club"');
+    expect(letter).toContain("</a>”");
   });
 
   it("reads back only the look's own fields, and renders a mail with none (a row from before 0072) plainly", () => {
