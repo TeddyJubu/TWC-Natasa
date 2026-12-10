@@ -63,12 +63,15 @@ export function MailPanel() {
   const [openId, setOpenId] = React.useState<string | null>(null);
   const [compose, setCompose] = React.useState<ComposeWhat | null>(null);
   // Unsent replies live here, by conversation, so reading another one, searching or changing mailbox keeps them; so do
-  // a closed Compose's and Forward's (the open one guards its own).
+  // a closed Compose's and Forward's. The open editor guards its own words; while they are unsaved it is the one guard
+  // (one question on leaving), else this one covers the replies and every other kept draft.
   const [drafts, setDrafts] = React.useState<Record<string, string>>({});
   const [kept, setKept] = React.useState<Record<string, ComposeDraft>>({});
+  const [editing, setEditing] = React.useState(false);
   const replying = Object.values(drafts).some((text) => text.trim() !== "");
-  const keeping = !compose && Object.values(kept).some(hasWords);
-  useUnsavedGuard(replying || keeping, keeping && !replying ? "your message" : "your reply");
+  const open = compose ? draftKey(compose) : null;
+  const keeping = Object.entries(kept).some(([key, draft]) => key !== open && hasWords(draft));
+  useUnsavedGuard(!editing && (replying || keeping), keeping && !replying ? "your message" : "your reply");
   React.useEffect(() => {
     const wait = setTimeout(() => setQ(typed.trim()), 400);
     return () => clearTimeout(wait);
@@ -86,7 +89,11 @@ export function MailPanel() {
     pickView: (next) => { setView(next); setOpenId(null); },
     setShow, setTyped, search: () => setQ(typed.trim()), setOrder, open: setOpenId,
     compose: () => setCompose({ kind: "compose" }),
-    forward: (id, subject) => setCompose({ kind: "forward", id, subject }),
+    // A Forward kept for an earlier message of the conversation (a reply has come in since) opens for that message.
+    forward: (id, subject, earlier) => {
+      const resume = [id, ...[...earlier].reverse()].find((m) => hasWords(kept[draftKey({ kind: "forward", id: m, subject })]));
+      setCompose({ kind: "forward", id: resume ?? id, subject });
+    },
     draftFor,
   };
   return (
@@ -106,7 +113,7 @@ export function MailPanel() {
             </>
           )}
       {compose && (
-        <ComposeDialog key={draftKey(compose)} what={compose} kept={kept[draftKey(compose)]} onClose={(keep) => {
+        <ComposeDialog key={draftKey(compose)} what={compose} kept={kept[draftKey(compose)]} onDirty={setEditing} onClose={(keep) => {
           const at = draftKey(compose);
           setKept((all) => {
             const next = { ...all };
@@ -125,7 +132,7 @@ type MailState = {
   view: MailView; show: Show; typed: string; q: string; order: MailOrder; openId: string | null;
   pickView: (view: MailView) => void; setShow: (show: Show) => void; setTyped: (typed: string) => void; search: () => void;
   setOrder: (order: MailOrder) => void; open: (id: string | null) => void; compose: () => void;
-  forward: (id: string, subject: string) => void; draftFor: (key: string) => Draft;
+  forward: (id: string, subject: string, earlier: string[]) => void; draftFor: (key: string) => Draft;
 };
 
 function Connect({ overview }: { overview: MailOverview }) {

@@ -472,6 +472,59 @@ describe("MailPanel", () => {
     expect((within(dialog).getByLabelText("Your note (optional)") as HTMLTextAreaElement).value).toBe("For the panel");
   });
 
+  it("can't be closed while it sends, so a sent message is never kept as a draft", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    const dialog = await screen.findByRole("dialog", { name: "New message" });
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "lena@example.test" } });
+    fireEvent.change(within(dialog).getByLabelText("Subject"), { target: { value: "Spring salon" } });
+    fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "Join us?" } });
+    let answer!: (value: unknown) => void;
+    fake.results = [new Promise((resolve) => { answer = resolve; }), overview()];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    const cancel = await within(dialog).findByRole("button", { name: "Cancel" });
+    await waitFor(() => expect((cancel as HTMLButtonElement).disabled).toBe(true));
+    expect((within(dialog).getByRole("button", { name: "Close" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(within(dialog).getByLabelText("Message"), { key: "Escape" });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "New message" })).toBeTruthy();
+    answer({ sent: true, copied: true });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    const again = await screen.findByRole("dialog", { name: "New message" });
+    expect((within(again).getByLabelText("To") as HTMLInputElement).value).toBe("");
+  });
+
+  it("keeps guarding a kept draft while another editor is open blank, and reopens a Forward kept for an earlier message", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    let article = await openB();
+    fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
+    let dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
+    fireEvent.change(within(dialog).getByLabelText("Your note (optional)"), { target: { value: "For the panel" } });
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    await screen.findByRole("dialog", { name: "New message" });
+    expect(guard).toHaveBeenLastCalledWith(true, "your message");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // A reply has come in since: the conversation's newest is b3 now, and Forward opens the draft kept for b.
+    fake.results = [thread([detail("c")], { threadId: "t-c", subject: "About c" })];
+    fireEvent.click(screen.getByRole("button", { name: /ana@x\.test/ }));
+    await screen.findByRole("article", { name: "About c" });
+    article = await openB(thread([detail("b1"), detail("b2"), detail("b"), detail("b3")]));
+    fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
+    dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
+    expect((within(dialog).getByLabelText("Your note (optional)") as HTMLTextAreaElement).value).toBe("For the panel");
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "lena@example.test" } });
+    fake.results = [{ sent: true, copied: true, attachments: 0 }, overview()];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Forward" }));
+    await within(dialog).findByRole("button", { name: "Done" });
+    expect(calls("forwardMailFn")).toEqual([["forwardMailFn", { id: "b", to: "lena@example.test", text: "For the panel" }]]);
+  });
+
   it("sizes the panes with two named splitters the keyboard moves", async () => {
     // jsdom lays nothing out: the panes share a 1200px row, as at 1440px beside the sidebar.
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, top: 0, left: 0, right: 1200, bottom: 700, width: 1200, height: 700, toJSON: () => ({}) });

@@ -24,7 +24,7 @@ const menuItem = "flex min-h-11 cursor-default items-center gap-2.5 border-t bor
 
 export function MailReader({ id, row, draftFor, onForward, onClose }: {
   id: string; row: MailSummary | undefined; draftFor: (key: string) => Draft;
-  onForward: (id: string, subject: string) => void; onClose: () => void;
+  onForward: (id: string, subject: string, earlier: string[]) => void; onClose: () => void;
 }) {
   const qc = useQueryClient();
   const thread = useQuery(mailThreadQuery(id));
@@ -47,7 +47,7 @@ export function MailReader({ id, row, draftFor, onForward, onClose }: {
 
 function Conversation({ id, messages, subject, link, draft, onForward, onClose }: {
   id: string; messages: MailDetail[]; subject: string; link: string; draft: Draft;
-  onForward: (id: string, subject: string) => void; onClose: () => void;
+  onForward: (id: string, subject: string, earlier: string[]) => void; onClose: () => void;
 }) {
   const latest = messages.at(-1)!;
   const earlier = messages.slice(0, -1);
@@ -83,7 +83,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
         <span aria-hidden className="mx-1 h-6 w-px bg-air-rule max-lg:hidden" />
         {canReply && <ActionButton icon="reply" label="Reply" onClick={() => replyWith(false)} />}
         {canAll && <ActionButton icon="reply-all" label="Reply all" onClick={() => replyWith(true)} />}
-        {place === "mail" && <ActionButton icon="forward" label="Forward" onClick={() => onForward(latest.id, subject)} />}
+        {place === "mail" && <ActionButton icon="forward" label="Forward" onClick={() => onForward(latest.id, subject, earlier.map((m) => m.id))} />}
         <Menu>
           <MenuTrigger aria-label="More" title="More" className={cn(iconButton, "ml-auto")}><Icon name="ellipsis" className="size-4.5" /></MenuTrigger>
           <MenuContent align="end" sideOffset={6} className="z-30 min-w-52 bg-air-paper shadow-air-menu">

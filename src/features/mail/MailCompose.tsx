@@ -31,7 +31,9 @@ function check(draft: ComposeDraft, forward: boolean): Partial<Record<Field, str
   return wrong;
 }
 
-export function ComposeDialog({ what, kept, onClose }: { what: ComposeWhat; kept?: ComposeDraft; onClose: (keep: ComposeDraft | null) => void }) {
+export function ComposeDialog({ what, kept, onDirty, onClose }: {
+  what: ComposeWhat; kept?: ComposeDraft; onDirty?: (dirty: boolean) => void; onClose: (keep: ComposeDraft | null) => void;
+}) {
   const forward = what.kind === "forward";
   const [draft, setDraft] = React.useState<ComposeDraft>(kept ?? EMPTY_DRAFT);
   const [wrong, setWrong] = React.useState<Partial<Record<Field, string>>>({});
@@ -42,12 +44,16 @@ export function ComposeDialog({ what, kept, onClose }: { what: ComposeWhat; kept
   const send = forward ? pass : compose;
   const dirty = !done && hasWords(draft);
   useUnsavedGuard(dirty, "your message");
+  React.useEffect(() => { onDirty?.(dirty); }, [dirty, onDirty]);
+  React.useEffect(() => () => onDirty?.(false), [onDirty]);
   const set = (field: Field) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const value = e.currentTarget.value;
     setDraft((d) => ({ ...d, [field]: value }));
     if (wrong[field]) setWrong((w) => ({ ...w, [field]: undefined }));
   };
+  // While it is sending, nothing closes it: the outcome lands here, and a sent message is never kept as a draft.
   const leave = () => {
+    if (send.isPending) return;
     if (!dirty) { onClose(null); return; }
     if (asking.current) return;
     asking.current = true;
@@ -74,11 +80,11 @@ export function ComposeDialog({ what, kept, onClose }: { what: ComposeWhat; kept
   const fieldError = (id: Field) => wrong[id] && <p id={`mail-compose-${id}-error`} className="text-[13px] text-danger">{wrong[id]}</p>;
   const title = forward ? `Forward “${what.subject}”` : "New message";
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) leave(); }} dismissible={!dirty} onDismissAttempt={leave}>
+    <Dialog open onOpenChange={(next) => { if (!next) leave(); }} dismissible={!dirty && !send.isPending} onDismissAttempt={leave}>
       <DialogContent className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(600px,calc(100vw-32px))] overflow-y-auto rounded-air-card bg-air-paper p-6 text-left font-sans text-air-navy shadow-air-menu backdrop:bg-black/50">
         <div className="flex items-start justify-between gap-3">
           <DialogTitle className="font-display text-[28px]/[1.1] break-words">{title}</DialogTitle>
-          <button type="button" aria-label="Close" onClick={leave} className="air-icon-btn shrink-0 text-ink"><Icon name="x" className="size-5" /></button>
+          <button type="button" aria-label="Close" onClick={leave} disabled={send.isPending} className="air-icon-btn shrink-0 text-ink"><Icon name="x" className="size-5" /></button>
         </div>
         <DialogDescription className="mt-2 text-[15px]/[1.5] text-air-muted">
           {forward
@@ -118,7 +124,7 @@ export function ComposeDialog({ what, kept, onClose }: { what: ComposeWhat; kept
               </div>
               {send.isError && <p role="alert" className="text-sm text-danger">{errorWords(send.error)}</p>}
               <div className="flex flex-wrap justify-end gap-2.5">
-                <button type="button" className={secondaryButton} onClick={leave}>Cancel</button>
+                <button type="button" className={secondaryButton} onClick={leave} disabled={send.isPending}>Cancel</button>
                 <button type="submit" className={primaryButton} disabled={send.isPending}>
                   <Icon name={forward ? "forward" : "send"} className="size-4" />{send.isPending ? "Sending…" : forward ? "Forward" : "Send"}
                 </button>
