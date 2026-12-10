@@ -186,6 +186,10 @@ describe("admin on a phone (SYE-96)", () => {
     expect(src).toMatch(/<a className=\{cn\(linkClass, "inline-flex min-h-11 items-center gap-1\.5"\)\} href=\{href\} target="_blank"/);
     expect(src).toMatch(/cn\(linkClass, "twc-hit [^"]*"\)\} href=\{info\.answers\[1\]\}/);
   });
+  it("an area's page tabs (Inbox · Mail, Forms · Questions…) are 44px tall and at least 44px wide (Mail was 31px, TWCN-21)", () => {
+    const shell = readFileSync(`${process.cwd()}/src/app/layout/AppShell.tsx`, "utf8");
+    expect(shell).toMatch(/export function AreaTabs[\s\S]*?"-mb-px inline-flex min-h-11 min-w-11 items-center justify-center /);
+  });
   it("a question's Required switch and Answer type picker are 44px tall", () => {
     const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
     expect(editor).toMatch(/function CompactSwitch[\s\S]*?<label className="air-pick /);

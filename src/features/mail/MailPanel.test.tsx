@@ -52,9 +52,9 @@ async function openB(t = thread()) {
 const calls = (name: string) => fake.calls.filter((c) => c[0] === name);
 
 /** Below lg: the media query the panel watches matches. */
-function phone() {
+function phone(below = "64rem") {
   window.matchMedia = ((query: string) => ({
-    matches: query.includes("64rem") || query.includes("reduce"), media: query, onchange: null,
+    matches: query.includes(below) || query.includes("reduce"), media: query, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
 }
@@ -99,6 +99,9 @@ describe("MailPanel", () => {
     renderWithQueries(<MailPanel />, seed(overview([], { syncedAt: null, fetching: { done: 0, total: null }, error: "busy" })));
     expect(screen.getByText("Fetching the club’s mail from Gmail…")).toBeTruthy();
     expect(screen.getByText("The last look at Gmail failed; it tries again every minute.")).toBeTruthy();
+    // Nothing in yet is not an empty mailbox.
+    expect(screen.getByText("Still bringing the mail in from Gmail…")).toBeTruthy();
+    expect(screen.queryByText("This mailbox is empty.")).toBeNull();
   });
 
   it("asks before Disconnect, then disconnects", async () => {
@@ -144,10 +147,24 @@ describe("MailPanel", () => {
     expect(c!.textContent).toMatch(/^Aana@x\.test/);
     expect(s!.textContent).toMatch(/To: Lena Ortiz and 1 other/);
     expect(screen.queryByText(/How do I join/)).toBeNull();
+    // The focus ring is drawn inside the row, so the list's scroll box can't clip it (twMerge keeps the last offset).
+    expect(a!.className).toContain("focus-visible:-outline-offset-2");
+    expect(a!.className).not.toMatch(/(^|\s)focus-visible:outline-offset-2/);
+  });
+
+  it("says a dropped connection in the app's own words, never the browser's", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    fake.results = [new TypeError("Failed to fetch"), new TypeError("Failed to fetch")];
+    fireEvent.click(screen.getByRole("button", { name: /Rosa Diaz/ }));
+    expect(await screen.findByText("We couldn’t reach the server. Check your connection and try again.", undefined, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByText("Failed to fetch")).toBeNull();
   });
 
   it("filters by Unread, searches on the server and sorts, each as the overview's filter", async () => {
     renderWithQueries(<MailPanel />, seed());
+    // The tab is All, so it never shares its name with the All mail mailbox.
+    expect(screen.getByRole("tab", { name: "All" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getAllByRole("button", { name: /^All mail/ })).toHaveLength(1);
     const unread = screen.getByRole("tab", { name: "Unread (2)" });
     fake.results = [overview([summary("a", { unread: true })])];
     fireEvent.click(unread);
@@ -342,8 +359,13 @@ describe("MailPanel", () => {
     fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
     const dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
     expect(within(dialog).queryByLabelText("Subject")).toBeNull();
+    expect(within(dialog).getByText(/^It forwards Maya Chen’s message of (?!.*earlier one).*\. Your note goes first/)).toBeTruthy();
     const send = within(dialog).getByRole("button", { name: "Forward" }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    expect(within(dialog).getByLabelText("To").getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(within(dialog).getByLabelText("To"));
+    expect(calls("forwardMailFn")).toEqual([]);
     fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: " lena@example.test, kim@example.test " } });
     fireEvent.change(within(dialog).getByLabelText("Cc"), { target: { value: "jo@example.test" } });
     fireEvent.change(within(dialog).getByLabelText("Your note (optional)"), { target: { value: "For the panel" } });
@@ -375,6 +397,135 @@ describe("MailPanel", () => {
     expect(guard).toHaveBeenLastCalledWith(false, "your message");
     fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("marks each wrong field itself and focuses the first: every bad address named, an empty Subject and Message", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    const dialog = await screen.findByRole("dialog", { name: "New message" });
+    const to = within(dialog).getByLabelText("To");
+    const send = within(dialog).getByRole("button", { name: "Send" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(false);
+    fireEvent.change(to, { target: { value: "not-an-address, ana@, lena@example.test" } });
+    fireEvent.change(within(dialog).getByLabelText("Cc"), { target: { value: "jo@" } });
+    fireEvent.click(send);
+    expect(to.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(to.getAttribute("aria-describedby")!)?.textContent).toBe("“not-an-address” and “ana@” aren’t email addresses.");
+    expect(document.activeElement).toBe(to);
+    const cc = within(dialog).getByLabelText("Cc");
+    expect(document.getElementById(cc.getAttribute("aria-describedby")!)?.textContent).toBe("“jo@” isn’t an email address.");
+    const subject = within(dialog).getByLabelText("Subject");
+    expect(subject.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(subject.getAttribute("aria-describedby")!)?.textContent).toBe("Add a subject.");
+    expect(within(dialog).getByLabelText("Message").getAttribute("aria-invalid")).toBe("true");
+    // Mending a field clears its own mark; the next press focuses the first still wrong.
+    fireEvent.change(to, { target: { value: "lena@example.test" } });
+    expect(to.getAttribute("aria-invalid")).toBeNull();
+    expect(to.getAttribute("aria-describedby")).toBeNull();
+    fireEvent.change(cc, { target: { value: "" } });
+    fireEvent.click(send);
+    expect(document.activeElement).toBe(subject);
+    expect(calls("composeMailFn")).toEqual([]);
+  });
+
+  it("asks before closing Compose or Forward with words typed: Keep draft brings them back, Discard drops them", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const openCompose = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+      return screen.findByRole("dialog", { name: "New message" });
+    };
+    // Nothing typed: it closes without a question.
+    fireEvent.click(within(await openCompose()).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(confirm).not.toHaveBeenCalled();
+    // Escape with words typed asks; Keep draft (the safe answer) closes it and Compose opens with them again.
+    let dialog = await openCompose();
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "lena@example.test" } });
+    fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "Join us?" } });
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.keyDown(within(dialog).getByLabelText("Message"), { key: "Escape" });
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(confirm.mock.calls[0] as unknown[]).toEqual(["Discard this message? Or keep it as a draft: Compose opens with it again.", "Discard", true, "Keep draft"]);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(guard).toHaveBeenLastCalledWith(true, "your message");
+    dialog = await openCompose();
+    expect((within(dialog).getByLabelText("To") as HTMLInputElement).value).toBe("lena@example.test");
+    expect((within(dialog).getByLabelText("Message") as HTMLTextAreaElement).value).toBe("Join us?");
+    // The ✕ asks too; Discard drops the words.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(confirm).toHaveBeenCalledTimes(2);
+    dialog = await openCompose();
+    expect((within(dialog).getByLabelText("To") as HTMLInputElement).value).toBe("");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Forward keeps its own draft, by message, and Cancel asks.
+    const article = await openB();
+    fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
+    dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
+    fireEvent.change(within(dialog).getByLabelText("Your note (optional)"), { target: { value: "For the panel" } });
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect((confirm.mock.calls.at(-1) as unknown[] | undefined)?.[0]).toBe("Discard this message? Or keep it as a draft: Forward opens with it again.");
+    fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
+    dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
+    expect((within(dialog).getByLabelText("Your note (optional)") as HTMLTextAreaElement).value).toBe("For the panel");
+  });
+
+  it("can't be closed while it sends, so a sent message is never kept as a draft", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    const dialog = await screen.findByRole("dialog", { name: "New message" });
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "lena@example.test" } });
+    fireEvent.change(within(dialog).getByLabelText("Subject"), { target: { value: "Spring salon" } });
+    fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "Join us?" } });
+    let answer!: (value: unknown) => void;
+    fake.results = [new Promise((resolve) => { answer = resolve; }), overview()];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    const cancel = await within(dialog).findByRole("button", { name: "Cancel" });
+    await waitFor(() => expect((cancel as HTMLButtonElement).disabled).toBe(true));
+    expect((within(dialog).getByRole("button", { name: "Close" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.keyDown(within(dialog).getByLabelText("Message"), { key: "Escape" });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "New message" })).toBeTruthy();
+    answer({ sent: true, copied: true });
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    const again = await screen.findByRole("dialog", { name: "New message" });
+    expect((within(again).getByLabelText("To") as HTMLInputElement).value).toBe("");
+  });
+
+  it("keeps guarding a kept draft while another editor is open blank, and reopens a Forward kept for an earlier message", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    let article = await openB();
+    fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
+    let dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
+    fireEvent.change(within(dialog).getByLabelText("Your note (optional)"), { target: { value: "For the panel" } });
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    await screen.findByRole("dialog", { name: "New message" });
+    expect(guard).toHaveBeenLastCalledWith(true, "your message");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // A reply has come in since: the conversation's newest is b3 now, and Forward opens the draft kept for b.
+    fake.results = [thread([detail("c")], { threadId: "t-c", subject: "About c" })];
+    fireEvent.click(screen.getByRole("button", { name: /ana@x\.test/ }));
+    await screen.findByRole("article", { name: "About c" });
+    article = await openB(thread([detail("b1"), detail("b2"), detail("b"), detail("b3")]));
+    fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
+    dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
+    expect((within(dialog).getByLabelText("Your note (optional)") as HTMLTextAreaElement).value).toBe("For the panel");
+    // The dialog says which message it forwards, and that it isn't the newest.
+    expect(within(dialog).getByText(/^It forwards Maya Chen’s message of .*, an earlier one in this conversation: your kept draft is for it\./)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "lena@example.test" } });
+    fake.results = [{ sent: true, copied: true, attachments: 0 }, overview()];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Forward" }));
+    await within(dialog).findByRole("button", { name: "Done" });
+    expect(calls("forwardMailFn")).toEqual([["forwardMailFn", { id: "b", to: "lena@example.test", text: "For the panel" }]]);
   });
 
   it("sizes the panes with two named splitters the keyboard moves", async () => {
@@ -417,14 +568,37 @@ describe("MailPanel", () => {
     fireEvent.click(back);
     expect(screen.queryByRole("article")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /Rosa Diaz/ })));
+    // The first screen is the list: only the sync line above it; the account and Disconnect are in the drawer.
+    expect(screen.getByText(/In step with Gmail/)).toBeTruthy();
+    expect(screen.queryByText(ACCOUNT)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Disconnect Gmail" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Mailboxes" }));
     const drawer = await screen.findByRole("dialog", { name: "Mailboxes" });
     expect(within(drawer).getByRole("button", { name: "Compose" })).toBeTruthy();
+    expect(within(drawer).getByText(ACCOUNT)).toBeTruthy();
+    expect(within(drawer).getByText("Only mail to or from the club’s addresses shows here.")).toBeTruthy();
+    expect(within(drawer).getByRole("button", { name: "Disconnect Gmail" })).toBeTruthy();
     fake.results = [overview([summary("s", { sent: true, inbox: false, to: "Lena Ortiz <lena@x.test>" })])];
     fireEvent.click(within(within(drawer).getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: "Sent" }));
     expect(await screen.findByRole("heading", { level: 2, name: "Sent" })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Mailboxes" })).toBeNull());
     expect(fake.calls.at(-1)).toEqual(["mailOverviewFn", { view: "sent", threads: true }]);
+  });
+
+  it("from lg to xl: the list and the conversation take turns in a pane sized to the screen, the mailboxes in the drawer", async () => {
+    phone("80rem");
+    renderWithQueries(<MailPanel />, seed());
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect(screen.getByText(ACCOUNT)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Disconnect Gmail" })).toBeTruthy();
+    const pane = screen.getByRole("list", { name: "Conversations in Inbox" }).closest("[class*='--mail-top']")!;
+    expect(pane).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Mailboxes" })).toBeTruthy();
+    fake.results = [thread()];
+    fireEvent.click(screen.getByRole("button", { name: /Rosa Diaz/ }));
+    await screen.findByRole("article", { name: "About b" });
+    expect(screen.queryByRole("list", { name: "Conversations in Inbox" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to Inbox" }));
   });
 
   it("reads names from the raw headers, and says a forward's attachments", () => {
