@@ -1,7 +1,26 @@
 // The /account cards' error words (TWCN-21, MEM-7): a call that never got an answer says what the app says for that.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { UNREACHABLE } from "@/app/api";
-import { errorMessage } from "./helpers";
+import { errorMessage, landingAfterSave } from "./helpers";
+
+describe("landingAfterSave (MEM-1): the Edit button Save and Discard hand focus to", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const land = (...args: Parameters<typeof landingAfterSave>) => {
+    vi.stubGlobal("document", { getElementById: (id: string) => id, querySelector: (s: string) => s });
+    return landingAfterSave(...args)() as unknown as string;
+  };
+  it("the open card her changes were in, even with the other card open too", () => {
+    expect(land({ directory: true, words: true }, { bio: "New" })).toBe("account-edit-words");
+    expect(land({ directory: true, words: true }, { role_title: "Owner" })).toBe("account-edit-directory");
+    expect(land({ directory: true, words: true }, { bio: "New", role_title: "Owner" })).toBe("account-edit-directory");
+  });
+  it("else the card her changes were in, else the card she had open, else the directory switch", () => {
+    expect(land({}, { looking_for: "Makers" })).toBe("account-edit-words");
+    expect(land({ words: true }, { business: "Studio" })).toBe("account-edit-directory");
+    expect(land({ words: true }, {})).toBe("account-edit-words");
+    expect(land({}, { directory_visible: true })).toBe('#visibility [role="switch"]');
+  });
+});
 
 describe("errorMessage", () => {
   it.each(["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."])("%s: the app's own sentence", (raw) => {

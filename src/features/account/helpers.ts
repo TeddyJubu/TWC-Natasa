@@ -36,15 +36,21 @@ export type CardKey = "directory" | "words";
 /** A card's Edit button, where focus lands after Save or Discard closes the card (MEM-1). */
 export const editButtonId = (key: CardKey) => `account-edit-${key}`;
 
+const WORDS: string[] = ["bio", "looking_for"] satisfies (keyof Profile)[];
+
 /**
- * Where focus goes once Save or Discard has taken the save bar's buttons away: the Edit button of the card she had
- * open, else of the card her changes were in, else the directory switch (the one field outside a card).
+ * Where focus goes once Save or Discard has taken the save bar's buttons away: the Edit button of an open card her
+ * changes were in (the first on the page when both), else of a card her changes were in, else of a card she had open,
+ * else the directory switch (the one field outside a card).
  */
 export function landingAfterSave(editing: Partial<Record<CardKey, boolean>>, changes: ProfilePatch) {
   const keys = Object.keys(changes);
-  const card: CardKey | null = editing.directory ? "directory" : editing.words ? "words"
-    : keys.some((k) => k === "bio" || k === "looking_for") ? "words"
-    : keys.some((k) => k !== "directory_visible") ? "directory" : null;
+  const changed: Record<CardKey, boolean> = {
+    directory: keys.some((k) => k !== "directory_visible" && !WORDS.includes(k)),
+    words: keys.some((k) => WORDS.includes(k)),
+  };
+  const order: CardKey[] = ["directory", "words"];
+  const card = order.find((k) => editing[k] && changed[k]) ?? order.find((k) => changed[k]) ?? order.find((k) => editing[k]) ?? null;
   return () => (card ? document.getElementById(editButtonId(card)) : document.querySelector<HTMLElement>('#visibility [role="switch"]'));
 }
 

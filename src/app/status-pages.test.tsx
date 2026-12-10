@@ -14,6 +14,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({
 }));
 
 import { ErrorPage, NotFound, NotFoundPage } from "@/app/layout/StatusPages";
+import { rememberPreview } from "@/app/site-preview";
 
 afterEach(() => {
   cleanup();
@@ -58,6 +59,24 @@ describe("NotFound for someone signed in (TWCN-21, MEM-9)", () => {
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Events", "/events"], ["Back to your account", "/account"]]);
       expect(screen.queryByRole("link", { name: "log in to see it" })).toBeNull();
     } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  it("asks who is looking on a PIN-open address only once the site is public, as the header does", async () => {
+    const signedIn: [readonly unknown[], unknown][] = [[["viewer"], { signedIn: true, member: true, admin: false, declined: false }]];
+    window.history.replaceState(null, "", "/f/spring-survey");
+    try {
+      rememberPreview(false);
+      renderWithQueries(<NotFound />, signedIn);
+      await within(screen.getByRole("navigation", { name: "Try instead" })).findByRole("link", { name: "Back to your account" });
+      cleanup();
+      rememberPreview(true);
+      renderWithQueries(<NotFound />, signedIn);
+      const quick = within(screen.getByRole("navigation", { name: "Try instead" })).getAllByRole("link").map((a) => a.textContent);
+      expect(quick).toEqual(["Events", "Join", "Sign in"]);
+    } finally {
+      rememberPreview(undefined);
       window.history.replaceState(null, "", "/");
     }
   });

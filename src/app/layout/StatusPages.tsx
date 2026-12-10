@@ -6,6 +6,7 @@ import { ConstellationLogo } from "@/index";
 import { isPinOpen } from "@/server/pin-open";
 import { AppFooter, AppNav, AppPage } from "./AppLayout";
 import { signInNext } from "@/app/same-site-path";
+import { previewOn } from "@/app/site-preview";
 import { viewerQuery } from "@/features/members/queries";
 import { Icon } from "./twc";
 
@@ -65,7 +66,8 @@ export function NotFound() {
 // (an applicant opening a member's link, say) gets the same answer without Join or Sign in: her way back is her account.
 export function NotFoundPage({ returnTo }: { returnTo?: string }) {
   const { pathname, href } = useLocation();
-  const signedIn = useSignedIn(!isPinOpen(pathname));
+  // Asked wherever the header asks: anywhere but a PIN-open address while the PIN is on (AppNav's own bare rule).
+  const signedIn = useSignedIn(!(isPinOpen(pathname) && previewOn()));
   const underEvents = pathname.startsWith("/events/") && !signedIn;
   const back = signInNext(returnTo);
   const quick = signedIn ? SIGNED_IN
