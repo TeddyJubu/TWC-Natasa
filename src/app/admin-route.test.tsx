@@ -798,13 +798,40 @@ describe("/admin", () => {
       renderAdmin();
       const all = card("All members");
       fireEvent.change(within(all).getByLabelText("Add a note about Rosa Diaz (only admins see it)"), { target: { value: "Met at the salon" } });
-      fake.results = [{ url: "https://x.test/r/once", expires_at: "2026-12-20T00:00:00Z" }, {}];
+      fake.results = [{ url: "https://x.test/r/once", expires_at: "2026-12-20T00:00:00Z" },
+        { u1: { state: "active", created_at: "2026-12-01T00:00:00Z", expires_at: "2026-12-20T00:00:00Z", used_at: null } }];
       fireEvent.click(within(all).getByRole("button", { name: "Make review link for Rosa Diaz" }));
       await waitFor(() => expect((within(all).getByLabelText(/Shown once/) as HTMLInputElement).value).toBe("https://x.test/r/once"));
       act(() => { narrow = true; heard.forEach((f) => f()); });
       expect(all.querySelector("table")).toBeNull();
       expect((within(all).getByLabelText("Add a note about Rosa Diaz (only admins see it)") as HTMLTextAreaElement).value).toBe("Met at the salon");
       expect((within(all).getByLabelText(/Shown once/) as HTMLInputElement).value).toBe("https://x.test/r/once");
+    });
+
+    it("a kept link is offered again only while it is still her live one, never once revoked or replaced", async () => {
+      let narrow = false;
+      const heard = new Set<() => void>();
+      window.matchMedia = ((query: string) => ({
+        get matches() { return query.startsWith("not all") ? narrow : query.includes("reduce"); }, media: query, onchange: null,
+        addEventListener: (_: string, f: () => void) => heard.add(f), removeEventListener: (_: string, f: () => void) => heard.delete(f),
+        addListener() {}, removeListener() {}, dispatchEvent: () => false,
+      })) as unknown as typeof window.matchMedia;
+      const live = (expires_at: string) => ({ u1: { state: "active", created_at: "2026-12-01T00:00:00Z", expires_at, used_at: null } });
+      const { queryClient } = renderAdmin();
+      const all = card("All members");
+      fake.results = [{ url: "https://x.test/r/once", expires_at: "2026-12-20T00:00:00.000Z" }, live("2026-12-20T00:00:00.000Z")];
+      fireEvent.click(within(all).getByRole("button", { name: "Make review link for Rosa Diaz" }));
+      await waitFor(() => expect(within(all).getByText(/Review link open until/)).toBeTruthy());
+      act(() => { narrow = true; heard.forEach((f) => f()); });
+      expect((within(all).getByLabelText(/Shown once/) as HTMLInputElement).value).toBe("https://x.test/r/once");
+      // Revoked elsewhere (Eve): the list reads it again, and a row drawn again no longer offers it.
+      act(() => { queryClient.setQueryData(["admin", "review-links"], { u1: { state: "expired", created_at: "2026-12-01T00:00:00Z", expires_at: "2026-12-11T00:00:00.000Z", used_at: null } }); });
+      act(() => { narrow = false; heard.forEach((f) => f()); });
+      expect(within(all).queryByLabelText(/Shown once/)).toBeNull();
+      // Replaced by a newer link: not this one either.
+      act(() => { queryClient.setQueryData(["admin", "review-links"], live("2026-12-25T00:00:00.000Z")); });
+      act(() => { narrow = true; heard.forEach((f) => f()); });
+      expect(within(all).queryByLabelText(/Shown once/)).toBeNull();
     });
 
     it("a member's tier is picked, then saved with its own button: picking sends nothing (ADM-14)", async () => {

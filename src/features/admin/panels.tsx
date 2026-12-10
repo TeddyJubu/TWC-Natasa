@@ -1437,7 +1437,9 @@ function ReviewLink({ memberId, name, link, purpose = "review" }: { memberId: st
   const inputId = `${purpose}-link-${memberId}`;
   const [copied, setCopied] = React.useState(false);
   // Shown once: kept by member and purpose, so a row drawn again (a resize across 78rem) still shows it.
-  const [shown, setShown] = useKept<typeof mint.data | null>(inputId, null);
+  const [kept, setShown] = useKept<typeof mint.data | null>(inputId, null);
+  // Only while it is still her live link: one revoked or replaced since (Eve, another tab) is never offered again.
+  const shown = kept && (kept === mint.data || (link?.state === "active" && link.expires_at === kept.expires_at)) ? kept : null;
   const busy = mint.isPending || revoke.isPending;
   // Its name starts with the words it shows, so a voice command naming the button finds it (WCAG 2.5.3).
   const makeWords = link?.state === "active" ? words.again : words.make;
