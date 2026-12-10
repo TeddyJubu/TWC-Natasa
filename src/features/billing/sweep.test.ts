@@ -225,12 +225,14 @@ describe("the payment-failed email", () => {
     expect((await post("invoice.payment_failed", invoice)).status).toBe(200);
     expect(payments()).toEqual([{ topic: "payment:in_r1", subject: "Your membership payment didn’t go through" }]);
     expect(one<{ body: string }>("select body from outbox where topic = 'payment:in_r1'").body).not.toMatch(/visa|mastercard|amex|ending in|last ?4|expir/i);
+    expect(JSON.parse(one<{ look: string }>("select look from outbox where topic = 'payment:in_r1'").look)).toEqual({ kind: "payment.failed" });
     run("delete from outbox");
     expect((await post("invoice.payment_failed", invoice, NOW + 3 * DAY)).status).toBe(200);
     expect((await post("invoice.payment_action_required", invoice, NOW + 5 * DAY)).status).toBe(200);
     expect(payments()).toEqual([]);
     expect((await post("invoice.payment_failed", { id: "in_r2" }, NOW + 6 * DAY)).status).toBe(200);
     expect(payments()).toEqual([{ topic: "payment:in_r2", subject: "Your membership payment didn’t go through" }]);
+    expect(JSON.parse(one<{ look: string }>("select look from outbox where topic = 'payment:in_r2'").look)).toEqual({ kind: "payment.failed", button: "Update your card" });
   });
 
   it("takes back an email not yet sent once the invoice is paid", async () => {
