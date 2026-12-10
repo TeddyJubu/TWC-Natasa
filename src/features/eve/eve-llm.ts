@@ -8,6 +8,13 @@ const SESSION_HEADER = "x-eve-session-id";
 /** How long the next message waits on a stop's cancel: one that hangs must not freeze the chat. */
 const CANCEL_TIMEOUT = 5_000;
 export const NEW_CONVERSATION = "(A new conversation: Eve doesn’t see the messages above.)";
+/**
+ * A decision's note for Eve ("I confirmed …") is sent as a user message named `note:<proposal id>`: the proxy sends the
+ * server's own words for that proposal in its place and doesn't count it toward her day's messages (takeNote).
+ */
+export const NOTE_PREFIX = "note:";
+const noteOf = (message: Message | undefined): string | undefined =>
+  message?.role === "user" && message.name?.startsWith(NOTE_PREFIX) ? message.name.slice(NOTE_PREFIX.length) : undefined;
 export const LIMIT_REACHED = "This conversation has reached its limit. Your next message starts a new one.";
 
 type Cursor = { sessionId?: string; line: number };
@@ -94,7 +101,7 @@ export function createEveLLM(): ChatLLM {
       const post = (to: Cursor) => fetch(to.sessionId ? `${PREFIX}/session/${encodeURIComponent(to.sessionId)}` : `${PREFIX}/session`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ message: latest ? textOf(latest).trim() : "" }),
+        body: JSON.stringify({ message: latest ? textOf(latest).trim() : "", ...(noteOf(latest) ? { note: noteOf(latest) } : {}) }),
         // Not aborted by Stop: once Eve has the message, its session and delivery are what the cancel needs.
       });
       let delivered = await post(cursor);
