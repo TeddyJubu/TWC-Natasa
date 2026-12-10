@@ -101,15 +101,17 @@ describe("syncGmail", () => {
     expect(db.prepare("select starred from gmail_messages where id = 'a'").get()).toEqual({ starred: 0 });
   });
 
-  it("a later first copy drops only what it would have listed: older mail kept from before stays", async () => {
+  it("a later first copy reads again what it held beyond its reach: still in Gmail, kept with Gmail's flags; gone, dropped", async () => {
     gmail.add({ ...msg("old", "info@thewomenscollective.club"), date: 1_700_000_000_000 }, { ...msg("new", "info@thewomenscollective.club"), date: 1_765_000_000_000 }, { ...msg("gone", "info@thewomenscollective.club"), date: 1_765_000_000_100 });
     await syncGmail(db);
     // Past the window now: Gmail's bounded list no longer has the old one, and the third was deleted.
     gmail.messages.delete("gone");
     gmail.list = (m) => m.id !== "old";
+    gmail.messages.get("old")!.labels = ["STARRED"];
     db.prepare("update gmail_state set history_id = null").run();
     await syncGmail(db);
     expect(cachedIds()).toEqual(["new", "old"]);
+    expect(db.prepare("select inbox, unread, starred from gmail_messages where id = 'old'").get()).toEqual({ inbox: 0, unread: 0, starred: 1 });
   });
 
   it("copies Spam and Trash in the first copy, with the star, and never keeps a draft", async () => {

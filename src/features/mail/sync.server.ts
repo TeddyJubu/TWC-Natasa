@@ -133,12 +133,17 @@ export async function listIds(access: string, q: string, max: number, background
 }
 
 /** Reads `ids` one at a time under the sync's pace, storing each that is club mail as it comes (the rest are read and
- *  dropped); `from` is where to start, and `done` hears each one finished, so a stop (Google's quota) loses nothing. */
+ *  dropped, and a held one Gmail no longer has, or no longer counts as club mail, is dropped from the cache too); `from`
+ *  is where to start, and `done` hears each one finished, so a stop (Google's quota) loses nothing. */
 async function readInto(db: DB, access: string, club: readonly string[], ids: readonly string[], from = 0, done?: (next: number) => void): Promise<void> {
   for (let i = from; i < ids.length; i++) {
     const message = await metadata(access, ids[i]!, true);
     const row = message && rowOf(message, club);
-    if (row) tx(db, () => { if (gmailState(db)) store(db, row); });
+    tx(db, () => {
+      if (!gmailState(db)) return;
+      if (row) store(db, row);
+      else db.prepare("delete from gmail_messages where id = ?").run(ids[i]!);
+    });
     done?.(i + 1);
   }
 }
@@ -167,8 +172,12 @@ async function backfill(db: DB, config: GmailConfig, access: string): Promise<vo
   if (plan?.key !== key) {
     const { historyId } = await profile(access, true);
     // Spam and Trash too, so their mailboxes on the page are true from the first copy.
-    const ids = await listIds(access, `${clubQuery(config.club)} ${BACKFILL}`, BACKFILL_MAX, true, true);
-    plan = { key, historyId, ids, done: 0 };
+    const listed = await listIds(access, `${clubQuery(config.club)} ${BACKFILL}`, BACKFILL_MAX, true, true);
+    // Mail already held that this bounded list leaves out (older than it reaches, or deleted in Gmail) is read again
+    // too: its flags set from Gmail, or dropped when Gmail no longer has it, so nothing held goes stale.
+    const held = (db.prepare("select id from gmail_messages where id not in (select value from json_each(?)) order by internal_date desc")
+      .all(JSON.stringify(listed)) as { id: string }[]).map((r) => r.id);
+    plan = { key, historyId, ids: [...listed, ...held], done: 0 };
     // The club list is recorded before the first row is kept, so a partial copy is dropped like a whole one when
     // CLUB_ADDRESSES changes (staleClub) and never shown under another list.
     db.prepare("update gmail_state set club = ? where id = 1").run(clubKey(config.club));
@@ -177,11 +186,9 @@ async function backfill(db: DB, config: GmailConfig, access: string): Promise<vo
   await readInto(db, access, config.club, current.ids, current.done, (next) => { current.done = next; });
   tx(db, () => {
     if (!gmailState(db)) return;
-    // Gone are only the rows this bounded copy would have listed (as new as the oldest it did list) and didn't: mail
-    // older than that, kept from an earlier copy and followed by history since, stays until Gmail says it is deleted.
-    const listed = JSON.stringify(current.ids);
-    const { since } = db.prepare("select min(internal_date) as since from gmail_messages where id in (select value from json_each(?))").get(listed) as { since: number | null };
-    if (since !== null) db.prepare("delete from gmail_messages where internal_date >= ? and id not in (select value from json_each(?))").run(since, listed);
+    // Every row held when the copy began was read again above; one stored since by an earlier copy's run is kept only
+    // when this copy read it too.
+    db.prepare("delete from gmail_messages where id not in (select value from json_each(?))").run(JSON.stringify(current.ids));
     db.prepare("update gmail_state set history_id = ?, club = ? where id = 1").run(current.historyId, clubKey(config.club));
   });
   if (plan === current) plan = null;
