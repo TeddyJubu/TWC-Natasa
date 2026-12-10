@@ -27,6 +27,13 @@ export type EveCard = {
   /** Whom it emails, in words; "" when it is known to email nobody; null when the card can't say (the operation's own warning then stands). */
   emails: string | null;
   notes: string[];
+  /** The club's own record it changes (a form, an event, a neighborhood…), named for the audit row; never set for a person. */
+  about?: string;
+  /**
+   * Set only by a card whose rows are the whole of what its write changes, when none of them moves: confirming would do
+   * nothing, so the chat offers only Dismiss (ADM-17). Any other card keeps Confirm, whatever its rows say.
+   */
+  nothing?: true;
 };
 type In = Record<string, unknown>;
 export type Describe = (c: Ctx, input: In) => EveCard | Promise<EveCard>;
@@ -56,8 +63,10 @@ export function refuseOtherKeys(input: unknown, keys: readonly string[], prefix 
   }
 }
 
-const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[] } = {}): EveCard =>
-  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n) });
+const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string; nothing?: boolean } = {}): EveCard =>
+  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}), ...(more.nothing ? { nothing: true as const } : {}) });
+/** Rows that are a write's whole change and none of which moves (`nothing`). */
+const unmoved = (rows: CardRow[]) => rows.every((r) => r.before !== undefined && r.before === r.after);
 const missing = (what: string) => new AccessError(`That ${what} wasn’t found.`, 404);
 const idOf = (value: unknown, what: string): string => {
   if (typeof value !== "string" || !value || value.length > 64) throw bad(what);
@@ -210,6 +219,7 @@ const confirmation = (questions: Question[]) => {
   };
 };
 const formLabel = (f: Form) => `Form: ${f.name} (/f/${f.slug}), ${plural(f.answers, "answer")}`;
+const formAbout = (f: { name: string; slug: string }) => `Form: ${f.name} (/f/${f.slug})`;
 /** Open or closed, and the closed words as setFormOpen and setMembershipFormOpen keep them: empty on opening keeps the last. */
 function openRows(input: In, before: { open: boolean; message: string }): CardRow[] {
   if (input.open !== true && input.open !== false) throw bad("open");
@@ -279,6 +289,7 @@ export function changeCard(i: In, { before, after, current, emailed }: cal.Chang
     ...EVENT_ROWS.filter((r) => r.keys.some((key) => sent.has(key))).map((r) => row(r.label, r.value(before), r.value(next))),
     ...business(i),
   ], {
+    about: `Event: ${before.title}`,
     emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist, with the new time, place or joining details` : "",
     notes: [
       ONLY_LISTED,
@@ -302,13 +313,14 @@ export function appointmentCard(i: In, { now, type: t }: cal.EventTypeChange): E
     row("Shows who else booked", now && yesNo(now.showAttendeeInfo), yesNo(t.seatsPerSlot !== null && t.showAttendeeInfo)),
     row("Shows seats left", now && yesNo(now.showAvailabilityCount), yesNo(t.seatsPerSlot !== null && t.showAvailabilityCount)),
     ...business(i),
-  ], { notes: [now && "A field that was left out stays as it is."] });
+  ], { notes: [now && "A field that was left out stays as it is."], about: `Appointment type: ${now?.title ?? t.title}` });
 }
 
 /** The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to do. */
 export function cancelCard(i: In, { event, emailed, past }: cal.CancelPreview): EveCard {
   const cancelled = event.status === "CANCELLED";
   return card(eventLabel(event), [{ label: "Status", before: cancelled ? "Cancelled" : "Scheduled", after: "Cancelled" }, ...business(i)], {
+    about: `Event: ${event.title}`,
     emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist` : "",
     notes: [emailed === 0 && (cancelled ? "It is already cancelled: nobody is emailed." : past ? "It has ended: nobody is emailed." : "Nobody has answered or is waiting: nobody is emailed."), "Its waitlist is cleared."],
   });
@@ -519,7 +531,7 @@ export const CARDS = {
       const n = { name: text(i.name), color: String(i.color ?? ""), slug: String(i.slug ?? ""), sort_order: Number.isInteger(i.sort_order) ? (i.sort_order as number) : 0, active: true };
       const problem = validateNeighborhood(n);
       if (problem) throw bad(`neighborhood: ${problem}`);
-      return card(null, [{ label: "Name", after: n.name }, { label: "Web address", after: `/neighborhoods/${n.slug}` }, { label: "Colour", after: n.color }, { label: "Order", after: String(n.sort_order) }]);
+      return card(null, [{ label: "Name", after: n.name }, { label: "Web address", after: `/neighborhoods/${n.slug}` }, { label: "Colour", after: n.color }, { label: "Order", after: String(n.sort_order) }], { about: `Neighborhood: ${n.name}` });
     },
   },
   update_neighborhood: {
@@ -543,7 +555,7 @@ export const CARDS = {
         { label: "Colour", before: stored.color, after: n.color },
         { label: "Order", before: String(stored.sort_order), after: String(n.sort_order) },
         { label: "Active", before: yesNo(stored.active === 1), after: yesNo(n.active) },
-      ], { notes: [stored.name !== n.name && members > 0 && `${plural(members, "member profile")} and the events filed under it follow the new name.`] });
+      ], { about: `Neighborhood: ${stored.name}`, notes: [stored.name !== n.name && members > 0 && `${plural(members, "member profile")} and the events filed under it follow the new name.`] });
     },
   },
   create_event: {
@@ -553,7 +565,7 @@ export const CARDS = {
       return card(null, [
         ...EVENT_ROWS.filter((r) => !r.onlyIfSet || r.onlyIfSet(e)).map((r) => ({ label: r.label, after: r.value(e) })),
         ...business(i),
-      ], { notes: ["A new event has no guests yet: nobody is emailed."] });
+      ], { about: `Event: ${e.title}`, notes: ["A new event has no guests yet: nobody is emailed."] });
     },
   },
   update_event: {
@@ -578,7 +590,7 @@ export const CARDS = {
         row("Plus-ones", mine && String(mine.plusOnes), String(r.plusOnes ?? 0)),
         ...(mine?.note || r.note ? [row("Note", mine && (mine.note || "None"), r.note || "None")] : []),
         ...business(i),
-      ], { notes: [
+      ], { about: `Event: ${event.title}`, notes: [
         mine ? "She has already answered: this replaces her whole answer, her note and plus-ones included." : "She hasn’t answered yet.",
         event.rsvp && `RSVPs for this event are on ${RSVP_PLACE_NAME[event.rsvp.place]}: this will be refused.`,
         r.status === "GOING" && "Going takes her off the waitlist.",
@@ -625,7 +637,7 @@ export const CARDS = {
           { label: `Question ${n + 1}`, after: questionLine(q) },
           ...(q.help ? [{ label: `Question ${n + 1}, help`, after: q.help }] : []),
         ]),
-      ], { emails: confirm?.emails ?? null, notes: [confirm?.note] });
+      ], { emails: confirm?.emails ?? null, notes: [confirm?.note], about: `Form: ${text(i.name)} (/f/${text(i.slug)})` });
     },
   },
   update_form: {
@@ -649,6 +661,7 @@ export const CARDS = {
           ...(was[n]?.help || now[n]?.help ? [row(`Question ${n + 1}, help`, was[n]?.help || "None", now[n]?.help || "None")] : []),
         ]).flat()),
       ], {
+        about: formAbout(after),
         emails: confirm?.emails ?? null,
         notes: [
           ONLY_LISTED,
@@ -675,7 +688,8 @@ export const CARDS = {
     keys: ["id", "open", "message"],
     describe: ({ db }, i) => {
       const f = formRow(db, i.id);
-      return card(formLabel(f), openRows(i, { open: f.open === 1, message: f.closed_message }));
+      const rows = openRows(i, { open: f.open === 1, message: f.closed_message });
+      return card(formLabel(f), rows, { about: formAbout(f), nothing: unmoved(rows) });
     },
   },
   delete_form: {
@@ -683,7 +697,7 @@ export const CARDS = {
     keys: ["id"],
     describe: ({ db }, i) => {
       const f = formRow(db, i.id);
-      return card(formLabel(f), [{ label: "Form", before: f.name, after: "Deleted" }, { label: "Answers", before: String(f.answers), after: "Deleted" }], { notes: ["Its old web addresses stop working too."] });
+      return card(formLabel(f), [{ label: "Form", before: f.name, after: "Deleted" }, { label: "Answers", before: String(f.answers), after: "Deleted" }], { about: formAbout(f), notes: ["Its old web addresses stop working too."] });
     },
   },
   set_membership_form_open: {
@@ -693,7 +707,9 @@ export const CARDS = {
       if (i.kind !== "application" && i.kind !== "review") throw bad("form");
       const state = db.prepare("select open, message from forms_state where kind = ?").get(i.kind) as { open: number; message: string } | undefined;
       // No row means open, with the default words.
-      return card(i.kind === "application" ? "The Join form (/join)" : "The member review form (/review)", openRows(i, { open: state ? state.open === 1 : true, message: state?.message ?? "" }));
+      const name = i.kind === "application" ? "The Join form (/join)" : "The member review form (/review)";
+      const rows = openRows(i, { open: state ? state.open === 1 : true, message: state?.message ?? "" });
+      return card(name, rows, { about: name, nothing: unmoved(rows) });
     },
   },
   save_form_wording: {
@@ -709,7 +725,7 @@ export const CARDS = {
         if (!known.has(original) || typeof value !== "string") throw bad("wording");
         const next = value.trim();
         return { label: original, before: stored.get(original) ?? DEFAULT, after: next && next !== original ? next : DEFAULT };
-      }), { notes: ["Each row is named by the default text it replaces."] });
+      }), { notes: ["Each row is named by the default text it replaces."], about: COPY_FORM[form] });
     },
   },
   delete_post: {

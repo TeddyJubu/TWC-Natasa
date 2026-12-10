@@ -9,11 +9,12 @@ import { SafeMarkdown } from "./genui/components/markdown-renderer";
 import { isSitePath } from "./genui/safe";
 import { Button } from "./genui/ui/button";
 import { Textarea } from "./genui/ui/textarea";
-import { createEveLLM } from "./eve-llm";
+import { createEveLLM, NOTE_PREFIX } from "./eve-llm";
 import { ProposalCard, type Proposal } from "./ProposalCard";
+import { changeOf } from "./proposal-change";
 import "./eve.css";
 
-type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean }; undo?: true };
+type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean }; undo?: true; note?: string; proposalId?: string };
 
 const STARTERS = ["What’s waiting on me today?", "Find a member by name", "Show upcoming events", "Which forms are open?"];
 const POLL_MS = 2500;
@@ -58,7 +59,7 @@ function useProposals() {
   return { proposals, refresh };
 }
 
-function Conversation({ onClose }: { onClose: () => void }) {
+function Conversation({ open, onClose }: { open: boolean; onClose: () => void }) {
   const messages = useThread((s) => s.messages);
   const isRunning = useThread((s) => s.isRunning);
   const threadError = useThread((s) => s.threadError);
@@ -70,11 +71,30 @@ function Conversation({ onClose }: { onClose: () => void }) {
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<{ text: string; url?: string; error?: boolean } | null>(null);
   // Changes she can still undo, kept apart from the passing notice so a next message doesn't take Undo away.
-  const [undos, setUndos] = React.useState<{ id: string; label: string; until: number }[]>([]);
+  const [undos, setUndos] = React.useState<{ id: string; label: string; text: string; until: number }[]>([]);
+  // Where focus goes once a decision's answer is drawn (its outcome line, its Undo line or the card Undo made), so a
+  // keyboard never falls out of the panel when the pressed button goes away.
+  const [focusTo, setFocusTo] = React.useState<string | null>(null);
   const log = React.useRef<HTMLDivElement>(null);
   const input = React.useRef<HTMLTextAreaElement>(null);
 
-  React.useEffect(() => { input.current?.focus(); }, []);
+  // Every open lands in the message field (ADM-13). The panel may be shown a frame after it is opened: tried again then,
+  // unless focus is in the panel by now.
+  React.useEffect(() => {
+    if (!open) return;
+    input.current?.focus();
+    const frame = window.requestAnimationFrame(() => {
+      if (!input.current?.closest(".eve-root")?.contains(document.activeElement)) input.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [open]);
+  React.useEffect(() => {
+    if (!focusTo) return;
+    const target = log.current?.querySelector<HTMLElement>(`[data-focus="${focusTo}"]`) ?? log.current?.querySelector<HTMLElement>('[data-focus="notice"]');
+    if (!target) return;
+    target.focus();
+    setFocusTo(null);
+  }, [focusTo, notice, undos, proposals]);
   React.useEffect(() => {
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -99,25 +119,42 @@ function Conversation({ onClose }: { onClose: () => void }) {
     const body = await response?.json().catch(() => null) as (Decision & { error?: string }) | null | undefined;
     setBusyId(null);
     await refresh();
+    // Eve is told what she decided, in the server's words for this proposal: shown as a note, not as the admin's message.
+    const tell = () => {
+      if (!isRunning && body?.note) void processMessage({ role: "user", content: body.note, name: `${NOTE_PREFIX}${proposal.id}` });
+    };
     if (!response?.ok || !body) {
       setNotice({ text: body?.error ?? "That didn’t go through. Nothing was changed.", error: true });
+      setFocusTo("notice");
       return;
     }
     if (decision === "cancel") {
       setNotice({ text: `Cancelled: ${proposal.label}.` });
-      if (!isRunning) void processMessage({ role: "user", content: `I cancelled “${proposal.label}”. Don't retry it unless I ask.` });
+      setFocusTo("notice");
+      tell();
       return;
     }
     await queryClient.invalidateQueries();
     const url = typeof body.result?.url === "string" ? body.result.url : undefined;
-    // What the change really did (an email that didn't go included), never a bare "Done" over it.
+    // What the change really did (an email that didn't go included), never a bare "Done" over it; otherwise what it
+    // acted on and what changed, as the card said.
     const did = body.outcome;
-    setNotice(body.ok
-      ? { text: url ? `Done: ${proposal.label}. This link is shown only once.` : did ? did.text : `Done: ${proposal.label}.`, url, error: did ? !did.ok : undefined }
-      : { text: body.error ?? "That didn’t work.", error: true });
-    if (body.ok && body.undo) setUndos((list) => [...list, { id: proposal.id, label: proposal.label, until: Date.now() + UNDO_MS }]);
-    const outcome = !body.ok ? `It failed: ${body.error ?? "unknown error"}.` : did ? `It ran: ${did.text}` : "It succeeded.";
-    if (!isRunning) void processMessage({ role: "user", content: `I confirmed “${proposal.label}”. ${outcome}` });
+    const change = changeOf(proposal);
+    const done = `Done: ${proposal.label}.${change ? ` ${change}.` : ""}`;
+    const undoable = body.ok && body.undo && !url && (!did || did.ok);
+    if (undoable) {
+      // Its Undo line says what was done, so no second notice repeats it.
+      setNotice(null);
+      setUndos((list) => [...list, { id: proposal.id, label: proposal.label, text: did ? `${did.text}${change ? ` ${change}.` : ""}` : done, until: Date.now() + UNDO_MS }]);
+      setFocusTo(`undo-${proposal.id}`);
+    } else {
+      setNotice(body.ok
+        ? { text: url ? `Done: ${proposal.label}. This link is shown only once.` : did ? did.text : done, url, error: did ? !did.ok : undefined }
+        : { text: body.error ?? "That didn’t work.", error: true });
+      if (body.ok && body.undo) setUndos((list) => [...list, { id: proposal.id, label: proposal.label, text: done, until: Date.now() + UNDO_MS }]);
+      setFocusTo("notice");
+    }
+    tell();
   };
 
   // Undo prepares the change that puts it back, as a new card to confirm: the server reads it from what was there before.
@@ -127,10 +164,11 @@ function Conversation({ onClose }: { onClose: () => void }) {
     const response = await fetch("/api/eve-proposals", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: done.id, decision: "undo" }),
     }).catch(() => null);
-    const body = await response?.json().catch(() => null) as { error?: string } | null | undefined;
+    const body = await response?.json().catch(() => null) as { error?: string; proposalId?: string } | null | undefined;
     setBusyId(null);
     await refresh();
     setNotice(response?.ok ? { text: `Undo of “${done.label}” is ready below. Confirm it to put things back.` } : { text: body?.error ?? "That couldn’t be undone from here.", error: true });
+    setFocusTo(response?.ok && body?.proposalId ? `card-${body.proposalId}` : "notice");
   };
 
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
@@ -159,7 +197,11 @@ function Conversation({ onClose }: { onClose: () => void }) {
         )}
         {visible.map((message) => {
           const text = textOf(message);
-          if (message.role === "user") return <p key={message.id} className="eve-user">{text}</p>;
+          if (message.role === "user") {
+            return message.name?.startsWith(NOTE_PREFIX)
+              ? <p key={message.id} className="eve-system">{text}</p>
+              : <p key={message.id} className="eve-user">{text}</p>;
+          }
           if (!text.trim()) return null;
           return <div key={message.id} className="eve-answer"><Answer text={text} streaming={isRunning && message === last} onSend={send} /></div>;
         })}
@@ -168,14 +210,14 @@ function Conversation({ onClose }: { onClose: () => void }) {
           <ProposalCard key={proposal.id} proposal={proposal} busy={busyId === proposal.id} onDecide={(decision) => void decide(proposal, decision)} />
         ))}
         {notice && (
-          <div role={notice.error ? "alert" : "status"} className={notice.error ? "eve-warn" : "eve-notice"}>
+          <div role={notice.error ? "alert" : "status"} tabIndex={-1} data-focus="notice" className={notice.error ? "eve-warn" : "eve-notice"}>
             <p>{notice.text}</p>
             {notice.url && <input readOnly aria-label="One-time link" value={notice.url} onFocus={(e) => e.currentTarget.select()} className="eve-link" />}
           </div>
         )}
         {undos.filter((u) => u.until > Date.now()).map((u) => (
-          <div key={u.id} className="flex items-center justify-between gap-2 text-sm">
-            <span>Done: {u.label}</span>
+          <div key={u.id} className="eve-done">
+            <p tabIndex={-1} data-focus={`undo-${u.id}`}>{u.text}</p>
             <Button variant="outline" size="sm" aria-label={`Undo: ${u.label}`} disabled={busyId === u.id} onClick={() => void undo(u)}>Undo</Button>
           </div>
         ))}
@@ -207,12 +249,12 @@ function Conversation({ onClose }: { onClose: () => void }) {
   );
 }
 
-export default function EveChat({ onClose }: { onClose: () => void }) {
+export default function EveChat({ open = true, onClose }: { open?: boolean; onClose: () => void }) {
   const llm = React.useMemo(() => createEveLLM(), []);
   return (
     <div className="eve-root h-full">
       <ChatProvider llm={llm}>
-        <Conversation onClose={onClose} />
+        <Conversation open={open} onClose={onClose} />
       </ChatProvider>
     </div>
   );

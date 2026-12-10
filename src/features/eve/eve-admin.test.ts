@@ -139,6 +139,16 @@ describe("a change made through Eve is recorded", () => {
     expect(describeAudit({ ...rows[0]!, detail: JSON.parse(rows[0]!.detail) as Record<string, unknown> }, () => null)).toBe("confirmed “Add a private note” through Eve");
   });
 
+  it("names the club's record it changed and which fields, never a person (ADM-10)", async () => {
+    const form = saveAdminForm(as(ADMIN), { name: "RSVP", slug: "rsvp", questions: [{ key: "name", type: "short", label: "Name" }], open: true }) as { id: string };
+    const { proposalId } = await propose(as(ADMIN), "set_form_open", { id: form.id, open: false });
+    expect(await confirm(proposalId)).toMatchObject({ ok: true });
+    const row = db.prepare("select kind, subject_type, subject_id, detail from audit_log where kind = 'eve.confirmed'").get() as { kind: string; subject_type: string; subject_id: string; detail: string };
+    expect(JSON.parse(row.detail)).toMatchObject({ operation: "set_form_open", about: "Form: RSVP (/f/rsvp)", fields: "Open: Yes → No" });
+    expect(describeAudit({ ...row, detail: JSON.parse(row.detail) as Record<string, unknown> }, () => null))
+      .toBe("confirmed “Open or close a custom form” for Form: RSVP (/f/rsvp) (Open: Yes → No) through Eve");
+  });
+
   it("a page's own audit row written while it runs is marked as made through Eve", () => {
     expect(describeAudit({ kind: "member.nonprofit-verified", subject_type: "member", subject_id: MEMBER, detail: { via: "eve", proposal: "p" } }, () => "Rosa"))
       .toBe("verified Rosa’s nonprofit status, through Eve");

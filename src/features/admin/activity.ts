@@ -181,7 +181,10 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;
     case "account.unverified_purged": return `removed ${plural(num(d.accounts), "account")} never confirmed in 30 days`;
     case "account.second_factor_reset": return `reset ${whose(subject)} two-step sign-in and ended ${plural(num(d.sessions_ended), "session")}`;
-    case "eve.confirmed": return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}” through Eve${d.ok === false ? ", which didn’t fully go through" : ""}`;
+    case "eve.confirmed": {
+      const on = typeof d.about === "string" ? ` for ${d.about}${typeof d.fields === "string" && d.fields ? ` (${d.fields})` : ""}` : "";
+      return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}”${on} through Eve${d.ok === false ? ", which didn’t fully go through" : ""}`;
+    }
     case "eve.failed": return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}” through Eve, which failed`;
     default: return `recorded “${row.kind}”${row.subject_type ? ` on a ${row.subject_type.replace(/_/g, " ")}` : ""}`;
   }

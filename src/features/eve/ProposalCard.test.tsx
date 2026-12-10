@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ProposalCard, type Proposal } from "./ProposalCard";
+import { changesNothing } from "./proposal-change";
 
 const proposal: Proposal = {
   id: "p1", label: "Cancel an event", area: "events", notifies: true, destructive: true, expiresAt: "2099-01-01T00:00:00.000Z",
@@ -37,6 +38,22 @@ describe("Eve's confirm card", () => {
     render(<ProposalCard proposal={{ ...proposal, emails: "", notes: ["It has ended: nobody is emailed."] }} busy={false} onDecide={vi.fn()} />);
     expect(screen.queryByText("This may email or notify people.")).toBeNull();
     expect(screen.getByText("It has ended: nobody is emailed.")).toBeTruthy();
+  });
+
+  it("a change that changes nothing says so and offers only Dismiss (ADM-17)", () => {
+    const decide = vi.fn();
+    const same = { ...proposal, notifies: false, destructive: false, emails: "", notes: [], rows: [{ label: "Open", before: "No", after: "No" }], nothing: true as const };
+    render(<ProposalCard proposal={same} busy={false} onDecide={decide} />);
+    expect(screen.getByText("Nothing would change: it is already this way.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(decide).toHaveBeenCalledWith("cancel");
+    cleanup();
+    // Rows alone never decide it: only the server's mark does, since a write may change more than its rows show.
+    const { nothing: _mark, ...unmarked } = same;
+    render(<ProposalCard proposal={unmarked} busy={false} onDecide={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();
+    expect(changesNothing({ ...same, problem: "gone" })).toBe(false);
   });
 
   it("a change that can't be shown says why and can only be cancelled", () => {
