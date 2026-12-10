@@ -30,6 +30,8 @@ export class FakeGmail {
   refreshToken = "1//refresh-from-google";
   tokenError: string | null = null;
   fail: ((call: Call) => Response | null) | null = null;
+  /** Which messages a list answers with (Gmail's query window, as a test sets it); every one when unset. */
+  list: ((message: FakeMessage) => boolean) | null = null;
   inserted: { raw: string; threadId?: string; labelIds?: string[] }[] = [];
   /** The pacing's virtual clock: every wait the site asked for, and the time it has reached (no real waiting). */
   waits: number[] = [];
@@ -87,7 +89,7 @@ export class FakeGmail {
     if (path === "/history") return this.history === "expired" ? new Response("{}", { status: 404 }) : Response.json({ history: this.history, historyId: this.historyId });
     if (path === "/messages" && method === "GET") {
       const bins = url.searchParams.get("includeSpamTrash") === "true";
-      const listed = [...this.messages.values()].filter((m) => bins || !m.labels.some((l) => l === "SPAM" || l === "TRASH"));
+      const listed = [...this.messages.values()].filter((m) => (bins || !m.labels.some((l) => l === "SPAM" || l === "TRASH")) && (this.list?.(m) ?? true));
       return Response.json({ messages: listed.sort((a, b) => (b.date ?? 0) - (a.date ?? 0)).map((m) => ({ id: m.id })) });
     }
     if (path === "/messages" && method === "POST") {

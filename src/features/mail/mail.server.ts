@@ -231,6 +231,8 @@ export async function openMail({ db, actor }: Ctx, input: unknown, { markRead = 
   return detailOf(c, cached(db, id) ?? row, message, { markRead, wholeText });
 }
 
+/** Which part of the mail a message is in, as the mailboxes keep them apart. */
+const placeOf = (m: Pick<CachedMessage, "spam" | "trash">) => (m.trash ? "trash" : m.spam ? "spam" : "mail");
 /**
  * Opens a conversation for the page: the messages of it the site holds (club mail, in the same mailbox as the one asked
  * for), each read from Gmail on its own, oldest first, and checked against the club rule again. Nothing else in the
@@ -258,6 +260,8 @@ export async function openThread({ db, actor }: Ctx, input: unknown): Promise<Ma
     }
     const stored = rowOf(message, c.club);
     if (stored) tx(db, () => store(db, stored));
+    // Moved to or out of Spam or Trash in Gmail since the last sync: kept as Gmail has it, never opened or marked read here.
+    if (each !== id && stored && placeOf(stored) !== placeOf(row)) continue;
     const unread = !!message.labelIds?.includes("UNREAD");
     if (unread) await modify(db, access, message.id, { removeLabelIds: ["UNREAD"] }).catch(() => undefined);
     const now = cachedAny(db, message.id) ?? stored;

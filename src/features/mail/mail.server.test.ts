@@ -365,6 +365,14 @@ describe("conversations, Star, Trash and Spam", () => {
     expect(gmail.api()).not.toContain("GET /messages/q1");
   });
 
+  it("leaves out, unread and unopened, a message of the conversation Gmail has moved to Spam since the last sync", async () => {
+    gmail.messages.get("q1")!.labels = ["SPAM", "UNREAD"];
+    const thread = await openThread(as(ADMIN), { id: "q4" });
+    expect(thread.messages.map((m) => m.id)).toEqual(["q2", "q4"]);
+    expect(gmail.messages.get("q1")!.labels).toContain("UNREAD");
+    expect(db.prepare("select spam, unread from gmail_messages where id = 'q1'").get()).toEqual({ spam: 1, unread: 1 });
+  });
+
   it("stars a conversation's row in the list when any of its messages is starred, as the reading pane does", async () => {
     await changeMail(as(ADMIN), { id: "q1", action: "star" });
     const row = (await mailOverview(as(ADMIN), { view: "all", threads: true })).messages.find((m) => m.threadId === "tq")!;

@@ -177,7 +177,11 @@ async function backfill(db: DB, config: GmailConfig, access: string): Promise<vo
   await readInto(db, access, config.club, current.ids, current.done, (next) => { current.done = next; });
   tx(db, () => {
     if (!gmailState(db)) return;
-    db.prepare("delete from gmail_messages where id not in (select value from json_each(?))").run(JSON.stringify(current.ids));
+    // Gone are only the rows this bounded copy would have listed (as new as the oldest it did list) and didn't: mail
+    // older than that, kept from an earlier copy and followed by history since, stays until Gmail says it is deleted.
+    const listed = JSON.stringify(current.ids);
+    const { since } = db.prepare("select min(internal_date) as since from gmail_messages where id in (select value from json_each(?))").get(listed) as { since: number | null };
+    if (since !== null) db.prepare("delete from gmail_messages where internal_date >= ? and id not in (select value from json_each(?))").run(since, listed);
     db.prepare("update gmail_state set history_id = ?, club = ? where id = 1").run(current.historyId, clubKey(config.club));
   });
   if (plan === current) plan = null;
