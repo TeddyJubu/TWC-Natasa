@@ -49,9 +49,23 @@ const SANS = "Archivo, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica,
 const MONO = "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const URL_RE = /https?:\/\/[^\s<>"]+/g;
-/** An address as written in a sentence, without the sentence's own closing punctuation. */
-const trimUrl = (url: string) => url.replace(/[.,;:!?)\]]+$/, "");
+const URL_RE = /https?:\/\/[^\s<>"“”‘’«»]+/g;
+/** An address as written in a sentence, without the sentence's own closing punctuation; a ")" stays when the address opened it. */
+function trimUrl(url: string): string {
+  let out = url;
+  for (;;) {
+    const next = out.replace(/[.,;:!?\]']+$/, "");
+    const unbalanced = next.endsWith(")") && (next.match(/\(/g)?.length ?? 0) < (next.match(/\)/g)?.length ?? 0);
+    const cut = unbalanced ? next.slice(0, -1) : next;
+    if (cut === out) return out;
+    out = cut;
+  }
+}
+/** Only the site's own addresses become a button or a labelled link; any other address (a visitor's, in a message she sent) shows as itself. */
+const ownUrl = (url: string) => {
+  const base = appUrl();
+  return url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}?`);
+};
 const link = (href: string, label: string, style = "") =>
   `<a href="${esc(href)}" class="lnk" style="color:${C.cobalt};text-decoration:underline;${style}">${label}</a>`;
 
@@ -71,7 +85,7 @@ function inline(line: string): string {
 const LABELLED = /^([^:]{1,60}?):\s+(https?:\/\/\S+)$/;
 const labelled = (line: string) => {
   const m = LABELLED.exec(line);
-  return m && !/[.!?]\s/.test(m[1]!) ? { label: m[1]!, url: m[2]! } : null;
+  return m && !/[.!?]\s/.test(m[1]!) && ownUrl(m[2]!) && trimUrl(m[2]!) === m[2]! ? { label: m[1]!, url: m[2]! } : null;
 };
 /** A button's label is short; a longer label stays a linked phrase. */
 const BUTTON_MAX = 48;
@@ -110,7 +124,7 @@ export function parseText(text: string): { blocks: Block[]; footer: { label: str
           const t = l.trim();
           const m = labelled(t);
           if (m) return { kind: "action", label: m.label, url: m.url, raw: l };
-          if (BARE.test(t)) return { kind: "action", label: null, url: t, raw: l };
+          if (BARE.test(t) && ownUrl(t) && trimUrl(t) === t) return { kind: "action", label: null, url: t, raw: l };
           return { kind: "text", text: l };
         }),
       });

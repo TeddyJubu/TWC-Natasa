@@ -104,6 +104,27 @@ describe("every email in the layout", () => {
     expect(html).toMatch(/aria-hidden="true">A &lt;script&gt;alert\(1\)&lt;\/script&gt; line\./);
   });
 
+  it("makes a button or a labelled link only of the site's own addresses; a visitor's address shows as itself", () => {
+    const text = "Hi,\n\nVisit my site: https://evil.example/login\n\nhttps://evil.example/bare\n\nRead it: https://club.test/feed\n\nThe Women's Collective";
+    const html = emailHtml({ to: "a@b.test", subject: "S", text, look: { button: "Open" } });
+    expect(html.match(/class="btn-a"/g)).toHaveLength(1);
+    expect(html).toContain('href="https://club.test/feed" class="btn-a"');
+    expect(html).toContain('Visit my site: <a href="https://evil.example/login"');
+    expect(html).toContain('>https://evil.example/login</a>');
+    expect(html).toContain('>https://evil.example/bare</a>');
+    expect(html).not.toMatch(/href="https:\/\/evil\.example[^"]*" class="btn-a"/);
+  });
+
+  it("links an address without the quote or sentence around it, and keeps a parenthesis the address opened", () => {
+    const html = emailHtml({ to: "a@b.test", subject: "S", text: "Her note: “Pick a time at https://example.org/appointments”\nSee https://en.wikipedia.org/wiki/Astoria_(Queens) and (https://example.org/x).\nAlso https://example.org/it's." });
+    expect(html).toContain('href="https://example.org/appointments"');
+    expect(html).toContain("</a>”");
+    expect(html).toContain('href="https://en.wikipedia.org/wiki/Astoria_(Queens)"');
+    expect(html).toContain('href="https://example.org/x"');
+    expect(html).toContain("</a>).");
+    expect(html).toContain('href="https://example.org/it&#39;s"');
+  });
+
   it("reads back only the look's own fields, and renders a mail with none (a row from before 0072) plainly", () => {
     expect(readLook('{"kind":"feed.reply","person":"Bea","extra":1}')).toEqual({ kind: "feed.reply", person: "Bea" });
     expect(readLook('{"kind":"no.such"}')).toBeUndefined();
