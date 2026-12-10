@@ -228,6 +228,8 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
             { tier: Tier; tier_source: string; founding: number; ambassador: number; business_trial_until: string | null };
           const rows: CardRow[] = [
             ...(i.tier !== undefined ? [{ label: "Tier", before: tierName(old.tier), after: tierName(i.tier as string) }] : []),
+            // Setting a tier takes it off her payment even when the tier stays, so that is a change the card shows.
+            ...(i.tier !== undefined && old.tier_source === "payment" ? [{ label: "Tier set by", before: "Her payment", after: "An admin" }] : []),
             ...(typeof i.founding === "boolean" ? [{ label: "Founding member", before: yesNo(old.founding === 1), after: yesNo(i.founding) }] : []),
             ...(typeof i.ambassador === "boolean" ? [{ label: "Ambassador", before: yesNo(old.ambassador === 1), after: yesNo(i.ambassador) }] : []),
           ];
