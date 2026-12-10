@@ -256,6 +256,13 @@ describe("her tier and standing", () => {
     expect(get("select tier_source from profiles where id = ?", ROSA)).toMatchObject({ tier_source: "admin" });
   });
 
+  it("shows taking her tier off her payment as a change, even when the tier stays", async () => {
+    run("update profiles set tier = 'member', tier_source = 'payment' where id = ?", ROSA);
+    const card = await cardFor("set_member_tier", { id: ROSA, tier: "member" });
+    expect(card.rows).toEqual([{ label: "Tier", before: "Member", after: "Member" }, { label: "Tier set by", before: "Her payment", after: "An admin" }]);
+    expect(card.notes).not.toContain("Nothing changes.");
+  });
+
   it("puts her in a founding cohort, and undoes it", async () => {
     const card = await cardFor("set_founding_cohort", { id: ROSA, cohort: "wq12" });
     expect(card).toMatchObject({ rows: [{ label: "Founding cohort", before: "None", after: "First 12 Western Queens" }], notes: ["0 of its 12 seats are taken by others."] });

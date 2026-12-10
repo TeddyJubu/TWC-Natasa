@@ -58,8 +58,31 @@ export function grantEve(actorId: string, sessionId: string, now = Date.now()): 
   grants.set(actorId, { session: sessionId, at: now });
   if (grants.size > 1_000) grants.delete(grants.keys().next().value as string);
 }
-/** For tests: no admin has granted Eve anything. */
-export const resetEveGrants = () => grants.clear();
+/** For tests: no admin has granted Eve anything or has a note waiting for her. */
+export const resetEveGrants = () => { grants.clear(); notes.clear(); };
+
+/**
+ * What a decision tells Eve ("I confirmed …", "I cancelled …"). Her chat sends it as a message, but it isn't one of the
+ * admin's, so it doesn't count toward her day's messages (ADM-9): the server writes it when the decision is made, the
+ * chat names it only by the proposal's id, and the proxy sends this text, once, in place of whatever came with it.
+ * In memory, like the grants: after a restart, or past NOTE_MS, the chat's message is counted as any other.
+ */
+export const NOTE_MS = 10 * 60_000;
+const notes = new Map<string, { actor: string; text: string; at: number }>();
+function leaveNote(actorId: string, proposalId: string, text: string, now: number): string {
+  for (const [id, note] of notes) if (now - note.at > NOTE_MS) notes.delete(id);
+  notes.set(proposalId, { actor: actorId, text, at: now });
+  if (notes.size > 1_000) notes.delete(notes.keys().next().value as string);
+  return text;
+}
+/** The note left for this admin's decision on that proposal, taken once; null when there is none (or it isn't hers). */
+export function takeNote(actorId: string, proposalId: unknown, now = Date.now()): string | null {
+  if (typeof proposalId !== "string") return null;
+  const note = notes.get(proposalId);
+  if (!note || note.actor !== actorId || now - note.at > NOTE_MS) return null;
+  notes.delete(proposalId);
+  return note.text;
+}
 /** The actor a tool call acts as: the admin's own session, read now, exactly as her pages would read it. */
 function grantedActor(db: DB, sub: string, now = Date.now()): Actor {
   const grant = grants.get(sub);
@@ -276,6 +299,18 @@ async function cardOf(c: Ctx, op: EveOperation, input: unknown): Promise<EveCard
   return op.describe(c, checked);
 }
 /** What a card says, as one value: Confirm sends it back, so the change runs only if it would still say the same. */
+/**
+ * What a confirmed change acted on, for its eve.confirmed audit row (ADM-10): only a card about one of the club's own
+ * records (`about`: a form, an event, a neighborhood…) names it, with the names of the fields that changed and, for a
+ * yes/no field, which way. Never a person, a value she typed or an address.
+ */
+function changedOn(card: EveCard): { about?: string; fields?: string } {
+  if (!card.about) return {};
+  const yesNo = (v: string | undefined) => v === "Yes" || v === "No";
+  const fields = card.rows.filter((r) => r.before === undefined || r.before !== r.after).slice(0, 8)
+    .map((r) => (yesNo(r.before) && yesNo(r.after) ? `${r.label.slice(0, 60)}: ${r.before} → ${r.after}` : r.label.slice(0, 60)));
+  return { about: card.about.slice(0, 160), fields: fields.join("; ") };
+}
 const seenOf = (card: EveCard) => createHash("sha256").update(JSON.stringify([card.target, card.rows, card.emails, card.notes])).digest("hex").slice(0, 32);
 export const CARD_CHANGED = "What this change would do is no longer what its card said. Read the card again, then confirm.";
 /** Thrown by a write that was handed a different card than the one confirmed, before it wrote anything. */
@@ -323,7 +358,7 @@ export async function listProposals(c: Ctx, now = Date.now()): Promise<ProposalC
  * reads its facts once more after an `await` (a cancel reads who is on the event) puts them to the same card through
  * `agreed`, before it writes.
  */
-export async function decideProposal(c: Ctx, id: unknown, decision: unknown, seen?: unknown, now = Date.now()): Promise<{ ok: boolean; label: string; error?: string; result?: unknown; outcome?: Outcome; undo?: true; proposalId?: string }> {
+export async function decideProposal(c: Ctx, id: unknown, decision: unknown, seen?: unknown, now = Date.now()): Promise<{ ok: boolean; label: string; error?: string; result?: unknown; outcome?: Outcome; undo?: true; proposalId?: string; note?: string }> {
   const me = requireAdmin(c.db, c.actor);
   if (typeof id !== "string" || id.length > 64) throw new AccessError("That request wasn’t found.", 404);
   if (decision === "undo") return undoProposal(c, id, now);
@@ -340,7 +375,8 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
   const claimed = c.db.prepare(`update eve_proposals set status = ?, decided_at = ?${clearInput} where id = ? and actor_id = ? and status = 'pending' and expires_at > ?`)
     .run(next, iso, id, me.id, iso);
   if (!claimed.changes) throw new AccessError("That request expired or was already handled.", 409);
-  if (decision === "cancel") return { ok: false, label: op.label };
+  if (decision === "cancel") return { ok: false, label: op.label, note: leaveNote(me.id, id, `I cancelled “${op.label}”. Don't retry it unless I ask.`, now) };
+  const confirmed = (said: string) => leaveNote(me.id, id, `I confirmed “${op.label}”. ${said}`, now);
   const failed = (error: unknown) => {
     const message = publicError(error).message.slice(0, 300);
     tx(c.db, () => {
@@ -348,7 +384,7 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
       // It may have changed something before it failed (an email after its write): the record says it was tried.
       logAudit(c.db, { actor: me.id, kind: "eve.failed", subject: { type: "eve_proposal", id }, detail: { operation: row.operation, label: op.label } });
     });
-    return { ok: false, label: op.label, error: message };
+    return { ok: false, label: op.label, error: message, note: confirmed(`It failed: ${message}.`) };
   };
   // Nothing ran: the change goes back to waiting, where its card says what is the matter and it can be cancelled.
   const refused = (message: string) => {
@@ -357,9 +393,11 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
   };
   let input: unknown;
   let current: string;
+  let shown: EveCard;
   try {
     input = JSON.parse(row.input);
-    current = seenOf(await cardOf(c, op, input));
+    shown = await cardOf(c, op, input);
+    current = seenOf(shown);
   } catch (error) {
     throw refused(`This change can’t be confirmed: ${publicError(error).message.slice(0, 300)}`);
   }
@@ -379,7 +417,7 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
       if (seenOf(made) !== seen) throw new CardChanged();
     };
     // Marked as made through Eve: every audit_log row the page's own function writes during this run, and one more.
-    const record = (ok: boolean) => logAudit(c.db, { actor: me.id, kind: "eve.confirmed", subject: { type: "eve_proposal", id }, detail: { operation: row.operation, label: op.label, ok } });
+    const record = (ok: boolean) => logAudit(c.db, { actor: me.id, kind: "eve.confirmed", subject: { type: "eve_proposal", id }, detail: { operation: row.operation, label: op.label, ok, ...changedOn(shown) } });
     const finish = (result: unknown) => {
       c.db.prepare("update eve_proposals set status = 'done', input = ? where id = ?").run(undo ? JSON.stringify({ undo }) : "{}", id);
       let outcome: Outcome | undefined;
@@ -400,7 +438,9 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
       }
     });
     // What it really did (an email that didn't go included), from what it returned: the admin sees it and Eve is told it.
-    return { ok: true, label: op.label, ...(op.revealResult ? { result } : {}), ...(outcome ? { outcome } : {}), ...(undo ? { undo: true as const } : {}) };
+    const did = outcome as Outcome | undefined;
+    const note = confirmed(did ? `It ran: ${did.text}` : "It succeeded.");
+    return { ok: true, label: op.label, ...(op.revealResult ? { result } : {}), ...(did ? { outcome: did } : {}), ...(undo ? { undo: true as const } : {}), note };
   } catch (error) {
     if (error instanceof CardChanged) throw refused(error.reason ? `This change can’t be confirmed: ${error.reason}` : CARD_CHANGED);
     return failed(error);
@@ -459,7 +499,18 @@ export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request
       checkSize(request, MAX_MESSAGE_BYTES);
       if (!action && !messages(me.id)) throw new HttpError("That’s a lot of messages. Try again in a few minutes.", 429);
       body = await request.text();
+      // A decision's note for Eve: the server's own words, sent once and not counted (takeNote).
+      let note: string | null = null;
       if (!action) {
+        let sent: unknown = null;
+        try { sent = JSON.parse(body); } catch { sent = null; }
+        if (sent && typeof sent === "object" && !Array.isArray(sent) && "note" in sent) {
+          const { note: named, ...rest } = sent as Record<string, unknown>;
+          note = takeNote(me.id, named, Date.now());
+          body = JSON.stringify(note === null ? rest : { ...rest, message: note });
+        }
+      }
+      if (!action && note === null) {
         const cap = dailyMessageCap();
         counted = countMessage(c.db, me.id, cap);
         if (!counted) throw new HttpError(`That’s today’s ${cap} messages to Eve. She’s back at midnight UTC.`, 429);

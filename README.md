@@ -923,7 +923,7 @@ Owner's answer, 2026-12-05 (audit A-37): a daily cap per admin, and conversation
 
 - **A daily cap per admin.** Each admin may send Eve `EVE_DAILY_MESSAGES` messages per UTC day (default 100). The app
   counts them in `eve_usage` and answers 429 past the cap. A message Eve didn't take is not counted, and Stop is
-  never counted. To change the cap, set `EVE_DAILY_MESSAGES=<n>` in `/etc/twc-natasa/app.env` and
+  never counted, nor is the note the chat sends Eve after Confirm or Cancel (the server writes it; TWCN-21). To change the cap, set `EVE_DAILY_MESSAGES=<n>` in `/etc/twc-natasa/app.env` and
   `systemctl restart twc-natasa.service`. *Undo:* remove the line and restart.
 - **Eve acts only for the admin talking to her** (TWCN-20). Each message an admin sends grants Eve her identity for
   15 minutes, tied to that admin's own session: every call Eve makes re-reads the session, so signing out, the

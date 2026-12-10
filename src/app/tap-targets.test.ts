@@ -177,3 +177,13 @@ describe("admin on a phone (SYE-96)", () => {
     expect(src).toMatch(/className=\{cn\(linkClass, "inline-flex min-h-11 items-center"\)\} onClick=\{\(\) => select\("settings"\)\}>Change in Settings</);
   });
 });
+
+describe("Eve on a phone (TWCN-21)", () => {
+  const EVE = "../features/eve/eve.css";
+  it("every button in her panel is 44px (Close, Cancel, Confirm, Undo, Send), and her message field is 16px so iOS doesn't zoom", () => {
+    expect(value(EVE, '.eve-root [data-slot="button"]', "min-height", true)).toBe("2.75rem");
+    expect(value(EVE, '.eve-root [data-slot="button"]', "min-width", true)).toBe("2.75rem");
+    expect(value(EVE, '.eve-root [data-slot="button"]', "min-height", false)).toBeUndefined();
+    expect(value(EVE, '.eve-root [data-slot="textarea"]', "font-size", true)).toBe("1rem");
+  });
+});

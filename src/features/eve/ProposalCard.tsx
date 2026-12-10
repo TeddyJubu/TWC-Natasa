@@ -1,6 +1,7 @@
 // One change Eve has prepared, for the admin to confirm or cancel. Everything on it was read by the server from the
 // stored operation, the database and the calendar (cards.server.ts); nothing here is the model's own wording.
 import { Button } from "./genui/ui/button";
+import { changesNothing } from "./proposal-change";
 
 export type Proposal = {
   id: string; label: string; area: string; notifies: boolean; destructive: boolean; expiresAt: string;
@@ -8,11 +9,14 @@ export type Proposal = {
   /** Names what the card says: Confirm sends it back, and the server runs the change only if it would still say the same. */
   seen: string;
   problem?: string;
+  /** Set by the server only when confirming would change nothing. */
+  nothing?: true;
 };
 
 export function ProposalCard({ proposal, busy, onDecide }: { proposal: Proposal; busy: boolean; onDecide: (decision: "confirm" | "cancel") => void }) {
+  const idle = changesNothing(proposal);
   return (
-    <section aria-label={`Confirm: ${proposal.label}`} className="eve-card">
+    <section aria-label={`Confirm: ${proposal.label}`} tabIndex={-1} data-focus={`card-${proposal.id}`} className="eve-card">
       <h3 className="text-sm font-semibold">{proposal.label}</h3>
       {proposal.target && <p className="text-sm">{proposal.target}</p>}
       {proposal.problem && <p role="alert" className="eve-warn">This change can’t be shown, so it can only be cancelled: {proposal.problem}</p>}
@@ -32,9 +36,14 @@ export function ProposalCard({ proposal, busy, onDecide }: { proposal: Proposal;
       {proposal.emails ? <p className="eve-warn">Emails {proposal.emails}.</p>
         : proposal.emails === null && proposal.notifies && <p className="eve-warn">This may email or notify people.</p>}
       {proposal.destructive && <p className="eve-warn">This can’t be undone from here.</p>}
+      {idle && <p className="text-sm font-semibold">Nothing would change: it is already this way.</p>}
       <div className="flex justify-end gap-2">
-        <Button variant="outline" size="sm" disabled={busy} onClick={() => onDecide("cancel")}>Cancel</Button>
-        <Button variant={proposal.destructive ? "destructive" : "default"} size="sm" disabled={busy || !!proposal.problem} onClick={() => onDecide("confirm")}>Confirm</Button>
+        {idle ? <Button variant="outline" size="sm" disabled={busy} onClick={() => onDecide("cancel")}>Dismiss</Button> : (
+          <>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => onDecide("cancel")}>Cancel</Button>
+            <Button variant={proposal.destructive ? "destructive" : "default"} size="sm" disabled={busy || !!proposal.problem} onClick={() => onDecide("confirm")}>Confirm</Button>
+          </>
+        )}
       </div>
     </section>
   );
