@@ -112,6 +112,16 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("stops at the site's endpoint from before a move, rather than make a second with its own secret (TWCN-22)", async () => {
+    fake = await startFakeStripe({ site: SITE.replace("://", "://new."), others: true });
+    const steps = await plan();
+    const hook = steps.find((s) => s.what === "webhook endpoint")!;
+    expect(hook.action).toBe("conflict");
+    expect(hook.detail).toBe(`${SITE.replace("://", "://new.")}/api/stripe/webhook is the site's endpoint at its old address: change its URL to ${SITE}/api/stripe/webhook in the Dashboard (it keeps its signing secret), then run this again`);
+    await expect(applyStripeSetup(steps, "run", () => {})).rejects.toThrow(/conflict/);
+    expect(writes()).toEqual([]);
+  });
+
   it("writes only the club's objects in an account another business shares, and leaves that business's alone (TWCN-18)", async () => {
     fake = await startFakeStripe({ site: SITE, account: "blank", others: true });
     const before = structuredClone(Object.fromEntries(["prod_other", "price_other", "other_coupon", "we_other", "bpc_default"].map((id) => [id, fake.objects.get(id)])));
@@ -246,7 +256,6 @@ describe("scripts/stripe-setup.ts", () => {
     expect(await run({ [SETUP]: "pk_test_x", APP_URL: SITE })).toMatchObject({ code: 2 });
     expect(await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--live"])).toMatchObject({ code: 2 });
     expect(await run({ [SETUP]: fake.key, APP_URL: "http://club.test" })).toMatchObject({ code: 2 });
-    expect(await run({ [SETUP]: fake.key, APP_URL: "https://thewomenscollective.club" })).toMatchObject({ code: 2 });
     expect(await run({ APP_URL: SITE })).toMatchObject({ code: 2 });
     expect(await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--dry-run", "--descriptor", "WOMENS COLLECTIVE"])).toMatchObject({ code: 2, out: expect.stringContaining("--descriptor must be 5 to 10 characters") });
     expect(await run({ [SETUP]: "rk_live_x", APP_URL: SITE }, ["--descriptor", "--live"])).toEqual({ code: 2, out: "--descriptor needs a value.\n" });

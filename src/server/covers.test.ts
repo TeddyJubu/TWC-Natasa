@@ -355,6 +355,18 @@ describe("uploaded covers", () => {
     expect(never).not.toHaveBeenCalled();
   });
 
+  it("one saved before a move names the old origin and is still our file, never downloaded (APP_OLD_URLS)", async () => {
+    vi.stubEnv("APP_URL", "https://new.club.test");
+    const address = storeUploadedCover(TINY.jpg);
+    vi.stubEnv("APP_URL", "https://club.test");
+    expect(uploadedCoverFile(address)).toBeNull();
+    vi.stubEnv("APP_OLD_URLS", "https://new.club.test");
+    expect(existsSync(uploadedCoverFile(address)!)).toBe(true);
+    expect((await serve(address, never)).status).toBe(200);
+    expect(never).not.toHaveBeenCalled();
+    expect(uploadedCoverFile(address.replace("new.club.test", "other.club.test"))).toBeNull();
+  });
+
   it("refuses what isn't an image", () => {
     expect(() => storeUploadedCover(text("<svg onload=alert(1)>"))).toThrow();
   });

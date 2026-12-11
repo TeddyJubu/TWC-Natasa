@@ -25,6 +25,19 @@ describe("checkProductionEnv", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it("starts with old origins that are https origins other than APP_URL's (APP_OLD_URLS)", () => {
+    const warn = vi.fn();
+    checkProductionEnv({ NODE_ENV: "production", APP_URL: "https://thewomenscollective.club", APP_OLD_URLS: "https://new.thewomenscollective.club/", ...email }, warn);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each(["http://new.thewomenscollective.club", "new.thewomenscollective.club", "https://thewomenscollective.club", "https://new.thewomenscollective.club/admin", "https://a.test, nope"])(
+    "refuses to start in production with APP_OLD_URLS %s",
+    (APP_OLD_URLS) => {
+      expect(() => checkProductionEnv({ NODE_ENV: "production", APP_URL: "https://thewomenscollective.club", APP_OLD_URLS, ...email }, vi.fn())).toThrow(/APP_OLD_URLS/);
+    },
+  );
+
   describe("with PAYMENTS_ENABLED", () => {
     // Built at runtime, like TOKEN, so the tracked-secret scan never sees a value assigned to them.
     const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));

@@ -24,6 +24,7 @@ export { hostOnly } from "@/server/host-only";
 export { withSecurityHeaders } from "@/app/security-headers";
 export { canonicalPath } from "@/server/canonical";
 export { pinGate } from "@/server/site-pin";
+export { legacyRedirect, oldHostRedirect } from "@/server/old-host";
 export { MAX_BODY, bodyLimit, compressResponse, tooLargeResponse, withBodyLimit, renamedPageRedirect, trailingSlashRedirect, withAppFiles, withAssetCaching, withTextCharset } from "@/server/edge";
 
 // Fail at startup, not on the first sign-in.
