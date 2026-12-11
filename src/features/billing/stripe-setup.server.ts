@@ -219,7 +219,13 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
   // this site's from before a move: a second one would get its own signing secret, while the server checks one. Its URL
   // is moved in the Dashboard, which keeps the secret. Only those exact addresses: a shared account's other endpoints
   // are never taken for the club's.
-  const oldUrls = new Set(oldSites.map((old) => `${old.replace(/\/+$/, "")}${WEBHOOK_PATH}`));
+  const oldUrls = new Set(oldSites.flatMap((old) => {
+    try {
+      return [`${new URL(old).origin}${WEBHOOK_PATH}`];
+    } catch {
+      return [];
+    }
+  }));
   const moved = endpoints.ok && !mine.length ? endpoints.data.data.filter((e) => oldUrls.has(e.url)) : [];
   const hookGood = `${url}, ${WEBHOOK_EVENTS.length} events, ${STRIPE_VERSION}`;
   let hookStep: SetupStep;

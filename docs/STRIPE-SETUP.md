@@ -29,10 +29,11 @@ counts what else it saw and left alone. Do this in the sandbox first, then again
 
    ```sh
    read -rs MEMBERSHIP_STRIPE_SETUP_KEY && export MEMBERSHIP_STRIPE_SETUP_KEY
-   APP_URL=https://thewomenscollective.club bun run scripts/stripe-setup.ts --dry-run
+   APP_URL=https://thewomenscollective.club APP_OLD_URLS=https://new.thewomenscollective.club bun run scripts/stripe-setup.ts --dry-run
    ```
 
-   `APP_URL` is the site the account serves (in the sandbox, the sandbox run's https address). The plan has one line per
+   `APP_URL` is the site the account serves (in the sandbox, the sandbox run's https address), and `APP_OLD_URLS` its
+   old address, as the server's `app.env` has them: an endpoint already there is reported, never doubled. The plan has one line per
    thing: `ok` (already right), `create` or `update` (the script will do it), `by hand` (only the Dashboard can), or
    `CONFLICT`: something already there that Stripe never lets change, such as a price at the wrong amount, a coupon
    with other terms or a webhook endpoint on another API version. The line says how to fix it in the Dashboard; until
@@ -41,7 +42,7 @@ counts what else it saw and left alone. Do this in the sandbox first, then again
    makes the endpoint:
 
    ```sh
-   APP_URL=https://thewomenscollective.club bun run scripts/stripe-setup.ts --secret-file ~/twc-webhook-secret
+   APP_URL=https://thewomenscollective.club APP_OLD_URLS=https://new.thewomenscollective.club bun run scripts/stripe-setup.ts --secret-file ~/twc-webhook-secret
    ```
 
    It makes the changes, reads the account again and ends "The account is set up" when everything matches this guide.
