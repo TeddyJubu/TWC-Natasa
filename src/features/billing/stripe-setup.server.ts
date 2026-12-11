@@ -58,16 +58,6 @@ export const BY_HAND_NOTES = [
 
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 const notFound = (r: StripeResult<unknown>) => !r.ok && r.status === 404;
-/** True when `other` is `url`'s route on another host of the same domain (the last two labels): new.club.test and club.test. */
-function sameSiteRoute(other: string, url: string): boolean {
-  try {
-    const [a, b] = [new URL(other), new URL(url)];
-    const domain = (host: string) => host.split(".").slice(-2).join(".");
-    return a.pathname === b.pathname && a.host !== b.host && domain(a.hostname) === domain(b.hostname);
-  } catch {
-    return false;
-  }
-}
 const step = (action: SetupAction, what: string, detail: string, run?: SetupStep["run"]): SetupStep => ({ action, what, detail, ...(run ? { run } : {}) });
 
 /** Why a statement descriptor can't be used, or null: Stripe's rules for one, and at most DESCRIPTOR_MAX characters. */
@@ -83,7 +73,7 @@ export function descriptorProblem(text: string): string | null {
  * address, for the stand-in). Only reads: the writes are each step's `run`, which `applyStripeSetup` calls.
  * `descriptor` is the statement descriptor the club's products carry (the account's own stays as it is).
  */
-export async function planStripeSetup(key: string, site: string, api?: string, descriptor = DEFAULT_DESCRIPTOR): Promise<SetupStep[]> {
+export async function planStripeSetup(key: string, site: string, api?: string, descriptor = DEFAULT_DESCRIPTOR, oldSites: readonly string[] = []): Promise<SetupStep[]> {
   const env = Object.fromEntries([["MEMBERSHIP_STRIPE_SECRET_KEY", key], ["MEMBERSHIP_STRIPE_API_URL", api], ["PAYMENTS_ENABLED", "true"]]);
   const get = <T,>(path: string, params: Params = {}, version?: string) => stripeRequest<T>("GET", path, params, undefined, { env, version });
   const post = <T,>(path: string, params: Params, version?: string) => (idempotencyKey: string) => stripeRequest<T>("POST", path, params, idempotencyKey, { env, version });
@@ -225,10 +215,12 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
   const url = `${origin}${WEBHOOK_PATH}`;
   const endpoints = await get<StripeList<Endpoint>>("/v1/webhook_endpoints", { limit: 100 });
   const mine = endpoints.ok ? endpoints.data.data.filter((e) => e.url === url) : [];
-  // The same route on another host of the site's domain is this site's endpoint from before a move (new.* before the
-  // apex): a second one would get its own signing secret, while the server checks one. Its URL is moved in the
-  // Dashboard, which keeps the secret.
-  const moved = endpoints.ok && !mine.length ? endpoints.data.data.filter((e) => e.url !== url && sameSiteRoute(e.url, url)) : [];
+  // The site's endpoint at one of its old addresses (`oldSites`, the server's APP_OLD_URLS: new.* before the apex) is
+  // this site's from before a move: a second one would get its own signing secret, while the server checks one. Its URL
+  // is moved in the Dashboard, which keeps the secret. Only those exact addresses: a shared account's other endpoints
+  // are never taken for the club's.
+  const oldUrls = new Set(oldSites.map((old) => `${old.replace(/\/+$/, "")}${WEBHOOK_PATH}`));
+  const moved = endpoints.ok && !mine.length ? endpoints.data.data.filter((e) => oldUrls.has(e.url)) : [];
   const hookGood = `${url}, ${WEBHOOK_EVENTS.length} events, ${STRIPE_VERSION}`;
   let hookStep: SetupStep;
   if (!endpoints.ok) {

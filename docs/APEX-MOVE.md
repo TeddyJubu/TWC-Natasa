@@ -116,7 +116,7 @@ work; enter the PIN and sign in once there; notifications, if they had them, nee
 - **Owner, consoles, within days:** admin Mail's consent screen home page and privacy policy to
   `https://thewomenscollective.club/` and `…/google-data`; if a Stripe webhook endpoint exists, edit its URL to
   `https://thewomenscollective.club/api/stripe/webhook` (editing keeps its signing secret; `scripts/stripe-setup.ts`
-  stops with a conflict rather than make a second one) and the portal's return link with it.
+  run with `APP_OLD_URLS=https://new.thewomenscollective.club` stops with a conflict rather than make a second one) and the portal's return link with it.
 - **Captain, once every console names the apex:** `APP_OLD_CALLS=redirect` in `app.env`, restart. A week later the owner
   may remove the `new.*` redirect URIs from the Google clients.
 - **A later PR:** retire the `/opt/nbwc/site` lines from `deploy/installed-files` when that folder is archived.

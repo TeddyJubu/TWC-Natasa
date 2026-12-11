@@ -137,8 +137,8 @@ be refused). The setup script makes it for you, as a snapshot endpoint:
 1. **Endpoint URL:** the site's address (the server's `APP_URL`) followed by `/api/stripe/webhook`, for example
    `https://thewomenscollective.club/api/stripe/webhook`, the site's address since the apex move (`docs/APEX-MOVE.md`). An
    endpoint made before it, at `new.thewomenscollective.club`, is moved by changing its URL in the Dashboard, which keeps
-   its signing secret; the setup script stops with a conflict rather than make a second endpoint, whose new secret the
-   server would not know. Stripe follows no redirect, so the old address keeps serving the webhook in place until then.
+   its signing secret; run the setup script with `APP_OLD_URLS=https://new.thewomenscollective.club` beside `APP_URL`
+   and it stops with a conflict rather than make a second endpoint, whose new secret the server would not know. Stripe follows no redirect, so the old address keeps serving the webhook in place until then.
    In the sandbox, use the address the sandbox run uses.
 2. **API version:** `2025-02-24.acacia`. The code reads Stripe's messages in this version's shape; a newer one moves
    fields it reads. The Dashboard offers only the account's own version and the latest one, and a new account's own is

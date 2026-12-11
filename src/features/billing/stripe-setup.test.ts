@@ -114,12 +114,18 @@ describe("planStripeSetup and applyStripeSetup", () => {
 
   it("stops at the site's endpoint from before a move, rather than make a second with its own secret (TWCN-22)", async () => {
     fake = await startFakeStripe({ site: SITE.replace("://", "://new."), others: true });
-    const steps = await plan();
+    const steps = await planStripeSetup(fake.key, SITE, fake.origin, undefined, [`${SITE.replace("://", "://new.")}/`]);
     const hook = steps.find((s) => s.what === "webhook endpoint")!;
     expect(hook.action).toBe("conflict");
     expect(hook.detail).toBe(`${SITE.replace("://", "://new.")}/api/stripe/webhook is the site's endpoint at its old address: change its URL to ${SITE}/api/stripe/webhook in the Dashboard (it keeps its signing secret), then run this again`);
     await expect(applyStripeSetup(steps, "run", () => {})).rejects.toThrow(/conflict/);
     expect(writes()).toEqual([]);
+  });
+
+  it("never takes another business's endpoint on a sibling host for the club's old one", async () => {
+    fake = await startFakeStripe({ site: SITE.replace("://", "://studio."), others: true });
+    const steps = await planStripeSetup(fake.key, SITE, fake.origin, undefined, [SITE.replace("://", "://new.")]);
+    expect(steps.find((s) => s.what === "webhook endpoint")!.action).toBe("create");
   });
 
   it("writes only the club's objects in an account another business shares, and leaves that business's alone (TWCN-18)", async () => {
