@@ -12,7 +12,6 @@ new.thewomenscollective.club {
 		Referrer-Policy strict-origin-when-cross-origin
 		Permissions-Policy "geolocation=(), microphone=(), camera=(), interest-cohort=()"
 	}
-	header /assets/* Cache-Control "public, max-age=31536000, immutable"
 	# The app checks sizes itself (newsfeed posts up to 20 MiB + 64 KiB, MAX_BODY in src/server/edge.ts); this stops
 	# anything bigger at the door.
 	request_body {

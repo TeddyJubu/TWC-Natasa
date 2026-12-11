@@ -33,6 +33,9 @@ images, a hero video and the retired `form-logic.js`).
 
 ## Deploy (VPS)
 
-The server's copy leads, so nothing here is installed over it. To change the page, back up the old one on the server
-first (for example `cp /opt/nbwc/site/index.html /opt/nbwc/site/index.html.bak-$(date +%Y%m%d)`), edit it there, then bring it
-back into this folder in a pull request. To roll back, copy the `.bak-*` file back.
+Since the apex move (`docs/APEX-MOVE.md`) the apex's Caddy block proxies to the app, so the static copy in
+`/opt/nbwc/site` is no longer served: it stays on disk, unchanged, for the move's undo (the old block serves it again),
+and the drift check keeps comparing it until the pull request that archives the folder retires its lines in
+`deploy/installed-files`. The app's PIN gate serves the files in this folder, from the release, with
+`PIN_COMING_SOON=on`, so **this folder now leads**: change a page here in a pull request, and the deploy brings it.
+Never copy a change made in `/opt/nbwc/site` back over it.

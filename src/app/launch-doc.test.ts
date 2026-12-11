@@ -2,7 +2,7 @@
 // about the code is held to the code here, the way stripe-setup-doc.test.ts holds docs/STRIPE-SETUP.md: the settings
 // table to the names the server reads, the smoke check's counts to scripts/smoke-cutover.ts, the outbox and live-check
 // lines to their schema and script. docs/LEGAL-PAGES-REQUIRED.md is held to the outside services the pages load.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkProductionEnv } from "@/server/secret";
@@ -75,7 +75,7 @@ describe("docs/LAUNCH.md, the server's settings on launch day", () => {
   });
 
   it("says what a production start refuses, as checkProductionEnv does", () => {
-    const base = { NODE_ENV: "production", APP_URL: "https://new.thewomenscollective.club", CF_EMAIL_ACCOUNT_ID: "a", [["CF", "EMAIL", "API", "TOKEN"].join("_")]: "b" };
+    const base = { NODE_ENV: "production", APP_URL: "https://thewomenscollective.club", CF_EMAIL_ACCOUNT_ID: "a", [["CF", "EMAIL", "API", "TOKEN"].join("_")]: "b" };
     const quiet = () => {};
     expect(() => checkProductionEnv(base, quiet)).not.toThrow();
     expect(settingsRows().get("MEMBERSHIP_STRIPE_API_URL")?.value).toContain("the start refuses it");
@@ -85,28 +85,19 @@ describe("docs/LAUNCH.md, the server's settings on launch day", () => {
   });
 });
 
-// The apex block live today ("Coming soon only", 2026-11-29): / and /constellations/ are pages, any file of
-// deploy/apex-coming-soon is served, the old portraits answer 404, and every other address forwards to / with a 302.
-function comingSoon(path: string): { status: number; location?: string } {
-  const p = path.split("?")[0];
-  if (p === "/index.html") return { status: 302, location: "/" };
-  if (p === "/constellations") return { status: 302, location: "/constellations/" };
-  if (p === "/assets/img/directory" || p.startsWith("/assets/img/directory/")) return { status: 404 };
-  if (p === "/" || p === "/constellations/") return { status: 200 };
-  if (existsSync(join("deploy/apex-coming-soon", p)) && statSync(join("deploy/apex-coming-soon", p)).isFile()) return { status: 200 };
-  return { status: 302, location: "/" };
-}
-
+// Since the apex move (TWCN-22) the apex is the app: no row of the smoke check is expected to fail any more, and none
+// of the apex's own rows sends anyone to new.*, the old address.
 describe("docs/LAUNCH.md, the smoke check", () => {
-  it("names how many apex rows fail while the apex is the coming-soon page", () => {
-    const apex = checks(readFileSync("migration/redirects.md", "utf8")).filter((c) => c.host === "thewomenscollective.club");
-    const failing = apex.filter((c) => {
-      const got = comingSoon(c.path);
-      return got.status !== c.status || (c.location !== undefined && got.location !== c.location);
-    }).length;
-    const counts = [...launch.matchAll(/(?:fails its|only its) (\d+) (?:apex )?rows/g)].map((m) => Number(m[1]));
-    expect(counts.length).toBeGreaterThan(0);
-    for (const n of counts) expect(n).toBe(failing);
+  it("expects every row to pass, the apex's rows staying on the apex", () => {
+    const apex = checks().filter((c) => c.host === "thewomenscollective.club");
+    expect(apex.length).toBeGreaterThan(0);
+    for (const c of apex) {
+      for (const to of c.location === undefined ? [] : typeof c.location === "string" ? [c.location] : c.location) {
+        expect(to, c.path).toMatch(/^(\/|https:\/\/thewomenscollective\.club\/)/);
+      }
+    }
+    expect(launch).not.toMatch(/(?:fails its|only its) \d+ (?:apex )?rows/);
+    expect(flat(launch)).toContain("every row passes");
   });
 });
 

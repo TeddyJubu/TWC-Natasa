@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { injectionProblems, KNOWN_HOSTS, STATIC_HOSTS, STATIC_SCRIPT_PATHS, STATIC_SCRIPTS } from "../../scripts/smoke-cutover";
+import { BROWSER_HEADERS, FRONT_SCRIPT_PATHS, frontProblems, hint, injectionProblems, KNOWN_HOSTS, nonceProblems } from "../../scripts/smoke-cutover";
 
 // GAP-1: an edge-injected SEO-spam script appended before </body> must fail the smoke, on the app's pages (nonce CSP)
-// and on pages with no nonce (the PIN page, the apex's static coming-soon page).
+// and on pages with no nonce (the PIN page).
 const csp = "default-src 'self'; script-src 'self' 'nonce-n0Nc3'; object-src 'none'";
 const injected = `<script>(function(){ var h6=document.createElement('h6');
   h6.innerHTML='Betaflight <a href="https://betaflight.uk.com">x</a> <a href=\\"https://convertmaister.com/\\">y</a>';
@@ -70,9 +70,10 @@ describe("smoke-cutover injectionProblems", () => {
     expect(injectionProblems(page, csp)).toEqual([`<script src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"> is not the site's own script`]);
     expect(injectionProblems(`<script src="https://new.thewomenscollective.club/cdn-cgi/x.js"></script>`, csp)).toHaveLength(1);
     expect(injectionProblems(`<script src="/elsewhere.js"></script>`, csp)).toHaveLength(1);
-    expect(injectionProblems(`<script src="/site.js?v=20261130"></script>${emailDecode}`, null, KNOWN_HOSTS, [], STATIC_SCRIPT_PATHS)).toHaveLength(1);
-    expect(injectionProblems(`<script src="/site.js?v=20261130"></script>`, null, KNOWN_HOSTS, [], STATIC_SCRIPT_PATHS)).toEqual([]);
-    expect(injectionProblems(`<script src="/site.js"></script>`, csp)).toHaveLength(1);
+    expect(injectionProblems(`<script src="/__soon/site.js?v=20261130"></script>${emailDecode}`, csp, KNOWN_HOSTS, [], FRONT_SCRIPT_PATHS)).toHaveLength(1);
+    expect(injectionProblems(`<script src="/__soon/site.js?v=20261130"></script>`, csp, KNOWN_HOSTS, [], FRONT_SCRIPT_PATHS)).toEqual([]);
+    expect(injectionProblems(`<script src="/__soon/site.js"></script>`, csp)).toHaveLength(1);
+    expect(injectionProblems(`<script src="/site.js"></script>`, csp, KNOWN_HOSTS, [], FRONT_SCRIPT_PATHS)).toHaveLength(1);
   });
 
   it("reads a script's host as the browser does, backslashes included", () => {
@@ -91,26 +92,45 @@ describe("smoke-cutover injectionProblems", () => {
     expect(injectionProblems(`<script>${body}</script><script>evil()`, null, KNOWN_HOSTS, [hash])).toHaveLength(1);
   });
 
-  it("passes the apex's coming-soon page as the server has it (deploy/apex-coming-soon/index.html)", () => {
-    const html = readFileSync(`${import.meta.dirname}/../../deploy/apex-coming-soon/index.html`, "utf8");
-    expect(injectionProblems(html, null, [...KNOWN_HOSTS, ...STATIC_HOSTS], STATIC_SCRIPTS, STATIC_SCRIPT_PATHS)).toEqual([]);
-    expect(injectionProblems(html.replace("</body>", `${injected}</body>`), null, [...KNOWN_HOSTS, ...STATIC_HOSTS], STATIC_SCRIPTS, STATIC_SCRIPT_PATHS)).toHaveLength(3);
-  });
+  // The coming-soon front as the PIN gate serves it on the apex (PIN_COMING_SOON=on, src/server/coming-soon.ts): the
+  // repository's pages with their files moved under /__soon/ and their inline script given the response's nonce.
+  const asServed = (file: string) =>
+    readFileSync(`${import.meta.dirname}/../../deploy/apex-coming-soon/${file}`, "utf8")
+      .replace(/(href|src)="\/(site\.css|site\.js|the-womens-collective-club-lockup-ink\.webp|[a-z0-9-]+\.woff2)/g, '$1="/__soon/$2')
+      .replaceAll("https://new.thewomenscollective.club/admin", "/admin")
+      .replaceAll("https://join.thewomenscollective.club/join?", "/join?")
+      .replaceAll("<script>", '<script nonce="n0Nc3">');
 
-  // The apex's old static pages, from the local legacy snapshot (gitignored, so skipped where it's missing). The
-  // snapshot was saved through Cloudflare, so index.html also carries Cloudflare's JS-detections bootstrap
-  // (`__CF$cv$params`, a new ray id each request); that one is the edge's, not the page's, and stays flagged.
-  const legacy = (name: string) => `${import.meta.dirname}/../../.migration/legacy/site/${name}`;
-  const pageOf = (name: string) =>
-    readFileSync(legacy(name), "utf8").replace(/<script>[^<]*__CF\$cv\$params[\s\S]*?<\/script>/, "");
-  for (const name of ["index.html", "404.html"]) {
-    it.skipIf(!existsSync(legacy(name)))(`passes the apex's static ${name}, and flags the injection appended to it`, () => {
-      const allowed = [...KNOWN_HOSTS, ...STATIC_HOSTS];
-      const html = pageOf(name);
-      expect(injectionProblems(html, null, allowed, STATIC_SCRIPTS)).toEqual([]);
-      const problems = injectionProblems(html.replace("</body>", `${injected}</body>`), null, allowed, STATIC_SCRIPTS);
-      expect(problems).toHaveLength(3);
-      expect(problems.join("\n")).toMatch(/betaflight\.uk\.com/);
+  for (const file of ["index.html", "constellations/index.html"]) {
+    it(`passes the coming-soon front's ${file} as the gate serves it, and flags the injection appended to it`, () => {
+      const html = asServed(file);
+      expect(nonceProblems(html, csp)).toEqual([]);
+      expect(frontProblems(html)).toEqual([]);
+      expect(injectionProblems(html, csp, KNOWN_HOSTS, [], FRONT_SCRIPT_PATHS)).toEqual([]);
+      expect(injectionProblems(html.replace("</body>", `${injected}</body>`), csp, KNOWN_HOSTS, [], FRONT_SCRIPT_PATHS)).toHaveLength(3);
     });
   }
+
+  it("tells the front from the PIN page and from a page with more inline scripts", () => {
+    const front = asServed("index.html");
+    expect(frontProblems('<form action="/__pin" method="post"></form>')).toEqual([
+      'no <script src="/__soon/site.js…">: not the coming-soon front',
+      "a PIN form: the PIN page, not the front (PIN_COMING_SOON=on?)",
+      "0 inline scripts, want the front's one",
+    ]);
+    expect(frontProblems(front.replace("</body>", "<script>evil()</script></body>"))).toEqual(["2 inline scripts, want the front's one"]);
+  });
+
+  // 2026-12-11 (TWCN-22 edge inventory, finding 3): Cloudflare Web Analytics is injected, carrying the page's nonce, only
+  // into an answer to a client that accepts HTML. The scan asks as a browser does and reports it until the owner decides.
+  it("asks as a browser does, and reports Cloudflare's analytics beacon with the decision it waits on", () => {
+    expect(BROWSER_HEADERS.accept).toMatch(/^text\/html/);
+    expect(BROWSER_HEADERS["user-agent"]).toMatch(/Mozilla\/5\.0/);
+    const beacon = `<script defer src="https://static.cloudflareinsights.com/beacon.min.js/vcd15cbe" nonce="n0Nc3" data-cf-beacon='{"token":"x"}'></script>`;
+    const problems = injectionProblems(`<main>hi</main>${beacon}</body>`, csp);
+    expect(problems).toEqual(["links to unknown host static.cloudflareinsights.com"]);
+    expect(hint(problems[0])).toMatch(/owner decides/);
+    expect(hint("links to unknown host evil.test")).toBe("");
+    expect(KNOWN_HOSTS.some((h) => h.includes("cloudflareinsights"))).toBe(false);
+  });
 });
