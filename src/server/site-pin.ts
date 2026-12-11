@@ -1,5 +1,6 @@
 // The private-preview gate: while SITE_PIN is set in the server's environment, every request (pages, /api, /media and
-// static files; server.mjs runs it first) except the form pages of pin-open.ts needs the PIN cookie or gets the PIN page. The PIN itself never leaves the
+// static files; server.mjs runs it first) except the form pages of pin-open.ts needs the PIN cookie or gets the PIN page
+// (or, with PIN_COMING_SOON=on, the coming-soon pages at / and /constellations: coming-soon.ts). The PIN itself never leaves the
 // environment: the cookie holds its hash, and a new PIN signs everyone out of the preview. Unset, the site is open.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { gatePath, isPinOpen } from "./pin-open";
@@ -7,6 +8,8 @@ import { gatePath, isPinOpen } from "./pin-open";
 export { gatePath };
 import { clientIp, rateLimit } from "./request";
 import { sameSitePath } from "@/app/same-site-path";
+import { comingSoon } from "./coming-soon";
+import { comingSoonOn } from "./config";
 
 export const PIN_COOKIE = "twc_pin";
 export const PIN_PATH = "/__pin";
@@ -86,6 +89,10 @@ export async function pinGate(request: Request, pin = process.env.SITE_PIN, ceil
       },
     });
   }
+  // The coming-soon front (PIN_COMING_SOON=on): `/` and `/constellations` are the apex's coming-soon pages, with their
+  // files under /__soon/; every other page still gets the PIN page, so Log in (/admin) leads to it.
+  const soon = comingSoonOn() ? comingSoon(path, request) : null;
+  if (soon) return soon;
   // A function or API call, or anything that is not a page being read, gets the fixed code: Start's client turns a
   // plain-text 401 into a thrown error, where the HTML page would be read as an answer.
   if (isCall(path) || (request.method !== "GET" && request.method !== "HEAD")) return refusal();

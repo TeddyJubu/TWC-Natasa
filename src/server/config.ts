@@ -1,4 +1,5 @@
-// Server-only: the site's one origin. APP_URL (server env) is the public origin every part of the app agrees on:
+// Server-only: the site's one origin. APP_URL (server env) is the public origin every part of the app agrees on (the
+// origins it used to have, APP_OLD_URLS, are only trusted and redirected; oldAppOrigins below):
 // links in emails, Better Auth's trusted origin, uploaded covers' addresses and the CSRF check (src/start.ts), which
 // compares a request's Origin with it rather than with the address the request arrived on, since behind
 // Cloudflare and Caddy that is the bridge listener's `http://172.18.0.1:8788`, never what a browser sends. Read at
@@ -40,17 +41,50 @@ export function appOrigin(env: Env = process.env): string | null {
 }
 
 /**
- * The origins a browser's request may come from: APP_URL's alone in production; outside it also the same address
- * under localhost and 127.0.0.1 (a browser treats them as different origins) and the dev server.
+ * The origins the site used to be served at (APP_OLD_URLS, separated by spaces or commas, e.g.
+ * `https://new.thewomenscollective.club` once APP_URL is the apex): still trusted, so a tab opened there before the move
+ * keeps working, and the host answers with redirects to APP_URL (src/server/old-host.ts). Only http(s) origins, never
+ * APP_URL's own; `checkProductionEnv` refuses anything else in production.
+ */
+export function oldAppOrigins(env: Env = process.env): string[] {
+  const own = appOrigin(env);
+  const origins = (env.APP_OLD_URLS ?? "").split(/[\s,]+/).filter(Boolean).flatMap((entry) => {
+    try {
+      const url = new URL(entry);
+      return (url.protocol === "https:" || url.protocol === "http:") && url.origin !== own ? [url.origin] : [];
+    } catch {
+      return [];
+    }
+  });
+  return [...new Set(origins)];
+}
+
+/**
+ * What an old origin's host does with a call (anything under /api or /_serverFn, and every request that is not a GET or
+ * HEAD): `serve` it in place (the default, while Google, Stripe and the other consoles still name the old host) or
+ * `redirect` it to APP_URL with a 308 (APP_OLD_CALLS=redirect, once every console names APP_URL).
+ */
+export const oldHostCalls = (env: Env = process.env): "serve" | "redirect" => (env.APP_OLD_CALLS?.trim() === "redirect" ? "redirect" : "serve");
+
+/**
+ * While the PIN is on, a visitor without it sees the coming-soon pages at `/` and `/constellations` instead of the PIN
+ * page (PIN_COMING_SOON=on; src/server/coming-soon.ts). Off unless set, so the PIN page stays the gate's only answer.
+ */
+export const comingSoonOn = (env: Env = process.env) => env.PIN_COMING_SOON?.trim() === "on";
+
+/**
+ * The origins a browser's request may come from: APP_URL's and the old ones (`oldAppOrigins`) in production; outside it
+ * also the same address under localhost and 127.0.0.1 (a browser treats them as different origins) and the dev server.
  */
 export function trustedOrigins(env: Env = process.env): string[] {
   const origin = appOrigin(env);
-  if (env.NODE_ENV === "production") return origin ? [origin] : [];
+  const old = oldAppOrigins(env);
+  if (env.NODE_ENV === "production") return origin ? [origin, ...old] : [];
   const base = origin ?? DEV_URL;
   const url = new URL(base);
   const loopback = LOOPBACK[url.hostname];
   if (loopback) url.hostname = loopback;
-  return [...new Set([base, url.origin, DEV_URL])];
+  return [...new Set([base, url.origin, DEV_URL, ...old])];
 }
 
 /**

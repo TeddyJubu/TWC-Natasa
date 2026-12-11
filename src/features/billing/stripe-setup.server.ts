@@ -73,7 +73,7 @@ export function descriptorProblem(text: string): string | null {
  * address, for the stand-in). Only reads: the writes are each step's `run`, which `applyStripeSetup` calls.
  * `descriptor` is the statement descriptor the club's products carry (the account's own stays as it is).
  */
-export async function planStripeSetup(key: string, site: string, api?: string, descriptor = DEFAULT_DESCRIPTOR): Promise<SetupStep[]> {
+export async function planStripeSetup(key: string, site: string, api?: string, descriptor = DEFAULT_DESCRIPTOR, oldSites: readonly string[] = []): Promise<SetupStep[]> {
   const env = Object.fromEntries([["MEMBERSHIP_STRIPE_SECRET_KEY", key], ["MEMBERSHIP_STRIPE_API_URL", api], ["PAYMENTS_ENABLED", "true"]]);
   const get = <T,>(path: string, params: Params = {}, version?: string) => stripeRequest<T>("GET", path, params, undefined, { env, version });
   const post = <T,>(path: string, params: Params, version?: string) => (idempotencyKey: string) => stripeRequest<T>("POST", path, params, idempotencyKey, { env, version });
@@ -215,12 +215,26 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
   const url = `${origin}${WEBHOOK_PATH}`;
   const endpoints = await get<StripeList<Endpoint>>("/v1/webhook_endpoints", { limit: 100 });
   const mine = endpoints.ok ? endpoints.data.data.filter((e) => e.url === url) : [];
+  // The site's endpoint at one of its old addresses (`oldSites`, the server's APP_OLD_URLS: new.* before the apex) is
+  // this site's from before a move: a second one would get its own signing secret, while the server checks one. Its URL
+  // is moved in the Dashboard, which keeps the secret. Only those exact addresses: a shared account's other endpoints
+  // are never taken for the club's.
+  const oldUrls = new Set(oldSites.flatMap((old) => {
+    try {
+      return [`${new URL(old).origin}${WEBHOOK_PATH}`];
+    } catch {
+      return [];
+    }
+  }));
+  const moved = endpoints.ok && !mine.length ? endpoints.data.data.filter((e) => oldUrls.has(e.url)) : [];
   const hookGood = `${url}, ${WEBHOOK_EVENTS.length} events, ${STRIPE_VERSION}`;
   let hookStep: SetupStep;
   if (!endpoints.ok) {
     hookStep = step("error", "webhook endpoint", `couldn't read webhook endpoints (${endpoints.code})`);
   } else if (mine.length > 1) {
     hookStep = step("conflict", "webhook endpoint", `${mine.length} endpoints send to ${url}: delete all but one in the Dashboard, then run this again`);
+  } else if (moved.length) {
+    hookStep = step("conflict", "webhook endpoint", `${moved.map((e) => e.url).join(", ")} is the site's endpoint at its old address: change its URL to ${url} in the Dashboard (it keeps its signing secret), then run this again`);
   } else if (!mine.length) {
     hookStep = { ...step("create", "webhook endpoint", hookGood, post("/v1/webhook_endpoints", {
       url, enabled_events: [...WEBHOOK_EVENTS], api_version: STRIPE_VERSION, description: "The site: memberships, event tickets and headshots",

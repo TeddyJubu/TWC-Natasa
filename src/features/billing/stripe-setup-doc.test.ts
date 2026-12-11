@@ -7,7 +7,6 @@ import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "./
 import { isOneOffEvent } from "@/features/one-off/one-off.server";
 import { ALERT_EVENTS, ONE_OFF_EVENTS, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 import { SYNCED } from "./webhook.server";
-import { NEW } from "../../../scripts/smoke-cutover";
 
 const doc = readFileSync("docs/STRIPE-SETUP.md", "utf8");
 const section = (heading: string) => {
@@ -74,9 +73,10 @@ describe("docs/STRIPE-SETUP.md", () => {
     for (const name of names) expect(code, name).toContain(name);
   });
 
-  it("gives every address on the app's host, never the apex, which answers with a redirect Stripe won't follow", () => {
-    const origins = [...doc.matchAll(/https:\/\/([a-z.]*thewomenscollective\.club)/g)].map((m) => m[1]);
+  it("gives every address on the site's one host, the apex since the move; new.* only as the old address the script is told about (TWCN-22)", () => {
+    const origins = [...doc.matchAll(/(?<!APP_OLD_URLS=)https:\/\/([a-z.]*thewomenscollective\.club)/g)].map((m) => m[1]);
+    expect(doc).toContain("APP_OLD_URLS=https://new.thewomenscollective.club");
     expect(origins.length).toBeGreaterThan(2);
-    expect(new Set(origins)).toEqual(new Set([new URL(NEW).host]));
+    expect(new Set(origins)).toEqual(new Set(["thewomenscollective.club"]));
   });
 });

@@ -48,6 +48,9 @@ Step 4 changes one line; every other change is a decision of its own, made befor
 | `APP_URL` | `https://new.thewomenscollective.club`, as today. Every email link, Better Auth's origin and Stripe's webhook and portal addresses use it, so it stays the site's address after launch. | Unchanged. |
 | `HOST`, `PORT` | As today: the bridge address Caddy proxies to (`deploy/caddy/new.thewomenscollective.club.caddy`). | Unchanged. |
 | `DATA_DIR` | `/var/lib/twc-natasa/data`, as today. | Unchanged. |
+| `APP_OLD_URLS` | `https://new.thewomenscollective.club` once the site is on the apex (`docs/APEX-MOVE.md`): the old origin stays trusted, its pages go to the apex and its calls, feeds and unsubscribes are answered in place. | The apex move, step 3. |
+| `APP_OLD_CALLS` | Unset until every console names the apex, then `redirect` (the old host's calls get a 308). | The apex move, "Afterwards". |
+| `PIN_COMING_SOON` | `on` while the PIN is on (without it, `/` and `/constellations` are the coming-soon pages); with the PIN gone it changes nothing, so the line may go with `SITE_PIN`. | The apex move, step 1. |
 | `BETTER_AUTH_SECRET` | As today (changing it signs everyone out). | Unchanged. |
 | `CF_EMAIL_ACCOUNT_ID`, `CF_EMAIL_API_TOKEN`, `EMAIL_FROM` | As today. | Unchanged. |
 | `ADMIN_ALERT_TO` | As today. While it is set, the club inbox gets every admin alert and each admin's own email copy starts off (Account → Notifications); unset, every admin gets them (TWCN-19). | Unchanged. |

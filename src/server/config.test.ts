@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { appOrigin, appUrl, trustedOrigins } from "./config";
+import { appOrigin, appUrl, comingSoonOn, oldAppOrigins, oldHostCalls, trustedOrigins } from "./config";
+
+describe("the site's old origins (APP_OLD_URLS), after a move", () => {
+  it("are trusted beside APP_URL's, in production too, and only as origins", () => {
+    const env = { NODE_ENV: "production", APP_URL: "https://club.test", APP_OLD_URLS: " https://new.club.test/, https://old.test/x  https://new.club.test" };
+    expect(oldAppOrigins(env)).toEqual(["https://new.club.test", "https://old.test"]);
+    expect(trustedOrigins(env)).toEqual(["https://club.test", "https://new.club.test", "https://old.test"]);
+  });
+
+  it("are none unless set, and never APP_URL's own, an opaque URL or a typo", () => {
+    expect(oldAppOrigins({ APP_URL: "https://club.test" })).toEqual([]);
+    expect(oldAppOrigins({ APP_URL: "https://club.test", APP_OLD_URLS: "https://club.test/ data:text/html,x javascript:alert(1) new.club.test" })).toEqual([]);
+    expect(trustedOrigins({ NODE_ENV: "production", APP_URL: "https://club.test" })).toEqual(["https://club.test"]);
+  });
+
+  it("serve their calls in place unless APP_OLD_CALLS is exactly redirect", () => {
+    expect(oldHostCalls({})).toBe("serve");
+    expect(oldHostCalls({ APP_OLD_CALLS: "yes" })).toBe("serve");
+    expect(oldHostCalls({ APP_OLD_CALLS: " redirect " })).toBe("redirect");
+  });
+
+  it("the coming-soon front is off unless PIN_COMING_SOON is on", () => {
+    expect(comingSoonOn({})).toBe(false);
+    expect(comingSoonOn({ PIN_COMING_SOON: "true" })).toBe(false);
+    expect(comingSoonOn({ PIN_COMING_SOON: "on" })).toBe(true);
+  });
+});
 
 describe("the site's origin (APP_URL)", () => {
   it("is APP_URL without a trailing slash, or the dev server when unset", () => {

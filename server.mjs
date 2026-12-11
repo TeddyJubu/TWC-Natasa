@@ -4,14 +4,15 @@
 // a path that is not written the one way the router reads it (a doubled slash, an encoded dot or slash, `/f/..%20`) is a
 // plain 400, so every check below and the router decide on the same path. Then the body limit (bodyLimit in src/server/edge.ts):
 // a body longer than its path allows is refused from its Content-Length, unread, and one that states no length is cut
-// off at the same limit as the app reads it (withBodyLimit, in fetch below). Then, while SITE_PIN is set, every
+// off at the same limit as the app reads it (withBodyLimit, in fetch below). Then a request to the site's old address
+// (APP_OLD_URLS) is redirected to APP_URL where it may be (src/server/old-host.ts). Then, while SITE_PIN is set, every
 // request passes the PIN gate (src/server/site-pin.ts) before anything else answers it. Then (src/server/edge.ts) an old /gatherings address gets a 301 to /events, a page path with a trailing slash
 // gets a 308 to the path without it, hashed /assets/* files are cached for a year, .txt files say UTF-8, and the
 // app's HTML/JSON/XML is gzipped when the client takes it (srvx's static middleware compresses static files itself).
 import { serve } from "srvx";
 import { hostOnly } from "./dist/server/server.js";
 import { staticMiddleware } from "srvx/static";
-import app, { MAX_BODY, bodyLimit, canonicalPath, compressResponse, tooLargeResponse, withBodyLimit, pinGate, renamedPageRedirect, trailingSlashRedirect, withAppFiles, withAssetCaching, withSecurityHeaders, withTextCharset } from "./dist/server/server.js";
+import app, { MAX_BODY, bodyLimit, canonicalPath, compressResponse, tooLargeResponse, withBodyLimit, pinGate, renamedPageRedirect, trailingSlashRedirect, withAppFiles, withAssetCaching, withSecurityHeaders, withTextCharset, oldHostRedirect, legacyRedirect } from "./dist/server/server.js";
 
 serve({
   hostname: process.env.HOST || "127.0.0.1",
@@ -26,6 +27,9 @@ serve({
     async (_request, next) => withSecurityHeaders(await next()),
     (request, next) => canonicalPath(request) ?? next(),
     (request, next) => bodyLimit(request) ?? next(),
+    // The site's old address after a move (APP_OLD_URLS): its pages go to APP_URL, before the gate, which a redirect needs
+    // no PIN for (src/server/old-host.ts).
+    (request, next) => oldHostRedirect(request) ?? legacyRedirect(request) ?? next(),
     async (request, next) => (await pinGate(request)) ?? next(),
     // The assistant's tools route answers this machine only: decided here, from the socket (src/server/host-only.ts).
     (request, next) => hostOnly(request) ?? next(),

@@ -5,7 +5,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appOrigin } from "./config.ts";
+import { appOrigin, oldAppOrigins } from "./config.ts";
 import { dataDir } from "./db.ts";
 import { stripMetadata } from "./image-meta.ts";
 import { checkImage, imageResponse, MAX_FEED_IMAGE_EDGE, notFound, notModified } from "./media.ts";
@@ -35,6 +35,7 @@ const UPLOADED = /^\/media\/event-covers\/([0-9a-f]{64}\.(?:jpg|png|webp))$/;
 /**
  * The file behind an uploaded cover's address (`${APP_URL}/media/event-covers/<sha256>.<ext>`, what Cal stores as the
  * event's cover), or null for any other address. That address is only a name: it is never fetched, by us or a browser.
+ * One saved before a move names the old origin (APP_OLD_URLS) and is the same file: Cal keeps the address as it was.
  */
 export function uploadedCoverFile(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -44,7 +45,8 @@ export function uploadedCoverFile(url: string | null | undefined): string | null
   } catch {
     return null;
   }
-  const name = parsed.origin === appOrigin() && !parsed.search && !parsed.hash ? UPLOADED.exec(parsed.pathname)?.[1] : undefined;
+  const ours = parsed.origin === appOrigin() || oldAppOrigins().includes(parsed.origin);
+  const name = ours && !parsed.search && !parsed.hash ? UPLOADED.exec(parsed.pathname)?.[1] : undefined;
   return name ? join(uploadsDir(), name) : null;
 }
 

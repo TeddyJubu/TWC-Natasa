@@ -29,10 +29,11 @@ counts what else it saw and left alone. Do this in the sandbox first, then again
 
    ```sh
    read -rs MEMBERSHIP_STRIPE_SETUP_KEY && export MEMBERSHIP_STRIPE_SETUP_KEY
-   APP_URL=https://new.thewomenscollective.club bun run scripts/stripe-setup.ts --dry-run
+   APP_URL=https://thewomenscollective.club APP_OLD_URLS=https://new.thewomenscollective.club bun run scripts/stripe-setup.ts --dry-run
    ```
 
-   `APP_URL` is the site the account serves (in the sandbox, the sandbox run's https address). The plan has one line per
+   `APP_URL` is the site the account serves (in the sandbox, the sandbox run's https address), and `APP_OLD_URLS` its
+   old address, as the server's `app.env` has them: an endpoint already there is reported, never doubled. The plan has one line per
    thing: `ok` (already right), `create` or `update` (the script will do it), `by hand` (only the Dashboard can), or
    `CONFLICT`: something already there that Stripe never lets change, such as a price at the wrong amount, a coupon
    with other terms or a webhook endpoint on another API version. The line says how to fix it in the Dashboard; until
@@ -41,7 +42,7 @@ counts what else it saw and left alone. Do this in the sandbox first, then again
    makes the endpoint:
 
    ```sh
-   APP_URL=https://new.thewomenscollective.club bun run scripts/stripe-setup.ts --secret-file ~/twc-webhook-secret
+   APP_URL=https://thewomenscollective.club APP_OLD_URLS=https://new.thewomenscollective.club bun run scripts/stripe-setup.ts --secret-file ~/twc-webhook-secret
    ```
 
    It makes the changes, reads the account again and ends "The account is set up" when everything matches this guide.
@@ -125,7 +126,7 @@ second configuration):
 4. **Cancellations:** off. Cancelling is the site's own button, because the portal can't keep the 3-month minimum.
 5. **Subscriptions** (switching plans) and **pausing:** off. Upgrades are the site's own button too.
 6. **Default redirect link** (the "return to" page): the site's address followed by `/account/billing`, for example
-   `https://new.thewomenscollective.club/account/billing`.
+   `https://thewomenscollective.club/account/billing`.
 
 ## 5. The webhook endpoint
 
@@ -135,8 +136,11 @@ changed, or an event ticket was paid for. Under **Developers → Webhooks → Ad
 be refused). The setup script makes it for you, as a snapshot endpoint:
 
 1. **Endpoint URL:** the site's address (the server's `APP_URL`) followed by `/api/stripe/webhook`, for example
-   `https://new.thewomenscollective.club/api/stripe/webhook`. Not the apex `thewomenscollective.club`: it answers that
-   address with a redirect, and Stripe does not follow one, so every event would fail. In the sandbox, use the address the sandbox run uses.
+   `https://thewomenscollective.club/api/stripe/webhook`, the site's address since the apex move (`docs/APEX-MOVE.md`). An
+   endpoint made before it, at `new.thewomenscollective.club`, is moved by changing its URL in the Dashboard, which keeps
+   its signing secret; run the setup script with `APP_OLD_URLS=https://new.thewomenscollective.club` beside `APP_URL`
+   and it stops with a conflict rather than make a second endpoint, whose new secret the server would not know. Stripe follows no redirect, so the old address keeps serving the webhook in place until then.
+   In the sandbox, use the address the sandbox run uses.
 2. **API version:** `2025-02-24.acacia`. The code reads Stripe's messages in this version's shape; a newer one moves
    fields it reads. The Dashboard offers only the account's own version and the latest one, and a new account's own is
    the latest, so make this endpoint with `scripts/stripe-setup.ts` ("Steps 2 to 5 in one command" above), which
@@ -266,7 +270,7 @@ only with `--live`:
 
 ```sh
 MEMBERSHIP_STRIPE_CONTRACT_KEY=<the sandbox's rk_test_ key> APP_URL=https://<the sandbox run's address> bun run scripts/stripe-contract.ts
-MEMBERSHIP_STRIPE_CONTRACT_KEY=<the live rk_live_ key> APP_URL=https://new.thewomenscollective.club bun run scripts/stripe-contract.ts --live
+MEMBERSHIP_STRIPE_CONTRACT_KEY=<the live rk_live_ key> APP_URL=https://thewomenscollective.club bun run scripts/stripe-contract.ts --live
 ```
 
 Run it after the sandbox setup, again after the live setup, and after any change in the dashboard.

@@ -58,7 +58,8 @@ if (mode === "test" && live) fail("--live was given with a test key.");
 let origin: URL;
 try { origin = new URL(site!); } catch { origin = fail("APP_URL isn't an address."); }
 if (origin.protocol !== "https:") fail("APP_URL must be an https address: Stripe sends the webhook only to one.");
-if (origin.host === "thewomenscollective.club") fail("APP_URL is the apex, which answers with a redirect Stripe won't follow: use the app's own host.");
+// The site's old addresses (the server's APP_OLD_URLS): an endpoint at one of them is the site's, to be moved, not doubled.
+const oldSites = (process.env.APP_OLD_URLS ?? "").split(/[\s,]+/).filter(Boolean);
 
 /** A path with its nearest existing folder's links followed: where a file made there would really be. */
 const real = (path: string): string => (existsSync(path) ? realpathSync(path) : dirname(path) === path ? path : join(real(dirname(path)), basename(path)));
@@ -71,7 +72,7 @@ const show = (steps: SetupStep[]) => {
 const notes = () => console.log(`\nStill in the Dashboard, which the API can't set:\n${BY_HAND_NOTES.map((n) => `  - ${n}`).join("\n")}`);
 
 console.log(`Stripe setup for ${origin.origin} (${mode === "live" ? "LIVE" : "sandbox"})${dryRun ? ", dry run" : ""}\n`);
-const plan = await planStripeSetup(key!, origin.origin, process.env.MEMBERSHIP_STRIPE_API_URL, descriptor);
+const plan = await planStripeSetup(key!, origin.origin, process.env.MEMBERSHIP_STRIPE_API_URL, descriptor, oldSites);
 show(plan);
 const conflicts = plan.filter((s) => s.action === "conflict").length;
 const unread = plan.filter((s) => s.action === "error").length;
@@ -122,7 +123,7 @@ if (secretFd !== undefined) {
 for (const o of outcomes) console.log(`${o.ok ? "done" : "FAILED"}  ${o.step.what}${o.ok ? "" : ` (${o.code}): nothing after it was sent; run this again`}`);
 if (wroteSecret) console.log(`\nThe webhook's signing secret is in ${secretPath}: hand it over as step 9 says, then delete the file.`);
 
-const after = await planStripeSetup(key!, origin.origin, process.env.MEMBERSHIP_STRIPE_API_URL, descriptor);
+const after = await planStripeSetup(key!, origin.origin, process.env.MEMBERSHIP_STRIPE_API_URL, descriptor, oldSites);
 const left = after.filter((s) => s.action !== "ok" && !s.optional);
 const reminders = after.filter((s) => s.action !== "ok" && s.optional);
 if (left.length) {
