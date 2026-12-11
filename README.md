@@ -1313,13 +1313,12 @@ monitor.
 Cloudflare like a visitor, so they also catch DNS, Cloudflare and Caddy failures. Cloudflare's own Health Checks need
 the Pro plan and probe the origin, not the visitor's path. Both are open behind the PIN:
 
-- 5355504 on `https://new.thewomenscollective.club/healthz`, which answers `200 ok` only when the app is up and its
+- 5355504 on `https://thewomenscollective.club/healthz`, which answers `200 ok` only when the app is up and its
   database opens.
-- 5366539 on `https://new.thewomenscollective.club/status/mail`, keyword `ok` (it answers 503 `stuck` when mail is stuck).
+- 5366539 on `https://thewomenscollective.club/status/mail`, keyword `ok` (it answers 503 `stuck` when mail is stuck).
 
-Since the apex move `new.*` serves both addresses in place for good, so these two stay green while the apex is down:
-the same two monitors on `https://thewomenscollective.club/healthz` and `/status/mail` are added at the move
-(`docs/APEX-MOVE.md`).
+Both watched `new.*` until the apex move (`docs/APEX-MOVE.md`, step 7 points them at the apex): `new.*` serves both
+addresses in place for good, so a monitor left there stays green while the apex is down.
 
 Check: both show Up in Better Stack, and a test alert reaches the owner's email. Reading a Down: a 503 `stuck` from
 `/status/mail` is mail that is stuck (the `/status/mail` paragraph under "Environment"), and a 503 or no answer from `/healthz` is the app or its

@@ -46,7 +46,7 @@ Step 4 changes one line; every other change is a decision of its own, made befor
 |---|---|---|
 | `SITE_PIN` | Unset: step 4 deletes the line. | Step 4. |
 | `NODE_ENV` | `production`, as today. | Unchanged. |
-| `APP_URL` | `https://thewomenscollective.club`, as since the apex move (`docs/APEX-MOVE.md`), with `APP_OLD_URLS=https://thewomenscollective.club` beside it, so the old address's pages go to the apex and its calls are still answered. Every email link, Better Auth's origin and Stripe's webhook and portal addresses use it, so it stays the site's address after launch. | Unchanged. |
+| `APP_URL` | `https://thewomenscollective.club`, as since the apex move (`docs/APEX-MOVE.md`); the old address is in `APP_OLD_URLS`, below. Every email link, Better Auth's origin and Stripe's webhook and portal addresses use it, so it stays the site's address after launch. | Unchanged. |
 | `HOST`, `PORT` | As today: the bridge address both proxy blocks send to (`deploy/caddy/thewomenscollective.club.caddy`, `deploy/caddy/new.thewomenscollective.club.caddy`). | Unchanged. |
 | `DATA_DIR` | `/var/lib/twc-natasa/data`, as today. | Unchanged. |
 | `APP_OLD_URLS` | `https://new.thewomenscollective.club` once the site is on the apex (`docs/APEX-MOVE.md`): the old origin stays trusted, its pages go to the apex and its calls, feeds and unsubscribes are answered in place. | The apex move, step 3. |
@@ -109,10 +109,10 @@ the approval rule (on the account, or the key's own) is lifted. Payments stay of
       write the new date here): `twc-natasa-restore-drill` printed `PASS restore drill`.
 - [x] **HSTS on the apex**: resolved by the apex move. The apex is the app, whose own header (`strict-transport-security: max-age=31536000`,
       no `includeSubDomains`) it now sends; `curl -sI https://thewomenscollective.club/ | grep -ci strict-transport-security` prints `1`.
-- [ ] **Uptime monitors on the apex** (Better Stack): 5355504 watches `https://new.thewomenscollective.club/healthz` and 5366539
-      `https://new.thewomenscollective.club/status/mail`, which the old address serves in place for good, so they stay green while
-      the apex is down. Monitors on `https://thewomenscollective.club/healthz` and `/status/mail` (keyword `ok`; it answers 503
-      `stuck` when mail is stuck) are added at the apex move (`docs/APEX-MOVE.md`).
+- [ ] **Uptime monitors on the apex** (Better Stack): 5355504 on `https://thewomenscollective.club/healthz`, and 5366539 on
+      `https://thewomenscollective.club/status/mail` (keyword `ok`; it answers 503 `stuck` when mail is stuck), pointed there by the
+      apex move's step 7 (`docs/APEX-MOVE.md`). On `new.*` they would stay green while the apex is down, since the old
+      address serves both in place for good.
 - [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
 - [ ] **The smoke check passes behind the PIN**: `cd /opt/twc-natasa-releases/current && bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends). Since the apex move every row passes (the old apex addresses, the coming-soon front a visitor sees, new.* sent to the apex),
       except the analytics beacon's line until the owner has decided on it (the edge-injection item above).

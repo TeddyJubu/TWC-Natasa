@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { rewritePage } from "@/server/coming-soon";
 import { BROWSER_HEADERS, FRONT_SCRIPT_PATHS, frontProblems, hint, injectionProblems, KNOWN_HOSTS, nonceProblems } from "../../scripts/smoke-cutover";
 
 // GAP-1: an edge-injected SEO-spam script appended before </body> must fail the smoke, on the app's pages (nonce CSP)
@@ -92,14 +93,10 @@ describe("smoke-cutover injectionProblems", () => {
     expect(injectionProblems(`<script>${body}</script><script>evil()`, null, KNOWN_HOSTS, [hash])).toHaveLength(1);
   });
 
-  // The coming-soon front as the PIN gate serves it on the apex (PIN_COMING_SOON=on, src/server/coming-soon.ts): the
-  // repository's pages with their files moved under /__soon/ and their inline script given the response's nonce.
+  // The coming-soon front as the PIN gate serves it on the apex (PIN_COMING_SOON=on): the repository's pages, rewritten
+  // by the gate's own rewritePage (their files under /__soon/, their inline script given the response's nonce).
   const asServed = (file: string) =>
-    readFileSync(`${import.meta.dirname}/../../deploy/apex-coming-soon/${file}`, "utf8")
-      .replace(/(href|src)="\/(site\.css|site\.js|the-womens-collective-club-lockup-ink\.webp|[a-z0-9-]+\.woff2)/g, '$1="/__soon/$2')
-      .replaceAll("https://new.thewomenscollective.club/admin", "/admin")
-      .replaceAll("https://join.thewomenscollective.club/join?", "/join?")
-      .replaceAll("<script>", '<script nonce="n0Nc3">');
+    rewritePage(readFileSync(`${import.meta.dirname}/../../deploy/apex-coming-soon/${file}`, "utf8"), "n0Nc3", "https://thewomenscollective.club");
 
   for (const file of ["index.html", "constellations/index.html"]) {
     it(`passes the coming-soon front's ${file} as the gate serves it, and flags the injection appended to it`, () => {
