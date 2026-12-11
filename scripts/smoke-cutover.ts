@@ -7,7 +7,8 @@
  *   SMOKE_PIN=<the preview PIN>  while SITE_PIN is set: send the PIN cookie (to the apex and new.*), so the rows, the
  *                                nonce check, the HTML scan and the visitor checks see the app's pages instead of the PIN
  *                                page. The coming-soon rows are fetched without it, as a visitor sees them.
- *   SMOKE_CONNECT=http://127.0.0.1:8788  send each request there with the real Host header (the app's bridge address).
+ *   SMOKE_CONNECT=http://127.0.0.1:8788  send each request there with the real Host header (the app's bridge address);
+ *                                        the redirect hosts' rows are Caddy's alone, so they are skipped and listed.
  *   --launch              once SITE_PIN is gone: no coming-soon rows (the front is the PIN gate's), and any X-Robots-Tag on
  *                         the apex home page fails.
  *   --old-calls-redirect  once APP_OLD_CALLS=redirect: a call on new.* wants a 308 to the apex instead of an answer.
@@ -443,6 +444,11 @@ async function main(): Promise<number> {
   let bad = 0;
   const all = checks({ formSlug: at > 0 ? process.argv[at + 1] : undefined, launch, oldCallsRedirect: process.argv.includes("--old-calls-redirect") });
   for (const c of all) {
+    // Straight to the app (SMOKE_CONNECT), only the app's own hosts answer: the redirect hosts are Caddy's alone.
+    if (connect && c.host !== APEX && c.host !== NEW_HOST) {
+      console.log(`skip  ${c.host}${c.path} (Caddy's own redirect; not seen through SMOKE_CONNECT)`);
+      continue;
+    }
     const res = await fetch(urlOf(c.host, c.path), { redirect: "manual", headers: headersFor(c.host, c.pin !== false) });
     await res.arrayBuffer();
     const loc = res.headers.get("location") ?? undefined;
