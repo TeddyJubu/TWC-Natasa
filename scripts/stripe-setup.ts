@@ -58,7 +58,6 @@ if (mode === "test" && live) fail("--live was given with a test key.");
 let origin: URL;
 try { origin = new URL(site!); } catch { origin = fail("APP_URL isn't an address."); }
 if (origin.protocol !== "https:") fail("APP_URL must be an https address: Stripe sends the webhook only to one.");
-if (origin.host === "thewomenscollective.club") fail("APP_URL is the apex, which answers with a redirect Stripe won't follow: use the app's own host.");
 
 /** A path with its nearest existing folder's links followed: where a file made there would really be. */
 const real = (path: string): string => (existsSync(path) ? realpathSync(path) : dirname(path) === path ? path : join(real(dirname(path)), basename(path)));

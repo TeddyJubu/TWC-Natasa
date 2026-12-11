@@ -1,7 +1,10 @@
 # Apex coming-soon page
 
 The static page served at https://thewomenscollective.club/ until the full site launches. It is not part of the app's
-build: nothing in `src/` imports it, and the app never serves it.
+build: nothing in `src/` imports it. With `PIN_COMING_SOON=on` the app's PIN gate also serves the two pages from the
+release's own copy of this folder to a visitor without the PIN (`src/server/coming-soon.ts`, the apex move:
+`docs/APEX-MOVE.md`), with only their addresses rewritten (their files under `/__soon/`, Log in to `/admin`, Apply to
+`/join`), so a change here reaches both.
 
 The server's copy is the site: every file here but this README and `archivo-OFL.txt` is the file of the same name in
 `/opt/nbwc/site/`, byte for byte (the two pages and `site.css` as the server has had them since 2026-12-09 at 21:30Z,

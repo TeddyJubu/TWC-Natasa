@@ -15,7 +15,8 @@ export function authSecret(): string {
 type Env = Record<string, string | undefined>;
 
 /**
- * In production (NODE_ENV=production): a startup error unless APP_URL is an https:// origin, since Better Auth
+ * In production (NODE_ENV=production): a startup error unless APP_URL is an https:// origin and APP_OLD_URLS lists only
+ * other https:// origins, since Better Auth
  * trusts only that origin and every email link uses it (the localhost fallback would fail every sign-in), and one
  * warning when Cloudflare email isn't set up, since then no verification email goes out and nobody can finish
  * signing up. With PAYMENTS_ENABLED, a startup error unless the Stripe key is a restricted live one, the webhook secret
@@ -36,6 +37,18 @@ export function checkProductionEnv(env: Env = process.env, warn: (message: strin
   }
   if (url?.protocol !== "https:") {
     throw new Error("APP_URL must be the site's https:// origin in production (e.g. https://thewomenscollective.club).");
+  }
+  // An old origin is trusted like APP_URL's own (config.ts): one that isn't an https origin is a typo, never a guess.
+  for (const entry of (env.APP_OLD_URLS ?? "").split(/[\s,]+/).filter(Boolean)) {
+    let old: URL | null = null;
+    try {
+      old = new URL(entry);
+    } catch {
+      old = null;
+    }
+    if (old?.protocol !== "https:" || old.origin === url.origin || old.href !== `${old.origin}/`) {
+      throw new Error("APP_OLD_URLS must list only https:// origins other than APP_URL's (e.g. https://new.thewomenscollective.club).");
+    }
   }
   // Membership payments take live money: on, they need the club's restricted live key and its webhook's secret.
   if (env.PAYMENTS_ENABLED === "true") {

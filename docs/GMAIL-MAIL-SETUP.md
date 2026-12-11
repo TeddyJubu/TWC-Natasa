@@ -23,9 +23,11 @@ Nothing here is done by the code or by a deploy: the owner does steps 1–3 once
    used by the public; this one is used by one account). Do **not** leave it in **Testing**: a test user's grant,
    refresh token included, expires seven days after consent, and admin Mail would disconnect every week.
 4. Clients → Create client → type **Web application**; Authorised redirect URI exactly
-   `${APP_URL}/api/gmail/callback`, which today is `https://new.thewomenscollective.club/api/gmail/callback` (if
-   `APP_URL` changes at launch, change the URI with it). No JavaScript origins are needed: the browser never talks to
-   Google's API.
+   `${APP_URL}/api/gmail/callback`: `https://thewomenscollective.club/api/gmail/callback` once the site is on the apex
+   (`docs/APEX-MOVE.md`), `https://new.thewomenscollective.club/api/gmail/callback` before. For the move, add the apex
+   URI beside the old one before `APP_URL` changes (Google can take a few hours to apply it) and remove the old one only
+   once `APP_OLD_CALLS=redirect`. The consent screen's home page and privacy policy (`/google-data`) move to the apex
+   with it. No JavaScript origins are needed: the browser never talks to Google's API.
 5. Keep the client id (ends in `.apps.googleusercontent.com`) and the client secret for step 3.
 
 ## 3. The server's settings

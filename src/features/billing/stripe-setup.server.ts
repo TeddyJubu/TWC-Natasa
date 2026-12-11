@@ -58,6 +58,16 @@ export const BY_HAND_NOTES = [
 
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 const notFound = (r: StripeResult<unknown>) => !r.ok && r.status === 404;
+/** True when `other` is `url`'s route on another host of the same domain (the last two labels): new.club.test and club.test. */
+function sameSiteRoute(other: string, url: string): boolean {
+  try {
+    const [a, b] = [new URL(other), new URL(url)];
+    const domain = (host: string) => host.split(".").slice(-2).join(".");
+    return a.pathname === b.pathname && a.host !== b.host && domain(a.hostname) === domain(b.hostname);
+  } catch {
+    return false;
+  }
+}
 const step = (action: SetupAction, what: string, detail: string, run?: SetupStep["run"]): SetupStep => ({ action, what, detail, ...(run ? { run } : {}) });
 
 /** Why a statement descriptor can't be used, or null: Stripe's rules for one, and at most DESCRIPTOR_MAX characters. */
@@ -215,12 +225,18 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
   const url = `${origin}${WEBHOOK_PATH}`;
   const endpoints = await get<StripeList<Endpoint>>("/v1/webhook_endpoints", { limit: 100 });
   const mine = endpoints.ok ? endpoints.data.data.filter((e) => e.url === url) : [];
+  // The same route on another host of the site's domain is this site's endpoint from before a move (new.* before the
+  // apex): a second one would get its own signing secret, while the server checks one. Its URL is moved in the
+  // Dashboard, which keeps the secret.
+  const moved = endpoints.ok && !mine.length ? endpoints.data.data.filter((e) => e.url !== url && sameSiteRoute(e.url, url)) : [];
   const hookGood = `${url}, ${WEBHOOK_EVENTS.length} events, ${STRIPE_VERSION}`;
   let hookStep: SetupStep;
   if (!endpoints.ok) {
     hookStep = step("error", "webhook endpoint", `couldn't read webhook endpoints (${endpoints.code})`);
   } else if (mine.length > 1) {
     hookStep = step("conflict", "webhook endpoint", `${mine.length} endpoints send to ${url}: delete all but one in the Dashboard, then run this again`);
+  } else if (moved.length) {
+    hookStep = step("conflict", "webhook endpoint", `${moved.map((e) => e.url).join(", ")} is the site's endpoint at its old address: change its URL to ${url} in the Dashboard (it keeps its signing secret), then run this again`);
   } else if (!mine.length) {
     hookStep = { ...step("create", "webhook endpoint", hookGood, post("/v1/webhook_endpoints", {
       url, enabled_events: [...WEBHOOK_EVENTS], api_version: STRIPE_VERSION, description: "The site: memberships, event tickets and headshots",
