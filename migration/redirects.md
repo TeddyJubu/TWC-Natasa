@@ -1,5 +1,24 @@
 # Redirect map — old site URLs → new app
 
+**Since the apex move (TWCN-22, 2026-12-11; `docs/APEX-MOVE.md`) this file is the record of the 2026-11-09 cutover, not
+the end state.** The app now serves the apex `thewomenscollective.club` itself (`APP_URL`), and the old addresses are
+answered in the app, not in Caddy:
+
+- The old static apex's paths go to their pages on the apex (`legacyRedirect` in `src/server/old-host.ts`, GET/HEAD,
+  query dropped): `/index.html` → `/`, each old `.html` page (about, contact, events, directory, fellowship,
+  partnerships, privacy, terms, code-of-conduct) → its tidy path, `/editing` → `/account`, the thank-you pages →
+  `/contact` or `/partnerships`, `/apply` → `/join` (all `301`), `/login`, `/forgot-password`, `/set-password` → `/auth`
+  and `/apply-thank-you` → `/` (`302`). The tidy paths are the app's own pages; `/events` and `/directory` are no
+  longer renamed (the table below predates both).
+- `new.thewomenscollective.club` is the old address (`APP_OLD_URLS`): its pages get a `301` to the same path and query on
+  the apex (`no-store`), and its calls and kept addresses (the unsubscribe, the calendar feeds, `/sw.js`, `/assets/*`,
+  `/healthz`) are served in place.
+- The redirect hosts (`join.*`, `members.*`, `admin.*`, `crm.*`, the `nbwc.site` family) still name `new.*` until their
+  untracked Caddy blocks are repointed to the apex, one more hop meanwhile.
+
+`scripts/smoke-cutover.ts` checks that end state; `src/app/cutover-redirects.test.ts` still holds the 2026-11-09 Caddy
+snippets (`migration/caddy-twc-redirects.caddy`) to the tables below.
+
 Source of truth for the `vps-cutover` workstream (SITE-100, SITE-162, SITE-164). It mirrors `OLD_TO_NEW` in
 `scripts/migration-check.ts`, which the gate reads, and the Caddy rules in `migration/caddy-twc-redirects.caddy`
 (checked against this file by `src/app/cutover-redirects.test.ts`); change all three together.

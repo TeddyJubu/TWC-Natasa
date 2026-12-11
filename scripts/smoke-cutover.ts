@@ -1,80 +1,151 @@
 #!/usr/bin/env bun
 /**
- * Smoke the vps-cutover redirects (migration/caddy-twc-redirects.caddy) against the live hosts.
- * Every page row of migration/redirects.md, tidy and `.html`, plus the host redirects.
+ * Smoke the apex move (TWCN-22, docs/APEX-MOVE.md) against the live hosts: the apex `thewomenscollective.club` is the
+ * app, `new.thewomenscollective.club` is its old address, and the old static apex's addresses go to their pages.
  *
- * Usage: bun scripts/smoke-cutover.ts [--form <live-old-slug>]
- *   SMOKE_CONNECT=http://127.0.0.1:18080  send each request there with the real Host header
- *                                         (a local Caddy run of the patched file).
- * Also checks the CSP nonce on the new host's `/`: every inline script must carry the header's nonce, or the page
- * doesn't hydrate (run it again after deploy, through Cloudflare, so a zone feature injecting scripts shows up).
- * Also scans the HTML of a few pages on each public host for injected markup (`injectionProblems`): an inline script
- * that isn't the app's own (the CSP nonce, or JSON-LD data; on the apex's no-nonce static pages, a body hash in
- * `STATIC_SCRIPTS`), or a `href`/`src`/`action` to a host outside `KNOWN_HOSTS` (plus `STATIC_HOSTS` on those static
- * pages; add more for one run with SMOKE_ALLOW_HOSTS=a.com,b.org). `--launch` (once SITE_PIN is gone) also
- * fails on any `X-Robots-Tag` on the apex and new.* home pages.
- *   SMOKE_PIN=<the preview PIN>  while SITE_PIN is set: send the PIN cookie to new.*, so the nonce, 404 and HTML rows
- *                                see the app's pages instead of the PIN page.
- * Also checks what a visitor gets on new.* for the pages search engines must skip and the files they read
- * (`visitorChecks`): /guest, /account/billing and /my-articles noindex, robots.txt and the sitemap.
+ * Usage: bun scripts/smoke-cutover.ts [--form <live-slug>] [--launch] [--old-calls-redirect]
+ *   SMOKE_PIN=<the preview PIN>  while SITE_PIN is set: send the PIN cookie (to the apex and new.*), so the rows, the
+ *                                nonce check, the HTML scan and the visitor checks see the app's pages instead of the PIN
+ *                                page. The coming-soon rows are fetched without it, as a visitor sees them.
+ *   SMOKE_CONNECT=http://127.0.0.1:8788  send each request there with the real Host header (the app's bridge address);
+ *                                        the redirect hosts' rows are Caddy's alone, so they are skipped and listed.
+ *   --launch              once SITE_PIN is gone: no coming-soon rows (the front is the PIN gate's), and any X-Robots-Tag on
+ *                         the apex home page fails.
+ *   --old-calls-redirect  once APP_OLD_CALLS=redirect: a call on new.* wants a 308 to the apex instead of an answer.
+ * What it checks:
+ * - `checks()`: the old apex paths (`legacyRedirect` in src/server/old-host.ts, the map of migration/redirects.md as
+ *   the move decided it), the app's own pages on the apex, the coming-soon front a visitor without the PIN gets at `/`
+ *   and `/constellations` (with its files under `/__soon/`), new.*'s pages sent with a no-store 301 to the same path and
+ *   query on the apex and its kept addresses served in place, and the redirect hosts (join.*, members.*, admin.*,
+ *   crm.*, the nbwc.site family), which may still point at new.* (one more hop) until their blocks are repointed.
+ * - The CSP nonce on the apex's `/`, the app's home and the coming-soon front alike: every inline script must carry the
+ *   header's nonce, or the page doesn't hydrate (`nonceProblems`); the front has its one inline script and loads its
+ *   files from `/__soon/` (`frontProblems`).
+ * - The HTML of those pages, fetched as a browser does (`BROWSER_HEADERS`: Cloudflare injects only into a response to a
+ *   client that accepts HTML), for injected markup (`injectionProblems`): an inline script that isn't the app's own (the
+ *   CSP nonce, or JSON-LD data), a same-origin script outside `/assets/` (and the front's `/__soon/site.js`), or a
+ *   `href`/`src`/`action` to a host outside `KNOWN_HOSTS` (add more for one run with SMOKE_ALLOW_HOSTS=a.com,b.org).
+ *   Cloudflare Web Analytics' beacon (static.cloudflareinsights.com) fails it on purpose until the owner decides on it.
+ * - What a visitor gets on the apex for the pages search engines must skip and the files they read (`visitorChecks`):
+ *   /guest, /account/billing and /my-articles noindex, robots.txt and the sitemap.
  * Read-only: GETs only, never posts a form. Exit 1 on any mismatch.
  */
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
+/** The site's address since the apex move: APP_URL. */
+export const APP = "https://thewomenscollective.club";
+/** Its old address (APP_OLD_URLS): pages answered with a 301 to APP, calls and `KEPT` addresses served in place. */
 export const NEW = "https://new.thewomenscollective.club";
-const APEX = "thewomenscollective.club";
+const APEX = new URL(APP).host;
+const NEW_HOST = new URL(NEW).host;
 const BAD_TOKEN = "smoke-not-a-token";
 
-/** `[tidy, .html, new path]` for each "Pages" row of redirects.md that redirects (not `/`, not 404). */
+/** `[tidy, .html, new path]` for each "Pages" row of redirects.md that redirects (not `/`, not 404): the 2026-11-09 map
+ * to new.*, which migration/caddy-twc-redirects.caddy still holds (src/app/cutover-redirects.test.ts). */
 export function pageRows(md: string): [string, string, string][] {
   return [...md.matchAll(/^\| `(\/[^`]*)` \| `(\/[^`]*)` \| `(\/[^`]*)` \|/gm)].map(
     (m) => [m[1], m[2], m[3]] as [string, string, string],
   );
 }
 
-type Check = { host: string; path: string; status: number; location?: string };
+/** One request and what it must get: a status, a Location (any one of a list), Cache-Control naming or not naming a
+ * value. `pin: false`: sent without the PIN cookie, as a visitor. */
+export type Check = {
+  host: string;
+  path: string;
+  status: number;
+  location?: string | readonly string[];
+  cacheHas?: string;
+  cacheLacks?: string;
+  pin?: false;
+};
 
-export function checks(md: string, formSlug?: string): Check[] {
-  const to = (location: string, status = 301) => ({ status, location });
-  const list: Check[] = pageRows(md).flatMap(([tidy, html, path]) =>
-    [tidy, html].map((p) => ({ host: APEX, path: p, ...to(NEW + path) })),
-  );
-  list.push(
-    { host: APEX, path: "/", status: 200 },
-    { host: APEX, path: "/index.html", ...to("/") },
-    { host: APEX, path: "/about.html?form=x", ...to(`${NEW}/about`) }, // query dropped
+/** The old static apex's pages and where the apex sends them now (src/server/old-host.ts `legacyRedirect`; query dropped). */
+export const LEGACY: readonly (readonly [string, string, 301 | 302])[] = (() => {
+  const both = (name: string) => [`/${name}`, `/${name}.html`];
+  const tidy = ["about", "contact", "events", "directory", "fellowship", "partnerships", "privacy", "terms", "code-of-conduct"];
+  return [
+    ["/index.html", "/", 301],
+    ...tidy.map((name) => [`/${name}.html`, `/${name}`, 301] as const),
+    ...both("editing").map((p) => [p, "/account", 301] as const),
+    ...["message-sent", "thanks-contact", "thanks-newsletter", "subscribed"].flatMap(both).map((p) => [p, "/contact", 301] as const),
+    ...both("thanks-partnership").map((p) => [p, "/partnerships", 301] as const),
+    ...both("apply").map((p) => [p, "/join", 301] as const),
+    ...["login", "forgot-password", "set-password"].flatMap(both).map((p) => [p, "/auth", 302] as const),
+    ...both("apply-thank-you").map((p) => [p, "/", 302] as const),
+  ] as const;
+})();
+
+export function checks({ formSlug, launch = false, oldCallsRedirect = false }: { formSlug?: string; launch?: boolean; oldCallsRedirect?: boolean } = {}): Check[] {
+  /** A redirect host's target: new.* until its Caddy block is repointed (then new.* sends it on), or the apex. */
+  const either = (path: string) => [NEW + path, APP + path];
+  /** A page on new.*: a 301 to the same path and query on the apex, kept by no browser or cache. */
+  const moved = (path: string): Check => ({ host: NEW_HOST, path, status: 301, location: APP + path, cacheHas: "no-store" });
+  const list: Check[] = [
+    ...LEGACY.map(([path, to, status]) => ({ host: APEX, path, status, location: to })),
+    { host: APEX, path: "/about.html?form=x", status: 301, location: "/about" }, // query dropped
+    // The app itself, behind the PIN (SMOKE_PIN): its pages, its one 404, and the old portraits gone with the static site.
+    ...["/", "/about", "/contact", "/partnerships", "/fellowship", "/join", "/auth"].map((path) => ({ host: APEX, path, status: 200 })),
     { host: APEX, path: "/404", status: 404 },
     { host: APEX, path: "/404.html", status: 404 },
-    // SITE-118/167: enabled 2026-11-09 — old directory portraits 404 on apex.
     { host: APEX, path: "/assets/img/directory/smoke-not-a-file.jpg", status: 404 },
-    { host: APEX, path: "/apply", ...to(`${NEW}/join`) },
-    { host: APEX, path: "/apply.html", ...to(`${NEW}/join`) },
-    { host: APEX, path: "/login", ...to(`${NEW}/auth`, 302) },
-    { host: APEX, path: "/members/old-page", ...to(`${NEW}/members`, 302) },
-    { host: APEX, path: "/apply-thank-you", ...to("/", 302) },
-    { host: "join.thewomenscollective.club", path: "/join", ...to(`${NEW}/join`) },
-    { host: "members.thewomenscollective.club", path: "/join", ...to(`${NEW}/join`) },
-    { host: "members.thewomenscollective.club", path: `/review?t=${BAD_TOKEN}`, ...to(`${NEW}/review?t=${BAD_TOKEN}`) },
-    { host: "members.nbwc.site", path: `/review?t=${BAD_TOKEN}`, ...to(`${NEW}/review?t=${BAD_TOKEN}`) },
-    { host: "members.thewomenscollective.club", path: `/spotlight?t=${BAD_TOKEN}`, ...to(`${NEW}/spotlight?t=${BAD_TOKEN}`) },
-    { host: "members.nbwc.site", path: `/spotlight?t=${BAD_TOKEN}`, ...to(`${NEW}/spotlight?t=${BAD_TOKEN}`) },
-    { host: "join.nbwc.site", path: "/", ...to(`${NEW}/join`) },
-    { host: "forms.nbwc.site", path: "/", ...to(`${NEW}/join`) },
-    { host: "nbwc.site", path: "/apply", ...to(`${NEW}/join`) },
     // The app's own answer for a bad link: the one neutral 404 (members-links).
-    { host: "new.thewomenscollective.club", path: `/review?t=${BAD_TOKEN}`, status: 404 },
-    { host: "new.thewomenscollective.club", path: `/spotlight?t=${BAD_TOKEN}`, status: 404 },
-    // admin.*/crm.* → /admin (twc_admin_cutover / twc_crm_cutover) — enabled 2026-11-09.
-    { host: "admin.thewomenscollective.club", path: "/", ...to(`${NEW}/admin`) },
-    { host: "admin.thewomenscollective.club", path: "/login", ...to(`${NEW}/admin`) },
-    { host: "crm.thewomenscollective.club", path: "/", ...to(`${NEW}/admin`) },
-    { host: "crm.thewomenscollective.club", path: "/v2", ...to(`${NEW}/admin`) },
-  );
-  // /f/* stays on the old stack until forms-import lands (redirects.md "Not redirected yet").
-  if (formSlug) list.push({ host: APEX, path: `/f/${formSlug}`, status: 200 });
+    { host: APEX, path: `/review?t=${BAD_TOKEN}`, status: 404 },
+    { host: APEX, path: `/spotlight?t=${BAD_TOKEN}`, status: 404 },
+    { host: APEX, path: "/healthz", status: 200 },
+    // new.*: pages moved, query and all; what something outside a page keeps is served in place for good (KEPT), and so
+    // are calls until APP_OLD_CALLS=redirect.
+    moved("/"),
+    moved("/about?x=1"),
+    moved("/join?area=queens"),
+    moved(`/review?t=${BAD_TOKEN}`),
+    { host: NEW_HOST, path: "/healthz", status: 200 },
+    { host: NEW_HOST, path: "/sw.js", status: 200 },
+    { host: NEW_HOST, path: "/api/calendar/smoke-not-a-token.ics", status: 404 },
+    { host: NEW_HOST, path: "/assets/smoke-not-a-file.js", status: 404, cacheLacks: "immutable" },
+    oldCallsRedirect
+      ? { host: NEW_HOST, path: "/api/auth/get-session", status: 308, location: `${APP}/api/auth/get-session` }
+      : { host: NEW_HOST, path: "/api/auth/get-session", status: 200 },
+    // Redirect hosts (untracked Caddy blocks on the server): new.* or, once repointed, the apex.
+    { host: "join.thewomenscollective.club", path: "/join", status: 301, location: either("/join") },
+    { host: "members.thewomenscollective.club", path: "/join", status: 301, location: either("/join") },
+    { host: "members.thewomenscollective.club", path: `/review?t=${BAD_TOKEN}`, status: 301, location: either(`/review?t=${BAD_TOKEN}`) },
+    { host: "members.nbwc.site", path: `/review?t=${BAD_TOKEN}`, status: 301, location: either(`/review?t=${BAD_TOKEN}`) },
+    { host: "members.thewomenscollective.club", path: `/spotlight?t=${BAD_TOKEN}`, status: 301, location: either(`/spotlight?t=${BAD_TOKEN}`) },
+    { host: "members.nbwc.site", path: `/spotlight?t=${BAD_TOKEN}`, status: 301, location: either(`/spotlight?t=${BAD_TOKEN}`) },
+    { host: "join.nbwc.site", path: "/", status: 301, location: either("/join") },
+    { host: "forms.nbwc.site", path: "/", status: 301, location: either("/join") },
+    { host: "nbwc.site", path: "/apply", status: 301, location: either("/join") },
+    { host: "admin.thewomenscollective.club", path: "/", status: 301, location: either("/admin") },
+    { host: "admin.thewomenscollective.club", path: "/login", status: 301, location: either("/admin") },
+    { host: "crm.thewomenscollective.club", path: "/", status: 301, location: either("/admin") },
+    { host: "crm.thewomenscollective.club", path: "/v2", status: 301, location: either("/admin") },
+  ];
+  // While the PIN is on: what a visitor without it gets on the apex (PIN_COMING_SOON=on).
+  if (!launch) {
+    list.push(
+      { host: APEX, path: "/", status: 200, cacheHas: "no-store", pin: false },
+      { host: APEX, path: "/constellations", status: 200, cacheHas: "no-store", pin: false },
+      { host: APEX, path: "/__soon/site.css?v=20261210", status: 200, pin: false },
+      { host: APEX, path: "/join", status: 200, pin: false },
+      { host: APEX, path: "/about", status: 401, pin: false },
+    );
+  }
+  // A custom form the app serves (open through the PIN).
+  if (formSlug) list.push({ host: APEX, path: `/f/${formSlug}`, status: 200, pin: false });
   return list;
+}
+
+/** What's wrong with an answer to a check: empty when it is what the check wants. */
+export function checkProblems(c: Check, got: { status: number; location?: string; cacheControl?: string }): string[] {
+  const problems: string[] = [];
+  const locations = c.location === undefined ? [] : typeof c.location === "string" ? [c.location] : c.location;
+  if (got.status !== c.status) problems.push(`status ${got.status}, want ${c.status}`);
+  if (locations.length && !locations.includes(got.location ?? "")) problems.push(`location ${got.location ?? "none"}, want ${locations.join(" or ")}`);
+  const cache = (got.cacheControl ?? "").toLowerCase();
+  if (c.cacheHas && !cache.includes(c.cacheHas)) problems.push(`cache-control ${got.cacheControl ?? "none"}, want ${c.cacheHas}`);
+  if (c.cacheLacks && cache.includes(c.cacheLacks)) problems.push(`cache-control ${got.cacheControl}, want no ${c.cacheLacks}`);
+  return problems;
 }
 
 /**
@@ -105,29 +176,16 @@ export const KNOWN_HOSTS = [
   "openstreetmap.org",
 ];
 
-/** Hosts the apex's old static pages (`/opt/nbwc/site`) load from or link to, and only they: fonts, stock photos,
- * Turnstile and the Facebook link. */
-export const STATIC_HOSTS = [
-  "fonts.googleapis.com",
-  "fonts.gstatic.com",
-  "images.pexels.com",
-  "challenges.cloudflare.com",
-  "facebook.com",
-];
+/** The scripts the apex's coming-soon front loads from its own origin (deploy/apex-coming-soon/site.js, which the PIN
+ * gate serves under /__soon/). The app's pages load only its built `/assets/`. */
+export const FRONT_SCRIPT_PATHS = ["/__soon/site.js"];
 
-/** SHA-256 (hex, of the trimmed body) of the inline scripts the apex's static pages carry themselves (no nonce there):
- * the dark-theme snippet and the inlined `assets/js/site.js` of index.html and of 404.html, and the theme snippet of the
- * coming-soon index.html the server has now (`deploy/apex-coming-soon/index.html`). */
-export const STATIC_SCRIPTS = [
-  "435c2577c269d0b81a17a271f3ee0105a1f1d2ef6c3ab385a08af5d52dcf653c",
-  "3d02471ef86e1f4d290926d0496f37e7b51147e40290f0e46526ded480fe80e6",
-  "549c764e45f2ef38c800bca82db57786e8f8587e338e109e7c460a2611916671",
-  "03b2e7a3fcfb9a48f53bd2f7f4aff7ba75a42f55c31a765e20465b8643afd3bf",
-];
-
-/** Scripts the apex's coming-soon pages load from their own origin (`deploy/apex-coming-soon/`, installed in `/opt/nbwc/site`).
- * The app's pages load only its built `/assets/`. */
-export const STATIC_SCRIPT_PATHS = ["/site.js"];
+/** Request headers of a browser reading a page: Cloudflare's edge features (Web Analytics, Email Obfuscation) touch
+ * only a response to a client that accepts HTML, so a scan with curl's or Bun's default `Accept: *\/*` sees none. */
+export const BROWSER_HEADERS = {
+  accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+};
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -193,14 +251,31 @@ export function injectionProblems(
   return problems;
 }
 
-/** Pages whose HTML `injectionProblems` scans: the home page and one other page on each public host. `static`: one of
- * the apex's old static pages, which may also use `STATIC_HOSTS` and `STATIC_SCRIPTS`. */
-export const HTML_PAGES: { host: string; path: string; static?: boolean }[] = [
-  { host: "new.thewomenscollective.club", path: "/" },
-  { host: "new.thewomenscollective.club", path: "/about" },
-  { host: APEX, path: "/", static: true },
-  { host: APEX, path: "/404.html", static: true },
+/** Pages whose HTML `injectionProblems` scans, all on the apex (new.* only redirects): the app's home and one other page
+ * (with SMOKE_PIN), and, while the PIN is on, the coming-soon front a visitor gets (`front`, without the PIN cookie). */
+export const HTML_PAGES: { host: string; path: string; front?: true }[] = [
+  { host: APEX, path: "/" },
+  { host: APEX, path: "/about" },
+  { host: APEX, path: "/", front: true },
+  { host: APEX, path: "/constellations", front: true },
 ];
+
+/** What's wrong with the coming-soon front as the PIN gate serves it: it is the front (its files under /__soon/, no PIN
+ * form), and its one inline script (the theme snippet) is all it has (`nonceProblems` checks that one's nonce). */
+export function frontProblems(html: string): string[] {
+  const problems: string[] = [];
+  if (!html.includes('src="/__soon/site.js')) problems.push("no <script src=\"/__soon/site.js…\">: not the coming-soon front");
+  if (html.includes("/__pin")) problems.push("a PIN form: the PIN page, not the front (PIN_COMING_SOON=on?)");
+  const inline = [...html.matchAll(/<script\b([^>]*)>/gi)].filter(([, attrs]) => !/\ssrc=/i.test(attrs) && !/type=["']?application\/ld\+json/i.test(attrs));
+  if (inline.length !== 1) problems.push(`${inline.length} inline scripts, want the front's one`);
+  return problems;
+}
+
+/** A line of advice after a problem the scan reports for a known reason. */
+export const hint = (problem: string) =>
+  /cloudflareinsights\.com/.test(problem)
+    ? "  (Cloudflare Web Analytics' beacon: the owner decides whether it stays; SMOKE_ALLOW_HOSTS=static.cloudflareinsights.com passes it for one run)"
+    : "";
 
 /** An answer as `visitorChecks` read it. */
 export type Answer = { status: number; headers: Headers; body: string };
@@ -268,9 +343,9 @@ function robotsGroups(lines: string[]) {
   return [...merged.values()];
 }
 
-/** robots.txt as a crawler reads it: its sitemap on new.*, the API closed to every crawler (`User-agent: *`), and no
+/** robots.txt as a crawler reads it: its sitemap on `origin`, the API closed to every crawler (`User-agent: *`), and no
  * rule in any group that keeps a crawler from one of `NOINDEX_PATHS` or its sub-pages (wildcards included). */
-export function robotsProblems(a: Answer, origin = NEW): string[] {
+export function robotsProblems(a: Answer, origin = APP): string[] {
   const lines = a.body.split(/\r?\n/).map((line) => line.replace(/#.*/, "").trim());
   const problems = [...statusIs(a, 200), ...typeIs(a, "text/plain")];
   if (!lines.includes(`Sitemap: ${origin}/sitemap.xml`)) problems.push(`no "Sitemap: ${origin}/sitemap.xml" line`);
@@ -302,7 +377,7 @@ export function robotsProblems(a: Answer, origin = NEW): string[] {
 /** The shape `sitemapXml` writes: a `<urlset>` of `<url>`s, each one `<loc>` (and at most a `<lastmod>`), closed. */
 const SITEMAP_SHAPE = /^(?:<\?xml[^>]*\?>\s*)?<urlset\b[^>]*>(?:\s*<url>\s*<loc>[^<]*<\/loc>(?:\s*<lastmod>[^<]*<\/lastmod>)?\s*<\/url>)*\s*<\/urlset>\s*$/;
 
-/** The sitemap as a crawler reads it: XML of that shape, the home page and /about, every address on new.*, no noindex
+/** The sitemap as a crawler reads it: XML of that shape, the home page and /about, every address on `origin`, no noindex
  * page (read from the address's path, so a query doesn't hide one). */
 /** The Disallow that keeps some crawler from `path` under this robots.txt, by the same precedence, with whom it binds. */
 export function crawlBlock(robots: string, path: string): string | undefined {
@@ -315,7 +390,7 @@ export function crawlBlock(robots: string, path: string): string | undefined {
 }
 
 /** With `robots` (the site's robots.txt), every page the sitemap lists must also be one crawlers may fetch. */
-export function sitemapProblems(a: Answer, origin = NEW, robots?: string): string[] {
+export function sitemapProblems(a: Answer, origin = APP, robots?: string): string[] {
   const problems = [...statusIs(a, 200), ...typeIs(a, "application/xml")];
   if (!/<urlset\b/.test(a.body)) return [...problems, "no <urlset>"];
   if (!SITEMAP_SHAPE.test(a.body)) problems.push("not a well-formed sitemap: want <urlset> of <url><loc>…</loc></url>, closed");
@@ -341,7 +416,7 @@ export function sitemapProblems(a: Answer, origin = NEW, robots?: string): strin
 
 /** What a visitor (no session; with SMOKE_PIN while the PIN is on) must get on the site at `origin` for these. */
 /** robots.txt comes before the sitemap, which is then read against it. */
-export const visitorChecks = (origin = NEW): { path: string; want: string; problems: (a: Answer) => string[] }[] => {
+export const visitorChecks = (origin = APP): { path: string; want: string; problems: (a: Answer) => string[] }[] => {
   let robots: string | undefined;
   return [
   // Rendered on the server (SYE-70's invitation, open through the PIN), so its own meta says noindex.
@@ -350,58 +425,64 @@ export const visitorChecks = (origin = NEW): { path: string; want: string; probl
   { path: "/account/billing", want: "200 with X-Robots-Tag: noindex", problems: (a) => [...statusIs(a, 200), ...noindexHeader(a)] },
   { path: "/my-articles", want: "200 with X-Robots-Tag: noindex", problems: (a) => [...statusIs(a, 200), ...noindexHeader(a)] },
   { path: "/robots.txt", want: "the sitemap line, /api/ closed, no noindex page hidden", problems: (a) => ((robots = a.body), robotsProblems(a, origin)) },
-  { path: "/sitemap.xml", want: "XML of new.* addresses crawlers may fetch, no noindex page", problems: (a) => sitemapProblems(a, origin, robots) },
+  { path: "/sitemap.xml", want: "XML of the site's addresses crawlers may fetch, no noindex page", problems: (a) => sitemapProblems(a, origin, robots) },
   ];
 };
 
 async function main(): Promise<number> {
-  const md = readFileSync(join(import.meta.dirname, "../migration/redirects.md"), "utf8");
   const at = process.argv.indexOf("--form");
+  const launch = process.argv.includes("--launch");
   const connect = process.env.SMOKE_CONNECT;
   const pin = process.env.SMOKE_PIN;
-  const newHost = new URL(NEW).host;
-  /** Request headers for a host: the real Host when connecting elsewhere, and the PIN cookie for new.*. */
-  const headersFor = (host: string): Record<string, string> => ({
+  /** Request headers for a host: the real Host when connecting elsewhere, and the PIN cookie for the apex and new.*
+   * (`withPin` false: a visitor's request, without it). */
+  const headersFor = (host: string, withPin = true): Record<string, string> => ({
     ...(connect ? { host } : {}),
-    ...(pin && host === newHost ? { cookie: `twc_pin=${pinCookie(pin)}` } : {}),
+    ...(pin && withPin && (host === APEX || host === NEW_HOST) ? { cookie: `twc_pin=${pinCookie(pin)}` } : {}),
   });
+  const urlOf = (host: string, path: string) => (connect ? connect + path : `https://${host}${path}`);
   let bad = 0;
-  for (const c of checks(md, at > 0 ? process.argv[at + 1] : undefined)) {
-    const url = connect ? connect + c.path : `https://${c.host}${c.path}`;
-    const res = await fetch(url, { redirect: "manual", headers: headersFor(c.host) });
+  const all = checks({ formSlug: at > 0 ? process.argv[at + 1] : undefined, launch, oldCallsRedirect: process.argv.includes("--old-calls-redirect") });
+  for (const c of all) {
+    // Straight to the app (SMOKE_CONNECT), only the app's own hosts answer: the redirect hosts are Caddy's alone.
+    if (connect && c.host !== APEX && c.host !== NEW_HOST) {
+      console.log(`skip  ${c.host}${c.path} (Caddy's own redirect; not seen through SMOKE_CONNECT)`);
+      continue;
+    }
+    const res = await fetch(urlOf(c.host, c.path), { redirect: "manual", headers: headersFor(c.host, c.pin !== false) });
+    await res.arrayBuffer();
     const loc = res.headers.get("location") ?? undefined;
-    const ok = res.status === c.status && (c.location === undefined || loc === c.location);
-    if (!ok) bad++;
-    const want = ok ? "" : `  (want ${c.status}${c.location ? ` ${c.location}` : ""})`;
-    console.log(`${ok ? "ok  " : "FAIL"} ${c.host}${c.path} → ${res.status}${loc ? ` ${loc}` : ""}${want}`);
+    const found = checkProblems(c, { status: res.status, location: loc, cacheControl: res.headers.get("cache-control") ?? undefined });
+    if (found.length) bad++;
+    const who = c.pin === false ? " (no PIN)" : "";
+    console.log(`${found.length ? "FAIL" : "ok  "} ${c.host}${c.path}${who} → ${res.status}${loc ? ` ${loc}` : ""}${found.length ? `  (${found.join("; ")})` : ""}`);
   }
-  const home = connect ? `${connect}/` : `${NEW}/`;
-  const res = await fetch(home, { headers: headersFor(newHost) });
-  const problems = nonceProblems(await res.text(), res.headers.get("content-security-policy"));
-  bad += problems.length;
-  for (const p of problems) console.log(`FAIL ${NEW}/ CSP nonce: ${p}`);
-  if (!problems.length) console.log(`ok   ${NEW}/ every inline script carries the CSP nonce`);
   const allowed = [...KNOWN_HOSTS, ...(process.env.SMOKE_ALLOW_HOSTS ?? "").split(",").map((h) => h.trim()).filter(Boolean)];
-  const launch = process.argv.includes("--launch");
   for (const page of HTML_PAGES) {
-    const url = connect ? connect + page.path : `https://${page.host}${page.path}`;
-    const r = await fetch(url, { headers: headersFor(page.host) });
-    const found = page.static
-      ? injectionProblems(await r.text(), r.headers.get("content-security-policy"), [...allowed, ...STATIC_HOSTS], STATIC_SCRIPTS, STATIC_SCRIPT_PATHS)
-      : injectionProblems(await r.text(), r.headers.get("content-security-policy"), allowed);
+    if (page.front && launch) continue;
+    const r = await fetch(urlOf(page.host, page.path), { headers: { ...BROWSER_HEADERS, ...headersFor(page.host, !page.front) } });
+    const html = await r.text();
+    const csp = r.headers.get("content-security-policy");
+    const label = `${page.host}${page.path}${page.front ? " (no PIN: the coming-soon front)" : ""}`;
+    const found = [
+      ...(page.path === "/" || page.front ? nonceProblems(html, csp).map((p) => `CSP nonce: ${p}`) : []),
+      ...(page.front ? frontProblems(html) : []),
+      ...injectionProblems(html, csp, allowed, [], page.front ? FRONT_SCRIPT_PATHS : []),
+    ];
     const robots = r.headers.get("x-robots-tag");
     if (launch && page.path === "/" && robots) found.push(`X-Robots-Tag: ${robots}`);
     bad += found.length;
-    for (const p of found) console.log(`FAIL ${page.host}${page.path} ${p}`);
-    if (!found.length) console.log(`ok   ${page.host}${page.path} no injected scripts or unknown hosts`);
+    for (const p of found) console.log(`FAIL ${label} ${p}${hint(p)}`);
+    if (!found.length) console.log(`ok   ${label} every inline script carries the CSP nonce; no injected scripts or unknown hosts`);
   }
   for (const c of visitorChecks()) {
-    const r = await fetch(connect ? connect + c.path : NEW + c.path, { redirect: "manual", headers: headersFor(newHost) });
+    const r = await fetch(urlOf(APEX, c.path), { redirect: "manual", headers: headersFor(APEX) });
     const found = c.problems({ status: r.status, headers: r.headers, body: await r.text() });
     bad += found.length;
-    for (const p of found) console.log(`FAIL ${newHost}${c.path} ${p}  (want ${c.want})`);
-    if (!found.length) console.log(`ok   ${newHost}${c.path} ${c.want}`);
+    for (const p of found) console.log(`FAIL ${APEX}${c.path} ${p}  (want ${c.want})`);
+    if (!found.length) console.log(`ok   ${APEX}${c.path} ${c.want}`);
   }
+  if (!pin && !launch) console.log("note: SMOKE_PIN unset, so the app's pages behind the PIN answer 401 and fail their rows");
   console.log(bad ? `smoke-cutover: ${bad} failed` : "smoke-cutover: ok");
   return bad ? 1 : 0;
 }

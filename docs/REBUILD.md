@@ -5,7 +5,7 @@ Everything the server runs from the repository is listed in `deploy/installed-fi
 secret or data, listed under "Before you start". The README sections named here hold the detail and the reasons; this
 page is the order. Run every step as root on the new server unless it says otherwise.
 
-What this restores: the app at `new.thewomenscollective.club`, its database and uploads (as of the last nightly
+What this restores: the app at `thewomenscollective.club` (and its old address `new.thewomenscollective.club`, which sends its pages there), its database and uploads (as of the last nightly
 backup, so up to a day is lost), Cal at `cal.thewomenscollective.club` with its database, Eve, the deploy, the nightly
 backup, the drift check and the alerts. What it does not: the server's other projects (`/opt/nbwc` is the owner's
 stack; only the TWC blocks of its Caddyfile come from here), and anything newer than the last backup.
@@ -118,9 +118,9 @@ systemctl daemon-reload
 ```
 
 That puts back the units with their drop-ins (the alert and the memory budgets), the deploy, backup, restore drill,
-alert and drift scripts, Cal's `/opt/cal/compose.yaml` and the apex coming-soon site in `/opt/nbwc/site/` (its two pages and what they load; not `robots.txt`, `favicon-32.png` or the old `assets/` folder, which aren't tracked). The three
-`caddy` lines are site blocks: paste `deploy/caddy/new.thewomenscollective.club.caddy`,
-`deploy/caddy/cal.thewomenscollective.club.caddy` and `deploy/caddy/thewomenscollective.club.caddy` (the apex) into `/opt/nbwc/Caddyfile` in place of any older TWC blocks, then
+alert and drift scripts, Cal's `/opt/cal/compose.yaml` and the apex's old static coming-soon copy in `/opt/nbwc/site/` (its two pages and what they load; not `robots.txt`, `favicon-32.png` or the old `assets/` folder, which aren't tracked; nothing serves it since the apex move, the app's PIN gate serves the release's copy, but the drift check still names it until its lines are retired). The three
+`caddy` lines are site blocks: paste `deploy/caddy/thewomenscollective.club.caddy` (the app),
+`deploy/caddy/new.thewomenscollective.club.caddy` (the same block under the old name) and `deploy/caddy/cal.thewomenscollective.club.caddy` into `/opt/nbwc/Caddyfile` in place of any older TWC blocks, then
 `caddy validate --config /opt/nbwc/Caddyfile` (in Caddy's container) and reload Caddy (README "Hosting and deploy").
 
 ## 6. Cal, empty
@@ -237,7 +237,8 @@ twc-natasa twc-eve` prints `active` twice, and `docker compose -p cal ps` shows 
 
 In Cloudflare, point the `thewomenscollective.club` records that named the old server's address (the apex, `new`,
 `cal` and the rest of the owner's) at the new one, proxied as before. Then from anywhere:
-`https://new.thewomenscollective.club/healthz` answers 200, `/join` shows the form, a known admin signs in, and
+`https://thewomenscollective.club/healthz` answers 200, `/join` shows the form, a known admin signs in,
+`https://new.thewomenscollective.club/about` answers a 301 to the same path on the apex, and
 `https://cal.thewomenscollective.club/events` answers 404 (README "Cal scheduling"). The uptime monitor (README
 "Alerts") shows Up again.
 

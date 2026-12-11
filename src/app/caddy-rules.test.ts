@@ -72,8 +72,10 @@ describe("the site blocks as the server has them (README \"Drift check\" compare
   const inside = (rule: string[], block: string[]) => block.some((_, i) => rule.every((line, j) => block[i + j] === line));
   const block = (host: string) => read(`${host}.caddy`).split("\n").filter((line) => line.trim() && !line.trimStart().startsWith("#"));
 
+  const APP_BLOCKS = ["new.thewomenscollective.club", "thewomenscollective.club"];
+
   for (const [host, rule] of [
-    ["new.thewomenscollective.club", "app-cloudflare-only.caddy"],
+    ...APP_BLOCKS.map((host) => [host, "app-cloudflare-only.caddy"]),
     ["cal.thewomenscollective.club", "cal-host-closed-paths.caddy"],
   ]) {
     it(`${host}: one whole block, opened by its host and closed by a lone brace, holding ${rule}`, () => {
@@ -85,29 +87,41 @@ describe("the site blocks as the server has them (README \"Drift check\" compare
     });
   }
 
-  it("thewomenscollective.club: the apex's whole block as the server has it, coming-soon only", () => {
-    const text = read("thewomenscollective.club.caddy");
-    expect(text.startsWith("thewomenscollective.club {\n")).toBe(true);
-    expect(text.endsWith("\n}\n")).toBe(true);
-    expect(text.split("\n").filter((line) => line === "}")).toHaveLength(1);
-    const apex = block("thewomenscollective.club");
-    expect(apex).toEqual(expect.arrayContaining(["\troot * /srv", "\tfile_server", "\tredir @elsewhere / 302"]));
-    expect(apex.filter((line) => /^\s*(reverse_proxy|php_fastcgi|import)\b/.test(line)), "static files only").toEqual([]);
+  // The apex move (TWCN-22): the apex serves the app, and new.* stays its old address (the app redirects its pages,
+  // src/server/old-host.ts). Two copies of one block, so they can't drift apart.
+  it("thewomenscollective.club: the apex block is the app block under its own name", () => {
+    const [apexFirst, ...apex] = read("thewomenscollective.club.caddy").split("\n");
+    const [appFirst, ...app] = read("new.thewomenscollective.club.caddy").split("\n");
+    expect(apexFirst).toBe("thewomenscollective.club {");
+    expect(appFirst).toBe("new.thewomenscollective.club {");
+    expect(apex).toEqual(app);
+    for (const host of APP_BLOCKS) {
+      expect(block(host).filter((line) => /^\s*(root|file_server|redir|try_files|php_fastcgi|import)\b/.test(line)), host).toEqual([]);
+      expect(block(host).filter((line) => /Content-Security-Policy/i.test(line)), `${host}: the app sends its own nonce CSP`).toEqual([]);
+    }
   });
 
-  it("lets the app's own body limits apply: the app block's max_size is at least the largest, and not far over it", () => {
+  // Caddy's header directive applies to every status: on /assets/* it made Cloudflare keep a 404 for a year, and gave a
+  // redirect two Cache-Control headers. The app sets it on the files it serves (withAssetCaching, src/server/edge.ts).
+  it("leaves the assets' caching to the app", () => {
+    for (const host of APP_BLOCKS) expect(block(host).filter((line) => /Cache-Control|immutable/i.test(line)), host).toEqual([]);
+  });
+
+  it("lets the app's own body limits apply: each app block's max_size is at least the largest, and not far over it", () => {
     // Caddy reads a size as go-humanize does: kB/MB are powers of 1000, KiB/MiB powers of 1024.
     const UNITS: Record<string, number> = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, KIB: 1024, MIB: 1024 ** 2, GIB: 1024 ** 3 };
-    const sizes = block("new.thewomenscollective.club").flatMap((line) => line.match(/^\t\tmax_size (\d+)([A-Za-z]+)$/) ?? []);
-    expect(sizes, "one max_size line").toHaveLength(3);
-    const bytes = Number(sizes[1]) * (UNITS[sizes[2].toUpperCase()] ?? Number.NaN);
     expect(MAX_BODY).toBe(UPLOAD_LIMITS["/api/feed"]);
-    expect(bytes).toBeGreaterThanOrEqual(MAX_BODY);
-    expect(bytes).toBeLessThan(2 * MAX_BODY);
+    for (const host of APP_BLOCKS) {
+      const sizes = block(host).flatMap((line) => line.match(/^\t\tmax_size (\d+)([A-Za-z]+)$/) ?? []);
+      expect(sizes, `${host}: one max_size line`).toHaveLength(3);
+      const bytes = Number(sizes[1]) * (UNITS[sizes[2].toUpperCase()] ?? Number.NaN);
+      expect(bytes, host).toBeGreaterThanOrEqual(MAX_BODY);
+      expect(bytes, host).toBeLessThan(2 * MAX_BODY);
+    }
   });
 
-  it("sends the app to its bridge address and Cal's web and API to theirs", () => {
-    expect(block("new.thewomenscollective.club")).toContain("\treverse_proxy 172.18.0.1:8788");
+  it("sends both app hosts to the app's bridge address and Cal's web and API to theirs", () => {
+    for (const host of APP_BLOCKS) expect(block(host), host).toContain("\treverse_proxy 172.18.0.1:8788");
     expect(block("cal.thewomenscollective.club")).toEqual(expect.arrayContaining(["\t\treverse_proxy 172.18.0.1:3181", "\t\treverse_proxy 172.18.0.1:3180"]));
   });
 });

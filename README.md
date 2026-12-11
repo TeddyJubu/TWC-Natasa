@@ -155,7 +155,7 @@ more than 15 minutes or one failed for good within the last day. It says nothing
 is not the deploy's health check (`/healthz` stays "ok" only, so a mail outage never fails or rolls back a release).
 Server steps (none are needed for the deploy; the monitor is P-10's):
 
-1. After the deploy, `curl -s -o /dev/null -w '%{http_code}\n' https://new.thewomenscollective.club/status/mail`
+1. After the deploy, `curl -s -o /dev/null -w '%{http_code}\n' https://thewomenscollective.club/status/mail`
    prints `200`.
 2. To watch it, add an HTTP monitor in Better Stack on that address that alerts on any status but 200 (undo: delete
    the monitor).
@@ -319,28 +319,33 @@ Layout on the VPS:
 `twc-natasa.service` runs `node server.mjs` as `www-data` on `172.18.0.1:8788`, the Docker bridge, so Caddy's
 container can reach it; so can any other container on that bridge, which is why `/api/eve-tools` answers this machine
 only and srvx's `trustProxy` is never set (it would let any of them name the request's host). Caddy's
-`new.thewomenscollective.club` block in `/opt/nbwc/Caddyfile` proxies to it, and that host is the site's one origin,
-`APP_URL` in `app.env`: emailed links, Better Auth and the CSRF check all use it (`src/server/config.ts`). The apex
-`thewomenscollective.club` block serves the static coming-soon page (`deploy/apex-coming-soon/`) and its
-redirects to `new.*`, not the app. Moving the site to another host means changing
-`APP_URL` and restarting: canonicals, JSON-LD, `robots.txt`, `sitemap.xml` and the llms files follow it, with no rebuild
+`thewomenscollective.club` block in `/opt/nbwc/Caddyfile` proxies to it, and that host is the site's one origin,
+`APP_URL` in `app.env`: emailed links, Better Auth and the CSRF check all use it (`src/server/config.ts`). Since the apex
+move (`docs/APEX-MOVE.md`) the `new.thewomenscollective.club` block, the same block under the site's old name, proxies to
+it too: the app sends that host's pages to the apex with a 301 and answers its calls and kept addresses in place
+(`APP_OLD_URLS`, `src/server/old-host.ts`). While the PIN is on, a visitor without it gets the coming-soon pages at the
+apex's `/` and `/constellations` from the app's own gate (`PIN_COMING_SOON=on`, `deploy/apex-coming-soon/`); the static
+copy in `/opt/nbwc/site` is no longer served. Moving the site to another host means changing
+`APP_URL` (with the old origin in `APP_OLD_URLS`) and restarting: canonicals, JSON-LD, `robots.txt`, `sitemap.xml` and the llms files follow it, with no rebuild
 (a browser or crawler may keep its copy of the sitemap and the text files for up to the hour they are cached). Traffic arrives through Cloudflare, then Caddy, so rate limits (Better Auth's and every per-IP limit) key on
 `CF-Connecting-IP` alone, or the header `CLIENT_IP_HEADER` names; a sender's `X-Forwarded-For` is never read, and a
 request without the header (Eve, which reaches the app on the bridge) shares one `unknown` bucket. Wrong PINs (50 an hour from everyone)
 and failed sign-ins per account (10 in 15 minutes) are also counted in the database (`failed_attempts`,
-`src/server/ceilings.ts`), so neither a new address nor a restart earns more guesses. The `new.thewomenscollective.club` block starts
+`src/server/ceilings.ts`), so neither a new address nor a restart earns more guesses. Both app blocks start
 with the rule in `deploy/caddy/app-cloudflare-only.caddy`: a request from outside Cloudflare's ranges gets a 403, so nobody
 can skip Cloudflare and send their own `CF-Connecting-IP`. The ranges are a copy of https://www.cloudflare.com/ips/
-read on 2026-12-05; when Cloudflare adds one, add it to that file and to the block. The deploy's health check and Eve
+read on 2026-12-05; when Cloudflare adds one, add it to that file and to both blocks. The deploy's health check and Eve
 reach the app on the bridge address and never pass Caddy.
 
 The proxy rules in `deploy/caddy/` are copies of what is pasted into `/opt/nbwc/Caddyfile` (a file shared with other
 projects, so only inside the TWC blocks, inline, no import): the three whole site blocks as the server has them
-(`new.thewomenscollective.club.caddy`, `cal.thewomenscollective.club.caddy` and the apex's `thewomenscollective.club.caddy`) and each rule on its own with why it is
+(the app's `thewomenscollective.club.caddy`, its copy under the old name `new.thewomenscollective.club.caddy`, which is
+the same after the first line, and `cal.thewomenscollective.club.caddy`) and each rule on its own with why it is
 there (`app-cloudflare-only.caddy`, `cal-host-closed-paths.caddy`). To change one: change the block file (and the rule's
-file) here, then on the server back the Caddyfile up with a timestamp, paste the block over the server's,
+file) here, then on the server back the Caddyfile up with a timestamp, paste the block over the server's (a change to the app's
+block is a change to both app blocks, pasted in the same step),
 `caddy validate --config /opt/nbwc/Caddyfile`, and reload Caddy. `src/app/caddy-rules.test.ts` checks the files
-(Cloudflare's list as dated in the file, each rule inside its block); the nightly drift check compares the server's
+(Cloudflare's list as dated in the file, each rule inside its block, the two app blocks the same after their first line); the nightly drift check compares the server's
 blocks with them (below).
 
 ### Upload size at the door (once, by hand)
@@ -513,7 +518,7 @@ in. Then merge, install, and resume. As root:
 
 Every file the server runs from this repository is listed in `deploy/installed-files`, with where it is installed: the
 units and their drop-ins (the memory budgets `90-vps-budget.conf` included), the scripts in `/usr/local/sbin`, Cal's
-`/opt/cal/compose.yaml` and the three TWC site blocks of `/opt/nbwc/Caddyfile` (the app's, Cal's and the apex's). Every night at 05:15 UTC
+`/opt/cal/compose.yaml` and the three TWC site blocks of `/opt/nbwc/Caddyfile` (the app's at the apex, its copy at `new.*`, and Cal's). Every night at 05:15 UTC
 `twc-natasa-drift.timer` runs `/usr/local/sbin/twc-natasa-drift`, which compares each installed file with the copy in
 the checkout `/opt/twc-natasa` (which the deploy keeps at `main`) byte for byte, and each site block (from its first
 line to the first line that is only `}`) with its file. It also reports any unit, drop-in or script installed under
@@ -535,8 +540,9 @@ Each line, and how to settle it:
 The two memory budgets are on the server already. A new server gets them, before the units start, with
 `install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa.service.d/90-vps-budget.conf && install -D -m 644 /opt/twc-natasa/deploy/twc-natasa/twc-natasa-deploy.service.d/90-vps-budget.conf /etc/systemd/system/twc-natasa-deploy.service.d/90-vps-budget.conf && systemctl daemon-reload`
 (*undo:* `rm` both and `systemctl daemon-reload`); the order of a whole rebuild is the rebuild runbook's. The apex
-coming-soon site's two pages (`index.html`, `constellations/index.html`) and everything they load are listed too; there the server's copy leads, and a change is
-brought back into `deploy/apex-coming-soon/` (its README).
+coming-soon site's two pages (`index.html`, `constellations/index.html`) and everything they load are listed too, at
+`/opt/nbwc/site`: no longer served since the apex move, they stay on disk for its undo, and the repository's copy leads
+(the app's gate serves it, `deploy/apex-coming-soon/README.md`). Their lines go in the pull request that archives that folder.
 
 Not checked: `/etc/systemd/system/service.d/10-vps-default.conf` (the server's default for every service, not this
 app's), the env files and keys (secrets, never in the repository), and the server's other projects.
@@ -858,7 +864,7 @@ calendar on its own schedule, up to a day; the card says so.
 
 The token is in the path, so it must not reach a log. The app logs no request paths. **Rollout step for the owner**
 (Caddy, on the VPS, not done by the pull request): check whether the TWC site blocks write an access log,
-`grep -n 'log' /opt/nbwc/Caddyfile`. If the `new.thewomenscollective.club` (or apex) block has a `log` directive, back the
+`grep -n 'log' /opt/nbwc/Caddyfile`. If either app block (the apex's or `new.*`'s) has a `log` directive, back the
 Caddyfile up with a timestamp and add the redaction inside that `log` block, keeping its `output` and wrapping its
 current format (`json` below; use `console` if that is what it had):
 
@@ -875,7 +881,7 @@ log {
 ```
 
 Then `caddy validate --config /opt/nbwc/Caddyfile`, reload Caddy, fetch a made-up link
-(`curl -s -o /dev/null -w '%{http_code}' https://new.thewomenscollective.club/api/calendar/test.ics` gives `404`) and check
+(`curl -s -o /dev/null -w '%{http_code}' https://thewomenscollective.club/api/calendar/test.ics` gives `404`) and check
 the newest log line shows `/api/calendar/REDACTED`. With no `log` directive Caddy writes no access log and nothing is
 needed. While launch step 6 hasn't removed Caddy's own `Referrer-Policy` line, it may replace the feed's
 `no-referrer` (`curl -sI` the link to see); calendar apps send no referrer anyway.
@@ -999,7 +1005,7 @@ The app answers Eve's own route, `/api/eve-tools`, only to a caller on the serve
 one of the server's own interfaces (Eve calls `http://172.18.0.1:8788` from the host and arrives from the host's public
 address, which is the server's own); Caddy's container, any other container, and so everyone on the internet, gets a 404. To check after a deploy, on the server:
 `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://172.18.0.1:8788/api/eve-tools` prints `401` (the route
-answered: no token), and the same against `https://new.thewomenscollective.club/api/eve-tools` from anywhere prints
+answered: no token), and the same against `https://thewomenscollective.club/api/eve-tools` from anywhere prints
 `404`. If Eve reports "The app answered 404", the first command tells whether this is why.
 
 Eve keeps its data in one folder only, `/opt/twc-natasa/eve/.eve`, the one path its unit's `ReadWritePaths` opens
@@ -1307,16 +1313,19 @@ monitor.
 Cloudflare like a visitor, so they also catch DNS, Cloudflare and Caddy failures. Cloudflare's own Health Checks need
 the Pro plan and probe the origin, not the visitor's path. Both are open behind the PIN:
 
-- 5355504 on `https://new.thewomenscollective.club/healthz`, which answers `200 ok` only when the app is up and its
+- 5355504 on `https://thewomenscollective.club/healthz`, which answers `200 ok` only when the app is up and its
   database opens.
-- 5366539 on `https://new.thewomenscollective.club/status/mail`, keyword `ok` (it answers 503 `stuck` when mail is stuck).
+- 5366539 on `https://thewomenscollective.club/status/mail`, keyword `ok` (it answers 503 `stuck` when mail is stuck).
+
+Both watched `new.*` until the apex move (`docs/APEX-MOVE.md`, step 7 points them at the apex): `new.*` serves both
+addresses in place for good, so a monitor left there stays green while the apex is down.
 
 Check: both show Up in Better Stack, and a test alert reaches the owner's email. Reading a Down: a 503 `stuck` from
 `/status/mail` is mail that is stuck (the `/status/mail` paragraph under "Environment"), and a 503 or no answer from `/healthz` is the app or its
 database. A 403 while the site works in a browser is Cloudflare's bot protection challenging the monitor: a WAF skip
 rule for that path is a Cloudflare change for the owner to make.
 
-At launch (`docs/LAUNCH.md`), add a third monitor on `https://new.thewomenscollective.club/`.
+At launch (`docs/LAUNCH.md`), add a monitor on `https://thewomenscollective.club/`.
 
 ## First admin
 
