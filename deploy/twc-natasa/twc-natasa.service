@@ -3,7 +3,7 @@
 # the link at each start, so a restart after the switch runs the new release. Its drop-ins are 50-alert.conf (here)
 # and 90-vps-budget.conf (the memory budget, still only on the server).
 [Unit]
-Description=The Women's Collective app (Node + SQLite), behind Caddy at thewomenscollective.club
+Description=The Women's Collective app (Node + SQLite), behind Caddy at new.thewomenscollective.club
 After=network-online.target
 Wants=network-online.target
 
