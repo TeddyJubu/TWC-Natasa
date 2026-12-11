@@ -73,8 +73,9 @@ describe("docs/STRIPE-SETUP.md", () => {
     for (const name of names) expect(code, name).toContain(name);
   });
 
-  it("gives every address on the site's one host, the apex since the move, never the old new.* host, which Stripe would reach only in place (TWCN-22)", () => {
-    const origins = [...doc.matchAll(/https:\/\/([a-z.]*thewomenscollective\.club)/g)].map((m) => m[1]);
+  it("gives every address on the site's one host, the apex since the move; new.* only as the old address the script is told about (TWCN-22)", () => {
+    const origins = [...doc.matchAll(/(?<!APP_OLD_URLS=)https:\/\/([a-z.]*thewomenscollective\.club)/g)].map((m) => m[1]);
+    expect(doc).toContain("APP_OLD_URLS=https://new.thewomenscollective.club");
     expect(origins.length).toBeGreaterThan(2);
     expect(new Set(origins)).toEqual(new Set(["thewomenscollective.club"]));
   });

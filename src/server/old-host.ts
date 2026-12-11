@@ -19,6 +19,12 @@ type Env = Record<string, string | undefined>;
  */
 const KEPT = /^\/(api\/unsubscribe|api\/calendar\/.+|api\/stripe\/webhook|calendar\.ics|sw\.js|manifest\.webmanifest|healthz|status\/mail|favicon\.ico|favicon\.png|apple-touch-icon\.png|(assets|media)\/.+)\/*$/i;
 const CALL = /^\/(api|_serverFn)(\/|$)/i;
+/**
+ * The apex pages the old static site sent to the same path on new.* with a permanent 301 (2026-11-09 to 11-29,
+ * migration/caddy-twc-redirects.caddy), which a browser that saw one keeps without asking again: sent back to that very
+ * address it would loop. Without a query of their own they land on `?moved=1`, an address no browser has kept.
+ */
+const ONCE_REDIRECTED_HERE = /^\/(about|contact|fellowship|partnerships)$/i;
 
 /**
  * The redirect to APP_URL for a request that came to an old origin's host, or null to serve it here. No-store, so a
@@ -33,7 +39,7 @@ export function oldHostRedirect(request: Request, env: Env = process.env): Respo
   if (!page && oldHostCalls(env) !== "redirect") return null;
   return new Response(null, {
     status: page ? 301 : 308,
-    headers: { Location: `${appUrl(env)}${url.pathname}${url.search}`, "Cache-Control": "no-store" },
+    headers: { Location: `${appUrl(env)}${url.pathname}${url.search || (page && ONCE_REDIRECTED_HERE.test(url.pathname) ? "?moved=1" : "")}`, "Cache-Control": "no-store" },
   });
 }
 

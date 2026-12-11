@@ -29,6 +29,14 @@ describe("oldHostRedirect", () => {
     }
   });
 
+  it("lands the four pages the old apex once sent here for good on an address no browser kept, so none loops", () => {
+    for (const path of ["/about", "/Contact", "/fellowship", "/partnerships"]) {
+      expect(at(`https://new.club.test${path}`)!.headers.get("Location")).toBe(`https://club.test${path}?moved=1`);
+    }
+    expect(at("https://new.club.test/contact?x=1")!.headers.get("Location")).toBe("https://club.test/contact?x=1");
+    expect(at("https://new.club.test/join")!.headers.get("Location")).toBe("https://club.test/join");
+  });
+
   it("matches the old host in any case and with a trailing slash on APP_URL or the list", () => {
     const response = at("https://NEW.club.test/join?area=queens", {}, { APP_URL: "https://club.test/", APP_OLD_URLS: "https://new.club.test/, https://other.test" })!;
     expect(response.headers.get("Location")).toBe("https://club.test/join?area=queens");
