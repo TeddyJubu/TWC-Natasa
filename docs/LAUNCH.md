@@ -160,8 +160,7 @@ nightly drift check compares the server's block with main, so merged earlier it 
 every night. It drops the block's `header { … }`: `X-Robots-Tag "noindex, nofollow"` goes, and the app's own tested
 `X-Content-Type-Options`, `Referrer-Policy` and `Permissions-Policy` are no longer doubled. The apex block is tracked too
 (`deploy/caddy/thewomenscollective.club.caddy`, since 2026-12-07, so the drift check reads it): its `X-Robots-Tag` line goes
-in the same pull request, so that the server and main agree after step 3. If #145 doesn't delete it yet, add that before
-merging.
+in the same pull request (#145 deletes it), so that the server and main agree after step 3.
 
 **3a. Merge the pull request and wait for the deploy.** Merge TeddyJubu/TWC-Natasa#145, then wait for
 `twc-natasa-deploy.timer` to deploy it (or start `twc-natasa-deploy.service`).
