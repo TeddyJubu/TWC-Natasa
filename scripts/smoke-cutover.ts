@@ -3,7 +3,7 @@
  * Smoke the apex move (TWCN-22, docs/APEX-MOVE.md) against the live hosts: the apex `thewomenscollective.club` is the
  * app, `new.thewomenscollective.club` is its old address, and the old static apex's addresses go to their pages.
  *
- * Usage: bun scripts/smoke-cutover.ts [--form <live-slug>] [--launch] [--old-calls-redirect]
+ * Usage: bun scripts/smoke-cutover.ts [--form <live-slug>] [--launch] [--old-calls-redirect] [--open-home]
  *   SMOKE_PIN=<the preview PIN>  while SITE_PIN is set: send the PIN cookie (to the apex and new.*), so the rows, the
  *                                nonce check, the HTML scan and the visitor checks see the app's pages instead of the PIN
  *                                page. The coming-soon rows are fetched without it, as a visitor sees them.
@@ -12,6 +12,8 @@
  *   --launch              once SITE_PIN is gone: no coming-soon rows (the front is the PIN gate's), and any X-Robots-Tag on
  *                         the apex home page fails.
  *   --old-calls-redirect  once APP_OLD_CALLS=redirect: a call on new.* wants a 308 to the apex instead of an answer.
+ *   --open-home           while PIN_COMING_SOON=home: a visitor without the PIN gets the app's own / and /constellations
+ *                         (marked pinless, no member on them) instead of the coming-soon front (`openHomeProblems`).
  * What it checks:
  * - `checks()`: the old apex paths (`legacyRedirect` in src/server/old-host.ts, the map of migration/redirects.md as
  *   the move decided it), the app's own pages on the apex, the coming-soon front a visitor without the PIN gets at `/`
@@ -76,7 +78,7 @@ export const LEGACY: readonly (readonly [string, string, 301 | 302])[] = (() => 
   ] as const;
 })();
 
-export function checks({ formSlug, launch = false, oldCallsRedirect = false }: { formSlug?: string; launch?: boolean; oldCallsRedirect?: boolean } = {}): Check[] {
+export function checks({ formSlug, launch = false, oldCallsRedirect = false, openHome = false }: { formSlug?: string; launch?: boolean; oldCallsRedirect?: boolean; openHome?: boolean } = {}): Check[] {
   /** A redirect host's target: new.* until its Caddy block is repointed (then new.* sends it on), or the apex. */
   const either = (path: string) => [NEW + path, APP + path];
   /** A page on new.*: a 301 to the same path and query on the apex, kept by no browser or cache. */
@@ -121,12 +123,13 @@ export function checks({ formSlug, launch = false, oldCallsRedirect = false }: {
     { host: "crm.thewomenscollective.club", path: "/", status: 301, location: either("/admin") },
     { host: "crm.thewomenscollective.club", path: "/v2", status: 301, location: either("/admin") },
   ];
-  // While the PIN is on: what a visitor without it gets on the apex (PIN_COMING_SOON=on).
+  // While the PIN is on: what a visitor without it gets on the apex (PIN_COMING_SOON=on, or with --open-home =home: the
+  // app's own two pages, and the coming-soon files behind the PIN like everything else).
   if (!launch) {
     list.push(
       { host: APEX, path: "/", status: 200, cacheHas: "no-store", pin: false },
       { host: APEX, path: "/constellations", status: 200, cacheHas: "no-store", pin: false },
-      { host: APEX, path: "/__soon/site.css?v=20261210", status: 200, pin: false },
+      { host: APEX, path: "/__soon/site.css?v=20261210", status: openHome ? 401 : 200, pin: false },
       { host: APEX, path: "/join", status: 200, pin: false },
       { host: APEX, path: "/about", status: 401, pin: false },
     );
@@ -268,6 +271,17 @@ export function frontProblems(html: string): string[] {
   if (html.includes("/__pin")) problems.push("a PIN form: the PIN page, not the front (PIN_COMING_SOON=on?)");
   const inline = [...html.matchAll(/<script\b([^>]*)>/gi)].filter(([, attrs]) => !/\ssrc=/i.test(attrs) && !/type=["']?application\/ld\+json/i.test(attrs));
   if (inline.length !== 1) problems.push(`${inline.length} inline scripts, want the front's one`);
+  return problems;
+}
+
+/** What's wrong with the open home (PIN_COMING_SOON=home) as a visitor without the PIN gets it: the app's own page, not
+ * the coming-soon front or the PIN page, marked so her browser asks nothing behind the PIN, and no member on it. */
+export function openHomeProblems(html: string): string[] {
+  const problems: string[] = [];
+  if (html.includes("/__soon/")) problems.push("loads /__soon/: the coming-soon front, not the app's page (PIN_COMING_SOON=home?)");
+  if (html.includes("/__pin")) problems.push("a PIN form: the PIN page, not the app's page (PIN_COMING_SOON=home?)");
+  if (!html.includes("pinless:!0")) problems.push("not marked pinless: her browser would ask the server for what the PIN keeps shut");
+  if (html.includes("/media/roster/")) problems.push("a roster portrait: a member on the page a visitor without the PIN reads");
   return problems;
 }
 
@@ -432,6 +446,7 @@ export const visitorChecks = (origin = APP): { path: string; want: string; probl
 async function main(): Promise<number> {
   const at = process.argv.indexOf("--form");
   const launch = process.argv.includes("--launch");
+  const openHome = process.argv.includes("--open-home");
   const connect = process.env.SMOKE_CONNECT;
   const pin = process.env.SMOKE_PIN;
   /** Request headers for a host: the real Host when connecting elsewhere, and the PIN cookie for the apex and new.*
@@ -442,7 +457,7 @@ async function main(): Promise<number> {
   });
   const urlOf = (host: string, path: string) => (connect ? connect + path : `https://${host}${path}`);
   let bad = 0;
-  const all = checks({ formSlug: at > 0 ? process.argv[at + 1] : undefined, launch, oldCallsRedirect: process.argv.includes("--old-calls-redirect") });
+  const all = checks({ formSlug: at > 0 ? process.argv[at + 1] : undefined, launch, oldCallsRedirect: process.argv.includes("--old-calls-redirect"), openHome });
   for (const c of all) {
     // Straight to the app (SMOKE_CONNECT), only the app's own hosts answer: the redirect hosts are Caddy's alone.
     if (connect && c.host !== APEX && c.host !== NEW_HOST) {
@@ -463,11 +478,11 @@ async function main(): Promise<number> {
     const r = await fetch(urlOf(page.host, page.path), { headers: { ...BROWSER_HEADERS, ...headersFor(page.host, !page.front) } });
     const html = await r.text();
     const csp = r.headers.get("content-security-policy");
-    const label = `${page.host}${page.path}${page.front ? " (no PIN: the coming-soon front)" : ""}`;
+    const label = `${page.host}${page.path}${page.front ? (openHome ? " (no PIN: the open home)" : " (no PIN: the coming-soon front)") : ""}`;
     const found = [
       ...(page.path === "/" || page.front ? nonceProblems(html, csp).map((p) => `CSP nonce: ${p}`) : []),
-      ...(page.front ? frontProblems(html) : []),
-      ...injectionProblems(html, csp, allowed, [], page.front ? FRONT_SCRIPT_PATHS : []),
+      ...(page.front ? (openHome ? openHomeProblems(html) : frontProblems(html)) : []),
+      ...injectionProblems(html, csp, allowed, [], page.front && !openHome ? FRONT_SCRIPT_PATHS : []),
     ];
     const robots = r.headers.get("x-robots-tag");
     if (launch && page.path === "/" && robots) found.push(`X-Robots-Tag: ${robots}`);

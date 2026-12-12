@@ -51,7 +51,7 @@ Step 4 changes one line; every other change is a decision of its own, made befor
 | `DATA_DIR` | `/var/lib/twc-natasa/data`, as today. | Unchanged. |
 | `APP_OLD_URLS` | `https://new.thewomenscollective.club` once the site is on the apex (`docs/APEX-MOVE.md`): the old origin stays trusted, its pages go to the apex and its calls, feeds and unsubscribes are answered in place. | The apex move, step 3. |
 | `APP_OLD_CALLS` | Unset until every console names the apex, then `redirect` (the old host's calls get a 308). | The apex move, "Afterwards". |
-| `PIN_COMING_SOON` | `on` while the PIN is on (without it, `/` and `/constellations` are the coming-soon pages); with the PIN gone it changes nothing, so the line may go with `SITE_PIN`. | The apex move, step 1. |
+| `PIN_COMING_SOON` | `home` while the PIN is on (the owner's "Home only", 2026-12-12: without the PIN, `/` and `/constellations` are the app's own pages with no member on them; `on` shows the coming-soon pages instead); with the PIN gone it changes nothing, so the line may go with `SITE_PIN`. | The apex move, step 1, and "The open home". |
 | `BETTER_AUTH_SECRET` | As today (changing it signs everyone out). | Unchanged. |
 | `CF_EMAIL_ACCOUNT_ID`, `CF_EMAIL_API_TOKEN`, `EMAIL_FROM` | As today. | Unchanged. |
 | `ADMIN_ALERT_TO` | As today. While it is set, the club inbox gets every admin alert and each admin's own email copy starts off (Account → Notifications); unset, every admin gets them (TWCN-19). | Unchanged. |
@@ -114,11 +114,11 @@ the approval rule (on the account, or the key's own) is lifted. Payments stay of
       apex move's step 7 (`docs/APEX-MOVE.md`). On `new.*` they would stay green while the apex is down, since the old
       address serves both in place for good.
 - [ ] **Caddy matches the repository**: `systemctl start twc-natasa-drift.service` reports no `differs` line for the TWC blocks.
-- [ ] **The smoke check passes behind the PIN**: `cd /opt/twc-natasa-releases/current && bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts'` (type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends). Since the apex move every row passes (the old apex addresses, the coming-soon front a visitor sees, new.* sent to the apex),
+- [ ] **The smoke check passes behind the PIN**: `cd /opt/twc-natasa-releases/current && bash -c 'read -rsp "PIN: " SMOKE_PIN && export SMOKE_PIN && exec bun scripts/smoke-cutover.ts --open-home'` (`--open-home` while `PIN_COMING_SOON=home`; type the PIN at the silent prompt, so it stays out of the shell history and the process list, and it goes when that shell ends). Since the apex move every row passes (the old apex addresses, the coming-soon front a visitor sees, new.* sent to the apex),
       except the analytics beacon's line until the owner has decided on it (the edge-injection item above).
 - [x] **The apex's old addresses**: since the apex move the app answers them (`legacyRedirect`, `src/server/old-host.ts`):
-      the old `.html` pages go to their pages, `/apply` to `/join`, `/login` to `/auth`, and `/` is the coming-soon page for
-      a visitor without the PIN (`PIN_COMING_SOON=on`) until step 4, then the app's home.
+      the old `.html` pages go to their pages, `/apply` to `/join`, `/login` to `/auth`, and `/` is the app's home for a
+      visitor without the PIN too (`PIN_COMING_SOON=home`; the coming-soon page with `on`), then everyone's at step 4.
 - [ ] **The visitor's address reaches the app** (`CLIENT_IP_HEADER`, the per-IP limits): `sqlite3 -readonly /var/lib/twc-natasa/data/twc.db "select count(*), coalesce(sum(ipAddress is null or ipAddress in ('', 'unknown')), 0) from session"`
       prints `0` as its second number, and a request that skips Cloudflare is refused:
       `curl -s -o /dev/null -w '%{http_code}\n' --resolve thewomenscollective.club:443:<the server's address> https://thewomenscollective.club/healthz` gives `403`, and the same for `new.thewomenscollective.club`.

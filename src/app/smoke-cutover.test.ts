@@ -60,5 +60,9 @@ describe("smoke-cutover's rows against the app's own answers", () => {
   it("leaves the coming-soon rows out once the PIN is gone", () => {
     expect(checks().some((c) => c.pin === false && c.path.startsWith("/__soon/"))).toBe(true);
     expect(checks({ launch: true }).some((c) => c.pin === false)).toBe(false);
+    // The open home: the app's own two pages, the coming-soon files behind the PIN.
+    const open = checks({ openHome: true }).filter((c) => c.pin === false);
+    expect(open.find((c) => c.path === "/")).toMatchObject({ status: 200, cacheHas: "no-store" });
+    expect(open.find((c) => c.path.startsWith("/__soon/"))?.status).toBe(401);
   });
 });

@@ -15,6 +15,7 @@ the code answers exactly as before. Every step is a setting, a Caddy block or a 
 | Setting / file | Effect |
 |---|---|
 | `PIN_COMING_SOON=on` | Without the PIN, `/` and `/constellations` are the coming-soon pages (`deploy/apex-coming-soon/`, read from the release, their addresses rewritten to this origin and their files under `/__soon/`), with a 200; every other closed page is still the PIN page (`src/server/coming-soon.ts`). |
+| `PIN_COMING_SOON=home` | Instead of `on` (the owner's "Home only", 2026-12-12): without the PIN, `/` and `/constellations` are the app's own pages, with no member on them; every other page, the `/__soon/` files included, is behind the PIN (see "The open home"). |
 | `APP_URL=https://thewomenscollective.club` | The site's one origin: emailed links, Better Auth (Google's redirect URI is `${APP_URL}/api/auth/callback/google`), canonicals, the sitemap. |
 | `APP_OLD_URLS=https://new.thewomenscollective.club` | The old origin stays trusted (CSRF, Better Auth) and its host is answered by `src/server/old-host.ts`: a page read gets a `301` to the apex, path and query kept, `no-store` (so an undo is immediate); calls (`/api`, `/_serverFn`, every write) are served in place; the one-click unsubscribe, calendar feeds, Stripe's webhook, `/sw.js`, the manifest, `/healthz`, `/status/mail`, `/assets/*`, `/media/*` and the icons are served in place for good. Uploaded event covers saved under the old origin keep resolving to their files (`src/server/covers.ts`). The old static apex's addresses (`/apply`, `/login`, `/about.html`…) go to their pages. |
 | `APP_OLD_CALLS=redirect` | Later, once no console names `new.*`: the old host's calls get a `308` to the apex (the kept list above still never moves). |
@@ -122,6 +123,31 @@ work; enter the PIN and sign in once there; notifications, if they had them, nee
 - **A later PR:** retire the `/opt/nbwc/site` lines from `deploy/installed-files` when that folder is archived.
 - **Never:** remove `new.*`'s DNS record, Caddy block or certificate. Calendar feeds, one-click unsubscribes in sent
   mail and printed QR codes keep naming it.
+
+## The open home (`PIN_COMING_SOON=home`)
+
+The owner's "Home only" (2026-12-12): a visitor without the PIN reads the app's real home page and `/constellations`;
+the rest of the site stays behind the PIN and out of search.
+
+- **What she gets.** Both pages with a 200, `Cache-Control: private, no-store` and `X-Robots-Tag: noindex, nofollow`.
+  No member, card, portrait, lead's name or count: the page is marked `pinless`, so her browser answers the roster, the
+  program and "who is looking" with nothing, without asking the server (whose functions stay behind the PIN). Join goes
+  to `/join` (open); Log in to `/auth` (open). Every other link (Events, Membership, About…, and the footer) loads from
+  the server and gets the PIN page. Their share image, `/og-image.jpg`, is open too, so a link preview shows it.
+- **A PIN holder** gets the same pages with her members, as before.
+- **Switch it on (Captain):** in `app.env`, `PIN_COMING_SOON=home` in place of `PIN_COMING_SOON=on`, then
+  `systemctl restart twc-natasa`. **Roll back:** `PIN_COMING_SOON=on` again (the coming-soon pages), restart.
+- **Check:**
+  ```sh
+  curl -sI https://thewomenscollective.club/ | grep -iE '^(HTTP|cache-control|x-robots-tag)'   # 200, private, no-store, noindex, nofollow
+  curl -s https://thewomenscollective.club/ | grep -c 'pinless:!0'                         # 1
+  curl -s https://thewomenscollective.club/ | grep -c -e /__soon/ -e /media/roster/ -e 'action="/__pin"'   # 0
+  curl -s -o /dev/null -w '%{http_code}\n' https://thewomenscollective.club/constellations   # 200
+  curl -s https://thewomenscollective.club/events | grep -c 'action="/__pin"'                 # 1: the PIN page
+  curl -s -o /dev/null -w '%{http_code}\n' https://thewomenscollective.club/__soon/site.css  # 401
+  FRONT=home bash /opt/twc-natasa-releases/current/scripts/apex-move-rehearsal.sh live         # 0 failed (or the beacon line)
+  ```
+  and `smoke-cutover.ts --open-home` with `SMOKE_PIN`. In a private window: the home page shows, Events asks for the PIN.
 
 ## Rollback (minutes, at any step)
 

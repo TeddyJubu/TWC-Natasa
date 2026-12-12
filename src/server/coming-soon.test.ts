@@ -66,6 +66,24 @@ describe("comingSoon", () => {
   });
 });
 
+describe("the PIN gate with the open home (PIN_COMING_SOON=home)", () => {
+  it("lets a visitor without the PIN read the app's own / and /constellations, and nothing else", async () => {
+    vi.stubEnv("PIN_COMING_SOON", "home");
+    for (const path of ["/", "/constellations", "/Constellations/"]) expect(await get(path), path).toBeNull();
+    expect(await get("/", { method: "HEAD" })).toBeNull();
+    expect(await get("/og-image.jpg")).toBeNull();
+    for (const path of ["/about", "/admin", "/events", "/directory", "/__soon/site.css", "/sitemap.xml", "/robots.txt"]) {
+      const response = (await get(path))!;
+      expect(response.status, path).toBe(401);
+      expect(await response.text(), path).toContain('action="/__pin"');
+    }
+    expect(await (await get("/api/feed"))!.text()).toBe("PIN_REQUIRED");
+    expect(await (await get("/_serverFn/abc"))!.text()).toBe("PIN_REQUIRED");
+    expect((await get("/", { method: "POST", body: "x" }))!.status).toBe(401);
+    expect(await get("/join")).toBeNull();
+  });
+});
+
 describe("the PIN gate with the coming-soon front", () => {
   it("is off unless PIN_COMING_SOON=on: / stays the PIN page", async () => {
     expect((await get("/"))!.status).toBe(401);

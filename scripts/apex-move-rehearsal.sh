@@ -11,12 +11,17 @@
 #            one-click unsubscribe POST with no token, which changes nothing).
 #              bash scripts/apex-move-rehearsal.sh live
 #
+# FRONT=home (either mode) checks the open home instead of the coming-soon front: PIN_COMING_SOON=home, where a visitor
+# without the PIN gets the app's own / and /constellations, marked pinless, with no member on them.
+#
 # Every line prints ok or FAIL; the exit status is the number of failures (0 when all pass).
 set -uo pipefail
 
 APEX=thewomenscollective.club
 OLD=new.thewomenscollective.club
 fails=0
+FRONT=${FRONT:-soon}
+[[ $FRONT == home || $FRONT == soon ]] || { echo "FRONT is home or soon" >&2; exit 2; }
 dir=""
 pid=""
 
@@ -36,7 +41,7 @@ scratch() {
   pin=$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')
   secret=$(head -c 32 /dev/urandom | base64)
   env -i PATH="$PATH" HOME="$dir" NODE_ENV=production HOST=127.0.0.1 PORT="$port" DATA_DIR="$dir" BETTER_AUTH_SECRET="$secret" \
-    APP_URL="https://$APEX" APP_OLD_URLS="https://$OLD" PIN_COMING_SOON=on SITE_PIN="$pin" SERVER_SHUTDOWN_TIMEOUT=1 \
+    APP_URL="https://$APEX" APP_OLD_URLS="https://$OLD" PIN_COMING_SOON="$([[ $FRONT == home ]] && echo home || echo on)" SITE_PIN="$pin" SERVER_SHUTDOWN_TIMEOUT=1 \
     node server.mjs >"$dir/server.log" 2>&1 &
   pid=$!
   trap 'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -rf "$dir"' EXIT
@@ -49,6 +54,19 @@ scratch() {
   echo "scratch server on $B (pid $pid, DATA_DIR $dir)"
 
   echo "-- the apex, without the PIN"
+  if [[ $FRONT == home ]]; then
+  check "apex / is the app's own home page" "$(status "$B" "$APEX" /)" '^200 $'
+  check "apex / is marked pinless" "$(body "$B" "$APEX" / | grep -c 'pinless:!0')" '^[1-9]'
+  check "apex / has no coming-soon file" "$(body "$B" "$APEX" / | grep -c '/__soon/')" '^0$'
+  check "apex / has no roster portrait" "$(body "$B" "$APEX" / | grep -c '/media/roster/')" '^0$'
+  check "apex / is never stored" "$(header "$B" "$APEX" / cache-control)" 'no-store'
+  check "apex / is noindex" "$(header "$B" "$APEX" / x-robots-tag)" 'noindex'
+  check "apex / has HSTS" "$(header "$B" "$APEX" / strict-transport-security)" '^max-age=31536000$'
+  check "apex / has a nonce CSP" "$(header "$B" "$APEX" / content-security-policy)" "script-src 'self' 'nonce-"
+  check "apex /constellations is the app's page" "$(status "$B" "$APEX" /constellations)" '^200 $'
+  check "apex /__soon/site.css is behind the PIN" "$(status "$B" "$APEX" '/__soon/site.css?v=1')" '^401 $'
+  check "apex /events is the PIN page" "$(body "$B" "$APEX" /events | grep -c 'action="/__pin"')" '^[1-9]'
+  else
   check "apex / is the coming-soon page" "$(status "$B" "$APEX" /)" '^200 $'
   check "apex / loads its files from /__soon/" "$(body "$B" "$APEX" / | grep -c '/__soon/site.css')" '^[1-9]'
   check "apex / logs in at /admin" "$(body "$B" "$APEX" / | grep -c 'href="/admin"')" '^[1-9]'
@@ -60,6 +78,7 @@ scratch() {
   check "apex /constellations applies at /join" "$(body "$B" "$APEX" /constellations | grep -c 'href="/join?area=')" '^[1-9]'
   check "apex /__soon/site.css" "$(status "$B" "$APEX" '/__soon/site.css?v=1')" '^200 $'
   check "apex /__soon/the-womens-collective-club-lockup-ink.webp" "$(status "$B" "$APEX" /__soon/the-womens-collective-club-lockup-ink.webp)" '^200 $'
+  fi
   check "apex /admin is the PIN page (Log in)" "$(body "$B" "$APEX" /admin | grep -c 'action="/__pin"')" '^[1-9]'
   check "apex /join is open" "$(status "$B" "$APEX" /join)" '^200 $'
   check "apex /apply goes to /join" "$(status "$B" "$APEX" /apply)" '^301 '
@@ -97,7 +116,14 @@ live() {
   echo "-- the apex, through Cloudflare"
   local A="https://$APEX"
   check "apex / answers 200" "$(curl -s -o /dev/null -w '%{http_code}' "$A/")" '^200$'
-  check "apex / is the app's coming-soon front" "$(curl -s "$A/" | grep -c '/__soon/')" '^[1-9]'
+  if [[ $FRONT == home ]]; then
+    check "apex / is the open home, marked pinless" "$(curl -s "$A/" | grep -c 'pinless:!0')" '^[1-9]'
+    check "apex / has no roster portrait" "$(curl -s "$A/" | grep -c '/media/roster/')" '^0$'
+    check "apex / is never stored" "$(curl -sI "$A/" | tr -d '\r' | grep -i '^cache-control:' | cut -d' ' -f2-)" 'no-store'
+    check "apex /events is the PIN page" "$(curl -s "$A/events" | grep -c 'action="/__pin"')" '^[1-9]'
+  else
+    check "apex / is the app's coming-soon front" "$(curl -s "$A/" | grep -c '/__soon/')" '^[1-9]'
+  fi
   check "apex / is noindex" "$(curl -sI "$A/" | tr -d '\r' | grep -ci '^x-robots-tag: noindex')" '^[1-9]'
   check "apex / has HSTS" "$(curl -sI "$A/" | tr -d '\r' | grep -i '^strict-transport-security:' | cut -d' ' -f2-)" '^max-age=31536000$'
   check "apex / comes through Caddy to the app" "$(curl -sI "$A/" | tr -d '\r' | grep -ci '^via: .*caddy')" '^[1-9]'
