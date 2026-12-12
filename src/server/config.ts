@@ -73,6 +73,14 @@ export const oldHostCalls = (env: Env = process.env): "serve" | "redirect" => (e
 export const comingSoonOn = (env: Env = process.env) => env.PIN_COMING_SOON?.trim() === "on";
 
 /**
+ * While the PIN is on, a visitor without it sees the app's own home page at `/` and its `/constellations` page
+ * (PIN_COMING_SOON=home; the gate lets those two through, `PIN_FRONT_PAGES` in pin-open.ts), with no member on them:
+ * the browser asks the server nothing those pages would ask, and every link to a page behind the PIN loads from the
+ * server, so it meets the gate (`pinlessOn`, src/app/site-preview.ts). Off unless set.
+ */
+export const pinOpenHome = (env: Env = process.env) => env.PIN_COMING_SOON?.trim() === "home";
+
+/**
  * The origins a browser's request may come from: APP_URL's and the old ones (`oldAppOrigins`) in production; outside it
  * also the same address under localhost and 127.0.0.1 (a browser treats them as different origins) and the dev server.
  */

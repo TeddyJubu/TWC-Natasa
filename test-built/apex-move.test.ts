@@ -138,3 +138,61 @@ describe("the built server with today's settings (no APP_OLD_URLS, no PIN_COMING
     }
   });
 });
+
+describe("the built server with the open home (PIN_COMING_SOON=home), PIN on", () => {
+  let server: BuiltServer;
+  beforeAll(async () => {
+    server = await startBuiltServer({ withPin: true, env: { APP_URL: NEW, APP_OLD_URLS: OLD, PIN_COMING_SOON: "home" } });
+  });
+  afterAll(() => server?.stop());
+
+  it("shows a visitor without the PIN the app's own home page, never stored or indexed, with no member on it", async () => {
+    const answer = await ask(server, host(NEW), "/");
+    expect(answer.status).toBe(200);
+    expect(answer.headers["cache-control"]).toBe("private, no-store");
+    expect(answer.headers["x-robots-tag"]).toBe("noindex, nofollow");
+    expect(answer.body).toMatch(/<script[^>]+src="\/assets\/[\w.-]+\.js"/);
+    expect(answer.body).not.toContain("/__soon/");
+    expect(answer.body).not.toContain('action="/__pin"');
+    // The page's own data: she has no PIN, so the browser asks nothing behind it; the server put no roster in the page.
+    expect(answer.body).toContain("pinless:!0");
+    expect(answer.body).not.toContain("/media/roster/");
+    expect(answer.body).not.toMatch(/queryKey:\[\s*"roster"/);
+    const nonce = /'nonce-([^']+)'/.exec(String(answer.headers["content-security-policy"]))![1];
+    for (const tag of answer.body.match(/<script(?![^>]*\bsrc=)[^>]*>/g) ?? []) expect(tag).toContain(`nonce="${nonce}"`);
+  });
+
+  it("serves every file the home page loads without the PIN", async () => {
+    const { body } = await ask(server, host(NEW), "/");
+    const files = new Set([...body.matchAll(/\b(?:src|href)="(\/(?:assets\/[^"]+|favicon\.ico|favicon\.png|apple-touch-icon\.png|manifest\.webmanifest))"/g)].map((m) => m[1]!));
+    expect(files.size).toBeGreaterThan(5);
+    for (const path of files) expect((await ask(server, host(NEW), path)).status, path).toBe(200);
+  });
+
+  it("shows /constellations too, and keeps every other page, function and API behind the PIN", async () => {
+    expect((await ask(server, host(NEW), "/constellations")).status).toBe(200);
+    expect((await ask(server, host(NEW), "/", { method: "HEAD" })).status).toBe(200);
+    for (const path of ["/about", "/admin", "/events", "/directory", "/members", "/sitemap.xml", "/robots.txt", "/__soon/site.css"]) {
+      const answer = await ask(server, host(NEW), path);
+      expect(answer.status, path).toBe(401);
+      expect(answer.body, path).toContain('action="/__pin"');
+    }
+    expect((await ask(server, host(NEW), "/api/feed")).body).toBe("PIN_REQUIRED");
+    expect((await ask(server, host(NEW), "/", { method: "POST", body: "x" })).status).toBe(401);
+    expect((await ask(server, host(NEW), "/join")).status).toBe(200);
+  });
+
+  it("marks a PIN holder's same page as hers: not pinless, so her browser asks as always", async () => {
+    const body = new URLSearchParams({ pin: server.pin!, next: "/" }).toString();
+    const entered = await ask(server, host(NEW), "/__pin", { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin" } });
+    const cookie = String(entered.headers["set-cookie"]).split(";")[0]!;
+    const home = await ask(server, host(NEW), "/", { headers: { Cookie: cookie } });
+    expect(home.status).toBe(200);
+    expect(home.body).toContain("pinless:!1");
+    expect((await ask(server, host(NEW), "/about", { headers: { Cookie: cookie } })).status).toBe(200);
+  });
+
+  it("still sends the old host's pages to the apex", async () => {
+    expect((await ask(server, host(OLD), "/events?x=1")).headers.location).toBe(`${NEW}/events?x=1`);
+  });
+});

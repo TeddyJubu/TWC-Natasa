@@ -1,7 +1,9 @@
 import { createMiddleware } from "@tanstack/react-start";
 import { DOOP_ORIGIN, doopSyncOn } from "./doop-sync";
 import type { PageAnswer } from "./loader-outcome";
-import { appUrl, googleSignInOn, sitePinOn } from "@/server/config";
+import { appUrl, googleSignInOn, pinOpenHome, sitePinOn } from "@/server/config";
+import { PIN_FRONT_PAGES, gatePath } from "@/server/pin-open";
+import { hasPinCookie } from "@/server/pin-token";
 
 /**
  * The enforced CSP. Everything the app loads or fetches is same-origin: pages, server functions, /api/auth and
@@ -119,7 +121,10 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   const page: PageAnswer = {};
   let result;
   try {
-    result = await next({ context: { nonce, page, ...(handlerType === "router" ? { site: appUrl(), preview: sitePinOn(), google: googleSignInOn() } : {}) } });
+    // The open home (PIN_COMING_SOON=home): a visitor without the PIN reads `/` and `/constellations` as `pinless`, so
+    // the browser asks nothing behind the PIN and sends every link to such a page through the gate (site-preview.ts).
+    const pinless = handlerType === "router" && sitePinOn() && pinOpenHome() && !(await hasPinCookie(request));
+    result = await next({ context: { nonce, page, ...(handlerType === "router" ? { site: appUrl(), preview: sitePinOn(), google: googleSignInOn(), pinless } : {}) } });
   } catch (error) {
     if (!isFunction || !(error instanceof Error) || request.signal.aborted) throw error;
     console.error(`[server] function request failed (${oneLine(error)})`);
@@ -139,5 +144,10 @@ export const securityHeadersMiddleware = createMiddleware().server(async ({ requ
   if (handlerType === "router") response = addHeaders(response, { "Content-Security-Policy": contentSecurityPolicy({ nonce, inline: import.meta.env.DEV }) });
   response = withSecurityHeaders(response);
   if (isNoStore(pathname, handlerType)) response = addHeaders(response, { "Cache-Control": PRIVATE_NO_STORE }, true);
+  // The pages the open home lets through while the PIN is on: the same address is a PIN holder's page too, and the site
+  // is not open to search, so no cache keeps it and no crawler indexes it.
+  if (handlerType === "router" && sitePinOn() && pinOpenHome() && PIN_FRONT_PAGES.has(gatePath(pathname))) {
+    response = addHeaders(response, { "Cache-Control": PRIVATE_NO_STORE, "X-Robots-Tag": "noindex, nofollow" }, true);
+  }
   return { ...result, response: isSignedInPage(pathname) || PRIVATE_PAGES.test(pathname) ? addHeaders(response, { "X-Robots-Tag": "noindex" }) : response };
 });

@@ -6,6 +6,8 @@
 // without the PIN.
 /** Form pages and sign-in, matched exactly; `/f/<slug>` and `/f/<slug>/thanks` by prefix. */
 export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/join/pay", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email", "/guest", "/rsvp", "/google-data", "/unsubscribe"]);
+/** The pages a visitor without the PIN reads when PIN_COMING_SOON is `home` (config.ts, `pinOpenHome`): the app's own. */
+export const PIN_FRONT_PAGES = new Set(["/", "/constellations"]);
 /** The body-taking routes those pages post to; `/api/forms/<slug>` and Better Auth's `/api/auth/*` by prefix. */
 // `/api/eve-tools` is the Eve service on this machine, which has no PIN cookie; every call needs its signed admin token.
 // `/api/newsletter` is /join's Guest plan (the email-only letter sign-up, Tiers spec §7), with its own per-IP limit.

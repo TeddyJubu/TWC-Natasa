@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appOrigin, appUrl, comingSoonOn, oldAppOrigins, oldHostCalls, trustedOrigins } from "./config";
+import { appOrigin, appUrl, comingSoonOn, oldAppOrigins, oldHostCalls, pinOpenHome, trustedOrigins } from "./config";
 
 describe("the site's old origins (APP_OLD_URLS), after a move", () => {
   it("are trusted beside APP_URL's, in production too, and only as origins", () => {
@@ -24,6 +24,13 @@ describe("the site's old origins (APP_OLD_URLS), after a move", () => {
     expect(comingSoonOn({})).toBe(false);
     expect(comingSoonOn({ PIN_COMING_SOON: "true" })).toBe(false);
     expect(comingSoonOn({ PIN_COMING_SOON: "on" })).toBe(true);
+    expect(comingSoonOn({ PIN_COMING_SOON: "home" })).toBe(false);
+  });
+
+  it("the open home is off unless PIN_COMING_SOON is home", () => {
+    expect(pinOpenHome({})).toBe(false);
+    expect(pinOpenHome({ PIN_COMING_SOON: "on" })).toBe(false);
+    expect(pinOpenHome({ PIN_COMING_SOON: " home " })).toBe(true);
   });
 });
 

@@ -1,6 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { MemberProfile } from "@/index";
 import { viewerFn } from "@/features/auth/fns";
+import type { Viewer } from "@/features/auth/viewer.server";
+import { pinlessOn } from "@/app/site-preview";
 import { directoryFn, introsFn, ownProfileFn } from "./fns";
 
 export type { MemberPage, Profile, ProfileData } from "./members.server";
@@ -19,7 +21,8 @@ export const directoryQuery = queryOptions({
  */
 export const viewerQuery = queryOptions({
   queryKey: ["viewer"],
-  queryFn: () => viewerFn(),
+  // On the open home without the PIN (pinlessOn): signed out, without asking (the function is behind the PIN).
+  queryFn: (): Promise<Viewer> => (pinlessOn() ? Promise.resolve({ signedIn: false, member: false, admin: false, declined: false }) : viewerFn()),
 });
 
 /** Her own profile with image URLs (keyed by her id; the server reads the session, never a passed id). */

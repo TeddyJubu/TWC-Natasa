@@ -11,6 +11,7 @@ import { useEffect, type ReactNode } from "react";
 import { handleAuthEvent, onAuthEvent } from "@/app/auth-events";
 import { NOT_FOUND_TITLE, OG_IMAGE, currentPathname, isNotFound, siteSeo } from "@/app/seo";
 import { useRouteFocus } from "@/app/layout/route-focus";
+import { pinGateNavigation } from "@/app/site-preview";
 import { PendingLine } from "@/app/layout/PendingLine";
 
 import appCss from "../styles.css?url";
@@ -19,6 +20,8 @@ import { serifFontUrl } from "@/app/fonts";
 import { siteUrl } from "@/app/site-url";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  // On the open home, a visitor without the PIN reaches the pages behind it only through the server's gate.
+  beforeLoad: ({ location, preload }) => pinGateNavigation({ location, preload }),
   head: ({ matches }) => {
     // Read per call so tests can stub it; unset or invalid means no absolute-URL tags at all.
     const seo = siteSeo(siteUrl(), currentPathname(matches), OG_IMAGE);

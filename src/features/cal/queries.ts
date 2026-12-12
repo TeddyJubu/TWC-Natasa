@@ -6,6 +6,7 @@ import {
   calEventFn, calEventsFn, calEventTypeFn, calEventTypesFn, calSlotsFn, memberCalEventsFn, memberEventRsvpFn,
 } from "./fns";
 import { postApi } from "@/app/api";
+import { pinlessOn } from "@/app/site-preview";
 import { shiftMonth } from "./time";
 import type { BookingStatusFilter, EventList, EventTab, GuestRsvpView, RsvpInput, RsvpResult, RsvpStatus } from "./types";
 
@@ -33,7 +34,12 @@ export const memberEventsQuery = (params: EventsParams = {}) => listQuery("membe
  * The home page's program: the next few events. It has no banner to say a read failed (it falls back to its no-dates
  * line), so this one read keeps the client's retries and a passing failure mends itself.
  */
-export const calProgramQuery = () => ({ ...calEventsQuery({ tab: "upcoming", take: 5 }), retry: 3 });
+export const calProgramQuery = () => {
+  const query = calEventsQuery({ tab: "upcoming", take: 5 });
+  // On the open home without the PIN (pinlessOn): no dates, without asking (the calendar is behind the PIN).
+  const queryFn = (): Promise<EventList> => (pinlessOn() ? Promise.resolve({ events: [], total: 0, categories: [], host: null }) : calEventsFn({ data: { tab: "upcoming", take: 5 } }));
+  return { ...query, queryFn, retry: 3 };
+};
 /** Events in a month, at most, for the month views. */
 export const MONTH_LIMIT = 100;
 export type MonthFilters = { category?: string; q?: string; business?: string };

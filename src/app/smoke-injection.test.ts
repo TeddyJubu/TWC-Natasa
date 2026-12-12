@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { rewritePage } from "@/server/coming-soon";
-import { BROWSER_HEADERS, FRONT_SCRIPT_PATHS, frontProblems, hint, injectionProblems, KNOWN_HOSTS, nonceProblems } from "../../scripts/smoke-cutover";
+import { BROWSER_HEADERS, FRONT_SCRIPT_PATHS, frontProblems, hint, injectionProblems, KNOWN_HOSTS, nonceProblems, openHomeProblems } from "../../scripts/smoke-cutover";
 
 // GAP-1: an edge-injected SEO-spam script appended before </body> must fail the smoke, on the app's pages (nonce CSP)
 // and on pages with no nonce (the PIN page).
@@ -116,6 +116,15 @@ describe("smoke-cutover injectionProblems", () => {
       "0 inline scripts, want the front's one",
     ]);
     expect(frontProblems(front.replace("</body>", "<script>evil()</script></body>"))).toEqual(["2 inline scripts, want the front's one"]);
+  });
+
+  it("tells the open home (PIN_COMING_SOON=home) from the front, the PIN page and a page with a member on it", () => {
+    const home = '<html><body><h1>Find your people.</h1><script src="/assets/index-a1.js"></script><script nonce="n">$_TSR={pinless:!0}</script></body></html>';
+    expect(openHomeProblems(home)).toEqual([]);
+    expect(openHomeProblems(asServed("index.html"))).toContain("loads /__soon/: the coming-soon front, not the app's page (PIN_COMING_SOON=home?)");
+    expect(openHomeProblems('<form action="/__pin"></form>')).toContain("a PIN form: the PIN page, not the app's page (PIN_COMING_SOON=home?)");
+    expect(openHomeProblems(home.replace("pinless:!0", "pinless:!1"))).toEqual(["not marked pinless: her browser would ask the server for what the PIN keeps shut"]);
+    expect(openHomeProblems(home.replace("</body>", '<img src="/media/roster/ana.webp"></body>'))).toEqual(["a roster portrait: a member on the page a visitor without the PIN reads"]);
   });
 
   // 2026-12-11 (TWCN-22 edge inventory, finding 3): Cloudflare Web Analytics is injected, carrying the page's nonce, only

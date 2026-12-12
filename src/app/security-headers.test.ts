@@ -235,8 +235,8 @@ describe("security headers", () => {
     // sign-in is configured (src/app/google-sign-in.ts, PUB-10).
     expect(seen).toEqual([
       { context: { nonce: undefined, page: {} } },
-      { context: { nonce: undefined, page: {}, site: "https://club.test", preview: false, google: false } },
-      { context: { nonce: undefined, page: {}, site: "https://club.test", preview: true, google: true } },
+      { context: { nonce: undefined, page: {}, site: "https://club.test", preview: false, google: false, pinless: false } },
+      { context: { nonce: undefined, page: {}, site: "https://club.test", preview: true, google: true, pinless: false } },
     ]);
     vi.unstubAllEnvs();
   });
