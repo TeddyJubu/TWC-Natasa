@@ -71,6 +71,7 @@ describe("the PIN gate with the open home (PIN_COMING_SOON=home)", () => {
     vi.stubEnv("PIN_COMING_SOON", "home");
     for (const path of ["/", "/constellations", "/Constellations/"]) expect(await get(path), path).toBeNull();
     expect(await get("/", { method: "HEAD" })).toBeNull();
+    expect(await get("/og-image.jpg")).toBeNull();
     for (const path of ["/about", "/admin", "/events", "/directory", "/__soon/site.css", "/sitemap.xml", "/robots.txt"]) {
       const response = (await get(path))!;
       expect(response.status, path).toBe(401);

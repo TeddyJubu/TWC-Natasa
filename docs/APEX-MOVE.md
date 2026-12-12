@@ -133,7 +133,7 @@ the rest of the site stays behind the PIN and out of search.
   No member, card, portrait, lead's name or count: the page is marked `pinless`, so her browser answers the roster, the
   program and "who is looking" with nothing, without asking the server (whose functions stay behind the PIN). Join goes
   to `/join` (open); Log in to `/auth` (open). Every other link (Events, Membership, About…, and the footer) loads from
-  the server and gets the PIN page.
+  the server and gets the PIN page. Their share image, `/og-image.jpg`, is open too, so a link preview shows it.
 - **A PIN holder** gets the same pages with her members, as before.
 - **Switch it on (Captain):** in `app.env`, `PIN_COMING_SOON=home` in place of `PIN_COMING_SOON=on`, then
   `systemctl restart twc-natasa`. **Roll back:** `PIN_COMING_SOON=on` again (the coming-soon pages), restart.

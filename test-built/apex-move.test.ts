@@ -166,6 +166,12 @@ describe("the built server with the open home (PIN_COMING_SOON=home), PIN on", (
     const { body } = await ask(server, host(NEW), "/");
     const files = new Set([...body.matchAll(/\b(?:src|href)="(\/(?:assets\/[^"]+|favicon\.ico|favicon\.png|apple-touch-icon\.png|manifest\.webmanifest))"/g)].map((m) => m[1]!));
     expect(files.size).toBeGreaterThan(5);
+    // And the share image both pages name, which a link preview fetches without the PIN.
+    for (const page of ["/", "/constellations"]) {
+      const image = /<meta property="og:image" content="([^"]+)"/.exec((await ask(server, host(NEW), page)).body)?.[1];
+      expect(image, page).toBe(`${NEW}/og-image.jpg`);
+      files.add(new URL(image!).pathname);
+    }
     for (const path of files) expect((await ask(server, host(NEW), path)).status, path).toBe(200);
   });
 
