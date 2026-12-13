@@ -59,12 +59,16 @@ describe("/ (home): members come only from the roster", () => {
     for (const d of bands.slice(0, 2)) { // North Brooklyn and Western Queens are live
       const svg = d.querySelector("svg.twc-starchart")!;
       expect(subLabels(svg)).toEqual(["★ neighborhood · ✦ member"]);
-      expect(svg.querySelector("path.sc-open")!.getAttribute("d")).toBe("");
+      expect(svg.querySelectorAll(".sc-open, .sc-mem, .sc-tie")).toHaveLength(0); // hubs, route, names and legend only
+      expect(svg.querySelectorAll(".sc-hub").length).toBeGreaterThan(2);
+      expect(svg.getAttribute("aria-label")).not.toMatch(/members?$/);
       expect(d.querySelector(".twc-pf")).toBeNull();
     }
     for (const d of bands.slice(2)) {
       const svg = d.querySelector("svg.twc-starchart")!;
       expect(subLabels(svg).slice(0, -1).every((t) => t === "Your star here")).toBe(true);
+      expect(svg.querySelectorAll("path.sc-open")).toHaveLength(svg.querySelectorAll("path.sc-hub").length);
+      expect(svg.querySelectorAll(".sc-mem")).toHaveLength(0);
       expect([...d.querySelectorAll(".twc-pf-card")].map((c) => c.classList.contains("is-open"))).toEqual([true, true]);
     }
     // No lead named for a live constellation: no "Led by" placeholder.
@@ -80,17 +84,19 @@ describe("/ (home): members come only from the roster", () => {
     expect(wq.querySelector(".twc-cband__facts")).toBeNull();
   });
 
-  it("a roster: one star per member in her neighborhood and nothing invented (no counts), her card has her photo and name", () => {
+  it("a roster: one star per member in her neighborhood, counts only of the roster's members, her card has her photo and name", () => {
     const { container } = renderWithQueries(<Page />, withRoster(ROSTER));
     const [nb, wq, sb] = bandsOf(container);
     const nbChart = nb.querySelector("svg.twc-starchart")!;
     expect([...nbChart.querySelectorAll("g.sc-pick")].map((p) => p.querySelector("title")!.textContent)).toEqual(
       ["Ada Example · Potter · Clay Co, Greenpoint", "Bea Sample, Greenpoint", "Cy Placeholder · Florist, Williamsburg"]);
-    expect(nbChart.querySelectorAll("path.sc-mem")).toHaveLength(3);
-    expect(subLabels(nbChart)).toEqual(["★ neighborhood · ✦ member"]);
-    expect(nbChart.getAttribute("aria-label")).toBe("North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick");
-    expect(nbChart.textContent).not.toMatch(/\d+ members?/);
+    expect(nbChart.querySelectorAll("path.sc-mem.sc-named")).toHaveLength(3);
+    // Greenpoint 2, Williamsburg 1; Bushwick (nobody there, and North Brooklyn is live) keeps just its hub: no seat, no line.
+    expect(subLabels(nbChart)).toEqual(["2 members", "1 member", "★ neighborhood · ✦ member"]);
+    expect(nbChart.querySelectorAll("path.sc-open")).toHaveLength(0);
+    expect(nbChart.getAttribute("aria-label")).toBe("North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick, 3 members");
     expect(wq.querySelectorAll("path.sc-mem")).toHaveLength(1);
+    expect(subLabels(wq.querySelector("svg.twc-starchart")!)).toEqual(["1 member", "★ neighborhood · ✦ member"]);
     expect(sb.querySelectorAll("path.sc-mem")).toHaveLength(0);
     expect(sb.querySelectorAll(".twc-pf-card.is-open")).toHaveLength(2);
 
