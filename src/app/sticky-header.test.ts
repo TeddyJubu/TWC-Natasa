@@ -42,15 +42,30 @@ describe("the sticky header's height", () => {
     expect(px(compact["margin-bottom"]!) + px("var(--twc-header-compact)")).toBe(px("var(--twc-header-full)")); // nothing below moves
   });
 
+  // Owner's decision, 2026-12-13: the site header sticks on phones too, as one row: the 52px lockup beside the links' 44px
+  // row with 6px for each focus ring (72px), and 60px compact, the three-star mark beside the same row.
+  it("is one row at 1100px and below: 72px full, 60px compact", () => {
+    expect(px("var(--twc-header-full-narrow)")).toBe(72);
+    expect(px("var(--twc-header-compact-narrow)")).toBe(60);
+    expect(px("var(--twc-header-lockup-narrow)")).toBeLessThanOrEqual(px("var(--twc-header-row)") + 2 * px("var(--twc-header-nav-pad)"));
+    expect(px("var(--twc-header-mark)")).toBeLessThanOrEqual(px("var(--twc-header-row)") + 2 * px("var(--twc-header-nav-pad)"));
+    const narrow = twc.slice(twc.indexOf("@media (max-width: 1100px) {", twc.indexOf("/* 1100px and below: one sticky row")));
+    expect(narrow).toMatch(/^@media \(max-width: 1100px\) \{\s*\.twc-header \{ gap: var\(--twc-space-16\); padding-block: var\(--twc-header-pad-narrow\); \}/);
+    expect(narrow).toMatch(/\.twc-nav \{[^}]*padding: var\(--twc-header-nav-pad\) var\(--twc-gut, 20px\) var\(--twc-header-nav-pad\) 12px;/);
+    const compact = narrow.match(/\.twc-header--compact \{ padding-block: ([^;]+); margin-bottom: ([^;]+);/)!;
+    expect(compact[1]).toBe("var(--twc-header-pad-compact-narrow)");
+    expect(px(compact[2]!) + px("var(--twc-header-compact-narrow)")).toBe(px("var(--twc-header-full-narrow)")); // nothing below moves
+  });
+
   it("is AirShell's top bar's height too", () => {
     expect(rule(app, ".air-top").padding).toBe("var(--twc-header-pad-top) var(--twc-gut) var(--twc-header-pad-bottom)");
     expect(rule(app, ".air-brand img").height).toBe("var(--twc-header-lockup)");
   });
 
-  it("is what a page keeps clear: full while the header or the top bar sticks, compact once it shrinks, 0 below 1100px", () => {
-    expect(root["--twc-header-h"]).toBe("0px");
+  it("is what a page keeps clear: full while the header or the top bar sticks, compact once it shrinks, the site header's row at 1100px and below", () => {
+    expect(root["--twc-header-h"]).toBe("0px"); // a page with neither, and AirShell below 1100px, where its top bar scrolls away
     const desktop = twc.slice(twc.indexOf("@media (min-width: 1101px) {"));
-    expect(desktop).toMatch(/^@media \(min-width: 1101px\) \{\s*:root:has\(\.twc-header, \.air-top\) \{ --twc-header-h: var\(--twc-header-full\); \}\s*:root:has\(\.twc-header--compact\) \{ --twc-header-h: var\(--twc-header-compact\); \}/);
+    expect(desktop).toMatch(/^@media \(min-width: 1101px\) \{\s*:root:has\(\.twc-header, \.air-top\) \{ --twc-header-h: var\(--twc-header-full\); \}\s*:root:has\(\.twc-header--compact\) \{ --twc-header-h: var\(--twc-header-compact\); \}\s*\}\s*@media \(max-width: 1100px\) \{\s*:root:has\(\.twc-header\) \{ --twc-header-h: var\(--twc-header-full-narrow\); \}\s*:root:has\(\.twc-header--compact\) \{ --twc-header-h: var\(--twc-header-compact-narrow\); \}/);
   });
 
   it("keeps a linked section and a focused field out from under the header, and above the open save bar", () => {

@@ -128,13 +128,14 @@ describe("/join", () => {
       expect(next.textContent).not.toMatch(/\bdays?\b|\bweeks?\b|\$|\bpa(y|id)|\bfees?\b|\bprices?\b|\bfree\b/i);
     });
 
-    it("links only to Create account (bare chrome otherwise), with her email and name in the history state, not the URL", async () => {
+    it("links only to Create account besides the site's chrome, with her email and name in the history state, not the URL", async () => {
       window.history.replaceState({ applicantEmail: "rosa@x.test", applicantName: "Rosa Diaz" }, "");
       await showThanks();
       const login = screen.getByRole("link", { name: /create your login/i });
       await waitFor(() => expect(login.getAttribute("data-state")).toBe(JSON.stringify({ applicantEmail: "rosa@x.test", applicantName: "Rosa Diaz" })));
       expect(login.getAttribute("href")).toBe("/auth?mode=signup");
-      expect(screen.queryAllByRole("link").filter((a) => !a.closest(".twc-footer")).map((a) => a.getAttribute("href"))).toEqual(["#main", "/auth?mode=signup"]);
+      // The header and footer are the site's, their links loading from the server (app-layout.test.tsx "bare chrome").
+      expect(screen.queryAllByRole("link").filter((a) => !a.closest(".twc-footer, .twc-header")).map((a) => a.getAttribute("href"))).toEqual(["#main", "/auth?mode=signup"]);
     });
 
     it("without a handed-on email still offers Create account, with nothing to prefill", async () => {
@@ -661,13 +662,13 @@ describe("/join structure", () => {
     await waitFor(() => expect(count()).toBe("20 of 21 required answered"));
   });
 
-  it("the progress bar sits flush under the sticky header, full or compact, and at the top below 1100px, where the header scrolls away", () => {
+  it("the progress bar sits flush under the sticky header, full or compact, on every width", () => {
     const forms = readFileSync("src/app/twc-forms.css", "utf8");
     const twc = readFileSync("src/app/twc.css", "utf8");
     // --twc-header-h is the header's height wherever it sticks (src/app/sticky-header.test.ts checks how it is made).
     expect(forms).toMatch(/\.twc-fprogress \{ position: sticky; top: var\(--twc-header-h\);/);
     expect(forms).not.toMatch(/\.twc-fprogress \{[^}]*top: \d/);
-    expect(twc).toMatch(/@media \(max-width: 1100px\) \{\s*\.twc-header \{ position: static;/);
+    expect(twc).not.toMatch(/\.twc-header \{[^}]*position: static/); // the header sticks on phones too (owner's decision, 2026-12-13)
   });
 
   it("shows closed words instead of the form when applications are closed", () => {

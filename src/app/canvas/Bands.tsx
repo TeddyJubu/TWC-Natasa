@@ -55,7 +55,7 @@ function glide(ms: number, step: (k: number) => number) {
 /**
  * One band at a time takes the screen (owner's request, 2026-11-30): opening a band folds any other and brings it up to
  * sit just under the header (the page's `scroll-padding-top`, `--twc-header-h` in twc.css, read each frame since the
- * header turns compact on the way; the top of the window below 1100px, where the header scrolls away). Closing it goes back to where the page was before the first
+ * header turns compact on the way, on every width). Closing it goes back to where the page was before the first
  * band opened. The glide steers by the band's own place each frame, so another sheet folding above it, or the page
  * growing under it, never makes it jump. Reduced motion: all of it at once.
  */

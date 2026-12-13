@@ -78,8 +78,8 @@ describe("/f/$slug", () => {
 
   it("gives a closed form no way into the unpublished site, and names an unknown one 'Page not found' in the tab", () => {
     show({ ...rsvp, closed: "Closed.", questions: [] });
-    // The footer is the site's, its links behind the PIN (app-layout.test.tsx "bare chrome").
-    expect(screen.queryAllByRole("link").filter((a) => !a.closest(".twc-footer")).map((a) => a.getAttribute("href"))).toEqual(["#main"]);
+    // The header and footer are the site's, their links behind the PIN (app-layout.test.tsx "bare chrome").
+    expect(screen.queryAllByRole("link").filter((a) => !a.closest(".twc-footer, .twc-header")).map((a) => a.getAttribute("href"))).toEqual(["#main"]);
     const head = Route.options.head as (ctx: { loaderData?: unknown }) => { meta: { title?: string }[] };
     expect(head({}).meta[0]!.title).toBe("Page not found — The Women’s Collective");
   });

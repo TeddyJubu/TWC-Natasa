@@ -5,7 +5,7 @@
 // and 100 session reads in six seconds on a built server).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RouterProvider } from "@tanstack/react-router";
 import { pinGate } from "@/server/site-pin";
 import { installDomStubs } from "@/test/dom";
@@ -135,8 +135,12 @@ describe("the sign-in guard, with the preview gate in front", () => {
     expect(count("refused /_serverFn/session")).toBe(1); // asked once, refused by the gate; 51 before
     expect(count("/api/auth/get-session")).toBe(0); // /auth never opened; 100 before
     expect(world.calls.length).toBeLessThan(RUNAWAY);
-    // Without the PIN the page is bare: no link that would draw the unpublished site in the browser.
-    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    // Without the PIN the page is bare: the site's nav (owner's decision, 2026-12-13), but its links load from the
+    // server, so none draws the unpublished site in the browser.
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Events" }));
+    await quiet();
+    expect(router.state.location.pathname).toBe("/account");
+    expect(visits.includes("/events")).toBe(false);
     expect(screen.getByRole("link", { name: "Back to home" }).getAttribute("href")).toBe("/");
 
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));

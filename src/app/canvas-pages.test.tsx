@@ -282,6 +282,20 @@ describe("/leadership", () => {
     await new Promise((r) => requestAnimationFrame(r));
     expect(scrolled).toHaveLength(1);
     expect(screen.getByRole("heading", { level: 2, name: "Awards Committee" })).toBeTruthy();
+    // On the screen but under the sticky header (owner's decision, 2026-12-13: it sticks below 1100px too): scrolls.
+    document.documentElement.style.scrollPaddingTop = "60px";
+    try {
+      top = 15;
+      fireEvent.click(screen.getByRole("button", { name: "Advisory Council" }));
+      await vi.waitFor(() => expect(scrolled).toHaveLength(2));
+      top = 61;
+      fireEvent.click(screen.getByRole("button", { name: "Awards Committee" }));
+      await new Promise((r) => requestAnimationFrame(r));
+      await new Promise((r) => requestAnimationFrame(r));
+      expect(scrolled).toHaveLength(2);
+    } finally {
+      document.documentElement.style.scrollPaddingTop = "";
+    }
   });
 
   it("beside the list (above 1100px) never scrolls, even with the team's heading above the screen", async () => {

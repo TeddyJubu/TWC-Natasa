@@ -97,11 +97,14 @@ describe("NotFoundPage returnTo (a member's page)", () => {
 });
 
 describe("on an address that needs no PIN", () => {
-  it.each(["/f/nope", "/f/a/b/c", "/review", "/Review", "/F/nope", "/REVIEW/"])("%s: the header links nowhere, so a visitor can't browse past the PIN", (path) => {
+  it.each(["/f/nope", "/f/a/b/c", "/review", "/Review", "/F/nope", "/REVIEW/"])("%s: the header is the bare one, its links loading from the server, so a visitor can't browse past the PIN", (path) => {
     window.history.replaceState(null, "", path);
     try {
-      const { container } = renderWithQueries(<NotFound />);
-      expect(container.querySelector("header")!.querySelectorAll("a")).toHaveLength(0);
+      const { container, queryClient } = renderWithQueries(<NotFound />);
+      // The site's nav (owner's decision, 2026-12-13), drawn bare: it never asks who is looking, as only the bare one doesn't.
+      expect([...container.querySelector("header")!.querySelectorAll("nav a")].map((a) => a.getAttribute("href"))).toContain("/events");
+      expect(queryClient.getQueryState(["viewer"])?.dataUpdatedAt ?? 0).toBe(0);
+      expect(queryClient.getQueryState(["viewer"])?.fetchStatus ?? "idle").toBe("idle");
     } finally {
       window.history.replaceState(null, "", "/");
     }
