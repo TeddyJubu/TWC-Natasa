@@ -1,8 +1,9 @@
 // The design canvas's five constellation bands (docs/design-canvas/, bands()), shared by `/` and `/constellations`: a
 // native <details> folder whose white sheet holds the words, the star chart and the sliding profile cards. Members and
 // the leads' names come only from the roster (rosterQuery: real data that never enters this public repository, no
-// member of it for a visitor). Only a constellation not yet live draws open seats; a live one with no members
-// to show (the roster loading, hidden, or naming nobody there) has no card row at all.
+// member of it for a visitor). Every member it shows has a card, so each of her chart's sparks is a named one. Only a
+// constellation not yet live draws open seats; a live one with no members to show (the roster loading, hidden, or
+// naming nobody there) has no card row at all.
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -144,7 +145,7 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
         </div>
         <div className="twc-cband__chart">
           <StarChart id={c.short} name={c.name} hoods={c.hoods} live={c.live} hl={hl} onPick={show}
-            members={members.map((m, i) => ({ id: ids[i], name: m.name, hood: m.hood, job: [m.role, m.business].filter(Boolean).join(" · ") }))} />
+            members={members.map((m, i) => ({ id: ids[i], name: m.name, hood: m.hood, job: [m.role, m.business].filter(Boolean).join(" · "), card: true }))} />
         </div>
         {(members.length > 0 || !c.live) && <div className="twc-pf">
           <div className="twc-pf__head">

@@ -59,6 +59,12 @@ describe("/constellations", () => {
     expect(nb.queryByAltText("Ann Example")).toBeNull();
     expect(nb.getByRole("link", { name: /^Join North Brooklyn/ }).getAttribute("href")).toBe("/join?area=north-brooklyn");
     expect(within(bands[1] as HTMLElement).getByText(/Wren Example/)).toBeTruthy(); // "Led by", from roster.leads
+    // The charts: one spark per roster member with a card (not the founder), each counted in her neighborhood.
+    const charts = bands.map((b) => b.querySelector("svg.twc-starchart")!);
+    expect(charts.map((s) => s.querySelectorAll("path.sc-mem").length)).toEqual([1, 1, 0, 0, 0]);
+    expect(charts[0].querySelector("g.sc-pick title")!.textContent).toBe("Cleo Sample · Potter · Kiln, Williamsburg");
+    expect(charts[0].textContent).toContain("1 member");
+    expect(charts[0].querySelectorAll(".sc-open")).toHaveLength(0);
   });
 
   it("with no roster draws open seats only where a constellation isn't live, and names nobody", () => {
@@ -66,6 +72,10 @@ describe("/constellations", () => {
     expect(main().querySelectorAll(".twc-pf-card.is-open")).toHaveLength(6);
     expect(main().querySelector(".twc-pf-card:not(.is-open)")).toBeNull();
     expect(main().querySelector("img[src^='/media/roster/']")).toBeNull();
+    const charts = [...main().querySelectorAll("svg.twc-starchart")];
+    expect(charts.map((s) => s.querySelectorAll(".sc-mem").length)).toEqual([0, 0, 0, 0, 0]);
+    expect(charts.map((s) => s.querySelectorAll(".sc-open").length)).toEqual([0, 0, 5, 5, 5]);
+    expect(charts.some((s) => /\d+ members?/.test(s.textContent ?? ""))).toBe(false);
   });
 
   // Owner's request, 2026-11-30: an opened band takes the screen, just under the header; closing it goes back.

@@ -37,6 +37,17 @@ describe("the open home", () => {
       expect(document.body.textContent).not.toContain(MEMBER.name);
       expect(document.querySelector(`img[src="${MEMBER.photo}"]`)).toBeNull();
       expect(document.body.innerHTML).not.toContain("/media/roster/");
+      // The star charts: hubs, route, names and legend only; no member's spark, count or name, and no open seat on a live one.
+      const charts = [...document.querySelectorAll("svg.twc-starchart")];
+      expect(charts).toHaveLength(5);
+      for (const svg of charts) {
+        expect(svg.querySelectorAll("path.sc-hub").length).toBeGreaterThan(2);
+        expect(svg.querySelectorAll(".sc-mem, .sc-pick")).toHaveLength(0);
+        expect(svg.textContent).not.toMatch(/\d+ members?/);
+        expect(svg.getAttribute("aria-label")).not.toMatch(/members?$/);
+      }
+      expect(charts[0].querySelectorAll(".sc-open")).toHaveLength(0);
+      expect(charts[1].querySelectorAll(".sc-open")).toHaveLength(0);
     });
   }
 
@@ -45,5 +56,8 @@ describe("the open home", () => {
     await openApp("/");
     expect(await screen.findByText(MEMBER.name)).toBeTruthy();
     expect(server.count("rosterFn")).toBeGreaterThan(0);
+    const nb = document.querySelector("svg.twc-starchart")!;
+    expect(nb.querySelectorAll("path.sc-mem")).toHaveLength(1);
+    expect(nb.getAttribute("aria-label")).toBe("North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick, 1 member");
   });
 });

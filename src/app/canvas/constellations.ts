@@ -1,5 +1,5 @@
 // The design canvas's five constellations (docs/design-canvas/, CON): their words, status and colour field. Nobody is
-// named here: a lead's name comes from the roster, with her consent. No member counts: a chart draws only the roster's members.
+// named here: a lead's name comes from the roster, with her consent. No member counts here: a chart counts only the roster's members.
 type Short = "NB" | "WQ" | "SB" | "UP" | "DT";
 export const CONSTELLATIONS: { short: Short; name: string; status: string; live: boolean; field: string; hoods: string;
   /** Who leads it when the roster names nobody; none where only the roster can say. */ led?: string;
