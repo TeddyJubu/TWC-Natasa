@@ -30,13 +30,17 @@ describe("the constellation logos", () => {
       expect(png.length, local).toBeLessThanOrEqual(10_000);
       const image = decodePng(png);
       expect([image.width, image.height], local).toEqual([EMAIL_LOGO.width * 2, EMAIL_LOGO.height * 2]);
-      for (const i of solid) expect(pixel(image, i), local).toEqual(stars[i] ? hexRgb(c.colour) : [255, 255, 255]);
+      const colour = hexRgb(c.colour);
+      const wrong = solid.filter((i) => pixel(image, i).some((v, ch) => v !== (stars[i] ? colour[ch] : 255)));
+      expect(wrong.length, local).toBe(0);
       // The ink ground stays the ink ground, and no pixel moves further than a smoothing step's worth from the club's.
       expect(pixel(image, 335 * 1), local).toEqual([0x15, 0x14, 0x14]);
+      let furthest = 0;
       for (let i = 0; i < image.width * image.height; i++) {
         if (stars[i]) continue;
-        for (let ch = 0; ch < 3; ch++) expect(Math.abs(image.rgb[i * 3 + ch]! - club.rgb[i * 3 + ch]!)).toBeLessThanOrEqual(3);
+        for (let ch = 0; ch < 3; ch++) furthest = Math.max(furthest, Math.abs(image.rgb[i * 3 + ch]! - club.rgb[i * 3 + ch]!));
       }
+      expect(furthest, local).toBeLessThanOrEqual(3);
     }
   });
 });
