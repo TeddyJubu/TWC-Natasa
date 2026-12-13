@@ -13,6 +13,7 @@ import { postedAt } from "@/features/feed/format";
 import { addressParts, badAddresses, notAddresses } from "./addresses";
 import { person } from "./people";
 import { senderName } from "./senders";
+import { ClubMark } from "./ClubMark";
 import { EMPTY_DRAFT, hasWords, type ComposeDraft, type ComposeWhat } from "./drafts";
 import { useComposeMail, useForwardMail } from "./queries";
 import { errorWords, forwardWords, sentWords } from "./words";
@@ -111,11 +112,11 @@ export function ComposeDialog({ what, senders, kept, onDirty, onClose }: {
                   {senders.length > 1
                     ? (
                       <SelectControl id="mail-compose-from" aria-labelledby="mail-compose-from-label" aria-describedby="mail-compose-from-name" className={cn(fieldClass, "[&>span]:min-w-0 [&>span]:truncate")} value={from}
-                        onValueChange={(next) => setDraft((d) => ({ ...d, from: next }))}>
+                        icon={(a) => <ClubMark address={a} />} onValueChange={(next) => setDraft((d) => ({ ...d, from: next }))}>
                         {senders.map((a) => <option key={a} value={a}>{a}</option>)}
                       </SelectControl>
                     )
-                    : <p className="text-[15px] text-ink">{from}</p>}
+                    : <p className="flex items-center gap-2 text-[15px] text-ink"><ClubMark address={from} />{from}</p>}
                   <p id="mail-compose-from-name" className="text-[13px] text-air-muted">It goes out as “{senderName(from)}”.</p>
                 </div>
               )}

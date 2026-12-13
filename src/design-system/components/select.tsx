@@ -1,6 +1,6 @@
 import * as React from "react";
 import {
-  Select as SelectRoot, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue, type ListData,
+  Select as SelectRoot, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectItemIcon, SelectItemIndicator, SelectTrigger, SelectValue, type ListData,
 } from "@ui-sdk/react/select";
 import type { VariantProps } from "class-variance-authority";
 import { cn } from "../lib/utils";
@@ -39,15 +39,18 @@ const selectItems = (groups: SelectOptionGroup[]): ListData => groups.flatMap<Li
   return g.label ? [{ type: "group", label: g.label, items }] : items;
 });
 
-function SelectPopup({ groups }: { groups: SelectOptionGroup[] }) {
-  const item = (o: SelectOption) => (
-    <SelectItem key={o.value} value={toItem(o.value)} label={o.label} disabled={o.disabled} data-value={o.value} className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-[15px] outline-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-ink/10 data-selected:font-semibold">
-      {o.label}
-      <SelectItemIndicator className="shrink-0">
-        <svg viewBox="0 0 24 24" aria-hidden className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg>
-      </SelectItemIndicator>
-    </SelectItem>
-  );
+function SelectPopup({ groups, icon }: { groups: SelectOptionGroup[]; icon?: (value: string) => React.ReactNode }) {
+  const item = (o: SelectOption) => {
+    const mark = icon?.(o.value);
+    return (
+      <SelectItem key={o.value} value={toItem(o.value)} label={o.label} disabled={o.disabled} data-value={o.value} className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-[15px] outline-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-ink/10 data-selected:font-semibold">
+        {mark ? <span className="flex min-w-0 items-center gap-2"><SelectItemIcon className="flex shrink-0">{mark}</SelectItemIcon>{o.label}</span> : o.label}
+        <SelectItemIndicator className="shrink-0">
+          <svg viewBox="0 0 24 24" aria-hidden className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg>
+        </SelectItemIndicator>
+      </SelectItem>
+    );
+  };
   return (
     <SelectContent sideOffset={4} className="max-h-[min(20rem,var(--available-height))] min-w-(--anchor-width) overflow-y-auto rounded-control border border-line bg-canvas p-1 text-ink shadow-soft">
       {groups.map((g) => g.label
@@ -70,13 +73,16 @@ export interface SelectControlProps extends SelectControlBase {
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string) => void;
+  /** A small picture before an option's label, and before the chosen one's in the trigger (ui-sdk's item icon: screen
+   *  readers and typeahead skip it); nothing for an option that has none. */
+  icon?: (value: string) => React.ReactNode;
 }
 
 /**
  * A ui-sdk Select taking native `<option>` children, styled by `className`. `""` stays a real answer: it shows as the
  * placeholder and, in a form, submits an empty value just as a native select does.
  */
-export function SelectControl({ id, name, form, className, required, disabled, value, defaultValue, onValueChange, children, ...aria }: SelectControlProps) {
+export function SelectControl({ id, name, form, className, required, disabled, value, defaultValue, onValueChange, icon, children, ...aria }: SelectControlProps) {
   const groups = readOptions(children);
   const options = groups.flatMap((g) => g.options);
   const [own, setOwn] = React.useState(defaultValue ?? options[0]?.value ?? "");
@@ -91,8 +97,11 @@ export function SelectControl({ id, name, form, className, required, disabled, v
         onValueChange?.(chosen);
       }}
     >
-      <SelectTrigger id={id} className={cn(selectTrigger, className)} {...aria}><SelectValue /><SelectChevron /></SelectTrigger>
-      <SelectPopup groups={groups} />
+      <SelectTrigger id={id} className={cn(selectTrigger, className)} {...aria}>
+        {icon ? <span className="flex min-w-0 items-center gap-2"><span aria-hidden className="flex shrink-0 empty:hidden">{icon(current)}</span><SelectValue className="min-w-0 truncate" /></span> : <SelectValue />}
+        <SelectChevron />
+      </SelectTrigger>
+      <SelectPopup groups={groups} icon={icon} />
       {name && !required && current === "" && <input type="hidden" name={name} form={form} value="" />}
     </SelectRoot>
   );

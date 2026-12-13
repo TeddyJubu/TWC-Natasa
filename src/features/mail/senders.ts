@@ -1,24 +1,41 @@
 // The name each club address sends under, the one place it is kept (TWCN-25): admin Mail's replies, new messages and
 // forwards go out From one of the club's addresses (CLUB_ADDRESSES, else EMAIL_FROM) with this display name. Pure, so
-// the server's send and the Mail screen's words share it.
+// the server's send and the Mail screen's words share it. Each constellation address also has its constellation's
+// colour (TWCN-27): the three-star mark in that colour heads its mail and sits beside the address on the Mail screen.
 
 export const CLUB_NAME = "The Women's Collective";
 
-/** The constellation addresses by their part before the @, and the constellation each speaks for. */
-const CONSTELLATIONS: Record<string, string> = {
-  northbrooklyn: "North Brooklyn",
-  queens: "Western Queens",
-  brownstone: "Brownstone Brooklyn",
-  uptown: "Uptown Manhattan",
-  downtown: "Downtown Manhattan",
+/** The constellation keys the site's `[data-con]` colours use (twc-lexicon.css: nb, wq, sb, uptown, downtown). */
+export type Constellation = "nb" | "wq" | "sb" | "uptown" | "downtown";
+
+/** A constellation address's place, its `[data-con]` key and its colour: the site's own constellation colour (the
+ *  `--color-sb-*` token in styles.css that `[data-con]` gives `--con`), as hex for the mail, which has no stylesheet. */
+export type ConstellationSender = { place: string; con: Constellation; colour: string };
+
+/** The constellation addresses by their part before the @. */
+const CONSTELLATIONS: Record<string, ConstellationSender> = {
+  northbrooklyn: { place: "North Brooklyn", con: "nb", colour: "#63d873" },
+  queens: { place: "Western Queens", con: "wq", colour: "#a685e2" },
+  brownstone: { place: "Brownstone Brooklyn", con: "sb", colour: "#4fa6de" },
+  uptown: { place: "Uptown Manhattan", con: "uptown", colour: "#f8de6e" },
+  downtown: { place: "Downtown Manhattan", con: "downtown", colour: "#ec4a43" },
 };
 
 const localPart = (address: string) => address.trim().toLowerCase().split("@")[0] ?? "";
 
+/** The constellation an address speaks for; none for info@, support@, hello@ and any other, which wear the club's mark. */
+export function senderConstellation(address: string | undefined): ConstellationSender | undefined {
+  const local = address ? localPart(address) : "";
+  return Object.hasOwn(CONSTELLATIONS, local) ? CONSTELLATIONS[local] : undefined;
+}
+
+/** Every constellation address's part before the @, with its constellation, in the site's order. */
+export const CONSTELLATION_SENDERS: readonly (readonly [string, ConstellationSender])[] = Object.entries(CONSTELLATIONS);
+
 /** "The Women's Collective — North Brooklyn" for a constellation's address; the club's own name for info@, support@,
  *  hello@ and any other. */
 export function senderName(address: string): string {
-  const place = Object.hasOwn(CONSTELLATIONS, localPart(address)) ? CONSTELLATIONS[localPart(address)] : undefined;
+  const place = senderConstellation(address)?.place;
   return place ? `${CLUB_NAME} — ${place}` : CLUB_NAME;
 }
 

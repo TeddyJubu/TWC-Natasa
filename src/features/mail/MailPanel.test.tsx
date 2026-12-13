@@ -569,6 +569,35 @@ describe("MailPanel", () => {
     expect(within(article).getByText("hello@thewomenscollective.club").closest("p")!.textContent).toBe("Sent fromhello@thewomenscollective.club");
   });
 
+  it("draws each club address's mark beside it: its constellation's colour, the club's white stars for the rest (TWCN-27)", async () => {
+    const NB = "northbrooklyn@thewomenscollective.club";
+    // The mark: an ink disc with three stars, decorative, coloured through [data-con] for a constellation address.
+    const marks = (el: Element) => [...el.querySelectorAll("svg[viewBox='64 64 384 384']")].map((svg) => {
+      expect(svg.getAttribute("aria-hidden")).toBe("true");
+      expect(svg.querySelectorAll("polygon")).toHaveLength(3);
+      return svg.getAttribute("data-con") ?? "club";
+    });
+    renderWithQueries(<MailPanel />, seed());
+    const picker = screen.getByRole("combobox", { name: "Club address" });
+    expect(marks(picker)).toEqual([]);
+    expect(selectOptions(picker).map((o) => [o.textContent, marks(o)])).toEqual([["All addresses", []], ["info@", ["club"]], ["support@", ["club"]], ["hello@", ["club"]], ["northbrooklyn@", ["nb"]]]);
+    fake.results = [overview()];
+    chooseValue(picker, NB);
+    await waitFor(() => expect(marks(screen.getByRole("combobox", { name: "Club address" }))).toEqual(["nb"]));
+
+    const article = await openB(thread([detail("b", { club: NB, replyFrom: NB })]));
+    expect(marks(within(article).getByText(NB, { selector: "p > span > span" }).closest("p")!)).toEqual(["nb"]);
+    expect(marks(within(article).getByText(`from`, { exact: false, selector: "label" }))).toEqual(["nb"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    const dialog = await screen.findByRole("dialog", { name: "New message" });
+    const from = within(dialog).getByRole("combobox", { name: "From" });
+    expect(marks(from)).toEqual(["club"]);
+    expect(selectOptions(from).map((o) => marks(o)[0])).toEqual(["club", "club", "club", "nb"]);
+    chooseValue(from, NB);
+    await waitFor(() => expect(marks(within(dialog).getByRole("combobox", { name: "From" }))).toEqual(["nb"]));
+  });
+
   it("composes From the club address chosen, EMAIL_FROM's first by default, and keeps the choice with a kept draft (TWCN-25)", async () => {
     const NB = "northbrooklyn@thewomenscollective.club";
     confirm.mockResolvedValueOnce(false);

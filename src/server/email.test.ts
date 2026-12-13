@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SEND_TIMEOUT_MS, sendEmail } from "./email";
+import { EMAIL_LOGO_PNG_BASE64 } from "./email-logo";
+import { CONSTELLATION_LOGO_PNG_BASE64 } from "./email-logo-constellations";
 
 const fetchMock = vi.fn();
 const mail = { to: "rosa@x.test", subject: "Hello", text: "Open https://example.test/link" };
@@ -74,6 +76,21 @@ describe("sendEmail", () => {
     expect(bodies[0]!.html).toContain("mailto:northbrooklyn@thewomenscollective.club");
     expect(bodies[0]!.html).not.toContain("hello@thewomenscollective.club");
     expect(bodies[1]!.from).toEqual({ address: "queens@thewomenscollective.club" });
+  });
+
+  it("heads a constellation address's mail with that constellation's logo, inline; info@, support@ and hello@ keep the club's (TWCN-27)", async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ success: true })));
+    await sendEmail({ ...mail, look: { reply: true }, from: { address: "northbrooklyn@thewomenscollective.club", name: "The Women's Collective — North Brooklyn" } });
+    await sendEmail({ ...mail, from: { address: "downtown@thewomenscollective.club" }, attachments: [{ filename: "plan.pdf", type: "application/pdf", content: "JVBERi0x" }] });
+    await sendEmail({ ...mail, look: { reply: true }, from: { address: "support@thewomenscollective.club" } });
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string) as { html: string; attachments: Record<string, string>[] });
+    expect(bodies[0]!.html).toContain('src="cid:twc-logo-nb"');
+    expect(bodies[0]!.html).toContain('alt="The Women’s Collective — North Brooklyn"');
+    expect(bodies[0]!.attachments).toEqual([{ content: CONSTELLATION_LOGO_PNG_BASE64.nb, content_id: "twc-logo-nb", disposition: "inline", filename: "the-womens-collective-north-brooklyn.png", type: "image/png" }]);
+    expect(bodies[1]!.html).toContain('src="cid:twc-logo-downtown"');
+    expect(bodies[1]!.attachments.map((a) => [a.content_id, a.disposition])).toEqual([["twc-logo-downtown", "inline"], [undefined, "attachment"]]);
+    expect(bodies[2]!.html).toContain('src="cid:twc-logo"');
+    expect(bodies[2]!.attachments).toEqual([{ content: EMAIL_LOGO_PNG_BASE64, content_id: "twc-logo", disposition: "inline", filename: "the-womens-collective.png", type: "image/png" }]);
   });
 
   it("uses EMAIL_FROM when set", async () => {

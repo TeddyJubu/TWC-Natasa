@@ -6,7 +6,7 @@
 // no tracking. A member's portrait never goes in a mail: a notice about a person gets her initials, drawn in HTML.
 import { DEFAULTS, KINDS, groupOf, isRequired, type Kind } from "@/features/notifications/catalogue";
 import { appUrl } from "./config";
-import { EMAIL_LOGO } from "./email-logo";
+import { emailLogo } from "./email-logo";
 
 /**
  * What the layout knows of a mail besides its words, kept with it in the outbox (migration 0072): its kind (the badge
@@ -166,9 +166,10 @@ function preheader(blocks: Block[]): string {
 /** The address the footer offers for questions: the site's own From (email.ts's `siteFrom`, read here to keep this module leaf). */
 const contactAddress = () => process.env.EMAIL_FROM || "info@thewomenscollective.club";
 
-/** The mail's HTML part. `logoSrc` stands in for the inline attachment's `cid:` address (the preview's own copy). */
+/** The mail's HTML part. `sender`: the club address it goes out from, when not EMAIL_FROM, whose logo heads it (emailLogo).
+ *  `logoSrc` stands in for the inline attachment's `cid:` address (the preview's own copy). */
 /** `contact`: the address it is sent from when it isn't EMAIL_FROM (an admin Mail send), which the footer offers instead. */
-export function emailHtml(mail: { to: string; subject: string; text: string; look?: Look; contact?: string }, options: { logoSrc?: string } = {}): string {
+export function emailHtml(mail: { to: string; subject: string; text: string; look?: Look; contact?: string; sender?: string }, options: { logoSrc?: string } = {}): string {
   const look = mail.look ?? {};
   const { blocks, footer } = parseText(mail.text);
   // One button: the first link line (a bare address only with the look's label), never in a summary or a reply.
@@ -240,7 +241,8 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
     `<p class="muted" style="${F};font-family:${MONO};font-size:11px;letter-spacing:.08em;text-transform:uppercase">The Women’s Collective · New York</p>`,
   ].join("");
   const pre = preheader(blocks);
-  const logo = options.logoSrc ?? `cid:${EMAIL_LOGO.cid}`;
+  const mark = emailLogo(mail.sender);
+  const logo = options.logoSrc ?? `cid:${mark.cid}`;
 
   return `<!doctype html>
 <html lang="en">
@@ -277,7 +279,7 @@ body { margin: 0; padding: 0; -webkit-text-size-adjust: 100%; }
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bg" bgcolor="${C.ground}" style="background:${C.ground}">
 <tr><td align="center" class="outer" style="padding:28px 12px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
-<tr><td class="pad" bgcolor="${C.ink}" style="background:${C.ink};border-radius:28px 28px 0 0;padding:26px 36px 22px"><img src="${esc(logo)}" width="${EMAIL_LOGO.width}" height="${EMAIL_LOGO.height}" alt="The Women’s Collective" style="display:block;border:0;outline:none;text-decoration:none;width:${EMAIL_LOGO.width}px;height:${EMAIL_LOGO.height}px;color:${C.paper};font-family:${SANS};font-size:16px;font-weight:700"></td></tr>
+<tr><td class="pad" bgcolor="${C.ink}" style="background:${C.ink};border-radius:28px 28px 0 0;padding:26px 36px 22px"><img src="${esc(logo)}" width="${mark.width}" height="${mark.height}" alt="${esc(mark.alt)}" style="display:block;border:0;outline:none;text-decoration:none;width:${mark.width}px;height:${mark.height}px;color:${C.paper};font-family:${SANS};font-size:16px;font-weight:700"></td></tr>
 <tr><td class="card pad" bgcolor="${C.paper}" style="background:${C.paper};border-radius:0 0 28px 28px;padding:32px 36px 20px">
 ${badge}${heading}${body}
 </td></tr>
