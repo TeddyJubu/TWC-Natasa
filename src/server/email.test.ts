@@ -64,6 +64,18 @@ describe("sendEmail", () => {
     expect(await sendEmail(mail)).toEqual({ sent: true });
   });
 
+  it("sends From an admin Mail sender with its display name, and offers that address in the footer (TWCN-25)", async () => {
+    vi.stubEnv("EMAIL_FROM", "hello@thewomenscollective.club");
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));
+    await sendEmail({ ...mail, look: { reply: true }, from: { address: "northbrooklyn@thewomenscollective.club", name: "The Women's Collective — North Brooklyn" } });
+    await sendEmail({ ...mail, from: { address: "queens@thewomenscollective.club" } });
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string) as Record<string, unknown>);
+    expect(bodies[0]!.from).toEqual({ address: "northbrooklyn@thewomenscollective.club", name: "The Women's Collective — North Brooklyn" });
+    expect(bodies[0]!.html).toContain("mailto:northbrooklyn@thewomenscollective.club");
+    expect(bodies[0]!.html).not.toContain("hello@thewomenscollective.club");
+    expect(bodies[1]!.from).toEqual({ address: "queens@thewomenscollective.club" });
+  });
+
   it("uses EMAIL_FROM when set", async () => {
     vi.stubEnv("EMAIL_FROM", "hello@thewomenscollective.club");
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));

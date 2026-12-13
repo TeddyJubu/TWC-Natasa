@@ -1,10 +1,10 @@
-// Admin Mail's Compose and Forward: a new message from the club's address, or a club message passed on with its
-// attachments. Closing with words typed asks first: Discard drops them, Keep draft (the safe answer) keeps them for the
+// Admin Mail's Compose and Forward: a new message from one of the club's addresses (EMAIL_FROM's unless she picks
+// another), or a club message passed on with its attachments from the address it came to. Closing with words typed asks first: Discard drops them, Keep draft (the safe answer) keeps them for the
 // next Compose, or the next Forward of that message, as replies are kept. The outcome is said in words, and a sent
 // message is never offered again.
 import * as React from "react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
-import { cn } from "@/index";
+import { cn, SelectControl } from "@/index";
 import { fieldClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
 import { Icon } from "@/app/layout/icons";
@@ -12,6 +12,7 @@ import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { postedAt } from "@/features/feed/format";
 import { addressParts, badAddresses, notAddresses } from "./addresses";
 import { person } from "./people";
+import { senderName } from "./senders";
 import { EMPTY_DRAFT, hasWords, type ComposeDraft, type ComposeWhat } from "./drafts";
 import { useComposeMail, useForwardMail } from "./queries";
 import { errorWords, forwardWords, sentWords } from "./words";
@@ -33,11 +34,13 @@ function check(draft: ComposeDraft, forward: boolean): Partial<Record<Field, str
   return wrong;
 }
 
-export function ComposeDialog({ what, kept, onDirty, onClose }: {
-  what: ComposeWhat; kept?: ComposeDraft; onDirty?: (dirty: boolean) => void; onClose: (keep: ComposeDraft | null) => void;
+/** `senders`: the addresses a new message may go out from, the default first (MailOverview.senders). */
+export function ComposeDialog({ what, senders, kept, onDirty, onClose }: {
+  what: ComposeWhat; senders: readonly string[]; kept?: ComposeDraft; onDirty?: (dirty: boolean) => void; onClose: (keep: ComposeDraft | null) => void;
 }) {
   const forward = what.kind === "forward";
   const [draft, setDraft] = React.useState<ComposeDraft>(kept ?? EMPTY_DRAFT);
+  const from = senders.includes(draft.from) ? draft.from : (senders[0] ?? "");
   const [wrong, setWrong] = React.useState<Partial<Record<Field, string>>>({});
   const [done, setDone] = React.useState<string | null>(null);
   const asking = React.useRef(false);
@@ -72,7 +75,7 @@ export function ComposeDialog({ what, kept, onDirty, onClose }: {
     const copies = draft.cc.trim() ? { cc: draft.cc.trim() } : {};
     const sent = what.kind === "forward"
       ? pass.mutateAsync({ id: what.id, to: draft.to.trim(), ...copies, text: draft.text }).then(forwardWords)
-      : compose.mutateAsync({ to: draft.to.trim(), ...copies, subject: draft.subject, text: draft.text }).then(sentWords);
+      : compose.mutateAsync({ ...(from && from !== senders[0] ? { from } : {}), to: draft.to.trim(), ...copies, subject: draft.subject, text: draft.text }).then(sentWords);
     sent.then(setDone, () => undefined);
   };
   const field = (id: Field) => ({
@@ -90,8 +93,8 @@ export function ComposeDialog({ what, kept, onDirty, onClose }: {
         </div>
         <DialogDescription className="mt-2 text-[15px]/[1.5] text-air-muted">
           {what.kind === "forward"
-            ? `It forwards ${person(what.from).name}’s message of ${what.at ? postedAt(what.at) : "an unknown date"}${what.earlier ? ", an earlier one in this conversation: your kept draft is for it" : ""}. Your note goes first, then the message itself with its attachments. It goes out as the club and lands in Gmail’s Sent.`
-            : "It goes out as the club and lands in Gmail’s Sent. Separate addresses with commas."}
+            ? `It forwards ${person(what.from).name}’s message of ${what.at ? postedAt(what.at) : "an unknown date"}${what.earlier ? ", an earlier one in this conversation: your kept draft is for it" : ""}. Your note goes first, then the message itself with its attachments. ${what.sendsAs ? `It goes out from ${what.sendsAs}, the address it came to, as “${senderName(what.sendsAs)}”,` : "It goes out as the club"} and lands in Gmail’s Sent.`
+            : "It lands in Gmail’s Sent. Separate addresses with commas."}
         </DialogDescription>
         {done
           ? (
@@ -102,6 +105,20 @@ export function ComposeDialog({ what, kept, onDirty, onClose }: {
           )
           : (
             <form className="mt-5 flex flex-col gap-4" noValidate onSubmit={submit}>
+              {!forward && senders.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <span id="mail-compose-from-label" className={label}>From</span>
+                  {senders.length > 1
+                    ? (
+                      <SelectControl id="mail-compose-from" aria-labelledby="mail-compose-from-label" aria-describedby="mail-compose-from-name" className={cn(fieldClass, "[&>span]:min-w-0 [&>span]:truncate")} value={from}
+                        onValueChange={(next) => setDraft((d) => ({ ...d, from: next }))}>
+                        {senders.map((a) => <option key={a} value={a}>{a}</option>)}
+                      </SelectControl>
+                    )
+                    : <p className="text-[15px] text-ink">{from}</p>}
+                  <p id="mail-compose-from-name" className="text-[13px] text-air-muted">It goes out as “{senderName(from)}”.</p>
+                </div>
+              )}
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="mail-compose-to" className={label}>To</label>
                 <input {...field("to")} autoComplete="off" inputMode="email" required placeholder="name@example.com, another@example.com" />

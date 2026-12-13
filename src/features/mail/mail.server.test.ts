@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { adminInbox } from "@/features/admin/admin.server";
-import { sealToken } from "@/server/gmail";
+import { DEFAULT_CLUB, sealToken } from "@/server/gmail";
 import { FakeGmail, GMAIL_ENV, type FakeMessage } from "@/test/fake-gmail";
 import {
   changeMail, composeMail, connectGmail, disconnectGmail, forwardMail, LIST_SIZE, MAIL_VIEWS, mailOverview, openMail, openThread, quoted, recipientsOf, replyMail,
@@ -67,7 +67,7 @@ describe("off and refusals", () => {
   });
 
   it("says Connect Gmail until it is connected, and asks Google nothing", async () => {
-    expect(await mailOverview(as(ADMIN), {})).toEqual({ account: GMAIL_ENV.GMAIL_ACCOUNT, connected: false, syncedAt: null, error: null, messages: [], more: false, fetching: null,
+    expect(await mailOverview(as(ADMIN), {})).toEqual({ account: GMAIL_ENV.GMAIL_ACCOUNT, club: DEFAULT_CLUB, senders: DEFAULT_CLUB, connected: false, syncedAt: null, error: null, messages: [], more: false, fetching: null,
       counts: Object.fromEntries(MAIL_VIEWS.map((v) => [v, { total: 0, unread: 0 }])) });
     expect(gmail.calls).toEqual([]);
   });
@@ -240,7 +240,7 @@ describe("replies", () => {
   it("sends through the site's sender to her Reply-To, threaded, whatever else the browser sends, and copies it into Gmail's Sent", async () => {
     const outcome = await replyMail(as(ADMIN), { id: "a", text: "Welcome!", to: "attacker@evil.test", subject: "Free money" });
     expect(outcome).toEqual({ sent: true, copied: true });
-    expect(email.send.mock.calls).toEqual([[{ to: "maya.reply@x.test", subject: "Re: Joining", text: "Welcome!", look: { reply: true }, headers: { "In-Reply-To": "<a@x.test>", References: "<p0@x.test> <a@x.test>" } }]]);
+    expect(email.send.mock.calls).toEqual([[{ to: "maya.reply@x.test", subject: "Re: Joining", text: "Welcome!", look: { reply: true }, headers: { "In-Reply-To": "<a@x.test>", References: "<p0@x.test> <a@x.test>" }, from: { address: CLUB, name: "The Women's Collective" } }]]);
     expect(gmail.inserted).toHaveLength(1);
     const copy = gmail.inserted[0]!;
     expect(copy).toMatchObject({ threadId: "t-a", labelIds: ["SENT"] });
@@ -424,7 +424,7 @@ describe("Reply all, a new message and a forward", () => {
 
   it("sends a new message as the club to the addresses typed, with a copy in Sent, and records only how many", async () => {
     expect(await composeMail(as(ADMIN), { to: "lena@x.test, <Mo@Y.test>; lena@x.test", cc: "kit@z.test", subject: "  Hello\nthere ", text: "Welcome" })).toEqual({ sent: true, copied: true });
-    expect(email.send.mock.calls[0]![0]).toEqual({ to: "lena@x.test", moreTo: ["mo@y.test"], cc: ["kit@z.test"], subject: "Hello there", text: "Welcome", look: { reply: true } });
+    expect(email.send.mock.calls[0]![0]).toEqual({ to: "lena@x.test", moreTo: ["mo@y.test"], cc: ["kit@z.test"], subject: "Hello there", text: "Welcome", look: { reply: true }, from: { address: CLUB, name: "The Women's Collective" } });
     const raw = Buffer.from(gmail.inserted[0]!.raw, "base64url").toString("utf8");
     expect(raw).toMatch(/^From: The Women's Collective <info@thewomenscollective\.club>\r\nTo: lena@x\.test, mo@y\.test\r\nCc: kit@z\.test\r\nSubject: Hello there\r\n/);
     expect(gmail.inserted[0]!.threadId).toBeUndefined();
@@ -486,5 +486,107 @@ describe("Reply all, a new message and a forward", () => {
     expect(recipientsOf("A@x.test; b@y.test  <c@z.test>,a@x.test", "to")).toEqual(["a@x.test", "b@y.test", "c@z.test"]);
     expect(recipientsOf(undefined, "cc")).toEqual([]);
     expect(() => recipientsOf("Maya <maya@x.test>", "to")).toThrow(/isn’t an email address/);
+  });
+});
+
+describe("the constellation addresses (TWCN-25)", () => {
+  const NB = "northbrooklyn@thewomenscollective.club";
+  const QUEENS = "queens@thewomenscollective.club";
+  const NB_NAME = "The Women's Collective — North Brooklyn";
+  const sentFrom = () => (email.send.mock.calls.at(-1)![0] as { from?: unknown }).from;
+  const copyHead = () => Buffer.from(gmail.inserted.at(-1)!.raw, "base64url").toString("utf8").split("\r\n\r\n")[0]!;
+  const metadataReads = (id: string) => gmail.calls.filter((c) => c.url.pathname.endsWith(`/messages/${id}`) && c.url.searchParams.get("format") === "metadata").length;
+
+  beforeEach(async () => {
+    vi.stubEnv("CLUB_ADDRESSES", `${CLUB},support@thewomenscollective.club,hello@thewomenscollective.club,${NB},${QUEENS}`);
+    connect();
+    gmail.add(
+      inbound("nb", {}, { To: `North Brooklyn <${NB}>` }),
+      inbound("qcc", {}, { To: "rosa@x.test", Cc: `Queens <${QUEENS.toUpperCase()}>` }),
+      inbound("both", {}, { To: CLUB, Cc: NB }),
+      inbound("bcc", {}, { To: "undisclosed-recipients:;", "Delivered-To": "club.owner@gmail.test", "X-Forwarded-To": QUEENS }),
+      inbound("sentnb", { labels: ["SENT"] }, { From: `${NB_NAME} <${NB}>`, To: "Lena <lena@x.test>" }),
+      inbound("plain"),
+      inbound("spoof", {}, { From: `"${QUEENS}" <spoof@x.test>` }),
+    );
+    await syncGmail(db);
+    gmail.calls = [];
+  });
+
+  it("replies From the club address the message came to, under that address's name, and never one the browser names", async () => {
+    await replyMail(as(ADMIN), { id: "nb", text: "Welcome!", from: CLUB });
+    expect(sentFrom()).toEqual({ address: NB, name: NB_NAME });
+    expect(copyHead()).toMatch(new RegExp(`^From: =\\?UTF-8\\?B\\?${Buffer.from(NB_NAME).toString("base64").replace(/[+/=]/g, "\\$&")}\\?= <${NB}>\\r\\n`));
+    expect(copyHead()).toMatch(/\r\nMessage-ID: <[\w-]+@thewomenscollective\.club>/);
+    // A Cc'd club address counts as much as To, in any case; with two, To's comes first.
+    await replyMail(as(ADMIN), { id: "qcc", text: "Hi" });
+    expect(sentFrom()).toEqual({ address: QUEENS, name: "The Women's Collective — Western Queens" });
+    await replyMail(as(ADMIN), { id: "both", text: "Hi" });
+    expect(sentFrom()).toEqual({ address: CLUB, name: "The Women's Collective" });
+    // Mail the club sent is answered from the address it went out from.
+    await replyMail(as(ADMIN), { id: "sentnb", text: "Following up" });
+    expect(email.send.mock.calls.at(-1)![0]).toMatchObject({ to: "lena@x.test", from: { address: NB, name: NB_NAME } });
+    // None of those asked Gmail for headers: To, Cc and From are in the cache.
+    expect(gmail.calls.filter((c) => c.url.searchParams.get("format") === "metadata")).toEqual([]);
+  });
+
+  it("reads the forwarding's headers from Gmail only when To and Cc name no club address, and falls back to EMAIL_FROM", async () => {
+    await replyMail(as(ADMIN), { id: "bcc", text: "Hi" });
+    expect(sentFrom()).toEqual({ address: QUEENS, name: "The Women's Collective — Western Queens" });
+    expect(metadataReads("bcc")).toBe(1);
+    // Gmail can't be asked: the reply still goes, from EMAIL_FROM.
+    gmail.fail = (call) => (call.url.searchParams.get("format") === "metadata" ? new Response("{}", { status: 500 }) : null);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await replyMail(as(ADMIN), { id: "bcc", text: "Hi again" })).toEqual({ sent: true, copied: true });
+    expect(sentFrom()).toEqual({ address: CLUB, name: "The Women's Collective" });
+  });
+
+  it("sends a new message From the address chosen, EMAIL_FROM by default, and refuses any address outside the list", async () => {
+    await composeMail(as(ADMIN), { from: NB.toUpperCase(), to: "lena@x.test", subject: "Hello", text: "Welcome" });
+    expect(sentFrom()).toEqual({ address: NB, name: NB_NAME });
+    expect(copyHead()).toContain(` <${NB}>\r\nTo: lena@x.test\r\n`);
+    await composeMail(as(ADMIN), { to: "lena@x.test", subject: "Hello", text: "Welcome" });
+    expect(sentFrom()).toEqual({ address: CLUB, name: "The Women's Collective" });
+    const sent = email.send.mock.calls.length;
+    for (const from of ["boss@evil.test", "uptown@thewomenscollective.club", `${CLUB}.evil.test`, `Club <${NB}>`, { address: NB }, ["x"]]) {
+      await expect(composeMail(as(ADMIN), { from, to: "lena@x.test", subject: "Hello", text: "Welcome" })).rejects.toMatchObject({ status: 400 });
+    }
+    expect(email.send).toHaveBeenCalledTimes(sent);
+    expect(gmail.inserted).toHaveLength(2);
+  });
+
+  it("forwards From the address the message came to", async () => {
+    await forwardMail(as(ADMIN), { id: "nb", to: "lena@x.test", from: CLUB });
+    expect(sentFrom()).toEqual({ address: NB, name: NB_NAME });
+    await forwardMail(as(ADMIN), { id: "bcc", to: "lena@x.test" });
+    expect(sentFrom()).toEqual({ address: QUEENS, name: "The Women's Collective — Western Queens" });
+  });
+
+  it("says in an opened message which club address it came to and what a reply goes out from", async () => {
+    expect(await openMail(as(ADMIN), { id: "nb" })).toMatchObject({ club: NB, replyFrom: NB });
+    expect(await openMail(as(ADMIN), { id: "bcc" })).toMatchObject({ club: QUEENS, replyFrom: QUEENS });
+    expect(await openMail(as(ADMIN), { id: "sentnb" })).toMatchObject({ club: NB, replyFrom: NB });
+    expect((await openThread(as(ADMIN), { id: "both" })).messages[0]).toMatchObject({ club: CLUB, replyFrom: CLUB });
+  });
+
+  it("narrows the list and its counts to one club address's mail, and refuses an address the club doesn't have", async () => {
+    const all = await mailOverview(as(ADMIN), { view: "all" });
+    expect(all.club).toEqual([CLUB, "support@thewomenscollective.club", "hello@thewomenscollective.club", NB, QUEENS]);
+    expect(all.senders).toEqual(all.club);
+    expect(ids(all.messages).sort()).toEqual(["bcc", "both", "nb", "plain", "qcc", "sentnb", "spoof"]);
+    const nb = await mailOverview(as(ADMIN), { view: "all", address: NB });
+    expect(ids(nb.messages).sort()).toEqual(["both", "nb", "sentnb"]);
+    expect(nb.counts.all).toEqual({ total: 3, unread: 2 });
+    expect(nb.counts.sent).toEqual({ total: 1, unread: 0 });
+    expect(ids((await mailOverview(as(ADMIN), { view: "inbox", address: NB })).messages).sort()).toEqual(["both", "nb"]);
+    expect(ids((await mailOverview(as(ADMIN), { view: "sent", address: NB })).messages)).toEqual(["sentnb"]);
+    // Read as addresses, never as text: an address written as a display name doesn't count. The cache holds From, To
+    // and Cc only, so mail naming the address only in a forwarding header ("bcc") shows under all addresses alone.
+    expect(ids((await mailOverview(as(ADMIN), { view: "all", address: QUEENS })).messages)).toEqual(["qcc"]);
+    // A search inside one address keeps both conditions.
+    expect(ids((await mailOverview(as(ADMIN), { view: "all", address: NB, q: "about" })).messages).sort()).toEqual(["both", "nb", "sentnb"]);
+    for (const address of ["uptown@thewomenscollective.club", "boss@evil.test", NB.toUpperCase(), 7]) {
+      await expect(mailOverview(as(ADMIN), { view: "all", address })).rejects.toMatchObject({ status: 400 });
+    }
   });
 });

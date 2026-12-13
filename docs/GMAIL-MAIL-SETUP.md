@@ -78,10 +78,13 @@ so the last never happens while it runs.
   in Gmail reach the site within a minute. Nothing is ever deleted for good: Gmail empties its own Trash after 30 days.
   The release that added Star and the Spam and Trash mailboxes copies the last 180 days once more on its first sync, at
   the same quota-paced rate (the Mail tab says how many of how many are in meanwhile, and keeps showing what it had).
-- Replies go out through the site's own sender as `EMAIL_FROM` (Cloudflare Email Sending, as all the site's mail), in the
-  same thread, and a copy is put in her Gmail's Sent. If Gmail refuses the copy, the reply has still gone and is not
+- Replies go out through the site's own sender (Cloudflare Email Sending, as all the site's mail) From the club address
+  the message came to (else `EMAIL_FROM`), under that address's name, in the same thread, and a copy is put in her Gmail's Sent. If Gmail refuses the copy, the reply has still gone and is not
   sent again; the admin is told the copy is missing. Reply all, a new message (**Compose**) and **Forward** (with the
-  original's attachments, up to 10 MB) go the same way, to any address typed, at most 50 at once.
+  original's attachments, up to 10 MB) go the same way, to any address typed, at most 50 at once; Compose lets her pick
+  which club address it comes from, and the list can be narrowed to one club address. Cloudflare Email Sending allows any
+  From on a domain onboarded for sending, so a new address in `CLUB_ADDRESSES` on that domain needs no Cloudflare step
+  to send; to receive it needs its Email Routing rule to the club Gmail.
 - Every open, change, reply, new message and forward is in /admin's Activity, by id and count only.
 
 ## To verify with the real account

@@ -1,7 +1,7 @@
 // Admin Mail's text and copies (design TWCN-17 §1, §6): the club rule, text only from any mail, and the Sent copy.
 import { describe, expect, it } from "vitest";
 import { addressesIn, clubQuery, headerMap, isClubMail, searchWords } from "./club";
-import { attachmentsOf, encodeWord, htmlToText, rawCopy, textOf } from "./mime";
+import { attachmentsOf, encodeWord, htmlToText, mailbox, rawCopy, textOf } from "./mime";
 
 const b64 = (s: string) => Buffer.from(s).toString("base64url");
 const CLUB = ["info@club.test", "support@club.test"];
@@ -75,5 +75,14 @@ describe("the Sent copy", () => {
     expect(raw).toContain(`--twc-fclubtest\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from("FYI").toString("base64")}`);
     expect(raw).toContain(`Content-Disposition: attachment; filename="cv _final_.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\n${Buffer.from("%PDF-1").toString("base64")}`);
     expect(raw.endsWith("--twc-fclubtest--\r\n")).toBe(true);
+  });
+
+  it("writes a sender's name plain, quoted or as RFC 2047 by what it holds, the address always bare (TWCN-25)", () => {
+    expect(mailbox("The Women's Collective", "info@club.test")).toBe("The Women's Collective <info@club.test>");
+    expect(mailbox("Club, \"NY\"", "info@club.test")).toBe('"Club, \\"NY\\"" <info@club.test>');
+    expect(mailbox("The Women's Collective — North Brooklyn", "nb@club.test")).toBe(`=?UTF-8?B?${Buffer.from("The Women's Collective — North Brooklyn").toString("base64")}?= <nb@club.test>`);
+    expect(mailbox(" ", "info@club.test")).toBe("info@club.test");
+    const raw = Buffer.from(rawCopy({ from: "nb@club.test", fromName: "TWC — NB", to: "maya@x.test", subject: "Hi", text: "Hi", date: new Date("2026-12-08T12:00:00Z"), messageId: "<m@club.test>" }), "base64url").toString("utf8");
+    expect(raw.startsWith(`From: =?UTF-8?B?${Buffer.from("TWC — NB").toString("base64")}?= <nb@club.test>\r\nTo: maya@x.test\r\n`)).toBe(true);
   });
 });

@@ -73,10 +73,10 @@ export const useReplyMail = () => {
   return useMutation({ ...sending, mutationFn: (data: { id: string; text: string; all?: boolean }) => replyMailFn({ data }), onSuccess: refresh });
 };
 
-/** A new message from the club's address; it shows in Sent once Gmail's copy is in. */
+/** A new message from one of the club's addresses; it shows in Sent once Gmail's copy is in. */
 export const useComposeMail = () => {
   const refresh = useRefresh();
-  return useMutation({ ...sending, mutationFn: (data: { to: string; cc?: string; subject: string; text: string }) => composeMailFn({ data }), onSuccess: refresh });
+  return useMutation({ ...sending, mutationFn: (data: { from?: string; to: string; cc?: string; subject: string; text: string }) => composeMailFn({ data }), onSuccess: refresh });
 };
 
 export const useForwardMail = () => {

@@ -8,7 +8,7 @@ import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } fro
 import { Menu, MenuContent, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { cn, initials } from "@/index";
+import { cn, initials, SelectControl } from "@/index";
 import { linkClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
@@ -25,6 +25,7 @@ import { MailReader, type Draft } from "./MailReader";
 import { ComposeDialog } from "./MailCompose";
 import { draftKey, hasWords, type ComposeDraft, type ComposeWhat, type Source } from "./drafts";
 import { useBelowXl, useFitToScreen, useNarrow } from "./narrow";
+import { shortAddress } from "./senders";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const when = (iso: string) => (iso ? postedAt(iso) : "");
@@ -60,6 +61,7 @@ export function MailPanel() {
   const [typed, setTyped] = React.useState("");
   const [q, setQ] = React.useState("");
   const [order, setOrder] = React.useState<MailOrder>("newest");
+  const [address, setAddress] = React.useState("");
   const [openId, setOpenId] = React.useState<string | null>(null);
   const [compose, setCompose] = React.useState<ComposeWhat | null>(null);
   // Unsent replies live here, by conversation, so reading another one, searching or changing mailbox keeps them; so do
@@ -76,7 +78,9 @@ export function MailPanel() {
     const wait = setTimeout(() => setQ(typed.trim()), 400);
     return () => clearTimeout(wait);
   }, [typed]);
-  const filter: MailFilter = { view, threads: true, ...(q ? { q } : {}), ...(show === "unread" ? { unread: true } : {}), ...(order === "oldest" ? { order } : {}) };
+  const filter: MailFilter = {
+    view, threads: true, ...(q ? { q } : {}), ...(show === "unread" ? { unread: true } : {}), ...(order === "oldest" ? { order } : {}), ...(address ? { address } : {}),
+  };
   const overview = useQuery(mailOverviewQuery(filter));
   const data = overview.data;
   const draftFor = (key: string): Draft => ({
@@ -85,8 +89,9 @@ export function MailPanel() {
     clearDraft: (sent) => setDrafts((all) => (all[key] === sent ? { ...all, [key]: "" } : all)),
   });
   const state: MailState = {
-    view, show, typed, q, order, openId,
+    view, show, typed, q, order, address, openId,
     pickView: (next) => { setView(next); setOpenId(null); },
+    pickAddress: (next) => { setAddress(next); setOpenId(null); },
     setShow, setTyped, search: () => setQ(typed.trim()), setOrder, open: setOpenId,
     compose: () => setCompose({ kind: "compose" }),
     // Forward is the newest message's, unless a Forward was kept for an earlier one (a reply has come in since): that one
@@ -115,7 +120,7 @@ export function MailPanel() {
             </>
           )}
       {compose && (
-        <ComposeDialog key={draftKey(compose)} what={compose} kept={kept[draftKey(compose)]} onDirty={setEditing} onClose={(keep) => {
+        <ComposeDialog key={draftKey(compose)} what={compose} senders={data?.senders ?? []} kept={kept[draftKey(compose)]} onDirty={setEditing} onClose={(keep) => {
           const at = draftKey(compose);
           setKept((all) => {
             const next = { ...all };
@@ -131,9 +136,10 @@ export function MailPanel() {
   );
 }
 
+/** `address`: the one club address the list is narrowed to, "" for all of them. */
 type MailState = {
-  view: MailView; show: Show; typed: string; q: string; order: MailOrder; openId: string | null;
-  pickView: (view: MailView) => void; setShow: (show: Show) => void; setTyped: (typed: string) => void; search: () => void;
+  view: MailView; show: Show; typed: string; q: string; order: MailOrder; address: string; openId: string | null;
+  pickView: (view: MailView) => void; pickAddress: (address: string) => void; setShow: (show: Show) => void; setTyped: (typed: string) => void; search: () => void;
   setOrder: (order: MailOrder) => void; open: (id: string | null) => void; compose: () => void;
   forward: (subject: string, messages: Source[]) => void; draftFor: (key: string) => Draft;
 };
@@ -343,21 +349,36 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
           <TabsTab value="unread" className={tabClass(state.show === "unread")}>Unread{unread > 0 ? ` (${unread})` : ""}</TabsTab>
         </TabsList>
       </div>
-      <div className="flex items-center gap-2 border-b border-air-rule px-4 py-3">
-        <form role="search" className="relative min-w-0 flex-1" onSubmit={(e) => { e.preventDefault(); state.search(); }}>
+      <div className="flex flex-wrap items-center gap-2 border-b border-air-rule px-4 py-3">
+        <form role="search" className="relative min-w-28 flex-1" onSubmit={(e) => { e.preventDefault(); state.search(); }}>
           <label htmlFor="mail-search" className="sr-only">Search the club’s mail</label>
           <Icon name="search" className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-app-muted" />
           <input id="mail-search" type="search" value={state.typed} maxLength={200} autoComplete="off" placeholder="Search mail"
             onChange={(e) => state.setTyped(e.currentTarget.value)}
             className={cn("h-11 w-full rounded-full bg-air-paper pr-4 pl-10 text-sm text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] placeholder:text-app-muted lg:h-9", ring)} />
         </form>
-        <SortMenu order={state.order} onOrder={state.setOrder} />
+        <div className="ml-auto flex min-w-0 items-center gap-2">
+          {overview.club.length > 1 && <AddressPicker club={overview.club} address={state.address} onPick={state.pickAddress} />}
+          <SortMenu order={state.order} onOrder={state.setOrder} />
+        </div>
       </div>
       <TabsPanel value="all" className="flex min-h-0 flex-1 flex-col">{state.show === "all" && list}</TabsPanel>
       <TabsPanel value="unread" className="flex min-h-0 flex-1 flex-col">{state.show === "unread" && list}</TabsPanel>
     </Tabs>
   );
 }
+
+/** Narrows the list to one of the club's addresses (its mail: that address in From, To or Cc), or shows them all. */
+function AddressPicker({ club, address, onPick }: { club: readonly string[]; address: string; onPick: (address: string) => void }) {
+  return (
+    <SelectControl aria-label="Club address" value={address || ALL_ADDRESSES} onValueChange={(next) => onPick(next === ALL_ADDRESSES ? "" : next)}
+      className={cn("h-11 max-w-40 min-w-0 shrink-0 rounded-full bg-air-paper px-4 text-[13px] font-semibold text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] hover:bg-air-tint lg:h-9 [&>span]:min-w-0 [&>span]:truncate", ring)}>
+      <option value={ALL_ADDRESSES}>All addresses</option>
+      {club.map((a) => <option key={a} value={a}>{shortAddress(a, club)}</option>)}
+    </SelectControl>
+  );
+}
+const ALL_ADDRESSES = "all";
 
 function SortMenu({ order, onOrder }: { order: MailOrder; onOrder: (order: MailOrder) => void }) {
   const label = ORDERS.find((o) => o.value === order)!.label;
@@ -394,7 +415,7 @@ function MailList({ overview, state, focusRow }: { overview: MailOverview; state
     list.current?.querySelector<HTMLButtonElement>(`button[data-row="${CSS.escape(id)}"]`)?.focus();
   }, [focusRow]);
   if (rows.length === 0) {
-    return <Empty icon="inbox" title="No messages" line={state.q ? `Nothing here matches “${state.q}”.` : overview.fetching ? "Still bringing the mail in from Gmail…" : state.show === "unread" ? "Nothing unread here." : "This mailbox is empty."} />;
+    return <Empty icon="inbox" title="No messages" line={state.q ? `Nothing here matches “${state.q}”.` : overview.fetching ? "Still bringing the mail in from Gmail…" : state.address ? `Nothing for ${state.address} here.` : state.show === "unread" ? "Nothing unread here." : "This mailbox is empty."} />;
   }
   const move = (e: React.KeyboardEvent) => {
     const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button[data-row]") ?? [])];

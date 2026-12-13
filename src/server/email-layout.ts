@@ -167,7 +167,8 @@ function preheader(blocks: Block[]): string {
 const contactAddress = () => process.env.EMAIL_FROM || "info@thewomenscollective.club";
 
 /** The mail's HTML part. `logoSrc` stands in for the inline attachment's `cid:` address (the preview's own copy). */
-export function emailHtml(mail: { to: string; subject: string; text: string; look?: Look }, options: { logoSrc?: string } = {}): string {
+/** `contact`: the address it is sent from when it isn't EMAIL_FROM (an admin Mail send), which the footer offers instead. */
+export function emailHtml(mail: { to: string; subject: string; text: string; look?: Look; contact?: string }, options: { logoSrc?: string } = {}): string {
   const look = mail.look ?? {};
   const { blocks, footer } = parseText(mail.text);
   // One button: the first link line (a bare address only with the look's label), never in a summary or a reply.
@@ -231,7 +232,7 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
   const heading = look.reply ? ""
     : `<h1 class="ink" style="margin:0 0 20px;font-family:${SERIF};font-size:34px;line-height:1.12;font-weight:400;color:${C.ink}">${esc(mail.subject)}</h1>`;
   const why = kind && group && isRequired(kind) ? DEFAULTS[group].required?.reason : undefined;
-  const contact = contactAddress();
+  const contact = mail.contact || contactAddress();
   const foot = [
     ...footer.map((f) => `<p class="muted" style="${FL}">${link(f.url, esc(f.label), `color:${C.muted};${TAP}`)}</p>`),
     why ? `<p class="muted" style="${F}">${esc(why)}</p>` : "",

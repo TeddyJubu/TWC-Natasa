@@ -72,8 +72,19 @@ export function encodeWord(value: string): string {
   return `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
 }
 
+/** A From line's mailbox: the name as it is when it is plain words, quoted when it holds other ASCII, RFC 2047 when it
+ *  isn't ASCII, and the address always bare in angle brackets. */
+export function mailbox(name: string, address: string): string {
+  const clean = name.replace(/[\r\n]+/g, " ").trim();
+  if (!clean) return address;
+  if (/^[\w!#$%&'*+/=?^`{|}~ -]+$/.test(clean)) return `${clean} <${address}>`;
+  if (/^[\x20-\x7e]*$/.test(clean)) return `"${clean.replace(/["\\]/g, "\\$&")}" <${address}>`;
+  return `${encodeWord(clean)} <${address}>`;
+}
+
+/** `fromName`: the display name the copy's From carries (senders.ts), the address then written bare. */
 export type Copy = {
-  from: string; to: string; cc?: string; subject: string; text: string; date: Date; messageId: string; inReplyTo?: string; references?: string;
+  from: string; fromName?: string; to: string; cc?: string; subject: string; text: string; date: Date; messageId: string; inReplyTo?: string; references?: string;
   files?: { name: string; type: string; data: Buffer }[];
 };
 
@@ -83,7 +94,7 @@ const quotedName = (name: string) => name.replace(/[\r\n"\\]/g, "_");
 /** The mail as Gmail's messages.insert takes it: RFC 822, base64url, plain text in UTF-8, and a forward's files. */
 export function rawCopy(m: Copy): string {
   const head = [
-    `From: ${encodeWord(m.from)}`, `To: ${encodeWord(m.to)}`, ...(m.cc ? [`Cc: ${encodeWord(m.cc)}`] : []), `Subject: ${encodeWord(m.subject)}`,
+    `From: ${m.fromName ? mailbox(m.fromName, m.from) : encodeWord(m.from)}`, `To: ${encodeWord(m.to)}`, ...(m.cc ? [`Cc: ${encodeWord(m.cc)}`] : []), `Subject: ${encodeWord(m.subject)}`,
     `Date: ${m.date.toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: ${m.messageId}`, ...(m.inReplyTo ? [`In-Reply-To: ${m.inReplyTo}`] : []), ...(m.references ? [`References: ${m.references}`] : []),
     "MIME-Version: 1.0",

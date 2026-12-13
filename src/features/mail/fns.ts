@@ -62,7 +62,7 @@ export const openThreadFn = createServerFn({ method: "POST" })
   });
 
 export const composeMailFn = createServerFn({ method: "POST" })
-  .validator(pass<{ to: string; cc?: string; subject: string; text: string }>)
+  .validator(pass<{ from?: string; to: string; cc?: string; subject: string; text: string }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./mail.server")]);
     return serve((c) => m.composeMail(c, data));
