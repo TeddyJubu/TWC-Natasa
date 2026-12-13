@@ -15,6 +15,7 @@ import { errorWords, sentWords } from "./words";
 import { namesLine, person } from "./people";
 import { useNarrow } from "./narrow";
 import { senderName } from "./senders";
+import { ClubMark } from "./ClubMark";
 import type { Source } from "./drafts";
 
 /** A reply's unsent text, kept by the panel; `clearDraft` empties it after a send unless it has changed since. */
@@ -180,8 +181,8 @@ function ClubAddress({ address, sent }: { address: string; sent: boolean }) {
   return (
     <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-app-muted">
       {sent ? "Sent from" : "Came to"}
-      <span className="inline-flex min-w-0 items-center gap-1 rounded-full bg-air-tint px-2 py-0.5 font-semibold text-ink">
-        <Icon name="mail" className="size-3 shrink-0" /><span className="min-w-0">{address.split("@")[0]}@<wbr />{address.split("@").slice(1).join("@")}</span>
+      <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-air-tint py-0.5 pr-2 pl-0.5 font-semibold text-ink">
+        <ClubMark address={address} className="size-4" /><span className="min-w-0">{address.split("@")[0]}@<wbr />{address.split("@").slice(1).join("@")}</span>
       </span>
     </p>
   );
@@ -200,7 +201,7 @@ function ReplyBox({ latest, all, setAll, box, draft: text, setDraft: setText, cl
       reply.mutateAsync({ id: latest.id, text, all }).then(() => clearDraft(text), () => undefined);
     }}>
       <label htmlFor={fieldId} className="text-[13px] wrap-anywhere text-app-muted">
-        Reply to <span className="font-semibold text-ink">{latest.replyTo}</span> from <span className="font-semibold text-ink">{latest.replyFrom}</span>
+        Reply to <span className="font-semibold text-ink">{latest.replyTo}</span> from <ClubMark address={latest.replyFrom} className="inline size-4 align-[-3px]" /> <span className="font-semibold text-ink">{latest.replyFrom}</span>
       </label>
       {all && <p id={`${fieldId}-cc`} className="-mt-1 text-[13px] break-all text-app-muted">Cc: <span className="text-ink">{latest.replyAllCc.join(", ")}</span></p>}
       <textarea ref={box} id={fieldId} value={text} rows={3} maxLength={10_000} onChange={(e) => setText(e.currentTarget.value)}

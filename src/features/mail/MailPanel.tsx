@@ -26,6 +26,7 @@ import { ComposeDialog } from "./MailCompose";
 import { draftKey, hasWords, type ComposeDraft, type ComposeWhat, type Source } from "./drafts";
 import { useBelowXl, useFitToScreen, useNarrow } from "./narrow";
 import { shortAddress } from "./senders";
+import { ClubMark } from "./ClubMark";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const when = (iso: string) => (iso ? postedAt(iso) : "");
@@ -372,7 +373,8 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
 function AddressPicker({ club, address, onPick }: { club: readonly string[]; address: string; onPick: (address: string) => void }) {
   return (
     <SelectControl aria-label="Club address" value={address || ALL_ADDRESSES} onValueChange={(next) => onPick(next === ALL_ADDRESSES ? "" : next)}
-      className={cn("h-11 max-w-40 min-w-0 shrink-0 rounded-full bg-air-paper px-4 text-[13px] font-semibold text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] hover:bg-air-tint lg:h-9 [&>span]:min-w-0 [&>span]:truncate", ring)}>
+      icon={(a) => (a === ALL_ADDRESSES ? null : <ClubMark address={a} />)}
+      className={cn("h-11 max-w-48 min-w-0 shrink-0 rounded-full bg-air-paper px-4 text-[13px] font-semibold text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] hover:bg-air-tint lg:h-9 [&>span]:min-w-0 [&>span]:truncate", ring)}>
       <option value={ALL_ADDRESSES}>All addresses</option>
       {club.map((a) => <option key={a} value={a}>{shortAddress(a, club)}</option>)}
     </SelectControl>

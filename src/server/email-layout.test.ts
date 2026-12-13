@@ -65,6 +65,16 @@ describe("every email in the layout", () => {
     }
   });
 
+  it("puts a constellation address's own logo, at the club logo's size, in the header of what it sends, and nothing else changes (TWCN-27)", () => {
+    const letter = emailSamples().find((s) => s.name === "mail.reply")!.mail;
+    const from = (sender: string) => emailHtml({ ...letter, contact: sender, sender });
+    const queens = from("queens@thewomenscollective.club");
+    expect([...queens.matchAll(/\bsrc="([^"]+)"/g)].map((m) => m[1])).toEqual(["cid:twc-logo-wq"]);
+    expect(queens).toContain('width="168" height="88" alt="The Women’s Collective — Western Queens"');
+    expect(queens.replace("cid:twc-logo-wq", "cid:twc-logo").replace(" — Western Queens", "").replaceAll("queens@", "hello@")).toBe(from("hello@thewomenscollective.club"));
+    expect(emailHtml(letter, { logoSrc: "data:image/png;base64,AA" })).toContain('src="data:image/png;base64,AA"');
+  });
+
   it("keeps the one-click unsubscribe and settings links of an optional mail, in its footer, and none in a required one", () => {
     for (const { name, kind, mail } of emailSamples()) {
       const html = emailHtml(mail);

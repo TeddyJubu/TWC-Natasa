@@ -2,11 +2,11 @@
 // Cloudflare Email Sending API. Without CF_EMAIL_ACCOUNT_ID / CF_EMAIL_API_TOKEN nothing is sent: in development
 // the email (and its link) is printed to the server console instead; in production it is simply not-configured.
 // Each mail goes as its plain text, as written, and as the same words in the club's HTML layout (email-layout.ts),
-// with the logo as an inline attachment (email-logo.ts).
+// with the logo as an inline attachment (email-logo.ts): the club's, or a constellation address's own (TWCN-27).
 
 import { appUrl } from "./config";
 import { emailHtml, type Look } from "./email-layout";
-import { EMAIL_LOGO, EMAIL_LOGO_PNG_BASE64 } from "./email-logo";
+import { emailLogo } from "./email-logo";
 
 /**
  * `headers`, each on Cloudflare's allowlist: threading for a reply from admin Mail (design TWCN-17 §1), and an optional
@@ -58,8 +58,11 @@ function failed(status: number | "none", why: string | undefined): EmailResult {
   return { sent: false, reason: "send-failed" };
 }
 
-/** The logo, as Cloudflare Email Sending takes an inline image: referenced from the HTML by its content id. */
-const LOGO_ATTACHMENT = { content: EMAIL_LOGO_PNG_BASE64, content_id: EMAIL_LOGO.cid, disposition: "inline", filename: EMAIL_LOGO.filename, type: EMAIL_LOGO.type } as const;
+/** The header logo of a mail From `from`, as Cloudflare Email Sending takes an inline image: referenced from the HTML by its content id. */
+const logoAttachment = (from?: string) => {
+  const logo = emailLogo(from);
+  return { content: logo.base64, content_id: logo.cid, disposition: "inline", filename: logo.filename, type: logo.type } as const;
+};
 
 export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, attachments, from }: Email): Promise<EmailResult> {
   const accountId = env("CF_EMAIL_ACCOUNT_ID");
@@ -71,7 +74,7 @@ export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, 
   // The layout never stops a mail: if it fails, the plain text goes alone.
   let html: string | undefined;
   try {
-    html = emailHtml({ to, subject, text, look, ...(from ? { contact: from.address } : {}) });
+    html = emailHtml({ to, subject, text, look, ...(from ? { contact: from.address, sender: from.address } : {}) });
   } catch {
     html = undefined;
   }
@@ -83,7 +86,7 @@ export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, 
       body: JSON.stringify({
         from: from ? { address: from.address, ...(from.name ? { name: from.name } : {}) } : siteFrom(), to: [to, ...(moreTo ?? [])], ...(cc?.length ? { cc } : {}), subject, text, ...(html ? { html } : {}),
         ...(headers && Object.keys(headers).length ? { headers } : {}),
-        ...(html || attachments?.length ? { attachments: [...(html ? [LOGO_ATTACHMENT] : []), ...(attachments ?? []).map((a) => ({ ...a, disposition: "attachment" }))] } : {}),
+        ...(html || attachments?.length ? { attachments: [...(html ? [logoAttachment(from?.address)] : []), ...(attachments ?? []).map((a) => ({ ...a, disposition: "attachment" }))] } : {}),
       }),
       signal,
     });
