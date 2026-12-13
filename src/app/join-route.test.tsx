@@ -527,7 +527,7 @@ describe("plain /join", () => {
 
   it("names the chosen area above the form and offers the others", () => {
     renderSignedOut();
-    expect(screen.getByText("North Brooklyn").tagName).toBe("B");
+    expect(within(screen.getByRole("main")).getByText("North Brooklyn").tagName).toBe("B");
     expect(screen.getByRole("link", { name: "Switch to Queens" })).toBeTruthy();
   });
 });

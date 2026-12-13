@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcSet } from "@/index";
 import { viewerQuery } from "@/features/members/queries";
 import { previewOn } from "@/app/site-preview";
+import { INSTAGRAM } from "@/app/social";
 import { JOIN_CLASS, JoinButton } from "./twc";
 
 /**
@@ -167,8 +168,8 @@ const FOOTER: SiteLink[] = [
   { label: "Contact", to: "/contact" },
 ];
 
-/** Site footer, the canvas's `.twc-footer`: a giant "find your people." over four Plex Mono columns (the serif wordmark,
- *  the five constellations, the Collective's pages, the small print). No legal links until the pages exist again
+/** Site footer, the canvas's `.twc-footer`: a giant "find your people." over four Plex Mono columns (the serif wordmark
+ *  with the club's Instagram accounts under it, opening in a new tab, the five constellations, the Collective's pages, the small print). No legal links until the pages exist again
  *  (docs/LEGAL-PAGES-REQUIRED.md). The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
  *  PIN, its links load from the server while the PIN is on: a router Link would draw the unpublished site in the
  *  browser, past the PIN. Once SITE_PIN is unset they are router Links like any page's. */
@@ -182,6 +183,10 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
         <div>
           <p className="twc-footer__wm">The Women’s <i>Collective</i></p>
           <p className="mt-2">A local-first network of women in business, one neighborhood at a time.</p>
+          <p className="mt-2">Instagram</p>
+          <nav aria-label="Instagram">
+            {INSTAGRAM.map((ig) => <a key={ig.href} href={ig.href} target="_blank" rel="noopener noreferrer" aria-label={`Instagram: ${ig.label}`}>{ig.label}</a>)}
+          </nav>
         </div>
         <div>
           <p>Constellations</p>

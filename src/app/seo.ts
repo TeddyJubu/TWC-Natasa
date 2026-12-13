@@ -1,5 +1,6 @@
 // Absolute-URL SEO tags (canonical, og:url, og:image) from an optional site URL.
 // Pure: every function returns nothing rather than a relative or guessed absolute URL.
+import { INSTAGRAM } from "./social";
 
 /**
  * The site's origin (absolute http(s), no path), or undefined if missing or invalid. Assets are served
@@ -106,7 +107,8 @@ export function breadcrumbLd(site: string, trail: readonly (readonly [name: stri
 
 /**
  * The collective as an Organization: only facts the site states (its name, the home description, Western Queens,
- * its founder, the constellation star). No sameAs: the site links no social profiles.
+ * its founder, the constellation star). Its sameAs is the club's own Instagram, which the footer links; the constellations'
+ * accounts are not the Organization's profile.
  */
 export function organizationLd(site: string) {
   return {
@@ -118,5 +120,6 @@ export function organizationLd(site: string) {
     description: "A community for women building businesses, careers, creative work, and real relationships close to home in Brooklyn, Queens and Manhattan.",
     areaServed: [{ "@type": "Place", name: "Brooklyn, New York" }, { "@type": "Place", name: "Queens, New York" }, { "@type": "Place", name: "Manhattan, New York" }],
     founder: { "@type": "Person", name: "Nataša Tuohy" },
+    sameAs: [INSTAGRAM[0].href],
   };
 }

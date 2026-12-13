@@ -184,7 +184,7 @@ describe("/ (home) structure", () => {
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 
-  it("describes the collective as an Organization and WebSite, with absolute URLs and no guessed sameAs", () => {
+  it("describes the collective as an Organization and WebSite, with absolute URLs and the club's Instagram as its one sameAs", () => {
     rememberSiteUrl("https://example.com/");
     try {
       const { scripts } = (Route.options.head as () => { scripts: { type: string; children: string }[] })();
@@ -193,7 +193,7 @@ describe("/ (home) structure", () => {
       const graph = JSON.parse(scripts[0].children)["@graph"];
       expect(graph.map((n: { "@type": string }) => n["@type"])).toEqual(["Organization", "WebSite"]);
       expect(graph[0]).toMatchObject({ name: "The Women’s Collective", url: "https://example.com/", logo: "https://example.com/apple-touch-icon.png" });
-      expect(graph[0].sameAs).toBeUndefined();
+      expect(graph[0].sameAs).toEqual(["https://www.instagram.com/thewomenscollective.club"]);
       expect(graph[1].url).toBe("https://example.com/");
     } finally {
       vi.unstubAllEnvs();

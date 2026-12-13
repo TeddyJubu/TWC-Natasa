@@ -3,7 +3,7 @@ import { AREAS } from "@/features/applications/schema";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { rememberPreview } from "@/app/site-preview";
 import { JOIN_CLASS } from "@/app/layout/twc";
@@ -280,6 +280,21 @@ describe("AppFooter", () => {
     render(<AppFooter />);
     expect(screen.getByRole("link", { name: /North Brooklyn · Western Queens/ }).getAttribute("href")).toBe("/constellations");
     expect(screen.getByRole("link", { name: "info@thewomenscollective.club" }).getAttribute("href")).toBe("mailto:info@thewomenscollective.club");
+  });
+
+  it("links the club's three Instagram accounts, each in a new tab and named for Instagram and the account", () => {
+    render(<AppFooter />);
+    const ig = within(screen.getByRole("navigation", { name: "Instagram" })).getAllByRole("link");
+    expect(ig.map((a) => [a.getAttribute("aria-label"), a.textContent, a.getAttribute("href")])).toEqual([
+      ["Instagram: The Women’s Collective", "The Women’s Collective", "https://www.instagram.com/thewomenscollective.club"],
+      ["Instagram: North Brooklyn", "North Brooklyn", "https://www.instagram.com/northbrooklynwomenscollective"],
+      ["Instagram: Western Queens", "Western Queens", "https://www.instagram.com/westernqueenswomenscollective"],
+    ]);
+    for (const a of ig) {
+      expect(a.getAttribute("target")).toBe("_blank");
+      expect(a.getAttribute("rel")).toBe("noopener noreferrer");
+    }
+    expect(screen.getByRole("link", { name: "Instagram: North Brooklyn" })).toBe(ig[1]);
   });
 
   it("carries no legal links while the legal pages are removed", () => {
