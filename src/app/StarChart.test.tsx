@@ -86,6 +86,17 @@ describe("StarChart", () => {
       ["Test Person 1, Greenpoint", "Test Person 2, Greenpoint", "Test Person 4, Greenpoint", "Test Person 3, Williamsburg", "Test Person 5, Williamsburg"]);
   });
 
+  it("a member whose neighborhood has no hub on this chart is left off it: no spark, no count, not in the total", () => {
+    const off = [...MEMBERS, { id: "nb-06", name: "Test Person 6", hood: "Ridgewood", card: true }, { id: "nb-07", name: "Test Person 7", hood: "bushwick ", card: true }];
+    const { hubs, onChart } = chartOf("NB", NB.hoods, true, off);
+    expect(hubs.map((h) => [h.pts.length, h.count])).toEqual([[3, 3], [2, 2], [1, 1]]); // a neighborhood matches whatever its case
+    expect(onChart).toBe(6);
+    const svg = chart(NB, off);
+    expect(svg.querySelectorAll("path.sc-mem")).toHaveLength(6);
+    expect(svg.textContent).not.toContain("Ridgewood");
+    expect(svg.getAttribute("aria-label")).toBe("North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick, 6 members");
+  });
+
   it("a named spark (her card is on the page) is 7.5 and steady; any other is 4.2–7 and one in five twinkles, done within 5 s", () => {
     const named = chartOf("NB", NB.hoods, true, MEMBERS).hubs.flatMap((h) => h.pts);
     expect(named.every((s) => s.r === 7.5 && !s.tw)).toBe(true);

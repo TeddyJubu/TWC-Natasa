@@ -13,11 +13,11 @@ export function StarChart({ id, name, hoods, live, members, hl, onPick }: {
   /** The highlighted member's id (her spark grows in her neighborhood's colour). */ hl?: string | null;
   /** A spark was clicked: show her card. */ onPick?: (id: string) => void;
 }) {
-  const { names, hubs, links, ties } = chartOf(id, hoods, live, members);
+  const { names, hubs, links, ties, onChart } = chartOf(id, hoods, live, members);
   const line = ([x1, y1, x2, y2]: Line, cls: string, key: number) => <line key={key} x1={f(x1)} y1={f(y1)} x2={f(x2)} y2={f(y2)} className={cls} />;
   return (
     <svg className="twc-starchart" viewBox={`0 0 ${W} ${H}`} role="group"
-      aria-label={`${name} constellation: ${names.join(", ")}${members.length ? `, ${plural(members.length)}` : ""}`}>
+      aria-label={`${name} constellation: ${names.join(", ")}${onChart ? `, ${plural(onChart)}` : ""}`}>
       {links.map((l, i) => line(l, "sc-link", i))}
       {ties.map((l, i) => line(l, "sc-tie", i))}
       {hubs.map((h) => (

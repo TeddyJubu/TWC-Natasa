@@ -40,6 +40,7 @@ export function sparkPath(x: number, y: number, r: number) {
   const k = r * 0.16;
   return `M${x} ${f(y - r)}Q${f(x + k)} ${f(y - k)} ${f(x + r)} ${y}Q${f(x + k)} ${f(y + k)} ${x} ${f(y + r)}Q${f(x - k)} ${f(y + k)} ${f(x - r)} ${y}Q${f(x - k)} ${f(y - k)} ${x} ${f(y - r)}Z`;
 }
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const hoodsOf = (hoods: string) => hoods.split(/\s+—\s+/).map((s) => s.trim()).filter(Boolean);
 export const plural = (n: number) => `${n} member${n === 1 ? "" : "s"}`;
 
@@ -49,19 +50,21 @@ type Spark = { x: number; y: number; r: number; tw: boolean; delay: number; no: 
 type Hub = { name: string; x: number; y: number; col: string; side: "t" | Side; pts: Spark[]; count: number; seat?: { x: number; y: number } };
 
 /** The canvas's starChart() as data: hubs with their sparks and open seats, the route between hubs and the ties. */
-export function chartOf(id: string, hoods: string, live: boolean, members: ChartMember[]) {
+export function chartOf(id: string, hoods: string, live: boolean, all: ChartMember[]) {
   const seed = CANVAS_ID[id] ?? id, rnd = rng(seed), names = hoodsOf(hoods), pos = HOOD_POS[seed] ?? {};
   const hubs: Hub[] = names.map((name, i) => {
     const p = pos[name] ?? [0.2 + (0.6 * i) / Math.max(1, names.length - 1), 0.3, INK];
-    const count = members.filter((m) => m.hood === name).length;
+    const count = all.filter((m) => same(m.hood, name)).length;
     return { name, x: 70 + p[0] * (W - 140), y: 60 + p[1] * (H - 120), col: p[2], side: p[3] ?? "t", pts: [], count };
   });
   const placed = hubs.map((h) => ({ x: h.x, y: h.y, r: 26 }));
   const links: Line[] = [], ties: Line[] = [];
   for (let i = 1; i < hubs.length; i++) links.push([hubs[i - 1].x, hubs[i - 1].y, hubs[i].x, hubs[i].y]);
-  members.forEach((m, i) => {
-    const h = hubs.find((x) => x.name === m.hood) ?? hubs[0];
-    if (!h) return;
+  // A member whose neighborhood has no hub here is left off the chart (her card still shows), never drawn by the
+  // canvas's first hub, which would put her in a neighborhood she isn't in and out of every count.
+  const members = all.filter((m) => hubs.some((h) => same(h.name, m.hood)));
+  members.forEach((m) => {
+    const h = hubs.find((x) => same(x.name, m.hood))!, i = all.indexOf(m);
     let best: { x: number; y: number; d: number } | null = null;
     for (let t = 0; t < 60; t++) {
       const a = rnd() * Math.PI * 2, rad = 44 + rnd() * (70 + Math.sqrt(members.length) * 10);
@@ -97,6 +100,6 @@ export function chartOf(id: string, hoods: string, live: boolean, members: Chart
       ties.push([h.x, h.y, x, y]); h.seat = { x, y };
     }
   }
-  return { names, hubs, links, ties };
+  return { names, hubs, links, ties, onChart: members.length };
 }
 
