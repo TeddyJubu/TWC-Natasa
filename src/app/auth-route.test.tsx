@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { rememberPreview } from "@/app/site-preview";
 import { rememberGoogle } from "@/app/google-sign-in";
@@ -611,7 +611,7 @@ describe("/auth's tab title (PUB-3)", () => {
     fill(/^password/i, "correct horse");
     submit(/^log in$/i);
     await screen.findByRole("heading", { name: /enter your code/i });
-    expect(document.title).toBe("Enter Your Code — The Women’s Collective");
+    await waitFor(() => expect(document.title).toBe("Enter Your Code — The Women’s Collective")); // set after the step draws
   });
 });
 
