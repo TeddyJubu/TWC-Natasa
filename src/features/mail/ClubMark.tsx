@@ -1,7 +1,7 @@
-// The three-star mark beside a club address on the Mail screen (TWCN-27), as its mail's header wears it: the stars in
-// the constellation's colour for a constellation address (`[data-con]` gives `--con` the site's own colour,
-// twc-lexicon.css), white for info@, support@, hello@ and any other, on an ink disc. Decorative: the address beside it
-// says which it is.
+// The three-star mark beside a club address on the Mail screen (TWCN-27): white stars on a disc in the constellation's
+// colour for a constellation address (`[data-con]` gives `--con` the site's own colour, twc-lexicon.css; the owner's
+// choice, 2026-12-13), on an ink disc for info@, support@, hello@ and any other. Decorative: the address beside it says
+// which it is.
 import { cn } from "@/index";
 import { senderConstellation } from "./senders";
 
@@ -17,8 +17,8 @@ export function ClubMark({ address, className }: { address: string; className?: 
   const con = senderConstellation(address)?.con;
   return (
     <svg viewBox="64 64 384 384" aria-hidden="true" focusable="false" data-con={con} className={cn("size-5 shrink-0", className)}>
-      <circle cx="256" cy="256" r="192" className="fill-sb-ink" />
-      {STARS.map((points) => <polygon key={points} points={points} className={con ? "fill-(--con)" : "fill-sb-paper"} />)}
+      <circle cx="256" cy="256" r="192" className={con ? "fill-(--con)" : "fill-sb-ink"} />
+      {STARS.map((points) => <polygon key={points} points={points} className="fill-sb-paper" />)}
     </svg>
   );
 }

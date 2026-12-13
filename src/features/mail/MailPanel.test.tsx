@@ -571,11 +571,13 @@ describe("MailPanel", () => {
 
   it("draws each club address's mark beside it: its constellation's colour, the club's white stars for the rest (TWCN-27)", async () => {
     const NB = "northbrooklyn@thewomenscollective.club";
-    // The mark: an ink disc with three stars, decorative, coloured through [data-con] for a constellation address.
+    // The mark: three white stars on a disc, decorative: the constellation's colour through [data-con], else ink.
     const marks = (el: Element) => [...el.querySelectorAll("svg[viewBox='64 64 384 384']")].map((svg) => {
       expect(svg.getAttribute("aria-hidden")).toBe("true");
-      expect(svg.querySelectorAll("polygon")).toHaveLength(3);
-      return svg.getAttribute("data-con") ?? "club";
+      expect([...svg.querySelectorAll("polygon")].map((p) => p.getAttribute("class"))).toEqual(Array(3).fill("fill-sb-paper"));
+      const con = svg.getAttribute("data-con");
+      expect(svg.querySelector("circle")!.getAttribute("class")).toBe(con ? "fill-(--con)" : "fill-sb-ink");
+      return con ?? "club";
     });
     renderWithQueries(<MailPanel />, seed());
     const picker = screen.getByRole("combobox", { name: "Club address" });
