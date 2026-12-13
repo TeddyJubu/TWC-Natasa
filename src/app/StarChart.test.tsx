@@ -87,7 +87,8 @@ describe("StarChart", () => {
   });
 
   it("a member whose neighborhood has no hub on this chart is left off it: no spark, no count, not in the total", () => {
-    const off = [...MEMBERS, { id: "nb-06", name: "Test Person 6", hood: "Ridgewood", card: true }, { id: "nb-07", name: "Test Person 7", hood: "bushwick ", card: true }];
+    const off = [...MEMBERS, { id: "nb-06", name: "Test Person 6", hood: "Ridgewood", card: true }, { id: "nb-07", name: "Test Person 7", hood: "bushwick ", card: true },
+      { id: "nb-08", name: "Test Person 8", card: true } as unknown as ChartMember]; // roster.json is hand-written: no neighborhood at all
     const { hubs, onChart } = chartOf("NB", NB.hoods, true, off);
     expect(hubs.map((h) => [h.pts.length, h.count])).toEqual([[3, 3], [2, 2], [1, 1]]); // a neighborhood matches whatever its case
     expect(onChart).toBe(6);

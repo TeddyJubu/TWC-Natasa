@@ -40,7 +40,8 @@ export function sparkPath(x: number, y: number, r: number) {
   const k = r * 0.16;
   return `M${x} ${f(y - r)}Q${f(x + k)} ${f(y - k)} ${f(x + r)} ${y}Q${f(x + k)} ${f(y + k)} ${x} ${f(y + r)}Q${f(x - k)} ${f(y + k)} ${f(x - r)} ${y}Q${f(x - k)} ${f(y - k)} ${x} ${f(y - r)}Z`;
 }
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+// roster.json is written by hand: a neighborhood left out is no match, never a crash.
+const same = (a: string | undefined, b: string) => (a ?? "").trim().toLowerCase() === b.trim().toLowerCase();
 const hoodsOf = (hoods: string) => hoods.split(/\s+—\s+/).map((s) => s.trim()).filter(Boolean);
 export const plural = (n: number) => `${n} member${n === 1 ? "" : "s"}`;
 
