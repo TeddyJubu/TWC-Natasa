@@ -64,14 +64,16 @@ function LeadershipPage() {
   const all = groups(roster);
   const [key, setKey] = React.useState("founder");
   const g = all[key];
-  // Below 1100px the team list sits under the portraits: a pick whose team starts above the screen brings it into view,
-  // so she lands on its heading instead of mid-list (PUB-5). Beside the list (the canvas at desktop) nothing moves.
+  // Below 1100px the team list sits under the portraits: a pick whose team starts above the screen, or under the sticky
+  // header (the page's scroll-padding, --twc-header-h), brings it into view, so she lands on its heading instead of
+  // mid-list (PUB-5). Beside the list (the canvas at desktop) nothing moves.
   const team = React.useRef<HTMLDivElement>(null);
   const pick = (k: string) => {
     setKey(k);
     requestAnimationFrame(() => {
       const box = team.current;
-      if (!box || !window.matchMedia?.("(max-width: 1100px)").matches || box.getBoundingClientRect().top >= 0) return;
+      const clear = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      if (!box || !window.matchMedia?.("(max-width: 1100px)").matches || box.getBoundingClientRect().top >= clear) return;
       const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       box.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
     });
