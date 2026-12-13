@@ -281,7 +281,7 @@ function detailOf(c: GmailConfig, row: CachedMessage & { thread_count?: number }
     replyAllCc: replyAllCc(row, c.club, c.account),
     text: text === null || wholeText ? text : text.slice(0, TEXT_MAX), files: attachmentsOf(message.payload),
     link: `https://mail.google.com/mail/?authuser=${encodeURIComponent(c.account)}#all/${encodeURIComponent(message.threadId)}`,
-    club, replyFrom: club ?? defaultFrom(),
+    club, replyFrom: clubAddressOf(cachedHeaders(row), c.club, !!row.sent) ?? club ?? defaultFrom(),
   };
 }
 

@@ -69,7 +69,8 @@ export const partById = (payload: Part | undefined, partId: string) => [...walk(
 const WORD_BYTES = 45;
 
 /** A header value as RFC 2047 when it isn't plain ASCII: as many encoded words as it takes, each within 75 characters
- *  and cut only between characters, so every word decodes on its own; the space between them is not part of the value. */
+ *  and cut only between characters, so every word decodes on its own, one to a folded line (CRLF and a space, which
+ *  is not part of the value), so no header line runs past the format's limit however long the value. */
 export function encodeWord(value: string): string {
   const clean = value.replace(/[\r\n]+/g, " ");
   if (/^[\x20-\x7e]*$/.test(clean)) return clean;
@@ -83,7 +84,7 @@ export function encodeWord(value: string): string {
     chunk += char;
   }
   words.push(chunk);
-  return words.map((w) => `=?UTF-8?B?${Buffer.from(w, "utf8").toString("base64")}?=`).join(" ");
+  return words.map((w) => `=?UTF-8?B?${Buffer.from(w, "utf8").toString("base64")}?=`).join("\r\n ");
 }
 
 /** A From line's mailbox: the name as it is when it is plain words, quoted when it holds other ASCII, RFC 2047 when it

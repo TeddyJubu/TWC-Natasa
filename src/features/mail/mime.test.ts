@@ -88,14 +88,21 @@ describe("the Sent copy", () => {
   });
 
   it("splits a long name into encoded words of at most 75 characters, cut between characters, that decode to it (TWCN-25)", () => {
-    const decode = (words: string) => words.split(" ").map((w) => Buffer.from(/^=\?UTF-8\?B\?(.*)\?=$/.exec(w)![1]!, "base64").toString("utf8")).join("");
+    const decode = (words: string) => words.split("\r\n ").map((w) => Buffer.from(/^=\?UTF-8\?B\?(.*)\?=$/.exec(w)![1]!, "base64").toString("utf8")).join("");
     for (const name of [senderName("brownstone@thewomenscollective.club"), "Nataša ".repeat(20).trim(), "😀".repeat(30)]) {
       const words = encodeWord(name);
-      for (const word of words.split(" ")) expect(word.length, word).toBeLessThanOrEqual(75);
+      for (const word of words.split("\r\n ")) expect(word.length, word).toBeLessThanOrEqual(75);
       expect(decode(words)).toBe(name);
     }
-    expect(encodeWord(senderName("brownstone@thewomenscollective.club")).split(" ")).toHaveLength(2);
+    expect(encodeWord(senderName("brownstone@thewomenscollective.club")).split("\r\n ")).toHaveLength(2);
     const from = mailbox(senderName("brownstone@thewomenscollective.club"), "brownstone@thewomenscollective.club");
     expect(decode(from.replace(/ <[^>]+>$/, ""))).toBe("The Women's Collective — Brownstone Brooklyn");
+    // A 300-character subject of three-byte characters: folded, so every line of the Sent copy stays short.
+    const subject = "会".repeat(300);
+    const raw = Buffer.from(rawCopy({ from: "nb@club.test", to: "maya@x.test", subject, text: "Hi", date: new Date("2026-12-08T12:00:00Z"), messageId: "<m@club.test>" }), "base64url").toString("utf8");
+    const head = raw.slice(0, raw.indexOf("\r\n\r\n"));
+    for (const line of head.split("\r\n")) expect(line.length, line).toBeLessThanOrEqual(81);
+    const folded = /^Subject: (.*(?:\r\n .*)*)$/m.exec(head)![1]!;
+    expect(decode(folded)).toBe(subject);
   });
 });

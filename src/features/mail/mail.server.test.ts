@@ -555,6 +555,20 @@ describe("the constellation addresses (TWCN-25)", () => {
     expect(gmail.inserted).toHaveLength(2);
   });
 
+  it("the reader's reply and forward From is the address the send uses, the cache's before Gmail's whole headers", async () => {
+    // The cache keeps 4,000 characters of To: North Brooklyn, at the end of a long one, is only in Gmail's copy.
+    const many = Array.from({ length: 220 }, (_, n) => `person${n}@lists.test`).join(", ");
+    gmail.add(inbound("group", {}, { To: `${many}, ${NB}`, Cc: QUEENS }));
+    gmail.history = [{ messagesAdded: [{ message: { id: "group" } }] }];
+    await syncGmail(db);
+    const shown = await openMail(as(ADMIN), { id: "group" });
+    expect(shown).toMatchObject({ club: NB, replyFrom: QUEENS });
+    await forwardMail(as(ADMIN), { id: "group", to: "lena@x.test" });
+    expect(sentFrom()).toMatchObject({ address: shown.replyFrom });
+    await replyMail(as(ADMIN), { id: "group", text: "Hi" });
+    expect(sentFrom()).toMatchObject({ address: shown.replyFrom });
+  });
+
   it("forwards From the address the message came to", async () => {
     await forwardMail(as(ADMIN), { id: "nb", to: "lena@x.test", from: CLUB });
     expect(sentFrom()).toEqual({ address: NB, name: NB_NAME });
