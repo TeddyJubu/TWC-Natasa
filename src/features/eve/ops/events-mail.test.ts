@@ -352,6 +352,41 @@ describe("admin Mail", () => {
     await expect(propose(ctx(), "forward_mail", { id: "nothere", to: "lena@x.test" })).rejects.toThrow("That message isn’t in the club’s mail any more.");
   });
 
+  describe("the From a reply or forward goes out from is the one its card showed (TWCN-25)", () => {
+    const NB = "northbrooklyn@thewomenscollective.club";
+    const QUEENS = "queens@thewomenscollective.club";
+    beforeEach(() => { vi.stubEnv("CLUB_ADDRESSES", `${CLUB},${NB},${QUEENS}`); });
+
+    it("a reply whose club address is only in a forwarding header waits again, nothing sent, when Confirm can't read it", async () => {
+      gmail.add(inbound("fwd", { To: "members@lists.test", "Delivered-To": QUEENS }));
+      await syncGmail(db);
+      const shown = await cardOf("reply_mail", { id: "fwd", text: "Hello" });
+      expect(shown.rows[0]).toEqual({ label: "From", after: `The Women's Collective — Western Queens <${QUEENS}>` });
+      // Confirm's own look at the card reads Delivered-To; the send's read, a moment later, fails.
+      let reads = 0;
+      gmail.fail = ({ method, url }) => method === "GET" && url.pathname.endsWith("/messages/fwd") && ++reads > 1 ? new Response("{}", { status: 500 }) : null;
+      await expect(decideProposal(ctx(), shown.id, "confirm", shown.seen)).rejects.toThrow(CARD_CHANGED);
+      expect(reads).toBe(2);
+      expect(email.send).not.toHaveBeenCalled();
+      expect(gmail.inserted).toEqual([]);
+      expect((await listProposals(ctx())).map((p) => p.id)).toContain(shown.id);
+      gmail.fail = null;
+      expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
+      expect(email.send.mock.calls[0]![0]).toMatchObject({ from: { address: QUEENS } });
+    });
+
+    it("a forward goes out from the address its card showed, read from the cache before Gmail's whole headers", async () => {
+      // The cache keeps 4,000 characters of To: North Brooklyn, at the end of a long one, is only in Gmail's copy.
+      const many = Array.from({ length: 220 }, (_, n) => `person${n}@lists.test`).join(", ");
+      gmail.add(inbound("group", { To: `${many}, ${NB}`, Cc: QUEENS }));
+      await syncGmail(db);
+      const shown = await cardOf("forward_mail", { id: "group", to: "lena@x.test" });
+      expect(shown.rows[0]).toEqual({ label: "From", after: `The Women's Collective — Western Queens <${QUEENS}>` });
+      expect(await confirm(shown.id)).toMatchObject({ ok: true });
+      expect(email.send.mock.calls[0]![0]).toMatchObject({ to: "lena@x.test", from: { address: QUEENS } });
+    });
+  });
+
   it("every Mail write refuses while Mail isn't set up or Gmail isn't connected, and sends nothing", async () => {
     const waiting = await cardOf("reply_mail", { id: "m1", text: "Hello" });
     db.prepare("delete from gmail_state").run();

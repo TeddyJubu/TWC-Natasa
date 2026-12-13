@@ -141,16 +141,28 @@ const cachedHeaders = (row: CachedMessage) => new Map([["from", row.from_addr], 
  * EMAIL_FROM's. Only ever a configured club address or EMAIL_FROM's, never an address of the message's own unchecked;
  * a failed read of the headers falls back too, so a reply never waits on it.
  */
-export async function replyFromOf(c: GmailConfig, row: CachedMessage, access: () => Promise<string>): Promise<string> {
+export function replyFromOf(c: GmailConfig, row: CachedMessage, access: () => Promise<string>): Promise<string> {
+  return fromOf(c, row, async () => {
+    const message = await metadata(await access(), row.id);
+    return message ? headerMap(message.payload?.headers) : undefined;
+  });
+}
+
+/** replyFromOf with the message's full headers read some other way (a forward has them already). */
+async function fromOf(c: GmailConfig, row: CachedMessage, headers: () => Promise<Map<string, string> | undefined>): Promise<string> {
   const cachedOne = clubAddressOf(cachedHeaders(row), c.club, !!row.sent);
   if (cachedOne) return cachedOne;
   try {
-    const message = await metadata(await access(), row.id);
-    return (message && clubAddressOf(headerMap(message.payload?.headers), c.club, !!row.sent)) || defaultFrom();
+    const h = await headers();
+    return (h && clubAddressOf(h, c.club, !!row.sent)) || defaultFrom();
   } catch {
     return defaultFrom();
   }
 }
+
+/** Called with the From a reply or forward resolved, just before it is sent; Eve's Confirm passes one that refuses
+ *  (nothing sent) when it isn't the From her card showed. */
+export type SenderCheck = (from: string) => void;
 
 /** The cached messages that are one address's (namesAddress), found by its text first and then read as headers. */
 function addressIds(db: DB, address: string): string[] {
@@ -461,7 +473,7 @@ const sentFacts = ({ copied, missed }: Sent) => ({ copied, ...(missed.length ? {
 
 /** Replies to one club message: recipient, subject, threading and the From (the club address it came to) from the
  *  original, the words from the admin; `all: true` copies everyone else it was between (never the club's own addresses). */
-export async function replyMail({ db, actor }: Ctx, input: unknown): Promise<ReplyOutcome> {
+export async function replyMail({ db, actor }: Ctx, input: unknown, check?: SenderCheck): Promise<ReplyOutcome> {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("reply");
   if (input.all !== undefined && typeof input.all !== "boolean") throw bad("reply");
@@ -475,6 +487,7 @@ export async function replyMail({ db, actor }: Ctx, input: unknown): Promise<Rep
   const cc = input.all ? replyAllCc(row, c.club, c.account) : [];
   const access = await accessFor(db, c);
   const from = await replyFromOf(c, row, async () => access);
+  check?.(from);
   const parent = /^<[^<>\s]{1,996}>$/.test(row.message_id.trim()) ? row.message_id.trim() : undefined;
   const sent = await sendAndCopy(access, {
     from, to: [to], cc, subject: reSubject(row.subject), text, threadId: row.thread_id,
@@ -535,7 +548,7 @@ export function forwarded(message: { from: string; to: string; cc: string; subje
 
 /** Forwards one club message to anyone, From the club address it came to: the admin's words, then the original with
  *  its attachments; a copy in Sent. */
-export async function forwardMail({ db, actor }: Ctx, input: unknown): Promise<ForwardOutcome> {
+export async function forwardMail({ db, actor }: Ctx, input: unknown, check?: SenderCheck): Promise<ForwardOutcome> {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("message");
   const to = recipientsOf(input.to, "to");
@@ -551,7 +564,8 @@ export async function forwardMail({ db, actor }: Ctx, input: unknown): Promise<F
   const files = await filesOf(access, message);
   const body = `${note.trimEnd()}${note.trim() ? "\n\n" : ""}${forwarded({ ...summary(row), cc: h.get("cc") ?? "", text: textOf(message.payload) })}`;
   const parent = /^<[^<>\s]{1,996}>$/.test(row.message_id.trim()) ? row.message_id.trim() : undefined;
-  const from = clubAddressOf(h, c.club, !!row.sent) ?? defaultFrom();
+  const from = await fromOf(c, row, async () => h);
+  check?.(from);
   const sent = await sendAndCopy(access, {
     from, to, cc, subject: fwdSubject(row.subject), text: body, threadId: row.thread_id, files,
     ...(parent ? { inReplyTo: parent, references: referencesOf(row.refs, parent) } : {}),

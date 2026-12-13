@@ -5,7 +5,7 @@
 import { addressesIn, firstAddress } from "@/features/mail/club";
 import {
   changeMail, composeMail, defaultFrom, forwardMail, mailOverview, openMail, quoted, recipientsOf, replyFromOf, replyMail, replyText, replyToInbox, senderOf,
-  type ForwardOutcome, type ReplyOutcome,
+  type ForwardOutcome, type ReplyOutcome, type SenderCheck,
 } from "@/features/mail/mail.server";
 import { senderName } from "@/features/mail/senders";
 import { accessFor, gmailState, type CachedMessage } from "@/features/mail/sync.server";
@@ -15,7 +15,7 @@ import { gmailConfig, gmailDisconnected, openToken, type GmailConfig } from "@/s
 import { AccessError } from "@/server/guard";
 import { oneLine } from "@/server/notify";
 import { bad, isObject, str } from "@/server/validate";
-import { card, day, NO_EMAIL, who, yesNo, type CardSpec } from "../cards.server";
+import { card, day, NO_EMAIL, who, yesNo, type CardSpec, type EveCard } from "../cards.server";
 import { read, write, type EveOperation, type Outcome } from "../define.server";
 
 /** How much of a message's text one read hands Eve: well inside her result budget, escaping and the rest included. */
@@ -122,19 +122,30 @@ const changeCard: CardSpec = {
   },
 };
 
-const replyCard: CardSpec = {
-  keys: ["id", "text"],
-  describe: async ({ db }, i) => {
-    const text = replyText(i.text);
-    const c = config();
-    const row = cached(db, messageId(i.id));
-    if (!row) throw gone();
-    const to = replyAddress(row);
-    if (!to) throw new AccessError("That message has no address to answer.", 400);
-    connected(db, c);
-    const from = firstAddress(row.from_addr);
-    const sender = await replyFromOf(c, row, () => accessFor(db, c));
-    return card(messageLabel(row), [
+/** A card whose From is read from Gmail: the request read the way the page's function reads it, then `cardFor` makes
+ *  the card once the From is known, at review (after replyFromOf) and again at Confirm with the From the send resolved. */
+type Agreed = NonNullable<Parameters<EveOperation["run"]>[2]>;
+type Plan = { c: GmailConfig; row: CachedMessage; cardFor: (sender: string) => EveCard };
+const fromGmail = (plan: (db: DB, i: Record<string, unknown>) => Plan): CardSpec["describe"] => async ({ db }, i) => {
+  const { c, row, cardFor } = plan(db, i);
+  return cardFor(await replyFromOf(c, row, () => accessFor(db, c)));
+};
+/** Eve's Confirm for a reply or forward: the card made again with the From about to be sent must be the one she saw. */
+const sameSender = (c: Ctx, i: unknown, agreed: Agreed | undefined, plan: (db: DB, i: Record<string, unknown>) => Plan): SenderCheck | undefined =>
+  agreed && ((from) => agreed(() => plan(c.db, isObject(i) ? i : {}).cardFor(from)));
+
+function replyPlan(db: DB, i: Record<string, unknown>): Plan {
+  const text = replyText(i.text);
+  const c = config();
+  const row = cached(db, messageId(i.id));
+  if (!row) throw gone();
+  const to = replyAddress(row);
+  if (!to) throw new AccessError("That message has no address to answer.", 400);
+  connected(db, c);
+  const from = firstAddress(row.from_addr);
+  return {
+    c, row,
+    cardFor: (sender) => card(messageLabel(row), [
       { label: "From", after: fromLine(sender) },
       { label: "To", after: to },
       { label: "Subject", after: reSubject(row.subject) },
@@ -145,9 +156,10 @@ const replyCard: CardSpec = {
         !row.sent && row.reply_to && to !== from && `It goes to the message’s Reply-To address, not the sender’s ${from || "address"}.`,
         "Sent from the club address the message came to, in the same thread, with a copy in Gmail’s Sent. Sent mail can’t be taken back.",
       ],
-    });
-  },
-};
+    }),
+  };
+}
+const replyCard: CardSpec = { keys: ["id", "text"], describe: fromGmail(replyPlan) };
 
 type InboxRow = { id: string; kind: "contact" | "partnership"; name: string; email: string; message: string; created_at: string };
 const SUBJECTS: Record<InboxRow["kind"], string> = {
@@ -205,19 +217,18 @@ const composeCard: CardSpec = {
 };
 
 /** As forwardMail reads its request: the message (club mail, not in Spam or Trash), the addresses, the admin's note. */
-const forwardCard: CardSpec = {
-  keys: ["id", "to", "cc", "text"],
-  describe: async ({ db }, i) => {
-    const to = recipientsOf(i.to, "to");
-    const cc = recipientsOf(i.cc, "cc").filter((a) => !to.includes(a));
-    const note = i.text === undefined || i.text === "" ? "" : str(i.text, "reply", 20_000).replace(/\r\n?/g, "\n");
-    if (to.length + cc.length > 50) throw new AccessError("At most 50 addresses, To and Cc together.", 400);
-    const c = config();
-    const row = cached(db, messageId(i.id));
-    if (!row) throw gone();
-    connected(db, c);
-    const sender = await replyFromOf(c, row, () => accessFor(db, c));
-    return card(messageLabel(row), [
+function forwardPlan(db: DB, i: Record<string, unknown>): Plan {
+  const to = recipientsOf(i.to, "to");
+  const cc = recipientsOf(i.cc, "cc").filter((a) => !to.includes(a));
+  const note = i.text === undefined || i.text === "" ? "" : str(i.text, "reply", 20_000).replace(/\r\n?/g, "\n");
+  if (to.length + cc.length > 50) throw new AccessError("At most 50 addresses, To and Cc together.", 400);
+  const c = config();
+  const row = cached(db, messageId(i.id));
+  if (!row) throw gone();
+  connected(db, c);
+  return {
+    c, row,
+    cardFor: (sender) => card(messageLabel(row), [
       { label: "From", after: fromLine(sender) },
       { label: "To", after: to.join(", ") },
       ...(cc.length ? [{ label: "Cc", after: cc.join(", ") }] : []),
@@ -229,9 +240,10 @@ const forwardCard: CardSpec = {
         `The whole message goes with it: its sender, date, subject, recipients and text${row.attachments ? ", and its attachments" : ""}.`,
         "Sent from the club address the message came to, in the same thread, with a copy in Gmail’s Sent. Sent mail can’t be taken back.",
       ],
-    });
-  },
-};
+    }),
+  };
+}
+const forwardCard: CardSpec = { keys: ["id", "to", "cc", "text"], describe: fromGmail(forwardPlan) };
 
 /** What a reply did, from what replyMail or replyToInbox returned: sent, and whether its copy reached Gmail's Sent. */
 function replied(to: string, result: unknown): Outcome {
@@ -276,11 +288,11 @@ export const MAIL_OPS: Record<string, EveOperation> = {
       },
     }),
   reply_mail: write("mail", "Reply to a Gmail message", "{ id, text } (text: the whole reply, plain text; it goes to the message's sender (her Reply-To when she set one) under \"Re:\" its subject, from the club address the message came to: no other address or subject can be given)",
-    (c, i) => replyMail(c, i), { card: replyCard, notifies: true, destructive: true, outcome: (c, i, result) => replied(recipient(c, i), result) }),
+    (c, i, agreed) => replyMail(c, i, sameSender(c, i, agreed, replyPlan)), { card: replyCard, notifies: true, destructive: true, outcome: (c, i, result) => replied(recipient(c, i), result) }),
   compose_mail: write("mail", "Send a new email from one of the club's addresses", "{ from?, to, cc?, subject, text } (from: one of list_mail's `senders`, the first when left out; to, cc: email addresses, separated by commas; at most 50 together; text: the whole message, plain text; a copy goes in Gmail's Sent)",
     (c, i) => composeMail(c, i), { card: composeCard, notifies: true, destructive: true, outcome: (_c, i, result) => sentTo(i, result) }),
   forward_mail: write("mail", "Forward a Gmail message, with its attachments", "{ id, to, cc?, text? } (to, cc: email addresses, separated by commas; text: an optional note above the forwarded message; its attachments go with it, up to 10 MB)",
-    (c, i) => forwardMail(c, i), { card: forwardCard, notifies: true, destructive: true, outcome: (_c, i, result) => sentTo(i, result) }),
+    (c, i, agreed) => forwardMail(c, i, sameSender(c, i, agreed, forwardPlan)), { card: forwardCard, notifies: true, destructive: true, outcome: (_c, i, result) => sentTo(i, result) }),
   reply_to_inbox_message: write("mail", "Reply by email to a contact message or partnership inquiry", "{ id, text } (id: from list_inbox; text: the whole reply, plain text; her message is quoted under it)",
     (c, i) => replyToInbox(c, i), { card: inboxCard, notifies: true, destructive: true, outcome: (c, i, result) => replied(inboxRecipient(c, i), result) }),
 };

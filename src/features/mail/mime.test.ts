@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { addressesIn, clubQuery, headerMap, isClubMail, searchWords } from "./club";
 import { attachmentsOf, encodeWord, htmlToText, mailbox, rawCopy, textOf } from "./mime";
+import { senderName } from "./senders";
 
 const b64 = (s: string) => Buffer.from(s).toString("base64url");
 const CLUB = ["info@club.test", "support@club.test"];
@@ -84,5 +85,17 @@ describe("the Sent copy", () => {
     expect(mailbox(" ", "info@club.test")).toBe("info@club.test");
     const raw = Buffer.from(rawCopy({ from: "nb@club.test", fromName: "TWC — NB", to: "maya@x.test", subject: "Hi", text: "Hi", date: new Date("2026-12-08T12:00:00Z"), messageId: "<m@club.test>" }), "base64url").toString("utf8");
     expect(raw.startsWith(`From: =?UTF-8?B?${Buffer.from("TWC — NB").toString("base64")}?= <nb@club.test>\r\nTo: maya@x.test\r\n`)).toBe(true);
+  });
+
+  it("splits a long name into encoded words of at most 75 characters, cut between characters, that decode to it (TWCN-25)", () => {
+    const decode = (words: string) => words.split(" ").map((w) => Buffer.from(/^=\?UTF-8\?B\?(.*)\?=$/.exec(w)![1]!, "base64").toString("utf8")).join("");
+    for (const name of [senderName("brownstone@thewomenscollective.club"), "Nataša ".repeat(20).trim(), "😀".repeat(30)]) {
+      const words = encodeWord(name);
+      for (const word of words.split(" ")) expect(word.length, word).toBeLessThanOrEqual(75);
+      expect(decode(words)).toBe(name);
+    }
+    expect(encodeWord(senderName("brownstone@thewomenscollective.club")).split(" ")).toHaveLength(2);
+    const from = mailbox(senderName("brownstone@thewomenscollective.club"), "brownstone@thewomenscollective.club");
+    expect(decode(from.replace(/ <[^>]+>$/, ""))).toBe("The Women's Collective — Brownstone Brooklyn");
   });
 });

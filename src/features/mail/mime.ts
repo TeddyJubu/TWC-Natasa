@@ -65,11 +65,25 @@ export function attachmentsOf(payload: Part | undefined): Attachment[] {
 
 export const partById = (payload: Part | undefined, partId: string) => [...walk(payload)].find((p) => p.partId === partId && isAttachment(p));
 
-/** A header value as RFC 2047 when it isn't plain ASCII. */
+/** The UTF-8 bytes one encoded word carries: 60 base64 characters, so with `=?UTF-8?B?` and `?=` it is 72 of the 75. */
+const WORD_BYTES = 45;
+
+/** A header value as RFC 2047 when it isn't plain ASCII: as many encoded words as it takes, each within 75 characters
+ *  and cut only between characters, so every word decodes on its own; the space between them is not part of the value. */
 export function encodeWord(value: string): string {
   const clean = value.replace(/[\r\n]+/g, " ");
   if (/^[\x20-\x7e]*$/.test(clean)) return clean;
-  return `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
+  const words: string[] = [];
+  let chunk = "";
+  for (const char of clean) {
+    if (Buffer.byteLength(chunk + char, "utf8") > WORD_BYTES) {
+      words.push(chunk);
+      chunk = "";
+    }
+    chunk += char;
+  }
+  words.push(chunk);
+  return words.map((w) => `=?UTF-8?B?${Buffer.from(w, "utf8").toString("base64")}?=`).join(" ");
 }
 
 /** A From line's mailbox: the name as it is when it is plain words, quoted when it holds other ASCII, RFC 2047 when it
