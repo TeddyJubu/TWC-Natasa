@@ -25,15 +25,26 @@
   --twc-header-mark: 40px; --twc-header-pad-compact: 10px;
   --twc-header-full: calc(var(--twc-header-pad-top) + var(--twc-header-lockup) + var(--twc-header-pad-bottom));
   --twc-header-compact: calc(2 * var(--twc-header-pad-compact) + var(--twc-header-mark));
+  /* At 1100px and below the site header is one sticky row (owner's decision, 2026-12-13): the smaller lockup, then the
+     links in a row that scrolls sideways, each a 44px target with room for its focus ring (--twc-header-nav-pad) */
+  --twc-header-lockup-narrow: 52px; --twc-header-pad-narrow: 8px; --twc-header-pad-compact-narrow: 2px;
+  --twc-header-row: 44px; --twc-header-nav-pad: 6px;
+  --twc-header-full-narrow: calc(2 * var(--twc-header-pad-narrow) + 2 * var(--twc-header-nav-pad) + var(--twc-header-row));
+  --twc-header-compact-narrow: calc(2 * var(--twc-header-pad-compact-narrow) + 2 * var(--twc-header-nav-pad) + var(--twc-header-row));
   --twc-header-h: 0px;
 }
 /* A link to a section, a focused field and scrollIntoView stop below the sticky header, and above /account's save bar
-   while it is open (its measured height, SaveActions.tsx, however it wraps). The header sticks only above 1100px. */
+   while it is open (its measured height, SaveActions.tsx, however it wraps). The site header sticks on every width;
+   AirShell's top bar only above 1100px. */
 html { scroll-padding-top: var(--twc-header-h); }
 html:has(.app-savebar:not([inert])) { scroll-padding-bottom: var(--twc-savebar-h, 96px); }
 @media (min-width: 1101px) {
   :root:has(.twc-header, .air-top) { --twc-header-h: var(--twc-header-full); }
   :root:has(.twc-header--compact) { --twc-header-h: var(--twc-header-compact); }
+}
+@media (max-width: 1100px) {
+  :root:has(.twc-header) { --twc-header-h: var(--twc-header-full-narrow); }
+  :root:has(.twc-header--compact) { --twc-header-h: var(--twc-header-compact-narrow); }
 }
 @layer components {
 .twc-page { background: var(--color-sb-ground); color: var(--color-sb-ink); font: 400 15px/1.45 var(--font-sans); }
@@ -140,46 +151,61 @@ textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; re
 .twc-card { box-sizing: border-box; min-width: 0; padding: var(--twc-space-30) var(--twc-space-30) var(--twc-space-28); background: var(--color-sb-paper); border-radius: var(--twc-radius-card); box-shadow: inset 0 0 0 1px var(--color-sb-ink); }
 @media (max-width: 720px) { .twc-card { padding: 24px 20px; border-radius: var(--twc-radius-image); } }
 
-/* Site header (canvas .twc-header, Programme): the club lockup left, the links right; sticky above 1100px. Below it the
-   header is one column and the links wrap under the lockup, as the canvas draws it. */
+/* Site header (canvas .twc-header, Programme): the club lockup left, the links right, sticky on every width (owner's
+   decision, 2026-12-13: the nav is always there). The menu items are set in Instrument Serif; the Join pill is the
+   canvas pill (.twc-btn, Archivo). At 1100px and below it is one compact row whose links scroll sideways (below). */
 .twc-header { position: sticky; top: 0; z-index: 40; display: grid; grid-template-columns: auto 1fr; gap: var(--twc-space-24); align-items: center; padding: var(--twc-header-pad-top) var(--twc-gut, 40px) var(--twc-header-pad-bottom); background: var(--color-sb-ground); color: var(--color-sb-ink); }
-.twc-header--bare { grid-template-columns: auto; }
 .twc-logo { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
 .twc-header__lockup { display: block; width: auto; height: var(--twc-header-lockup); margin: 0; }
 .twc-header__mark { display: none; width: auto; height: var(--twc-header-mark); margin: 0; }
 .twc-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; font-size: 14px; }
-.twc-nav a:not(.twc-btn) { color: inherit; text-decoration: none; white-space: nowrap; }
+.twc-nav a:not(.twc-btn) { color: inherit; text-decoration: none; white-space: nowrap; font: 400 19px/1.1 var(--font-serif); letter-spacing: 0.005em; }
 .twc-nav a:not(.twc-btn):hover, .twc-nav a[aria-current="page"]:not(.twc-btn) { text-decoration: underline; text-underline-offset: 4px; }
 .twc-nav .twc-btn { min-height: 0; }
+/* Compact header (owner's request, 2026-11-30): once the page's first section has scrolled under the sticky header
+   (AppLayout's useCompactHeader), the lockup gives way to the three-star mark and the links and pill get smaller. The
+   margin keeps the full header's height in the flow (--twc-header-full, 115px; compact --twc-header-compact, 60px), so
+   nothing below moves. On every width; at 1100px and below with the narrow row's heights (--twc-header-*-narrow). */
+@media (min-width: 1101px) {
+  /* Height and margin switch at once (animated, their sum would dip and the page would jump); the mark fades in. */
+  .twc-header--compact { padding-block: var(--twc-header-pad-compact); margin-bottom: calc(var(--twc-header-full) - var(--twc-header-compact)); box-shadow: 0 1px 0 var(--color-sb-ink); }
+  .twc-header--compact .twc-nav { gap: 6px 16px; }
+  .twc-header--compact .twc-nav a:not(.twc-btn) { font-size: 17px; }
+  .twc-header--compact .twc-nav .twc-btn--sm { padding: 5px 12px; font-size: 11px; }
+}
+.twc-header { transition: box-shadow 250ms var(--twc-ease); }
+.twc-header--compact .twc-header__lockup { display: none; }
+.twc-header--compact .twc-header__mark { display: block; animation: twc-header-mark-in 250ms var(--twc-ease); }
+@keyframes twc-header-mark-in { from { opacity: 0; scale: 0.85; } }
+@media (prefers-reduced-motion: reduce) {
+  .twc-header { transition: none; }
+  .twc-header--compact .twc-header__mark { animation: none; }
+}
+/* 1100px and below: one sticky row, never the screen. The lockup at its smaller size, then every link in one row that
+   scrolls sideways (no menu button), right-aligned while it fits (the first link's auto margin, which an overflowing row
+   drops, so its start never scrolls out of reach); a fade at each edge says there is more. The row reaches the window's
+   edge, so a link scrolls out under the fade, not against the gutter; its padding keeps the last one clear of it. */
+@media (max-width: 1100px) {
+  .twc-header { gap: var(--twc-space-16); padding-block: var(--twc-header-pad-narrow); }
+  .twc-header__lockup { height: var(--twc-header-lockup-narrow); }
+  .twc-nav {
+    flex-wrap: nowrap; justify-content: flex-start; gap: 0 18px; min-width: 0;
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+    margin-inline-end: calc(-1 * var(--twc-gut, 20px)); padding: var(--twc-header-nav-pad) var(--twc-gut, 20px) var(--twc-header-nav-pad) 12px;
+    mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - var(--twc-gut, 20px)), transparent);
+  }
+  .twc-nav::-webkit-scrollbar { display: none; }
+  .twc-nav > * { flex: none; }
+  .twc-nav > :first-child { margin-inline-start: auto; }
+  .twc-nav a:not(.twc-btn) { display: inline-flex; align-items: center; min-height: var(--twc-header-row); font-size: 18px; }
+  .twc-header--compact { padding-block: var(--twc-header-pad-compact-narrow); margin-bottom: calc(var(--twc-header-full-narrow) - var(--twc-header-compact-narrow)); box-shadow: 0 1px 0 var(--color-sb-ink); }
+}
 /* Phones: Leadership and Partner live in the footer, and every link is a 44px-tall tap target */
 @media (max-width: 640px) {
   .twc-nav { gap: 0 18px; }
   .twc-nav a:not(.twc-btn) { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
   .twc-nav .twc-btn { min-height: 44px; }
   .twc-nav a.twc-nav__wide { display: none; }
-}
-/* Compact header (owner's request, 2026-11-30): once the page's first section has scrolled under the sticky header
-   (AppLayout's useCompactHeader), the lockup gives way to the three-star mark and the links and pill get smaller. The
-   margin keeps the full header's height in the flow (--twc-header-full, 115px; compact --twc-header-compact, 60px), so
-   nothing below moves. Only above 1100px, where the header is sticky. */
-@media (min-width: 1101px) {
-  /* Height and margin switch at once (animated, their sum would dip and the page would jump); the mark fades in. */
-  .twc-header { transition: box-shadow 250ms var(--twc-ease); }
-  .twc-header--compact { padding-block: var(--twc-header-pad-compact); margin-bottom: calc(var(--twc-header-full) - var(--twc-header-compact)); box-shadow: 0 1px 0 var(--color-sb-ink); }
-  .twc-header--compact .twc-header__lockup { display: none; }
-  .twc-header--compact .twc-header__mark { display: block; animation: twc-header-mark-in 250ms var(--twc-ease); }
-  .twc-header--compact .twc-nav { gap: 6px 16px; font-size: 13px; }
-  .twc-header--compact .twc-nav .twc-btn--sm { padding: 5px 12px; font-size: 11px; }
-}
-@keyframes twc-header-mark-in { from { opacity: 0; scale: 0.85; } }
-@media (prefers-reduced-motion: reduce) {
-  .twc-header { transition: none; }
-  .twc-header--compact .twc-header__mark { animation: none; }
-}
-@media (max-width: 1100px) {
-  .twc-header { position: static; grid-template-columns: 1fr; align-items: start; }
-  .twc-header__lockup { height: 61px; }
-  .twc-nav { justify-content: flex-start; }
 }
 
 /* Site footer (canvas .twc-footer): a giant line over Plex Mono columns, white under a thin ink rule */

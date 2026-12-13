@@ -73,6 +73,34 @@ test("the home page draws with no console error or CSP violation, and its scroll
   expect(problems).toEqual([]);
 });
 
+// Owner's decision, 2026-12-13: the header is always there, phones included, as one 72px row (60px compact) whose links
+// scroll sideways; it used to scroll away below 1100px, 207px tall at 375px.
+test("on a phone the header sticks as one row of links, and the page's scroll-padding is its height", async ({ page }) => {
+  const problems = await watch(page);
+  await page.setViewportSize({ width: 375, height: 740 });
+  await open(page, "/");
+  const measure = () => page.evaluate(() => {
+    const header = document.querySelector(".twc-header")!;
+    const nav = header.querySelector(".twc-nav")!;
+    const tops = new Set([...nav.querySelectorAll("a")].filter((a) => a.getBoundingClientRect().width > 0).map((a) => Math.round(a.getBoundingClientRect().top)));
+    return {
+      top: header.getBoundingClientRect().top,
+      header: header.getBoundingClientRect().height,
+      padding: parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop),
+      rows: tops.size,
+      scrolls: nav.scrollWidth > nav.clientWidth,
+      pageFits: document.documentElement.scrollWidth <= window.innerWidth,
+    };
+  });
+  expect(await measure()).toEqual({ top: 0, header: 72, padding: 72, rows: 1, scrolls: true, pageFits: true });
+  await page.mouse.wheel(0, 2000);
+  await expect(page.locator(".twc-header--compact")).toHaveCount(1);
+  await expect.poll(measure).toEqual({ top: 0, header: 60, padding: 60, rows: 1, scrolls: true, pageFits: true });
+  await page.locator(".twc-nav").getByRole("link", { name: "Membership" }).click();
+  await expect(page).toHaveURL(/\/membership$/);
+  expect(problems).toEqual([]);
+});
+
 test("/join draws with no console error or CSP violation", async ({ page }) => {
   const problems = await watch(page);
   await open(page, "/join");

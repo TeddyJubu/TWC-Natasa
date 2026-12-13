@@ -56,7 +56,7 @@
 .twc-cband[open]:not([data-closing]) .twc-cband__more > .twc-pf { transition-delay: 300ms; }
 @starting-style { .twc-cband[open]:not([data-closing]) .twc-cband__more > * { opacity: 0; translate: 0 20px; } }
 /* An opened band scrolls up to sit just under the sticky header (Bands.tsx useBandFocus), which the page's
-   scroll-padding keeps clear (--twc-header-h, twc.css); below 1100px the header scrolls away and the band meets the top. */
+   scroll-padding keeps clear (--twc-header-h, twc.css), on every width. */
 .twc-cband { scroll-margin-top: 0; }
 @media (min-width: 1101px) { .twc-cband__more:has(> .twc-pf) { min-height: calc(1050px - 76px); } } /* no card row (a live band with no one to show): no empty sheet */
 @media (max-width: 1100px) {

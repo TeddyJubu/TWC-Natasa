@@ -65,8 +65,8 @@
 .twc-fsec__body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
 @media (max-width: 1100px) { .twc-fsec { grid-template-columns: minmax(0, 1fr); } }
 
-/* /join's progress: a white bar with an ink rule, flush under the sticky header above 1100px, full or compact
-   (--twc-header-h, twc.css), and at the very top below that, where the header scrolls away */
+/* /join's progress: a white bar with an ink rule, flush under the sticky header on every width, full or compact
+   (--twc-header-h, twc.css) */
 .twc-fprogress { position: sticky; top: var(--twc-header-h); z-index: 30; margin-bottom: var(--twc-space-24); padding: 12px 0; background: var(--color-sb-paper); border-bottom: var(--twc-border-hairline) solid var(--color-sb-ink); }
 
 /* Canvas error-state-shake: a field or alert shakes once as it turns wine */

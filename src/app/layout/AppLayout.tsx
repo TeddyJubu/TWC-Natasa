@@ -45,8 +45,8 @@ const NAV: SiteLink[] = [
   { label: "Partner", to: "/partnerships", wide: true },
 ];
 
-/** The boxed club lockup (stars over the name), drawn as an image; its text is the link's or the page's. Past the page's
- *  first section the compact header shows only the three-star mark instead (CSS swaps them; both stay in the HTML). */
+/** The boxed club lockup (stars over the name), drawn as an image; its text is the link's. Past the page's first section
+ *  the compact header shows only the three-star mark instead (CSS swaps them; both stay in the HTML). */
 function Lockup() {
   return (
     <>
@@ -66,7 +66,7 @@ function Lockup() {
 
 /**
  * `true` once the page's first section (the hero, `#main`'s first child) has scrolled up under the header, so the sticky
- * header can shrink (`.twc-header--compact`, above 1100px only). The compact header keeps its full height in the flow
+ * header can shrink (`.twc-header--compact`, on every width). The compact header keeps its full height in the flow
  * (twc.css adds the difference as margin, at once), so the switch never moves the page; the threshold is always the
  * full header's height (re-read after a resize), so it can't flicker. A header with no height (as in jsdom) stays full.
  */
@@ -110,34 +110,25 @@ function useCompactHeader(ref: React.RefObject<HTMLElement | null>) {
 }
 
 /** The site header, the canvas's `.twc-header` (Programme): the club lockup, then Constellations · Directory (members and
- *  admins only) · Events · Leadership · Membership · Partner, Log in and the small ink Join pill. Sticky above 1100px, where it shrinks once the
- *  page's first section has scrolled under it: the three-star mark instead of the lockup, smaller links and pill (owner's
- *  request, 2026-11-30). Below 1100px the links wrap under the lockup, as the canvas draws it (no menu button). */
+ *  admins only) · Events · Leadership · Membership · Partner in Instrument Serif, Log in and the small ink Join pill. Sticky
+ *  on every width (owner's decision, 2026-12-13); once the page's first section has scrolled under it, it shrinks: the
+ *  three-star mark instead of the lockup, and above 1100px smaller links and pill (owner's request, 2026-11-30). At 1100px
+ *  and below it is one row whose links scroll sideways (no menu button). */
 export function AppNav({ bare = false }: { bare?: boolean }) {
-  // `bare` marks a page the PIN leaves open (a form, sign-in): while the PIN is on it shows only the name, so nobody
-  // browses the unpublished site from it; once SITE_PIN is unset it gets the full nav (previewOn, read at run time).
-  if (bare && previewOn()) return <BareNav />;
-  return <SiteNav />;
-}
-
-function BareNav() {
-  const ref = React.useRef<HTMLElement>(null);
-  const compact = useCompactHeader(ref);
-  return (
-    <header ref={ref} className={cn("twc-header twc-header--bare", compact && "twc-header--compact")}>
-      <span className="twc-logo"><Lockup /><span className="sr-only">The Women’s Collective</span></span>
-    </header>
-  );
+  // `bare` marks a page the PIN leaves open (a form, sign-in). While the PIN is on it gets the same nav, but its links load
+  // from the server, so the PIN gate answers every page behind it (a router Link would draw the unpublished page in the
+  // browser); once SITE_PIN is unset it is the router's nav like any page's (previewOn, read at run time).
+  return <SiteNav plain={bare && previewOn()} />;
 }
 
 const noSubscribe = () => () => {};
 
-/** The full nav. Bare pages never mount it, so they never ask who is looking (the PIN leaves that function shut). */
-function SiteNav() {
+function SiteNav({ plain }: { plain: boolean }) {
   // Known only in the browser: the server's HTML and first paint are the signed-out nav, so hydration always matches,
   // even on a page whose loader already put the viewer in the server's query cache (an event page, SYE-95).
   const hydrated = React.useSyncExternalStore(noSubscribe, () => true, () => false);
-  const query = useQuery({ ...viewerQuery, staleTime: 60_000 }).data;
+  // A plain nav never asks who is looking (the PIN may leave that function shut); it uses an answer already in hand.
+  const query = useQuery({ ...viewerQuery, staleTime: 60_000, enabled: !plain }).data;
   const viewer = hydrated ? query : undefined;
   const signedIn = viewer?.signedIn === true;
   const member = viewer?.member === true || viewer?.admin === true;
@@ -145,12 +136,17 @@ function SiteNav() {
   const compact = useCompactHeader(ref);
   return (
     <header ref={ref} className={cn("twc-header", compact && "twc-header--compact")}>
-      <Link to="/" activeOptions={{ exact: true }} className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></Link>
+      {plain
+        ? <a href="/" className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></a>
+        : <Link to="/" activeOptions={{ exact: true }} className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></Link>}
       <nav aria-label="Main" className="twc-nav">
-        {NAV.filter((l) => !l.members || member).map((l) => <Link key={l.to} to={l.to} className={l.wide ? "twc-nav__wide" : undefined}>{l.label}</Link>)}
+        {NAV.filter((l) => !l.members || member).map((l) => {
+          const className = l.wide ? "twc-nav__wide" : undefined;
+          return plain ? <a key={l.to} href={l.to} className={className}>{l.label}</a> : <Link key={l.to} to={l.to} className={className}>{l.label}</Link>;
+        })}
         {signedIn
-          ? <Link to="/account" className={cn(JOIN_CLASS, "twc-btn--sm")}>Account</Link>
-          : <><Link to="/auth">Log in</Link><JoinButton className="twc-btn--sm">Join the Collective</JoinButton></>}
+          ? (plain ? <a href="/account" className={cn(JOIN_CLASS, "twc-btn--sm")}>Account</a> : <Link to="/account" className={cn(JOIN_CLASS, "twc-btn--sm")}>Account</Link>)
+          : <>{plain ? <a href="/auth">Log in</a> : <Link to="/auth">Log in</Link>}<JoinButton className="twc-btn--sm">Join the Collective</JoinButton></>}
       </nav>
     </header>
   );

@@ -72,8 +72,8 @@ describe("live pages carry no showcase toolbar", () => {
     it(`${path} renders its site navigation but no dark-theme toggle`, () => {
       const Page = component(route);
       renderWithQueries(<Page />, seed);
-      // The form pages show the bare name until launch (see "bare chrome").
-      if (path !== "/join") expect(screen.getAllByRole("link", { name: "The Women’s Collective home" })[0].getAttribute("href")).toBe("/");
+      // Every live page, /join included (owner's decision, 2026-12-13), carries the site's nav.
+      expect(screen.getAllByRole("link", { name: "The Women’s Collective home" })[0].getAttribute("href")).toBe("/");
       expect(screen.queryByRole("button", { name: "Toggle dark theme" })).toBeNull();
       expect(screen.queryByRole("link", { name: "Typography" })).toBeNull();
     });
@@ -159,7 +159,38 @@ describe("AppNav", () => {
     expect(links).toEqual([...NAV, ["Log in", "/auth"], ["Join the Collective", "/join"]]);
     const join = nav.querySelector("a[href='/join']")!;
     expect(join.className.split(" ")).toEqual(expect.arrayContaining(["twc-btn", "twc-btn--sm"]));
-    expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull(); // the links wrap below 1100px, no menu
+    expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull(); // one row that scrolls sideways, no menu
+  });
+
+  // Owner's decision, 2026-12-13: "the Nav bar is not functioning constantly. fix it. and use instrument serif for nav
+  // menu items". On phones it scrolled away with the page (static below 1100px, 207px tall at 375px).
+  const css = () => readFileSync(resolve(process.cwd(), "src/app/twc.css"), "utf8");
+  const narrow = () => { const s = css(); const at = s.indexOf("@media (max-width: 1100px) {", s.indexOf("/* 1100px and below: one sticky row")); return s.slice(at, s.indexOf("\n}\n", at)); };
+
+  it("sticks to the top on every width, as one compact row at 1100px and below", () => {
+    const s = css();
+    expect(s).toMatch(/\n\.twc-header \{ position: sticky; top: 0; z-index: 40;/);
+    expect(s).not.toMatch(/\.twc-header \{[^}]*position: (?:static|relative)/); // no width turns the stickiness off
+    const row = narrow();
+    expect(row).toMatch(/\.twc-header__lockup \{ height: var\(--twc-header-lockup-narrow\); \}/);
+    // The links stay one row and scroll sideways, never wrapping under the lockup.
+    expect(row).toMatch(/\.twc-nav \{\s*flex-wrap: nowrap;[^}]*overflow-x: auto;/);
+    expect(row).toMatch(/\.twc-nav > \* \{ flex: none; \}/);
+    expect(row).toMatch(/\.twc-nav a:not\(\.twc-btn\) \{[^}]*min-height: var\(--twc-header-row\);/);
+    // Phones keep Leadership and Partner in the footer, after the row's own rules.
+    expect(s.indexOf("@media (max-width: 640px) {", s.indexOf("/* Phones: Leadership"))).toBeGreaterThan(s.indexOf("/* 1100px and below: one sticky row"));
+  });
+
+  it("sets the menu items in Instrument Serif, and the Join pill stays the canvas pill", () => {
+    const s = css();
+    expect(s).toMatch(/\.twc-nav a:not\(\.twc-btn\) \{[^}]*font: 400 19px\/1\.1 var\(--font-serif\);/);
+    expect(s).toMatch(/\.twc-header--compact \.twc-nav a:not\(\.twc-btn\) \{ font-size: 17px; \}/);
+    expect(narrow()).toMatch(/\.twc-nav a:not\(\.twc-btn\) \{[^}]*font-size: 18px;/);
+    expect(s).not.toMatch(/\.twc-nav[^{]*\.twc-btn[^{]*\{[^}]*font-family/); // the pill keeps .twc-btn's Archivo
+    renderWithQueries(<AppNav />, signedOut);
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    const items = [...nav.querySelectorAll("a")].filter((a) => !a.classList.contains("twc-btn")).map((a) => a.textContent);
+    expect(items).toEqual([...NAV.map(([label]) => label), "Log in"]);
   });
 
   // Owner's request, 2026-11-30: past the hero the sticky header shrinks to the three-star mark.
@@ -199,12 +230,16 @@ describe("AppNav", () => {
     }
   });
 
-  it("keeps the compact header's full height in the flow, above 1100px only", () => {
+  it("keeps the compact header's full height in the flow, on every width", () => {
     const css = readFileSync(resolve(process.cwd(), "src/app/twc.css"), "utf8");
     const block = css.slice(css.indexOf("@media (min-width: 1101px) {", css.indexOf("/* Compact header")));
     // The margin makes up the difference between the full and the compact height (sticky-header.test.ts checks both).
     expect(block).toMatch(/^@media \(min-width: 1101px\) \{[^@]*\.twc-header--compact \{ padding-block: var\(--twc-header-pad-compact\); margin-bottom: calc\(var\(--twc-header-full\) - var\(--twc-header-compact\)\);/);
     expect(css).toMatch(/\.twc-header__mark \{ display: none;[^}]*height: var\(--twc-header-mark\);/);
+    const row = css.slice(css.indexOf("@media (max-width: 1100px) {", css.indexOf("/* 1100px and below: one sticky row")));
+    expect(row).toMatch(/^@media \(max-width: 1100px\) \{[^@]*\.twc-header--compact \{ padding-block: var\(--twc-header-pad-compact-narrow\); margin-bottom: calc\(var\(--twc-header-full-narrow\) - var\(--twc-header-compact-narrow\)\);/);
+    // The mark takes the lockup's place on every width, outside any media query.
+    expect(css).toMatch(/\n\.twc-header--compact \.twc-header__lockup \{ display: none; \}\n\.twc-header--compact \.twc-header__mark \{ display: block;/);
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.twc-header \{ transition: none; \}/);
   });
 
@@ -230,12 +265,33 @@ describe("AppNav", () => {
   });
 });
 
-// Pre-launch: the form pages (and sign-in, where /join leads) carry the name only, no site links.
+// Pre-launch: the form pages (and sign-in, where /join leads) carry the site's nav and footer, their links loading from
+// the server so the PIN still stands (owner's decision, 2026-12-13: before it, the header showed the name only).
 describe("bare chrome", () => {
-  it("AppNav links nowhere", () => {
-    render(<AppNav bare />);
-    expect(screen.queryAllByRole("link")).toEqual([]);
-    expect(screen.getAllByText("The Women’s Collective").length).toBeGreaterThan(0);
+  it("AppNav is the full nav, its links loading from the server, and never asks who is looking", () => {
+    const { queryClient } = renderWithQueries(<AppNav bare />);
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect([...nav.querySelectorAll("a")].map((a) => [a.textContent!.trim(), a.getAttribute("href")])).toEqual([
+      ["Constellations", "/constellations"], ["Events", "/events"], ["Leadership", "/leadership"], ["Membership", "/membership"],
+      ["Partner", "/partnerships"], ["Log in", "/auth"], ["Join the Collective", "/join"],
+    ]);
+    expect(screen.getByRole("link", { name: "The Women’s Collective home" }).getAttribute("href")).toBe("/");
+    const asked = queryClient.getQueryState(["viewer"]);
+    expect(asked?.fetchStatus ?? "idle").toBe("idle"); // the PIN may leave that function shut
+    expect(asked?.dataUpdatedAt ?? 0).toBe(0);
+    // The stubbed Link draws a plain <a href> too, so the source says which: every link a plain one but the Join pill,
+    // whose /join the PIN leaves open.
+    const src = readFileSync(resolve(process.cwd(), "src/app/layout/AppLayout.tsx"), "utf8");
+    const site = src.slice(src.indexOf("function SiteNav"), src.indexOf("// The canvas's \"The Collective\" column"));
+    expect(site.match(/plain\s*\?\s*(?:\(\s*)?<a /g)).toHaveLength(4); // home, the links, Account, Log in
+    expect(site).toContain("enabled: !plain");
+    expect(src).toContain("return <SiteNav plain={bare && previewOn()} />;");
+  });
+  it("/join draws the site's nav with every link (owner's decision, 2026-12-13)", () => {
+    const Page = component(Join);
+    renderWithQueries(<Page />);
+    const links = [...screen.getByRole("navigation", { name: "Main" }).querySelectorAll("a")].map((a) => a.textContent!.trim());
+    expect(links).toEqual(["Constellations", "Events", "Leadership", "Membership", "Partner", "Log in", "Join the Collective"]);
   });
   it("AppFooter is the site footer, its links loading from the server (a router Link would pass the PIN)", () => {
     const bare = render(<AppFooter bare />).container.innerHTML;
