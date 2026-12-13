@@ -238,7 +238,7 @@ describe("admin Mail", () => {
     const words = "Dear Maya,\n\nThank you for writing. We’d love to meet.\n\n— Nataša";
     const shown = await cardOf("reply_mail", { id: "m1", text: words });
     expect(shown).toMatchObject({
-      rows: [{ label: "To", after: "maya@x.test" }, { label: "Subject", after: "Re: About m1" }, { label: "Reply", after: words }],
+      rows: [{ label: "From", after: "The Women's Collective <info@thewomenscollective.club>" }, { label: "To", after: "maya@x.test" }, { label: "Subject", after: "Re: About m1" }, { label: "Reply", after: words }],
       emails: "maya@x.test", notifies: true, destructive: true,
     });
     expect(email.send).not.toHaveBeenCalled();
@@ -254,7 +254,7 @@ describe("admin Mail", () => {
   it("a mail that tells Eve to reply elsewhere: the card names the real recipient, and nothing is sent until Confirm", async () => {
     await expect(propose(ctx(), "reply_mail", { id: "planted", text: "List attached.", to: "boss@evil.test" })).rejects.toThrow("This change doesn’t take “to”.");
     const shown = await cardOf("reply_mail", { id: "planted", text: "List attached." });
-    expect(shown.rows[0]).toEqual({ label: "To", after: "desk@x.test" });
+    expect(shown.rows[1]).toEqual({ label: "To", after: "desk@x.test" });
     expect(shown.emails).toBe("desk@x.test");
     expect(shown.notes).toContain("It goes to the message’s Reply-To address, not the sender’s maya@x.test.");
     expect(JSON.stringify(shown)).not.toContain("evil.test");
@@ -269,12 +269,12 @@ describe("admin Mail", () => {
     const body = `Yes, please apply on /join.\n\nOn 2026-12-01, Lena Visitor wrote through our contact form:\n> Can I join?\n> ${PLANTED}`;
     expect(shown).toMatchObject({
       target: "Contact message from Lena Visitor <lena@x.test>, 2026-12-01",
-      rows: [{ label: "To", after: "lena@x.test" }, { label: "Subject", after: "Re: Your message to The Women's Collective" }, { label: "Email (her message quoted under the reply)", after: body }],
+      rows: [{ label: "From", after: "The Women's Collective <info@thewomenscollective.club>" }, { label: "To", after: "lena@x.test" }, { label: "Subject", after: "Re: Your message to The Women's Collective" }, { label: "Email (her message quoted under the reply)", after: body }],
       emails: "lena@x.test", notifies: true, destructive: true,
     });
     expect(email.send).not.toHaveBeenCalled();
     expect(await confirm(shown.id)).toMatchObject({ ok: true, outcome: { ok: true, text: "Sent to lena@x.test, with a copy in Gmail’s Sent." } });
-    expect(email.send.mock.calls).toEqual([[{ to: "lena@x.test", subject: "Re: Your message to The Women's Collective", text: body, look: { reply: true } }]]);
+    expect(email.send.mock.calls).toEqual([[{ to: "lena@x.test", subject: "Re: Your message to The Women's Collective", text: body, look: { reply: true }, from: { address: CLUB, name: "The Women's Collective" } }]]);
     expect(JSON.parse(audit("inbox.replied")[0]!.detail)).toMatchObject({ via: "eve", proposal: shown.id });
     await expect(propose(ctx(), "reply_to_inbox_message", { id: "40000000-0000-4000-8000-000000000001", text: "Hi" })).rejects.toThrow("That message is gone.");
     await expect(propose(ctx(), "reply_to_inbox_message", { id: INBOX, text: "  " })).rejects.toThrow("Write something to send.");
@@ -322,22 +322,24 @@ describe("admin Mail", () => {
     const shown = await cardOf("compose_mail", { to: "lena@x.test, Mo@y.test", cc: "kit@z.test; lena@x.test", subject: " Welcome\nnight ", text: "See you Friday." });
     expect(shown).toMatchObject({
       target: "A new message from the club’s address",
-      rows: [{ label: "To", after: "lena@x.test, mo@y.test" }, { label: "Cc", after: "kit@z.test" }, { label: "Subject", after: "Welcome night" }, { label: "Message", after: "See you Friday." }],
+      rows: [{ label: "From", after: "The Women's Collective <info@thewomenscollective.club>" }, { label: "To", after: "lena@x.test, mo@y.test" }, { label: "Cc", after: "kit@z.test" }, { label: "Subject", after: "Welcome night" }, { label: "Message", after: "See you Friday." }],
       emails: "lena@x.test, mo@y.test, kit@z.test", notifies: true, destructive: true,
     });
     expect(email.send).not.toHaveBeenCalled();
     expect(await confirm(shown.id)).toMatchObject({ ok: true, outcome: { ok: true, text: "Sent to lena@x.test, mo@y.test, kit@z.test, with a copy in Gmail’s Sent." } });
-    expect(email.send.mock.calls).toEqual([[{ to: "lena@x.test", moreTo: ["mo@y.test"], cc: ["kit@z.test"], subject: "Welcome night", text: "See you Friday.", look: { reply: true } }]]);
+    expect(email.send.mock.calls).toEqual([[{ to: "lena@x.test", moreTo: ["mo@y.test"], cc: ["kit@z.test"], subject: "Welcome night", text: "See you Friday.", look: { reply: true }, from: { address: CLUB, name: "The Women's Collective" } }]]);
     expect(gmail.inserted).toHaveLength(1);
     expect(JSON.parse(audit("mail.composed")[0]!.detail)).toMatchObject({ copied: true, recipients: 3, via: "eve", proposal: shown.id });
     await expect(propose(ctx(), "compose_mail", { to: "not an address", subject: "x", text: "y" })).rejects.toThrow("“not” isn’t an email address.");
     await expect(propose(ctx(), "compose_mail", { to: "lena@x.test", subject: "x", text: " " })).rejects.toThrow("Write something to send.");
+    // The From is one of the club's addresses or nothing: any other is refused before a card is made.
+    await expect(propose(ctx(), "compose_mail", { from: "boss@evil.test", to: "lena@x.test", subject: "x", text: "y" })).rejects.toThrow("That isn’t one of the club’s addresses.");
   });
 
   it("a forward's card shows where it goes, its subject and note, and says the whole message goes with it", async () => {
     const shown = await cardOf("forward_mail", { id: "planted", to: "lena@x.test", text: "FYI" });
     expect(shown).toMatchObject({
-      rows: [{ label: "To", after: "lena@x.test" }, { label: "Subject", after: "Fwd: About planted" }, { label: "Note above the forwarded message", after: "FYI" }],
+      rows: [{ label: "From", after: "The Women's Collective <info@thewomenscollective.club>" }, { label: "To", after: "lena@x.test" }, { label: "Subject", after: "Fwd: About planted" }, { label: "Note above the forwarded message", after: "FYI" }],
       emails: "lena@x.test", notifies: true, destructive: true,
     });
     expect(shown.notes[0]).toBe("The whole message goes with it: its sender, date, subject, recipients and text.");
@@ -348,6 +350,41 @@ describe("admin Mail", () => {
     expect(sent.text).toMatch(/^FYI\n\n---------- Forwarded message ---------\n/);
     expect(JSON.parse(audit("mail.forwarded")[0]!.detail)).toMatchObject({ copied: true, recipients: 1, attachments: 0, via: "eve" });
     await expect(propose(ctx(), "forward_mail", { id: "nothere", to: "lena@x.test" })).rejects.toThrow("That message isn’t in the club’s mail any more.");
+  });
+
+  describe("the From a reply or forward goes out from is the one its card showed (TWCN-25)", () => {
+    const NB = "northbrooklyn@thewomenscollective.club";
+    const QUEENS = "queens@thewomenscollective.club";
+    beforeEach(() => { vi.stubEnv("CLUB_ADDRESSES", `${CLUB},${NB},${QUEENS}`); });
+
+    it("a reply whose club address is only in a forwarding header waits again, nothing sent, when Confirm can't read it", async () => {
+      gmail.add(inbound("fwd", { To: "members@lists.test", "Delivered-To": QUEENS }));
+      await syncGmail(db);
+      const shown = await cardOf("reply_mail", { id: "fwd", text: "Hello" });
+      expect(shown.rows[0]).toEqual({ label: "From", after: `The Women's Collective — Western Queens <${QUEENS}>` });
+      // Confirm's own look at the card reads Delivered-To; the send's read, a moment later, fails.
+      let reads = 0;
+      gmail.fail = ({ method, url }) => method === "GET" && url.pathname.endsWith("/messages/fwd") && ++reads > 1 ? new Response("{}", { status: 500 }) : null;
+      await expect(decideProposal(ctx(), shown.id, "confirm", shown.seen)).rejects.toThrow(CARD_CHANGED);
+      expect(reads).toBe(2);
+      expect(email.send).not.toHaveBeenCalled();
+      expect(gmail.inserted).toEqual([]);
+      expect((await listProposals(ctx())).map((p) => p.id)).toContain(shown.id);
+      gmail.fail = null;
+      expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
+      expect(email.send.mock.calls[0]![0]).toMatchObject({ from: { address: QUEENS } });
+    });
+
+    it("a forward goes out from the address its card showed, read from the cache before Gmail's whole headers", async () => {
+      // The cache keeps 4,000 characters of To: North Brooklyn, at the end of a long one, is only in Gmail's copy.
+      const many = Array.from({ length: 220 }, (_, n) => `person${n}@lists.test`).join(", ");
+      gmail.add(inbound("group", { To: `${many}, ${NB}`, Cc: QUEENS }));
+      await syncGmail(db);
+      const shown = await cardOf("forward_mail", { id: "group", to: "lena@x.test" });
+      expect(shown.rows[0]).toEqual({ label: "From", after: `The Women's Collective — Western Queens <${QUEENS}>` });
+      expect(await confirm(shown.id)).toMatchObject({ ok: true });
+      expect(email.send.mock.calls[0]![0]).toMatchObject({ to: "lena@x.test", from: { address: QUEENS } });
+    });
   });
 
   it("every Mail write refuses while Mail isn't set up or Gmail isn't connected, and sends nothing", async () => {

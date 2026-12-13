@@ -2,7 +2,7 @@
 // /admin/mail on the mail-app layout and the Inbox's Reply by email (design TWCN-17 §6), against faked server functions.
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { renderWithQueries } from "@/test/dom";
+import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { Refusal } from "@/app/refusal";
 
@@ -29,11 +29,12 @@ const summary = (id: string, over: Record<string, unknown> = {}) => ({
   at: "2026-12-08T10:00:00.000Z", unread: false, inbox: true, sent: false, starred: false, spam: false, trash: false, attachments: false, ...over,
 });
 const ROWS = () => [summary("a", { unread: true }), summary("b", { threadCount: 3, attachments: true, from: "\"Rosa Diaz\" <rosa@x.test>" }), summary("c", { from: "ana@x.test" })];
+const CLUB = ["info@thewomenscollective.club", "support@thewomenscollective.club", "hello@thewomenscollective.club", "northbrooklyn@thewomenscollective.club"];
 const overview = (messages = ROWS(), over: Record<string, unknown> = {}) =>
-  ({ account: ACCOUNT, connected: true, syncedAt: "2026-12-08T12:00:00.000Z", error: null, messages, more: false, fetching: null, counts: COUNTS, ...over });
+  ({ account: ACCOUNT, club: CLUB, senders: CLUB, connected: true, syncedAt: "2026-12-08T12:00:00.000Z", error: null, messages, more: false, fetching: null, counts: COUNTS, ...over });
 const detail = (id: string, over: Record<string, unknown> = {}) => ({
   ...summary(id, { threadId: "t-b" }), cc: "", replyTo: "maya@x.test", replyAllCc: [], text: `Text of ${id}\n<script>x</script>`, files: [],
-  link: "https://mail.google.com/mail/?authuser=x#all/t-b", ...over,
+  link: "https://mail.google.com/mail/?authuser=x#all/t-b", club: "info@thewomenscollective.club", replyFrom: "info@thewomenscollective.club", ...over,
 });
 const thread = (messages = [detail("b1"), detail("b2"), detail("b")], over: Record<string, unknown> = {}) =>
   ({ threadId: "t-b", subject: "About b", link: "https://mail.google.com/mail/?authuser=x#all/t-b", messages, ...over });
@@ -318,7 +319,7 @@ describe("MailPanel", () => {
     // Without anyone else on it there is no Reply all, nowhere.
     expect(within(article).queryByRole("button", { name: "Reply all" })).toBeNull();
     expect(within(article).queryByRole("switch")).toBeNull();
-    const box = within(article).getByLabelText("Reply to maya@x.test");
+    const box = within(article).getByLabelText("Reply to maya@x.test from info@thewomenscollective.club");
     fireEvent.click(within(article).getByRole("button", { name: "Reply" }));
     expect(document.activeElement).toBe(box);
     fireEvent.change(box, { target: { value: "Half a thought" } });
@@ -327,7 +328,7 @@ describe("MailPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /ana@x.test/ }));
     await screen.findByRole("article", { name: "About c" });
     article = await openB();
-    const again = within(article).getByLabelText<HTMLTextAreaElement>("Reply to maya@x.test");
+    const again = within(article).getByLabelText<HTMLTextAreaElement>("Reply to maya@x.test from info@thewomenscollective.club");
     expect(again.value).toBe("Half a thought");
     fake.results = [{ sent: true, copied: false }, overview()];
     fireEvent.click(within(article).getByRole("button", { name: "Send" }));
@@ -346,7 +347,7 @@ describe("MailPanel", () => {
     fireEvent.click(within(article).getByRole("button", { name: "Reply all" }));
     expect(all.getAttribute("aria-checked")).toBe("true");
     expect(within(article).getByText("rosa@x.test, ana@x.test")).toBeTruthy();
-    fireEvent.change(within(article).getByLabelText("Reply to maya@x.test"), { target: { value: "Thanks, all" } });
+    fireEvent.change(within(article).getByLabelText("Reply to maya@x.test from info@thewomenscollective.club"), { target: { value: "Thanks, all" } });
     fake.results = [{ sent: true, copied: true }, overview()];
     fireEvent.click(within(article).getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Sent. It’s in Gmail’s Sent too.")).toBeTruthy();
@@ -526,6 +527,73 @@ describe("MailPanel", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Forward" }));
     await within(dialog).findByRole("button", { name: "Done" });
     expect(calls("forwardMailFn")).toEqual([["forwardMailFn", { id: "b", to: "lena@example.test", text: "For the panel" }]]);
+  });
+
+  it("narrows the list to one club address, as the overview's filter, and back to all (TWCN-25)", async () => {
+    const NB = "northbrooklyn@thewomenscollective.club";
+    renderWithQueries(<MailPanel />, seed());
+    const picker = screen.getByRole("combobox", { name: "Club address" });
+    expect(picker.textContent).toContain("All addresses");
+    expect(selectOptions(picker).map((o) => o.textContent)).toEqual(["All addresses", "info@", "support@", "hello@", "northbrooklyn@"]);
+    fake.results = [overview([], { counts: { ...COUNTS, inbox: { total: 0, unread: 0 } } })];
+    chooseValue(picker, NB);
+    expect(await screen.findByText(`Nothing for ${NB} here.`)).toBeTruthy();
+    expect(calls("mailOverviewFn").at(-1)).toEqual(["mailOverviewFn", { view: "inbox", threads: true, address: NB }]);
+    fake.results = [overview()];
+    chooseValue(screen.getByRole("combobox", { name: "Club address" }), "all");
+    await waitFor(() => expect(screen.getByRole("button", { name: /Rosa Diaz/ })).toBeTruthy());
+    expect(screen.getByRole("combobox", { name: "Club address" }).textContent).toContain("All addresses");
+  });
+
+  it("offers no address choice when the club has one address", () => {
+    renderWithQueries(<MailPanel />, seed(overview(ROWS(), { club: ["info@thewomenscollective.club"], senders: ["info@thewomenscollective.club"] })));
+    expect(screen.queryByRole("combobox", { name: "Club address" })).toBeNull();
+  });
+
+  it("shows which club address each message came to, and replies and forwards from it under its name (TWCN-25)", async () => {
+    const NB = "northbrooklyn@thewomenscollective.club";
+    renderWithQueries(<MailPanel />, seed());
+    const article = await openB(thread([detail("b1"), detail("b", { club: NB, replyFrom: NB })]));
+    expect(within(article).getAllByText(NB).map((el) => el.closest("p")?.textContent)).toContain(`Came to${NB}`);
+    expect(within(article).getByLabelText(`Reply to maya@x.test from ${NB}`)).toBeTruthy();
+    expect(within(article).getByText("It goes out as “The Women's Collective — North Brooklyn”, in the same conversation, and lands in Gmail’s Sent.")).toBeTruthy();
+    fireEvent.click(within(article).getByRole("button", { name: "Forward" }));
+    const dialog = await screen.findByRole("dialog", { name: "Forward “About b”" });
+    expect(within(dialog).getByText(new RegExp(`It goes out from ${NB}, the address it came to, as “The Women's Collective — North Brooklyn”, and lands in Gmail’s Sent\\.$`))).toBeTruthy();
+    expect(within(dialog).queryByRole("combobox")).toBeNull();
+  });
+
+  it("says a message the club sent went out from its club address", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const article = await openB(thread([detail("b", { sent: true, inbox: false, club: "hello@thewomenscollective.club" })]));
+    expect(within(article).getByText("hello@thewomenscollective.club").closest("p")!.textContent).toBe("Sent fromhello@thewomenscollective.club");
+  });
+
+  it("composes From the club address chosen, EMAIL_FROM's first by default, and keeps the choice with a kept draft (TWCN-25)", async () => {
+    const NB = "northbrooklyn@thewomenscollective.club";
+    confirm.mockResolvedValueOnce(false);
+    renderWithQueries(<MailPanel />, seed());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    let dialog = await screen.findByRole("dialog", { name: "New message" });
+    const from = within(dialog).getByRole("combobox", { name: "From" });
+    expect(from.textContent).toContain("info@thewomenscollective.club");
+    expect(selectOptions(from).map((o) => o.textContent)).toEqual(CLUB);
+    expect(within(dialog).getByText("It goes out as “The Women's Collective”.")).toBeTruthy();
+    chooseValue(from, NB);
+    expect(await within(dialog).findByText("It goes out as “The Women's Collective — North Brooklyn”.")).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "lena@example.test" } });
+    // Keep draft: the From comes back with the words.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Compose" }));
+    dialog = await screen.findByRole("dialog", { name: "New message" });
+    expect(within(dialog).getByRole("combobox", { name: "From" }).textContent).toContain(NB);
+    fireEvent.change(within(dialog).getByLabelText("Subject"), { target: { value: "Spring salon" } });
+    fireEvent.change(within(dialog).getByLabelText("Message"), { target: { value: "Join us?" } });
+    fake.results = [{ sent: true, copied: true }, overview()];
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    expect(await within(dialog).findByText("Sent. It’s in Gmail’s Sent too.")).toBeTruthy();
+    expect(calls("composeMailFn")).toEqual([["composeMailFn", { from: NB, to: "lena@example.test", subject: "Spring salon", text: "Join us?" }]]);
   });
 
   it("sizes the panes with two named splitters the keyboard moves", async () => {

@@ -65,15 +65,41 @@ export function attachmentsOf(payload: Part | undefined): Attachment[] {
 
 export const partById = (payload: Part | undefined, partId: string) => [...walk(payload)].find((p) => p.partId === partId && isAttachment(p));
 
-/** A header value as RFC 2047 when it isn't plain ASCII. */
+/** The UTF-8 bytes one encoded word carries: 60 base64 characters, so with `=?UTF-8?B?` and `?=` it is 72 of the 75. */
+const WORD_BYTES = 45;
+
+/** A header value as RFC 2047 when it isn't plain ASCII: as many encoded words as it takes, each within 75 characters
+ *  and cut only between characters, so every word decodes on its own, one to a folded line (CRLF and a space, which
+ *  is not part of the value), so no header line runs past the format's limit however long the value. */
 export function encodeWord(value: string): string {
   const clean = value.replace(/[\r\n]+/g, " ");
   if (/^[\x20-\x7e]*$/.test(clean)) return clean;
-  return `=?UTF-8?B?${Buffer.from(clean, "utf8").toString("base64")}?=`;
+  const words: string[] = [];
+  let chunk = "";
+  for (const char of clean) {
+    if (Buffer.byteLength(chunk + char, "utf8") > WORD_BYTES) {
+      words.push(chunk);
+      chunk = "";
+    }
+    chunk += char;
+  }
+  words.push(chunk);
+  return words.map((w) => `=?UTF-8?B?${Buffer.from(w, "utf8").toString("base64")}?=`).join("\r\n ");
 }
 
+/** A From line's mailbox: the name as it is when it is plain words, quoted when it holds other ASCII, RFC 2047 when it
+ *  isn't ASCII, and the address always bare in angle brackets. */
+export function mailbox(name: string, address: string): string {
+  const clean = name.replace(/[\r\n]+/g, " ").trim();
+  if (!clean) return address;
+  if (/^[\w!#$%&'*+/=?^`{|}~ -]+$/.test(clean)) return `${clean} <${address}>`;
+  if (/^[\x20-\x7e]*$/.test(clean)) return `"${clean.replace(/["\\]/g, "\\$&")}" <${address}>`;
+  return `${encodeWord(clean)} <${address}>`;
+}
+
+/** `fromName`: the display name the copy's From carries (senders.ts), the address then written bare. */
 export type Copy = {
-  from: string; to: string; cc?: string; subject: string; text: string; date: Date; messageId: string; inReplyTo?: string; references?: string;
+  from: string; fromName?: string; to: string; cc?: string; subject: string; text: string; date: Date; messageId: string; inReplyTo?: string; references?: string;
   files?: { name: string; type: string; data: Buffer }[];
 };
 
@@ -83,7 +109,7 @@ const quotedName = (name: string) => name.replace(/[\r\n"\\]/g, "_");
 /** The mail as Gmail's messages.insert takes it: RFC 822, base64url, plain text in UTF-8, and a forward's files. */
 export function rawCopy(m: Copy): string {
   const head = [
-    `From: ${encodeWord(m.from)}`, `To: ${encodeWord(m.to)}`, ...(m.cc ? [`Cc: ${encodeWord(m.cc)}`] : []), `Subject: ${encodeWord(m.subject)}`,
+    `From: ${m.fromName ? mailbox(m.fromName, m.from) : encodeWord(m.from)}`, `To: ${encodeWord(m.to)}`, ...(m.cc ? [`Cc: ${encodeWord(m.cc)}`] : []), `Subject: ${encodeWord(m.subject)}`,
     `Date: ${m.date.toUTCString().replace("GMT", "+0000")}`,
     `Message-ID: ${m.messageId}`, ...(m.inReplyTo ? [`In-Reply-To: ${m.inReplyTo}`] : []), ...(m.references ? [`References: ${m.references}`] : []),
     "MIME-Version: 1.0",
