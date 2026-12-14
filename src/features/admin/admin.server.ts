@@ -56,7 +56,8 @@ export type AdminMember = Profile & {
   awarded: AwardedBadge[];
 };
 /** An old-site member (legacy_members, 0004) with no account here yet: read-only until she signs up. */
-export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null };
+/** `avatar_path`: the portrait waiting for her account (0074), named as a member's own is. */
+export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null; avatar_path: string | null };
 export type AdminNeighborhood = NeighborhoodRow & { logoUrl: string | null };
 /** A request with its payment's state (SYE-86): null when it has none. */
 export type AdminBooking = Booking & { payment_status: string | null; payment_cents: number | null };
@@ -119,7 +120,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
 export function adminImportedMembers({ db, actor }: Ctx): ImportedMember[] {
   requireAdmin(db, actor);
   return db.prepare(
-    `select l.legacy_id as id, l.email, l.full_name, l.business, l.member_since,
+    `select l.legacy_id as id, l.email, l.full_name, l.business, l.member_since, l.photo_path as avatar_path,
        nullif(trim(json_extract(l.data, '$.neighborhood_city')), '') as neighborhood
      from legacy_members l
      where l.user_id is null and not exists (select 1 from "user" u where lower(u.email) = l.email)

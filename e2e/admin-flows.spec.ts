@@ -264,6 +264,36 @@ test("Monday Highlights: a member with a full star is picked for this Monday", a
   await expect(panel.getByRole("paragraph").filter({ hasText: "Picked:" })).toContainText(star.name);
 });
 
+test("photos: two chosen at once, each given to the person the admin says, saved together, and one taken away again", async () => {
+  const { name, id } = world.member(9);
+  world.sql("insert into legacy_members (legacy_id, email, full_name) values ('old-olga', 'olga@example.test', 'Olga Oldsite')");
+  world.sql("update profiles set avatar_path = null where id = ?", id);
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  await go(admin, "/admin/photos");
+  const people = admin.getByRole("list", { name: "Members and their photos" });
+  await admin.getByLabel("Choose photos").setInputFiles([
+    { name: "IMG_2041.png", mimeType: "image/png", buffer: png }, { name: "olga-oldsite.png", mimeType: "image/png", buffer: png },
+  ]);
+  const queue = admin.getByRole("list", { name: "Photos to save" });
+  // One picked from the list, one suggested by its file's name and confirmed.
+  await queue.getByRole("combobox", { name: /IMG_2041/ }).fill(name.replace(" (Demo)", ""));
+  await admin.getByRole("option", { name: new RegExp(name.replace(/[()]/g, "\\$&")) }).click();
+  await queue.getByRole("button", { name: "Yes, Olga Oldsite" }).click();
+  await admin.getByRole("button", { name: "Save 2 photos" }).click();
+  await expect(admin.getByRole("status").filter({ hasText: "Saved 2 photos." })).toBeVisible();
+  expect(world.sql("select avatar_path like id || '/avatar-%' as hers from profiles where id = ?", id)).toEqual([{ hers: 1 }]);
+  expect(world.sql("select photo_path like 'waiting-%' as waits from legacy_members where legacy_id = 'old-olga'")).toEqual([{ waits: 1 }]);
+
+  await admin.getByRole("searchbox", { name: "Find someone" }).fill("oldsite");
+  const olga = people.getByRole("listitem");
+  await expect(olga).toHaveCount(1);
+  expect(await olga.locator("img").evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth))).toBeGreaterThan(0);
+  await olga.getByRole("button", { name: "Remove Olga Oldsite’s photo" }).click();
+  await confirm(admin, "Remove photo");
+  await expect(olga.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
+  expect(world.sql("select photo_path from legacy_members where legacy_id = 'old-olga'")).toEqual([{ photo_path: null }]);
+});
+
 test("admin activity lists what these flows did", async () => {
   await go(admin, "/admin/activity");
   const list = admin.getByRole("region", { name: "Admin activity" });
@@ -276,6 +306,7 @@ test("admin activity lists what these flows did", async () => {
     /put Ruth Feldman \(Demo\)’s application back to pending/,
     /created an event/,
     /changed who an event is for/,
+    /removed the photo waiting for Olga Oldsite, who hadn’t signed up yet/,
     new RegExp(`picked ${world.member(8).name.replace(/[()]/g, "\\$&")} for Monday Highlights`),
   ]) await expect(list.getByText(line).first()).toBeVisible();
 });

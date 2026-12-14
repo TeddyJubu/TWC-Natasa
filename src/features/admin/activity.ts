@@ -83,6 +83,10 @@ function auditSentence(row: AuditRow, names: Names): string {
       return d.awarded === true ? `gave ${person(subject)} ${badge}` : `took ${badge} from ${person(subject)}`;
     }
     case "member.removed": return `removed ${names(subject) ?? "a member"} for good`;
+    case "member.photo_set": return d.replaced === true ? `replaced ${whose(subject)} photo` : `added a photo for ${person(subject)}`;
+    case "member.photo_removed": return `removed ${whose(subject)} photo`;
+    case "import.photo_set": return `${d.replaced === true ? "replaced the photo waiting for" : "added a photo for"} ${names(row.subject_id) ?? "an imported member"}, who hadn’t signed up yet`;
+    case "import.photo_removed": return `removed the photo waiting for ${names(row.subject_id) ?? "an imported member"}, who hadn’t signed up yet`;
     case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `${d.status === "approved" ? "an" : "a"} ${d.status}` : "a pending"} application for good`;
     case "import.removed": return "removed an imported member’s record for good";
     case "inbox.message-removed": return `removed ${d.kind === "partnership" ? "a partnership inquiry" : "a contact message"} for good`;

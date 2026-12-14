@@ -972,6 +972,26 @@ describe("/account", () => {
     expect(fake.calls.some((c) => c[0] === "/api/images")).toBe(false);
   });
 
+  it("offers Remove portrait only when she has one, and asks before taking it off", async () => {
+    const withPortrait = () => renderWithQueries(<Page />, [viewer(), [["profile", "u1"], { profile: { ...base, avatar_path: "u1/avatar-1.png" }, avatarUrl: "/media/avatars/u1/avatar-1.png" }],
+      [["events"], []], [["rsvps", "u1"], []], [["rsvps", "u1", "plans"], []], [["booking", "u1"], null], [["booking", "u1", "payment"], { cents: null, confirming: false }],
+      [["intros", "u1", base.neighborhood], []], [["calendar-feed", "u1"], { on: false, since: null }]]);
+    renderAccount();
+    expect(screen.queryByRole("button", { name: "Remove portrait" })).toBeNull();
+    cleanup();
+    withPortrait();
+    fireEvent.click(button("Remove portrait"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Remove your portrait?");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(fake.calls).not.toContainEqual(["removePortraitFn"]);
+    fireEvent.click(button("Remove portrait"));
+    fake.results = [{ ...base, avatar_path: null }];
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(fake.calls).toContainEqual(["removePortraitFn"]));
+  });
+
   describe("unsaved changes (A1)", () => {
     const toCalendar = { current: { pathname: "/account" }, next: { pathname: "/calendar" } };
     const makeDirty = () => {

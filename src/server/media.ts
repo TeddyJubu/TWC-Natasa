@@ -1,8 +1,9 @@
 // Uploaded images under `${DATA_DIR}/uploads/<bucket>/…` and the visibility rules of the old storage policies.
-// Buckets: `avatars/<owner id>/<kind>-<ts>.<ext>` (portraits and business logos, private),
+// Buckets: `avatars/<owner id>/<kind>-<ts>.<ext>` (portraits and business logos, private; `avatars/waiting-<hash>/…` is a
+// portrait waiting for an imported member's account, admins only, features/members/claim-photo.ts),
 // `feed/<author id>/<post id>-<n>.<ext>` (newsfeed photos, members only) and `neighborhood-logos/<slug>.<ext>` (public brand assets).
 import { randomBytes } from "node:crypto";
-import { closeSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { dataDir, type DB } from "./db.ts";
@@ -74,6 +75,20 @@ export function writeMedia(bucket: Bucket, name: string, bytes: Uint8Array): voi
     renameSync(tmp, file);
   } catch (error) {
     rmSync(tmp, { force: true });
+    throw error;
+  }
+}
+
+/** Copies a stored file to another name in its bucket; false when it isn't there (or either name is no plain path). */
+export function copyMedia(bucket: Bucket, from: string, to: string): boolean {
+  const [source, target] = [mediaFile(bucket, from), mediaFile(bucket, to)];
+  if (!source || !target) return false;
+  mkdirSync(dirname(target), { recursive: true });
+  try {
+    copyFileSync(source, target);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
   }
 }

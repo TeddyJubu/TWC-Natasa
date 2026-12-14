@@ -10,6 +10,7 @@ import { AccessError, hasAdminRole, requireAdmin } from "@/server/guard";
 import type { FolderAside } from "@/server/media";
 import { HttpError } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
+import { dropWaitingPhotos } from "@/features/members/claim-photo";
 import { noSuch } from "./admin.server";
 
 export const ADMIN_NOT_REMOVED = "An admin can’t be removed. Take away her admin role first.";
@@ -55,12 +56,13 @@ export async function removeMember({ db, actor }: Ctx, input: unknown, eraseFrom
     }
   }
   let uploads: FolderAside | undefined;
+  let waiting: string[] = [];
   try {
     tx(db, () => {
       // Read again: the await above let other requests run.
       const member = memberToRemove(db, id);
       logAudit(db, { actor: me.id, kind: "member.removed", subject: { type: "member", id } });
-      erasePerson(db, member.verified ? { userId: id, email: member.email } : { userId: id, email: null });
+      waiting = erasePerson(db, member.verified ? { userId: id, email: member.email } : { userId: id, email: null });
       uploads = setUploadsAside(id);
     });
   } catch (error) {
@@ -69,6 +71,7 @@ export async function removeMember({ db, actor }: Ctx, input: unknown, eraseFrom
   }
   try {
     uploads?.drop();
+    dropWaitingPhotos(waiting);
     dropUploadsSetAside(db);
   } catch {
     console.error("[remove-member] removed; an upload folder set aside could not be deleted (the next removal tries again)");

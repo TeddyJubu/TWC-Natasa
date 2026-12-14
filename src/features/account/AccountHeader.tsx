@@ -1,11 +1,13 @@
+import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { cn, formatCatalogueNumber, initials } from "@/index";
 import type { Profile } from "@/features/members/queries";
-import { useUploadAvatar } from "@/features/members/mutations";
+import { useRemovePortrait, useUploadAvatar } from "@/features/members/mutations";
 import { bookingQuery, eventsQuery, plansQuery } from "@/features/events/queries";
 import { eventWhen } from "@/features/events/format";
 import { ring, secondaryButton } from "@/app/layout/app-classes";
+import { askConfirm } from "@/app/layout/confirm";
 import { Icon } from "@/app/layout/icons";
 import { dayParts, errorMessage } from "./helpers";
 
@@ -24,6 +26,8 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
   userId: string; profile: Profile; avatar?: string; onPreview: () => void; applied: boolean;
 }) {
   const upload = useUploadAvatar(userId);
+  const remove = useRemovePortrait(userId);
+  const picker = React.useRef<HTMLInputElement>(null);
   const approved = profile.status === "approved";
   const declined = profile.status === "declined";
   const booking = useQuery({ ...bookingQuery(userId), enabled: approved }).data;
@@ -61,7 +65,7 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
           {/* Always there, not only on hover: a touch screen has no hover to say the portrait can be changed. */}
           <span aria-hidden className="air-photo-btn"><Icon name="camera" className="size-3.75" /></span>
           <input
-            type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={upload.isPending}
+            ref={picker} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={upload.isPending}
             aria-label={`${avatar ? "Replace" : "Upload"} a portrait (JPG, PNG or WebP, up to 5 MB)`}
             onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) upload.mutate(file); }}
           />
@@ -78,9 +82,16 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
               View directory card <Icon name="arrow-right" />
             </button>
           )}
+          {/* An admin may have added it for her (/admin/photos), so taking it off is hers too. */}
+          {avatar && (
+            <button type="button" disabled={remove.isPending || upload.isPending} className={secondaryButton}
+              onClick={() => void askConfirm("Remove your portrait? Your initials show instead until you add another.", "Remove", true).then((yes) => { if (yes) remove.mutate(undefined, { onSuccess: () => picker.current?.focus() }); })}>
+              Remove portrait
+            </button>
+          )}
         </div>
       </div>
-      {upload.isError && <p role="alert" className="mt-3 text-sm text-danger">{errorMessage(upload.error)}</p>}
+      {(upload.isError || remove.isError) && <p role="alert" className="mt-3 text-sm text-danger">{errorMessage(upload.isError ? upload.error : remove.error)}</p>}
       {fields.length > 0 && (
         <dl className="air-addr">
           {fields.map((f) => (

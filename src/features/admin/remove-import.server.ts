@@ -5,14 +5,16 @@ import { logAudit } from "@/server/audit-log";
 import { tx } from "@/server/db";
 import { AccessError, requireAdmin } from "@/server/guard";
 import { bad, isObject, str } from "@/server/validate";
+import { dropWaitingPhotos } from "@/features/members/claim-photo";
 import { noSuch } from "./admin.server";
 
 export const IMPORT_CLAIMED = "This record belongs to an account now (she has signed up), so it isn’t removed here. Nothing was changed.";
 
 /**
  * Removes one imported member record that no account holds, the rows All members lists as "Not signed up yet": the
- * record, the Spotlight answers imported under it and the old site's applications imported with its address (the
- * import's own copy of her approval: `app-<her old id>`, or any imported one under that address), so a later sign-up
+ * record and any portrait waiting on it, the Spotlight answers imported under it and the old site's applications
+ * imported with its address (the import's own copy of her approval: `app-<her old id>`, or any imported one under that
+ * address), so a later sign-up
  * with the address is no longer decided by the import. An application sent on this site stays: an admin decided it. A record an account has claimed, or one an account with its address is about to (unverified), is refused
  * (409): she is a person now, removed with her account. One that isn't there is a 404. Logged as `import.removed`.
  */
@@ -21,9 +23,9 @@ export function removeImportedMember({ db, actor }: Ctx, input: unknown): void {
   if (!isObject(input) || input.confirm !== true) throw bad("imported member");
   // An audit_log subject id is at most 128 characters; the importer's ids are old record ids or `m-<hash>`.
   const id = str(input.id, "imported member", 128);
-  tx(db, () => {
-    const row = db.prepare(`select l.user_id, exists (select 1 from "user" u where lower(u.email) = l.email) as account
-      from legacy_members l where l.legacy_id = ?`).get(id) as { user_id: string | null; account: number } | undefined;
+  const photo = tx(db, () => {
+    const row = db.prepare(`select l.user_id, l.photo_path, exists (select 1 from "user" u where lower(u.email) = l.email) as account
+      from legacy_members l where l.legacy_id = ?`).get(id) as { user_id: string | null; photo_path: string | null; account: number } | undefined;
     if (!row) throw noSuch("imported member");
     if (row.user_id || row.account) throw new AccessError(IMPORT_CLAIMED, 409);
     const answers = db.prepare("delete from spotlight_answers where legacy_member_id = ?").run(id).changes as number;
@@ -35,5 +37,7 @@ export function removeImportedMember({ db, actor }: Ctx, input: unknown): void {
     const applications = db.prepare(`delete from applications where id in (${imported})`).run({ id }).changes as number;
     db.prepare("delete from legacy_members where legacy_id = ?").run(id);
     logAudit(db, { actor: me.id, kind: "import.removed", subject: { type: "legacy_member", id }, detail: { spotlight_answers: answers, applications, notes, logged_actions: actions } });
+    return row.photo_path;
   });
+  if (photo) dropWaitingPhotos([photo]);
 }

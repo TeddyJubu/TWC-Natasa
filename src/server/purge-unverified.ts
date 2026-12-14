@@ -2,7 +2,8 @@
 // answer to question 36: "erase all we can", 30 days). Such an account holds an address someone typed and a password
 // nobody proved, and while it exists the address's owner meets "already signed up". The rule is its own: never
 // verified, profile still pending, older than the limit, and nothing an admin did with it — no admin role, no admin
-// note, logged action or recorded admin action (a decision, a neighborhood correction) on her, no application linked
+// note, logged action or recorded admin action (a decision, a neighborhood correction) on her, no portrait (only an
+// admin can have put it there, since an unconfirmed account can't sign in), no application linked
 // to her (an admin can approve an unverified account directly, which makes it approved, and approving is never undone
 // here). Guest waitlist places and outbox mail for the same address stay: the address was never proved hers. Deleting the user takes her profile, sessions and credentials with
 // it (the foreign keys); her applications and imported record stay, keyed by her address for the next account.
@@ -16,7 +17,7 @@ const PURGEABLE = `
   from "user" u
   where u.emailVerified = 0
     and julianday(u.createdAt) < julianday(?)
-    and exists (select 1 from profiles p where p.id = u.id and p.status = 'pending')
+    and exists (select 1 from profiles p where p.id = u.id and p.status = 'pending' and p.avatar_path is null)
     and not exists (select 1 from user_roles r where r.user_id = u.id and r.role = 'admin')
     and not exists (select 1 from admin_notes n where n.member_id = u.id)
     and not exists (select 1 from logged_actions l where l.member_id = u.id)

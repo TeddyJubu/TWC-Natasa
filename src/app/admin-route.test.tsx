@@ -208,7 +208,7 @@ describe("/admin", () => {
     });
 
     it.each([
-      ["applications", "People", ["Applications", "All members", "Newsletter", "Monday Highlights", "Neighborhoods"]],
+      ["applications", "People", ["Applications", "All members", "Photos", "Newsletter", "Monday Highlights", "Neighborhoods"]],
       ["bookings", "Calendar", ["Events", "Appointments", "Headshot bookings"]],
       ["spotlight", "Forms", ["Forms", "Member reviews", "Spotlight answers", "Weekly question", "Guest waiver"]],
     ] as const)("/admin/%s sits under %s, with its area's pages as tabs", (section, area, tabs) => {

@@ -4,7 +4,8 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   // Files: Eve has none to send. The admin uploads on the page; Eve can then set what refers to it.
   "features/admin/admin.server.ts#neighborhoodLogoRequest": "A neighborhood logo is a file upload from the admin's own device; Eve has no file to send.",
   "features/admin/admin.server.ts#saveNeighborhoodLogo": "Stores the uploaded logo file for neighborhoodLogoRequest; Eve has no file to send.",
-  "features/members/members.server.ts#uploadImageRequest": "An event cover is a file upload from the admin's own device; Eve has no file to send.",
+  "features/members/members.server.ts#uploadImageRequest": "An event cover or a member's photo is a file upload from the admin's own device; Eve has no file to send.",
+  "features/admin/member-photo.server.ts#setMemberPhoto": "Stores the member's photo uploaded through uploadImageRequest; Eve has no file to send, and takes one away with remove_member_photo.",
   // Downloads: the same rows reach Eve through the list reads.
   "features/forms/forms.server.ts#formResponsesCsv": "A CSV download for the admin's device; Eve reads the same answers through list_forms.",
   // Previews the pages show before a save: Eve's confirm card is that preview, read again at Confirm.

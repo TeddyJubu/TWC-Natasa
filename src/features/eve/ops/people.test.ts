@@ -77,6 +77,7 @@ const OPS = {
   remove_imported_member: { id: "L1" },
   remove_member: { id: ROSA },
   remove_message: { id: "m1" },
+  remove_member_photo: { member: ROSA },
   set_member_tier: { id: ROSA, tier: "business" },
   set_founding_cohort: { id: ROSA, cohort: "nb50" },
   set_nonprofit_verified: { id: ROSA, verified: true },
@@ -100,6 +101,7 @@ describe("the People and payment operations", () => {
       remove_imported_member: "rehearse destructive",
       remove_member: "destructive notifies",
       remove_message: "rehearse destructive",
+      remove_member_photo: "destructive",
       set_member_tier: "rehearse undo",
       set_founding_cohort: "rehearse undo",
       set_nonprofit_verified: "rehearse undo",
@@ -120,7 +122,7 @@ describe("the People and payment operations", () => {
   });
 
   it("make no card for a target that isn't there", async () => {
-    for (const [name, input] of Object.entries(OPS)) await refusedWith(name, { ...input, id: "no-such-id" }, 404);
+    for (const [name, input] of Object.entries(OPS)) await refusedWith(name, "member" in input ? { member: "no-such-id" } : { ...input, id: "no-such-id" }, 404);
     expect(await listProposals(ctx())).toEqual([]);
   });
 });
@@ -176,6 +178,27 @@ describe("imported records and messages", () => {
     await confirm(card);
     expect(get("select 1 from legacy_members where legacy_id = 'L1'")).toBeUndefined();
     expect(audits("import.removed")[0]!.detail).toMatchObject({ applications: 1, via: "eve" });
+  });
+
+  it("takes a member's photo away on her card, never unseen: a new one since the card needs a new card", async () => {
+    await refusedWith("remove_member_photo", { member: ROSA }, 409);
+    run("insert into legacy_members (legacy_id, email, full_name) values ('L1', 'old@x.test', 'Olga Old')");
+    for (const [of, path] of [[{ member: ROSA }, `${ROSA}/avatar-1.png`], [{ imported: "L1" }, "waiting-1/avatar-1.png"]] as const) {
+      const set = (to: string) => ("member" in of ? run("update profiles set avatar_path = ? where id = ?", to, ROSA) : run("update legacy_members set photo_path = ? where legacy_id = 'L1'", to));
+      const photo = () => get<{ p: string | null }>("member" in of ? "select avatar_path as p from profiles where id = ?" : "select photo_path as p from legacy_members where legacy_id = ?", Object.values(of)[0]!).p;
+      set(path);
+      const stale = await cardFor("remove_member_photo", of);
+      set(path.replace("-1.png", "-2.png"));
+      await expect(confirm(stale)).rejects.toMatchObject({ status: 409 });
+      expect(photo()).not.toBeNull();
+      const card = await cardFor("remove_member_photo", of);
+      expect(card).toMatchObject("member" in of
+        ? { target: "Member: Rosa Member <rosa@x.test>", rows: [{ label: "Photo", before: "On her profile", after: "Removed" }] }
+        : { target: "Imported member: Olga Old <old@x.test>", rows: [{ label: "Photo", before: "Waiting for her to sign up", after: "Removed" }] });
+      await confirm(card);
+      expect(photo()).toBeNull();
+    }
+    expect([audits("member.photo_removed"), audits("import.photo_removed")]).toMatchObject([[{ subject_id: ROSA, detail: { via: "eve" } }], [{ subject_id: "L1", detail: { via: "eve" } }]]);
   });
 
   it("deletes an inbox message, its words on the card as data", async () => {

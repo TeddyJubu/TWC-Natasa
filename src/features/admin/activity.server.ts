@@ -49,6 +49,10 @@ export function adminActivity({ db, actor }: Ctx, input: unknown = {}): Activity
   const people = new Map<string, string>();
   for (const p of db.prepare(`select u.id, ${MEMBER_NAME.replace(/mp\./g, "p.").replace(/mu\./g, "u.")} as name
     from "user" u left join profiles p on p.id = u.id`).all() as { id: string; name: string }[]) people.set(p.id, p.name);
+  // Imported records by their own ids (an uploaded photo's subject); an account's id, a UUID, is never one.
+  for (const l of db.prepare("select legacy_id as id, full_name as name from legacy_members where trim(full_name) <> ''").all() as { id: string; name: string }[]) {
+    if (!people.has(l.id)) people.set(l.id, l.name);
+  }
   const names = (id: unknown) => (typeof id === "string" ? people.get(id) ?? null : null);
   const actorName = (id: string | null) => (id === null ? SYSTEM_ACTOR : names(id) ?? "A removed admin");
 
