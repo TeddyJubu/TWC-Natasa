@@ -674,15 +674,17 @@ describe("on a phone", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /^Arrow from Trigger/ })).toBeTruthy());
   });
 
-  it("an arrow let go just short of a card joins it, though the card it left is nearer; let go on that card it joins nothing", async () => {
+  it("an arrow let go just short of a card joins it, though the card it left is nearer; let go on that card or its dot it joins nothing", async () => {
     // 30px apart, as close as zooming out brings them.
     const close: Graph = { nodes: [READY.nodes[0]!, { ...READY.nodes[1]!, y: 80 + NODE_H + 30 }], edges: [] };
     renderBuilder(automation({ graph: close }));
     const dot = dotOfTrigger();
     const foot = 80 + NODE_H;
-    touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 240, foot + 10], ["pointermove", 200, foot - 4], ["pointerup", 200, foot - 4]);
-    expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull();
-    touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 200, foot + 10], ["pointerup", 200, foot + 10]);
+    for (const back of [foot - 4, foot + 7]) {
+      touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 240, foot + 20], ["pointermove", 200, back], ["pointerup", 200, back]);
+      expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull();
+    }
+    touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 200, foot + 13], ["pointerup", 200, foot + 13]);
     await waitFor(() => expect(screen.getByRole("button", { name: /^Arrow from Trigger/ })).toBeTruthy());
   });
 

@@ -33,6 +33,8 @@ const EDGE = 36;
 const EDGE_STEP = 7;
 /** Touch: an arrow let go this near a card (px) joins it, since the dot it aims at sits on the card's edge. */
 const NEAR = 24;
+/** Touch: an arrow let go this near the dot it started from (px) is put back. */
+const BACK = 10;
 
 /** Writes CSS custom properties through the CSSOM (never a `style` attribute in the markup). */
 function useCssVars(ref: React.RefObject<HTMLElement | null>, vars: Record<string, string>) {
@@ -330,10 +332,13 @@ export function Canvas(props: CanvasProps) {
     } else if (p.type === "tile") setGhost({ kind: p.kind, at: { x: e.clientX, y: e.clientY } });
   };
 
-  /** The card an arrow let go at `at` (canvas units) would join: the one under it, or by touch the nearest within reach. Let go on the card it left, it joins nothing. */
-  const joins = (from: string, at: Point) => {
+  /** The card an arrow let go at `at` (canvas units) would join: the one under it, or by touch the nearest within reach. Let go on the card it left, or that card's dot, it joins nothing. */
+  const joins = (from: string, port: Port, at: Point) => {
     const on = nodeAt(graph, at);
     if (on || !touch) return on && on.id !== from ? on : undefined;
+    const source = nodeById(graph, from);
+    const dot = source && portAnchor(source, port);
+    if (dot && Math.hypot(at.x - dot.x, at.y - dot.y) * zoom <= BACK) return undefined;
     return nodeAt({ ...graph, nodes: graph.nodes.filter((n) => n.id !== from) }, at, NEAR / zoom);
   };
 
@@ -342,7 +347,7 @@ export function Canvas(props: CanvasProps) {
     if (!p || p.pointer !== e.pointerId) return;
     if (p.type === "node" && p.moved && drag) props.onMove(p.id, drag.to);
     else if (p.type === "wire" && p.moved) {
-      const target = joins(p.from, toCanvas(e.clientX, e.clientY));
+      const target = joins(p.from, p.port, toCanvas(e.clientX, e.clientY));
       if (target) props.onConnect(p.from, p.port, target.id);
     } else if (p.type === "pan" && !p.moved) { onSelect(null); onSelectEdge(null); }
     else if (p.type === "tile" && p.moved) {
@@ -370,7 +375,7 @@ export function Canvas(props: CanvasProps) {
     return a && b ? [{ edge, d: arrowPath(a, edge.port, b) }] : [];
   });
   const draftFrom = wire ? shown.nodes.find((n) => n.id === wire.from) : undefined;
-  const target = touch && wire ? joins(wire.from, wire.to)?.id : undefined;
+  const target = touch && wire ? joins(wire.from, wire.port, wire.to)?.id : undefined;
   const isSelectedEdge = (e: EdgeKey) => selectedEdge?.from === e.from && selectedEdge.port === e.port;
 
   return (
