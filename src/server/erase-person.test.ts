@@ -16,7 +16,7 @@ const ERASED = [
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
-  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off", "notification_prefs", "notifications", "notification_digest", "event_reminders", "push_subscriptions", "push_outbox",
+  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "zoom_hosts", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off", "notification_prefs", "notifications", "notification_digest", "event_reminders", "push_subscriptions", "push_outbox",
   "event_tickets", "gmail_messages",
   "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges",
 ];
@@ -130,6 +130,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into you_both_summaries (reader_id, owner_id, facts_hash, summary) values (?, ?, ?, 'You both love tea.')`, id, `friend-1-${id}`, "a".repeat(64));
   run(`insert into you_both_summaries (reader_id, owner_id, facts_hash, summary) values (?, ?, ?, 'You both love tea.')`, `friend-2-${id}`, id, "b".repeat(64));
   run(`insert into monday_highlights (week, member_id) select printf('2026-12-%02d', count(*) + 1), ? from monday_highlights`, id);
+  run(`insert into zoom_hosts (id, user_id, month, topic, created_at) values (?, ?, '2027-03', 'Pricing', 0)`, mark({ id: `zoom-${id}` }), id);
   run(`insert into market_items (user_id, kind, title) values (?, 'give', 'Monstera cutting')`, id);
   // A guest she invited, and the invitation's email to the friend's address, which names her (SYE-70).
   const sent = mark(one(`insert into guest_invitations (member_id, event_uid, guest_name, guest_email) values (?, 'uid-1', 'F', ?) returning id`, id, `friend-1-${id}@friends.test`));

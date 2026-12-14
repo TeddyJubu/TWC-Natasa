@@ -133,6 +133,7 @@ const countsOf = (d: Record<string, unknown>) => {
     applications: list("applications").filter((a) => a.status === "pending" && !a.closed_as).length,
     reviews: list("reviews").length,
     bookings: list("bookings").filter((b) => b.status === "requested").length,
+    zoom: 0,
   };
 };
 const formsState = [
@@ -209,7 +210,7 @@ describe("/admin", () => {
 
     it.each([
       ["applications", "People", ["Applications", "All members", "Newsletter", "Monday Highlights", "Neighborhoods"]],
-      ["bookings", "Calendar", ["Events", "Appointments", "Headshot bookings"]],
+      ["bookings", "Calendar", ["Events", "Appointments", "Headshot bookings", "Zoom hosts"]],
       ["spotlight", "Forms", ["Forms", "Member reviews", "Spotlight answers", "Weekly question", "Guest waiver"]],
     ] as const)("/admin/%s sits under %s, with its area's pages as tabs", (section, area, tabs) => {
       renderAdmin({}, [], sectionPage(section));
@@ -262,7 +263,7 @@ describe("/admin", () => {
       expect(within(tile("Inbox")).getByText("to answer")).toBeTruthy();
       expect(within(tile("Applications")).getByText("2 in all")).toBeTruthy();
       expect(within(screen.getByRole("main")).queryByRole("link", { name: "Member reviews" })).toBeNull();
-      expect(screen.getByText("Nothing new in Member reviews or Headshot bookings.")).toBeTruthy();
+      expect(screen.getByText("Nothing new in Member reviews, Headshot bookings or Zoom hosts.")).toBeTruthy();
     });
 
     it("the overview says so when nothing is waiting", () => {

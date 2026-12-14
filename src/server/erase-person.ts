@@ -1,7 +1,7 @@
 // Server-only: erasing a person (audit A-22, task M-8a; owner's answer to question 36, 2026-12-05: erase everything
 // keyed by her address). One transaction over the app's own tables, so she is either wholly gone or not touched.
 // Her account row goes inside it; with the account go her profile, roles, sessions, sign-in methods, second factor,
-// RSVPs, headshot bookings, calendar link, member links, reviews, Spotlight answers, newsfeed posts, loves and replies
+// RSVPs, headshot bookings, requests to host a Zoom, calendar link, member links, reviews, Spotlight answers, newsfeed posts, loves and replies
 // (`on delete cascade`). Notes and logged actions on her applications go with the applications, and so do the cards
 // saved on them (`billing_setups`). Her Stripe customer, subscriptions, billing jobs and tickets stay as rows that name no one
 // (`on delete set null`): only Stripe's ids, so a cancellation still finds her subscription. Her upload folders
@@ -104,6 +104,8 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
       // invitation by the guest's address; her inviter's go with her account (`on delete cascade`).
       mine(`delete from ${mail} where topic in (select 'guest-invite:' || id from guest_invitations
         where member_id = :id or guest_email = :address)`);
+      // A request to host a Zoom tells the admins her name (the Zoom calendar), so its mail goes with her account.
+      mine(`delete from ${mail} where topic in (select 'zoom-host:' || id from zoom_hosts where user_id = :id)`);
     }
     mine("delete from guest_invitations where guest_email = :address");
     if (id) mine(`delete from "user" where id = :id`);

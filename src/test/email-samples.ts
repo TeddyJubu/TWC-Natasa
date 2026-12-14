@@ -15,6 +15,7 @@ import { weeklyText } from "@/features/weekly/weekly-email.server";
 import { contactEmail, partnershipEmail } from "@/features/contact/contact.server";
 import { confirmationEmail } from "@/features/forms/forms.server";
 import { coffeeEmail } from "@/features/coffee/coffee.server";
+import { adminZoomMail, adminZoomWithdrawnMail, zoomConfirmedMail, zoomDayMail, zoomDeclinedMail, zoomTakenBackMail } from "@/features/zoom/zoom-mail";
 import { introductionEmail } from "@/features/introductions/introductions.server";
 import { verificationText, resetText } from "@/server/auth-texts";
 import { confirmFooter } from "@/server/notify";
@@ -27,6 +28,7 @@ export type Sample = { name: string; kind: Kind | null; mail: Email; copied?: tr
 const ANA = "00000000-0000-4000-8000-0000000000a1";
 const to = "ana@example.com";
 const supper: EventFacts = { title: "Supper club", slug: "supper-club", startTime: "2026-12-15T00:00:00.000Z", endTime: "2026-12-15T02:00:00.000Z", timeZone: "America/New_York", location: "The Loft, 12 Main St" };
+const zoom = { month: "2027-03", topic: "Pricing your work without apologizing", date: "2027-03-11", time: "18:30" };
 const member = (full_name: string, n: number) => ({ id: `00000000-0000-4000-8000-00000000000${n}`, email: `m${n}@example.com`, full_name, catalogue_number: 40 + n, neighborhood: "Astoria" });
 
 /** An optional kind's mail as she gets it: its group's one-click lines under the text, as notify() adds them. */
@@ -83,6 +85,12 @@ The Women’s Collective
     opt("event.guest_accepted", "event.guest_accepted", guestAcceptedMail(base, "Ana", "Gia", "Supper club"), "Gia"),
     s("guest.invitation", "guest.invitation", invitation.subject, invitation.text, { kind: "guest.invitation", button: "Accept the invitation" }),
     opt("headshot.decided", "headshot.decided", headshotDecidedMail(base, "Ana", true)),
+    s("zoom.decided", "zoom.decided", ...pick(zoomConfirmedMail(base, "Ana", zoom))),
+    s("zoom.decided, its day", "zoom.decided", ...pick(zoomDayMail(base, "Ana", { ...zoom, date: "2027-03-18" }))),
+    s("zoom.decided, declined", "zoom.decided", ...pick(zoomDeclinedMail(base, "Ana", zoom))),
+    s("zoom.decided, taken back", "zoom.decided", ...pick(zoomTakenBackMail(base, "Ana", zoom))),
+    s("admin.zoom_host", "admin.zoom_host", ...pick(adminZoomMail(base, "Ana Lima", zoom.month))),
+    s("admin.zoom_withdrawn", "admin.zoom_withdrawn", ...pick(adminZoomWithdrawnMail(base, "Ana Lima", zoom))),
     opt("message.coffee", "message.coffee", coffee, "Bea Ruiz"),
     opt("message.introduction", "message.introduction", intro, "Bea Ruiz"),
     opt("message.lead", "message.lead", {
@@ -107,7 +115,7 @@ The Women’s Collective
     s("admin.guest_accepted", "admin.guest_accepted", ...pick(adminGuestAcceptedMail(base, "Ana Lima", "Supper club"))),
     s("admin.form_answer", "admin.form_answer", ...pick(adminFormAnswerMail(base, "Winter market stalls", "f1"))),
     s("admin.system", "admin.system", "Admin Mail: Gmail is disconnected", "The site can no longer read the club’s mail in Gmail (the connection was removed, or the Google password changed). Nataša can connect it again on /admin → Inbox → Mail.", undefined, true),
-    s("admin.summary", "admin.summary", ...pick(adminSummaryMail(base, { applications: 2, reviews: 1, inbox: 3, bookings: 0, failedMail: 1, failedJobs: 0 }))),
+    s("admin.summary", "admin.summary", ...pick(adminSummaryMail(base, { applications: 2, reviews: 1, inbox: 3, bookings: 0, zoom: 1, failedMail: 1, failedJobs: 0 }))),
     s("payment.reconfirm", "payment.reconfirm", "Please confirm your membership price", [
       "The price of your membership changed since you saved your card.", "",
       "We haven’t charged you, and your card stays saved. To go on at the new price, choose how to pay and save your card again here (the link works for 30 days):",

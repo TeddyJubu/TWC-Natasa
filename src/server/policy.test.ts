@@ -42,6 +42,7 @@ import { introduce, introductionChoices } from "@/features/introductions/introdu
 import { bookCoffee } from "@/features/coffee/coffee.server";
 import { draftFor, helperState, youBothSummary } from "@/features/lexicon-ai/lexicon-ai.server";
 import { adminHighlights, clearHighlight, pickHighlight } from "@/features/highlights/highlights.server";
+import { adminZoomHosts, askToHost, decideZoomHost, withdrawZoom, zoomCalendar } from "@/features/zoom/zoom.server";
 import { myEntitlements } from "@/features/membership/membership.server";
 import { marketTab, ownMarket, removeMarketItem, saveMarketItem } from "@/features/market/market.server";
 import {
@@ -1082,6 +1083,24 @@ describe("monday highlights", () => {
     }
     expect(get<{ n: number }>("select count(*) as n from monday_highlights").n).toBe(0);
     expect(Array.isArray(adminHighlights(as(A)).candidates)).toBe(true);
+  });
+});
+
+// The Zoom calendar: approved members whose tier may host ask and withdraw their own; only an admin reads and answers them.
+describe("zoom calendar", () => {
+  it("refuses anon and a pending member everything, and a member the admins' side", () => {
+    for (const who of [anon(), as(C)]) {
+      throwsAccess(() => zoomCalendar(who));
+      throwsAccess(() => askToHost(who, { month: "2099-01", topic: "Mine" }));
+    }
+    throwsAccess(() => withdrawZoom(anon(), { id: "x" }));
+    for (const who of [anon(), as(C), as(B)]) {
+      throwsAccess(() => adminZoomHosts(who));
+      throwsAccess(() => decideZoomHost(who, { id: "x", status: "confirmed" }));
+    }
+    expect(get<{ n: number }>("select count(*) as n from zoom_hosts").n).toBe(0);
+    expect(zoomCalendar(as(A))).toHaveLength(12);
+    expect(adminZoomHosts(as(A))).toEqual([]);
   });
 });
 

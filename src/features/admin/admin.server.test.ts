@@ -316,6 +316,7 @@ describe("what waits on an admin, counted (the sidebar's badges, audit A-44)", (
         applications: adminApplications(admin()).filter((a) => a.status === "pending" && !a.closed_as).length,
         reviews: adminReviews(admin()).length,
         bookings: adminBookings(admin()).filter((b) => b.status === "requested").length,
+        zoom: 0,
         mail: false,
       });
     } finally {

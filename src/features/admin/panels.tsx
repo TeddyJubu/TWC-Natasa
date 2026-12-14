@@ -2500,7 +2500,7 @@ type TileData = { figure: number | null; unit: string; waiting?: string | null; 
  * Each Home card is a canvas colour field (`twc-c-*`), ink text on every one: the field re-points muted text and links
  * at ink (twc-app.css), since muted misses AA on some of them. `bg-transparent` lets the field show through the box.
  */
-const TILE_FIELD: Partial<Record<AdminSection, string>> = { inbox: "twc-c-lilac", applications: "twc-c-blush", reviews: "twc-c-lime", bookings: "twc-c-band-butter" };
+const TILE_FIELD: Partial<Record<AdminSection, string>> = { inbox: "twc-c-lilac", applications: "twc-c-blush", reviews: "twc-c-lime", bookings: "twc-c-band-butter", zoom: "twc-c-sky" };
 
 /** The whole tile is its section's link (the heading's link stretches over it), like the form cards. */
 function OverviewTile({ section, tile }: { section: AdminSection; tile: TileData }) {
@@ -2540,7 +2540,7 @@ const listOf = (items: string[], word: string) => (items.length > 1 ? `${items.s
 
 /** /admin: only what needs a decision, a card each; the rest is one line. A list that failed to load gets a card too. */
 export function AdminOverview() {
-  const { inbox, applications: apps, reviews, bookings, counts: n } = useWaiting();
+  const { inbox, applications: apps, reviews, bookings, zoom, counts: n } = useWaiting();
   const duplicates = apps.data?.filter((a) => a.duplicate).length ?? 0;
   const waiting: [AdminSection, TileData][] = [
     ["inbox", { figure: n.inbox ?? null, unit: "new", waiting: "to answer", note: "Contact messages and partnership inquiries", query: inbox }],
@@ -2549,11 +2549,12 @@ export function AdminOverview() {
     ["reviews", { figure: n.reviews ?? null, unit: "to read", waiting: "to apply", note: "Members’ answers to their review links", query: reviews }],
     ["bookings", { figure: n.bookings ?? null, unit: "requested", waiting: "to confirm",
       note: bookings.data && `${bookings.data.filter((b) => b.status === "confirmed").length} confirmed`, query: bookings }],
+    ["zoom", { figure: n.zoom ?? null, unit: "requested", waiting: "to confirm", note: "Members asking to host a Zoom", query: zoom }],
   ];
   const shown = waiting.filter(([, t]) => t.figure || t.query.isError);
   const clear = waiting.filter(([, t]) => t.figure === 0).map(([s]) => sectionItem(s).label);
 
-  const counts = ([[n.inbox, "message"], [n.applications, "application"], [n.reviews, "member review"], [n.bookings, "headshot request"]] as const)
+  const counts = ([[n.inbox, "message"], [n.applications, "application"], [n.reviews, "member review"], [n.bookings, "headshot request"], [n.zoom, "Zoom host request"]] as const)
     .filter(([c]) => c);
   const loaded = waiting.every(([, t]) => !t.query.isPending);
   const failed = waiting.some(([, t]) => t.query.isError);

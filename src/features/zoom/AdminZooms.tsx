@@ -1,0 +1,105 @@
+// /admin/zoom: members' requests to host one of the club's Zooms (docs/agents/cal-events.md). An admin confirms one with
+// the day it settled on (or none yet), declines it, or changes or takes back a confirmed one; the member is emailed
+// each time. Confirming adds nothing to the events calendar: the link to Events' new-event page is there for that.
+import * as React from "react";
+import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { fieldClass, linkClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { Card, Chip, InlineError } from "@/app/layout/app-ui";
+import { askConfirm } from "@/app/layout/confirm";
+import { errorMessage } from "@/features/account/helpers";
+import { adminZoomHostsQuery, useDecideZoomHost } from "./queries";
+import { dayName, monthName, monthSpan, type AdminZoomHost } from "./zoom";
+
+const meta = "text-[13px]/[1.5] text-app-muted";
+const TIER: Record<string, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
+
+export function ZoomHostsPanel() {
+  const query = useQuery(adminZoomHostsQuery);
+  const list = query.data;
+  const groups: [string, AdminZoomHost[]][] = list ? [
+    ["Waiting on you", list.filter((z) => z.status === "requested")],
+    ["Confirmed", list.filter((z) => z.status === "confirmed" && !z.past)],
+    ["Past and declined", list.filter((z) => z.status === "declined" || (z.status === "confirmed" && z.past))],
+  ] : [];
+  return (
+    <Card id="zoom" title="Zoom hosts" subtitle={<>Confirming doesn’t add an event. <Link to="/admin/events/new" className={linkClass}>Add the event in Events</Link> when you’re ready.</>}>
+      {query.isError && <InlineError message={list ? "We couldn’t load the latest Zoom requests right now." : "We couldn’t load Zoom requests right now."} onRetry={() => void query.refetch()} />}
+      {!list ? (query.isError ? null : <p role="status" className="py-4 text-sm text-app-muted">Loading Zoom requests…</p>)
+        : list.length === 0 ? <p className="py-4 text-[15px] text-app-muted">No one has asked to host a Zoom yet. Members ask on <Link to="/zoom" className={linkClass}>the Zoom calendar</Link>.</p>
+        : groups.filter(([, rows]) => rows.length > 0).map(([title, rows]) => (
+          <section key={title} aria-label={title}>
+            <h3 className="pt-5 font-display text-lg text-ink">{title}</h3>
+            <ul className="divide-y divide-app-rule">{rows.map((z) => <li key={z.id}><Request z={z} rivals={list.filter((o) => o.month === z.month && o.id !== z.id && o.status !== "declined").length} /></li>)}</ul>
+          </section>
+        ))}
+    </Card>
+  );
+}
+
+/** One request: who and what, the day she'd like, and the answer. `rivals`: others standing for the same month. */
+function Request({ z, rivals }: { z: AdminZoomHost; rivals: number }) {
+  const decide = useDecideZoomHost();
+  const id = React.useId();
+  const [day, setDay] = React.useState<{ date: string; time: string } | null>(null);
+  const confirmed = z.status === "confirmed";
+  const held = confirmed ? { date: z.date ?? "", time: z.time ?? "" } : { date: z.preferredDate ?? "", time: z.preferredTime ?? "" };
+  const { date, time } = day ?? held;
+  const moved = date !== held.date || time !== held.time;
+  const month = monthName(z.month);
+  const wish = dayName(z.preferredDate, z.preferredTime);
+  const canConfirm = !z.past && z.active;
+  const when = dayName(date || null, time || null);
+  const answer = async (status: "confirmed" | "declined") => {
+    const question = status === "declined"
+      ? (confirmed ? `Take back ${z.name}’s ${month} Zoom? It leaves the Zoom calendar and we email her.` : `Decline ${z.name}’s request for ${month}? We email her.`)
+      : confirmed ? `Change the day of ${z.name}’s ${month} Zoom? It will be ${when ?? "open again"}, and we email her.`
+      : `Confirm ${z.name} to host in ${month}? ${when ? `The day is ${when}.` : "No day is set yet."} Members see her name and topic, and we email her.`;
+    const label = status === "declined" ? (confirmed ? "Take back" : "Decline") : confirmed ? "Change the day" : "Confirm";
+    if (await askConfirm(question, label, status === "declined")) decide.mutate({ id: z.id, status, ...(status === "confirmed" && { date, time }) }, { onSuccess: () => setDay(null) });
+  };
+  return (
+    <article aria-labelledby={`${id}-name`} className="flex flex-col gap-3.5 py-5">
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
+          <h4 id={`${id}-name`} className="text-base font-medium text-ink">{z.name}, {month}</h4>
+          <p className="text-[15px]/[1.45] text-ink">{z.topic}</p>
+          <p className={meta}>{z.email}{z.tier && ` · ${TIER[z.tier] ?? z.tier}`}</p>
+          <p className={meta}>{confirmed ? dayName(z.date, z.time) ?? "Day to be set" : wish ? `She’d like ${wish}` : "No day in mind"}</p>
+          {z.note && <p className="mt-1 text-sm whitespace-pre-line text-ink">{z.note}</p>}
+          {z.status === "requested" && rivals > 0 && <p className={meta}>{rivals === 1 ? "Another request stands" : `${rivals} other requests stand`} for {month}. You can confirm more than one.</p>}
+          {!z.active && <p className={meta}>She isn’t a member any more.</p>}
+          {z.past && z.status === "requested" && <p className={meta}>{month} has passed, so it can only be declined.</p>}
+        </div>
+        <Chip tone={confirmed ? "ok" : z.status === "requested" ? "pending" : "no"}>{z.status}</Chip>
+      </div>
+      {decide.isError && <p role="alert" className="text-sm text-danger">{errorMessage(decide.error)}</p>}
+      {canConfirm && z.status !== "declined" && (
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="grid gap-1.5">
+            <label htmlFor={`${id}-date`} className="air-lbl">Day (optional)</label>
+            <input id={`${id}-date`} type="date" value={date} {...monthSpan(z.month)} className={fieldClass} onChange={(e) => setDay({ date: e.currentTarget.value, time })} />
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor={`${id}-time`} className="air-lbl">New York time (optional)</label>
+            <input id={`${id}-time`} type="time" value={time} className={fieldClass} onChange={(e) => setDay({ date, time: e.currentTarget.value })} />
+          </div>
+        </div>
+      )}
+      {!(z.past && confirmed) && (
+        <div className="flex flex-wrap gap-2.5">
+          {canConfirm && (!confirmed || moved) && (
+            <button type="button" className={z.status === "declined" ? secondaryButton : primaryButton} disabled={decide.isPending} aria-label={`${confirmed ? "Save the day of" : "Confirm"} ${z.name}’s ${month} Zoom`} onClick={() => void answer("confirmed")}>
+              {confirmed ? "Save the day" : "Confirm"}
+            </button>
+          )}
+          {z.status !== "declined" && (
+            <button type="button" className={secondaryButton} disabled={decide.isPending} aria-label={`${confirmed ? "Take back" : "Decline"} ${z.name}’s ${month} Zoom`} onClick={() => void answer("declined")}>
+              {confirmed ? "Take back" : "Decline"}
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}

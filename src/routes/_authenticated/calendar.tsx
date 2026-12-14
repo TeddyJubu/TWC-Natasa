@@ -22,6 +22,7 @@ import { monthKey } from "@/features/cal/time";
 import { ErrorBanner } from "@/features/cal/ui";
 import { rsvpsQuery } from "@/features/events/queries";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
+import { CalendarTabs } from "@/features/zoom/CalendarTabs";
 
 type CalendarSearch = { month?: string; category?: string };
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -97,6 +98,7 @@ function CalendarPage() {
             </div>
           </section>
           <section className="air-sec air-cal">
+            {canRsvp && <CalendarTabs page="/calendar" />}
             {cal.isError && <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => void cal.refetch()} className="mb-6" />}
             <div className={cn("mb-6", !categories && !cal.isError && "min-h-18")}><CategoryFilter categories={categories ?? []} value={category} onChange={setCategory} /></div>
             {month
