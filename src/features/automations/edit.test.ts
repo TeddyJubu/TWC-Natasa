@@ -246,6 +246,10 @@ describe("geometry", () => {
     expect(nodeAt(g, { x: 200, y: 70 })).toBeUndefined();
     expect(nodeAt(g, { x: 200, y: 70 }, 12)?.id).toBe("trigger");
     expect(nodeAt(g, { x: 200, y: 67 }, 12)).toBeUndefined();
+    // Between two cards the nearer takes it, whichever was drawn last.
+    const pair: Graph = { nodes: ["a", "b"].map((id, i) => ({ id, kind: "wait" as const, x: i * (NODE_W + 40), y: 0, config: { amount: 1, unit: "days" as const } })), edges: [] };
+    expect(nodeAt(pair, { x: NODE_W + 6, y: 20 }, 48)?.id).toBe("a");
+    expect(nodeAt(pair, { x: NODE_W + 34, y: 20 }, 48)?.id).toBe("b");
   });
 
   it("two graphs that say the same thing are the same, whatever their key order", () => {

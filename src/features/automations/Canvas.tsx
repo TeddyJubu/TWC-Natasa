@@ -127,7 +127,7 @@ export type Zoomer = { by: (factor: number) => number };
 type Press =
   | { type: "node"; id: string; pointer: number; start: Point; origin: Point; scroll: Point; moved: boolean }
   | { type: "pan"; pointer: number; start: Point; scroll: Point; moved: boolean }
-  | { type: "wire"; pointer: number; from: string; port: Port }
+  | { type: "wire"; pointer: number; from: string; port: Port; start: Point; moved: boolean }
   | { type: "tile"; pointer: number; kind: StepKind; start: Point; moved: boolean };
 
 export function Canvas(props: CanvasProps) {
@@ -267,10 +267,10 @@ export function Canvas(props: CanvasProps) {
       if (!v) return;
       const r = v.getBoundingClientRect();
       const by = (at: number, from: number, to: number) => (at < from + EDGE ? -EDGE_STEP : at > to - EDGE ? EDGE_STEP : 0);
-      const was = v.scrollLeft + v.scrollTop;
+      const [left, top] = [v.scrollLeft, v.scrollTop];
       v.scrollLeft += by(held.current.x, r.left, r.right);
       v.scrollTop += by(held.current.y, r.top, r.bottom);
-      if (v.scrollLeft + v.scrollTop !== was) track(held.current);
+      if (v.scrollLeft !== left || v.scrollTop !== top) track(held.current);
     };
   });
   React.useEffect(() => {
@@ -293,9 +293,7 @@ export function Canvas(props: CanvasProps) {
     e.stopPropagation();
     e.preventDefault();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    press.current = { type: "wire", pointer: e.pointerId, from: node.id, port };
-    held.current = { x: e.clientX, y: e.clientY };
-    setWire({ from: node.id, port, to: toCanvas(e.clientX, e.clientY) });
+    press.current = { type: "wire", pointer: e.pointerId, from: node.id, port, start: { x: e.clientX, y: e.clientY }, moved: false }; // a tap draws nothing
   };
   // ---- The background: drag to pan (a finger scrolls natively), press to clear the selection.
   const startPan = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -320,12 +318,11 @@ export function Canvas(props: CanvasProps) {
     const p = press.current;
     if (!p || p.pointer !== e.pointerId) return;
     held.current = { x: e.clientX, y: e.clientY };
-    if (p.type === "wire") { track(held.current); return; }
     const dx = e.clientX - p.start.x;
     const dy = e.clientY - p.start.y;
     if (!p.moved && Math.hypot(dx, dy) < SLOP) return;
     p.moved = true;
-    if (p.type === "node") track(held.current);
+    if (p.type === "node" || p.type === "wire") track(held.current);
     else if (p.type === "pan" && e.pointerType !== "touch") {
       setPanning(true);
       viewport.current!.scrollLeft = p.scroll.x - dx;
@@ -343,7 +340,7 @@ export function Canvas(props: CanvasProps) {
     const p = press.current;
     if (!p || p.pointer !== e.pointerId) return;
     if (p.type === "node" && p.moved && drag) props.onMove(p.id, drag.to);
-    else if (p.type === "wire") {
+    else if (p.type === "wire" && p.moved) {
       const target = joins(p.from, toCanvas(e.clientX, e.clientY));
       if (target) props.onConnect(p.from, p.port, target.id);
     } else if (p.type === "pan" && !p.moved) { onSelect(null); onSelectEdge(null); }

@@ -650,6 +650,38 @@ describe("on a phone", () => {
     await waitFor(() => expect(at()).toEqual([`${parseFloat(was[0]!) + 80}px`, was[1]]));
   });
 
+  const touchOn = (el: Element, ...steps: [type: string, clientX: number, clientY: number][]) => {
+    for (const [type, clientX, clientY] of steps) fireEvent(el, new Pointer(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: "touch", clientX, clientY }));
+  };
+
+  it("a tap on a dot joins nothing, however near another card is; a drag from it does", async () => {
+    const loose: Graph = { ...READY, edges: [] };
+    renderBuilder(automation({ graph: loose }));
+    const dot = card(/^Trigger/).parentElement!.querySelector(".aut-port--out")!;
+    const email = loose.nodes[1]!;
+    const [x, y] = [email.x + 120, email.y - 10];
+    touchOn(dot, ["pointerdown", x, y], ["pointermove", x + 2, y], ["pointerup", x + 2, y]);
+    expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull();
+    touchOn(dot, ["pointerdown", x, y - 60], ["pointermove", x, y], ["pointerup", x, y]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Arrow from Trigger/ })).toBeTruthy());
+  });
+
+  it("a card held in a corner of the canvas stays under the finger while both ways scroll", async () => {
+    renderBuilder(automation({ graph: READY }));
+    const trigger = card(/^Trigger/);
+    const viewport = trigger.closest<HTMLElement>(".aut-viewport")!;
+    viewport.getBoundingClientRect = () => new DOMRect(0, 0, 300, 300);
+    viewport.scrollTop = 500;
+    fireEvent.click(trigger);
+    const [left, top] = [viewport.scrollLeft, viewport.scrollTop];
+    const x = parseFloat(trigger.style.getPropertyValue("--x"));
+    touchOn(trigger, ["pointerdown", 150, 10], ["pointermove", 290, 10]);
+    await waitFor(() => expect(viewport.scrollLeft - left).toBeGreaterThanOrEqual(21));
+    expect(viewport.scrollTop).toBeLessThan(top);
+    await waitFor(() => expect(parseFloat(trigger.style.getPropertyValue("--x"))).toBeGreaterThan(x + 140 + 14));
+    touchOn(trigger, ["pointerup", 290, 10]);
+  });
+
   it("Save is the shared bar at the page's end, floating once there is something to save; what a live save does is said above", async () => {
     renderBuilder(automation({ graph: READY, status: "on" }));
     const bar = screen.getByRole("button", { name: "Save" }).closest(".air-formbar")!;

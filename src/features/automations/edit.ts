@@ -299,13 +299,15 @@ export function arrowPath(from: GraphNode, port: Port, to: Point): string {
   return roundedPath([a, { x: a.x, y: below }, { x: gutter, y: below }, { x: gutter, y: above }, { x: b.x, y: above }, b]);
 }
 
-/** The step whose card is under `p` (the one drawn last wins), if any; `slack` also takes a miss that near its edge. */
+/** The step whose card is under `p` (the one drawn last wins), if any; `slack` also takes the nearest card that near `p`. */
 export function nodeAt(graph: Graph, p: Point, slack = 0): GraphNode | undefined {
-  for (let i = graph.nodes.length - 1; i >= 0; i--) {
-    const n = graph.nodes[i]!;
-    if (p.x >= n.x - slack && p.x <= n.x + NODE_W + slack && p.y >= n.y - slack && p.y <= n.y + NODE_H + slack) return n;
+  let best: GraphNode | undefined;
+  let near = slack;
+  for (const n of graph.nodes) {
+    const off = Math.hypot(Math.max(n.x - p.x, 0, p.x - n.x - NODE_W), Math.max(n.y - p.y, 0, p.y - n.y - NODE_H));
+    if (off <= near) [best, near] = [n, off];
   }
-  return undefined;
+  return best;
 }
 
 /** How far the canvas zooms (a finger's canvas only; with a mouse it stays at 1). */
