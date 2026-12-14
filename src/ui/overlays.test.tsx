@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // The logic in the library's overlays, with the browser's own part (focus, Escape, the page behind) left to ui-sdk: what
 // a dialog shows while it leaves, what may close one, how long a message stays, and which buttons a save bar still has.
-import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Button, ConfirmDialog, CopyButton, Dialog, DialogPresence, DialogShell, SaveBar, useToast, type SaveState } from "@/ui";
