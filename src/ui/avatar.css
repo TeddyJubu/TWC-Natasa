@@ -19,7 +19,7 @@
 .ui-portrait > b { position: absolute; z-index: 1; top: 10px; left: 10px; padding: 5px 9px 4px; border-radius: var(--ui-radius-control); background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px var(--color-sb-ink); font: 500 10.5px/1 var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; }
 
 /* Stamp: the directory card, a button */
-.ui-stamp { position: relative; display: flex; flex-direction: column; min-width: 0; text-align: left; cursor: pointer; border-radius: 2px; touch-action: manipulation; transition: scale var(--ui-dur) var(--ui-spring); }
+.ui-stamp { position: relative; align-self: start; display: flex; flex-direction: column; min-width: 0; text-align: left; cursor: pointer; border-radius: 2px; touch-action: manipulation; transition: scale var(--ui-dur) var(--ui-spring); }
 .ui-stamp .ui-portrait > img { transition: scale var(--ui-dur-slow) var(--ui-ease); }
 .ui-stamp__foot { display: block; margin-top: 12px; }
 .ui-stamp__foot strong { display: block; font: 400 24px/1.05 var(--font-serif); letter-spacing: -0.01em; overflow-wrap: anywhere; text-decoration: underline transparent; text-decoration-thickness: 1px; text-underline-offset: 4px; transition: text-decoration-color var(--ui-dur-fast) var(--ui-ease); }

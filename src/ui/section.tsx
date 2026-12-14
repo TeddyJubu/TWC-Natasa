@@ -5,6 +5,7 @@ import { cn } from "@/index";
 import { Button } from "./button";
 import { Changing } from "./change";
 import { Icon, type IconName } from "./icon";
+import { TextButton } from "./link";
 
 /**
  * A section under a hairline ink rule: a serif title with its line and its action, then the body. `rows` puts the
@@ -45,7 +46,7 @@ type Add = { field: string; onClick: () => void };
 type Fact = { label: string; htmlFor?: string; icon?: IconName; empty?: boolean; add?: Add; children: React.ReactNode };
 
 /** "Add" after an empty value, named after its field. */
-const AddButton = ({ add }: { add: Add }) => <button type="button" onClick={add.onClick} className="air-link ui-add">Add<span className="sr-only"> {add.field}</span></button>;
+const AddButton = ({ add }: { add: Add }) => <TextButton onClick={add.onClick} className="ui-add">Add<span className="sr-only"> {add.field}</span></TextButton>;
 
 /** A label and its value on one line of a `rows` section; stacked below 1024px. `htmlFor` makes the label a real one while
  *  she edits, `empty` greys what isn't set, `add` ends it with "Add", `top` lines the label up with a tall value. */

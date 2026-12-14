@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Avatar, Chip, EditButton, Field, OpenRow, OpenRowLink, Panel, Row, Section } from "@/ui";
+import { Avatar, Button, Chip, EditButton, Field, OpenRow, OpenRowLink, Panel, Row, Section } from "@/ui";
 import { Stage, type Entry } from "@/showcase/library-kit";
 
 const nothing = () => {};
@@ -42,7 +42,7 @@ const entry: Entry = {
       </Stage>
       <Stage title="Panel">
         <Panel className="max-w-80 flex-1 basis-60"><h3 className="twc-s3">Come as you are</h3><p className="mt-3">A white card for something read on its own.</p></Panel>
-        <Panel dark className="max-w-80 flex-1 basis-60"><h3 className="twc-s3">Dark</h3><p className="mt-3">The same on ink.</p></Panel>
+        <Panel dark className="max-w-80 flex-1 basis-60"><h3 className="twc-s3">Dark</h3><p className="my-3">The same on ink.</p><Button variant="paper" size="compact">Join us</Button></Panel>
       </Stage>
     </>
   ),

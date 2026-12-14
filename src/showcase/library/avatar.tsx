@@ -1,4 +1,3 @@
-import * as React from "react";
 import { Avatar, Icon, Portrait, Stamp } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 import type { MemberProfile } from "@/index";
