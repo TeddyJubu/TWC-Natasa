@@ -688,6 +688,17 @@ describe("on a phone", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: /^Arrow from Trigger/ })).toBeTruthy());
   });
 
+  it("between a dot and a card almost touching it, the nearer takes the arrow", async () => {
+    const foot = 80 + NODE_H;
+    const touching: Graph = { nodes: [READY.nodes[0]!, { ...READY.nodes[1]!, y: foot + 12 }], edges: [] };
+    renderBuilder(automation({ graph: touching }));
+    const dot = dotOfTrigger();
+    touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 240, foot + 5], ["pointermove", 200, foot + 4], ["pointerup", 200, foot + 4]);
+    expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull();
+    touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 200, foot + 8], ["pointerup", 200, foot + 8]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Arrow from Trigger/ })).toBeTruthy());
+  });
+
   it("a card held in a corner of the canvas stays under the finger while both ways scroll", async () => {
     renderBuilder(automation({ graph: READY }));
     const trigger = card(/^Trigger/);

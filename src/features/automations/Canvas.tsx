@@ -33,7 +33,7 @@ const EDGE = 36;
 const EDGE_STEP = 7;
 /** Touch: an arrow let go this near a card (px) joins it, since the dot it aims at sits on the card's edge. */
 const NEAR = 24;
-/** Touch: an arrow let go this near the dot it started from (px) is put back. */
+/** Touch: an arrow let go this near the dot it started from (px) is put back, unless another card is nearer still. */
 const BACK = 10;
 
 /** Writes CSS custom properties through the CSSOM (never a `style` attribute in the markup). */
@@ -338,8 +338,9 @@ export function Canvas(props: CanvasProps) {
     if (on || !touch) return on && on.id !== from ? on : undefined;
     const source = nodeById(graph, from);
     const dot = source && portAnchor(source, port);
-    if (dot && Math.hypot(at.x - dot.x, at.y - dot.y) * zoom <= BACK) return undefined;
-    return nodeAt({ ...graph, nodes: graph.nodes.filter((n) => n.id !== from) }, at, NEAR / zoom);
+    const back = dot ? Math.hypot(at.x - dot.x, at.y - dot.y) : Infinity;
+    const reach = back * zoom <= BACK ? back : NEAR / zoom;
+    return nodeAt({ ...graph, nodes: graph.nodes.filter((n) => n.id !== from) }, at, reach);
   };
 
   const onUp = (e: React.PointerEvent) => {
