@@ -183,6 +183,8 @@
 .twc-cal .twc-e__kind { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .twc-cal .twc-e:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 1px; }
 .twc-cal__more { margin-top: 2px; border: 0; padding: 0; background: none; color: inherit; font: 600 11px var(--font-sans); text-decoration: underline; cursor: pointer; }
+/* Phones, where a day shows only how many events it has: the count is a pill under the day's number, not a footnote beside it. */
+@media (max-width: 639px) { .twc-cal__more { display: grid; place-items: center; min-width: 22px; height: 20px; margin: 0 0 0 2px; padding: 0 6px; border-radius: var(--twc-radius-pill); background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px var(--color-sb-ink); font-size: 12px; text-decoration: none; } }
 @media (max-width: 600px) { .twc-cal td { height: 64px; padding: 4px; } .twc-cal th { padding: 6px 4px; } .twc-cal__num { font-size: 18px; } }
 .twc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; }
 .twc-legend .twc-e { display: inline-block; width: 18px; height: 12px; margin-right: 6px; padding: 0; vertical-align: middle; }
@@ -194,6 +196,7 @@
 .twc-daylist li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .twc-daylist .twc-e { max-width: 100%; padding: 1px 6px; font-size: 12px; overflow-wrap: anywhere; }
 .twc-daylist a { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 639px) { .twc-daylist { gap: 0; } .twc-daylist a { display: inline-block; padding-block: 11px; } } /* tap targets: a one-line title is 44px tall */
 .twc-cal-title { margin: 0; font: 400 clamp(2.4rem, 5vw, 4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; }
 
 /* ---- FAQ on hairlines (canvas .twc-qlist rows): the shared accordion, restated for this page only ---- */
