@@ -382,10 +382,10 @@ for (const width of [390, 320]) {
     const inSight = (target: Locator) => expect.poll(() => target.evaluate((el) => {
       const r = el.getBoundingClientRect();
       const top = document.querySelector("header")!.getBoundingClientRect().bottom;
-      const foot = document.querySelector(".aut-save--foot")?.getBoundingClientRect().top ?? innerHeight;
+      const foot = document.querySelector(".air-formbar[data-floats]")?.getBoundingClientRect().top ?? innerHeight;
       return r.top >= top - 1 && r.bottom <= foot + 1 && r.left >= 0 && r.right <= innerWidth;
     })).toBe(true);
-    /** Nothing lies over the middle of it (the Eve button, a bar). */
+    /** Nothing lies over the middle of it (a bar, a button). */
     const uncovered = (target: Locator) => expect.poll(() => target.evaluate((el) => {
       const r = el.getBoundingClientRect();
       return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));

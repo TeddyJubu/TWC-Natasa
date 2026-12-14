@@ -8,6 +8,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { cn } from "@/index";
 import { askConfirm } from "@/app/layout/confirm";
+import { useFormBar } from "@/app/layout/form-bar";
+import { usePhone } from "@/app/layout/narrow";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { Card, InlineError, Toggle } from "@/app/layout/app-ui";
 import { dangerButton, fieldClass, linkClass, mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
@@ -23,7 +25,7 @@ import { Canvas, type EdgeKey, type Zoomer } from "./Canvas";
 import { Inspector } from "./Inspector";
 import { RunsTab } from "./Runs";
 import { CountLine, StatusChip } from "./StatusChip";
-import { usePhone, useTouch } from "./touch";
+import { useTouch } from "./touch";
 import type { Automation } from "./types";
 
 const TAB_LABEL: Record<AutomationTab, string> = { build: "Build", runs: "Runs", settings: "Settings" };
@@ -247,12 +249,13 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
         : <p className="text-app-muted">{graph.nodes.length} of {LIMITS.nodes} steps. Tap one to change it.</p>}
     </div>
   );
-  // On a phone Save and its line are a bar at the foot of the screen, there only while they have something to say: the
-  // page is long, and Save would be far above the step being written. It is the page's last child and sticky, as
-  // /account's bar is (a fixed one would be held by the route's entrance transform). What a live save does stays above.
-  const saveBar = dirty || save.isPending || save.isError || save.isSuccess;
+  // On a phone, where the page is long, Save is the editors' shared bar (form-bar.ts) at its end: it floats at the
+  // window's foot while there is something to save. What a live save does is then said above the tabs.
+  const bar = useFormBar(dirty || save.isPending || save.isError, save.isSuccess);
   const saveRow = (
-    <div className={cn("aut-save", phone && "aut-save--foot", (saveBlocked || save.isError) && "aut-save--why")}>
+    <div {...(phone ? bar : {})} className={phone
+      ? "air-formbar flex flex-wrap items-center justify-between gap-3 bg-app p-2.5 shadow-[0_0_0_1.5px_var(--color-ink),6px_6px_0_var(--color-ink)] [&>p]:px-1.5"
+      : "aut-save"}>
       {save.isError ? <p role="alert" className="text-sm text-danger">{errorMessage(save.error)}</p>
         : <p id={saveNote} className={meta}>{!dirty ? "All changes saved." : saveBlocked ?? (phone ? "Unsaved changes." : isOn ? `You have unsaved changes. ${LIVE_SAVE}` : "You have unsaved changes.")}</p>}
       <button type="button" className={mainButton} disabled={!dirty || save.isPending || !name.trim() || !!saveBlocked}
@@ -276,7 +279,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
             <span><span className="sr-only">Starts when: </span>{a.trigger ? TRIGGERS[a.trigger].label : "No trigger yet"}</span>
           </p>
         </div>
-        <div className="flex shrink-0 flex-col justify-center border-t border-ink px-5 py-4 text-[13px] text-app-muted sm:w-64 sm:border-t-0 sm:border-l sm:px-6 sm:py-6">
+        <div className="flex shrink-0 flex-col justify-center border-t border-ink px-5 py-4 text-[13px] text-app-muted max-sm:text-pretty sm:w-64 sm:border-t-0 sm:border-l sm:px-6 sm:py-6">
           <CountLine a={a} />
         </div>
       </section>
@@ -394,14 +397,14 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
                     <Icon name="trash" className="size-4" />Delete automation
                   </button>
                 </div>
-                <p className={meta}>A copy is a new draft with the saved steps and none of the runs.</p>
+                <p className={cn(meta, "max-sm:text-pretty")}>A copy is a new draft with the saved steps and none of the runs.</p>
                 {(duplicate.isError || remove.isError) && <p role="alert" className="text-sm text-danger">{errorMessage(duplicate.error ?? remove.error)}</p>}
               </div>
             </Card>
           </>
         ))}
       </Tabs>
-      {phone && saveBar && saveRow}
+      {phone && saveRow}
     </>
   );
 }

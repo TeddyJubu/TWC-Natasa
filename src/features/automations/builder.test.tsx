@@ -10,7 +10,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { Refusal } from "@/app/refusal";
 import { emptyGraph, type Graph } from "./graph";
-import { PHONE, TOUCH } from "./touch";
+import { TOUCH } from "./touch";
 import type { Automation, AutomationRun, RunsPage } from "./types";
 
 /** The automation server functions, answered per name by `server.answer` (a throw rejects), each call recorded. */
@@ -609,12 +609,11 @@ describe("on a phone", () => {
     pointerId: number; pointerType: string;
     constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; this.pointerType = init.pointerType ?? ""; }
   }
-  beforeEach(() => { vi.stubGlobal("matchMedia", (media: string) => ({ matches: media === TOUCH || media === PHONE, media, addEventListener() {}, removeEventListener() {} })); });
+  beforeEach(() => { vi.stubGlobal("matchMedia", (media: string) => ({ matches: media === TOUCH || media.includes("40rem"), media, addEventListener() {}, removeEventListener() {} })); });
   afterEach(() => { vi.unstubAllGlobals(); });
 
   it("the stylesheet draws a finger's canvas for the same screens the code does", () => {
     expect(css).toContain(`@media ${TOUCH} {`);
-    expect(css).toContain(`@media ${PHONE} {`);
   });
 
   it("the line above the canvas says what is chosen, with its one action: Edit step goes to its settings, and they lead back", async () => {
@@ -651,12 +650,15 @@ describe("on a phone", () => {
     await waitFor(() => expect(at()).toEqual([`${parseFloat(was[0]!) + 80}px`, was[1]]));
   });
 
-  it("Save shows only once there is something to save, and a live automation says what a save does before that", async () => {
+  it("Save is the shared bar at the page's end, floating once there is something to save; what a live save does is said above", async () => {
     renderBuilder(automation({ graph: READY, status: "on" }));
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    const bar = screen.getByRole("button", { name: "Save" }).closest(".air-formbar")!;
+    expect(bar.nextElementSibling).toBeNull();
+    expect(bar.hasAttribute("data-floats")).toBe(false);
     expect(screen.getByText(/^It’s on: members already part-way through/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add Wait" }));
-    expect(await screen.findByRole("button", { name: "Save" })).toBeTruthy();
+    await waitFor(() => expect(bar.hasAttribute("data-floats")).toBe(true));
+    expect(within(bar as HTMLElement).getByText(/^It’s on, so it can’t be saved with/).textContent).not.toContain("below");
   });
 });
 

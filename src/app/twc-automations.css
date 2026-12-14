@@ -134,19 +134,17 @@
   .aut-palette > :first-child { width: 100%; }
   .aut-tile { flex: 1 1 auto; justify-content: center; gap: 6px; padding: 0 10px; white-space: nowrap; }
   .aut-inspector { padding: 16px; }
+  .aut-inspector p { text-wrap: pretty; }
   .aut-inspector :is(input, textarea) { scroll-margin-top: 36px; } /* its label with it */
   .aut-timeline li { flex-direction: column; gap: 2px; }
   .aut-empty .air-empty { align-items: flex-start; }
-  /* Save, level with the floating Eve button (eve-dock.css) and clear of it. */
-  .aut-save--foot { position: sticky; bottom: -1px; z-index: 10; flex-wrap: nowrap; justify-content: space-between; min-height: 77px; margin-inline: -16px; padding: 12px 124px calc(13px + env(safe-area-inset-bottom)) 16px; background: var(--color-air-paper); box-shadow: inset 0 1px 0 var(--color-ink); }
-  .aut-save--why { flex-direction: column; align-items: flex-start; padding-right: 16px; } /* why it can't be saved: a line of its own */
-  html:has(.aut-save--foot) { scroll-padding-bottom: 92px; }
+  .aut-empty p { text-wrap: pretty; }
 }
 @media (min-width: 375px) and (max-width: 640px) {
   .aut-tools > button:last-child { width: auto; margin-left: auto; padding: 0 14px; }
   .aut-tools > button:last-child > span { position: static; width: auto; height: auto; clip-path: none; }
 }
-@media (max-width: 374px) { .aut-tools { gap: 4px; } .aut-tile svg { display: none; } }
+@media (max-width: 374px) { .aut-tools { gap: 0; justify-content: space-between; } .aut-tile svg { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .aut-node, .aut-tile { transition: none; }

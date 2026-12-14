@@ -24,7 +24,7 @@ function AutomationCard({ a, onDuplicate, onDelete, busy }: { a: AutomationSumma
       className="group relative flex flex-col bg-app shadow-[inset_0_0_0_1px_var(--color-ink)] transition-shadow duration-150 hover:shadow-[inset_0_0_0_1px_var(--color-ink),6px_6px_0_var(--color-ink)] has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-app-accent motion-reduce:transition-none">
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-5 sm:p-6">
         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-          <h3 id={headingId} className="min-w-0 font-display text-[22px]/[1.2] break-words text-ink">
+          <h3 id={headingId} className="min-w-0 font-display text-[22px]/[1.2] break-words text-ink max-sm:text-balance">
             <Link to="/admin/automations/$automationId" params={{ automationId: a.id }} className="outline-none after:absolute after:inset-0 after:content-['']">{a.name}</Link>
           </h3>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:w-full">
@@ -45,7 +45,7 @@ function AutomationCard({ a, onDuplicate, onDelete, busy }: { a: AutomationSumma
         </p>
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-ink px-5 py-4 text-[13px] text-app-muted sm:px-6">
-        <span className="min-w-0"><CountLine a={a} /></span>
+        <span className="min-w-0 max-sm:text-pretty"><CountLine a={a} /></span>
         <Icon name="arrow-right" className="size-4 text-ink transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none" />
       </div>
     </article>
