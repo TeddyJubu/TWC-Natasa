@@ -16,6 +16,8 @@ import { monthKey } from "@/features/cal/time";
 import { subscribeLinks } from "@/features/calendar-feed/queries";
 import type { EventList as EventPage } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
+import { PastEvents } from "@/features/events/PastEvents";
+import { pastEvents } from "@/features/events/past-events";
 import { gatheringsLd } from "@/features/events/structured-data";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
 import { siteUrl } from "@/app/site-url";
@@ -23,13 +25,15 @@ import { siteUrl } from "@/app/site-url";
 const TITLE = "Events — The Women’s Collective";
 const DESCRIPTION = "Coffee introductions, supper clubs and headshot days. See what’s coming up at The Women’s Collective and RSVP.";
 const PAGE_SIZE = 12;
+// The Past tab lays Cal's events among the kept ones, so it reads as many as Cal's list gives at once; flyers load as they near the screen.
+const PAST_SIZE = 100;
 
 // The server has no visitor zone, so "this month" starts from the collective's own.
 const currentMonth = () => monthKey(new Date().toISOString(), "America/New_York");
 
 const filtersOf = (search: GatheringsSearch): MonthFilters => ({ category: search.category, q: search.q, business: search.business });
 const listParams = (search: GatheringsSearch): EventsParams =>
-  ({ ...filtersOf(search), tab: search.tab ?? "upcoming", month: search.month, take: PAGE_SIZE });
+  ({ ...filtersOf(search), tab: search.tab ?? "upcoming", month: search.month, take: search.tab === "past" ? PAST_SIZE : PAGE_SIZE });
 
 /**
  * What the server's HTML is built from: the next upcoming event (does anything lie ahead, and where the calendar opens),
@@ -117,7 +121,7 @@ function GatheringsPage() {
     queryKey: ["cal", "events", "pages", params],
     enabled: !calendarView,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => calEventsFn({ data: { ...params, skip: pageParam, take: PAGE_SIZE } }),
+    queryFn: ({ pageParam }) => calEventsFn({ data: { ...params, skip: pageParam } }),
     getNextPageParam: (last: EventPage, pages: EventPage[]) => {
       const shown = pages.reduce((n, p) => n + p.events.length, 0);
       return shown < last.total ? shown : undefined;
@@ -134,6 +138,10 @@ function GatheringsPage() {
   const error = !!loaded?.failed || (calendarView ? grid.isError : list.isError);
   const retry = () => void (calendarView ? grid.refetch() : list.refetch());
   const searching = !!(search.category || search.q);
+  // The past is Cal's and the events kept from before it, which need no Cal: they show while it is down (the club's only, not another business's).
+  const pastTab = !calendarView && tab === "past";
+  const past = pastTab ? pastEvents(events, first?.total ?? 0, search) : null;
+  const found = past?.total ?? first?.total;
   // Nothing at all lies ahead (the live calendar's usual state today): there is nothing to search, filter or lay out
   // on a calendar, so the upcoming list is only its tabs and the letter that brings the next date.
   const bare = !calendarView && tab === "upcoming" && next.data?.total === 0;
@@ -149,8 +157,8 @@ function GatheringsPage() {
     : searching ? "Program"
     : <>Upcoming <i>events</i></>;
   const meta: [string, string] | null = calendarView ? (month ? ["Month", monthName(month, true)] : null)
-    : searching ? (first ? ["Found", first.total === 1 ? "1 event" : `${first.total} events`] : null)
-    : tab === "past" ? ["Order", "Most recent first"]
+    : searching ? (first && found !== undefined ? ["Found", found === 1 ? "1 event" : `${found} events`] : null)
+    : tab === "past" ? ["Where we’ve been", first && found ? `${found} ${found === 1 ? "event" : "events"} so far` : "Most recent first"]
     : programMonth ? ["Month", monthName(programMonth, true)]
     : span ? ["Dates", span.complete ? `${monthName(span.from, true)} to ${monthName(span.to, true)}` : `From ${monthName(span.from, true)}`]
     : ["Month", "New dates posted as they’re announced"];
@@ -182,7 +190,13 @@ function GatheringsPage() {
 
         <section aria-labelledby="gatherings-results" className="flex flex-col gap-6 px-(--twc-gut) pb-15">
           <h2 id="gatherings-results" className="sr-only">{calendarView ? "Calendar" : tab === "past" ? "Past events" : "Upcoming events"}</h2>
-          {error && !first ? <ErrorBanner message="We couldn’t load the calendar right now." onRetry={retry} />
+          {past?.shown.length ? (
+            <>
+              {error && !first && <ErrorBanner message="We couldn’t load the calendar right now, so the latest events may be missing here." onRetry={retry} />}
+              <PastEvents events={past.shown} business={search.business} />
+              <LoadMore shown={past.shown.length} total={past.total} busy={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} />
+            </>
+          ) : error && !first ? <ErrorBanner message="We couldn’t load the calendar right now." onRetry={retry} />
             : bare ? (
               <EmptyState title="No events on the calendar yet.">
                 <p>Get the letter and hear about the next date first.</p>
