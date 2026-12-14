@@ -330,10 +330,11 @@ export function Canvas(props: CanvasProps) {
     } else if (p.type === "tile") setGhost({ kind: p.kind, at: { x: e.clientX, y: e.clientY } });
   };
 
-  /** The card an arrow let go at `at` (canvas units) would join. */
+  /** The card an arrow let go at `at` (canvas units) would join: the one under it, or by touch the nearest within reach. Let go on the card it left, it joins nothing. */
   const joins = (from: string, at: Point) => {
-    const found = nodeAt(graph, at) ?? (touch ? nodeAt(graph, at, NEAR / zoom) : undefined);
-    return found && found.id !== from ? found : undefined;
+    const on = nodeAt(graph, at);
+    if (on || !touch) return on && on.id !== from ? on : undefined;
+    return nodeAt({ ...graph, nodes: graph.nodes.filter((n) => n.id !== from) }, at, NEAR / zoom);
   };
 
   const onUp = (e: React.PointerEvent) => {

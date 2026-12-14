@@ -10,6 +10,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { Refusal } from "@/app/refusal";
 import { emptyGraph, type Graph } from "./graph";
+import { NODE_H } from "./edit";
 import { TOUCH } from "./touch";
 import type { Automation, AutomationRun, RunsPage } from "./types";
 
@@ -654,15 +655,34 @@ describe("on a phone", () => {
     for (const [type, clientX, clientY] of steps) fireEvent(el, new Pointer(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: "touch", clientX, clientY }));
   };
 
+  /** The trigger's way out, with the canvas at its corner, so a pointer's place is the canvas's own. */
+  const dotOfTrigger = () => {
+    const viewport = card(/^Trigger/).closest(".aut-viewport")!;
+    viewport.scrollLeft = viewport.scrollTop = 0;
+    return card(/^Trigger/).parentElement!.querySelector(".aut-port--out")!;
+  };
+
   it("a tap on a dot joins nothing, however near another card is; a drag from it does", async () => {
     const loose: Graph = { ...READY, edges: [] };
     renderBuilder(automation({ graph: loose }));
-    const dot = card(/^Trigger/).parentElement!.querySelector(".aut-port--out")!;
+    const dot = dotOfTrigger();
     const email = loose.nodes[1]!;
     const [x, y] = [email.x + 120, email.y - 10];
     touchOn(dot, ["pointerdown", x, y], ["pointermove", x + 2, y], ["pointerup", x + 2, y]);
     expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull();
     touchOn(dot, ["pointerdown", x, y - 60], ["pointermove", x, y], ["pointerup", x, y]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Arrow from Trigger/ })).toBeTruthy());
+  });
+
+  it("an arrow let go just short of a card joins it, though the card it left is nearer; let go on that card it joins nothing", async () => {
+    // 30px apart, as close as zooming out brings them.
+    const close: Graph = { nodes: [READY.nodes[0]!, { ...READY.nodes[1]!, y: 80 + NODE_H + 30 }], edges: [] };
+    renderBuilder(automation({ graph: close }));
+    const dot = dotOfTrigger();
+    const foot = 80 + NODE_H;
+    touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 240, foot + 10], ["pointermove", 200, foot - 4], ["pointerup", 200, foot - 4]);
+    expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull();
+    touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 200, foot + 10], ["pointerup", 200, foot + 10]);
     await waitFor(() => expect(screen.getByRole("button", { name: /^Arrow from Trigger/ })).toBeTruthy());
   });
 
