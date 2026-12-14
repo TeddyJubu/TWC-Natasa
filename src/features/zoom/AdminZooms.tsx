@@ -65,7 +65,8 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
   };
   return (
     <article aria-labelledby={`${id}-name`} className="flex flex-col gap-3.5 py-5">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      {/* On phones the chip is always under the words, as on Headshot bookings, never beside only the short ones. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 max-sm:flex-col max-sm:justify-start">
         <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
           <h4 id={`${id}-name`} className="text-base font-medium text-ink">{z.name}, {month}</h4>
           <p className="text-[15px]/[1.45] text-ink">{z.topic}</p>
@@ -81,14 +82,14 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
       {refused && <p role="alert" className="text-sm text-danger">{refused}</p>}
       {canConfirm && z.status !== "declined" && (
         <div className="flex flex-wrap items-end gap-3">
-          <div className="grid gap-1.5">
+          <div className="grid gap-1.5 max-sm:flex-1">
             <label htmlFor={`${id}-date`} className="air-lbl">Day (optional)</label>
             <input
               id={`${id}-date`} type="date" value={date} {...monthSpan(z.month)} className={fieldClass}
               {...dayField} onChange={(e) => setDay({ date: e.currentTarget.value, time })}
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid gap-1.5 max-sm:flex-1">
             <label htmlFor={`${id}-time`} className="air-lbl">New York time (optional)</label>
             <input id={`${id}-time`} type="time" value={time} className={fieldClass} onChange={(e) => setDay({ date, time: e.currentTarget.value })} />
           </div>
