@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openDb, type DB } from "./db";
+import { mediaFile, writeMedia } from "./media";
+import { TINY } from "@/test/images";
 
 const sent = vi.hoisted(() => [] as { to: string; subject: string; text: string }[]);
 vi.mock("./email", async (orig) => ({
@@ -105,6 +107,21 @@ describe("email + password", () => {
     expect(row<{ status: string }>(`select status from profiles where id = ?`, id).status).toBe("approved");
   });
 
+  it("signing in brings her the portrait an admin put on her imported record, not before her address is confirmed (0074)", async () => {
+    vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-auth-photo-")));
+    db.prepare("insert into legacy_members (legacy_id, email, full_name, photo_path) values ('m-1', 'rosa@x.test', 'Rosa', 'waiting-1/avatar-1.png')").run();
+    writeMedia("avatars", "waiting-1/avatar-1.png", TINY.png);
+    const id = await signUp("rosa@x.test");
+    const photo = () => row<{ p: string | null }>("select avatar_path as p from profiles where id = ?", id).p;
+    expect((await signIn("rosa@x.test", "correct horse")).status).toBe(403);
+    expect(photo()).toBeNull();
+    await confirm(linkIn(sent[0].text));
+    expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+    expect(photo()).toMatch(new RegExp(`^${id}/avatar-\\d+\\.png$`));
+    expect([existsSync(mediaFile("avatars", photo()!)!), existsSync(mediaFile("avatars", "waiting-1/avatar-1.png")!)]).toEqual([true, false]);
+    expect(row("select photo_path from legacy_members")).toEqual({ photo_path: null });
+  });
+
   it("a claim that fails never fails the sign-in, and logs no address", async () => {
     await signUp("rosa@x.test");
     await confirm(linkIn(sent[0].text));
@@ -113,7 +130,8 @@ describe("email + password", () => {
 
     try {
       expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
-      expect(logged).toHaveBeenCalledTimes(1);
+      // Her records and her waiting portrait, each on its own.
+      expect(logged.mock.calls.map(([line]) => line)).toEqual(["[claim] failed at sign-in:", "[claim] photo failed at sign-in:"]);
       expect(JSON.stringify(logged.mock.calls).toLowerCase()).not.toContain("rosa");
     } finally {
       logged.mockRestore();

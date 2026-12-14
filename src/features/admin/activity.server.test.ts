@@ -51,6 +51,14 @@ describe("adminActivity", () => {
     expect(lines()).toEqual(["Natasa verified a removed account’s nonprofit status"]);
   });
 
+  it("names the imported record a photo was put on, while the record is there", () => {
+    db.prepare("insert into legacy_members (legacy_id, email, full_name) values ('L1', 'old@x.test', 'Olga Old')").run();
+    audit("2026-11-03T10:00:00.000Z", { actor: ADMIN, kind: "import.photo_set", subject: { type: "legacy_member", id: "L1" }, detail: { replaced: false } });
+    expect(lines("olga")).toEqual(["Natasa added a photo for Olga Old, who hadn’t signed up yet"]);
+    db.prepare("delete from legacy_members").run();
+    expect(lines()).toEqual(["Natasa added a photo for an imported member, who hadn’t signed up yet"]);
+  });
+
   it("searches what the admin reads, the actor and the sentence, on the server", () => {
     audit("2026-11-03T10:00:00.000Z", { actor: ADMIN, kind: "member.cohort", subject: { type: "member", id: ROSA }, detail: { from: null, to: "wq12" } });
     audit("2026-11-04T10:00:00.000Z", { actor: null, kind: "outbox.failed", subject: { type: "outbox", id: "1" }, detail: { attempts: 5, code: "send-failed" } });

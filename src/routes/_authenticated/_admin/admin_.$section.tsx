@@ -8,6 +8,7 @@ import {
   ActivityPanel, AdminSearch, ApplicationsPanel, BookingsPanel, InboxPanel, MemberReviewsPanel, MembersPanel,
   NeighborhoodsPanel, NewsletterPanel, SpotlightPanel,
 } from "@/features/admin/panels";
+import { PhotosPanel } from "@/features/admin/PhotosPanel";
 import { AppointmentsPanel, GatheringsPanel } from "@/features/cal/admin-ui";
 import { WeeklyQuestionPanel } from "@/features/weekly/AdminWeekly";
 import { HighlightsPanel } from "@/features/highlights/AdminHighlights";
@@ -27,6 +28,7 @@ const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ 
   reviews: { intro: "Members’ answers to their review links. Apply what they ask on their profile, then mark it handled.", Panel: MemberReviewsPanel },
   bookings: { intro: "Headshot sessions members have asked for. Confirm or decline each one.", Panel: BookingsPanel },
   members: { intro: "Every member profile: approve or decline, fix a neighborhood, send a review or Spotlight link.", Panel: MembersPanel, search: true },
+  photos: { intro: "Members’ portraits: add several at once, or change one person’s.", Panel: PhotosPanel },
   newsletter: { intro: "Who is on the newsletter list. Read-only here; Beehiiv holds the list itself.", Panel: NewsletterPanel, search: true },
   spotlight: { intro: "Answers to the weekly Spotlight, sent and imported.", Panel: SpotlightPanel },
   highlights: { intro: "Monday Highlights: pick a member with a full star for each Monday and copy her facts. Nothing is sent from here.", Panel: HighlightsPanel },

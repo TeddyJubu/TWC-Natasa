@@ -54,9 +54,12 @@ export type AdminMember = Profile & {
   admin: boolean;
   /** The badges an admin has awarded her (Collaborator, Host, Wellness Champion; SYE-87). */
   awarded: AwardedBadge[];
+  /** Portraits an admin put on her imported record (its id) before she had this account, hers once she signs in (0074). */
+  waiting_photos: { imported: string; path: string }[];
 };
 /** An old-site member (legacy_members, 0004) with no account here yet: read-only until she signs up. */
-export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null };
+/** `avatar_path`: the portrait waiting for her account (0074), named as a member's own is. */
+export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null; avatar_path: string | null };
 export type AdminNeighborhood = NeighborhoodRow & { logoUrl: string | null };
 /** A request with its payment's state (SYE-86): null when it has none. */
 export type AdminBooking = Booking & { payment_status: string | null; payment_cents: number | null };
@@ -101,6 +104,9 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
     .map((n) => [n.email, { consent: n.consent }]));
   const admins = new Set((db.prepare("select user_id from user_roles where role = 'admin'").all() as { user_id: string }[]).map((r) => r.user_id));
   const awarded = awardedByMember(db);
+  // As claimPhoto will find them once her address is confirmed: by the account the record is linked to, else its address.
+  const photos = db.prepare("select legacy_id as imported, photo_path as path, user_id, email from legacy_members where photo_path is not null order by member_since desc, legacy_id")
+    .all() as { imported: string; path: string; user_id: string | null; email: string }[];
   return attachEmails(profiles, emails).map(({ email: applied, ...m }) => {
     const signsInWith = accounts.get(m.id);
     const account = signsInWith?.toLowerCase();
@@ -111,6 +117,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
       ...m, email: signsInWith ?? applied, applicationEmail: signsInWith ? applicationEmail : null,
       newsletter: newsletter.get(account ?? "") ?? newsletter.get(applied?.toLowerCase() ?? "") ?? null, applications, admin: admins.has(m.id),
       awarded: awarded[m.id] ?? [],
+      waiting_photos: photos.filter((p) => (p.user_id ? p.user_id === m.id : p.email === account)).map(({ imported, path }) => ({ imported, path })),
     };
   }).sort((a, b) => a.full_name.localeCompare(b.full_name));
 }
@@ -119,7 +126,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
 export function adminImportedMembers({ db, actor }: Ctx): ImportedMember[] {
   requireAdmin(db, actor);
   return db.prepare(
-    `select l.legacy_id as id, l.email, l.full_name, l.business, l.member_since,
+    `select l.legacy_id as id, l.email, l.full_name, l.business, l.member_since, l.photo_path as avatar_path,
        nullif(trim(json_extract(l.data, '$.neighborhood_city')), '') as neighborhood
      from legacy_members l
      where l.user_id is null and not exists (select 1 from "user" u where lower(u.email) = l.email)

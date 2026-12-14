@@ -16,6 +16,7 @@ import { sessionProof } from "./guard";
 import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { claimForAccount } from "@/features/members/claim";
+import { claimPhoto } from "@/features/members/claim-photo";
 import { NAME_MAX } from "@/features/members/profile-name";
 
 const env = (name: string) => process.env[name] || undefined;
@@ -39,6 +40,12 @@ function claimAtSignIn(db: DB, userId: string): void {
     });
   } catch (error) {
     console.error("[claim] failed at sign-in:", error instanceof Error ? error.name : "error");
+  }
+  try {
+    // A portrait an admin uploaded for her while she was only an imported record (0074).
+    claimPhoto(db, userId);
+  } catch (error) {
+    console.error("[claim] photo failed at sign-in:", error instanceof Error ? error.name : "error");
   }
 }
 

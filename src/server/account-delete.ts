@@ -6,6 +6,7 @@ import { APIError } from "better-auth/api";
 import type { DB } from "./db.ts";
 import { erasePerson, eraseUploads } from "./erase-person.ts";
 import { isAdmin } from "./guard.ts";
+import { dropWaitingPhotos } from "../features/members/claim-photo.ts";
 
 type DeletedUser = { id: string; email: string };
 
@@ -22,7 +23,7 @@ function refuseAdmin(db: DB, user: DeletedUser): void {
 /** Before the row goes: admins can't delete themselves this way; then everything about her goes, in one transaction. */
 export function beforeAccountDelete(db: DB, user: DeletedUser): void {
   refuseAdmin(db, user);
-  erasePerson(db, { userId: user.id, email: user.email });
+  dropWaitingPhotos(db, erasePerson(db, { userId: user.id, email: user.email }));
 }
 
 /**

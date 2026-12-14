@@ -40,7 +40,7 @@ const unseen = (why: string) => `Not shown: ${why}`;
  * tells nobody when the row last changed, and an edit after the card changes the card, words shown or not.
  */
 const REVISION_KEY = randomBytes(32);
-const revision = (...parts: (string | number)[]) => `Revision ${createHmac("sha256", REVISION_KEY).update(parts.join("\u0000")).digest("hex").slice(0, 12)}.`;
+export const revision = (...parts: (string | number)[]) => `Revision ${createHmac("sha256", REVISION_KEY).update(parts.join("\u0000")).digest("hex").slice(0, 12)}.`;
 const catalogueOf = (db: DB, id: string) => (db.prepare("select catalogue_number as n from profiles where id = ?").get(id) as { n: number | null } | undefined)?.n ?? null;
 
 // Badges and Stars of the Month (badges.server.ts)

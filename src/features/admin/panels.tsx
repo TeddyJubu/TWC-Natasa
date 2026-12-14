@@ -20,6 +20,7 @@ import {
   type AdminApplication, type AdminBooking, type AdminMember, type AdminNeighborhood, type AdminNote,
   type ImportedMember, type InboxMessage, type LoggedAction, type MailState,
 } from "./queries";
+import { usePage } from "./use-page";
 import {
   LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useRemoveMessage, useCreateNeighborhood, useDeleteNote,
   useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
@@ -326,7 +327,7 @@ const planMatches = (a: AdminApplication, filter: string) =>
   !filter || (filter === NO_PLAN ? !isAppliedPlan(a.answers.plan) : a.answers.plan === filter);
 
 /** A card's filter (CRM-062): narrows its rows together with the page's search box. */
-function FilterSelect({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: Option[]; onChange: (value: string) => void }) {
+export function FilterSelect({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: Option[]; onChange: (value: string) => void }) {
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className={meta}>{label}</label>
@@ -351,21 +352,6 @@ export function AdminSearch({ value, onChange, label = "Search", hint = "Name, e
 
 /** "3 of 12 shown" while a search or filter hides some rows. */
 const shownOf = (shown: number, total: number) => (shown < total ? `${shown} of ${total} shown · ` : "");
-
-/** Long cards show a page of rows, then "Show more", so 100 members don't bury every card below them. */
-const PAGE = 20;
-function usePage<T>(list: T[]) {
-  const [limit, setLimit] = React.useState(PAGE);
-  const left = list.length - limit;
-  const more = left > 0 && (
-    <div className={cn(pad, "py-4")}>
-      <button type="button" className={secondaryButton} onClick={() => setLimit(limit + PAGE)}>
-        Show {Math.min(left, PAGE)} more · {left} not shown
-      </button>
-    </div>
-  );
-  return { rows: list.slice(0, limit), more };
-}
 
 /** Downloads the card's rows as CSV (admins only, checked on the server). */
 function CsvButton({ kind }: { kind: "applications" | "members" }) {
@@ -929,7 +915,7 @@ function ImportedRow({ member, narrow }: { member: ImportedMember; narrow: boole
       actions={(
         <div>
           <p className={meta}>Approved automatically when they sign up with this email.</p>
-          <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} />
+          <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} photo={!!member.avatar_path} />
         </div>
       )}
     />
@@ -937,13 +923,13 @@ function ImportedRow({ member, narrow }: { member: ImportedMember; narrow: boole
 }
 
 /** Removing an imported record nobody has claimed (audit A-28): confirmed, then it and its imported Spotlight answers go. */
-function RemoveImported({ id, name }: { id: string; name: string }) {
+function RemoveImported({ id, name, photo }: { id: string; name: string; photo: boolean }) {
   const remove = useRemoveImportedMember();
   return (
     <div className="mt-2 flex flex-col gap-2">
       <div>
         <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s imported record`}
-          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.`, "Remove record", true)
+          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.${photo ? " The photo waiting for her goes too." : ""}`, "Remove record", true)
             .then((yes) => { if (yes) remove.mutate(id); })}>
           Remove
         </button>
@@ -1031,6 +1017,9 @@ function MemberDetails({ member, name, app, actions, reviews }: {
         {save.isSuccess && <p role="status" className={meta}>Saved</p>}
         <MutationError mutation={save} />
       </form>
+      <p className={cn(meta, "border-t border-app-rule px-3.5 py-3.5")}>
+        {member.avatar_path ? "Has a photo. " : member.waiting_photos.length ? "A photo is waiting for her. " : "No photo yet. "}<Link to="/admin/$section" params={{ section: "photos" }} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Photos</Link>
+      </p>
       <MemberTier member={member} name={name} />
       <MemberStanding id={member.id} name={name} />
       {!member.admin && member.status === "approved" && <ArticleLimitLift memberId={member.id} name={name} className="border-t border-app-rule px-3.5 py-3.5" />}

@@ -72,7 +72,7 @@ const settle = () => act(() => new Promise((r) => setTimeout(r, 20)));
 const member = (id: string, full_name: string, over: Record<string, unknown> = {}) => ({
   id, full_name, status: "approved", directory_visible: true, public_profile: false, catalogue_number: 3,
   role_title: "", business: "", neighborhood: "Astoria", specialty: "", bio: "", looking_for: "", website: "",
-  avatar_path: null, member_since: null, created_at: "", updated_at: "", email: null, applicationEmail: null, newsletter: null, applications: 0, ...over,
+  avatar_path: null, member_since: null, created_at: "", updated_at: "", email: null, applicationEmail: null, newsletter: null, applications: 0, waiting_photos: [], ...over,
 });
 const members = [member("admin-1", "Natasa Admin"), member("u1", "Rosa Diaz", { email: "rosa@x.test" })];
 
@@ -208,7 +208,7 @@ describe("/admin", () => {
     });
 
     it.each([
-      ["applications", "People", ["Applications", "All members", "Newsletter", "Monday Highlights", "Neighborhoods"]],
+      ["applications", "People", ["Applications", "All members", "Photos", "Newsletter", "Monday Highlights", "Neighborhoods"]],
       ["bookings", "Calendar", ["Events", "Appointments", "Headshot bookings"]],
       ["spotlight", "Forms", ["Forms", "Member reviews", "Spotlight answers", "Weekly question", "Guest waiver"]],
     ] as const)("/admin/%s sits under %s, with its area's pages as tabs", (section, area, tabs) => {
