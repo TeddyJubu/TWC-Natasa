@@ -124,6 +124,31 @@
 .twc-ev .twc-ev__link:focus-visible::after { outline: 3px solid var(--color-sb-ink); outline-offset: -6px; }
 @media (max-width: 1100px) { .twc-evs--list .twc-ev { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 600px) { .twc-evs--list .twc-ev { grid-template-columns: 1fr; } }
+/* Past events (the owner's approved prototype's .pastcards): a wall of flyers in near-grey, each in colour under the
+   pointer or focus, and always in colour where there is no pointer to ask with. Two across on a phone, so the whole past is not a 30-flyer
+   scroll. A flyer far from 4:5, and a Cal cover, whose shape isn't known, is shown whole on white. */
+.twc-past { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: var(--twc-space-30) var(--twc-space-24); margin: 0; padding: 0; list-style: none; }
+.twc-past__card { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.twc-past__card p { margin: 0; }
+.twc-past__ph { display: grid; aspect-ratio: 4 / 5; margin-bottom: 8px; overflow: hidden; border: var(--twc-border-control) solid var(--color-sb-ink); background: var(--color-sb-paper); }
+.twc-past__ph > img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.twc-past__ph > .twc-past__fill { object-fit: cover; }
+.twc-past__none { display: grid; place-items: center; padding: var(--twc-space-24); color: var(--color-sb-ink); font: 400 38px/1 var(--font-serif); text-align: center; }
+.twc-past__date > * { display: block; }
+.twc-past__date { color: var(--color-sb-muted); font: 500 11px/1.4 var(--font-plex); text-transform: uppercase; }
+.twc-past h3 { margin: 0; font: 400 24px/1.05 var(--font-serif); }
+.twc-past__where { font-size: 14px; line-height: 1.4; }
+@media (max-width: 600px) { .twc-past { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--twc-space-28) var(--twc-space-16); } .twc-past h3 { font-size: 21px; } .twc-past__none { padding: var(--twc-space-10); font-size: 26px; } }
+.twc-past__note { color: var(--color-sb-muted); font-size: 13px; line-height: 1.45; }
+.twc-past__link { text-decoration: none; outline: none; }
+.twc-past__link::after { content: ""; position: absolute; inset: 0; }
+.twc-past__card:hover .twc-past__link { text-decoration: underline; text-underline-offset: 3px; }
+.twc-past__link:focus-visible::after { outline: 2px solid var(--color-sb-ink); outline-offset: 4px; }
+@media (hover: hover) {
+  .twc-past__ph > img { filter: grayscale(0.85) contrast(1.05); transition: filter 0.5s var(--twc-ease), scale 0.6s var(--twc-ease); }
+  .twc-past__card:is(:hover, :focus-within) .twc-past__ph > img { filter: none; scale: 1.03; }
+}
+@media (prefers-reduced-motion: reduce) { .twc-past__ph > img { transition: none; } .twc-past__card:is(:hover, :focus-within) .twc-past__ph > img { scale: none; } }
 /* A results list sits in the gutter; rows run edge to edge like the canvas programme */
 .twc-bleed { margin-inline: calc(var(--twc-gut) * -1); }
 

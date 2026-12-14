@@ -214,13 +214,21 @@ describe("the built server", () => {
   });
 
   // Audit A-32 (task E-6b): this server has no Cal, as in an outage. The event pages are drawn, say so, and answer 503.
-  it.each(["/events", "/events?view=calendar", "/events/supper", "/embed/events", "/book", "/book/coffee"])("%s answers 503 in a Cal outage, with the page's own words, never stored", async (path) => {
+  it.each(["/events", "/events?tab=past", "/events?view=calendar", "/events/supper", "/embed/events", "/book", "/book/coffee"])("%s answers 503 in a Cal outage, with the page's own words, never stored", async (path) => {
     const response = await request(server, path);
     expect(response.status).toBe(503);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("retry-after")).toBe("60");
     expect(await response.text()).toMatch(/We couldn’t load (the calendar|this event|the appointments|this appointment) right now/);
     expectSecurityHeaders(response);
+  });
+
+  it("the Past tab's kept events, and a flyer, are served in that outage", async () => {
+    const html = await (await request(server, "/events?tab=past")).text();
+    expect(html).toContain("No Sunday Scaries with North Brooklyn Women Collective");
+    const src = /src="(\/assets\/sunday-scaries-[^"]+\.webp)"/.exec(html)?.[1];
+    const flyer = await request(server, src!);
+    expect([flyer.status, flyer.headers.get("content-type")]).toEqual([200, "image/webp"]);
   });
 
   it("answers an unknown page with a 404 that still carries the headers", async () => {

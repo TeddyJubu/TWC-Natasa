@@ -153,6 +153,49 @@ describe("/events", () => {
     expect(headMeta()).not.toMatch(/New dates posted/);
   });
 
+  it("the past tab draws the kept events with Cal's, newest first, each flyer described, and only Cal's as links", () => {
+    search = { tab: "past" };
+    loaderData = { next: page([]), page: page([event("c1", "Winter supper", { startTime: "2026-12-12T23:00:00.000Z", endTime: "2026-12-13T01:00:00.000Z" })]) };
+    renderPage();
+    const cards = [...document.querySelectorAll<HTMLElement>(".twc-past > li")];
+    expect(cards).toHaveLength(30);
+    expect(cards[0].querySelector("a")!.getAttribute("href")).toBe("/events/c1");
+    expect(document.querySelectorAll(".twc-past a")).toHaveLength(1); // the kept ones have no page, so no RSVP
+    expect(within(cards[2]).getByRole("heading", { level: 3 }).textContent).toBe("WQWC | Coffee + Connections");
+    expect(cards[2].textContent).toContain("Fri, Dec 11, 2026 · 9:00 AM ESTWestern Queens");
+    expect(cards.at(-1)!.textContent).toContain("Milk & Roses · 35 Box St, Greenpoint");
+    const flyers = within(document.querySelector<HTMLElement>(".twc-past")!).getAllByRole("img");
+    expect(flyers).toHaveLength(28);
+    for (const img of flyers) {
+      expect(img.getAttribute("alt")).toMatch(/^Flyer /);
+      expect(img.getAttribute("loading")).toBe("lazy");
+    }
+    expect(headMeta()).toContain("30 events so far");
+    expect(fake.calls).toEqual([]);
+    expectNoSkippedHeadings();
+  });
+
+  it("with Cal down the past tab still shows the kept events, says what may be missing, and adds Cal's once it answers", async () => {
+    search = { tab: "past" };
+    loaderData = { next: page([]), failed: true };
+    fake.results = [page([event("c1", "Winter supper", { startTime: "2026-12-12T23:00:00.000Z", endTime: "2026-12-13T01:00:00.000Z" })])]; // the page's own read
+    renderPage();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/couldn’t load the calendar right now, so the latest events may be missing/);
+    expect(document.querySelectorAll(".twc-past > li")).toHaveLength(29);
+    expect(headMeta()).toContain("Most recent first");
+    expect(await screen.findByRole("link", { name: "Winter supper" })).toBeTruthy();
+    expect(document.querySelectorAll(".twc-past > li")).toHaveLength(30);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("the kept events never enter the page's structured data", () => {
+    rememberSiteUrl("https://example.com");
+    const ld = head({ next: page([]), page: page([event("c1", "Winter supper")]) }).scripts[0].children;
+    expect(JSON.parse(ld)["@graph"].filter((n: { "@type": string }) => n["@type"] === "Event")).toHaveLength(1);
+    expect(head({ next: page([]), page: page([]) }).scripts).toEqual([]);
+  });
+
   it("a search says what it found, and an empty one can be cleared", () => {
     search = { q: "brunch", category: "Coffee" };
     loaderData = { next: page([event("e1", "Supper club")]), page: page([event("e2", "Brunch"), event("e3", "Brunch two")]) };
