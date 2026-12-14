@@ -97,11 +97,24 @@ async function shoot(list, out = ".shots") {
         // Each different-looking control once on each ground: under the pointer, pressed, and focused from the keyboard.
         const controls = page.locator("[data-specimen] :is(button, a[href], input, textarea, summary, [role=switch], [role=tab], [role=combobox])");
         const seen = new Set();
-        // The end of every transition, without waiting for a slow cloud browser to draw its way there.
-        const settled = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
-          for (const a of document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
-          requestAnimationFrame(() => done(undefined));
-        }))));
+        // Taking a picture makes the cloud browser's pointer leave the page, so each state is also held from the devtools.
+        const devtools = await page.context().newCDPSession(page);
+        await devtools.send("DOM.enable"); await devtools.send("CSS.enable");
+        const hold = async (el, forcedPseudoClasses) => {
+          await el.evaluate((n) => { document.querySelector("[data-lab]")?.removeAttribute("data-lab"); n.setAttribute("data-lab", ""); });
+          const { root } = await devtools.send("DOM.getDocument", { depth: 0 });
+          const { nodeId } = await devtools.send("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-lab]" });
+          await devtools.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses });
+          await settled();
+        };
+        // The end of every transition.
+        const settled = () => page.evaluate(async () => {
+          const frame = () => new Promise((done) => requestAnimationFrame(done));
+          await frame(); await frame();
+          const ending = document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).map((a) => a.finished.catch(() => undefined));
+          await Promise.race([Promise.all(ending), new Promise((done) => setTimeout(done, 2000))]);
+          await frame(); await frame();
+        });
         const cells = [];
         for (let i = 0; i < (await controls.count()) && seen.size < MOST; i++) {
           const el = controls.nth(i);
@@ -115,10 +128,11 @@ async function shoot(list, out = ".shots") {
           const clip = { x: Math.max(0, box.x - 24), y: Math.max(0, box.y - 24), width: Math.min(box.width + 48, width), height: Math.min(box.height + 48, 500) };
           const shot = async (state) => cells.push([`${n} ${state}`, (await page.screenshot({ clip })).toString("base64")]);
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-          await settled(); await shot("hover");
-          await page.mouse.down(); await settled(); await shot("press");
+          await hold(el, ["hover"]); await shot("hover");
+          await page.mouse.down(); await hold(el, ["hover", "active"]); await shot("press");
           await page.mouse.move(2, 2); await page.mouse.up(); // off the control, so nothing is clicked
-          await page.keyboard.press("Tab"); await el.focus(); await settled(); await shot("focus");
+          await page.keyboard.press("Tab"); await el.focus(); await hold(el, ["focus", "focus-visible"]); await shot("focus");
+          await hold(el, []);
         }
         if (seen.size === MOST) console.log(`${id}: only the first ${MOST} controls were tried; split the specimen to see the rest.`);
         // One picture of them all: a row for each control.
