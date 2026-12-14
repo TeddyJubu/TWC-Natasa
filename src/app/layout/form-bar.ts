@@ -4,8 +4,8 @@ import * as React from "react";
 const SAVED_MS = 4000;
 
 /**
- * A form editor's save bar (`air-formbar`, twc-app.css). From lg it sticks to the window's foot. Below lg the Eve
- * button floats there, so the bar rests at the form's end and floats just above Eve only while it has something to say:
+ * A form editor's save bar (`air-formbar`, twc-app.css). From lg it sticks to the window's foot. Below lg it
+ * rests at the form's end and floats at the window's foot only while it has something to say:
  * `active` (unsaved words, a save in flight or refused), or `saved`, for a moment after one. While it floats, the page
  * keeps its height clear under a focused field (`--twc-savebar-h`).
  */
