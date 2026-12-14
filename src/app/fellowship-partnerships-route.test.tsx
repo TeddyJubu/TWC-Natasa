@@ -97,13 +97,34 @@ describe("/partnerships", () => {
     expect(href(/Apply to be an ambassador/)).toBe("/contact");
   });
 
+  const picked = () => screen.getAllByRole<HTMLInputElement>("radio").filter((r) => r.checked).map((r) => r.value);
+
+  it("leads each way somewhere: sponsors to the packages, the others to the form with their interest chosen", () => {
+    show(Partnerships);
+    expect(picked()).toEqual([]);
+    expect(href("View sponsor packages")).toBe("#packages");
+    expect(document.getElementById("packages")?.textContent).toContain("Founding partner");
+    fireEvent.click(screen.getByRole("link", { name: "View sponsor packages" }));
+    expect(picked()).toEqual([]);
+    for (const [button, interest] of [["Pitch a collaboration", "Co-creating an event"], ["Fund a membership", "Funding a membership"]] as const) {
+      const link = screen.getByRole("link", { name: button });
+      expect(document.getElementById(link.getAttribute("href")!.slice(1))?.contains(screen.getByRole("form", { name: "Partnership inquiry" }))).toBe(true);
+      type(/your name/i, "Rosa Diaz");
+      fireEvent.click(link);
+      expect(picked()).toEqual([interest]);
+      expect((screen.getByLabelText(/your name/i) as HTMLInputElement).value).toBe("Rosa Diaz");
+    }
+    fireEvent.click(screen.getByLabelText("Other"));
+    expect(picked()).toEqual(["Other"]);
+  });
+
   const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
   const submit = () => fireEvent.click(screen.getByRole("button", { name: /send inquiry/i }));
   function fill() {
     type(/your name/i, "Rosa Diaz");
     type(/^email$/i, "rosa@x.test");
-    type(/^business$/i, "Rosa’s Ceramics");
-    fireEvent.click(screen.getByLabelText(/Teach/));
+    type(/^business/i, "Rosa’s Ceramics");
+    fireEvent.click(screen.getByLabelText("Event sponsorship"));
     type(/what did you have in mind/i, "A glazing workshop.");
   }
 
@@ -113,7 +134,8 @@ describe("/partnerships", () => {
     const name = screen.getByLabelText(/your name/i);
     expect(name.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe("Please tell us your name.");
-    expect(screen.getByLabelText(/^business$/i).getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByLabelText(/^business/i).getAttribute("aria-invalid")).toBeNull();
+    expect(screen.getByRole("group", { name: "I’m interested in" }).textContent).toContain("Please choose what you’re interested in.");
     expect(screen.getByLabelText(/I’m happy for/).getAttribute("aria-invalid")).toBe("true");
     expect(document.activeElement).toBe(name);
     expect(sendPartnership).not.toHaveBeenCalled();
@@ -133,10 +155,11 @@ describe("/partnerships", () => {
     fill();
     fireEvent.click(screen.getByLabelText(/I’m happy for/));
     submit();
-    expect(await screen.findByRole("heading", { name: "Thanks for writing." })).toBeTruthy();
+    const thanks = await screen.findByRole("heading", { name: "Thanks for writing." });
+    await waitFor(() => expect(document.activeElement).toBe(thanks));
     expect(sendPartnership).toHaveBeenCalledWith({
       kind: "partnership", name: "Rosa Diaz", email: "rosa@x.test", business: "Rosa’s Ceramics",
-      collaboration_type: "teach", message: "A glazing workshop.", consent: true, honeypot: "",
+      interest: "Event sponsorship", message: "A glazing workshop.", consent: true, honeypot: "",
     });
     expect(screen.getByRole("status").textContent).toContain("We’ll be in touch at rosa@x.test.");
     expectNoSkippedHeadings();

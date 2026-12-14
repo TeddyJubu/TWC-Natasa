@@ -1,14 +1,17 @@
 // The /partnerships inquiry form: inline errors from the shared check, then POST /api/partnerships; on success
 // a confirmation replaces the form. Same shape as ContactForm.
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/app/layout/twc";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { sendPartnership } from "./partnership-mutation";
-import { checkPartnership, COLLABORATIONS, PARTNERSHIP_LIMITS as L, type PartnershipErrors, type PartnershipField, type PartnershipInput } from "./partnership";
+import { checkPartnership, INTERESTS, PARTNERSHIP_LIMITS as L, type Interest, type PartnershipErrors, type PartnershipField, type PartnershipInput } from "./partnership";
 
-const FIELDS: PartnershipField[] = ["name", "email", "business", "collaboration_type", "message", "consent"];
+const FIELDS: PartnershipField[] = ["name", "email", "business", "interest", "message", "consent"];
 
-export function PartnershipForm({ send = sendPartnership }: { send?: (input: PartnershipInput) => Promise<void> }) {
+/** `interest`: the choice a "Ways to partner" button made for her, which she can change; null until one is made. */
+export function PartnershipForm({ interest, onInterest, send = sendPartnership }: {
+  interest: Interest | null; onInterest: (interest: Interest) => void; send?: (input: PartnershipInput) => Promise<void>;
+}) {
   const t = useCopy();
   const [errors, setErrors] = useState<PartnershipErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
@@ -16,6 +19,9 @@ export function PartnershipForm({ send = sendPartnership }: { send?: (input: Par
   const [sending, setSending] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const thanks = useRef<HTMLHeadingElement>(null);
+
+  // Once the thank-you is drawn: the form it replaces is much taller, so without this she is left below it.
+  useEffect(() => { if (sentTo) thanks.current?.focus(); }, [sentTo]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -33,7 +39,6 @@ export function PartnershipForm({ send = sendPartnership }: { send?: (input: Par
     try {
       await send(checked.value);
       setSentTo(checked.value.email);
-      requestAnimationFrame(() => thanks.current?.focus());
     } catch (error) {
       setFailure((error as Error).message || "We couldn’t send your inquiry just now. Please try again in a little while.");
     } finally {
@@ -57,7 +62,7 @@ export function PartnershipForm({ send = sendPartnership }: { send?: (input: Par
 
   return (
     <form ref={form} onSubmit={submit} noValidate aria-label="Partnership inquiry"
-      className="twc-form twc-form--panel flex flex-col gap-6">
+      className="twc-form flex flex-col gap-6">
       {/* Honeypot: off-screen, out of the tab order and hidden from screen readers; people leave it empty. */}
       <div aria-hidden className="pointer-events-none absolute -left-[9999px] size-px overflow-hidden">
         <label htmlFor="p-honeypot">Leave this field empty</label>
@@ -78,21 +83,22 @@ export function PartnershipForm({ send = sendPartnership }: { send?: (input: Par
         </div>
       </div>
       <div className="twc-field">
-        <label htmlFor="p-business">{t("Business")}</label>
-        <input className="twc-input" id="p-business" name="business" type="text" autoComplete="organization" required maxLength={L.business}
+        <label htmlFor="p-business">{t("Business")} <span className="ml-1 text-[13px] font-normal normal-case tracking-normal text-sb-muted">Optional</span></label>
+        <input className="twc-input" id="p-business" name="business" type="text" autoComplete="organization" maxLength={L.business}
           aria-invalid={invalid("business")} aria-describedby={describe("business")} />
         {error("business")}
       </div>
-      <fieldset className="twc-field m-0 border-0 p-0" aria-describedby={describe("collaboration_type")}>
-        <legend className="twc-label mb-2.5">{t("Type of collaboration")}</legend>
+      <fieldset className="twc-field m-0 border-0 p-0" aria-describedby={describe("interest")}>
+        <legend className="twc-label mb-2.5">{t("I’m interested in")}</legend>
         <div className="flex flex-wrap gap-2">
-          {COLLABORATIONS.map((c, i) => (
-            <label key={c.value} className="twc-choice">
-              <input type="radio" name="collaboration_type" value={c.value} defaultChecked={i === 0} />{c.label}
+          {INTERESTS.map((i) => (
+            <label key={i} className="twc-choice">
+              <input type="radio" name="interest" value={i} checked={interest === i} onChange={() => onInterest(i)}
+                aria-invalid={invalid("interest")} />{i}
             </label>
           ))}
         </div>
-        {error("collaboration_type")}
+        {error("interest")}
       </fieldset>
       <div className="twc-field">
         <label htmlFor="p-message">{t("What did you have in mind?")}</label>

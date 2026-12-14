@@ -9,7 +9,7 @@ const SOURCES = {
   application: ["src/features/applications/ApplicationForm.tsx", "src/features/applications/schema.ts"],
   review: ["src/features/member-links/ReviewForm.tsx", "src/features/member-links/schema.ts"],
   contact: ["src/features/contact/ContactForm.tsx", "src/features/contact/schema.ts"],
-  partnership: ["src/features/contact/PartnershipForm.tsx", "src/features/contact/partnership.ts"],
+  partnership: ["src/features/contact/PartnershipForm.tsx", "src/features/contact/schema.ts"],
 };
 
 describe("built-in form copies", () => {
