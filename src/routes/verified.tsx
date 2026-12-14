@@ -3,8 +3,9 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ConstellationLogo, cn } from "@/index";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
-import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
+import { AuthFrame, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
+import { FormAlert } from "@/ui";
 import { viewerQuery } from "@/features/members/queries";
 
 const CONFIRMED_TITLE = "Email Confirmed — The Women’s Collective";
@@ -93,7 +94,7 @@ function Resend() {
           <label htmlFor="email">Email</label>
           <input id="email" name="email" type="email" required autoComplete="email" className="twc-input" aria-describedby={failed ? "resend-error" : undefined} />
         </div>
-        {failed && <p id="resend-error" role="alert" className={authAlert}>{failed}</p>}
+        {failed && <FormAlert id="resend-error">{failed}</FormAlert>}
         {sent && <p role="status" className="twc-notice twc-notice--mint text-[15px]">{RESENT}</p>}
         <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 w-full">
           Send a new link <Icon name="arrow" className="twc-arrow" />

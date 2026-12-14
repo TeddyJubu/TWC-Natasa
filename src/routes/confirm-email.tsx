@@ -3,8 +3,9 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { UNREACHABLE_TEXT } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
-import { AuthFrame, authAlert, authCard, authH, slink } from "@/app/auth-ui";
+import { AuthFrame, authCard, authH, slink } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
+import { FormAlert } from "@/ui";
 
 // Where every email-confirmation link lands (auth.server.ts), with its token in the fragment. The link proves the
 // mailbox; the password typed here proves she is the one who signed up (audit A-09). "I don't know it" sends a
@@ -82,7 +83,7 @@ function ConfirmEmail() {
         {status === "checking" && <p role="status" className="text-sb-muted">Opening your confirmation link…</p>}
         {status === "bad" && (
           <>
-            <p role="alert" className={authAlert}>This link isn’t complete. Open the newest confirmation link from your email, or ask for a fresh one.</p>
+            <FormAlert>This link isn’t complete. Open the newest confirmation link from your email, or ask for a fresh one.</FormAlert>
             <Link to="/verified" search={{ error: "INVALID_TOKEN" }} className="twc-btn twc-btn--outline w-full">
               Send a new link <Icon name="arrow" className="twc-arrow" />
             </Link>

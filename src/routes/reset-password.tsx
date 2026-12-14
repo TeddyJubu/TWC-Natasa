@@ -3,8 +3,9 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
-import { AuthFrame, authAlert, authCard, authH } from "@/app/auth-ui";
+import { AuthFrame, authCard, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
+import { FormAlert } from "@/ui";
 
 export const Route = createFileRoute("/reset-password")({
   head: () => ({
@@ -66,11 +67,11 @@ function ResetPassword() {
         {status === "checking" && <p role="status" className="text-sb-muted">Checking your reset link…</p>}
         {bad && (
           <>
-            <p role="alert" className={authAlert}>
+            <FormAlert>
               {status === "expired"
                 ? "This reset link has expired or was already used."
                 : "This link isn’t valid for resetting a password. Open the newest link from your email, or ask for a fresh one."}
-            </p>
+            </FormAlert>
             <Link to="/auth" search={{ mode: "forgot" }} className="twc-btn twc-btn--outline w-full">
               Request a new link <Icon name="arrow" className="twc-arrow" />
             </Link>

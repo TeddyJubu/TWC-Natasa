@@ -215,7 +215,7 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
   });
 
   it("field placeholders are the solid muted token, never a fainter blend", () => {
-    expect(twc).toMatch(/\.twc-input::placeholder \{ color: var\(--color-sb-muted\); \}/);
+    expect(readFileSync(`${process.cwd()}/src/ui/input.css`, "utf8")).toMatch(/\.twc-input::placeholder \{ color: var\(--color-sb-muted\); \}/);
   });
 
   it("an open FAQ's number is ink, which clears AA on stone (and stays so if muted is ever lightened)", () => {
@@ -341,7 +341,7 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     const forms = readFileSync(`${process.cwd()}/src/app/twc-forms.css`, "utf8");
     expect(forms).toMatch(/\.twc-fieldc \{[^}]*color: var\(--color-sb-ink\);/);
     expect(forms).toMatch(/\.twc-fieldc \.twc-inlink \{ color: var\(--color-sb-ink\); \}/);
-    expect(forms).toMatch(/\.twc-farea \{[^}]*color: var\(--color-sb-ink\);/);
+    expect(readFileSync(`${process.cwd()}/src/ui/choice.css`, "utf8")).toMatch(/\.twc-farea \{[^}]*color: var\(--color-sb-ink\);/);
     expect(forms).toMatch(/\.twc-fdone \{[^}]*color: var\(--color-sb-ink\);/);
   });
 });

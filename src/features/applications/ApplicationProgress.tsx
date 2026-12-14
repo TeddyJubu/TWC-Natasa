@@ -1,5 +1,5 @@
 import * as React from "react";
-import { cn } from "@/index";
+import { StepProgress } from "@/ui";
 import { countRequired, type RequiredCount } from "./form-state";
 
 const STEPS = ["About", "Work", "Community", "Events", "Contact", "Guidelines", "Finish"];
@@ -61,42 +61,10 @@ export function ApplicationProgress({ form, errorCount, onShowErrors }: {
     };
   }, [form, recount]);
 
-  const label = `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`;
   return (
-    <div className="twc-fprogress">
-      {/* One line on phones whatever the section, so the sticky bar never changes height under her: the section's name goes
-          below 375px, and the count gives way to the answers to fix. */}
-      <div className="flex min-h-6 items-center justify-between gap-x-4 gap-y-1 sm:flex-wrap">
-        <p aria-hidden className="twc-fmono flex min-w-0 gap-4">
-          <span className="whitespace-nowrap">Step {String(step).padStart(2, "0")} of {STEPS.length}</span>
-          <span className="truncate text-sb-muted max-[374px]:hidden">{STEPS[step - 1]}</span>
-        </p>
-        <span className="sr-only" aria-live="polite">{label}</span>
-        <div className="flex shrink-0 items-center gap-4">
-          {/* Not a live region: read on the way past, never announced on every keystroke. */}
-          {count && <p className={cn("twc-fmono whitespace-nowrap", errorCount > 0 && "max-sm:hidden")}><CountText {...count} /></p>}
-          {errorCount > 0 && (
-            <a
-              href="#application-errors"
-              onClick={(event) => { event.preventDefault(); onShowErrors(); }}
-              className="twc-hit text-[13px] font-medium text-sb-danger underline underline-offset-2"
-            >
-              {errorCount} to fix
-            </a>
-          )}
-        </div>
-      </div>
-      <ol aria-label="Application sections" className="mt-2 grid grid-cols-7 gap-1">
-        {STEPS.map((name, i) => (
-          <li
-            key={name}
-            aria-current={i + 1 === step ? "step" : undefined}
-            className={cn("h-1.5 transition-colors motion-reduce:transition-none", i < step ? "bg-sb-ink" : "bg-sb-ink/15")}
-          >
-            <span className="sr-only">{i + 1}. {name}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
+    <StepProgress
+      steps={STEPS} step={step} label="Application sections" count={count && <CountText {...count} />}
+      fix={errorCount > 0 ? { count: errorCount, href: "#application-errors", onClick: onShowErrors } : undefined}
+    />
   );
 }

@@ -5,9 +5,9 @@ import viteReact from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { publicFnId } from "./src/server/pin-open";
 
-// Every design-system component file is free of side effects (audit A-42): a page that imports one export from the
-// barrel must not load the others, most of which no live page renders.
-const DESIGN_SYSTEM_COMPONENTS = /src\/design-system\/components\/[^/]+\.tsx$/;
+// Every component file of the design system and of the component library (src/ui/) is free of side effects (audit A-42):
+// a page that imports one export from a barrel must not load the others, most of which it doesn't render.
+const COMPONENTS = /src\/(design-system\/components|ui)\/[^/]+\.tsx?$/;
 
 // Builds a Node server (dist/server/server.js, from src/server.ts) and the client assets (dist/client);
 // server.mjs serves both (`bun run start`).
@@ -21,6 +21,6 @@ export default defineConfig(({ mode }) => {
     resolve: { tsconfigPaths: true, alias: { "@eve-chat": fileURLToPath(new URL("./src/features/eve/EveChat.tsx", import.meta.url)) } },
     // The form pages' few browser-called functions get fixed ids, so the PIN gate can leave just those open.
     plugins: [tailwindcss(), tanstackStart({ serverFns: { generateFunctionId: publicFnId } }), viteReact()],
-    build: { rollupOptions: { treeshake: { moduleSideEffects: (id: string) => !DESIGN_SYSTEM_COMPONENTS.test(id) } } },
+    build: { rollupOptions: { treeshake: { moduleSideEffects: (id: string) => !COMPONENTS.test(id) } } },
   };
 });

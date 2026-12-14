@@ -1,0 +1,28 @@
+/* Select and MultiSelect (src/ui/select.tsx): the trigger is a field (input.css); these are its chevron and its list.
+   The list is drawn by the design system with utilities, so its rules are unlayered to win over them. They reach every
+   `SelectControl` on a page, the ones a page still renders itself too. */
+:is(.twc-page, .app-ground) [data-slot="select-trigger"] > svg:last-child { transition: rotate var(--ui-dur) var(--ui-ease); }
+:is(.twc-page, .app-ground) [data-slot="select-trigger"][data-open] > svg:last-child { rotate: 180deg; }
+:is(.twc-page, .app-ground) .twc-input[data-slot="select-trigger"] { cursor: pointer; touch-action: manipulation; }
+:is(.twc-page, .app-ground) .twc-input[data-slot="select-trigger"][data-placeholder] { color: var(--color-sb-muted); }
+
+:is(.twc-page, .app-ground) :is([data-slot="select-content"], [data-slot="combobox-content"]) {
+  border: 0; border-radius: var(--ui-radius-panel); background: var(--color-sb-paper); color: var(--color-sb-ink); box-shadow: 0 0 0 var(--ui-border) var(--color-sb-ink), var(--ui-shadow-panel);
+  transform-origin: var(--transform-origin); transition: opacity var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur) var(--ui-ease), translate var(--ui-dur) var(--ui-ease);
+}
+/* It unrolls from the field it belongs to, and is gone faster than it came. */
+:is(.twc-page, .app-ground) :is([data-slot="select-content"], [data-slot="combobox-content"])[data-starting-style] { opacity: 0; scale: 1 0.94; translate: 0 -6px; }
+:is(.twc-page, .app-ground) :is([data-slot="select-content"], [data-slot="combobox-content"])[data-side="top"][data-starting-style] { translate: 0 6px; }
+:is(.twc-page, .app-ground) :is([data-slot="select-content"], [data-slot="combobox-content"])[data-ending-style] { opacity: 0; transition-duration: var(--ui-dur-press); }
+:is(.twc-page, .app-ground) [data-slot="select-item"] { border-radius: 0; transition: background-color var(--ui-dur-press) linear; }
+:is(.twc-page, .app-ground) [data-slot="select-item"][data-highlighted] { background: var(--ui-tint); }
+:is(.twc-page, .app-ground) [data-slot="select-item"]:active:not([data-disabled]) { background: color-mix(in srgb, var(--color-sb-ink) 14%, var(--color-sb-paper)); }
+/* The chosen row's check draws itself, as the list opens and as she picks. */
+:is(.twc-page, .app-ground) [data-slot="select-item-indicator"] path { stroke-dasharray: 1; animation: ui-draw var(--ui-dur) var(--ui-ease) backwards; animation-delay: 60ms; }
+:is(.twc-page, .app-ground) [data-slot="select-group-label"] { color: var(--color-sb-muted); }
+@media (forced-colors: active) { :is(.twc-page, .app-ground) [data-slot="select-item"][data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; } }
+@media (prefers-reduced-motion: reduce) {
+  :is(.twc-page, .app-ground) [data-slot="select-trigger"] > svg:last-child, :is(.twc-page, .app-ground) :is([data-slot="select-content"], [data-slot="combobox-content"]) { transition: none; }
+  :is(.twc-page, .app-ground) :is([data-slot="select-content"], [data-slot="combobox-content"]):is([data-starting-style], [data-ending-style]) { scale: none; translate: none; }
+  :is(.twc-page, .app-ground) [data-slot="select-item-indicator"] path { animation: none; }
+}

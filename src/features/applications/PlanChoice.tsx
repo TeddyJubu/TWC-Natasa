@@ -2,6 +2,7 @@
 // is no application: it leads to the weekly letter's email-only sign-up. Nonprofit is a note under Business. Each choice
 // is a link (?plan=), so it works before the page's script has loaded and switching keeps the form's answers.
 import { Link } from "@tanstack/react-router";
+import { ChoiceCard, ChoiceCards, ChoiceText } from "@/ui";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
 import { NONPROFIT_NOTE, PAID_FROM, PLANS, isAppliedPlan, type AppliedPlan, type PlanId } from "@/features/membership/plans";
 
@@ -14,20 +15,14 @@ export function PlanChoice({ area }: { area: string }) {
         <h2 id="plan-title" className="twc-h3">Choose your plan</h2>
         <p className="twc-lede">Paid membership starts {PAID_FROM}; nothing is charged before then. An application is a request, not a confirmed place.</p>
       </div>
-      <ul className="grid sm:grid-cols-3">
+      <ChoiceCards columns={3}>
         {PLANS.map((p, i) => (
-          <li key={p.id} className="flex">
-            <Link to="/join" search={{ area, plan: p.id }} className={`twc-farea w-full ${FIELD[p.id]}`}>
-              <span aria-hidden className="twc-fmono">{String(i + 1).padStart(2, "0")}</span>
-              <span className="flex flex-col gap-3">
-                <span className="twc-farea__name">{p.name} <span className="twc-arrow" aria-hidden>→</span></span>
-                <span className="text-[15px] leading-[1.5]"><b className="font-semibold">{p.price}</b>. {p.terms}</span>
-                <span className="text-[15px] leading-[1.5]">{p.who}.</span>
-              </span>
-            </Link>
-          </li>
+          <ChoiceCard key={p.id} to="/join" search={{ area, plan: p.id }} index={i} name={p.name} tone={FIELD[p.id]}>
+            <ChoiceText><b className="font-semibold">{p.price}</b>. {p.terms}</ChoiceText>
+            <ChoiceText>{p.who}.</ChoiceText>
+          </ChoiceCard>
         ))}
-      </ul>
+      </ChoiceCards>
       <p className="text-[15px] text-sb-muted">{NONPROFIT_NOTE}</p>
     </section>
   );

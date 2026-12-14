@@ -134,9 +134,6 @@
 .twc-kind--12 { background: var(--color-sb-ev-peri); }
 
 /* Filter pills (canvas .filters .twc-pill): tracked capitals, filled ink when pressed; still 44px targets */
-.twc-choice--filter { padding: 6px 16px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
-.twc-choice--filter[aria-pressed="true"] { background: var(--color-sb-ink); color: var(--color-sb-paper); }
-.twc-choice--filter:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 3px; }
 
 /* ---- Events: grid cards, programme rows, the calendar table and its legend ---- */
 .twc-evcard { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; border-radius: var(--twc-radius-card); background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px var(--color-sb-ink); }

@@ -46,7 +46,7 @@ function SelectPopup({ groups, icon }: { groups: SelectOptionGroup[]; icon?: (va
       <SelectItem key={o.value} value={toItem(o.value)} label={o.label} disabled={o.disabled} data-value={o.value} className="flex min-h-10 max-sm:min-h-11 cursor-pointer items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-[15px] outline-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-ink/10 data-selected:font-semibold">
         {mark ? <span className="flex min-w-0 items-center gap-2"><SelectItemIcon className="flex shrink-0">{mark}</SelectItemIcon>{o.label}</span> : o.label}
         <SelectItemIndicator className="shrink-0">
-          <svg viewBox="0 0 24 24" aria-hidden className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg>
+          <svg viewBox="0 0 24 24" aria-hidden className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path pathLength={1} d="m5 12 5 5L20 7" /></svg>
         </SelectItemIndicator>
       </SelectItem>
     );

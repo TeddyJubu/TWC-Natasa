@@ -1,0 +1,63 @@
+/* Notice, ErrorSummary, StepProgress, FormSection, FormActions (src/ui/form.tsx). */
+@layer components {
+/* ---- Boxed notice ("One more thing", success, error) ---- */
+:root { --ui-notice-radius: 4px; --ui-notice-title: 700 18px/1.3 var(--font-display); --ui-notice-track: 0; }
+.app-ground { --ui-notice-title: 400 20px/1.1 var(--font-serif); --ui-notice-track: -0.01em; }
+.air { --ui-notice-radius: 0px; }
+.twc-notice { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; border-radius: var(--ui-notice-radius); background: var(--color-sb-cream); }
+.twc-notice--mint { background: var(--color-sb-lime); }
+.twc-notice--danger { background: var(--color-sb-paper); box-shadow: inset 0 0 0 var(--ui-border) var(--color-sb-wine); }
+.twc-notice__title { font: var(--ui-notice-title); letter-spacing: var(--ui-notice-track); }
+.ui-notice__body { display: flex; max-width: 56ch; flex-direction: column; gap: 12px; font-size: 15px; }
+/* The sign-in pages' one-line failure, its words in wine too. */
+.ui-notice--words { font-size: 15px; color: var(--color-sb-danger); }
+/* One that answers something she did arrives: good news settles in, a refusal shakes once (the canvas's error state). */
+.twc-notice:is([role="status"], [role="alert"]) { animation: ui-notice-in var(--ui-dur) var(--ui-ease); }
+.twc-notice--danger[role="alert"] { animation: twc-shake 280ms var(--ui-ease); }
+@keyframes ui-notice-in { from { opacity: 0; translate: 0 8px; } }
+
+/* ---- The answers to fix: each leaves the list as it is fixed, and the count ticks down ---- */
+.ui-summary { display: flex; flex-direction: column; }
+.ui-summary > li { padding-block: 5px; }
+.ui-summary a { text-underline-offset: 2px; text-decoration-line: underline; text-decoration-thickness: 1px; border-radius: 2px; }
+@media (hover: hover) { .ui-summary a:hover { text-decoration-thickness: 2px; } }
+.ui-summary a:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ui-summary small { display: block; font: 400 13px/1.45 var(--font-sans); color: var(--color-sb-danger); }
+.ui-count { display: inline-block; text-decoration: inherit; font-variant-numeric: tabular-nums; }
+.ui-count[data-moved] { animation: ui-count-in var(--ui-dur) var(--ui-ease); }
+@keyframes ui-count-in { from { opacity: 0; translate: 0 -0.5em; } }
+
+/* ---- Step progress: a white bar with an ink rule, flush under the sticky header on every width (--twc-header-h, twc.css) ---- */
+.twc-fprogress { position: sticky; top: var(--twc-header-h); z-index: 30; margin-bottom: var(--twc-space-24); padding: 12px 0; background: var(--color-sb-paper); border-bottom: var(--twc-border-hairline) solid var(--color-sb-ink); }
+/* Phones: the bar runs edge to edge like the header above it, its text on the page's gutter */
+@media (max-width: 640px) { .twc-fprogress { margin-inline: calc(-1 * var(--twc-gut)); padding-inline: var(--twc-gut); } }
+/* A field reached with Tab stops clear of the bar, not under it (the page's scroll-padding keeps clear only of the header) */
+.twc-fprogress ~ * :is(input, textarea, select, button, a) { scroll-margin-top: 88px; }
+.ui-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; margin-top: 8px; }
+/* Each step's bar fills from its left as she reaches it, and empties the same way if she goes back. */
+.ui-steps > li { position: relative; height: 6px; overflow: hidden; background: color-mix(in srgb, var(--color-sb-ink) 15%, transparent); }
+.ui-steps > li::before { content: ""; position: absolute; inset: 0; background: var(--ui-fill); scale: 0 1; transform-origin: 0 50%; transition: scale var(--ui-dur-slow) var(--ui-ease); }
+.ui-steps > li[data-reached]::before { scale: 1; }
+@media (forced-colors: active) { .ui-steps > li { border: 1px solid CanvasText; } .ui-steps > li[data-reached]::before { forced-color-adjust: none; background: Highlight; } }
+.ui-steps__name[data-moved] { display: inline-block; animation: ui-step-in var(--ui-dur) var(--ui-ease); }
+@keyframes ui-step-in { from { opacity: 0; translate: 8px 0; } }
+
+/* ---- One numbered section: a rule, then its number, heading and words beside (from 1100px) or above its questions ---- */
+.twc-fsec { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 22px var(--twc-space-40); min-width: 0; margin: 0; padding: var(--twc-space-28) 0 0; border: 0; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); counter-reset: twc-q; }
+.twc-fsec__head { display: flex; flex-direction: column; gap: var(--twc-space-10); min-width: 0; }
+.twc-fsec__title { margin: 0; font: 800 condensed clamp(2rem, 3.4vw, 3rem)/0.95 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
+.twc-fsec__desc { margin: 0; max-width: 40ch; font-size: 15px; color: var(--color-sb-muted); }
+.twc-fsec__body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+@media (max-width: 1100px) { .twc-fsec { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- The form's last row ---- */
+.ui-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.ui-actions__status { font: 400 14px/1.45 var(--font-sans); color: var(--color-sb-muted); }
+.ui-actions__status > span { display: inline-block; animation: ui-count-in var(--ui-dur) var(--ui-ease); }
+.ui-actions__note { flex-basis: 100%; max-width: 60ch; font: 400 13px/1.45 var(--font-sans); color: var(--color-sb-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .twc-notice:is([role="status"], [role="alert"]), .ui-count[data-moved], .ui-steps__name[data-moved], .ui-actions__status > span { animation: none; }
+  .ui-steps > li::before { transition: none; }
+}
+}

@@ -1,0 +1,37 @@
+/* Switch and Toggle (src/ui/toggle.tsx). */
+@layer components {
+.ui-switch {
+  --sw-w: 44px; --sw-h: 26px; --sw-thumb: 20px; --sw-pad: 3px;
+  position: relative; flex: none; width: var(--sw-w); height: var(--sw-h); border-radius: 999px; background: color-mix(in srgb, var(--color-sb-ink) 50%, transparent); /* 3:1 on paper, ground and stone */
+  cursor: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), outline-offset var(--ui-dur-fast) var(--ui-ease);
+}
+.ui-switch--sm { --sw-w: 38px; --sw-h: 22px; --sw-thumb: 16px; }
+.ui-switch[data-checked] { background: var(--ui-fill); }
+.ui-switch:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+.ui-switch__thumb { position: absolute; top: var(--sw-pad); left: var(--sw-pad); display: grid; place-items: center; width: var(--sw-thumb); height: var(--sw-thumb); border-radius: 50%; background: var(--color-sb-paper); color: var(--color-sb-ink); transition: translate var(--ui-dur) var(--ui-spring), scale var(--ui-dur-fast) var(--ui-ease); }
+.ui-switch__thumb[data-checked] { translate: calc(var(--sw-w) - var(--sw-thumb) - 2 * var(--sw-pad)) 0; }
+.ui-switch__thumb .ui-spin { width: 70%; height: 70%; }
+
+/* The whole row is the switch's label: under the finger the thumb leans the way it will go. */
+.ui-toggle { display: flex; align-items: flex-start; gap: 24px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ui-toggle--row { padding: 18px 16px; }
+@media (min-width: 640px) { .ui-toggle--row { padding-inline: 22px; } }
+.ui-toggle--sm { align-items: center; gap: 10px; min-height: 32px; font: 400 13px/1.5 var(--font-sans); }
+@media (max-width: 640px) { .ui-toggle--sm { min-height: var(--ui-control-h); } }
+.ui-toggle:has(:disabled) { cursor: not-allowed; opacity: 0.6; }
+.ui-toggle:has([aria-busy="true"]) { cursor: progress; }
+.ui-toggle__words { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
+.ui-toggle__label { font: 500 16px/1.5 var(--font-sans); color: var(--color-sb-ink); }
+.ui-toggle__more { font: 400 13px/1.5 var(--font-sans); color: var(--color-sb-muted); }
+.ui-toggle--row > .ui-switch { margin-top: 2px; }
+@media (hover: hover) {
+  .ui-switch:is(:hover, .ui-toggle:hover *):not([data-checked], :disabled, [aria-busy="true"]) { background: color-mix(in srgb, var(--color-sb-ink) 62%, transparent); }
+  .ui-switch[data-checked]:is(:hover, .ui-toggle:hover *):not(:disabled, [aria-busy="true"]) { background: var(--ui-fill-hover); }
+}
+:is(.ui-toggle, .ui-switch):active .ui-switch__thumb:not([data-disabled], [data-readonly]) { translate: 2px 0; scale: 1.06; transition-duration: var(--ui-dur-press); transition-timing-function: var(--ui-ease); }
+:is(.ui-toggle, .ui-switch):active .ui-switch__thumb[data-checked]:not([data-disabled], [data-readonly]) { translate: calc(var(--sw-w) - var(--sw-thumb) - 2 * var(--sw-pad) - 2px) 0; }
+/* The track's colour is dropped in high contrast; its edge and the thumb's place say on and off. */
+@media (forced-colors: active) { .ui-switch { border: 1px solid ButtonText; } .ui-switch__thumb { background: ButtonText; top: 2px; } .ui-switch[data-checked] { forced-color-adjust: none; background: Highlight; } }
+@media (prefers-reduced-motion: reduce) { .ui-switch, .ui-switch__thumb { transition: none !important; } :is(.ui-toggle, .ui-switch):active .ui-switch__thumb { scale: none !important; } }
+}

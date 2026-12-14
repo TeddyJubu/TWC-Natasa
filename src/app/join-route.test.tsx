@@ -693,7 +693,7 @@ describe("/join structure", () => {
   });
 
   it("the progress bar sits flush under the sticky header, full or compact, on every width", () => {
-    const forms = readFileSync("src/app/twc-forms.css", "utf8");
+    const forms = readFileSync("src/ui/form.css", "utf8");
     const twc = readFileSync("src/app/twc.css", "utf8");
     // --twc-header-h is the header's height wherever it sticks (src/app/sticky-header.test.ts checks how it is made).
     expect(forms).toMatch(/\.twc-fprogress \{ position: sticky; top: var\(--twc-header-h\);/);
