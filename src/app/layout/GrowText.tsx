@@ -27,7 +27,8 @@ export function GrowText({ oneLine, value, onText, onKeyDown, className, ...prop
   }, [value]);
   const keys = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     onKeyDown?.(e);
-    if (!oneLine || e.key !== "Enter" || e.defaultPrevented || e.nativeEvent.isComposing) return;
+    // 229: in Safari the Enter that confirms a typed candidate comes after the composition has ended.
+    if (!oneLine || e.key !== "Enter" || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     e.currentTarget.form?.querySelector<HTMLButtonElement>("button[type=submit]")?.click();
   };

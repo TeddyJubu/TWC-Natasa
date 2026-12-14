@@ -39,4 +39,13 @@ describe("GrowText", () => {
     expect(box().value).toBe("One\nTwo");
     expect(save).not.toHaveBeenCalled();
   });
+  it("the Enter that confirms a typed candidate sends nothing, in Safari too", () => {
+    const save = vi.fn();
+    render(<Form oneLine onSave={save} />);
+    fireEvent.change(box(), { target: { value: "Hello" } });
+    fireEvent.keyDown(box(), { key: "Enter", isComposing: true });
+    // Safari ends the composition first, so its Enter says isComposing: false, and only the key code tells.
+    fireEvent.keyDown(box(), { key: "Enter", keyCode: 229 });
+    expect(save).not.toHaveBeenCalled();
+  });
 });
