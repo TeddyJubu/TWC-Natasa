@@ -152,7 +152,7 @@
 .twc-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--twc-space-24); }
 
 /* ---- Toast (canvas #toast): rises in on the slow clock, leaves on the fast one ---- */
-.twc-toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 60; padding: 11px 22px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font-size: 14px; font-weight: 600; translate: -50% var(--toast-y, 16px); opacity: 0; transition: opacity var(--twc-toast-close) var(--twc-ease), translate var(--twc-toast-close) var(--twc-ease); }
+.twc-toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 60; box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); padding: 11px 22px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font-size: 14px; font-weight: 600; translate: -50% var(--toast-y, 16px); opacity: 0; transition: opacity var(--twc-toast-close) var(--twc-ease), translate var(--twc-toast-close) var(--twc-ease); }
 .twc-toast[data-open] { --toast-y: 0; opacity: 1; transition-duration: var(--twc-toast-open); }
 
 @media (prefers-reduced-motion: reduce) {

@@ -13,7 +13,7 @@ function When({ event: { startTime: iso, endTime, timeZone } }: { event: PastEve
   const locale = useVisitorLocale();
   const at = { iso, timeZone, locale };
   const [day, ...time] = (endTime ? formatRange(iso, endTime, timeZone, locale) : `${formatDay(at)} · ${formatTime(at)} ${zoneLabel(at)}`).split(" · ");
-  return <time dateTime={iso}>{day} · <span className="inline-block">{time.join(" · ")}</span></time>; // on a narrow card the time moves down whole
+  return <time dateTime={iso}>{day}<span className="max-sm:hidden"> · </span><span className="inline-block max-sm:block">{time.join(" · ")}</span></time>; // on a narrow card the time moves down whole, on a phone always
 }
 
 /** Cal's own cover first, then the kept flyer; with neither, the constellation's field and name, never a stand-in photo. */

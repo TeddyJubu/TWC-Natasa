@@ -67,7 +67,7 @@ html:has(.app-savebar:not([inert])) { scroll-padding-bottom: var(--twc-savebar-h
 .twc-btn .twc-arrow { transition: translate var(--twc-learn-dur) var(--twc-ease); }
 .twc-btn:hover .twc-arrow { translate: var(--twc-learn-shift) 0; }
 .twc-btn--outline { background: transparent; color: var(--color-sb-ink); border-color: currentColor; }
-.twc-btn--outline:hover { background: var(--color-sb-ink); color: var(--color-sb-paper); border-color: var(--color-sb-ink); }
+@media (hover: hover) { .twc-btn--outline:hover { background: var(--color-sb-ink); color: var(--color-sb-paper); border-color: var(--color-sb-ink); } } /* a tapped pill never stays filled, as if chosen */
 .twc-btn--blue { background: var(--color-sb-cobalt); border-color: var(--color-sb-cobalt); color: var(--color-sb-paper); }
 .twc-btn--paper { background: var(--color-sb-paper); border-color: var(--color-sb-paper); color: var(--color-sb-ink); }
 .twc-btn--danger { background: var(--color-sb-wine); border-color: var(--color-sb-wine); color: var(--color-sb-paper); }

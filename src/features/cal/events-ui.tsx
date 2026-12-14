@@ -47,7 +47,7 @@ export function EventsTabs({ tab, onChange }: { tab: "upcoming" | "past"; onChan
 
 export function EventsViewToggle({ view, onChange }: { view: GatheringsView; onChange: (view: GatheringsView) => void }) {
   return (
-    <div role="group" aria-label="View as" className="twc-filters mb-0">
+    <div role="group" aria-label="View as" className="twc-filters mb-0 max-sm:order-first">
       {(["grid", "calendar"] as const).map((v) => (
         <button key={v} type="button" aria-pressed={view === v || (v === "grid" && view === "list")} className={pressable} onClick={() => onChange(v)}>
           {v === "grid" ? "List" : "Calendar"}
@@ -214,8 +214,8 @@ export function EventsWidget({ events }: { events: CalEvent[] }) {
       {events.map((e) => {
         const where = placeName(e);
         return (
-          <li key={e.uid} className={cn("flex flex-col items-start gap-1.5 border-t border-sb-ink px-3 py-3", eventField(e))}>
-            <a href={`/events/${encodeURIComponent(e.slug)}`} target="_blank" rel="noopener" className="twc-link font-display text-2xl font-extrabold leading-none [font-stretch:75%]">
+          <li key={e.uid} className={cn("relative flex flex-col items-start gap-1.5 border-t border-sb-ink px-3 py-3", eventField(e))}>
+            <a href={`/events/${encodeURIComponent(e.slug)}`} target="_blank" rel="noopener" className="twc-link font-display text-2xl font-extrabold leading-none [font-stretch:75%] after:absolute after:inset-0">
               {e.title}<span className="sr-only"> (opens in a new tab)</span>
             </a>
             <EventStatus event={e} />
@@ -247,7 +247,7 @@ export function EventHero({ event, membersOnly, children }: { event: CalEvent; m
       </div>
       <div className={cn("twc-phd", eventField(event))}>
         <div className="min-w-0">
-          <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="mb-4 flex flex-wrap items-center gap-2 max-sm:empty:hidden">
             {event.category && <CategoryChip category={event.category} />}
             <EventStatus event={event} />
             {membersOnly && <span className="twc-chip">Members only</span>}
@@ -271,7 +271,7 @@ export function EventHero({ event, membersOnly, children }: { event: CalEvent; m
 export function EventDateTime({ event, className }: { event: Pick<CalEvent, "startTime" | "endTime" | "timeZone">; className?: string }) {
   return (
     <span className={cn("inline-flex items-start gap-1.5 text-sm", className)}>
-      <Icon name="clock" className="mt-0.5 size-3.5 flex-none" />
+      <Icon name="clock" className="mt-0.5 size-3.5 flex-none max-sm:mt-[calc((1lh-14px)/2)]" />
       <DateTimeText iso={event.startTime} end={event.endTime} timeZone={event.timeZone} />
     </span>
   );
@@ -291,7 +291,7 @@ export function EventLocation({ location, map = false, mode, join = false }: { l
   const href = kind === "place" ? mapSearchUrl(location) : kind === "url" ? callUrl ?? location.trim() : null;
   return (
     <span className="inline-flex items-start gap-1.5 text-sm break-words">
-      <Icon name="pin" className="mt-0.5 size-3.5 flex-none" />
+      <Icon name="pin" className="mt-0.5 size-3.5 flex-none max-sm:mt-[calc((1lh-14px)/2)]" />
       {join && <span className="sr-only">How to join: </span>}
       {href ? (
         <a href={href} target="_blank" rel="noopener noreferrer" className="twc-link twc-hit min-w-0 break-words">
