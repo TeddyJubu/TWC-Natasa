@@ -7,7 +7,7 @@
 .ui-menu-row[data-highlighted] { background: var(--ui-tint); }
 /* In a Menu the pointer moves the highlight itself; a link in a Popover has only its hover. */
 @media (hover: hover) { li > .ui-menu-row:hover:not([aria-current]) { background: var(--ui-tint); } }
-.ui-menu-row:active:not([data-disabled], [aria-current]) { background: color-mix(in srgb, var(--ui-tint) 88%, var(--color-sb-ink)); }
+:is(li > .ui-menu-row, .ui-menu-row):active:not([data-disabled], [aria-current]) { /* over the hover tint */ background: color-mix(in srgb, var(--ui-tint) 88%, var(--color-sb-ink)); }
 .ui-menu-row:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -3px; }
 .ui-menu-row[data-disabled] { color: color-mix(in srgb, var(--color-sb-ink) 50%, transparent); cursor: not-allowed; } /* not opacity: the arrow keys stop on it, and its ring stays whole */
 .ui-menu-row[aria-current] { background: var(--ui-fill); color: var(--color-sb-paper); font-weight: 600; }
