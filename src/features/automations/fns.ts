@@ -35,9 +35,12 @@ export const createAutomationFn = createServerFn({ method: "POST" })
     return serve((c) => m.createAutomation(c, data));
   });
 
-/** Saves the name and the graph as drawn (problems allowed). Answers the automation as saved. */
+/**
+ * Saves the name and the graph as drawn (problems allowed), only while the automation is still at `version`, the one
+ * the draft was read at (409 AUTOMATION_CHANGED when another save came first). Answers the automation as saved.
+ */
 export const saveAutomationFn = createServerFn({ method: "POST" })
-  .validator(pass<{ id: string; name: string; graph: Graph }>)
+  .validator(pass<{ id: string; name: string; graph: Graph; version: number }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     return serve((c) => m.saveAutomation(c, data));

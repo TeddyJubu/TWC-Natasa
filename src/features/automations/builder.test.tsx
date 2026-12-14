@@ -46,7 +46,7 @@ const READY: Graph = {
 };
 
 const automation = (over: Partial<Automation> = {}): Automation => ({
-  id: "a1", name: "Welcome", status: "draft", trigger: "member.approved", active: 0, finished: 0, emails: 0, updatedAt: 0, graph: emptyGraph(), problems: [], ...over,
+  id: "a1", name: "Welcome", status: "draft", trigger: "member.approved", active: 0, finished: 0, emails: 0, updatedAt: 0, graph: emptyGraph(), version: 1, problems: [], ...over,
 });
 
 const run = (over: Partial<AutomationRun> = {}): AutomationRun => ({
@@ -237,7 +237,10 @@ describe("the builder's canvas", () => {
 describe("saving", () => {
   it("Save sends the name and the graph exactly as drawn, and the guard holds only while something is unsaved", async () => {
     let saved: Automation | null = null;
-    server.answer.saveAutomationFn = (data) => (saved = { ...automation(), ...(data as { name: string; graph: Graph }) });
+    server.answer.saveAutomationFn = (data) => {
+      const { version, ...rest } = data as { name: string; graph: Graph; version: number };
+      return (saved = { ...automation(), ...rest, version: version + 1 });
+    };
     server.answer.listAutomationsFn = () => [];
     renderBuilder();
     expect(guard).toHaveBeenLastCalledWith(false, "this automation");
@@ -253,7 +256,7 @@ describe("saving", () => {
     fireEvent.click(save);
     expect(await screen.findByText("All changes saved.")).toBeTruthy();
     const graph = savedGraph()!;
-    expect(server.calls.find(([n]) => n === "saveAutomationFn")![1]).toEqual({ id: "a1", name: "Welcome series", graph });
+    expect(server.calls.find(([n]) => n === "saveAutomationFn")![1]).toEqual({ id: "a1", name: "Welcome series", graph, version: 1 });
     expect(graph.edges).toEqual([{ from: "trigger", port: "next", to: "email-1" }]);
     expect(graph.nodes[1]).toMatchObject({ id: "email-1", kind: "email", config: { subject: "Welcome", body: "Glad you’re here.\nYour account: {{account_link}}" } });
     expect(graph.nodes[0]).toEqual({ id: "trigger", kind: "trigger", x: 80, y: 80, config: { trigger: "member.approved" } });
@@ -302,6 +305,35 @@ describe("saving", () => {
     await waitFor(() => expect(live().textContent).toMatch(/^Saved\./));
     expect((screen.getByLabelText("Subject") as HTMLInputElement).value).toBe("Typed while saving");
     expect(screen.getByText("You have unsaved changes.")).toBeTruthy();
+    expect(guard).toHaveBeenLastCalledWith(true, "this automation");
+  });
+
+  it("each save names the version its draft was written over, and a save that lands moves it on", async () => {
+    server.answer.saveAutomationFn = (data) => {
+      const { version, ...rest } = data as { name: string; graph: Graph; version: number };
+      return { ...automation(), ...rest, version: version + 1 };
+    };
+    server.answer.listAutomationsFn = () => [];
+    renderBuilder(automation({ graph: READY, version: 4 }));
+    fireEvent.click(card(/^Send an email/));
+    fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "First" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("All changes saved.")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Second" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(server.calls.filter(([n]) => n === "saveAutomationFn")).toHaveLength(2));
+    expect(server.calls.filter(([n]) => n === "saveAutomationFn").map(([, d]) => (d as { version: number }).version)).toEqual([4, 5]);
+  });
+
+  it("a save another save beat is refused in the server's words, and her draft stays as she left it, unsaved", async () => {
+    const words = "Someone saved this automation since you opened it, so your changes weren’t saved over theirs. Copy anything you want to keep, then reload the page to see the saved version.";
+    server.answer.saveAutomationFn = () => { throw new Refusal(words, 409, "AUTOMATION_CHANGED"); };
+    renderBuilder(automation({ graph: READY }));
+    fireEvent.click(card(/^Send an email/));
+    fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "Mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect((screen.getByLabelText("Subject") as HTMLInputElement).value).toBe("Mine");
     expect(guard).toHaveBeenLastCalledWith(true, "this automation");
   });
 

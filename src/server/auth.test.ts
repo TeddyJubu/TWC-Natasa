@@ -114,7 +114,7 @@ describe("email + password", () => {
     });
     const runs = () => db.prepare("select user_id, subject_ref, status from automation_runs").all();
     beforeEach(() => {
-      db.prepare("insert into automations (id, name, status, trigger_kind, graph, version, created_at, updated_at) values ('auto-1', 'Welcome', 'on', 'member.approved', ?, 1, 0, 0)").run(welcome);
+      db.prepare("insert into automations (id, name, status, trigger_kind, graph, version, switched_on_at, created_at, updated_at) values ('auto-1', 'Welcome', 'on', 'member.approved', ?, 1, 0, 0, 0)").run(welcome);
       db.prepare("insert into automation_versions (automation_id, version, graph, created_at) values ('auto-1', 1, ?, 0)").run(welcome);
     });
 
@@ -123,6 +123,33 @@ describe("email + password", () => {
       const id = await signUp("rosa@x.test");
       expect(runs()).toEqual([]);
       await confirm(linkIn(sent[0].text));
+      expect(row<{ status: string }>("select status from profiles where id = ?", id).status).toBe("approved");
+      expect(runs()).toEqual([{ user_id: id, subject_ref: "approved", status: "waiting" }]);
+      expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+      expect(runs()).toHaveLength(1);
+    });
+
+    it("start none for a member approved while the automation was off, when it is switched on later and she signs in again that day", async () => {
+      db.prepare("update automations set status = 'off'").run();
+      db.prepare(`insert into applications (email, full_name, status) values ('rosa@x.test', 'Rosa', 'approved')`).run();
+      const id = await signUp("rosa@x.test");
+      await confirm(linkIn(sent[0].text));
+      expect(row<{ status: string }>("select status from profiles where id = ?", id).status).toBe("approved");
+      // Switched on after her approval (as setAutomationStatus stamps it).
+      const since = Date.parse(row<{ s: string }>("select member_since as s from profiles where id = ?", id).s);
+      db.prepare("update automations set status = 'on', switched_on_at = ?").run(since + 60_000);
+      expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+      expect(runs()).toEqual([]);
+    });
+
+    it("start for an application approved after she confirmed, at the sign-in whose claim approves her", async () => {
+      const id = await signUp("rosa@x.test");
+      await confirm(linkIn(sent[0].text));
+      expect(runs()).toEqual([]);
+      db.prepare(`insert into applications (email, full_name, status) values ('rosa@x.test', 'Rosa', 'approved')`).run();
+      // Switched on after her account was confirmed but before this claim approves her: it was on when she became a member.
+      db.prepare("update automations set switched_on_at = ?").run(Date.now());
+      expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
       expect(row<{ status: string }>("select status from profiles where id = ?", id).status).toBe("approved");
       expect(runs()).toEqual([{ user_id: id, subject_ref: "approved", status: "waiting" }]);
       expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);

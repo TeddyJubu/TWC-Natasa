@@ -10,9 +10,9 @@ import { tx } from "@/server/db";
 import { erasePerson } from "@/server/erase-person";
 import {
   automationOptions, automationRuns, createAutomation, deleteAutomation, duplicateAutomation, enrollMembers, getAutomation, listAutomations, memberChoices,
-  GRAPH_MAX_JSON, saveAutomation, sendTestEmail, setAutomationStatus, stopRun, TESTS_PER_10_MIN,
+  AUTOMATION_CHANGED, GRAPH_MAX_JSON, saveAutomation, sendTestEmail, setAutomationStatus, stopRun, TESTS_PER_10_MIN,
 } from "./automations.server";
-import { advanceRuns, APPROVED_SUBJECT, startAutomations, startRuns, stopAutomations, topicOf } from "./engine.server";
+import { advanceRuns, APPROVED_SUBJECT, eventTopicOf, startAutomations, startRuns, stopAutomations, topicOf } from "./engine.server";
 import type { Graph } from "./graph";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -42,10 +42,13 @@ const welcome = (trigger = "member.approved"): Graph => ({
   edges: [edge("t", "e1"), edge("e1", "w"), edge("w", "c"), edge("c", "yes", "yes"), edge("c", "no", "no")],
 } as unknown as Graph);
 
+/** The version an automation is saved at now: what a draft read now would send with its save. */
+const v = (aid: string) => get<{ version: number }>("select version from automations where id = ?", aid).version;
+
 /** A saved automation, switched on unless `on` is false. */
 function make(graph: Graph, { on = true, name = "Welcome" } = {}): string {
   const { id: aid } = createAutomation(admin(), { name });
-  saveAutomation(admin(), { id: aid, name, graph });
+  saveAutomation(admin(), { id: aid, version: v(aid), name, graph });
   if (on) setAutomationStatus(admin(), { id: aid, on: true });
   return aid;
 }
@@ -82,7 +85,7 @@ describe("the admin's functions", () => {
     const aid = make(welcome(), { on: false });
     const calls: [string, (c: Ctx) => unknown][] = [
       ["listAutomations", (c) => listAutomations(c)], ["getAutomation", (c) => getAutomation(c, { id: aid })], ["automationOptions", (c) => automationOptions(c)],
-      ["createAutomation", (c) => createAutomation(c, { name: "X" })], ["saveAutomation", (c) => saveAutomation(c, { id: aid, name: "X", graph: welcome() })],
+      ["createAutomation", (c) => createAutomation(c, { name: "X" })], ["saveAutomation", (c) => saveAutomation(c, { id: aid, version: v(aid), name: "X", graph: welcome() })],
       ["setAutomationStatus", (c) => setAutomationStatus(c, { id: aid, on: true })], ["duplicateAutomation", (c) => duplicateAutomation(c, { id: aid })],
       ["deleteAutomation", (c) => deleteAutomation(c, { id: aid })], ["automationRuns", (c) => automationRuns(c, { id: aid })], ["stopRun", (c) => stopRun(c, { runId: "r" })],
       ["memberChoices", (c) => memberChoices(c, { q: "Cy" })], ["enrollMembers", (c) => enrollMembers(c, { id: aid, memberIds: [CY] })],
@@ -114,23 +117,23 @@ describe("the admin's functions", () => {
   it("saves each graph as the next version, problems and all while a draft, and refuses a graph that doesn't parse", () => {
     const { id: aid } = createAutomation(admin(), { name: "W" });
     const half = { nodes: [T, email("e1", "")], edges: [] } as unknown as Graph;
-    const saved = saveAutomation(admin(), { id: aid, name: "W2", graph: half });
+    const saved = saveAutomation(admin(), { id: aid, version: v(aid), name: "W2", graph: half });
     expect(saved).toMatchObject({ name: "W2", status: "draft" });
     expect(saved.problems.length).toBeGreaterThan(0);
-    saveAutomation(admin(), { id: aid, name: "W2", graph: welcome() });
+    saveAutomation(admin(), { id: aid, version: v(aid), name: "W2", graph: welcome() });
     expect(all("select version from automation_versions where automation_id = ? order by version", aid)).toEqual([{ version: 1 }, { version: 2 }, { version: 3 }]);
     expect(audit("automation.saved").map((d) => [d.version, d.problems])).toEqual([[2, 2], [3, 0]]);
-    expect(() => saveAutomation(admin(), { id: aid, name: "W", graph: { nodes: [{ id: "x", kind: "sms" }], edges: [] } })).toThrow(expect.objectContaining({ status: 400 }));
-    expect(() => saveAutomation(admin(), { id: "nope", name: "W", graph: welcome() })).toThrow(expect.objectContaining({ status: 404 }));
+    expect(() => saveAutomation(admin(), { id: aid, version: v(aid), name: "W", graph: { nodes: [{ id: "x", kind: "sms" }], edges: [] } })).toThrow(expect.objectContaining({ status: 400 }));
+    expect(() => saveAutomation(admin(), { id: "nope", version: 1, name: "W", graph: welcome() })).toThrow(expect.objectContaining({ status: 404 }));
   });
 
   it("switches on only without problems (409), keeps a live one from being saved into problems, and a draft switched off stays a draft", () => {
     const { id: aid } = createAutomation(admin(), { name: "W" });
     expect(() => setAutomationStatus(admin(), { id: aid, on: true })).toThrow(expect.objectContaining({ status: 409, code: "HAS_PROBLEMS" }));
     expect(setAutomationStatus(admin(), { id: aid, on: false }).status).toBe("draft");
-    saveAutomation(admin(), { id: aid, name: "W", graph: welcome() });
+    saveAutomation(admin(), { id: aid, version: v(aid), name: "W", graph: welcome() });
     expect(setAutomationStatus(admin(), { id: aid, on: true }).status).toBe("on");
-    expect(() => saveAutomation(admin(), { id: aid, name: "W", graph: { nodes: [T], edges: [] } as unknown as Graph })).toThrow(expect.objectContaining({ status: 409 }));
+    expect(() => saveAutomation(admin(), { id: aid, version: v(aid), name: "W", graph: { nodes: [T], edges: [] } as unknown as Graph })).toThrow(expect.objectContaining({ status: 409 }));
     expect(getAutomation(admin(), { id: aid }).graph.nodes).toHaveLength(6);
     expect(setAutomationStatus(admin(), { id: aid, on: false }).status).toBe("off");
     expect(audit("automation.switched_on")).toHaveLength(1);
@@ -138,6 +141,22 @@ describe("the admin's functions", () => {
     // A neighborhood that isn't active is a problem.
     const hood = make({ nodes: [T, cond("c", "neighborhood", "atlantis"), email("e", "Hi")], edges: [edge("t", "c"), edge("c", "e", "yes")] } as unknown as Graph, { on: false });
     expect(() => setAutomationStatus(admin(), { id: hood, on: true })).toThrow(expect.objectContaining({ status: 409 }));
+  });
+
+  it("saves only at the version the draft was read at: of two saves from one version the second is refused and the first stands", () => {
+    const { id: aid } = createAutomation(admin(), { name: "Welcome" });
+    const read = getAutomation(admin(), { id: aid }).version;
+    expect(read).toBe(1);
+    const first = saveAutomation(admin(), { id: aid, version: read, name: "First tab", graph: welcome() });
+    expect(first.version).toBe(2);
+    expect(() => saveAutomation(admin(), { id: aid, version: read, name: "Second tab", graph: { nodes: [T], edges: [] } as unknown as Graph }))
+      .toThrow(expect.objectContaining({ status: 409, code: "AUTOMATION_CHANGED", message: AUTOMATION_CHANGED }));
+    expect(getAutomation(admin(), { id: aid })).toMatchObject({ name: "First tab", version: 2, graph: welcome() });
+    expect(get<{ n: number }>("select count(*) as n from automation_versions where automation_id = ?", aid).n).toBe(2);
+    expect(audit("automation.saved")).toHaveLength(1);
+    // A save that names no version is refused before anything is read.
+    expect(() => saveAutomation(admin(), { id: aid, name: "W", graph: welcome() })).toThrow(expect.objectContaining({ status: 400 }));
+    expect(saveAutomation(admin(), { id: aid, version: 2, name: "Next", graph: welcome() }).version).toBe(3);
   });
 
   it("refuses a graph longer than the database keeps with a 400 before anything is written", () => {
@@ -148,7 +167,7 @@ describe("the admin's functions", () => {
     const edges = nodes.slice(1).map((node, n) => edge(nodes[n]!.id, node.id));
     const graph = { nodes, edges } as unknown as Graph;
     expect(JSON.stringify(graph).length).toBeGreaterThan(GRAPH_MAX_JSON);
-    expect(() => saveAutomation(admin(), { id: aid, name: "Long", graph })).toThrow(expect.objectContaining({ status: 400, code: "TOO_LARGE" }));
+    expect(() => saveAutomation(admin(), { id: aid, version: v(aid), name: "Long", graph })).toThrow(expect.objectContaining({ status: 400, code: "TOO_LARGE" }));
     expect(get("select version from automations where id = ?", aid)).toEqual({ version: 1 });
     expect(audit("automation.saved")).toEqual([]);
   });
@@ -286,7 +305,7 @@ describe("the engine, on a fake clock", () => {
     advanceRuns(db, T0);
     const edited = welcome();
     (edited.nodes.find((n) => n.id === "no") as { config: { subject: string } }).config.subject = "A new subject";
-    saveAutomation(admin(), { id: aid, name: "Welcome", graph: edited });
+    saveAutomation(admin(), { id: aid, version: v(aid), name: "Welcome", graph: edited });
     vi.setSystemTime(T0 + 1000);
     approve(BEA);
     advanceRuns(db, T0 + 2 * DAY);
@@ -619,6 +638,48 @@ describe("the trigger hooks on the real paths", () => {
       await setMemberRsvp(as(CY), { eventId: "walk", status: "NOT_GOING" });
       expect(status()["cy:walk"]).toBe("stopped");
       expect(runsOf(other)[0]!.status).toBe("waiting");
+    });
+
+    describe("their unsent mail", () => {
+      /** trigger → one email and done: its run has ended by the time the mail waits in the outbox. */
+      const oneEmail = { nodes: [{ ...T, config: { trigger: "event.going" } }, email("e1", "See you there")], edges: [edge("t", "e1")] } as unknown as Graph;
+      const DI = id("d1");
+      const who = (recipient: string) => (recipient === `${CY}@x.test` ? "cy" : recipient === `${DI}@x.test` ? "di" : recipient);
+      const pending = () => all<{ recipient: string; topic: string }>("select recipient, topic from outbox where kind = 'email' and status = 'pending' and topic like 'automation:%'")
+        .map((m) => `${who(m.recipient)}|${m.topic}`).sort();
+      let aid = "";
+      let other = "";
+      beforeEach(async () => {
+        user(DI, "Di Fox");
+        aid = make(welcome("event.going"));
+        other = make(oneEmail, { name: "See you" });
+        for (const [member, event] of [[CY, "supper"], [DI, "supper"], [CY, "walk"]] as const) await setMemberRsvp(as(member), { eventId: event, status: "GOING" });
+        advanceRuns(db, T0);
+        expect(runsOf(other).map((r) => r.status)).toEqual(["done", "done", "done"]);
+      });
+      const everyone = () => [
+        `cy|${eventTopicOf(aid, "supper")}`, `cy|${eventTopicOf(other, "supper")}`, `cy|${eventTopicOf(aid, "walk")}`, `cy|${eventTopicOf(other, "walk")}`,
+        `di|${eventTopicOf(aid, "supper")}`, `di|${eventTopicOf(other, "supper")}`,
+      ].sort();
+
+      it("carry the event in their topic", () => {
+        expect(pending()).toEqual(everyone());
+      });
+
+      it("of hers alone for that event are taken back when she says she can't go, from runs waiting and done alike", async () => {
+        await setMemberRsvp(as(CY), { eventId: "supper", status: "NOT_GOING" });
+        expect(pending()).toEqual(everyone().filter((m) => !(m.startsWith("cy|") && m.endsWith(":event:supper"))));
+      });
+
+      it("of everyone for that event are taken back when it is cancelled, from runs waiting and done alike, and no other event's", async () => {
+        await cancelAdminEvent(admin(), { uid: "supper" });
+        expect(pending()).toEqual([`cy|${eventTopicOf(aid, "walk")}`, `cy|${eventTopicOf(other, "walk")}`].sort());
+      });
+
+      it("of an automation that is deleted go with it, every event's, and another automation's stay", () => {
+        deleteAutomation(admin(), { id: other });
+        expect(pending()).toEqual(everyone().filter((m) => !m.includes(other)));
+      });
     });
 
     it("stops every waiting run for an event when an admin cancels it, and no other event's", async () => {

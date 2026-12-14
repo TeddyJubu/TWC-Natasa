@@ -12,7 +12,7 @@ import { notify } from "@/server/notify";
 import { retireEmails } from "@/server/outbox";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
-import { automationEmail, enroll, MANUAL_SUBJECT, tagValues, topicOf, wakeAfterCommit } from "./engine.server";
+import { automationEmail, enroll, eventTopicOf, MANUAL_SUBJECT, tagValues, topicOf, wakeAfterCommit } from "./engine.server";
 import { LIMITS, emptyGraph, isTriggerKind, parseGraph, problems, triggerOf, unknownTags, type Graph, type Problem, type TriggerKind } from "./graph";
 import type { Automation, AutomationOptions, AutomationRun, AutomationStatus, AutomationSummary, MemberChoice, RunsPage, RunStatus } from "./types";
 
@@ -23,6 +23,9 @@ export const CHOICES_MAX = 20;
 /** Test emails one admin may send herself in ten minutes. */
 export const TESTS_PER_10_MIN = 10;
 const tests = rateLimit(TESTS_PER_10_MIN, 10 * 60_000);
+
+/** The 409 for a save made on a version another save has since moved on from: nothing is written over it. */
+export const AUTOMATION_CHANGED = "Someone saved this automation since you opened it, so your changes weren’t saved over theirs. Copy anything you want to keep, then reload the page to see the saved version.";
 
 /** The 409 for switching on (or saving a live automation into) a graph with problems. */
 export const HAS_PROBLEMS = "This automation has steps to fix first; the builder marks each one. Nothing was switched on or saved.";
@@ -85,7 +88,7 @@ function automationOf(db: DB, id: string): Automation {
   const r = db.prepare(`select a.*, ${COUNTS} from automations a where a.id = ?`).get(id) as Counted | undefined;
   if (!r) throw noSuch();
   const graph = readGraph(r.graph);
-  return { ...summaryOf(r), graph, problems: problemsOf(db, graph) };
+  return { ...summaryOf(r), graph, version: Number(r.version), problems: problemsOf(db, graph) };
 }
 
 /** Every automation, newest change first, with its counts. */
@@ -130,18 +133,23 @@ export function createAutomation({ db, actor }: Ctx, input: unknown): { id: stri
 /**
  * Saves the name and the graph as drawn, as the next version (a run keeps the version it started on). Problems are
  * allowed while it is a draft or off; a live automation is saved only without any (409), so what members are sent is
- * never a half-drawn graph. Answers the automation as saved.
+ * never a half-drawn graph. `version` is the one the draft was read at: when another save has moved it on since, the
+ * answer is 409 AUTOMATION_CHANGED and nothing is written (the forms' rule, saveAdminForm). Answers the automation as saved.
  */
 export function saveAutomation({ db, actor }: Ctx, input: unknown): Automation {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("automation");
   const id = idOf(input);
   const name = nameOf(input.name);
+  const expected = input.version;
+  if (typeof expected !== "number" || !Number.isInteger(expected) || expected < 1) throw bad("version");
   const graph = graphFrom(input.graph);
   const json = jsonOf(graph);
   tx(db, () => {
     const row = rowOf(db, id);
     if (!row) throw noSuch();
+    // Read and compared inside the write's transaction: two tabs saving from one version can't both win.
+    if (row.version !== expected) throw new AccessError(AUTOMATION_CHANGED, 409, "AUTOMATION_CHANGED");
     const found = problemsOf(db, graph);
     if (row.status === "on" && found.length) throw new AccessError(HAS_PROBLEMS, 409, "HAS_PROBLEMS");
     const now = Date.now();
@@ -177,7 +185,8 @@ export function setAutomationStatus({ db, actor }: Ctx, input: unknown): Automat
       db.prepare("update automation_runs set due_at = due_at + ?, updated_at = ? where automation_id = ? and status = 'waiting'")
         .run(Math.max(0, now - off.switched_off_at), now, id);
     }
-    db.prepare("update automations set status = ?, switched_off_at = ?, updated_at = ? where id = ?").run(on ? "on" : "off", on ? null : now, now, id);
+    db.prepare("update automations set status = ?, switched_off_at = ?, switched_on_at = coalesce(?, switched_on_at), updated_at = ? where id = ?")
+      .run(on ? "on" : "off", on ? null : now, on ? now : null, now, id);
     logAudit(db, { actor: me.id, kind: on ? "automation.switched_on" : "automation.switched_off", subject: { type: "automation", id }, detail: { name: row.name, version: row.version } });
   });
   return automationOf(db, id);
@@ -205,7 +214,9 @@ export function deleteAutomation({ db, actor }: Ctx, input: unknown): { id: stri
     const row = rowOf(db, id);
     if (!row) throw noSuch();
     const runs = (db.prepare("select count(*) as n from automation_runs where automation_id = ?").get(id) as { n: number }).n;
-    const retired = retireEmails(db, topicOf(id));
+    // Its mail under its own topic, and each event's (an event.going run's email carries the event: eventTopicOf).
+    const events = db.prepare("select distinct subject_ref as uid from automation_runs where automation_id = ? and trigger_kind = 'event.going'").all(id) as { uid: string }[];
+    const retired = events.reduce((n, { uid }) => n + retireEmails(db, eventTopicOf(id, uid)), retireEmails(db, topicOf(id)));
     db.prepare("delete from automations where id = ?").run(id);
     logAudit(db, { actor: me.id, kind: "automation.deleted", subject: { type: "automation", id }, detail: { name: row.name, runs, retired } });
     return { id };

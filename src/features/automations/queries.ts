@@ -55,7 +55,8 @@ export function useSaveAutomation() {
   const qc = useQueryClient();
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: (data: { id: string; name: string; graph: Graph }) => saveAutomationFn({ data }) as Promise<Automation>,
+    // `version`: the saved version the draft was written over; the server refuses (409) when another save came first.
+    mutationFn: (data: { id: string; name: string; graph: Graph; version: number }) => saveAutomationFn({ data }) as Promise<Automation>,
     onSuccess: (saved, { id }) => {
       if (saved && typeof saved === "object") qc.setQueryData([...LIST, id], saved);
       return refresh();

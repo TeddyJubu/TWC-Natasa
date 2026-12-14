@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { afterCommit, tx, type DB } from "@/server/db";
 import { appUrl } from "@/server/email";
 import { firstName, notify, oneLine } from "@/server/notify";
+import { retireEmails } from "@/server/outbox";
 import {
   LIMITS, fillTags, nextOf, parseGraph, triggerOf, waitMs, type ConditionConfig, type EmailConfig, type Graph, type MergeTag, type TriggerKind,
 } from "./graph";
@@ -24,6 +25,11 @@ export const APPROVED_SUBJECT = "approved";
 
 /** The outbox topic of an automation's mail, so deleting it takes back what it queued and hasn't sent. */
 export const topicOf = (automationId: string) => `automation:${automationId}`;
+/**
+ * The outbox topic of an event.going run's email: its automation and the event, so a cancel or her Can't go takes back
+ * exactly that event's mail (retireEmails matches a topic exactly), and deleting the automation takes back each event's.
+ */
+export const eventTopicOf = (automationId: string, eventUid: string) => `automation:${automationId}:event:${eventUid}`;
 
 export type Outcome = "started" | "sent" | "skipped" | "waited" | "yes" | "no" | "done" | "stopped" | "failed";
 
@@ -89,14 +95,18 @@ export const wakeAfterCommit = (db: DB) => afterCommit(db, wake);
  * It throws only when the database itself has rolled back the caller's transaction (a severe SQLite error, such as a
  * full disk, ends the whole transaction, not just the statement): returning would let the caller's later writes run
  * outside any transaction, so the error goes on to the caller's tx(), which fails as it would have without this.
+ *
+ * `onBy` (ms) keeps to automations last switched on at or before that time: for a start that comes after the moment
+ * she became a member (startIfNewlyApproved), only the automations that were on at that moment.
  */
-export function startRuns(db: DB, trigger: Exclude<TriggerKind, "manual">, { userId, subject }: { userId: string; subject: string }, now = Date.now()): number {
+export function startRuns(db: DB, trigger: Exclude<TriggerKind, "manual">, { userId, subject, onBy }: { userId: string; subject: string; onBy?: number }, now = Date.now()): number {
   const joined = db.isTransaction;
   try {
     return tx(db, () => {
       if (!approved(db, userId)) return 0;
-      const automations = db.prepare("select id, version, graph from automations where status = 'on' and trigger_kind = ? order by created_at, id")
-        .all(trigger) as { id: string; version: number; graph: string }[];
+      const automations = db.prepare(
+        "select id, version, graph from automations where status = 'on' and trigger_kind = ? and (? is null or switched_on_at <= ?) order by created_at, id",
+      ).all(trigger, onBy ?? null, onBy ?? null) as { id: string; version: number; graph: string }[];
       let started = 0;
       for (const automation of automations) {
         db.exec("savepoint automation_start");
@@ -124,27 +134,44 @@ export function startRuns(db: DB, trigger: Exclude<TriggerKind, "manual">, { use
 /** How long after her approval a sign-in still counts as the one that made her a member (see startIfNewlyApproved). */
 export const CLAIM_WINDOW_MS = 86_400_000;
 
+/** Her profile's status now, for startIfNewlyApproved's before-and-after (auth.server.ts reads it before the claim). */
+export const statusOf = (db: DB, userId: string): string | null =>
+  (db.prepare("select status from profiles where id = ?").get(userId) as { status: string } | undefined)?.status ?? null;
+
 /**
- * At sign-in (auth.server.ts, right after claimForAccount): starts the member.approved runs of a member whose approval
- * came from an approved application she claimed with her new account, which the database's sign-up triggers (0004) or
- * the claim made without any code of ours to hook. Only when an application of hers is approved, she was approved
- * within CLAIM_WINDOW_MS (the triggers approve her at sign-up or at confirmation, and confirming signs her in) and no imported record of the old CRM
- * is hers: an imported member has been one for years, and signing up at last is no welcome. Idempotent (the unique
- * index), and never throws, as startRuns.
+ * At sign-in (auth.server.ts, right after claimForAccount): starts the member.approved runs of a member whom an approved
+ * application she claimed with her account has made one, which the database's sign-up triggers (0004) or the claim do
+ * without passing reviewApplication. Only when an application of hers is approved and no imported record of the old
+ * CRM is hers (an imported member has been one for years; signing up at last is no welcome), and only from the moment
+ * she became one:
+ * - `before` is her status before this sign-in's claim: if the claim itself approved her, that was the moment, and
+ *   every automation on now starts, as reviewApplication would;
+ * - if she was already approved (the triggers approve her at sign-up or at confirmation, before any of our code runs,
+ *   and confirming signs her in), only within CLAIM_WINDOW_MS of her approval and only the automations already on
+ *   when she was approved (`switched_on_at` ≤ `member_since`): one switched on later starts nothing for her, whenever
+ *   she signs in.
+ * Idempotent (the unique index), and never throws, as startRuns.
  */
-export function startIfNewlyApproved(db: DB, userId: string, now = Date.now()): number {
-  const owed = db.prepare(
-    `select 1 from profiles p where p.id = ? and p.status = 'approved' and p.member_since >= ?
+export function startIfNewlyApproved(db: DB, userId: string, before: string | null, now = Date.now()): number {
+  const p = db.prepare(
+    `select p.member_since from profiles p where p.id = ? and p.status = 'approved'
        and exists (select 1 from applications a where a.user_id = p.id and a.status = 'approved')
        and not exists (select 1 from legacy_members l where l.user_id = p.id)`,
-  ).get(userId, new Date(now - CLAIM_WINDOW_MS).toISOString());
-  return owed ? startRuns(db, "member.approved", { userId, subject: APPROVED_SUBJECT }, now) : 0;
+  ).get(userId) as { member_since: string | null } | undefined;
+  if (!p) return 0;
+  const start = (onBy?: number) => startRuns(db, "member.approved", { userId, subject: APPROVED_SUBJECT, onBy }, now);
+  if (before !== "approved") return start();
+  const since = p.member_since ? Date.parse(p.member_since) : Number.NaN;
+  if (!Number.isFinite(since) || since < now - CLAIM_WINDOW_MS) return 0;
+  return start(since);
 }
 
 /**
- * Stops the waiting event.going runs for an event, inside the caller's transaction: hers alone when her answer stops
- * being Going (`userId`), everyone's when the event is cancelled. Each gets a `stopped` step where it stood. Returns
- * how many stopped.
+ * Stops the event.going runs for an event, inside the caller's transaction: hers alone when her answer stops being
+ * Going (`userId`), everyone's when the event is cancelled. Each waiting run gets a `stopped` step where it stood, and
+ * the mail any run for that event queued and the outbox hasn't sent yet (an hourly cap can hold one back), from a run
+ * still waiting or one already done, is taken back: hers alone on a withdrawal, everyone's on a cancel. Other events'
+ * and other automations' mail stays. Returns how many runs stopped.
  */
 export function stopEventRuns(db: DB, eventUid: string, userId?: string, now = Date.now()): number {
   return tx(db, () => {
@@ -154,6 +181,14 @@ export function stopEventRuns(db: DB, eventUid: string, userId?: string, now = D
     for (const run of runs) {
       step(db, run.id, run.node_id, "stopped", now);
       end(db, run.id, "stopped", now);
+    }
+    const automations = db.prepare(
+      "select distinct automation_id as id from automation_runs where trigger_kind = 'event.going' and subject_ref = ? and (? is null or user_id = ?)",
+    ).all(eventUid, userId ?? null, userId ?? null) as { id: string }[];
+    const email = userId === undefined ? undefined
+      : (db.prepare(`select email from "user" where id = ?`).get(userId) as { email: string } | undefined)?.email;
+    if (userId === undefined || email !== undefined) {
+      for (const { id } of automations) retireEmails(db, eventTopicOf(id, eventUid), email);
     }
     return runs.length;
   });
@@ -188,13 +223,13 @@ function sendTo(db: DB, run: Run, config: EmailConfig, now: number): boolean {
   const mail = automationEmail(config, tagValues(who.name));
   // A version saved as a draft may hold an empty email; it is never sent as one.
   if (!mail.subject || !mail.text.trim()) throw new Error("BadEmail");
-  return notify(db, { kind: "automation.email", to: who.email, userId: run.user_id, ...mail, topic: topicOf(run.automation_id) }, now);
+  return notify(db, { kind: "automation.email", to: who.email, userId: run.user_id, ...mail, topic: run.trigger_kind === "event.going" ? eventTopicOf(run.automation_id, run.subject_ref) : topicOf(run.automation_id) }, now);
 }
 
 /** The engine's own reasons a run fails: the only error messages it logs (a database's could name a value). */
 const OWN_CODES = new Set(["GraphUnreadable", "TooManySteps", "NoSuchNode", "NoAccount", "BadEmail"]);
 
-type Run = { id: string; automation_id: string; version: number; user_id: string; node_id: string; due_at: number };
+type Run = { id: string; automation_id: string; version: number; user_id: string; trigger_kind: TriggerKind; subject_ref: string; node_id: string; due_at: number };
 
 /** The graph of each version a batch walks, read once. */
 type Graphs = Map<string, Graph | null>;
@@ -220,7 +255,7 @@ function advance(db: DB, runId: string, now: number, graphs: Graphs): void {
   try {
     tx(db, () => {
       const run = db.prepare(
-        `select r.id, r.automation_id, r.version, r.user_id, r.node_id, r.due_at from automation_runs r join automations a on a.id = r.automation_id
+        `select r.id, r.automation_id, r.version, r.user_id, r.trigger_kind, r.subject_ref, r.node_id, r.due_at from automation_runs r join automations a on a.id = r.automation_id
          where r.id = ? and r.status = 'waiting' and a.status = 'on' and r.due_at <= ?`,
       ).get(runId, now) as Run | undefined;
       if (!run) return;

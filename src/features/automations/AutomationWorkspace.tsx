@@ -167,12 +167,14 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   };
 
   // The canvas stays editable while a save is on its way: the server's answer becomes the draft only where the draft
-  // still says what was sent; an edit made meanwhile is kept, and stays unsaved against the new baseline.
+  // still says what was sent; an edit made meanwhile is kept, and stays unsaved against the new baseline. Each save
+  // names the version its draft was written over and moves it on when it lands; if another tab or admin saved first,
+  // the server refuses (409 AUTOMATION_CHANGED) and its sentence shows above Save while her draft stays as it is.
   const onSave = () => {
     const sent = { name: name.trim(), graph };
-    save.mutate({ id: a.id, ...sent }, {
+    save.mutate({ id: a.id, ...sent, version: base.version }, {
       onSuccess: (saved) => {
-        const next = saved && typeof saved === "object" && "graph" in saved ? saved : { ...base, ...sent };
+        const next = saved && typeof saved === "object" && "graph" in saved ? saved : { ...base, ...sent, version: base.version + 1 };
         setBase(next);
         setName((n) => (n.trim() === sent.name ? next.name : n));
         setHist((h) => (sameGraph(h.present, sent.graph) ? replacePresent(h, next.graph) : h));

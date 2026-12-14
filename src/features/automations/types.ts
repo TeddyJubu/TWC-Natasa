@@ -22,6 +22,8 @@ export type AutomationSummary = {
 
 export type Automation = AutomationSummary & {
   graph: Graph;
+  /** The saved graph's version: every save adds one. A save names the version its draft was read at (409 when it has moved on). */
+  version: number;
   /** What keeps the saved graph from being switched on; empty when it can be. */
   problems: Problem[];
 };

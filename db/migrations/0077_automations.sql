@@ -14,6 +14,9 @@ create table automations (
   -- When an admin last switched it off, while it is off: switching it on again moves each waiting run's due time on by
   -- the time it was off, so a run picks up where it stood instead of sending a backlog at once.
   switched_off_at integer,
+  -- When an admin last switched it on: a member whom the database's sign-up triggers approved before any code ran is
+  -- started only by the automations already on at her approval (engine.server.ts, startIfNewlyApproved).
+  switched_on_at integer,
   created_by text references "user"(id) on delete set null,
   created_at integer not null,
   updated_at integer not null
