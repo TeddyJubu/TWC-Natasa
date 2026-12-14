@@ -110,7 +110,7 @@ The Women’s Collective
     s("confirmation.form", "confirmation.form", ...pick(confirmationEmail({ to, name: "Ana Lima", form: "Winter market stalls" }))),
     s("admin.application", "admin.application", "New application: Ana Lima", ["Ana Lima has sent a membership application.", "", `Read it in the Applications card: ${base}/admin/applications`].join("\n"), undefined, true),
     s("admin.contact", "admin.contact", ...pick(contactEmail({ name: "Ana Lima", email: to, message: "Do you have room for one more at the market?", consent: true, topic: "A question about membership" } as never))),
-    s("admin.partnership", "admin.partnership", ...pick(partnershipEmail({ name: "Ana Lima", email: to, message: "We'd love to host a workshop.", consent: true, business: "Lima Bakery", collaboration_type: "host" } as never))),
+    s("admin.partnership", "admin.partnership", ...pick(partnershipEmail({ name: "Ana Lima", email: to, message: "We'd love to host a workshop.", consent: true, business: "Lima Bakery", interest: "Co-creating an event" } as never))),
     s("admin.headshot", "admin.headshot", ...pick(adminHeadshotMail(base, "Ana Lima"))),
     s("admin.guest_accepted", "admin.guest_accepted", ...pick(adminGuestAcceptedMail(base, "Ana Lima", "Supper club"))),
     s("admin.form_answer", "admin.form_answer", ...pick(adminFormAnswerMail(base, "Winter market stalls", "f1"))),

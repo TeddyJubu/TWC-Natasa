@@ -17,17 +17,36 @@ export type Topic = (typeof TOPICS)[number];
 /** The topic /leadership's "Apply for this seat" opens the form on (`/contact?seat=<role>, <team>`). */
 export const SEAT_TOPIC: Topic = "Applying for a leadership seat";
 
-/** The old partnerships form's five values (SITE-057); the same set is a CHECK in migration 0002. */
-export const COLLABORATION_TYPES = ["host", "teach", "supply", "support", "other"] as const;
-export type CollaborationType = (typeof COLLABORATION_TYPES)[number];
+/** What a partner is interested in: the /partnerships form's choices, in the prototype's words (owner, 2026-12-14). */
+export const INTERESTS = [
+  "Newsletter sponsorship",
+  "Event sponsorship",
+  "Co-creating an event",
+  "Funding a membership",
+  "Supporting the whole Collective",
+  "One constellation",
+  "Other",
+] as const;
+export type Interest = (typeof INTERESTS)[number];
+
+/**
+ * An inquiry's stored message: her interest on its own first line, then her words, so the Inbox, the reply's quote and
+ * Eve all carry it. Inquiries from before the interests have no such line; their `collaboration_type` (one of migration
+ * 0002's five values) says what they were about, and is "other" on every inquiry that has the line.
+ */
+export const withInterest = (interest: Interest, message: string) => `Interested in: ${interest}\n\n${message}`;
+/** The interest a stored partnership message opens with, or null on an older one. */
+export const interestOf = (message: string): string | null => /^Interested in: (.+)\n/.exec(message)?.[1] ?? null;
 
 export const LIMITS = { name: 120, email: 254, business: 120, message: 5000 } as const;
+/** An inquiry leaves room for its interest line inside the 5000 characters the table holds. */
+export const PARTNERSHIP_LIMITS = { ...LIMITS, message: 4900 } as const;
 /** Same rule as the applications.email check in migration 0001. */
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 type Person = { name: string; email: string; message: string; consent: true };
 export type ContactInput = Person & { topic: Topic };
-export type PartnershipInput = Person & { business: string; collaboration_type: CollaborationType };
+export type PartnershipInput = Person & { business: string; interest: Interest };
 export type ContactField = keyof ContactInput;
 export type ContactErrors = Partial<Record<ContactField, string>>;
 export type PartnershipErrors = Partial<Record<keyof PartnershipInput | "form", string>>;
@@ -37,7 +56,7 @@ const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const ticked = (v: unknown) => v === true || v === "on";
 
 /** The fields both forms share, trimmed, with their problems added to `errors`. */
-function checkPerson(input: Record<string, unknown>, errors: Partial<Record<keyof Person, string>>): Person {
+function checkPerson(input: Record<string, unknown>, errors: Partial<Record<keyof Person, string>>, most: number = LIMITS.message): Person {
   const name = text(input.name);
   const email = text(input.email);
   const message = text(input.message);
@@ -46,7 +65,7 @@ function checkPerson(input: Record<string, unknown>, errors: Partial<Record<keyo
   if (!email) errors.email = "Please give us an email so we can reply.";
   else if (email.length > LIMITS.email || !EMAIL.test(email)) errors.email = "Please check your email: it should look like name@example.com.";
   if (!message) errors.message = "Please write a message.";
-  else if (message.length > LIMITS.message) errors.message = `Please keep your message under ${LIMITS.message} characters.`;
+  else if (message.length > most) errors.message = `Please keep your message under ${most} characters.`;
   if (!ticked(input.consent)) errors.consent = "Please tick the box so we can hold your details to reply.";
   return { name, email, message, consent: true };
 }
@@ -63,7 +82,7 @@ export function checkContact(input: Record<string, unknown>): { value: ContactIn
 }
 
 /** Every key the /partnerships form sends: its fields, the honeypot and the wire's `kind`. */
-const PARTNERSHIP_KEYS = new Set(["kind", "name", "email", "business", "collaboration_type", "message", "consent", "honeypot"]);
+const PARTNERSHIP_KEYS = new Set(["kind", "name", "email", "business", "interest", "message", "consent", "honeypot"]);
 export const NOT_FROM_THE_FORM = "Some answers didn’t come through as the form sends them. Please reload the page and try again.";
 
 /**
@@ -75,15 +94,15 @@ export function checkPartnership(input: Record<string, unknown>): { value: Partn
     return { errors: { form: NOT_FROM_THE_FORM } };
   }
   const errors: PartnershipErrors = {};
-  const { name, email, message, consent } = checkPerson(input, errors);
+  const { name, email, message, consent } = checkPerson(input, errors, PARTNERSHIP_LIMITS.message);
   const business = text(input.business);
-  const type = text(input.collaboration_type);
-  if (!business) errors.business = "Please tell us the name of your business.";
-  else if (business.length > LIMITS.business) errors.business = `Please keep your business name under ${LIMITS.business} characters.`;
-  if (!COLLABORATION_TYPES.includes(type as CollaborationType)) errors.collaboration_type = "Please choose how you’d like to work with us.";
+  const interest = text(input.interest);
+  // Optional: a woman who funds a membership may have no business to name.
+  if (business.length > LIMITS.business) errors.business = `Please keep your business name under ${LIMITS.business} characters.`;
+  if (!INTERESTS.includes(interest as Interest)) errors.interest = "Please choose what you’re interested in.";
   return Object.keys(errors).length
-    ? { errors: order(errors, ["name", "email", "business", "collaboration_type", "message", "consent"]) }
-    : { value: { name, email, business, collaboration_type: type as CollaborationType, message, consent } };
+    ? { errors: order(errors, ["name", "email", "business", "interest", "message", "consent"]) }
+    : { value: { name, email, business, interest: interest as Interest, message, consent } };
 }
 
 /** The same errors with keys in form order, so the first one is the first field to fix. */

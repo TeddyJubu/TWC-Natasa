@@ -386,9 +386,10 @@ describe("/admin", () => {
     });
 
     it("lists each waiting message with its sender, what it's about and the message behind a disclosure", () => {
-      renderAdmin({ inbox: [msg("m1"), msg("m2", { kind: "partnership", name: "Ana Ruiz", email: "ana@x.test", topic: null, business: "Ruiz Bakery", collaboration_type: "supply" })] });
+      renderAdmin({ inbox: [msg("m1"), msg("m2", { kind: "partnership", name: "Ana Ruiz", email: "ana@x.test", topic: null, business: "Ruiz Bakery", collaboration_type: "supply" }),
+        msg("m3", { kind: "partnership", name: "Ines Vale", email: "ines@x.test", topic: null, collaboration_type: "other", message: "Interested in: Funding a membership\n\nOne seat, please." })] });
       const inbox = card("Inbox");
-      expect(within(inbox).getByText(/2 waiting/)).toBeTruthy();
+      expect(within(inbox).getByText(/3 waiting/)).toBeTruthy();
       expect(within(inbox).getByLabelText("View")).toBeTruthy();
       const rosa = within(inbox).getByRole("article", { name: "Rosa Diaz" });
       expect(within(rosa).getByRole("link", { name: "rosa@x.test" }).getAttribute("href")).toBe("mailto:rosa@x.test");
@@ -398,6 +399,8 @@ describe("/admin", () => {
       const ana = within(inbox).getByRole("article", { name: "Ana Ruiz" });
       expect(ana.textContent).toContain("Partnership: Supply · Ruiz Bakery");
       expect(within(ana).getByText("Partnership")).toBeTruthy();
+      // An inquiry since the interests: what she chose, read from its message's first line.
+      expect(within(inbox).getByRole("article", { name: "Ines Vale" }).textContent).toContain("Partnership: Funding a membership · Received");
     });
 
     it("says when nothing is waiting", () => {
@@ -1498,7 +1501,7 @@ describe("/admin", () => {
       expect(within(card("Wording")).getByRole("status").textContent).toBe("1 unsaved change");
       vi.spyOn(FormRoute, "useParams").mockReturnValue({ formId: "partnership" } as never);
       rerender(<QueryClientProvider client={queryClient}><FormPage /></QueryClientProvider>);
-      expect(within(card("Wording")).getByLabelText("Type of collaboration")).toBeTruthy();
+      expect(within(card("Wording")).getByLabelText("I’m interested in")).toBeTruthy();
       expect((within(card("Wording")).getByLabelText("Email") as HTMLInputElement).value).toBe("Email");
       expect(within(card("Wording")).getByRole("status").textContent).toBe("No unsaved changes");
     });

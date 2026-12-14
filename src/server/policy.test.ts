@@ -634,7 +634,7 @@ describe("access rules (ported from the RLS checks)", () => {
   const inboxed = (email: string) => get<{ status: string } | undefined>("select status from inbox_messages where email = ?", email);
   it("anon can send a contact message and a partnership inquiry", () => {
     receiveMessage(anon(), "contact", { name: "Vi", email: "vi@x.test", topic: "Press", message: "Hi", consent: true });
-    receiveMessage(anon(), "partnership", { name: "Jo", email: "jo@x.test", business: "Jo’s Bakery", collaboration_type: "host", message: "Hi", consent: true });
+    receiveMessage(anon(), "partnership", { name: "Jo", email: "jo@x.test", business: "Jo’s Bakery", interest: "Event sponsorship", message: "Hi", consent: true });
     expect([inboxed("vi@x.test")?.status, inboxed("jo@x.test")?.status]).toEqual(["new", "new"]);
   });
   it("a sender cannot set a message's status or kind", () => {
