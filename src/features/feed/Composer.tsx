@@ -88,7 +88,7 @@ export function Composer({ name }: { name: string }) {
           ))}
         </ul>
       )}
-      {error && <p role="alert" className="air-entry-err mt-3">{error}</p>}
+      {error && <p role="alert" className="air-entry-err mt-3 max-sm:mt-0">{error}</p>}
 
       <div className="air-compose-foot">
         <label className={cn("air-compose-add", photos.length >= MAX_PHOTOS && "is-full")}>

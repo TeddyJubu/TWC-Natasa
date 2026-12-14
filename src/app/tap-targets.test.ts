@@ -58,6 +58,10 @@ describe("tap targets on phones (390px)", () => {
     ["twc-app.css", ".air-bell-head button", "min-height"], // the bell's Mark all read (20px)
     ["twc-app.css", ".air-compose-add", "min-height"], // the composer's Photo (19px)
     ["twc-app.css", ".air-kind", "min-height"], // the composer's Update, Ask, Offer, Event (19px)
+    ["twc-app.css", ".air-icon-btn--sm", "width"], // a post's and a reply's trash button (36px)
+    ["twc-app.css", ".air-icon-btn--sm", "height"],
+    ["twc-app.css", ".air-compose-photos .twc-input", "min-height"], // a picked photo's description (36px)
+    ["twc-app.css", ".air-kind", "min-width"], // Ask (23px wide)
     ["twc-app.css", "label.air-link", "min-height"], // the Directory card's Add business logo (20px)
   ])("%s %s has %s 44px", (file, selector, prop) => {
     expect(value(file, selector, prop, true)).toBe("44px");
@@ -86,6 +90,23 @@ describe("tap targets on phones (390px)", () => {
   it("the card's turn-back circle keeps its 32px look with a 44px target", () => {
     expect(value("twc-lexicon.css", ".lex-turnback", "width", false)).toBe("32px");
     expect(value("twc-lexicon.css", ".lex-turnback::after", "inset", false)).toBe("-6px");
+  });
+});
+
+describe("/feed on a phone", () => {
+  it("a picked photo's 28px remove button takes a 44px target", () => {
+    expect(value("twc-app.css", ".air-compose-x", "width", true)).toBe("28px");
+    expect(value("twc-app.css", ".air-compose-x::after", "inset", true)).toBe("-8px");
+  });
+  it("a post's work, and a reply's place and time, each take their own line, so no separator is left at a line's end", () => {
+    for (const s of [".air-entry-work", ".air-reply-meta", ".air-answer-meta"]) expect(value("twc-app.css", s, "display", true)).toBe("block");
+    for (const s of [".air-entry-work > .air-sep", ".air-answer-meta > .air-sep"]) {
+      expect(value("twc-app.css", s, "display", true)).toBe("none");
+      expect(value("twc-app.css", s, "display", false)).toBeUndefined(); // one line on a wide page
+    }
+  });
+  it("four filters sit two and two, so none is alone on a second row", () => {
+    expect(value("twc-app.css", ".air-feed-filters:has(> :nth-child(4))", "grid", true)).toBe("auto / 1fr 1fr");
   });
 });
 
@@ -154,6 +175,27 @@ describe("the sign-in pages' text links (SYE-76)", () => {
   });
 });
 
+describe("joining and signing in on a phone", () => {
+  const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+  it("each other area and the other plan is a 44px target above the form, and /unsubscribe's and step 5's ways on are too", () => {
+    expect(src("features/applications/AreaChoice.tsx")).toMatch(/className="twc-inlink relative max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"><span className="max-sm:sr-only">Switch to <\/span>/);
+    expect(src("features/applications/PlanChoice.tsx")).toMatch(/className="twc-inlink twc-hit [^"]*">Switch to /);
+    expect(src("routes/join_.pay.tsx")).toMatch(/className="twc-inlink twc-hit self-start text-pretty">Do this later/);
+    expect(src("routes/unsubscribe.tsx")).toMatch(/className="twc-inlink twc-hit w-fit">Choose what we email you/);
+  });
+  it("Forgot password? keeps its own line height, so the field sits under its label, with a 44px target (16 + 20 + 8)", () => {
+    expect(src("routes/auth.tsx")).toMatch(/forgotLink = "relative min-h-0 text-\[13px\]\/5 [^"]*after:-top-4 after:-bottom-2/);
+  });
+  it("the application's sticky progress runs edge to edge and stays one line", () => {
+    expect(value("twc-forms.css", ".twc-fprogress", "margin-inline", true)).toBe("calc(-1 * var(--twc-gut))");
+    expect(value("twc-forms.css", ".twc-fprogress", "padding-inline", true)).toBe("var(--twc-gut)");
+    expect(src("features/applications/ApplicationProgress.tsx")).toMatch(/className="flex min-h-6 items-center [^"]*sm:flex-wrap"/);
+  });
+  it("a field of the application reached with Tab stops below the sticky progress, not under it", () => {
+    expect(value("twc-forms.css", ".twc-fprogress ~ * :is(input", "scroll-margin-top", false)).toBe("88px");
+  });
+});
+
 describe("the event editor's way back (SYE-80)", () => {
   it("\"Back to events\" is a 44px target on the new and the edit page", () => {
     for (const page of ["admin_.events.new.tsx", "admin_.events.$uid.tsx"]) {
@@ -202,10 +244,10 @@ describe("admin on a phone (SYE-96)", () => {
     expect(panels()).toMatch(/<label className="air-pick [^"]*"><input type="checkbox" checked=\{member\.ambassador\}/);
     expect(panels()).toMatch(/<label key=\{badge\} className="air-pick /);
   });
-  it("a form card's 32px Duplicate and Delete take 44px-tall hit areas that meet in their 6px gap, never past the card", () => {
+  it("a form card's Duplicate and Delete are 44px on phones; from sm, 32px with hit areas that meet in their 6px gap, never past the card", () => {
     const src = panels();
-    expect(src.match(/relative z-10 grid size-8 [^"]*after:absolute after:-inset-x-\[3px\] after:-inset-y-1\.5 after:content-\[''\]/g)).toHaveLength(2);
-    expect(src).toMatch(/<div className="flex min-w-0 flex-wrap items-center gap-1\.5">\s*<FormStatusChip status=\{status\} \/>/); // 3px + 3px
+    expect(src.match(/relative z-10 grid size-8 max-sm:size-11 [^"]*after:absolute after:-inset-x-\[3px\] after:-inset-y-1\.5 after:content-\[''\] max-sm:after:inset-0/g)).toHaveLength(2);
+    expect(src).toMatch(/<div className="flex min-w-0 flex-wrap items-center gap-1\.5 [^"]*max-sm:gap-0">\s*<FormStatusChip status=\{status\} \/>/); // 3px + 3px; on phones a row of its own
   });
   it("a form card's title row wraps, so its status and actions drop under a long title in a narrow card instead of overflowing it", () => {
     expect(panels()).toMatch(/<div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">\s*<h3 id=\{headingId\}/);
@@ -224,6 +266,19 @@ describe("admin on a phone (SYE-96)", () => {
     const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
     expect(editor).toMatch(/function CompactSwitch[\s\S]*?<label className="air-pick /);
     expect(editor).toMatch(/id=\{id\(`\$\{q\.uid\}-type`\)\}[\s\S]{0,200}className=\{cn\("min-h-11 /);
+  });
+  it("the question editor's move, delete and remove-choice buttons are 44px and its notes and choices 16px on phones", () => {
+    const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
+    expect(editor).toMatch(/const iconButton = cn\("grid size-9 max-sm:size-11 /);
+    expect(editor).toMatch(/className=\{cn\(iconButton, "size-8 max-sm:size-11"\)\}/);
+    expect(editor).toMatch(/aria-label="Help text \(optional\)"[\s\S]{0,300}max-sm:min-h-11 [^"]*max-sm:text-base/);
+    expect(editor).toMatch(/cn\(pill, "max-w-full [^"]*max-sm:text-base/);
+  });
+  it("below lg a form editor's save bar rests at the form's end, and floats above Eve's button only while it has something to say", () => {
+    const bar = rules(read("twc-app.css")).filter((r) => r.media.includes("@media (width < 64rem)"));
+    const of = (selector: string) => bar.find((r) => r.selectors.includes(selector))?.decls;
+    expect(of(".air-formbar:not([data-floats])")?.position).toBe("static");
+    expect(of(".air-formbar[data-floats]")?.bottom).toBe("76px"); // Eve: 16px up, 44px tall, a 6px shadow
   });
   it("a custom form's Answers, Questions and Settings tabs and its Change in Settings are 44px tall", () => {
     const src = panels();

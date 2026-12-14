@@ -26,7 +26,7 @@ export function DeclineDialog({ subject, name, email, onDecline, onClose }: {
           </dl>
           <p className="mt-3 break-words whitespace-pre-wrap">{declineText(name, `${window.location.origin}/contact`).trim()}</p>
         </div>
-        <div className="mt-5 flex flex-wrap justify-end gap-2.5">
+        <div className="mt-5 flex flex-wrap justify-end gap-2.5 max-sm:*:grow">
           <AlertDialogClose className={secondaryButton}>Keep as is</AlertDialogClose>
           <button type="button" className={secondaryButton} onClick={() => onDecline(false)}>Decline without email</button>
           <button type="button" className={primaryButton} disabled={!email} onClick={() => onDecline(true)}>Decline and send email</button>

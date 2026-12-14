@@ -40,7 +40,7 @@ export function PlanSwitch({ area, plan }: { area: string; plan: AppliedPlan }) 
     <p className="text-[15px] text-sb-muted">
       Plan: <b className="font-semibold text-sb-ink">{chosen.name}</b>, {chosen.price}.{" "}
       {PLANS.filter((p) => isAppliedPlan(p.id) && p.id !== plan).map((p) => (
-        <Link key={p.id} to="/join" search={{ area, plan: p.id }} replace className="twc-inlink">Switch to {p.name}</Link>
+        <Link key={p.id} to="/join" search={{ area, plan: p.id }} replace className="twc-inlink twc-hit inline-block whitespace-nowrap">Switch to {p.name}</Link>
       ))}
     </p>
   );
@@ -52,7 +52,7 @@ export function GuestSignup({ area }: { area: string }) {
     <section aria-label="Guest sign-up" className="flex max-w-[60ch] flex-col gap-5">
       <NewsletterSignup />
       <p className="text-[15px] text-sb-muted">
-        <Link to="/join" search={{ area }} className="twc-inlink">Choose another plan</Link>
+        <Link to="/join" search={{ area }} className="twc-inlink twc-hit">Choose another plan</Link>
       </p>
     </section>
   );

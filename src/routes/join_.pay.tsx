@@ -45,7 +45,7 @@ function JoinPay() {
   // Where her price differs from the list (the first-year coupon, the founding free year), the period says both.
   const quote = useQuery({ queryKey: ["pay-quote", t], queryFn: () => payQuoteFn({ data: { t: t! } }), enabled: !!t && !!plan, staleTime: Infinity, retry: false }).data;
   if (!t || !plan) {
-    return <StatusPage bare script="step 5" title="This link isn’t complete." intro="Open the payment link from your thank-you email again, or write to us at info@thewomenscollective.club." />;
+    return <StatusPage bare script="step 5 of 5" title="This link isn’t complete." intro="Open the payment link from your thank-you email again, or write to us at info@thewomenscollective.club." />;
   }
   const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -82,7 +82,7 @@ function JoinPay() {
         <button type="submit" className="twc-btn self-start" disabled={sending}>
           {sending ? "Opening Stripe…" : "Save my card on Stripe"} <Icon name="arrow" className="twc-arrow" />
         </button>
-        <Link to="/join/thanks" state={(prev) => ({ ...prev })} className="twc-inlink self-start">Do this later: the link is in your thank-you email</Link>
+        <Link to="/join/thanks" state={(prev) => ({ ...prev })} className="twc-inlink twc-hit self-start text-pretty">Do this later: the link is in your thank-you email</Link>
       </form>
     </StatusPage>
   );

@@ -73,10 +73,12 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
     <article ref={self} tabIndex={-1} className={cn("air-entry", ring)} aria-label={`${kind.label} from ${post.author.name}`}>
       <header className="air-entry-h">
         <MiniStamp name={post.author.name} image={post.author.image} />
-        <div className="min-w-0 flex-1">
+        <div className="air-entry-who">
           <Name author={post.author} />
           <p className="air-entry-meta">
-            {[post.author.line, post.author.neighborhood].filter(Boolean).map((s) => `${s} · `).join("")}<When iso={post.createdAt} />
+            {/* One line on a wide page; on phones her work takes its own line, and the separator after it goes. */}
+            {post.author.line && <span className="air-entry-work">{post.author.line}<span className="air-sep"> · </span></span>}
+            <span className="air-entry-when">{post.author.neighborhood && `${post.author.neighborhood} · `}<When iso={post.createdAt} /></span>
           </p>
         </div>
         <span className="twc-flag">{kind.label}</span>
@@ -89,7 +91,7 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
       {remove.isError && <p role="alert" className="air-entry-err">{errorMessage(remove.error)}</p>}
       {post.article ? (
         <div className="air-entry-b flex flex-col gap-1">
-          <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link font-serif text-2xl leading-tight", ring)}>{post.article.title}</Link>
+          <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link twc-hit font-serif text-2xl leading-tight", ring)}>{post.article.title}</Link>
           {post.article.excerpt && <p>{post.article.excerpt}</p>}
         </div>
       ) : post.body && <p className="air-entry-b">{post.body}</p>}
@@ -160,7 +162,7 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
             <li key={r.id} className="air-reply">
               <MiniStamp name={r.author.name} image={r.author.image} size="s" />
               <div className="min-w-0 flex-1">
-                <p className="text-[13px]"><Name author={r.author} /><span className="air-entry-meta ml-1.5 inline">{r.author.neighborhood && `${r.author.neighborhood} · `}<When iso={r.createdAt} /></span></p>
+                <p className="text-[13px]"><Name author={r.author} /><span className="air-entry-meta air-reply-meta">{r.author.neighborhood && `${r.author.neighborhood} · `}<When iso={r.createdAt} /></span></p>
                 <p className="air-reply-b">{r.body}</p>
               </div>
               {r.canDelete && (

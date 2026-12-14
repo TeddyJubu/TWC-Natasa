@@ -8,6 +8,7 @@ import { POLICY } from "@/features/billing/plans";
 import { localDateISO } from "@/features/events/format";
 import { fieldClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
+import { LineField } from "@/app/layout/LineField";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Icon } from "@/app/layout/icons";
 import { dayParts, errorMessage } from "./helpers";
@@ -128,11 +129,11 @@ function Booking({ userId }: { userId: string }) {
         add={editing ? undefined : { field: "notes", onClick: () => open(NOTES_ID) }}
       >
         {editing
-          ? <input id={NOTES_ID} maxLength={300} placeholder="Bringing products, a team…" value={request.notes} className={fieldClass} onChange={(e) => setRequest({ ...request, notes: e.currentTarget.value })} />
+          ? <LineField id={NOTES_ID} maxLength={300} placeholder="Bringing products, a team…" value={request.notes} onValue={(notes) => setRequest({ ...request, notes })} />
           : request.notes || "Bringing products, a team…"}
       </Field>
       </dl>
-      <div className="flex flex-wrap items-center justify-end gap-4">
+      <div className="flex flex-wrap items-center gap-4 sm:justify-end">
         {failed && <p role="alert" className="mr-auto text-sm text-danger">{errorMessage(failed)}</p>}
         <button type="submit" disabled={sending || confirming} className={primaryButton}>
           {sending ? "Sending…" : cents !== null ? <>Pay {formatCents(cents)} and request <Icon name="arrow-right" /></> : <>Request my session <Icon name="arrow-right" /></>}
