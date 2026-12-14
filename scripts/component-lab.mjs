@@ -1,10 +1,10 @@
 // The component workbench in a real cloud browser (Browserbase), for looking at components while changing them:
 //   node scripts/component-lab.mjs serve [port]                 the dev server behind a short-lived public address
 //   node scripts/component-lab.mjs shoot <id,id|/path> [out]    every state: rest, hover, focus, press, reduced motion
-// `serve` uses a scratch database with no member in it and refuses a checkout with an .env.local, since anyone with the
-// address can open it; it ends with the command. `shoot` reads the address from LAB_URL (else .lab-url, which
+// `serve` uses a scratch database with no member in it and refuses a checkout that keeps private files, since anyone with
+// the address can read the folder; it ends with the command. `shoot` reads the address from LAB_URL (else .lab-url, which
 // `serve` writes) and the key from BROWSERBASE_API_KEY. WIDTHS=1280,390 sets the widths. Pictures go to [out]/<id>/.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,32 +12,55 @@ import { join } from "node:path";
 
 const [command, ...args] = process.argv.slice(2);
 const URL_FILE = ".lab-url";
+const MOST = 48;
+
+/** What a checkout may keep beside the code. The dev server hands out any file in the folder, so anything else git ignores
+ *  (data/ with members in it, .env.local, an export) stops the workbench before the address exists. */
+const HARMLESS = new Set(["node_modules/", "dist/", ".shots/", ".tanstack/", ".lab-url", "test-results/"]);
+function refusePrivateFiles() {
+  const listed = execFileSync("git", ["status", "--porcelain", "--ignored", "-z"], { encoding: "utf8" });
+  const private_ = listed.split("\0").filter((line) => line.startsWith("!! ")).map((line) => line.slice(3)).filter((file) => !HARMLESS.has(file));
+  if (private_.length) throw new Error(`Anyone with the workbench's address could read ${private_.join(", ")}. Serve it from a fresh worktree.`);
+}
 
 async function serve(port = "8091") {
-  // Vite would hand its settings (Cal, Stripe, mail) to a server anyone with the address can reach.
-  if (existsSync(".env.local")) throw new Error("This checkout has an .env.local. Serve the workbench from one without it (a fresh worktree).");
+  refusePrivateFiles();
   const data = mkdtempSync(join(tmpdir(), "twc-lab-"));
   const tunnel = spawn("cloudflared", ["tunnel", "--no-autoupdate", "--url", `http://localhost:${port}`], { stdio: ["ignore", "ignore", "pipe"] });
-  const url = await new Promise((resolve, reject) => {
-    let log = "";
-    tunnel.stderr.on("data", (chunk) => {
-      log += chunk;
-      const found = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(log);
-      if (found) resolve(found[0]);
+  let url, vite, stopping = false;
+  const stop = async (code) => {
+    if (stopping) return;
+    stopping = true;
+    tunnel.kill();
+    await vite?.close();
+    if (url && existsSync(URL_FILE) && readFileSync(URL_FILE, "utf8") === url) rmSync(URL_FILE);
+    rmSync(data, { recursive: true, force: true });
+    process.exit(code);
+  };
+  process.on("SIGINT", () => stop(0)); process.on("SIGTERM", () => stop(0));
+  try {
+    url = await new Promise((resolve, reject) => {
+      let log = "";
+      tunnel.stderr.on("data", (chunk) => {
+        log += chunk;
+        const found = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(log);
+        if (found) resolve(found[0]);
+      });
+      tunnel.on("error", reject);
+      tunnel.on("exit", () => { reject(new Error(log)); void stop(1); });
     });
-    tunnel.on("exit", () => reject(new Error(log)));
-  });
-  const vite = spawn("node_modules/.bin/vite", ["dev", "--port", port, "--strictPort"], {
-    stdio: "inherit",
-    env: Object.fromEntries([
-      ["PATH", process.env.PATH], ["HOME", process.env.HOME], ["DATA_DIR", data], ["APP_URL", url],
-      ["BETTER_AUTH_SECRET", randomBytes(32).toString("base64")], ["__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS", new URL(url).hostname],
-    ]),
-  });
+    // The server sees this shell's PATH and HOME and these, and no key the shell happens to hold.
+    for (const name of Object.keys(process.env)) if (name !== "PATH" && name !== "HOME") delete process.env[name];
+    for (const [name, value] of [["DATA_DIR", data], ["APP_URL", url], ["BETTER_AUTH_SECRET", randomBytes(32).toString("base64")]]) process.env[name] = value;
+    const { createServer } = await import("vite");
+    vite = await createServer({ server: { port: Number(port), strictPort: true, allowedHosts: [new URL(url).hostname], fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "*.{db,db-*,sqlite,csv}"] } } });
+    await vite.listen();
+  } catch (error) {
+    console.error(error);
+    return stop(1);
+  }
   writeFileSync(URL_FILE, url);
   console.log(`\nWorkbench: ${url}/components\n`);
-  const stop = () => { tunnel.kill(); vite.kill(); if (existsSync(URL_FILE) && readFileSync(URL_FILE, "utf8") === url) rmSync(URL_FILE); rmSync(data, { recursive: true, force: true }); process.exit(0); };
-  process.on("SIGINT", stop); process.on("SIGTERM", stop); vite.on("exit", stop); tunnel.on("exit", stop);
 }
 
 async function shoot(list, out = ".shots") {
@@ -46,7 +69,7 @@ async function shoot(list, out = ".shots") {
   if (!list || !base || !key) throw new Error("Needs component ids, a workbench address (serve) and BROWSERBASE_API_KEY.");
   const { chromium } = await import("playwright-core");
   const api = (path, body) => fetch(`https://api.browserbase.com/v1/sessions${path}`, { method: "POST", headers: { "X-BB-API-Key": key, "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
-  const session = await api("", { timeout: 600 });
+  const session = await api("", { timeout: 900, region: process.env.LAB_REGION ?? "us-east-1" });
   if (!session.connectUrl) throw new Error(`Browserbase opened no session: ${JSON.stringify(session)}`);
   const browser = await chromium.connectOverCDP(session.connectUrl);
   try {
@@ -71,32 +94,38 @@ async function shoot(list, out = ".shots") {
         await page.emulateMedia({ reducedMotion: "no-preference" });
         if (id.startsWith("/") || width < 700) continue;
         await page.goto(base + path, { waitUntil: "networkidle", timeout: 90_000 });
-        // Each different-looking control once: under the pointer, pressed, and focused from the keyboard.
+        // Each different-looking control once on each ground: under the pointer, pressed, and focused from the keyboard.
         const controls = page.locator("[data-specimen] :is(button, a[href], input, textarea, summary, [role=switch], [role=tab], [role=combobox])");
         const seen = new Set();
+        // The end of every transition, without waiting for a slow cloud browser to draw its way there.
+        const settled = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
+          for (const a of document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();
+          requestAnimationFrame(() => done(undefined));
+        }))));
         const cells = [];
-        for (let i = 0; i < (await controls.count()) && seen.size < 12; i++) {
+        for (let i = 0; i < (await controls.count()) && seen.size < MOST; i++) {
           const el = controls.nth(i);
-          const look = await el.evaluate((n) => n.tagName + n.className + (n.disabled ?? ""));
+          const look = await el.evaluate((n) => [n.closest("[data-stage]")?.className, n.tagName, n.className, n.disabled, n.ariaDisabled, n.ariaPressed].join("|"));
           if (seen.has(look) || !(await el.isVisible())) continue;
           seen.add(look);
           const n = String(seen.size).padStart(2, "0");
-          await el.scrollIntoViewIfNeeded();
+          await el.evaluate((n) => n.scrollIntoView({ block: "center", behavior: "instant" })); // clear of the sticky toolbar
           const box = await el.boundingBox();
           if (!box) continue;
           const clip = { x: Math.max(0, box.x - 24), y: Math.max(0, box.y - 24), width: Math.min(box.width + 48, width), height: Math.min(box.height + 48, 500) };
           const shot = async (state) => cells.push([`${n} ${state}`, (await page.screenshot({ clip })).toString("base64")]);
           await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-          await page.waitForTimeout(800); await shot("hover");
-          await page.mouse.down(); await page.waitForTimeout(300); await shot("press");
+          await settled(); await shot("hover");
+          await page.mouse.down(); await settled(); await shot("press");
           await page.mouse.move(2, 2); await page.mouse.up(); // off the control, so nothing is clicked
-          await page.keyboard.press("Tab"); await el.focus(); await page.waitForTimeout(250); await shot("focus");
+          await page.keyboard.press("Tab"); await el.focus(); await settled(); await shot("focus");
         }
+        if (seen.size === MOST) console.log(`${id}: only the first ${MOST} controls were tried; split the specimen to see the rest.`);
         // One picture of them all: a row for each control.
         const sheet = await browser.contexts()[0].newPage();
         await sheet.setViewportSize({ width: 1400, height: 800 });
         await sheet.setContent(`<body style="margin:12px;display:grid;grid-template-columns:repeat(6,auto);gap:12px;justify-content:start;font:12px sans-serif">${cells.map(([name, png]) => `<figure style="margin:0">${name}<br><img style="max-width:420px" src="data:image/png;base64,${png}"></figure>`).join("")}`);
-        await sheet.screenshot({ path: join(dir, "states.png"), fullPage: true });
+        await sheet.screenshot({ path: join(dir, `${width}-states.png`), fullPage: true });
         await sheet.close();
       }
       console.log(`${id}: ${dir}`);
