@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { cn } from "@/index";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { LoadFailedPage, StatusPage } from "@/app/layout/StatusPages";
 import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
@@ -73,7 +74,7 @@ function JoinPage() {
       <AppPage>
         <AppNav bare />
         <main id="main" tabIndex={-1} className="outline-none">
-          <div className="twc-phd">
+          <div className="twc-phd twc-phd--join">
             <div className="twc-fhead">
               <span className="twc-eyebrow">Guest · {area.name}</span>
               <h1 className="twc-display">Join as a guest.</h1>
@@ -99,15 +100,16 @@ function JoinPage() {
       <AppNav bare />
       <FormCopyProvider copy={state.copy}>
       <main id="main" tabIndex={-1} className="outline-none">
-        <div className="twc-phd">
+        <div className="twc-phd twc-phd--join">
           <div className="twc-fhead">
             <span className="twc-eyebrow">{t("Membership application")}</span>
             <h1 className="twc-display">{t("Tell us about your place in the constellation.")}</h1>
-            <p className="twc-lede">{t("Complete this application so we can learn about you, your work, and how you would like to participate in The Women’s Collective.")}</p>
+            {/* Past the first step she has read the welcome: on phones it makes way for the step itself. */}
+            <p className={cn("twc-lede", area && "max-sm:hidden")}>{t("Complete this application so we can learn about you, your work, and how you would like to participate in The Women’s Collective.")}</p>
             {free && <p className="twc-lede"><strong>{free}</strong></p>}
             <p className="twc-fmono">{t("Seven short sections. Your answers save on this device as you go.")}</p>
           </div>
-          <p className="twc-fmono twc-fhead__side">{t("psst — there’s a seat for you")}</p>
+          <p className={cn("twc-fmono twc-fhead__side", area && "max-sm:hidden")}>{t("psst — there’s a seat for you")}</p>
         </div>
         <div className="twc-fbody">
           {!area ? <AreaChoice plan={plan} /> : !plan ? <><AreaSwitch area={area} /><PlanChoice area={area.id} /></>  : plan === "guest" ? null : (

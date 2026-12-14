@@ -88,7 +88,7 @@ function UnsubscribePage() {
             <p>We won’t email you about ‘{state.label}’ emails any more.</p>
           </div>
         )}
-        <Link to="/account/notifications" className="twc-link w-fit">Choose what we email you</Link>
+        <Link to="/account/notifications" className="twc-inlink twc-hit w-fit">Choose what we email you</Link>
       </main>
       <AppFooter />
     </AppPage>

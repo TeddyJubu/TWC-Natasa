@@ -7,9 +7,10 @@ const STEPS = ["About", "Work", "Community", "Events", "Contact", "Guidelines", 
 /** The section number printed at the start of a `Section`'s index, e.g. 3 for "03 — Community connections". */
 const stepOf = (el: Element | null) => Number.parseInt(el?.closest<HTMLElement>("[data-step]")?.dataset.step ?? "", 10) || null;
 
-/** "12 of 19 required answered": what is done, not where she has scrolled to. */
-const countText = ({ answered, required }: RequiredCount) =>
-  (answered === required ? `All ${required} required answered` : `${answered} of ${required} required answered`);
+/** "12 of 19 required answered": what is done, not where she has scrolled to ("12 of 19 answered" on a phone). */
+const CountText = ({ answered, required }: RequiredCount) => (
+  <>{answered === required ? "All " : `${answered} of `}{required} <span className="max-sm:hidden">required </span>answered</>
+);
 
 /**
  * Follows the section at about a third of the way down the screen, and the focused field for keyboard and screen-reader
@@ -63,15 +64,17 @@ export function ApplicationProgress({ form, errorCount, onShowErrors }: {
   const label = `Step ${step} of ${STEPS.length}: ${STEPS[step - 1]}`;
   return (
     <div className="twc-fprogress">
-      <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+      {/* One line on phones whatever the section, so the sticky bar never changes height under her: the section's name goes
+          below 375px, and the count gives way to the answers to fix. */}
+      <div className="flex min-h-6 items-center justify-between gap-x-4 gap-y-1 sm:flex-wrap">
         <p aria-hidden className="twc-fmono flex min-w-0 gap-4">
           <span className="whitespace-nowrap">Step {String(step).padStart(2, "0")} of {STEPS.length}</span>
-          <span className="truncate text-sb-muted">{STEPS[step - 1]}</span>
+          <span className="truncate text-sb-muted max-[374px]:hidden">{STEPS[step - 1]}</span>
         </p>
         <span className="sr-only" aria-live="polite">{label}</span>
         <div className="flex shrink-0 items-center gap-4">
           {/* Not a live region: read on the way past, never announced on every keystroke. */}
-          {count && <p className="twc-fmono whitespace-nowrap">{countText(count)}</p>}
+          {count && <p className={cn("twc-fmono whitespace-nowrap", errorCount > 0 && "max-sm:hidden")}><CountText {...count} /></p>}
           {errorCount > 0 && (
             <a
               href="#application-errors"

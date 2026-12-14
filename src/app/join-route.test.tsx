@@ -677,7 +677,7 @@ describe("/join structure", () => {
   it("the progress bar counts required answers as they are given, follow-ups included", async () => {
     renderSignedOut();
     const bar = document.querySelector(".twc-fprogress")!;
-    const count = () => within(bar as HTMLElement).queryByText(/required answered$/)?.textContent;
+    const count = () => [...bar.querySelectorAll("p")].find((p) => p.textContent?.endsWith("required answered"))?.textContent;
     // 9 fields, 4 choice groups, 6 guidelines and the final confirmation; the date starts on today.
     await waitFor(() => expect(count()).toBe("1 of 20 required answered"));
     type(/^full name$/i, "Rosa Diaz");
