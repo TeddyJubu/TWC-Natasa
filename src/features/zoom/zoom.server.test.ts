@@ -5,7 +5,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { erasePerson } from "@/server/erase-person";
 import { adminCounts } from "@/features/admin/admin.server";
-import { ASKS_PER_DAY, adminZoomHosts, askToHost, decideZoomHost, withdrawZoom, zoomCalendar } from "./zoom.server";
+import { ASKS_PER_DAY, adminZoomHosts, askToHost, decideZoomHost, myZooms, withdrawZoom, zoomCalendar } from "./zoom.server";
 import { dayName, monthSpan, openMonths } from "./zoom";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -23,7 +23,9 @@ function person(who: string, name: string, tier = "member", status = "approved")
 const ask = (who: string, over: Record<string, unknown> = {}, now = NOW) => askToHost(as(who), { month: MARCH, topic: "Pricing your work", date: "", time: "", note: "", ...over }, now);
 const month = (who: string, m = MARCH, now = NOW) => zoomCalendar(as(who), now).find((x) => x.month === m)!;
 const requestOf = (who: string) => all<{ id: string }>("select id from zoom_hosts where user_id = ? order by created_at desc, rowid desc", who)[0]!.id;
-const decide = (input: Record<string, unknown>, now = NOW) => decideZoomHost(as(ADMIN), input, now);
+const statusOf = (request: unknown) => all<{ status: string }>("select status from zoom_hosts where id = ?", String(request))[0]?.status;
+/** An admin who reads the request as it is now, then answers it. */
+const decide = (input: Record<string, unknown>, now = NOW) => decideZoomHost(as(ADMIN), { was: statusOf(input.id), ...input }, now);
 type Mail = { recipient: string; subject: string; body: string; topic: string | null };
 const mails = (who: string) => all<Mail>("select recipient, subject, body, topic from outbox where recipient = ? order by id", `${who}@x.test`);
 const bells = (who: string) => all<{ kind: string; link: string }>("select kind, link from notifications where user_id = ? order by id", who);
@@ -136,7 +138,27 @@ describe("withdrawing", () => {
     expect(mails(ANA)).toEqual([]); // the unsent "You're hosting" no longer holds
     expect(mails(ADMIN).map((m) => m.subject)).toEqual(["Zoom host withdrew: Ana Lima, March 2027"]);
     expect(audit().map((a) => a.kind)).toEqual(["zoom.confirmed", "zoom.host_withdrew"]);
-    expect(() => decide({ id: requestOf(ANA), status: "confirmed" })).toThrow(/withdrawn this request/);
+    expect(() => decide({ id: requestOf(ANA), was: "confirmed", status: "confirmed" })).toThrow(/withdrawn this request/);
+  });
+
+  it("stays open to a host whose plan no longer has the calendar: her own requests, nobody else's, and the way out", () => {
+    ask(ANA, { date: "2027-03-11", time: "18:30" });
+    ask(ANA, { month: "2027-05", topic: "Saying no" });
+    ask(ANA, { month: "2027-06" });
+    ask(BEA, { topic: "Hiring" });
+    decide({ id: all<{ id: string }>("select id from zoom_hosts where user_id = ? and month = ?", ANA, MARCH)[0]!.id, status: "confirmed", date: "2027-03-18" });
+    decide({ id: all<{ id: string }>("select id from zoom_hosts where user_id = ? and month = '2027-06'", ANA)[0]!.id, status: "declined" });
+    run("update profiles set tier = 'guest' where id = ?", ANA);
+    expect(month(BEA).hosts).toMatchObject([{ name: "Ana Lima" }]); // still shown to members
+    expect(() => zoomCalendar(as(ANA), NOW)).toThrow();
+    const hers = myZooms(as(ANA), NOW);
+    expect(hers.map((z) => [z.month, z.topic, z.status, z.date])).toEqual([[MARCH, "Pricing your work", "confirmed", "2027-03-18"], ["2027-05", "Saying no", "requested", null]]);
+    withdrawZoom(as(ANA), { id: hers[0]!.id }, NOW);
+    expect(month(BEA).hosts).toEqual([]);
+    expect(myZooms(as(ANA), NOW).map((z) => z.month)).toEqual(["2027-05"]);
+    expect(myZooms(as(ANA), new Date("2027-06-02T15:00:00Z"))).toEqual([]); // a month gone by has nothing to step down from
+    expect(myZooms(as(GIA), NOW)).toEqual([]);
+    expect(() => myZooms(as(null), NOW)).toThrow("Please sign in.");
   });
 });
 
@@ -184,6 +206,26 @@ describe("the admins' answer", () => {
     expect(mails(ANA).map((m) => m.subject)).toEqual(["You're hosting a Zoom in March 2027", "The day of your Zoom: Thursday, March 18"]);
     expect(audit().map((a) => a.kind)).toEqual(["zoom.confirmed", "zoom.rescheduled"]);
     expect(() => decide({ ...yes, date: "2027-04-01" })).toThrow(/a day in March 2027/);
+  });
+
+  it("refuses an answer to a page left behind, writing and sending nothing", () => {
+    ask(ANA, { date: "2027-03-11" });
+    const request = requestOf(ANA);
+    const before = () => [statusOf(request), mails(ANA).length, bells(ANA).length, audit().length];
+    const stale = (was: string, status: string, over = {}) => {
+      const held = before();
+      expect(() => decide({ id: request, was, status, ...over })).toThrow(/answered since you opened it, so nothing was changed\. Reload/);
+      expect(before()).toEqual(held);
+    };
+    decide({ id: request, status: "declined" });
+    stale("requested", "confirmed"); // another admin said no meanwhile
+    decide({ id: request, was: "declined", status: "confirmed" }); // on purpose: a no turned into a yes
+    expect(month(BEA).hosts).toHaveLength(1);
+    stale("requested", "declined"); // and what she'd be taking back is now confirmed
+    decide({ id: request, status: "declined" });
+    stale("confirmed", "confirmed", { date: "2027-03-18" }); // the new day of a Zoom taken back
+    expect(month(BEA).hosts).toEqual([]);
+    expect(() => decide({ id: request, was: undefined, status: "confirmed" })).toThrow(/Invalid was/);
   });
 
   it("can confirm more than one host in a month", () => {

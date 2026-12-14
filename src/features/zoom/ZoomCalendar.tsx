@@ -1,6 +1,7 @@
 // The members' Zoom calendar (/zoom): a cell for each month ahead saying whether its Zoom has a host, waits on the club
 // or is open, with the way to ask for it. Her own request shows in its month, where she can withdraw it; anyone else's
-// shows only as "Waiting". The form opens in a dialog and keeps what she typed for a month if she closes it.
+// shows only as "Waiting". The form opens in a dialog and keeps what she typed for a month if she closes it, and leaving
+// the page with it unsent asks first.
 import * as React from "react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { cn } from "@/index";
@@ -8,18 +9,24 @@ import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/a
 import { Chip } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { useFocusLanding } from "@/app/layout/focus-landing";
+import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { errorMessage } from "@/features/account/helpers";
+import { useDayField } from "./day-field";
 import { useAskToHost, useWithdrawZoom } from "./queries";
-import { NOTE_MAX, TOPIC_MAX, dayName, monthName, monthSpan, type MyZoom, type ZoomMonth } from "./zoom";
+import { NOTE_MAX, TOPIC_MAX, dayName, monthName, monthSpan, type MyStandingZoom, type MyZoom, type ZoomMonth } from "./zoom";
 
 type Draft = { topic: string; date: string; time: string; note: string };
 const EMPTY: Draft = { topic: "", date: "", time: "", note: "" };
+const typed = (d: Draft | undefined) => !!d && Object.values(d).some((v) => v.trim() !== "");
+/** She can ask for the month: it is ahead, and she has no request standing in it. */
+const askable = (m: ZoomMonth) => m.open && (!m.mine || m.mine.status === "declined");
 const headingId = (month: string) => `zoom-${month}`;
 
 export function ZoomCalendar({ months }: { months: ZoomMonth[] }) {
   const [asking, setAsking] = React.useState<string | null>(null);
   const [drafts, setDrafts] = React.useState<Record<string, Draft>>({});
   const [said, setSaid] = React.useState("");
+  useUnsavedGuard(months.some((m) => askable(m) && typed(drafts[m.month])), "your Zoom request");
   // Asking and withdrawing both take away the button she pressed: focus goes to the month it was for.
   const land = useFocusLanding();
   const done = (month: string, words: string) => {
@@ -52,8 +59,7 @@ function MonthCell({ m, onAsk, onWithdrawn }: { m: ZoomMonth; onAsk: () => void;
   const name = monthName(m.month);
   const [month, year] = name.split(" ");
   const confirmed = m.hosts.length > 0;
-  const standing = m.mine && m.mine.status !== "declined";
-  const ask = m.open && !standing;
+  const ask = askable(m);
   return (
     <li className={cn("-mt-px -ml-px flex min-w-0 flex-col gap-4 border border-ink p-5", confirmed ? "twc-c-lime" : "bg-air-paper")}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -111,6 +117,48 @@ function Mine({ mine, month, onWithdrawn }: { mine: MyZoom; month: string; onWit
   );
 }
 
+/**
+ * Her own standing requests off the calendar, for a plan that no longer has it: she may still be down as a host, so she
+ * can still step down. Nothing of anyone else's, and nothing at all when she has none.
+ */
+export function MyZooms({ zooms }: { zooms: MyStandingZoom[] }) {
+  const [said, setSaid] = React.useState("");
+  const land = useFocusLanding();
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  if (zooms.length === 0 && !said) return null;
+  return (
+    <section className="mt-8 grid max-w-3xl gap-4" aria-labelledby="zoom-mine">
+      <h2 ref={heading} id="zoom-mine" tabIndex={-1} className={cn("font-serif text-[28px]/none text-ink", ring)}>Your Zooms</h2>
+      <p role="status" className="text-[15px]/[1.5] text-ink empty:hidden">{said}</p>
+      {zooms.length > 0 && (
+        <>
+          <p className="text-[15px]/[1.5] text-app-muted">{zooms.length === 1 ? "This one still stands. If you can’t host it" : "These still stand. If you can’t host one"}, tell the club here.</p>
+          <ul className="grid gap-4">
+            {zooms.map((z) => (
+              <li key={z.id} className={cn("flex min-w-0 flex-col items-start gap-3 border border-ink p-5", z.status === "confirmed" ? "twc-c-lime" : "bg-air-paper")}>
+                <div className="flex w-full flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                  <h3 className="font-serif text-2xl/none text-ink">{monthName(z.month)}</h3>
+                  {z.status === "confirmed" ? <Chip tone="ok">Confirmed</Chip> : <Chip tone="pending">Waiting on the club</Chip>}
+                </div>
+                {z.status === "confirmed" && (
+                  <div className="min-w-0 text-[15px]/[1.45] wrap-anywhere text-ink">
+                    <p><b className="font-semibold">You’re hosting:</b> {z.topic}</p>
+                    <p className="text-[13px] text-app-muted">{dayName(z.date, z.time) ?? "Day to be set"}</p>
+                  </div>
+                )}
+                <Mine
+                  mine={z} month={monthName(z.month)}
+                  onWithdrawn={() => { setSaid(`Your request for ${monthName(z.month)} is withdrawn.`); land(() => heading.current); }}
+                />
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
 function AskDialog({ month, draft, onDraft, onClose, onSent }: {
   month: string; draft: Draft; onDraft: (d: Draft) => void; onClose: () => void; onSent: () => void;
 }) {
@@ -118,6 +166,7 @@ function AskDialog({ month, draft, onDraft, onClose, onSent }: {
   const id = React.useId();
   const name = monthName(month);
   const set = (patch: Partial<Draft>) => { if (ask.isError) ask.reset(); onDraft({ ...draft, ...patch }); };
+  const dayField = useDayField(draft.date, () => set({ date: "", time: "" }));
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(560px,calc(100vw-32px))] overflow-y-auto bg-air-paper p-6 text-left text-ink shadow-air-menu backdrop:bg-black/50">
@@ -133,7 +182,7 @@ function AskDialog({ month, draft, onDraft, onClose, onSent }: {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid min-w-0 gap-1.5">
               <label htmlFor={`${id}-date`} className="air-lbl">A day you’d like (optional)</label>
-              <input id={`${id}-date`} type="date" value={draft.date} {...monthSpan(month)} required={draft.time !== ""} className={fieldClass} onChange={(e) => set({ date: e.currentTarget.value })} />
+              <input id={`${id}-date`} type="date" value={draft.date} {...monthSpan(month)} required={draft.time !== ""} className={fieldClass} {...dayField} onChange={(e) => set({ date: e.currentTarget.value })} />
             </div>
             <div className="grid min-w-0 gap-1.5">
               <label htmlFor={`${id}-time`} className="air-lbl">New York time (optional)</label>

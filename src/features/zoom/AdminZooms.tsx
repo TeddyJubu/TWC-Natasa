@@ -8,6 +8,7 @@ import { fieldClass, linkClass, primaryButton, secondaryButton } from "@/app/lay
 import { Card, Chip, InlineError } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { errorMessage } from "@/features/account/helpers";
+import { useDayField } from "./day-field";
 import { adminZoomHostsQuery, useDecideZoomHost } from "./queries";
 import { dayName, monthName, monthSpan, type AdminZoomHost } from "./zoom";
 
@@ -17,6 +18,9 @@ const TIER: Record<string, string> = { guest: "Guest", member: "Member", busines
 export function ZoomHostsPanel() {
   const query = useQuery(adminZoomHostsQuery);
   const list = query.data;
+  // Here and not in the row: a refusal often means another admin has answered, and the row it belongs to then moves or goes.
+  const decide = useDecideZoomHost();
+  const refused = decide.isError ? { id: decide.variables.id, message: errorMessage(decide.error) } : null;
   const groups: [string, AdminZoomHost[]][] = list ? [
     ["Waiting on you", list.filter((z) => z.status === "requested")],
     ["Confirmed", list.filter((z) => z.status === "confirmed" && !z.past)],
@@ -25,12 +29,13 @@ export function ZoomHostsPanel() {
   return (
     <Card id="zoom" title="Zoom hosts" subtitle={<>Confirming doesn’t add an event. <Link to="/admin/events/new" className={linkClass}>Add the event in Events</Link> when you’re ready.</>}>
       {query.isError && <InlineError message={list ? "We couldn’t load the latest Zoom requests right now." : "We couldn’t load Zoom requests right now."} onRetry={() => void query.refetch()} />}
+      {refused && !list?.some((z) => z.id === refused.id) && <p role="alert" className="pt-4 text-sm text-danger">{refused.message}</p>}
       {!list ? (query.isError ? null : <p role="status" className="py-4 text-sm text-app-muted">Loading Zoom requests…</p>)
         : list.length === 0 ? <p className="py-4 text-[15px] text-app-muted">No one has asked to host a Zoom yet. Members ask on <Link to="/zoom" className={linkClass}>the Zoom calendar</Link>.</p>
         : groups.filter(([, rows]) => rows.length > 0).map(([title, rows]) => (
           <section key={title} aria-label={title}>
             <h3 className="pt-5 font-display text-lg text-ink">{title}</h3>
-            <ul className="divide-y divide-app-rule">{rows.map((z) => <li key={z.id}><Request z={z} rivals={list.filter((o) => o.month === z.month && o.id !== z.id && o.status !== "declined").length} /></li>)}</ul>
+            <ul className="divide-y divide-app-rule">{rows.map((z) => <li key={z.id}><Request z={z} decide={decide} refused={refused?.id === z.id ? refused.message : null} rivals={list.filter((o) => o.month === z.month && o.id !== z.id && o.status !== "declined").length} /></li>)}</ul>
           </section>
         ))}
     </Card>
@@ -38,8 +43,7 @@ export function ZoomHostsPanel() {
 }
 
 /** One request: who and what, the day she'd like, and the answer. `rivals`: others standing for the same month. */
-function Request({ z, rivals }: { z: AdminZoomHost; rivals: number }) {
-  const decide = useDecideZoomHost();
+function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: number; decide: ReturnType<typeof useDecideZoomHost>; refused: string | null }) {
   const id = React.useId();
   const [day, setDay] = React.useState<{ date: string; time: string } | null>(null);
   const confirmed = z.status === "confirmed";
@@ -47,6 +51,7 @@ function Request({ z, rivals }: { z: AdminZoomHost; rivals: number }) {
   const { date, time } = day ?? held;
   const moved = date !== held.date || time !== held.time;
   const month = monthName(z.month);
+  const dayField = useDayField(date, () => setDay({ date: "", time: "" }));
   const wish = dayName(z.preferredDate, z.preferredTime);
   const canConfirm = !z.past && z.active;
   const when = dayName(date || null, time || null);
@@ -56,7 +61,7 @@ function Request({ z, rivals }: { z: AdminZoomHost; rivals: number }) {
       : confirmed ? `Change the day of ${z.name}’s ${month} Zoom? It will be ${when ?? "open again"}, and we email her.`
       : `Confirm ${z.name} to host in ${month}? ${when ? `The day is ${when}.` : "No day is set yet."} Members see her name and topic, and we email her.`;
     const label = status === "declined" ? (confirmed ? "Take back" : "Decline") : confirmed ? "Change the day" : "Confirm";
-    if (await askConfirm(question, label, status === "declined")) decide.mutate({ id: z.id, status, ...(status === "confirmed" && { date, time }) }, { onSuccess: () => setDay(null) });
+    if (await askConfirm(question, label, status === "declined")) decide.mutate({ id: z.id, was: z.status, status, ...(status === "confirmed" && { date, time }) }, { onSuccess: () => setDay(null) });
   };
   return (
     <article aria-labelledby={`${id}-name`} className="flex flex-col gap-3.5 py-5">
@@ -73,12 +78,15 @@ function Request({ z, rivals }: { z: AdminZoomHost; rivals: number }) {
         </div>
         <Chip tone={confirmed ? "ok" : z.status === "requested" ? "pending" : "no"}>{z.status}</Chip>
       </div>
-      {decide.isError && <p role="alert" className="text-sm text-danger">{errorMessage(decide.error)}</p>}
+      {refused && <p role="alert" className="text-sm text-danger">{refused}</p>}
       {canConfirm && z.status !== "declined" && (
         <div className="flex flex-wrap items-end gap-3">
           <div className="grid gap-1.5">
             <label htmlFor={`${id}-date`} className="air-lbl">Day (optional)</label>
-            <input id={`${id}-date`} type="date" value={date} {...monthSpan(z.month)} className={fieldClass} onChange={(e) => setDay({ date: e.currentTarget.value, time })} />
+            <input
+              id={`${id}-date`} type="date" value={date} {...monthSpan(z.month)} className={fieldClass}
+              {...dayField} onChange={(e) => setDay({ date: e.currentTarget.value, time })}
+            />
           </div>
           <div className="grid gap-1.5">
             <label htmlFor={`${id}-time`} className="air-lbl">New York time (optional)</label>

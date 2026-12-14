@@ -117,7 +117,9 @@ On `AirShell`, `noindex`, with Calendar the current nav link and the link tabs E
 - **Waiting on the club**: a butter chip. Someone else's request says only that someone has asked, with the outline "Ask to host" (the club chooses); her own shows her topic and day and "Withdraw my request".
 - **Confirmed**: the acid field with an ink chip; topic, host and day once set. Her own says "(you)" and offers "I can't host after all". A further request waiting on the same month adds the butter chip "Another waiting".
 
-Asking is a centred dialog: the topic, then an optional day (held to the month), New York time and note. Withdrawing asks first in `askConfirm`. After either, focus goes to the month's heading and a status line says what happened. No copy names a weekday or how many Zooms a month has.
+Asking is a centred dialog: the topic, then an optional day (held to the month), New York time and note. A day cleared takes its time with it when she leaves the field (here and on the admin's list). What she typed for a month stays if she closes the dialog, and leaving the page with it unsent asks first (`useUnsavedGuard`). Withdrawing asks first in `askConfirm`. After either, focus goes to the month's heading and a status line says what happened. No copy names a weekday or how many Zooms a month has.
+
+A plan without the benefit gets the locked notice and no calendar; if she still has a request standing, "Your Zooms" under it lists only hers, with the same chips, field and way out.
 
 The admin's list (`/admin/zoom`) is grouped Waiting on you, then the confirmed and the answered; each waiting row has its day and time fields, the ink Confirm and the outline Decline, and the card's head says that confirming adds no event, with the link that does.
 

@@ -15,6 +15,8 @@ export type ZoomStatus = "requested" | "confirmed" | "declined" | "withdrawn";
 export type ZoomHost = { id: string; name: string; topic: string; date: string | null; time: string | null; mine: boolean };
 /** Her own standing request (or the club's no to it) for a month: the day and time she asked for, or the club's once confirmed. */
 export type MyZoom = { id: string; topic: string; note: string; date: string | null; time: string | null; status: "requested" | "confirmed" | "declined" };
+/** Her standing request with its month, as she reads it off the calendar too (her plan no longer has it). */
+export type MyStandingZoom = MyZoom & { month: string };
 /**
  * One month. `open`: she can ask for it (the twelve months ahead; this month only shows what is settled). `waiting`:
  * someone has asked and the club hasn't answered, never who or how many.

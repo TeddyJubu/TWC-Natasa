@@ -9,7 +9,11 @@ vi.mock("@/app/layout/confirm", async (orig) => ({ ...(await orig<object>()), as
 vi.mock("@/features/zoom/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
-vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
+const guard = vi.hoisted(() => ({ opts: undefined as { disabled?: boolean; enableBeforeUnload?: boolean } | undefined }));
+vi.mock("@tanstack/react-router", async (orig) => ({
+  ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs,
+  useBlocker: (opts: typeof guard.opts) => { guard.opts = opts; return { status: "idle" }; },
+}));
 
 import { fake } from "@/test/fake-fns";
 import { Refusal } from "@/app/refusal";
@@ -30,6 +34,7 @@ const months: ZoomMonth[] = [
   blank("2027-03", { waiting: true }),
   blank("2027-04", { hosts: [{ id: "z2", name: "Bea Ruiz", topic: "Hiring", date: null, time: null, mine: false }] }),
 ];
+const locked = () => new Refusal("Speak, host or pitch an idea comes with Member. Become a Member.", 403, "TIER_LOCKED");
 const member = { signedIn: true, member: true, admin: false };
 const open = (over: { viewer?: unknown; months?: unknown } = {}) => renderWithQueries(<Page />, [
   [["viewer"], over.viewer ?? member],
@@ -94,6 +99,28 @@ describe("/zoom", () => {
     expect((await screen.findByLabelText("What’s it about?") as HTMLInputElement).value).toBe("Saying no");
   });
 
+  it("asks before an unsent request is lost, closed form or not, and no longer once it is sent or emptied", async () => {
+    open();
+    const asks = () => [guard.opts?.disabled, guard.opts?.enableBeforeUnload];
+    expect(asks()).toEqual([true, false]);
+    fireEvent.click(cell(/January/).getByRole("button", { name: /Ask to host/ }));
+    const topic = await screen.findByLabelText("What’s it about?");
+    expect(asks()).toEqual([true, false]);
+    fireEvent.change(topic, { target: { value: "Saying no" } });
+    expect(asks()).toEqual([false, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(asks()).toEqual([false, true]);
+    fireEvent.click(cell(/January/).getByRole("button", { name: /Ask to host/ }));
+    fireEvent.change(await screen.findByLabelText("What’s it about?"), { target: { value: " " } });
+    expect(asks()).toEqual([true, false]);
+    fireEvent.change(screen.getByLabelText("What’s it about?"), { target: { value: "Saying yes" } });
+    fake.results = [undefined, [blank("2027-01", { waiting: true, mine })]];
+    fireEvent.click(screen.getByRole("button", { name: "Send my request" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(asks()).toEqual([true, false]);
+  });
+
   it("withdraws her own request once she says so", async () => {
     open();
     fake.results = [undefined, [blank("2027-02")]];
@@ -109,9 +136,26 @@ describe("/zoom", () => {
     expect(screen.getByText(/unlocks once you’re welcomed in/)).toBeTruthy();
     expect(fake.calls).toEqual([]);
     cleanup();
-    fake.results = [new Refusal("Speak, host or pitch an idea comes with Member. Become a Member.", 403, "TIER_LOCKED")];
+    fake.results = [locked(), []];
     open({ months: null });
     expect((await screen.findByRole("link", { name: "Become a Member." })).getAttribute("href")).toBe("/membership");
+    expect(screen.queryByRole("heading", { name: "Your Zooms" })).toBeNull();
+  });
+
+  it("lets a confirmed host whose plan no longer has the calendar step down, without showing her the calendar", async () => {
+    fake.results = [locked(), [{ month: "2027-03", ...mine, date: "2027-03-11", status: "confirmed" }]];
+    open({ months: null });
+    const hers = within(await screen.findByRole("region", { name: "Your Zooms" }));
+    expect(hers.getByText("Pricing your work", { exact: false }).textContent).toBe("You’re hosting: Pricing your work");
+    expect(hers.getByText("Thursday, March 11, 6:30 PM New York time")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Ask to host/ })).toBeNull();
+    fake.results = [undefined, locked(), []];
+    fireEvent.click(hers.getByRole("button", { name: "I can’t host after all for March 2027" }));
+    expect(await screen.findByText("Your request for March 2027 is withdrawn.")).toBeTruthy();
+    expect(fake.calls[2]).toEqual(["withdrawZoomFn", { id: "z1" }]);
+    expect(confirm.mock.calls[0]![0]).toMatch(/^Step down from hosting in March 2027\?/);
+    expect(hers.queryByRole("button")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Your Zooms" })));
   });
 });
 
@@ -133,7 +177,7 @@ describe("/admin/zoom", () => {
     fireEvent.change(ana.getByLabelText("Day (optional)"), { target: { value: "2027-03-18" } });
     fake.results = [undefined, [request({ status: "confirmed", date: "2027-03-18", time: "18:30" })]];
     fireEvent.click(ana.getByRole("button", { name: "Confirm Ana Lima’s March 2027 Zoom" }));
-    await waitFor(() => expect(fake.calls[0]).toEqual(["decideZoomHostFn", { id: "z1", status: "confirmed", date: "2027-03-18", time: "18:30" }]));
+    await waitFor(() => expect(fake.calls[0]).toEqual(["decideZoomHostFn", { id: "z1", was: "requested", status: "confirmed", date: "2027-03-18", time: "18:30" }]));
     expect(confirm.mock.calls[0]![0]).toMatch(/Confirm Ana Lima to host in March 2027\? The day is Thursday, March 18, 6:30 PM/);
     expect(await screen.findByRole("region", { name: "Confirmed" })).toBeTruthy();
   });
@@ -146,8 +190,45 @@ describe("/admin/zoom", () => {
     expect(fake.calls).toEqual([]);
     fake.results = [undefined, []];
     fireEvent.click(screen.getByRole("button", { name: /^Decline/ }));
-    await waitFor(() => expect(fake.calls[0]).toEqual(["decideZoomHostFn", { id: "z1", status: "declined" }]));
+    await waitFor(() => expect(fake.calls[0]).toEqual(["decideZoomHostFn", { id: "z1", was: "requested", status: "declined" }]));
     expect(await screen.findByText(/No one has asked to host a Zoom yet/)).toBeTruthy();
+  });
+
+  it("clears the time with the day, once she leaves the field, and keeps it while she is still typing", async () => {
+    panel([request({ status: "confirmed", date: "2027-03-11", time: "18:30" })]);
+    const day = screen.getByLabelText("Day (optional)"), time = screen.getByLabelText("New York time (optional)") as HTMLInputElement;
+    fireEvent.focus(day);
+    fireEvent.change(day, { target: { value: "" } }); // a day half typed reads as none too
+    expect(time.value).toBe("18:30");
+    fireEvent.change(day, { target: { value: "2027-03-18" } });
+    fireEvent.blur(day);
+    expect(time.value).toBe("18:30");
+    fireEvent.focus(day);
+    fireEvent.change(day, { target: { value: "" } });
+    fireEvent.blur(day);
+    expect(time.value).toBe("");
+    fake.results = [undefined, [request({ status: "confirmed" })]];
+    fireEvent.click(screen.getByRole("button", { name: /^Save the day/ }));
+    await waitFor(() => expect(fake.calls[0]).toEqual(["decideZoomHostFn", { id: "z1", was: "confirmed", status: "confirmed", date: "", time: "" }]));
+  });
+
+  it("sends what she was looking at, and keeps the refusal on screen when the row moves or goes", async () => {
+    panel([request({ status: "confirmed", date: "2027-03-11" })]);
+    const save = () => {
+      fireEvent.change(screen.getByLabelText("Day (optional)"), { target: { value: "2027-03-18" } });
+      fireEvent.click(screen.getByRole("button", { name: /^Save the day/ }));
+    };
+    fake.results = [new Refusal("This request is now declined.", 409, "CONFLICT"), [request({ status: "declined" })]];
+    save();
+    const past = within(await screen.findByRole("region", { name: "Past and declined" }));
+    expect(fake.calls[0]).toMatchObject(["decideZoomHostFn", { was: "confirmed", status: "confirmed", date: "2027-03-18" }]);
+    expect(past.getByRole("alert").textContent).toBe("This request is now declined.");
+    // Confirming it now is her own choice, made on what it says.
+    fake.results = [new Refusal("She has withdrawn this request.", 409, "CONFLICT"), []];
+    fireEvent.click(past.getByRole("button", { name: /^Confirm/ }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("She has withdrawn this request."));
+    expect(fake.calls[2]).toMatchObject(["decideZoomHostFn", { was: "declined", status: "confirmed" }]);
+    expect(screen.queryByRole("article")).toBeNull();
   });
 
   it("offers Save the day on a confirmed one only once it moves, and only Decline where confirming can't be", () => {

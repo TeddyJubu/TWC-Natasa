@@ -15,7 +15,7 @@ import { retireEmails } from "@/server/outbox";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { shiftMonth } from "@/features/cal/time";
 import {
-  MONTHS_AHEAD, NOTE_MAX, TOPIC_MAX, monthName, openMonths, thisMonth, type AdminZoomHost, type ZoomMonth, type ZoomStatus,
+  MONTHS_AHEAD, NOTE_MAX, TOPIC_MAX, monthName, openMonths, thisMonth, type AdminZoomHost, type MyStandingZoom, type MyZoom, type ZoomMonth, type ZoomStatus,
 } from "./zoom";
 import { adminZoomMail, adminZoomWithdrawnMail, zoomConfirmedMail, zoomDayMail, zoomDeclinedMail, zoomTakenBackMail } from "./zoom-mail";
 
@@ -41,6 +41,25 @@ const gone = () => new AccessError("We couldn’t find that request. It may have
 
 // ---- A member's side ----
 
+/** Her own request as she reads it: the day she asked for, or the club's once confirmed. */
+function ownOf(r: Row): MyZoom {
+  const settled = r.status === "confirmed";
+  return {
+    id: r.id, topic: r.topic, note: r.note, status: r.status as MyZoom["status"],
+    date: settled ? r.zoom_date : r.preferred_date, time: settled ? r.zoom_time : r.preferred_time,
+  };
+}
+
+/**
+ * Her own standing requests from this month on, and nothing of anyone else's. Her tier isn't asked: a host who has since
+ * moved to a plan without the calendar is still shown to members, so she must still find her way out (withdrawZoom).
+ */
+export function myZooms({ db, actor }: Ctx, now = new Date()): MyStandingZoom[] {
+  const me = requireSession(actor);
+  return (db.prepare("select * from zoom_hosts where user_id = ? and month >= ? and status in ('requested', 'confirmed') order by month").all(me.id, thisMonth(now)) as Row[])
+    .map((r) => ({ month: r.month, ...ownOf(r) }));
+}
+
 /** The twelve months ahead, each with its confirmed hosts, whether it waits on the club, and her own request; this month first when it holds one. */
 export function zoomCalendar({ db, actor }: Ctx, now = new Date()): ZoomMonth[] {
   const me = requireFeature(db, actor, "speakHostPitch");
@@ -52,16 +71,12 @@ export function zoomCalendar({ db, actor }: Ctx, now = new Date()): ZoomMonth[] 
     const hers = here.filter((r) => r.user_id === me.id);
     // Her standing request, else the club's last no.
     const mine = hers.find((r) => r.status === "requested" || r.status === "confirmed") ?? hers.sort((a, b) => b.created_at - a.created_at)[0];
-    const settled = mine?.status === "confirmed";
     return {
       month, open: month !== current, waiting: here.some((r) => r.status === "requested" && r.active === 1),
       // A host who has left the Collective isn't shown.
       hosts: here.filter((r) => r.status === "confirmed" && r.active === 1)
         .map((r) => ({ id: r.id, name: nameOf(r.name), topic: r.topic, date: r.zoom_date, time: r.zoom_time, mine: r.user_id === me.id })),
-      mine: mine ? {
-        id: mine.id, topic: mine.topic, note: mine.note, status: mine.status as "requested" | "confirmed" | "declined",
-        date: settled ? mine.zoom_date : mine.preferred_date, time: settled ? mine.zoom_time : mine.preferred_time,
-      } : null,
+      mine: mine ? ownOf(mine) : null,
     };
   });
   const [first, ...ahead] = months as [ZoomMonth, ...ZoomMonth[]];
@@ -151,7 +166,9 @@ type Decided = "zoom.confirmed" | "zoom.rescheduled" | "zoom.declined" | "zoom.t
 export type ZoomPlan = { row: Asked; status: "confirmed" | "declined"; date: string | null; time: string | null; kind: Decided | null };
 
 /**
- * What an admin's answer would do, refused as it would be; it writes nothing (Eve's card reads it too). Left out, the
+ * What an admin's answer would do, refused as it would be; it writes nothing (Eve's card reads it too). `was` is the
+ * status the admin was looking at: if another answer came in since, hers was to something else (a new day for a Zoom
+ * that has been taken back would put it on again), so it is refused and she looks again. Left out, the
  * day is the one the member asked for, or a confirmed one's own; `""` or null is no day. `kind` is null when nothing
  * would change.
  */
@@ -159,9 +176,11 @@ export function zoomPlan(db: DB, input: unknown, now = new Date()): ZoomPlan {
   if (!isObject(input)) throw bad("request");
   const id = str(input.id, "request", 64);
   const status = oneOf(input.status, ["confirmed", "declined"] as const, "status");
+  const was = oneOf(input.was, ["requested", "confirmed", "declined"] as const, "was");
   const row = asked(db, id);
   if (!row) throw gone();
   if (row.status === "withdrawn") throw new AccessError("She has withdrawn this request. Reload the page.", 409);
+  if (row.status !== was) throw new AccessError(`This request is now ${row.status}: it was answered since you opened it, so nothing was changed. Reload the page and look again.`, 409);
   if (status === "declined") {
     return { row, status, date: null, time: null, kind: row.status === "declined" ? null : row.status === "confirmed" ? "zoom.taken_back" : "zoom.declined" };
   }

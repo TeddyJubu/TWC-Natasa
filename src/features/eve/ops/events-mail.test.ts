@@ -152,7 +152,7 @@ describe("answering a request to host a Zoom", () => {
   });
 
   it("names her, the month, the topic and the day, never her note, and confirms through the page's function", async () => {
-    const shown = await cardOf("set_zoom_host", { id: ZOOM, status: "confirmed" });
+    const shown = await cardOf("set_zoom_host", { id: ZOOM, was: "requested", status: "confirmed" });
     expect(shown).toMatchObject({
       target: `Rosa Member <rosa@x.test>’s request to host a Zoom in ${monthName(month)}: “Pricing your work”`,
       rows: [{ label: "Request", before: "requested", after: "confirmed" }, { label: "Day", before: "Not set", after: wish }],
@@ -166,12 +166,20 @@ describe("answering a request to host a Zoom", () => {
     expect(JSON.parse(audit("zoom.confirmed")[0]!.detail)).toMatchObject({ month, via: "eve", proposal: shown.id });
   });
 
+  it("runs nothing when another admin has answered since: not at Confirm, and not from what Eve read before", async () => {
+    const shown = await cardOf("set_zoom_host", { id: ZOOM, was: "requested", status: "confirmed" });
+    db.prepare("update zoom_hosts set status = 'declined' where id = ?").run(ZOOM);
+    await expect(confirm(shown.id)).rejects.toThrow(/can’t be confirmed: This request is now declined/);
+    await expect(propose(ctx(), "set_zoom_host", { id: ZOOM, was: "confirmed", status: "confirmed", date: `${month}-12` })).rejects.toThrow(/now declined/);
+    expect(standing()).toMatchObject({ status: "declined" });
+  });
+
   it("offers only Dismiss when nothing would change, and gives no card for a day outside the month or an unknown request", async () => {
     db.prepare("update zoom_hosts set status = 'declined' where id = ?").run(ZOOM);
-    expect((await cardOf("set_zoom_host", { id: ZOOM, status: "declined" }))).toMatchObject({ nothing: true, emails: "" });
-    await expect(propose(ctx(), "set_zoom_host", { id: ZOOM, status: "confirmed", date: "2020-01-01" })).rejects.toThrow(/Please pick a day in/);
-    await expect(propose(ctx(), "set_zoom_host", { id: "nope", status: "confirmed" })).rejects.toMatchObject({ status: 404 });
-    await expect(propose(ctx(), "set_zoom_host", { id: ZOOM, status: "confirmed", topic: "Mine" })).rejects.toThrow("This change doesn’t take “topic”.");
+    expect((await cardOf("set_zoom_host", { id: ZOOM, was: "declined", status: "declined" }))).toMatchObject({ nothing: true, emails: "" });
+    await expect(propose(ctx(), "set_zoom_host", { id: ZOOM, was: "declined", status: "confirmed", date: "2020-01-01" })).rejects.toThrow(/Please pick a day in/);
+    await expect(propose(ctx(), "set_zoom_host", { id: "nope", was: "requested", status: "confirmed" })).rejects.toMatchObject({ status: 404 });
+    await expect(propose(ctx(), "set_zoom_host", { id: ZOOM, was: "declined", status: "confirmed", topic: "Mine" })).rejects.toThrow("This change doesn’t take “topic”.");
   });
 });
 

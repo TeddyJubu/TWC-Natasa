@@ -42,7 +42,7 @@ import { introduce, introductionChoices } from "@/features/introductions/introdu
 import { bookCoffee } from "@/features/coffee/coffee.server";
 import { draftFor, helperState, youBothSummary } from "@/features/lexicon-ai/lexicon-ai.server";
 import { adminHighlights, clearHighlight, pickHighlight } from "@/features/highlights/highlights.server";
-import { adminZoomHosts, askToHost, decideZoomHost, withdrawZoom, zoomCalendar } from "@/features/zoom/zoom.server";
+import { adminZoomHosts, askToHost, decideZoomHost, myZooms, withdrawZoom, zoomCalendar } from "@/features/zoom/zoom.server";
 import { myEntitlements } from "@/features/membership/membership.server";
 import { marketTab, ownMarket, removeMarketItem, saveMarketItem } from "@/features/market/market.server";
 import {
@@ -1094,9 +1094,10 @@ describe("zoom calendar", () => {
       throwsAccess(() => askToHost(who, { month: "2099-01", topic: "Mine" }));
     }
     throwsAccess(() => withdrawZoom(anon(), { id: "x" }));
+    throwsAccess(() => myZooms(anon()));
     for (const who of [anon(), as(C), as(B)]) {
       throwsAccess(() => adminZoomHosts(who));
-      throwsAccess(() => decideZoomHost(who, { id: "x", status: "confirmed" }));
+      throwsAccess(() => decideZoomHost(who, { id: "x", was: "requested", status: "confirmed" }));
     }
     expect(get<{ n: number }>("select count(*) as n from zoom_hosts").n).toBe(0);
     expect(zoomCalendar(as(A))).toHaveLength(12);
