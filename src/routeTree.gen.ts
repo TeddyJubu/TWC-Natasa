@@ -50,6 +50,7 @@ import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedDirectoryRouteImport } from './routes/_authenticated/directory'
 import { Route as AuthenticatedFeedRouteImport } from './routes/_authenticated/feed'
 import { Route as AuthenticatedMyArticlesRouteImport } from './routes/_authenticated/my-articles'
+import { Route as AuthenticatedZoomRouteImport } from './routes/_authenticated/zoom'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiApplicationsRouteImport } from './routes/api/applications'
 import { Route as ApiArticlesRouteImport } from './routes/api/articles'
@@ -310,6 +311,11 @@ const AuthenticatedFeedRoute = AuthenticatedFeedRouteImport.update({
 const AuthenticatedMyArticlesRoute = AuthenticatedMyArticlesRouteImport.update({
   id: '/my-articles',
   path: '/my-articles',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedZoomRoute = AuthenticatedZoomRouteImport.update({
+  id: '/zoom',
+  path: '/zoom',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const ApiSplatRoute = ApiSplatRouteImport.update({
@@ -648,6 +654,7 @@ export interface FileRoutesByFullPath {
   '/directory': typeof AuthenticatedDirectoryRoute
   '/feed': typeof AuthenticatedFeedRoute
   '/my-articles': typeof AuthenticatedMyArticlesRoute
+  '/zoom': typeof AuthenticatedZoomRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
   '/api/articles': typeof ApiArticlesRoute
@@ -746,6 +753,7 @@ export interface FileRoutesByTo {
   '/directory': typeof AuthenticatedDirectoryRoute
   '/feed': typeof AuthenticatedFeedRoute
   '/my-articles': typeof AuthenticatedMyArticlesRoute
+  '/zoom': typeof AuthenticatedZoomRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
   '/api/articles': typeof ApiArticlesRoute
@@ -847,6 +855,7 @@ export interface FileRoutesById {
   '/_authenticated/directory': typeof AuthenticatedDirectoryRoute
   '/_authenticated/feed': typeof AuthenticatedFeedRoute
   '/_authenticated/my-articles': typeof AuthenticatedMyArticlesRoute
+  '/_authenticated/zoom': typeof AuthenticatedZoomRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
   '/api/articles': typeof ApiArticlesRoute
@@ -947,6 +956,7 @@ export interface FileRouteTypes {
     | '/directory'
     | '/feed'
     | '/my-articles'
+    | '/zoom'
     | '/api/$'
     | '/api/applications'
     | '/api/articles'
@@ -1045,6 +1055,7 @@ export interface FileRouteTypes {
     | '/directory'
     | '/feed'
     | '/my-articles'
+    | '/zoom'
     | '/api/$'
     | '/api/applications'
     | '/api/articles'
@@ -1145,6 +1156,7 @@ export interface FileRouteTypes {
     | '/_authenticated/directory'
     | '/_authenticated/feed'
     | '/_authenticated/my-articles'
+    | '/_authenticated/zoom'
     | '/api/$'
     | '/api/applications'
     | '/api/articles'
@@ -1578,6 +1590,13 @@ declare module '@tanstack/react-router' {
       path: '/my-articles'
       fullPath: '/my-articles'
       preLoaderRoute: typeof AuthenticatedMyArticlesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/zoom': {
+      id: '/_authenticated/zoom'
+      path: '/zoom'
+      fullPath: '/zoom'
+      preLoaderRoute: typeof AuthenticatedZoomRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/api/$': {
@@ -2017,6 +2036,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDirectoryRoute: typeof AuthenticatedDirectoryRoute
   AuthenticatedFeedRoute: typeof AuthenticatedFeedRoute
   AuthenticatedMyArticlesRoute: typeof AuthenticatedMyArticlesRoute
+  AuthenticatedZoomRoute: typeof AuthenticatedZoomRoute
   AuthenticatedAccountBillingRoute: typeof AuthenticatedAccountBillingRoute
   AuthenticatedAccountNotificationsRoute: typeof AuthenticatedAccountNotificationsRoute
 }
@@ -2028,6 +2048,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDirectoryRoute: AuthenticatedDirectoryRoute,
   AuthenticatedFeedRoute: AuthenticatedFeedRoute,
   AuthenticatedMyArticlesRoute: AuthenticatedMyArticlesRoute,
+  AuthenticatedZoomRoute: AuthenticatedZoomRoute,
   AuthenticatedAccountBillingRoute: AuthenticatedAccountBillingRoute,
   AuthenticatedAccountNotificationsRoute:
     AuthenticatedAccountNotificationsRoute,

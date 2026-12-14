@@ -11,6 +11,8 @@ export function useWaiting() {
   const applications = useQuery(adminApplicationsQuery);
   const reviews = useQuery(adminReviewsQuery);
   const bookings = useQuery(adminBookingsQuery);
+  // Home shows no more of the Zoom requests than how many wait, which the sidebar's counts already say.
+  const zoom = useQuery(adminCountsQuery);
   // null until a list has loaded, so "not known yet" never reads as "nothing waiting".
   const counts: Partial<Record<AdminSection, number | null>> = {
     inbox: inbox.data?.filter((m) => m.status === "new").length ?? null,
@@ -18,8 +20,9 @@ export function useWaiting() {
     applications: applications.data?.filter(isWaiting).length ?? null,
     reviews: reviews.data?.length ?? null,
     bookings: bookings.data?.filter((b) => b.status === "requested").length ?? null,
+    zoom: zoom.data?.zoom ?? null,
   };
-  return { inbox, applications, reviews, bookings, counts };
+  return { inbox, applications, reviews, bookings, zoom, counts };
 }
 
 /** Admin Mail is set up: its tab and Reply by email show only then. */
@@ -28,5 +31,5 @@ export const useMailOn = (): boolean => useQuery(adminCountsQuery).data?.mail ==
 /** The sidebar's badges: null until the counts have loaded, so "not known yet" never reads as "nothing waiting". */
 export function useWaitingCounts(): Partial<Record<AdminSection, number | null>> {
   const counts = useQuery(adminCountsQuery).data;
-  return { inbox: counts?.inbox ?? null, applications: counts?.applications ?? null, reviews: counts?.reviews ?? null, bookings: counts?.bookings ?? null };
+  return { inbox: counts?.inbox ?? null, applications: counts?.applications ?? null, reviews: counts?.reviews ?? null, bookings: counts?.bookings ?? null, zoom: counts?.zoom ?? null };
 }

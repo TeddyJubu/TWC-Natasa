@@ -8,10 +8,12 @@ import {
   ActivityPanel, AdminSearch, ApplicationsPanel, BookingsPanel, InboxPanel, MemberReviewsPanel, MembersPanel,
   NeighborhoodsPanel, NewsletterPanel, SpotlightPanel,
 } from "@/features/admin/panels";
+import { PhotosPanel } from "@/features/admin/PhotosPanel";
 import { AppointmentsPanel, GatheringsPanel } from "@/features/cal/admin-ui";
 import { WeeklyQuestionPanel } from "@/features/weekly/AdminWeekly";
 import { HighlightsPanel } from "@/features/highlights/AdminHighlights";
 import { GuestWaiverPanel } from "@/features/guest-invites/AdminGuestWaiver";
+import { ZoomHostsPanel } from "@/features/zoom/AdminZooms";
 import { MailPanel } from "@/features/mail/MailPanel";
 import { adminCountsQuery } from "@/features/admin/queries";
 
@@ -27,6 +29,7 @@ const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ 
   reviews: { intro: "Members’ answers to their review links. Apply what they ask on their profile, then mark it handled.", Panel: MemberReviewsPanel },
   bookings: { intro: "Headshot sessions members have asked for. Confirm or decline each one.", Panel: BookingsPanel },
   members: { intro: "Every member profile: approve or decline, fix a neighborhood, send a review or Spotlight link.", Panel: MembersPanel, search: true },
+  photos: { intro: "Members’ portraits: add several at once, or change one person’s.", Panel: PhotosPanel },
   newsletter: { intro: "Who is on the newsletter list. Read-only here; Beehiiv holds the list itself.", Panel: NewsletterPanel, search: true },
   spotlight: { intro: "Answers to the weekly Spotlight, sent and imported.", Panel: SpotlightPanel },
   highlights: { intro: "Monday Highlights: pick a member with a full star for each Monday and copy her facts. Nothing is sent from here.", Panel: HighlightsPanel },
@@ -34,6 +37,7 @@ const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ 
   guests: { intro: "The waiver a member’s invited guest accepts. While it is empty, Bring a guest is off and shows nowhere.", Panel: GuestWaiverPanel },
   events: { intro: "The calendar, kept in Cal: add an event, change or cancel it, and see who’s coming.", Panel: GatheringsPanel },
   appointments: { intro: "Bookable appointments in Cal: who has booked, and the types people can book.", Panel: AppointmentsPanel },
+  zoom: { intro: "Members who asked to host one of the club’s Zooms. Confirm or decline each one; members see the confirmed ones on the Zoom calendar.", Panel: ZoomHostsPanel },
   neighborhoods: { intro: "The neighborhoods members choose from, with their colours and logos.", Panel: NeighborhoodsPanel },
   activity: { intro: "Everything admins and the site have recorded, newest first: decisions, notes, tiers, cohorts, removals and more. It can’t be edited.", Panel: ActivityPanel, search: true, hint: "A name or anything the line says" },
 };

@@ -9,6 +9,7 @@ import { removeApplication } from "@/features/admin/remove-application.server";
 import { IMPORT_CLAIMED, removeImportedMember } from "@/features/admin/remove-import.server";
 import { ADMIN_NOT_REMOVED, removeMember } from "@/features/admin/remove.server";
 import { removeMessage } from "@/features/admin/remove-message.server";
+import { NO_PHOTO, photoTarget, removeMemberPhoto } from "@/features/admin/member-photo.server";
 import { adminRegistered2026, setFoundingCohort, setNonprofitVerified, setTierSource, toChange } from "@/features/admin/standing.server";
 import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { setMemberTier } from "@/features/lexicon/lexicon.server";
@@ -18,6 +19,7 @@ import { COHORTS, COHORT_SEATS, isPlanKey, PLANS, type Cohort } from "@/features
 import { LIVE, tierFor } from "@/features/billing/sync.server";
 import { card, day, idOf, memberLabel, memberRow, missing, plural, who, yesNo, type CardRow, type In } from "../cards.server";
 import { read, write, type EveOperation } from "../define.server";
+import { revision } from "./members.server";
 
 const TIER_NAME: Record<string, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
 export const tierName = (tier: string) => TIER_NAME[tier] ?? tier;
@@ -131,8 +133,8 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
       keys: ["id"],
       describe: ({ db }, i) => {
         const id = str(i.id, "imported member", 128);
-        const row = db.prepare(`select l.full_name as name, l.email, l.user_id, exists (select 1 from "user" u where lower(u.email) = l.email) as account
-          from legacy_members l where l.legacy_id = ?`).get(id) as { name: string; email: string; user_id: string | null; account: number } | undefined;
+        const row = db.prepare(`select l.full_name as name, l.email, l.user_id, l.photo_path as photo, exists (select 1 from "user" u where lower(u.email) = l.email) as account
+          from legacy_members l where l.legacy_id = ?`).get(id) as { name: string; email: string; user_id: string | null; photo: string | null; account: number } | undefined;
         if (!row) throw missing("imported member");
         if (row.user_id || row.account) throw new AccessError(IMPORT_CLAIMED, 409);
         const imported = `select id from applications where user_id is null and legacy_id is not null
@@ -144,6 +146,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
         const actions = n(`select count(*) as n from logged_actions where application_id in (${imported})`);
         return card(`Imported member: ${who(row.name, row.email)}`, [
           { label: "Record", before: "Not signed up yet", after: "Removed" },
+          ...(row.photo ? [{ label: "Photo waiting for her", before: "Uploaded", after: "Deleted" }] : []),
           ...([["Spotlight answers", answers], ["Old-site applications", applications], ["Notes on them", notes], ["Logged actions on them", actions]] as const)
             .filter(([, k]) => k > 0).map(([label, k]) => ({ label, before: String(k), after: "Deleted" })),
         ], { notes: [
@@ -153,6 +156,28 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
       },
     },
   }),
+
+  // Adding one is a file from the admin's own device (EVE_EXCEPTIONS); taking one away needs none.
+  remove_member_photo: write("people", "Remove a member's photo", "{ member } (her id from list_members) or { imported } (a record's id from list_imported_members, or from a member's waiting_photos: a photo waiting until she signs in); avatar_path there is null when she has none",
+    (c, i) => removeMemberPhoto(c, confirmed(i)), {
+      destructive: true,
+      card: {
+        keys: ["member", "imported"],
+        describe: ({ db }, i) => {
+          const target = photoTarget(db, i);
+          if (!target.photo) throw new AccessError(NO_PHOTO, 409);
+          const imported = target.kind === "imported"
+            ? db.prepare("select full_name as name, email from legacy_members where legacy_id = ?").get(target.id) as { name: string; email: string } : null;
+          return card(imported ? `Imported member: ${who(imported.name, imported.email)}` : memberLabel(memberRow(db, target.id)), [
+            { label: "Photo", before: imported ? "Waiting for her first sign-in" : "On her profile", after: "Removed" },
+          ], { notes: [
+            imported ? "Her record stays as it is, without the photo." : "Her initials show instead. Nothing else on her profile changes, and she can add a photo herself.",
+            "The photo can’t be restored from here.",
+            revision("photo", target.id, target.photo),
+          ] });
+        },
+      },
+    }),
 
   remove_member: write("people", "Remove a member for good", "{ id } (never an admin)", (c, i) => removeMember(c, confirmed(i)), {
     destructive: true,

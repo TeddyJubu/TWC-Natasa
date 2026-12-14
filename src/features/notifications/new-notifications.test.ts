@@ -328,7 +328,7 @@ describe("the wording the owner approves (texts.ts)", () => {
       texts.newEventMail(base, "Ana", { title: "Supper", when: "Tue", slug: "supper" }, "Western Queens"),
       texts.summaryMail(base, "Ana", "weekly", [{ subject: "S", text: "T" }], ["line"]), texts.adminHeadshotMail(base, "Ana Lima"),
       texts.adminGuestAcceptedMail(base, "Ana Lima", "Supper"), texts.adminFormAnswerMail(base, "Survey", "abcd1234"),
-      texts.adminSummaryMail(base, { applications: 1, reviews: 2, inbox: 0, bookings: 0, failedMail: 1, failedJobs: 0 }),
+      texts.adminSummaryMail(base, { applications: 1, reviews: 2, inbox: 0, bookings: 0, zoom: 1, failedMail: 1, failedJobs: 0 }),
     ];
     for (const m of all) {
       expect(m.subject, m.subject).not.toMatch(/undefined|null|\$\{|\n/);

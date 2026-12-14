@@ -1,4 +1,4 @@
-// What the admin inbox holds (inbox_messages, migrations 0002 and 0074) and the words each kind goes by in the Inbox, the
+// What the admin inbox holds (inbox_messages, migrations 0002 and 0076) and the words each kind goes by in the Inbox, the
 // emails, Admin activity and Eve's cards. Client-safe: no server import.
 export const INBOX_KINDS = {
   contact: { title: "Contact message", noun: "a contact message", form: "contact form", reply: "Re: Your message to The Women's Collective" },

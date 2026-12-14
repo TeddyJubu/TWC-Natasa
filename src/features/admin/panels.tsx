@@ -20,6 +20,7 @@ import {
   type AdminApplication, type AdminBooking, type AdminMember, type AdminNeighborhood, type AdminNote,
   type ImportedMember, type InboxMessage, type LoggedAction, type MailState,
 } from "./queries";
+import { usePage } from "./use-page";
 import {
   LogoNotSavedError, useAddLoggedAction, useAddNote, useArchiveMessage, useRemoveMessage, useCreateNeighborhood, useDeleteNote,
   useDownloadCsv, useEditLoggedAction, useRemoveApplication, useRemoveLoggedAction, useRemoveMember, useResendWelcome, useRestoreLoggedAction, useReviewApplication,
@@ -327,7 +328,7 @@ const planMatches = (a: AdminApplication, filter: string) =>
   !filter || (filter === NO_PLAN ? !isAppliedPlan(a.answers.plan) : a.answers.plan === filter);
 
 /** A card's filter (CRM-062): narrows its rows together with the page's search box. */
-function FilterSelect({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: Option[]; onChange: (value: string) => void }) {
+export function FilterSelect({ id, label, value, options, onChange }: { id: string; label: string; value: string; options: Option[]; onChange: (value: string) => void }) {
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={id} className={meta}>{label}</label>
@@ -352,21 +353,6 @@ export function AdminSearch({ value, onChange, label = "Search", hint = "Name, e
 
 /** "3 of 12 shown" while a search or filter hides some rows. */
 const shownOf = (shown: number, total: number) => (shown < total ? `${shown} of ${total} shown · ` : "");
-
-/** Long cards show a page of rows, then "Show more", so 100 members don't bury every card below them. */
-const PAGE = 20;
-function usePage<T>(list: T[]) {
-  const [limit, setLimit] = React.useState(PAGE);
-  const left = list.length - limit;
-  const more = left > 0 && (
-    <div className={cn(pad, "py-4")}>
-      <button type="button" className={secondaryButton} onClick={() => setLimit(limit + PAGE)}>
-        Show {Math.min(left, PAGE)} more · {left} not shown
-      </button>
-    </div>
-  );
-  return { rows: list.slice(0, limit), more };
-}
 
 /** Downloads the card's rows as CSV (admins only, checked on the server). */
 function CsvButton({ kind }: { kind: "applications" | "members" }) {
@@ -930,7 +916,7 @@ function ImportedRow({ member, narrow }: { member: ImportedMember; narrow: boole
       actions={(
         <div>
           <p className={meta}>Approved automatically when they sign up with this email.</p>
-          <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} />
+          <RemoveImported id={member.id} name={member.full_name || "Unnamed member"} photo={!!member.avatar_path} />
         </div>
       )}
     />
@@ -938,13 +924,13 @@ function ImportedRow({ member, narrow }: { member: ImportedMember; narrow: boole
 }
 
 /** Removing an imported record nobody has claimed (audit A-28): confirmed, then it and its imported Spotlight answers go. */
-function RemoveImported({ id, name }: { id: string; name: string }) {
+function RemoveImported({ id, name, photo }: { id: string; name: string; photo: boolean }) {
   const remove = useRemoveImportedMember();
   return (
     <div className="mt-2 flex flex-col gap-2">
       <div>
         <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s imported record`}
-          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.`, "Remove record", true)
+          onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.${photo ? " The photo waiting for her goes too." : ""}`, "Remove record", true)
             .then((yes) => { if (yes) remove.mutate(id); })}>
           Remove
         </button>
@@ -1032,6 +1018,9 @@ function MemberDetails({ member, name, app, actions, reviews }: {
         {save.isSuccess && <p role="status" className={meta}>Saved</p>}
         <MutationError mutation={save} />
       </form>
+      <p className={cn(meta, "border-t border-app-rule px-3.5 py-3.5")}>
+        {member.avatar_path ? "Has a photo. " : member.waiting_photos.length ? "A photo is waiting for her. " : "No photo yet. "}<Link to="/admin/$section" params={{ section: "photos" }} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Photos</Link>
+      </p>
       <MemberTier member={member} name={name} />
       <MemberStanding id={member.id} name={name} />
       {!member.admin && member.status === "approved" && <ArticleLimitLift memberId={member.id} name={name} className="border-t border-app-rule px-3.5 py-3.5" />}
@@ -2502,7 +2491,7 @@ type TileData = { figure: number | null; unit: string; waiting?: string | null; 
  * Each Home card is a canvas colour field (`twc-c-*`), ink text on every one: the field re-points muted text and links
  * at ink (twc-app.css), since muted misses AA on some of them. `bg-transparent` lets the field show through the box.
  */
-const TILE_FIELD: Partial<Record<AdminSection, string>> = { inbox: "twc-c-lilac", applications: "twc-c-blush", reviews: "twc-c-lime", bookings: "twc-c-band-butter" };
+const TILE_FIELD: Partial<Record<AdminSection, string>> = { inbox: "twc-c-lilac", applications: "twc-c-blush", reviews: "twc-c-lime", bookings: "twc-c-band-butter", zoom: "twc-c-sky" };
 
 /** The whole tile is its section's link (the heading's link stretches over it), like the form cards. */
 function OverviewTile({ section, tile }: { section: AdminSection; tile: TileData }) {
@@ -2542,7 +2531,7 @@ const listOf = (items: string[], word: string) => (items.length > 1 ? `${items.s
 
 /** /admin: only what needs a decision, a card each; the rest is one line. A list that failed to load gets a card too. */
 export function AdminOverview() {
-  const { inbox, applications: apps, reviews, bookings, counts: n } = useWaiting();
+  const { inbox, applications: apps, reviews, bookings, zoom, counts: n } = useWaiting();
   const duplicates = apps.data?.filter((a) => a.duplicate).length ?? 0;
   const waiting: [AdminSection, TileData][] = [
     ["inbox", { figure: n.inbox ?? null, unit: "new", waiting: "to answer", note: "Messages, partnership inquiries and event requests", query: inbox }],
@@ -2551,11 +2540,12 @@ export function AdminOverview() {
     ["reviews", { figure: n.reviews ?? null, unit: "to read", waiting: "to apply", note: "Members’ answers to their review links", query: reviews }],
     ["bookings", { figure: n.bookings ?? null, unit: "requested", waiting: "to confirm",
       note: bookings.data && `${bookings.data.filter((b) => b.status === "confirmed").length} confirmed`, query: bookings }],
+    ["zoom", { figure: n.zoom ?? null, unit: "requested", waiting: "to confirm", note: "Members asking to host a Zoom", query: zoom }],
   ];
   const shown = waiting.filter(([, t]) => t.figure || t.query.isError);
   const clear = waiting.filter(([, t]) => t.figure === 0).map(([s]) => sectionItem(s).label);
 
-  const counts = ([[n.inbox, "message"], [n.applications, "application"], [n.reviews, "member review"], [n.bookings, "headshot request"]] as const)
+  const counts = ([[n.inbox, "message"], [n.applications, "application"], [n.reviews, "member review"], [n.bookings, "headshot request"], [n.zoom, "Zoom host request"]] as const)
     .filter(([c]) => c);
   const loaded = waiting.every(([, t]) => !t.query.isPending);
   const failed = waiting.some(([, t]) => t.query.isError);

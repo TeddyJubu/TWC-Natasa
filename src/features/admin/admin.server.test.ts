@@ -316,6 +316,7 @@ describe("what waits on an admin, counted (the sidebar's badges, audit A-44)", (
         applications: adminApplications(admin()).filter((a) => a.status === "pending" && !a.closed_as).length,
         reviews: adminReviews(admin()).length,
         bookings: adminBookings(admin()).filter((b) => b.status === "requested").length,
+        zoom: 0,
         mail: false,
       });
     } finally {
@@ -388,7 +389,7 @@ describe("imported members who haven't signed up (legacy_members, 0004)", () => 
   it("lists only people with no account, with the neighborhood from their old record", () => {
     const rows = adminImportedMembers(admin());
     expect(rows.find((m) => m.id === "m-waiting")).toEqual({
-      id: "m-waiting", email: "waiting@x.test", full_name: "Nell", business: "Bakery", neighborhood: "Astoria", member_since: "2024-03-01T00:00:00.000Z",
+      id: "m-waiting", email: "waiting@x.test", full_name: "Nell", avatar_path: null, business: "Bakery", neighborhood: "Astoria", member_since: "2024-03-01T00:00:00.000Z",
     });
     expect(rows.map((m) => m.id)).not.toContain("m-claimed");
     expect(rows.map((m) => m.id)).not.toContain("m-started"); // already a row in All members under that account

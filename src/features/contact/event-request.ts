@@ -1,5 +1,5 @@
 // The two event requests, /events/propose and /events/host (owner's request, 2026-12-14): their choices, limits and the
-// one check the page (inline errors) and POST /api/event-requests run. Stored in inbox_messages (migration 0074), where
+// one check the page (inline errors) and POST /api/event-requests run. Stored in inbox_messages (migration 0076), where
 // the constellation and the type are the names as written here.
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { checkPerson, LIMITS, NOT_FROM_THE_FORM, order } from "./schema";

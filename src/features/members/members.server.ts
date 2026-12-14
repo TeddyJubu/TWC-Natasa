@@ -2,7 +2,7 @@
 // (0001 members-only directory, 0000/0001 self-only profile edits + protect_profile_fields).
 import type { MemberProfile } from "@/index";
 import type { Ctx } from "@/server/context.server";
-import { tx } from "@/server/db";
+import { afterCommit, tx, type DB } from "@/server/db";
 import { storeUploadedCover } from "@/server/covers";
 import { AccessError, requireAdmin, requireSession } from "@/server/guard";
 import { readsDirectory } from "@/server/entitlements";
@@ -159,38 +159,51 @@ export function saveProfile({ db, actor }: Ctx, patch: unknown): Profile {
 
 export type ImageKind = "avatar" | "logo";
 
+const IMAGE_COLUMN = { avatar: "avatar_path", logo: "business_logo_url" } as const;
+
 /**
- * Stores a portrait or business logo in her own folder and points her card at it, then deletes the file it
- * replaced, so each member keeps only her current portrait and logo on disk.
+ * Stores a portrait or business logo in `ownerId`'s folder and points her card at it, then deletes the file it
+ * replaced, so each member keeps only her current portrait and logo on disk. Who may do it is the caller's to check:
+ * herself (`uploadImage`) or an admin (`setMemberPhoto`, whose log row is written by `also`, in the same transaction).
  */
-export function uploadImage({ db, actor }: Ctx, kind: ImageKind, bytes: Uint8Array): Profile {
-  const me = requireSession(actor);
+export function storeImage(db: DB, ownerId: string, kind: ImageKind, bytes: Uint8Array, also?: () => void): Profile {
   const ext = checkImage(bytes);
-  const name = `${me.id}/${kind}-${Date.now()}.${ext}`;
+  const name = `${ownerId}/${kind}-${Date.now()}.${ext}`;
   writeMedia("avatars", name, bytes);
-  const column = kind === "avatar" ? "avatar_path" : "business_logo_url";
+  const column = IMAGE_COLUMN[kind];
   const { old, row } = tx(db, () => {
-    const previous = (db.prepare(`select ${column} as path from profiles where id = ?`).get(me.id) as { path: string | null } | undefined)?.path;
-    db.prepare(`update profiles set ${column} = ? where id = ?`).run(name, me.id);
-    return { old: previous, row: db.prepare("select * from profiles where id = ?").get(me.id) as ProfileRow };
+    const previous = (db.prepare(`select ${column} as path from profiles where id = ?`).get(ownerId) as { path: string | null } | undefined)?.path;
+    db.prepare(`update profiles set ${column} = ? where id = ?`).run(name, ownerId);
+    also?.();
+    return { old: previous, row: db.prepare("select * from profiles where id = ?").get(ownerId) as ProfileRow };
   });
   // After the commit: a failed update never loses the file her card still shows.
-  if (old && old !== name) removeMedia("avatars", old);
+  if (old && old !== name) afterCommit(db, () => removeMedia("avatars", old));
   return toProfile(row);
 }
 
-/** Clears her logo (what others see) first, then deletes the file; a leftover file is harmless. */
-export function removeLogo({ db, actor }: Ctx): Profile {
-  const me = requireSession(actor);
+/** Her own portrait or logo. */
+export const uploadImage = ({ db, actor }: Ctx, kind: ImageKind, bytes: Uint8Array): Profile =>
+  storeImage(db, requireSession(actor).id, kind, bytes);
+
+/** Clears an image of hers (what others see) first, then deletes the file; a leftover file is harmless. As `storeImage`, the caller checks who. */
+export function clearImage(db: DB, ownerId: string, kind: ImageKind, also?: () => void): Profile {
+  const column = IMAGE_COLUMN[kind];
   const profile = tx(db, () => {
-    const old = (db.prepare("select business_logo_url from profiles where id = ?").get(me.id) as { business_logo_url: string | null } | undefined)
-      ?.business_logo_url;
-    db.prepare("update profiles set business_logo_url = null where id = ?").run(me.id);
-    return { old, row: db.prepare("select * from profiles where id = ?").get(me.id) as ProfileRow };
+    const old = (db.prepare(`select ${column} as path from profiles where id = ?`).get(ownerId) as { path: string | null } | undefined)?.path;
+    db.prepare(`update profiles set ${column} = null where id = ?`).run(ownerId);
+    also?.();
+    return { old, row: db.prepare("select * from profiles where id = ?").get(ownerId) as ProfileRow };
   });
-  if (profile.old) removeMedia("avatars", profile.old);
+  const { old } = profile;
+  if (old) afterCommit(db, () => removeMedia("avatars", old));
   return toProfile(profile.row);
 }
+
+/** Her own logo, taken off. */
+export const removeLogo = ({ db, actor }: Ctx): Profile => clearImage(db, requireSession(actor).id, "logo");
+/** Her own portrait, taken off: her initials show again. */
+export const removePortrait = ({ db, actor }: Ctx): Profile => clearImage(db, requireSession(actor).id, "avatar");
 
 export const MAX_UPLOAD_REQUEST = 6 * 1024 * 1024;
 
@@ -205,6 +218,13 @@ export function uploadImageRequest(c: Ctx, request: Request): Promise<Response> 
     if (kind === "event-cover") {
       requireAdmin(c.db, c.actor);
       return { url: storeUploadedCover(await fileBytes(form)) };
+    }
+    // A member's portrait set by an admin, who names her: `member` (an account) or `imported` (a record not claimed yet).
+    if (kind === "member-photo") {
+      requireAdmin(c.db, c.actor);
+      const { setMemberPhoto } = await import("@/features/admin/member-photo.server");
+      setMemberPhoto(c, Object.fromEntries(["member", "imported"].filter((key) => form.has(key)).map((key) => [key, form.get(key)])), await fileBytes(form));
+      return { saved: true };
     }
     if (kind !== "avatar" && kind !== "logo") throw bad("upload");
     return uploadImage(c, kind, await fileBytes(form));

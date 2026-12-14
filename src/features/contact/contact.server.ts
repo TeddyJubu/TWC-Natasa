@@ -1,5 +1,5 @@
 // Server-only: /contact messages, /partnerships inquiries and the event requests (/events/propose, /events/host). Anyone
-// may write; each is stored in inbox_messages (the /admin inbox, migrations 0002 and 0074) and emailed (plain text) to every admin, with the sender's address in the body
+// may write; each is stored in inbox_messages (the /admin inbox, migrations 0002 and 0076) and emailed (plain text) to every admin, with the sender's address in the body
 // for a reply. A filled honeypot gets the same success with nothing stored or sent.
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";

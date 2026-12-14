@@ -102,6 +102,12 @@ describe("Activity's sentences", () => {
     expect(say("application.removed", { status: "declined" }, ["application", "a1"])).toBe("removed a declined application for good");
     expect(say("application.removed", { status: "pending" }, ["application", "a1"])).toBe("removed a pending application for good");
     expect(say("import.removed", {}, ["legacy_member", "l1"])).toBe("removed an imported member’s record for good");
+    expect(say("member.photo_set", { replaced: false })).toBe("added a photo for Rosa Diaz");
+    expect(say("member.photo_set", { replaced: true })).toBe("replaced Rosa Diaz’s photo");
+    expect(say("member.photo_removed")).toBe("removed Rosa Diaz’s photo");
+    expect(say("import.photo_set", { replaced: false }, ["legacy_member", "l1"])).toBe("added a photo for an imported member, who hadn’t signed up yet");
+    expect(say("import.photo_set", { replaced: true }, ["legacy_member", "u2"])).toBe("replaced the photo waiting for Ana Ruiz, who hadn’t signed up yet");
+    expect(say("import.photo_removed", {}, ["legacy_member", "l1"])).toBe("removed the photo waiting for an imported member");
     expect(say("inbox.message-removed", { kind: "partnership" }, ["inbox", "m1"])).toBe("removed a partnership inquiry for good");
     expect(say("inbox.message-removed", { kind: "event_proposal" }, ["inbox", "m1"])).toBe("removed an event idea for good");
     expect(say("inbox.replied", { kind: "event_host" }, ["inbox_message", "m1"])).toBe("answered an offer to host by email");
@@ -109,6 +115,12 @@ describe("Activity's sentences", () => {
     expect(say("highlight.picked", { week: "2026-12-14", replaced: null })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14");
     expect(say("highlight.picked", { week: "2026-12-14", replaced: "u2" })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14, in place of Ana Ruiz");
     expect(say("highlight.cleared", { week: "2026-12-14" })).toBe("took back Rosa Diaz’s Monday Highlights pick for 2026-12-14");
+    expect(say("zoom.confirmed", { month: "2027-03", date: null })).toBe("confirmed Rosa Diaz to host a Zoom in March 2027");
+    expect(say("zoom.rescheduled", { month: "2027-03", date: "2027-03-11" })).toBe("set the day of Rosa Diaz’s March 2027 Zoom to 2027-03-11");
+    expect(say("zoom.rescheduled", { month: "2027-03", date: null })).toBe("cleared the day of Rosa Diaz’s March 2027 Zoom");
+    expect(say("zoom.declined", { month: "2027-03" })).toBe("declined Rosa Diaz’s request to host a Zoom in March 2027");
+    expect(say("zoom.taken_back", { month: "2027-03" })).toBe("took back Rosa Diaz’s Zoom in March 2027");
+    expect(say("zoom.host_withdrew", { month: "2027-03" })).toBe("withdrew from hosting a Zoom in March 2027");
     expect(say("coffee.requested", { member: "u2" }, ["coffee_request", "7"])).toBe("asked Ana Ruiz for a coffee");
     expect(say("ai.draft", { prompt: "business_story" })).toBe("asked the writing helper for a draft of how her business started");
     expect(say("ai.draft", { prompt: "what_i_do" })).toBe("asked the writing helper for a draft of what she does");

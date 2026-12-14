@@ -8,6 +8,8 @@ import { WAIVER_MAX } from "@/features/guest-invites/guest-invites";
 import { adminGuestWaiver, setGuestWaiver } from "@/features/guest-invites/guest-invites.server";
 import { refundHeadshot } from "@/features/headshot/headshot.server";
 import { ADMIN_REFUND_WHY, adminRefundTicket, adminTickets, type AdminRefundWhy } from "@/features/tickets/tickets.server";
+import { dayName, monthName } from "@/features/zoom/zoom";
+import { adminZoomHosts, decideZoomHost, zoomPlan } from "@/features/zoom/zoom.server";
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
@@ -160,9 +162,37 @@ function queued(c: Ctx, id: string | null, what: string): Outcome {
 const paymentOf = (c: Ctx, i: Record<string, unknown>) =>
   (c.db.prepare("select payment_id from headshot_bookings where id = ?").get(String(i.id)) as { payment_id: string | null } | undefined)?.payment_id ?? null;
 
+/** As decideZoomHost would do it (zoomPlan is its own reading of the input). */
+const zoomCard: CardSpec = {
+  rehearse: true,
+  keys: ["id", "was", "status", "date", "time"],
+  describe: ({ db }, i) => {
+    const { row, status, date, time, kind } = zoomPlan(db, i);
+    const wish = dayName(row.preferred_date, row.preferred_time);
+    const rows = [
+      { label: "Request", before: row.status, after: status },
+      ...(status === "confirmed" ? [{ label: "Day", before: dayName(row.zoom_date, row.zoom_time) ?? "Not set", after: dayName(date, time) ?? "Not set" }] : []),
+    ];
+    return card(`${who(row.name, row.email)}’s request to host a Zoom in ${monthName(row.month)}: “${row.topic}”`, rows, {
+      emails: kind && row.active === 1 ? `${row.email}: ${{ "zoom.confirmed": "she is confirmed to host, with the day", "zoom.rescheduled": "the day of her Zoom", "zoom.declined": "her request is declined", "zoom.taken_back": "her Zoom won’t go ahead" }[kind]}` : "",
+      nothing: !kind,
+      notes: [
+        !kind && "It already says this: nothing changes.",
+        wish && `She asked for ${wish}.`,
+        kind === "zoom.confirmed" && "Members see her name and her topic on the Zoom calendar.",
+        kind === "zoom.taken_back" && "She leaves the members’ Zoom calendar.",
+        status === "confirmed" && "Nothing is added to the events calendar: create the event yourself when you want one there.",
+      ],
+    });
+  },
+};
+
 export const EVENT_OPS: Record<string, EveOperation> = {
   list_event_waitlist: read("events", "List an event's waitlist", "{ uid }", (c, i) => adminWaitlist(c, i)),
   list_event_tickets: read("events", "List an event's paid tickets", "{ uid }", (c, i) => adminTickets(c, i)),
+  list_zoom_hosts: read("events", "List members' requests to host a Zoom, with the confirmed ones", "{}", (c) => adminZoomHosts(c)),
+  set_zoom_host: write("events", "Answer a request to host a Zoom, or set its day", `{ id, was: "requested" | "confirmed" | "declined", status: "confirmed" | "declined", date?, time? } (id and was, its status as you read it: from list_zoom_hosts; date: YYYY-MM-DD in the request's month, time: HH:MM in New York, "" for none; left out, the day she asked for, or a confirmed one's own; declined also takes back a confirmed one; it never adds an event)`,
+    (c, i) => decideZoomHost(c, i), { card: zoomCard, notifies: true }),
   get_guest_waiver: read("events", "Read the guest waiver and how many guests were invited and accepted", "{}", (c) => adminGuestWaiver(c)),
   set_guest_waiver: write("events", "Change the guest waiver", `{ body: string } (plain text, the whole waiver as it should read; "" turns Bring a guest off everywhere)`,
     (c, i) => setGuestWaiver(c, i), {

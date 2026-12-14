@@ -8,6 +8,7 @@ import type { Ctx } from "@/server/context.server";
 import { forgetAccess, sealToken } from "@/server/gmail";
 import { FakeGmail, GMAIL_ENV, type FakeMessage } from "@/test/fake-gmail";
 import { stopGmailSync, syncGmail } from "@/features/mail/sync.server";
+import { dayName, monthName, openMonths } from "@/features/zoom/zoom";
 import { EVE_OPERATIONS } from "../catalog.server";
 import { CARD_CHANGED, decideProposal, listProposals, propose, resetWriteLimits } from "../eve.server";
 
@@ -138,6 +139,47 @@ describe("refunding a ticket", () => {
     await expect(propose(ctx(), "refund_ticket", { ticket: TICKET, why: "host" })).rejects.toThrow("Payments are off on this site");
     await expect(confirm(shown.id)).rejects.toMatchObject({ status: 409 });
     expect(ticketStatus(TICKET)).toBe("seated");
+  });
+});
+
+describe("answering a request to host a Zoom", () => {
+  const ZOOM = "40000000-0000-4000-8000-000000000001";
+  const month = openMonths()[2]!;
+  const wish = dayName(`${month}-11`, "18:30")!;
+  const standing = () => db.prepare("select status, zoom_date, zoom_time from zoom_hosts where id = ?").get(ZOOM);
+  beforeEach(() => {
+    db.prepare("insert into zoom_hosts (id, user_id, month, topic, note, preferred_date, preferred_time, created_at) values (?, ?, ?, 'Pricing your work', ?, ?, '18:30', 0)").run(ZOOM, ROSA, month, PLANTED, `${month}-11`);
+  });
+
+  it("names her, the month, the topic and the day, never her note, and confirms through the page's function", async () => {
+    const shown = await cardOf("set_zoom_host", { id: ZOOM, was: "requested", status: "confirmed" });
+    expect(shown).toMatchObject({
+      target: `Rosa Member <rosa@x.test>’s request to host a Zoom in ${monthName(month)}: “Pricing your work”`,
+      rows: [{ label: "Request", before: "requested", after: "confirmed" }, { label: "Day", before: "Not set", after: wish }],
+      emails: "rosa@x.test: she is confirmed to host, with the day", notifies: true, destructive: false,
+    });
+    expect(shown.notes).toContain("Nothing is added to the events calendar: create the event yourself when you want one there.");
+    expect(JSON.stringify(shown)).not.toContain("evil.test");
+    expect(standing()).toMatchObject({ status: "requested" });
+    expect(await confirm(shown.id)).toMatchObject({ ok: true });
+    expect(standing()).toEqual({ status: "confirmed", zoom_date: `${month}-11`, zoom_time: "18:30" });
+    expect(JSON.parse(audit("zoom.confirmed")[0]!.detail)).toMatchObject({ month, via: "eve", proposal: shown.id });
+  });
+
+  it("runs nothing when another admin has answered since: not at Confirm, and not from what Eve read before", async () => {
+    const shown = await cardOf("set_zoom_host", { id: ZOOM, was: "requested", status: "confirmed" });
+    db.prepare("update zoom_hosts set status = 'declined' where id = ?").run(ZOOM);
+    await expect(confirm(shown.id)).rejects.toThrow(/can’t be confirmed: This request is now declined/);
+    await expect(propose(ctx(), "set_zoom_host", { id: ZOOM, was: "confirmed", status: "confirmed", date: `${month}-12` })).rejects.toThrow(/now declined/);
+    expect(standing()).toMatchObject({ status: "declined" });
+  });
+
+  it("offers only Dismiss when nothing would change, and gives no card for a day outside the month or an unknown request", async () => {
+    db.prepare("update zoom_hosts set status = 'declined' where id = ?").run(ZOOM);
+    expect((await cardOf("set_zoom_host", { id: ZOOM, was: "declined", status: "declined" }))).toMatchObject({ nothing: true, emails: "" });
+    await expect(propose(ctx(), "set_zoom_host", { id: ZOOM, was: "declined", status: "confirmed", date: "2020-01-01" })).rejects.toThrow(/Please pick a day in/);
+    await expect(propose(ctx(), "set_zoom_host", { id: "nope", was: "requested", status: "confirmed" })).rejects.toMatchObject({ status: 404 });
+    await expect(propose(ctx(), "set_zoom_host", { id: ZOOM, was: "declined", status: "confirmed", topic: "Mine" })).rejects.toThrow("This change doesn’t take “topic”.");
   });
 });
 

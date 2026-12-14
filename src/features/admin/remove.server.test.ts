@@ -47,7 +47,13 @@ beforeEach(() => {
 describe("removeMember", () => {
   it("cancels her Cal answers, then erases her account, sessions, profile, uploads and everything under her address, and only hers", async () => {
     writeMedia("avatars", `${ROSA}/avatar-1.png`, TINY.png);
+    // One an admin put on her imported record, not claimed yet (0074), and another's.
+    for (const [old, email] of [["old-rosa", "rosa@x.test"], ["old-mia", "mia@x.test"]]) {
+      run("insert into legacy_members (legacy_id, email, photo_path) values (?, ?, ?)", old, email, `waiting-${old}/avatar-1.png`);
+      writeMedia("avatars", `waiting-${old}/avatar-1.png`, TINY.png);
+    }
     await remove(ADMIN, { id: ROSA, confirm: true });
+    expect(["old-rosa", "old-mia"].map((old) => existsSync(mediaFile("avatars", `waiting-${old}/avatar-1.png`)!))).toEqual([false, true]);
     expect(cal).toHaveBeenCalledWith(db, "rosa@x.test");
     expect(exists(ROSA)).toBe(false);
     expect(count("select count(*) n from session where userId = ?", ROSA)).toBe(0);
