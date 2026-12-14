@@ -72,7 +72,7 @@ describe("BringAGuest", () => {
     send.focus();
     fireEvent.click(send);
     expect(await screen.findByText(/You invited Fran Friend \(fran@x.test\)/)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Bring a guest" })); // the form is gone
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Bring a guest" }))); // the form is gone
     expect(calls).toEqual([{ fn: "invite", data: { eventUid: "ev-1", name: "Fran Friend", email: "fran@x.test" } }]);
     fireEvent.click(screen.getByRole("button", { name: "Withdraw the invitation" }));
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
@@ -110,7 +110,7 @@ describe("the guest's page", () => {
     fireEvent.click(box);
     fireEvent.click(screen.getByRole("button", { name: "Accept and RSVP" }));
     const going = await screen.findByRole("heading", { name: "You’re going." });
-    expect(document.activeElement).toBe(going);
+    await waitFor(() => expect(document.activeElement).toBe(going));
     expect(calls).toEqual([{ fn: "accept", data: { token: "abc", waiver: view0.waiver } }]);
   });
 

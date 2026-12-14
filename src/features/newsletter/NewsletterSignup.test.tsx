@@ -48,7 +48,7 @@ describe("NewsletterSignup", () => {
     expect(send).toHaveBeenCalledWith({ email: "rosa@x.test", consent: true, honeypot: "" });
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("rosa@x.test"));
     expect(screen.getByRole("status").textContent).toContain("isn’t on the list yet");
-    expect(document.activeElement).toBe(screen.getByRole("status").firstElementChild);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("status").firstElementChild));
     expect(screen.queryByRole("form")).toBeNull();
   });
 

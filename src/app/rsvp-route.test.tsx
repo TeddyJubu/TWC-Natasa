@@ -2,7 +2,7 @@
 // A guest's own link, /rsvp#token=… (task E-15b): it shows her answer and, while she is coming, how to join; a change
 // uses the link and says a new one is on its way; a used or wrong link says so.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import type { CalEvent, GuestRsvpView } from "@/features/cal/types";
 
@@ -59,7 +59,7 @@ describe("/rsvp", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Can’t go" }));
     fireEvent.click(change);
     expect(await screen.findByText("We’ve emailed you a confirmation with a new link; this one is used.")).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByText("You can’t go.")); // the form and its button are gone
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("You can’t go."))); // the form and its button are gone
     expect(sent(1)).toEqual({ url: "/api/gatherings/manage", body: { token: "tok-123", status: "NOT_GOING" } });
     expect(screen.queryByText("Where to join")).toBeNull();
   });
