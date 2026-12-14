@@ -9,7 +9,13 @@
 .twc-fhead__side { max-width: 30ch; }
 .twc-fbody { display: flex; flex-direction: column; gap: var(--twc-space-30); padding: var(--twc-space-40) var(--twc-gut) var(--twc-space-90); }
 /* Phones: one gap between the head and the form (the head's own), not two stacked; the head's lines keep their own margins */
-@media (max-width: 640px) { .twc-fhead { gap: 0; } .twc-fbody { padding-top: 0; padding-bottom: var(--twc-space-60); } }
+@media (max-width: 640px) {
+  .twc-fhead { gap: 0; }
+  .twc-fhead > .twc-fmono { margin-top: var(--twc-space-18); }
+  .twc-fhead__side { max-width: none; }
+  .twc-fbody { padding-top: 0; padding-bottom: var(--twc-space-60); }
+  .twc-fhead, .twc-fdone, .twc-form [data-question] > :is(label, legend) { text-wrap: pretty; } /* no last line of one word */
+}
 /* Canvas .two-col: the form, then a 340px side panel; one column below 1100px */
 .twc-ftwo { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--twc-space-40); align-items: start; }
 /* An asymmetric pair: a heading column, then the copy or the form */
