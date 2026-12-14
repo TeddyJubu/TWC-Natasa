@@ -1018,7 +1018,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
         <MutationError mutation={save} />
       </form>
       <p className={cn(meta, "border-t border-app-rule px-3.5 py-3.5")}>
-        {member.avatar_path ? "Has a photo. " : "No photo yet. "}<Link to="/admin/$section" params={{ section: "photos" }} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Photos</Link>
+        {member.avatar_path ? "Has a photo. " : member.waiting_photos.length ? "A photo is waiting for her. " : "No photo yet. "}<Link to="/admin/$section" params={{ section: "photos" }} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Photos</Link>
       </p>
       <MemberTier member={member} name={name} />
       <MemberStanding id={member.id} name={name} />

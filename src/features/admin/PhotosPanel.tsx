@@ -15,7 +15,7 @@ import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { errorMessage } from "@/features/account/helpers";
 import { AVATAR_TYPES, prepareImage } from "@/features/members/mutations";
 import { matchesSearch } from "./format";
-import { photoPeople, refreshPhotos, saveMemberPhoto, suggestPerson, useRemoveMemberPhoto, type Person } from "./member-photos";
+import { hasPhoto, photoPeople, refreshPhotos, saveMemberPhoto, suggestPerson, useRemoveMemberPhoto, type Person } from "./member-photos";
 import { AdminSearch, FilterSelect } from "./panels";
 import { adminImportedMembersQuery, adminMembersQuery } from "./queries";
 import { usePage } from "./use-page";
@@ -218,7 +218,7 @@ function Preview({ draft, person }: { draft: Draft; person?: Person }) {
 function Fate({ person }: { person?: Person }) {
   if (!person) return null;
   const says = [
-    person.photo ? "Replaces the photo she has now." : "",
+    person.photo ? "Replaces the photo she has now." : person.waiting.length ? "Used instead of the photo waiting for her." : "",
     person.waits ? "She hasn’t signed up yet: only admins see it until she signs up with her email, and then it is on her profile." : "",
   ].filter(Boolean);
   return says.length ? <p className={meta}>{says.join(" ")}</p> : null;
@@ -255,7 +255,7 @@ function WhoIsIt({ fileName, people, value, person, suggestion, disabled, onChan
             <ComboboxItem key={p.key} value={p.key} label={p.name} className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2 text-[15px] outline-none data-highlighted:bg-ink/10 data-selected:font-semibold">
               <span className="min-w-0">
                 {p.name}
-                <span className={cn("block truncate font-normal", meta)}>{[p.email, p.waits && "not signed up yet", p.photo && "has a photo"].filter(Boolean).join(" · ")}</span>
+                <span className={cn("block truncate font-normal", meta)}>{[p.email, p.waits && "not signed up yet", hasPhoto(p) && "has a photo"].filter(Boolean).join(" · ")}</span>
               </span>
               <ComboboxItemIndicator className="shrink-0"><Icon name="check" className="size-4" /></ComboboxItemIndicator>
             </ComboboxItem>
@@ -274,10 +274,10 @@ function Everyone({ people, drafts, saving, onPick, onSave, onDrop, onRemoved }:
 }) {
   const [query, setQuery] = React.useState("");
   const [shown, setShown] = React.useState("");
-  const list = people.filter((p) => (!shown || (shown === "with") === !!p.photo) && matchesSearch(query, [p.name, p.email]));
+  const list = people.filter((p) => (!shown || (shown === "with") === hasPhoto(p)) && matchesSearch(query, [p.name, p.email]));
   const page = usePage(list);
   return (
-    <Card id="photos-everyone" title="Everyone’s photo" subtitle={`${people.filter((p) => p.photo).length} of ${people.length} have one`}>
+    <Card id="photos-everyone" title="Everyone’s photo" subtitle={`${people.filter(hasPhoto).length} of ${people.length} have one`}>
       <div className={cn(pad, "flex flex-wrap items-start gap-4 py-4")}>
         <div className="min-w-60 flex-1"><AdminSearch value={query} onChange={setQuery} label="Find someone" hint="Name or email" /></div>
         <FilterSelect id="photos-shown" label="Photo" value={shown} options={SHOWN} onChange={setShown} />
@@ -299,9 +299,10 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
   // Save photo, Cancel and Remove go once pressed: her row's own button takes the focus they leave behind.
   const backToRow = () => requestAnimationFrame(() => { if (document.activeElement === document.body) picker.current?.focus(); });
   const remove = useRemoveMemberPhoto();
-  const ask = person.waits
-    ? `Remove the photo waiting for ${person.name}? It is deleted, and she signs up without it.`
-    : `Remove ${person.name}’s photo? It is deleted, and her initials show instead. Nothing else on her profile changes.`;
+  const takeAway = (question: string, of: Person["of"]) => void askConfirm(question, "Remove photo", true)
+    .then((yes) => { if (yes) remove.mutate(of, { onSuccess: () => { onRemoved(person); backToRow(); } }); });
+  const askWaiting = `Remove the photo waiting for ${person.name}? It is deleted, and never reaches her profile.`;
+  const ask = person.waits ? askWaiting : `Remove ${person.name}’s photo? It is deleted, and her initials show instead. Nothing else on her profile changes.`;
   return (
     <li className={cn(pad, "flex flex-col gap-4 py-4")}>
       <div className="flex items-center gap-4">
@@ -316,7 +317,7 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
             <PickButton label={person.photo ? "Replace" : "Add photo"} of={person.name} inputRef={picker} disabled={saving} onPick={([file]) => onPick(person, file!)} />
             {person.photo && (
               <button type="button" className={dangerButton} disabled={remove.isPending || saving} aria-label={`Remove ${person.name}’s photo`}
-                onClick={() => void askConfirm(ask, "Remove photo", true).then((yes) => { if (yes) remove.mutate(person, { onSuccess: () => { onRemoved(person); backToRow(); } }); })}>
+                onClick={() => takeAway(ask, person.of)}>
                 Remove
               </button>
             )}
@@ -324,6 +325,15 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
           {remove.isError && <p role="alert" className="text-sm text-danger">{errorMessage(remove.error)}</p>}
         </div>
       </div>
+      {person.waiting.map((w) => (
+        <div key={w.of.imported} role="group" aria-label={`Photo waiting for ${person.name}`} className="flex items-center gap-4 bg-app-sunken p-4">
+          <Portrait src={w.url} name={person.name} className="w-14" />
+          <div className="flex min-w-0 flex-col gap-2">
+            <p className={meta}>Added before she had an account. It goes on her profile when she confirms her email and signs in, unless she has a photo by then.</p>
+            <button type="button" className={cn(dangerButton, "w-fit")} disabled={remove.isPending || saving} aria-label={`Remove the photo waiting for ${person.name}`} onClick={() => takeAway(askWaiting, w.of)}>Remove</button>
+          </div>
+        </div>
+      ))}
       {draft && (
         <div role="group" aria-label={`New photo for ${person.name}`} className="flex flex-col gap-3 bg-app-sunken p-4 sm:flex-row sm:gap-5">
           <Preview draft={draft} person={person} />

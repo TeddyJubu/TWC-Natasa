@@ -5,21 +5,27 @@ import { removeMemberPhotoFn } from "./fns";
 import type { AdminMember, ImportedMember } from "./queries";
 
 /** Someone a photo can be for: a member's account, or an imported record nobody has claimed (`waits`: it has no account yet). */
-export type Person = { key: string; of: { member: string } | { imported: string }; name: string; email: string; waits: boolean; status: string; photo?: string };
+export type Person = { key: string; of: { member: string } | { imported: string }; name: string; email: string; waits: boolean; status: string; photo?: string; waiting: WaitingPhoto[] };
+/** One put on her imported record before she had an account, hers once she signs in; only to take away, by the record. */
+export type WaitingPhoto = { of: { imported: string }; url: string };
 
 const photoUrl = (path: string | null) => (path ? `/media/avatars/${path}` : undefined);
 
 /** Everyone a photo can be for, by name. A declined account is left out, unless it has a photo to take away. */
 export function photoPeople(members: AdminMember[], imported: ImportedMember[]): Person[] {
   return [
-    ...members.filter((m) => m.status !== "declined" || m.avatar_path).map((m): Person => ({
+    ...members.filter((m) => m.status !== "declined" || m.avatar_path || m.waiting_photos.length).map((m): Person => ({
       key: `member:${m.id}`, of: { member: m.id }, name: m.full_name.trim() || "Unnamed member", email: m.email ?? "", waits: false, status: m.status, photo: photoUrl(m.avatar_path),
+      waiting: m.waiting_photos.map((p) => ({ of: { imported: p.imported }, url: photoUrl(p.path)! })),
     })),
     ...imported.map((m): Person => ({
-      key: `imported:${m.id}`, of: { imported: m.id }, name: m.full_name.trim() || "Unnamed member", email: m.email, waits: true, status: "", photo: photoUrl(m.avatar_path),
+      key: `imported:${m.id}`, of: { imported: m.id }, name: m.full_name.trim() || "Unnamed member", email: m.email, waits: true, status: "", photo: photoUrl(m.avatar_path), waiting: [],
     })),
   ].sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** She has one, on her profile or waiting for her. */
+export const hasPhoto = (p: Person) => !!p.photo || p.waiting.length > 0;
 
 const letters = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}]/gu, "");
 
@@ -52,5 +58,5 @@ export const refreshPhotos = (qc: QueryClient) =>
 
 export const useRemoveMemberPhoto = () => {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (person: Person) => removeMemberPhotoFn({ data: { ...person.of, confirm: true } }), onSettled: () => refreshPhotos(qc) });
+  return useMutation({ mutationFn: (of: Person["of"]) => removeMemberPhotoFn({ data: { ...of, confirm: true } }), onSettled: () => refreshPhotos(qc) });
 };

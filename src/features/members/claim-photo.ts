@@ -1,15 +1,15 @@
 // Server-only: the portrait an admin uploaded for an imported member before she had an account (migration 0074).
 // Relative imports only, like claim.ts: erase-person.ts, which plain-Node scripts may load, reads it too.
 import { createHash } from "node:crypto";
-import { tx, type DB } from "../../server/db.ts";
+import { afterCommit, tx, type DB } from "../../server/db.ts";
 import { copyMedia, removeMediaFolder } from "../../server/media.ts";
 
 /** Her waiting portrait's folder in the avatars bucket: her record's id may hold any character, so its hash names it. */
 export const waitingFolder = (legacyId: string) => `waiting-${createHash("sha256").update(legacyId).digest("hex").slice(0, 32)}`;
 
-/** Deletes the waiting portraits at these `photo_path`s, folder and all. After the commit that let go of them. */
-export function dropWaitingPhotos(paths: readonly string[]): void {
-  for (const path of paths) removeMediaFolder("avatars", path.split("/")[0]!);
+/** Deletes the waiting portraits at these `photo_path`s, folder and all, once the change that lets go of them is committed. */
+export function dropWaitingPhotos(db: DB, paths: readonly string[]): void {
+  if (paths.length) afterCommit(db, () => { for (const path of paths) removeMediaFolder("avatars", path.split("/")[0]!); });
 }
 
 /**
@@ -31,5 +31,5 @@ export function claimPhoto(db: DB, userId: string): void {
     if (copied) db.prepare("update profiles set avatar_path = ? where id = ?").run(copied, userId);
     db.prepare("update legacy_members set photo_path = null where user_id = ?").run(userId);
   });
-  dropWaitingPhotos(waiting);
+  dropWaitingPhotos(db, waiting);
 }

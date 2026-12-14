@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { NEIGHBORHOOD_SEED } from "@/features/neighborhoods/queries";
-import { MIGRATIONS_DIR, migrate, openDb, tx } from "./db";
+import { afterCommit, MIGRATIONS_DIR, migrate, openDb, tx } from "./db";
 
 const one = <T,>(db: ReturnType<typeof openDb>, sql: string, ...args: (string | number | null)[]) => db.prepare(sql).get(...args) as T;
 
@@ -399,5 +399,32 @@ describe("database", () => {
     expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(before);
     expect(db.isTransaction).toBe(false);
     expect(() => tx(db, () => tx(db, () => 1, "rollback"))).toThrow(/dry run/);
+  });
+
+  it("afterCommit waits for the outermost commit, and a rollback, an error or a dry run forgets it", () => {
+    const db = openDb(":memory:");
+    const ran: string[] = [];
+    const step = (name: string) => () => { ran.push(`${name}${db.isTransaction ? " inside" : ""}`); };
+    afterCommit(db, step("alone"));
+    tx(db, () => { tx(db, () => afterCommit(db, step("nested"))); afterCommit(db, step("outer")); expect(ran).toEqual(["alone"]); });
+    expect(ran).toEqual(["alone", "nested", "outer"]);
+    tx(db, () => afterCommit(db, step("dry run")), "rollback");
+    expect(() => tx(db, () => { afterCommit(db, step("failed")); throw new Error("no"); })).toThrow("no");
+    tx(db, () => undefined); // nothing left over for the next one
+    expect(ran).toHaveLength(3);
+  });
+
+  it("afterCommit: a step that fails is a log line, the change stands and the other steps run", () => {
+    const db = openDb(":memory:");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const ran = vi.fn();
+    try {
+      tx(db, () => { db.prepare("update catalogue_seq set last = 60").run(); afterCommit(db, () => { throw new Error("a path, not to be logged"); }); afterCommit(db, ran); });
+      expect(logged.mock.calls).toEqual([["[db] a step after a commit failed:", "Error"]]);
+    } finally {
+      logged.mockRestore();
+    }
+    expect(ran).toHaveBeenCalledTimes(1);
+    expect(one<{ last: number }>(db, "select last from catalogue_seq").last).toBe(60);
   });
 });

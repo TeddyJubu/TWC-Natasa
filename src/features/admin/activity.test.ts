@@ -107,7 +107,7 @@ describe("Activity's sentences", () => {
     expect(say("member.photo_removed")).toBe("removed Rosa Diaz’s photo");
     expect(say("import.photo_set", { replaced: false }, ["legacy_member", "l1"])).toBe("added a photo for an imported member, who hadn’t signed up yet");
     expect(say("import.photo_set", { replaced: true }, ["legacy_member", "u2"])).toBe("replaced the photo waiting for Ana Ruiz, who hadn’t signed up yet");
-    expect(say("import.photo_removed", {}, ["legacy_member", "l1"])).toBe("removed the photo waiting for an imported member, who hadn’t signed up yet");
+    expect(say("import.photo_removed", {}, ["legacy_member", "l1"])).toBe("removed the photo waiting for an imported member");
     expect(say("inbox.message-removed", { kind: "partnership" }, ["inbox", "m1"])).toBe("removed a partnership inquiry for good");
     expect(say("inbox.message-removed", { kind: "contact" }, ["inbox", "m1"])).toBe("removed a contact message for good");
     expect(say("highlight.picked", { week: "2026-12-14", replaced: null })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14");
