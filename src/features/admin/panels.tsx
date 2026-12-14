@@ -6,8 +6,10 @@ import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
-import { dangerButton, fieldClass, linkClass, primaryButton, ring, rowDanger, secondaryButton } from "@/app/layout/app-classes";
+import { dangerButton, fieldClass, growField, linkClass, primaryButton, ring, rowDanger, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, InlineError, MailTo, Toggle, type ChipTone } from "@/app/layout/app-ui";
+import { useFormBar } from "@/app/layout/form-bar";
+import { GrowText } from "@/app/layout/GrowText";
 import { Icon } from "@/app/layout/icons";
 import { useNarrow } from "@/app/layout/narrow";
 import { sectionItem, type AdminSection } from "@/app/layout/shell-nav";
@@ -757,11 +759,11 @@ const isAddress = (answer: string) => isEmail(answer) && !/[/:]/.test(answer);
 
 function AnswerList({ entries }: { entries: AnswerEntry[] }) {
   return (
-    <dl className="grid gap-x-8 gap-y-3 border-t border-app-rule px-3.5 py-3.5 md:grid-cols-[minmax(10rem,0.4fr)_1fr]">
+    <dl className="grid gap-x-8 gap-y-3 border-t border-app-rule px-3.5 py-3.5 wrap-anywhere max-md:grid-cols-[minmax(0,1fr)] max-md:[&>dd]:-mt-2.5 md:grid-cols-[minmax(10rem,0.4fr)_1fr]">
       {entries.map((e) => (
         <React.Fragment key={e.key}>
           <dt className="text-[13px] text-app-muted">{e.label}</dt>
-          <dd className="text-sm break-words text-ink max-sm:-mt-2">
+          <dd className="text-sm break-words text-ink">
             {Array.isArray(e.value)
               ? <ul className="list-disc pl-5">{e.value.map((v, i) => <li key={i}>{v}</li>)}</ul>
               : isAddress(e.value.trim()) ? <MailTo email={e.value.trim()} /> : e.value}
@@ -1587,9 +1589,9 @@ function CopyLink({ path }: { path: string }) {
     }
   };
   return (
-    <span className="inline-flex flex-wrap items-center gap-2.5">
+    <span className="inline-flex flex-wrap items-center gap-2.5 max-sm:contents">
       <button type="button" className={secondaryButton} onClick={() => void copy()}><Icon name="copy" className="size-4" />Copy link</button>
-      <span role="status" className="text-[13px] text-app-muted">{state === "copied" ? "Copied" : state === "failed" ? `Couldn’t copy. The link is ${path}` : ""}</span>
+      <span role="status" className="text-[13px] text-app-muted max-sm:col-span-full max-sm:text-right">{state === "copied" ? "Copied" : state === "failed" ? `Couldn’t copy. The link is ${path}` : ""}</span>
     </span>
   );
 }
@@ -1600,6 +1602,15 @@ function PublicLink({ href }: { href: string }) {
     <a className={cn(linkClass, "inline-flex min-h-11 items-center gap-1.5")} href={href} target="_blank" rel="noreferrer">
       {href}<Icon name="external-link" className="size-3.5" /><span className="sr-only"> (opens in a new tab)</span>
     </a>
+  );
+}
+
+/** A page's link with its Copy button: on phones the button is always at the row's end and a long address wraps beside it. */
+function LinkRow({ href }: { href: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 wrap-anywhere max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-3 max-sm:gap-y-0">
+      <PublicLink href={href} /><CopyLink path={href} />
+    </div>
   );
 }
 
@@ -1623,8 +1634,8 @@ function OpenSwitch({ idPrefix, name, open, savedMessage, hint, busy, error, onS
         description={open ? "Visitors can fill it in now. Switch off to close it." : "Closed. Visitors see the closed message below."} />
       <div className={cn(pad, "flex flex-col gap-3 py-5")}>
         <Field id={`${idPrefix}-closed`} label="Closed message" hint={hint}>
-          <input id={`${idPrefix}-closed`} value={message} maxLength={1000} disabled={busy} aria-describedby={`${idPrefix}-closed-hint`}
-            onChange={(e) => setMessage(e.currentTarget.value)} className={fieldClass} />
+          <GrowText oneLine id={`${idPrefix}-closed`} value={message} maxLength={1000} disabled={busy} aria-describedby={`${idPrefix}-closed-hint`}
+            onText={setMessage} className={growField} />
         </Field>
         {message !== savedMessage && (
           <div className="flex flex-wrap gap-2.5">
@@ -1675,23 +1686,25 @@ function FormCard({ id, title, status, where, note, stub, onDuplicate, onDelete,
           <h3 id={headingId} className="min-w-0 font-display text-[22px]/[1.2] break-words text-ink">
             <Link to="/admin/forms/$formId" params={{ formId: id }} className="outline-none after:absolute after:inset-0 after:content-['']">{title}</Link>
           </h3>
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {/* On phones its own row, whatever the title's length: the status, then 44px buttons at the card's edge. */}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:-mr-3.5 max-sm:min-h-11 max-sm:w-[calc(100%+0.875rem)] max-sm:gap-0">
             <FormStatusChip status={status} />
+            <span aria-hidden className="grow sm:hidden" />
             {onDuplicate && (
               <button type="button" aria-label={`Duplicate ${title}`} title="Duplicate" onClick={onDuplicate}
-                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink", ring)}>
+                className={cn("relative z-10 grid size-8 max-sm:size-11 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] max-sm:after:inset-0 hover:bg-app-sunken hover:text-ink", ring)}>
                 <Icon name="copy" className="size-4" />
               </button>
             )}
             {onDelete && (
               <button type="button" aria-label={`Delete ${title}`} title="Delete" disabled={deleting} onClick={onDelete}
-                className={cn("relative z-10 grid size-8 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink disabled:opacity-50", ring)}>
+                className={cn("relative z-10 grid size-8 max-sm:size-11 place-items-center rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] max-sm:after:inset-0 hover:bg-app-sunken hover:text-ink disabled:opacity-50", ring)}>
                 <Icon name="trash" className="size-4" />
               </button>
             )}
           </div>
         </div>
-        {where && <p className="twc-index break-all">{where}</p>}
+        {where && <p className="twc-index wrap-anywhere">{where}</p>}
         {note && <p className={meta}>{note}</p>}
       </Ticket>
     </article>
@@ -1870,10 +1883,10 @@ export function BuiltInFormPanel({ kind }: { kind: BuiltIn }) {
       )}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <FormStatusChip status={status} />
-          <p className="text-[15px] text-ink">{STATUS_LINE[status]}</p>
+          <p className="min-w-0 text-[15px] text-ink max-sm:flex-1">{STATUS_LINE[status]}</p>
         </div>
         {info.href
-          ? <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><PublicLink href={info.href} /><CopyLink path={info.href} /></div>
+          ? <LinkRow href={info.href} />
           : <p className={meta}>{info.note}</p>}
       </Ticket>
       {closable && (
@@ -1913,7 +1926,7 @@ function AreasCard() {
       {shown.map((a) => (
         <section key={a.id} aria-labelledby={`area-${a.id}`} className={cn(pad, "flex flex-col gap-3 py-5")}>
           <h3 id={`area-${a.id}`} className="font-display text-[22px]/[1.2] text-ink">{a.name}</h3>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><PublicLink href={a.href} /><CopyLink path={a.href} /></div>
+          <LinkRow href={a.href} />
           <p className="text-[15px] text-ink">{copy.data?.[a.connection] ?? a.connection}</p>
         </section>
       ))}
@@ -1957,6 +1970,7 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
   const settle = (sent: Record<string, string>) => setEdits((now) => Object.fromEntries(Object.entries(now).filter(([text, value]) => sent[text] !== value)));
   const groups = [...new Set(fields.map((f) => f.group))];
   useUnsavedGuard(unsaved > 0, "this form’s wording");
+  const bar = useFormBar(unsaved > 0 || save.isPending || save.isError, save.isSuccess);
   return (
     <form aria-label="Wording" className="flex flex-col" onSubmit={(e) => { e.preventDefault(); save.mutate({ form, values: changes }, { onSuccess: () => settle(changes) }); }}>
       {groups.map((group, gi) => {
@@ -1965,7 +1979,7 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
         const headingId = `wording-${form}-group-${gi}`;
         return (
           <details key={group} open={gi === 0} className="group border-b border-app-rule">
-            <summary className={cn("flex min-h-14 cursor-pointer list-none items-center gap-3 px-5 sm:px-7 [&::-webkit-details-marker]:hidden", ring)}>
+            <summary className={cn("flex min-h-14 cursor-pointer list-none items-center gap-3 sm:px-7 [&::-webkit-details-marker]:hidden", ring)}>
               <Icon name="chevron-down" className="size-3.5 -rotate-90 text-app-muted transition-transform group-open:rotate-0 motion-reduce:transition-none" />
               <h3 id={headingId} className="text-base font-medium text-ink">{group}</h3>
               <span className="ml-auto flex items-center gap-3">
@@ -1973,20 +1987,18 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
                 <span className={cn(meta, "max-sm:hidden")}>{inGroup.length} {inGroup.length === 1 ? "text" : "texts"}</span>
               </span>
             </summary>
-            <section aria-labelledby={headingId} className="flex flex-col gap-4 px-5 pb-6 sm:px-7">
+            <section aria-labelledby={headingId} className="flex flex-col gap-4 pb-6 sm:px-7">
               {inGroup.map((f) => {
                 const id = `wording-${form}-field-${fields.indexOf(f)}`;
                 const isChanged = !!draft[f.text].trim() && draft[f.text] !== f.text;
                 const hint = [f.text.includes("{name}") ? "{name} becomes the member’s first name." : "", isChanged ? "Changed from the original." : ""].filter(Boolean).join(" ");
-                const props = { id, value: draft[f.text], maxLength: COPY_MAX, placeholder: f.text,
-                  // A changed box wears a sun rule, so your own words stand out from the originals.
-                  className: cn(fieldClass, isChanged && "shadow-[inset_0_0_0_2px_var(--color-app-pending)]"), ...(hint ? { "aria-describedby": `${id}-hint` } : {}),
-                  // Read the value now: React clears `currentTarget` once the handler returns, before a queued update runs.
-                  onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => edit(f.text, e.currentTarget.value) };
+                const long = f.text.length > LONG_TEXT;
                 return (
                   // The label is the original sentence: read it as a sentence, not as a small-caps field name.
                   <Field key={f.text} id={id} label={f.text} hint={hint || undefined} className="[&>label]:text-[13px] [&>label]:font-normal [&>label]:tracking-normal [&>label]:normal-case [&>label]:text-app-muted">
-                    {f.text.length > LONG_TEXT ? <textarea rows={3} {...props} /> : <input {...props} />}
+                    {/* A changed box wears a sun rule, so your own words stand out from the originals. */}
+                    <GrowText oneLine={!long} id={id} value={draft[f.text]} maxLength={COPY_MAX} placeholder={f.text} onText={(value) => edit(f.text, value)}
+                      className={cn(long ? cn(fieldClass, "resize-y") : growField, isChanged && "shadow-[inset_0_0_0_2px_var(--color-app-pending)]")} {...(hint ? { "aria-describedby": `${id}-hint` } : {})} />
                   </Field>
                 );
               })}
@@ -1994,7 +2006,7 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
           </details>
         );
       })}
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 bg-app px-5 py-3.5 shadow-[inset_0_1px_0_var(--color-app-line)] sm:px-7">
+      <div {...bar} className="air-formbar flex flex-wrap items-center justify-between gap-3 bg-app px-5 py-3.5 sm:px-7 lg:shadow-[inset_0_1px_0_var(--color-app-line)]">
         {save.isError
           ? <MutationError mutation={save} />
           : <p role="status" className="text-sm text-app-muted">{unsaved ? `${unsaved} unsaved ${unsaved === 1 ? "change" : "changes"}` : save.isSuccess ? "Saved. The page now reads this way." : "No unsaved changes"}</p>}
@@ -2012,10 +2024,10 @@ const TAB_LABEL: Record<FormTab, string> = { answers: "Answers", questions: "Que
 
 function FormTabs({ current }: { current: FormTab }) {
   return (
-    <TabsList aria-label="Form" className="flex w-fit gap-1 rounded-full bg-app p-1 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
+    <TabsList aria-label="Form" className="flex w-fit max-sm:w-full gap-1 rounded-full bg-app p-1 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
       {FORM_TABS.map((tab) => (
         <TabsTab key={tab} value={tab} id={`form-tab-${tab}`}
-          className={cn("min-h-11 rounded-full px-4.5 text-[15px] transition-colors duration-150", tab === current ? "bg-ink text-app" : "text-ink hover:bg-app-sunken", ring)}>
+          className={cn("min-h-11 rounded-full px-4.5 max-sm:flex-1 max-sm:px-2 text-[15px] transition-colors duration-150", tab === current ? "bg-ink text-app" : "text-ink hover:bg-app-sunken", ring)}>
           {TAB_LABEL[tab]}
         </TabsTab>
       ))}
@@ -2047,18 +2059,19 @@ function FormWorkspace({ form: f, tab, onTab }: { form: AdminForm; tab: FormTab;
   return (
     <>
       <Ticket row label="Summary" stub={(
-        <div className="flex items-baseline gap-2.5 sm:flex-col sm:gap-1">
+        <div className="flex items-baseline gap-2.5 max-sm:flex-wrap max-sm:gap-y-1 sm:flex-col sm:gap-1">
           <p className="font-display text-[44px]/[1] text-ink tabular-nums">{f.total}</p>
           <p className="twc-eyebrow">{f.total === 1 ? "answer" : "answers"}</p>
-          {f.newest_at && <p className="twc-index ml-auto sm:mt-1 sm:ml-0">newest {formatDate(f.newest_at)}</p>}
+          {f.newest_at && <p className="twc-index ml-auto whitespace-nowrap max-[360px]:ml-0 max-[360px]:w-full sm:mt-1 sm:ml-0">newest {formatDate(f.newest_at)}</p>}
         </div>
       )}>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:-mb-3 max-sm:gap-y-0">
           <FormStatusChip status={status} />
-          <p className="text-[15px] text-ink">{STATUS_LINE[status]}</p>
+          <p className="min-w-0 text-[15px] text-ink max-sm:flex-1">{STATUS_LINE[status]}</p>
+          <span aria-hidden className="basis-full sm:hidden" />
           <button type="button" className={cn(linkClass, "inline-flex min-h-11 items-center")} onClick={() => select("settings")}>Change in Settings</button>
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2"><PublicLink href={formPath(f.slug)} /><CopyLink path={formPath(f.slug)} /></div>
+        <LinkRow href={formPath(f.slug)} />
       </Ticket>
       <Tabs value={current} onValueChange={(next) => { if (next) select(next as FormTab); }} className="contents">
         <FormTabs current={current} />
@@ -2114,7 +2127,7 @@ function AnswersCard({ form: f }: { form: AdminForm }) {
               return (
                 <li key={r.id}>
                   <details className="group">
-                    <summary className={cn("flex min-h-16 cursor-pointer list-none items-center gap-3.5 px-5 py-3 transition-colors duration-150 hover:bg-app-sunken sm:px-7 [&::-webkit-details-marker]:hidden", ring)}>
+                    <summary className={cn("flex min-h-16 cursor-pointer list-none items-center gap-3.5 py-3 transition-colors duration-150 hover:bg-app-sunken sm:px-7 [&::-webkit-details-marker]:hidden", ring)}>
                       <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-app-sunken font-display text-sm text-ink group-hover:bg-app">
                         {title === NO_NAME ? "–" : initials(title)}
                       </span>
@@ -2125,8 +2138,8 @@ function AnswersCard({ form: f }: { form: AdminForm }) {
                       <span className="twc-index shrink-0 max-sm:hidden">{formatDate(r.created_at)}</span>
                       <Icon name="chevron-down" className="size-3.5 shrink-0 text-app-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" />
                     </summary>
-                    <div className="px-2 pb-4 sm:pr-4 sm:pl-18">
-                      <p className="twc-index px-3.5 pb-2 sm:hidden">{formatDate(r.created_at)}</p>
+                    <div className="pb-4 max-sm:*:px-0 sm:pr-4 sm:pl-18">
+                      <p className="twc-index pb-2 sm:hidden">{formatDate(r.created_at)}</p>
                       <AnswerList entries={r.entries} />
                     </div>
                   </details>
@@ -2200,7 +2213,7 @@ function SettingsCards({ form: f }: { form: AdminForm }) {
             description={hasEmail
               ? "Whoever answers gets a short “we got your answers” email naming this form. Their answers are never in it."
               : "Add an email question on the Questions tab first: the confirmation goes to that address."} />
-          <div className={cn(pad, "flex flex-wrap items-center justify-end gap-3 py-4")}>
+          <div className={cn(pad, "flex flex-wrap items-center gap-3 py-4 lg:justify-end")}>
             {save.isError ? <MutationError mutation={save} /> : save.isSuccess && !dirty && <p role="status" className="text-sm text-app-muted">Saved.</p>}
             <button type="submit" className={primaryButton} disabled={!dirty || save.isPending}>Save link</button>
           </div>
@@ -2242,11 +2255,11 @@ function ScheduleCard({ form: f }: { form: AdminForm }) {
           <Field id={id("closes")} label="Closes" hint="Your computer’s time. After this, visitors see your closed message.">
             <input id={id("closes")} type="datetime-local" value={draft.closes} min={draft.opens || undefined} disabled={save.isPending} aria-describedby={`${id("closes")}-hint`} onChange={set("closes")} className={fieldClass} />
           </Field>
-          <Field id={id("max")} label="Answer limit" hint={`Stops taking answers at this many (it has ${f.total} now).`} className="max-w-60">
+          <Field id={id("max")} label="Answer limit" hint={`Stops taking answers at this many (it has ${f.total} now).`} className="sm:max-w-60">
             <input id={id("max")} type="number" inputMode="numeric" min={1} max={100000} step={1} value={draft.max} disabled={save.isPending} aria-describedby={`${id("max")}-hint`} onChange={set("max")} className={fieldClass} />
           </Field>
         </div>
-        <div className={cn(pad, "flex flex-wrap items-center justify-end gap-3 py-4")}>
+        <div className={cn(pad, "flex flex-wrap items-center gap-3 py-4 lg:justify-end")}>
           {save.isError ? <MutationError mutation={save} /> : save.isSuccess && !dirty && <p role="status" className="text-sm text-app-muted">Saved.</p>}
           {dirty && <button type="button" className={secondaryButton} disabled={save.isPending} onClick={() => setDraft(saved)}>Undo</button>}
           <button type="submit" className={primaryButton} disabled={!dirty || save.isPending}>Save schedule</button>
@@ -2400,7 +2413,7 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
   const [unsaved, setUnsaved] = React.useState(false);
   const fold = () => {
     const f = new FormData(form.current!);
-    setUnsaved(open && (!!pick.logo || f.get("name") !== hood.name || f.get("color") !== hood.color
+    setUnsaved(open && (!!pick.logo || f.get("name") !== hood.name || f.get("color") !== hood.color.toLowerCase()
       || (f.get("active") === "on") !== hood.active || Number(f.get("sort_order")) !== hood.sort_order));
     setOpen(!open);
   };
