@@ -1,0 +1,84 @@
+/* Tabs, TabLinks (src/ui/tabs.tsx). One sliding mark per row: a fill behind a pill, a line under a link. */
+@property --tabs-more { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@layer components {
+.ui-tab { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: var(--ui-control-h); border-radius: var(--ui-radius-control); color: var(--color-sb-ink); text-align: center; white-space: nowrap; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: color var(--ui-dur-fast) var(--ui-ease), background-color var(--ui-dur-fast) var(--ui-ease); }
+.ui-tab:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ui-tab[aria-selected="true"] { cursor: default; }
+.ui-tabpanel:not([data-selected]) { display: none; } /* ui-sdk keeps the one she leaves a moment longer, which would add its height to the next one's */
+.ui-tabpanel:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 4px; }
+
+/* ---- One ring, the chosen one filled ---- */
+.ui-tabs--pill { display: flex; width: fit-content; max-width: 100%; gap: 4px; padding: 4px; border-radius: var(--ui-radius-control); background: var(--color-sb-paper); box-shadow: inset 0 0 0 var(--ui-border) var(--color-sb-ink); font-size: 15px; }
+.ui-tabs--pill > .ui-tab { padding: 0 18px; }
+.ui-tabs--pill > .ui-tab:focus-visible { outline-color: currentColor; outline-offset: -5px; } /* inside, clear of the row's own ring */
+.ui-tabs--pill > .ui-slide, .ui-tabs--outline > .ui-slide { border-radius: var(--ui-radius-control); background: var(--ui-fill); }
+.ui-tabs--pill > .ui-tab[aria-selected="true"] { color: var(--color-sb-paper); }
+@media (hover: hover) { :is(.ui-tabs--pill, .ui-tabs--outline) > .ui-tab:hover:not([aria-selected="true"]) { background: var(--ui-tint); } }
+/* Until the row has measured itself, the chosen tab fills itself. */
+:is(.ui-tabs--pill, .ui-tabs--outline):not([data-slide]) > .ui-tab[aria-selected="true"] { background: var(--ui-fill); }
+/* Narrow: the whole row, shared out. */
+@media (max-width: 639px) { .ui-tabs--pill:not(.ui-tabs--compact) { width: 100%; } .ui-tabs--pill:not(.ui-tabs--compact) > .ui-tab { flex: 1; padding-inline: 8px; } }
+.ui-tabs--compact { gap: 2px; padding: 2px; font-size: 13px; font-weight: 600; }
+.ui-tabs--compact > .ui-tab { padding: 0 12px; }
+.ui-tabs--compact > .ui-tab:focus-visible { outline-offset: -4px; }
+@media (min-width: 64rem) { .ui-tabs--compact > .ui-tab { min-height: 32px; } }
+
+/* ---- A pill each, in the canvas's tracked capitals ---- */
+.ui-tabs--outline { display: flex; gap: 8px; font: 600 12px/16px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; }
+.ui-tabs--outline > .ui-tab { flex: 1; padding: 8px 14px; border: var(--ui-border) solid var(--color-sb-ink); }
+.ui-tabs--outline > .ui-tab[aria-selected="true"] { color: var(--color-sb-paper); }
+@media (max-width: 374px) { .ui-tabs--outline > .ui-tab { flex: 1 1 auto; } } /* as wide as its words, so "Create account" keeps one line */
+
+/* ---- Links over a hairline, an ink line under the current one ---- */
+.ui-tablinks { border-bottom: 1px solid var(--color-sb-stone-rule); }
+.ui-tabs--line { display: flex; flex-wrap: wrap; column-gap: 20px; margin-bottom: -1px; font-size: 14px; }
+.ui-tabs--line > .ui-tab { display: inline-grid; align-content: center; justify-items: center; min-width: 44px; padding: 0 2px; border-bottom: 2px solid transparent; border-radius: 0; color: var(--color-sb-muted); font-weight: 500; }
+/* As wide as its bold self from the start, so its neighbours never move when it is chosen. */
+.ui-tabs--line > .ui-tab::after { content: attr(data-text); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; pointer-events: none; }
+@media (hover: hover) { .ui-tabs--line > .ui-tab:hover { color: var(--color-sb-ink); } }
+.ui-tabs--line > .ui-tab[aria-current="page"] { color: var(--color-sb-ink); font-weight: 600; }
+.ui-tabs--line:not([data-slide]) > .ui-tab[aria-current="page"] { border-bottom-color: var(--color-sb-ink); }
+.ui-tabs--line > .ui-tab:focus-visible { outline-offset: -2px; }
+.ui-tabs--line > .ui-slide { z-index: 0; border-bottom: 2px solid var(--color-sb-ink); box-sizing: border-box; }
+
+/* TabLinks `scrolls` (an admin area's pages). Below lg they are one row that scrolls sideways, out through the
+   page's gutters, where the tabs behind fade as the public header's links do; from lg they wrap. Until the row has been
+   scrolled to its end the fade reaches into the last tab on show (`--tabs-more`), so a row that happens to stop between
+   two tabs still says there are more; a row that fits has nothing to scroll and no such fade. */
+@keyframes ui-tabs-more { 0%, 90% { --tabs-more: 28px; } 100% { --tabs-more: 0px; } }
+@media not all and (min-width: 64rem) {
+  .ui-tabs--scrolls {
+    --tabs-gut: 20px; flex-wrap: nowrap; margin-inline: calc(-1 * var(--tabs-gut)); padding-inline: var(--tabs-gut);
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+    mask-image: linear-gradient(to right, transparent, #000 var(--tabs-gut), #000 calc(100% - var(--tabs-gut) - var(--tabs-more)), transparent);
+    animation: ui-tabs-more linear; animation-timeline: scroll(self inline);
+  }
+  .ui-tabs--scrolls::-webkit-scrollbar { display: none; }
+  .ui-tabs--scrolls > .ui-tab { flex: none; }
+}
+@media (min-width: 40rem) { .ui-tabs--scrolls { --tabs-gut: 32px; } }
+
+/* ---- A notebook's index tabs: the chosen one is lifted and joined to its page ---- */
+.ui-tabs--book { display: flex; gap: 4px; overflow-x: auto; padding: 8px 10px 4px; margin-bottom: -5px; scrollbar-width: none; } /* 4px under the page: room for the lowered tabs, or the row scrolls down by it and the open one parts from its page */
+.ui-tabs--book::-webkit-scrollbar { display: none; }
+.ui-tabs--book > .ui-tab { position: relative; flex: none; padding: 12px 18px 10px; border-radius: 10px 10px 0 0; background: var(--color-sb-cream); box-shadow: inset 0 0 0 1px rgb(21 20 20 / 0.14); font: 600 11.5px/1.2 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; translate: 0 4px;
+  transition: translate var(--ui-dur) var(--ui-spring), background-color var(--ui-dur-fast) var(--ui-ease); }
+@media (hover: hover) { .ui-tabs--book > .ui-tab:hover { translate: 0 1px; } }
+@media (min-width: 1100px) { .ui-tabs--book > .ui-tab { padding-inline: 14px; } } /* all nine of her pages in one row */
+.ui-tabs--book > .ui-tab[aria-selected="true"] { z-index: 2; translate: 0 0; background: var(--color-sb-paper); box-shadow: inset 1px 1px 0 rgb(21 20 20 / 0.14), inset -1px 0 0 rgb(21 20 20 / 0.14); }
+.ui-tabs--book > .ui-tab:focus-visible { outline-color: var(--color-sb-blue-ink); outline-offset: -4px; }
+/* Her constellation's colour along the top of the open one, sliding from tab to tab. */
+.ui-tabs--book > .ui-slide { z-index: 3; top: 4px; left: 10px; width: calc(var(--slide-w) - 20px); height: 4px; border-radius: 2px; background: var(--con, var(--color-sb-ink)); }
+/* Narrower than the tabs, the row runs out to the screen's edges and fades there, so a cut tab reads as more to slide to. */
+@media (max-width: 1099px) {
+  .ui-tabs--book { margin-inline: calc(var(--twc-gut, 20px) * -1); padding-inline: calc(var(--twc-gut, 20px) + 10px) calc(var(--twc-gut, 20px) * 2); scroll-padding-inline: calc(var(--twc-gut, 20px) * 2);
+    overscroll-behavior-x: contain; mask-image: linear-gradient(to right, transparent, #000 var(--twc-gut, 20px), #000 calc(100% - var(--twc-gut, 20px) * 2), transparent); }
+}
+
+@media (prefers-reduced-motion: reduce) { .ui-tab, .ui-tabs--book > .ui-tab { transition: none; } }
+@media (forced-colors: active) {
+  :is(.ui-tabs--pill, .ui-tabs--outline) > .ui-slide { display: none; }
+  .ui-tabs:not(.ui-tabs--line) > .ui-tab[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+}
+}
