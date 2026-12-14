@@ -200,7 +200,7 @@ describe("event kinds", () => {
     expect(legend()).toEqual([["Coffee", "twc-kind twc-kind--1"], ["Panel", "twc-kind twc-kind--2"]]);
   });
 
-  it("a phone's count wears the day's one category, and is plain (ink) on a day of several", () => {
+  it("a phone's count wears the day's one category, and is plain on a day of several", () => {
     renderWithQueries(<Harness events={[withCategory("a", "Coffee"), withCategory("b", "Coffee"), withCategory("c", "Coffee", "2026-12-11T15:00:00.000Z"), withCategory("d", "Panel", "2026-12-11T18:00:00.000Z")]} />);
     const count = (day: string) => cell(day).querySelector(".twc-cal__count")!;
     expect([count("2026-12-10").textContent, count("2026-12-11").textContent]).toEqual(["2", "2"]);

@@ -63,10 +63,10 @@ export function ErrorBanner({ message, onRetry, className }: { message: string; 
   );
 }
 
-/** The canvas toast (`twc-toast`): always mounted, so a screen reader announces each change. */
+/** The canvas toast (`twc-toast`): always mounted, so a screen reader announces each change; `absolute`, so the empty box takes no gap in a row of buttons. */
 export function Toast({ message }: { message: string }) {
   return (
-    <div role="status" aria-live="polite">
+    <div role="status" aria-live="polite" className="absolute">
       <p className={cn("twc-toast max-w-[calc(100vw-32px)]", !message && "pointer-events-none")} data-open={message ? "" : undefined}>{message}</p>
     </div>
   );

@@ -39,7 +39,7 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
   const label = new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(utc(day));
   const count = events.length ? `, ${events.length} ${events.length === 1 ? "event" : "events"}` : "";
   const hidden = events.length - MAX_PILLS;
-  // The phone's count wears its day's one category, as the chips do; a day of several is ink, which no category wears.
+  // The phone's count wears its day's one category, as the chips do; a day of several is plain.
   const oneKind = new Set(events.map((e) => e.category?.trim() ?? "")).size === 1;
   return (
     <td
@@ -197,7 +197,7 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
       </table>
       {empty && (
         <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sb-ink">
-          <p>{next === null ? `No events in ${title}, and none announced after it yet.` : `No events in ${title}.`}</p>
+          <p className="max-sm:text-pretty">{next === null ? `No events in ${title}, and none announced after it yet.` : `No events in ${title}.`}</p>
           {nextMonth && (
             <button type="button" className={BAR_BUTTON} onClick={() => { setOpenDay(null); onMonthChange(nextMonth); }}>
               Next event: {monthTitle(nextMonth, locale)}
