@@ -79,7 +79,6 @@
 .twc-qlist li > span { padding-top: 2px; color: var(--color-sb-muted); font: 400 11px var(--font-plex); }
 .twc-qlist li em { display: block; color: var(--color-sb-ink); font: italic 400 18px/1.2 var(--font-serif); }
 .twc-partnerform { display: grid; gap: 14px; padding: var(--twc-space-30); }
-.twc-panel__info--rows span { display: block; }
 @media (max-width: 1100px) {
   .twc-fieldcs, .twc-twocol, .twc-pkg { grid-template-columns: minmax(0, 1fr); }
   .twc-field-c { padding-inline: var(--twc-gut); } /* on the page's own margin */
@@ -88,9 +87,6 @@
 @media (max-width: 600px) {
   .twc-partnerform { padding: var(--twc-space-24) var(--twc-gut); }
   .twc-partnerform .twc-choice { flex: 1 1 auto; justify-content: center; } /* the interests fill their lines, no ragged column */
-  .twc-panel__info--rows { gap: 0; padding-top: 0; }
-  .twc-panel__info--rows p { display: flex; justify-content: space-between; gap: var(--twc-space-16); margin: 0; padding: var(--twc-space-10) 0; border-bottom: var(--twc-border-hairline) solid rgb(21 20 20 / 0.2); font-size: 14px; }
-  .twc-panel__info--rows p > :last-child { text-align: right; }
 }
 
 /* ---- Neighborhood page: the band opened onto its sheet ---- */

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { PanelFacts } from "@/app/canvas/PanelFacts";
 import { Icon } from "@/app/layout/twc";
 import { PartnershipForm } from "@/features/contact/PartnershipForm";
 import type { Interest } from "@/features/contact/partnership";
@@ -48,13 +49,6 @@ const QUESTIONS = [
   ["Can I support without sponsoring?", "Yes. Fund a membership or Incubator seat as a Supporter."],
   ["Is my support tax-deductible?", "Not at this time. The Collective is a business, not a registered nonprofit."],
 ];
-
-/** A panel's three facts: columns, and on a phone ruled rows with the name left and the fact right. */
-const PanelFacts = ({ facts }: { facts: [string, string][] }) => (
-  <div className="twc-panel__info twc-panel__info--rows">
-    {facts.map(([name, fact]) => <p key={name}><span>{name}</span> <span>{fact}</span></p>)}
-  </div>
-);
 
 function PartnershipsPage() {
   const copy = Route.useLoaderData();
