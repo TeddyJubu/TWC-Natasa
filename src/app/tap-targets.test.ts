@@ -166,6 +166,27 @@ describe("the sign-in pages' text links (SYE-76)", () => {
   });
 });
 
+describe("joining and signing in on a phone", () => {
+  const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+  it("each other area and the other plan is a 44px target above the form, and /unsubscribe's and step 5's ways on are too", () => {
+    expect(src("features/applications/AreaChoice.tsx")).toMatch(/className="twc-inlink relative max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"><span className="max-sm:sr-only">Switch to <\/span>/);
+    expect(src("features/applications/PlanChoice.tsx")).toMatch(/className="twc-inlink twc-hit [^"]*">Switch to /);
+    expect(src("routes/join_.pay.tsx")).toMatch(/className="twc-inlink twc-hit self-start text-pretty">Do this later/);
+    expect(src("routes/unsubscribe.tsx")).toMatch(/className="twc-inlink twc-hit w-fit">Choose what we email you/);
+  });
+  it("Forgot password? keeps its own line height, so the field sits under its label, with a 44px target (16 + 20 + 8)", () => {
+    expect(src("routes/auth.tsx")).toMatch(/forgotLink = "relative min-h-0 text-\[13px\]\/5 [^"]*after:-top-4 after:-bottom-2/);
+  });
+  it("the application's sticky progress runs edge to edge and stays one line", () => {
+    expect(value("twc-forms.css", ".twc-fprogress", "margin-inline", true)).toBe("calc(-1 * var(--twc-gut))");
+    expect(value("twc-forms.css", ".twc-fprogress", "padding-inline", true)).toBe("var(--twc-gut)");
+    expect(src("features/applications/ApplicationProgress.tsx")).toMatch(/className="flex min-h-6 items-center [^"]*sm:flex-wrap"/);
+  });
+  it("a field of the application reached with Tab stops below the sticky progress, not under it", () => {
+    expect(value("twc-forms.css", ".twc-fprogress ~ * :is(input", "scroll-margin-top", false)).toBe("88px");
+  });
+});
+
 describe("the event editor's way back (SYE-80)", () => {
   it("\"Back to events\" is a 44px target on the new and the edit page", () => {
     for (const page of ["admin_.events.new.tsx", "admin_.events.$uid.tsx"]) {
