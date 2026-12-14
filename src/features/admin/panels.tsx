@@ -59,6 +59,7 @@ import { spotlightEntries } from "@/features/member-links/spotlight";
 import { QuestionsEditor } from "@/features/forms/FormEditor";
 import { draftFromQuestions, questionsFromDraft, starterQuestions } from "@/features/forms/form-draft";
 import { untouched } from "@/features/forms/patch";
+import { interestOf } from "@/features/contact/schema";
 import { BUILT_IN_COPIES } from "@/features/forms/built-in-copies";
 import { adminFormResponsesQuery, useCreateAdminForm, useDeleteAdminForm, useDownloadFormCsv, useSaveAdminForm, useSetFormOpen, type AdminForm } from "@/features/forms/queries";
 import { BUILT_IN, BUILT_IN_INFO, COPY_FIELDS, COPY_MAX, LONG_TEXT, isCopyForm, type BuiltIn, type CopyForm } from "@/features/form-copy/manifest";
@@ -581,7 +582,7 @@ function InboxRow({ message: m }: { message: InboxMessage }) {
   const mailOn = useMailOn();
   const about = m.kind === "contact"
     ? m.topic
-    : [`Partnership: ${humanizeKey(m.collaboration_type ?? "other")}`, m.business].filter(Boolean).join(" · ");
+    : [`Partnership: ${interestOf(m.message) ?? humanizeKey(m.collaboration_type ?? "other")}`, m.business].filter(Boolean).join(" · ");
   return (
     <Item
       headingId={`message-${m.id}`} title={m.name} status={m.kind === "contact" ? "contact" : "partnership"}

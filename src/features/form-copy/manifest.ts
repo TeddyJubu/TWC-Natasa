@@ -100,7 +100,7 @@ export const COPY_FIELDS: Record<CopyForm, CopyField[]> = {
     ]),
     ...g("Next to the form", ["Talk to us"]),
     ...g("The form", [
-      "Your name", "Email", "Business", "Type of collaboration", "What did you have in mind?",
+      "Your name", "Email", "Business", "I’m interested in", "What did you have in mind?",
       "A couple of sentences is plenty. Include your neighborhood if it’s relevant.", "Send inquiry",
     ]),
     ...g("Thank-you", ["Inquiry received", "Thanks for writing."]),

@@ -151,6 +151,29 @@ test("inbox: a visitor's contact message arrives; the admin reads it and archive
   await expect(admin.getByRole("article", { name: "Vera Visitor" })).toBeVisible();
 });
 
+test("inbox: a partner's button opens the form with her interest chosen, and her inquiry arrives with it", async ({ browser }) => {
+  const page = await visitor(browser);
+  await go(page, "/partnerships");
+  await page.getByRole("link", { name: "View sponsor packages" }).click();
+  await expect(page.getByRole("heading", { name: "Sponsor packages" })).toBeInViewport();
+  await page.getByRole("link", { name: "Fund a membership" }).click();
+  await expect(page.getByRole("heading", { name: "Talk to us" })).toBeInViewport();
+  await expect(page.getByRole("radio", { name: "Funding a membership" })).toBeChecked();
+  await page.getByLabel("Your name").fill("Petra Partner");
+  await page.getByLabel("Email").fill("petra@example.test");
+  await page.getByLabel("What did you have in mind?").fill("One seat for a neighbor.");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Send inquiry" }).click();
+  await expect(page.getByRole("status").getByRole("heading", { name: "Thanks for writing." })).toBeInViewport();
+
+  await go(admin, "/admin/inbox");
+  const message = admin.getByRole("article", { name: "Petra Partner" });
+  await expect(message).toContainText("Partnership: Funding a membership");
+  await expect(message.getByRole("link", { name: "petra@example.test" })).toBeVisible();
+  await message.getByText("Message", { exact: true }).click();
+  await expect(message.getByText("One seat for a neighbor.")).toBeVisible();
+});
+
 test("people: a member's neighborhood and tier, a review link, and the members CSV", async () => {
   const row = await memberRow("Adaeze Gallagher (Demo)");
   await row.getByText("Details", { exact: true }).click();

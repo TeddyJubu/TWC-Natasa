@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon } from "@/app/layout/twc";
 import { PartnershipForm } from "@/features/contact/PartnershipForm";
+import type { Interest } from "@/features/contact/partnership";
 import { FormCopyProvider } from "@/features/form-copy/FormCopy";
 import { loadFormCopy } from "@/features/form-copy/queries";
 
@@ -23,15 +25,17 @@ export const Route = createFileRoute("/partnerships")({
   component: PartnershipsPage,
 });
 
-// The design canvas's partner page (docs/design-canvas/, partner()), its words and packages as drawn. Its "Partnership in
-// action" stories are flagged there as examples to replace with real ones, so they are left out until real ones exist.
-const WAYS = [
-  { title: "Sponsor", field: "twc-c-butter", text: "Put your brand in front of women who run businesses and households in our neighborhoods.",
-    items: ["Logo on events, pages and the letter", "Speaking slot and reserved seats", "Packages shaped around your goals"] },
-  { title: "Collaborator", field: "twc-c-lilac", text: "Bring a space, product, expertise or audience and co-create an event with us.",
-    items: ["Co-host a coffee, panel or workshop", "In-kind: venue, catering, product", "Meet members in person, not through an ad"] },
-  { title: "Supporter", field: "twc-c-lime", text: "Fund a seat for a woman who could not otherwise join, or a prize at the Collective Awards.",
-    items: ["$200 funds one year of membership", "$395 funds an Incubator seat", "Thanked by name at the event"] },
+// The prototype's partner page (partner(); owner, 2026-12-14), its packages and prices still the design canvas's: the
+// prototype's own prices and promises wait for the owner's word. Its "Partnership in action" stories are flagged there as
+// examples to replace with real ones, so they are left out until real ones exist.
+// `action` is the card's button: to the packages, or to the form with `interest` already chosen.
+const WAYS: { title: string; field: string; text: string; items: string[]; action: string; interest?: Interest }[] = [
+  { title: "Sponsor", field: "twc-c-butter", text: "Put your business in front of our community through the Collective letter or an in-person event.",
+    items: ["Logo on events, pages and the letter", "Speaking slot and reserved seats", "Packages shaped around your goals"], action: "View sponsor packages" },
+  { title: "Collaborator", field: "twc-c-lilac", text: "Co-create a coffee, panel or workshop with The Women’s Collective. Bring a venue, a product or expertise you’d like to share.",
+    items: ["Agree on the event and what each of us will contribute", "In-kind: venue, catering, product", "Meet members and take part in the event"], action: "Pitch a collaboration", interest: "Co-creating an event" },
+  { title: "Supporter", field: "twc-c-lime", text: "Help a woman join The Women’s Collective by covering her annual membership.",
+    items: ["$200 funds one year of membership", "$395 funds an Incubator seat", "Thanked by name at the event"], action: "Fund a membership", interest: "Funding a membership" },
 ];
 const PACKAGES = [
   ["Event sponsor", "$500–1,500", "One panel or workshop: welcome the room, take a table, attendee opt-in list."],
@@ -48,6 +52,7 @@ const QUESTIONS = [
 function PartnershipsPage() {
   const copy = Route.useLoaderData();
   const t = (text: string) => copy?.[text] ?? text;
+  const [interest, setInterest] = useState<Interest | null>(null);
   // The canvas sets one word of each headline in italic; an admin's own wording shows as written.
   const title = t("Ways to partner");
   const talk = t("Talk to us");
@@ -70,6 +75,9 @@ function PartnershipsPage() {
               <h2>{w.title}</h2>
               <p>{w.text}</p>
               <ul>{w.items.map((x) => <li key={x}>{x}</li>)}</ul>
+              <div className="twc-field-c__act">
+                <a href={w.interest ? "#talk" : "#packages"} className="twc-btn twc-btn--sm" onClick={() => w.interest && setInterest(w.interest)}>{w.action}</a>
+              </div>
             </div>
           ))}
         </section>
@@ -89,9 +97,9 @@ function PartnershipsPage() {
                 {QUESTIONS.map(([q, a]) => <li key={q}><span>Q</span><div><em>{q}</em>{a}</div></li>)}
               </ul>
             </div>
-            <div className="twc-partnerform bg-sb-cream">
+            <div id="talk" tabIndex={-1} className="twc-partnerform bg-sb-cream outline-none">
               <h2 className="twc-h3">{talk === "Talk to us" ? <>Talk to <i>us</i></> : talk}</h2>
-              <PartnershipForm />
+              <PartnershipForm interest={interest} onInterest={setInterest} />
             </div>
           </div>
         </section>
