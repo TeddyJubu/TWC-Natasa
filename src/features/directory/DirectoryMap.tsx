@@ -125,7 +125,11 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
     const r = e.currentTarget.getBoundingClientRect(), unit = vb[2] / r.width;
     const x = vb[0] + (e.clientX - r.left) * unit, y = vb[1] + (e.clientY - r.top) * unit;
     let near: string | undefined, best = REACH * unit;
-    for (const s of placed) { const d = Math.hypot(s.x - x, s.y - y); if (d < best) { best = d; near = s.p.key; } }
+    for (const s of placed) {
+      if (s.x < vb[0] || s.x > vb[0] + vb[2] || s.y < vb[1] || s.y > vb[1] + vb[3]) continue; // zoomed out of sight
+      const d = Math.hypot(s.x - x, s.y - y);
+      if (d < best) { best = d; near = s.p.key; }
+    }
     if (near) { e.stopPropagation(); onPin(near); }
   };
 

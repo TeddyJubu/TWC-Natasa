@@ -127,6 +127,23 @@ describe("/directory", () => {
     size.mockRestore();
   });
 
+  it("a tap at the edge of the zoomed map never opens a star the zoom has put out of sight", () => {
+    renderWithQueries(<Page />, seed);
+    const size = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 326, bottom: 400, x: 0, y: 0, width: 326, height: 400 } as DOMRect);
+    fireEvent.click(map().querySelector('[data-callout="nb"]')!);
+    // Woodside's star is a few pixels above what North Brooklyn's zoom shows.
+    const [x0, y0, w] = map().getAttribute("viewBox")!.split(" ").map(Number);
+    const dot = star("Lucía Ferreira").querySelector("circle")!, unit = 326 / w!;
+    const above = (y0! - Number(dot.getAttribute("cy"))) * unit;
+    expect(above).toBeGreaterThan(0);
+    expect(above).toBeLessThan(20);
+    const at = { clientX: (Number(dot.getAttribute("cx")) - x0!) * unit, clientY: 2 };
+    fireEvent.pointerDown(map(), { pointerType: "touch", ...at });
+    fireEvent.click(map(), at);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    size.mockRestore();
+  });
+
   it("says which of the members a page holds, for a phone's swiped row", () => {
     renderWithQueries(<Page />, seed);
     expect(screen.getByText("1–12 of 13")).toBeTruthy();
