@@ -42,7 +42,7 @@ function BookTypePage() {
       <AppNav />
       <main id="main" tabIndex={-1} className="outline-none">
         <div className="px-(--twc-gut) py-5">
-          <Link to="/book" className="twc-link inline-flex w-fit items-center gap-1.5 font-plex text-xs uppercase tracking-[0.08em]"><Icon name="arrowLeft" className="size-3.5" /> Everything to book</Link>
+          <Link to="/book" className="twc-link twc-hit inline-flex w-fit items-center gap-1.5 font-plex text-xs uppercase tracking-[0.08em]"><Icon name="arrowLeft" className="size-3.5" /> Everything to book</Link>
         </div>
         <section className="twc-phd">
           <div className="min-w-0">

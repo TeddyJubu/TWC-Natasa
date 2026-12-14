@@ -124,13 +124,16 @@ function GatheringPage() {
         ) : (
           <>
             <EventHero event={event} membersOnly={first?.membersOnly}><EarlyRsvp event={event} business={business} visitor={!(!who && viewer.isPending) && !(member && !business)} /></EventHero>
-            <div className="twc-sec grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_420px]">
+            <div className="twc-sec grid grid-cols-1 gap-10 max-sm:gap-8 max-sm:py-10 lg:grid-cols-[minmax(0,1fr)_420px]">
               <div className="flex min-w-0 flex-col gap-6">
                 <EventDescription text={event.description} />
                 <HostCard host={event.host} />
-                {!event.rsvp && event.status !== "CANCELLED" && <AttendanceSummary event={event} />}
+                {/* Below lg the count and Share are one line over the names, so the RSVP panel comes sooner; from lg Share closes the column. */}
+                <div className="flex items-center justify-between gap-4 lg:contents">
+                  {!event.rsvp && event.status !== "CANCELLED" && <AttendanceSummary event={event} />}
+                  <div className="lg:order-last"><ShareButton title={event.title} path={`/events/${encodeURIComponent(event.slug)}`} /></div>
+                </div>
                 <AttendeeList names={event.attendees} />
-                <div><ShareButton title={event.title} path={`/events/${encodeURIComponent(event.slug)}`} /></div>
               </div>
               {/* Bring a guest (SYE-70) sits under the answer it goes with and sticks with it, so the panel never slides over it;
                   it draws nothing unless the server offers it, so a visitor never asks. */}

@@ -119,7 +119,7 @@ function GuestRsvpPage() {
           </div>
         )}
         {view && !view.membersOnly && (
-          <Link to="/events/$slug" params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-link w-fit">
+          <Link to="/events/$slug" params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-link twc-hit w-fit">
             See the event
           </Link>
         )}

@@ -264,7 +264,8 @@
 @utility motion-heading { animation: bl-heading-in var(--duration-slow) var(--ease-gentle) both; }
 @utility motion-float { transition: transform var(--duration-base) var(--ease-snap), box-shadow var(--duration-base) var(--ease-snap); }
 @utility motion-stat { transition: transform var(--duration-base) var(--ease-snap); }
-@utility motion-route-in { animation: bl-route-in var(--duration-base) var(--ease-gentle) both; }
+/* backwards, never both: a transform animation that stays filled traps position: fixed even at `none`, and this one wraps every page. */
+@utility motion-route-in { animation: bl-route-in var(--duration-base) var(--ease-gentle) backwards; }
 
 .motion-float:hover { transform: translateY(-0.25rem) rotate(-0.3deg); box-shadow: var(--shadow-soft); }
 .motion-stat:hover { transform: translateY(-0.2rem); }

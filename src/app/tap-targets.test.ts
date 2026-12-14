@@ -43,8 +43,10 @@ describe("tap targets on phones (390px)", () => {
   it.each([
     ["twc.css", ".twc-nav .twc-btn", "min-height"], // the header's Join and Account pills (33px before)
     ["twc.css", ".twc-nav a:not(.twc-btn)", "min-width"], // Events, Log in (43px and 37px wide)
+    ["twc.css", ".twc-check", "min-height"], // every tick box with a one-line label: the review's corrections (22px)
     ["twc.css", ".twc-footer__cols a", "min-height"], // the footer's links (20px)
     ["twc.css", ".twc-footer__cols a", "min-width"], // About, FAQ
+    ["twc-public.css", ".twc-daylist a", "min-height"], // the events calendar's day list (22px)
     ["twc-sections.css", ".twc-bill button", "min-height"], // /membership's Monthly · Yearly (20px)
     ["twc-sections.css", ".twc-arch summary", "min-height"], // the arches' benefit lines
     ["../ui/button.css", ".twc-btn--compact", "min-height"], // /account's small pills (36px)
@@ -75,6 +77,15 @@ describe("tap targets on phones (390px)", () => {
   it("the card dialog's 40px close takes a 44px target (TWCN-21, MEM-5)", () => {
     expect(value("twc-lexicon.css", ".lex-dialog-x", "width", false)).toBe("40px");
     expect(value("twc-lexicon.css", ".lex-dialog-x::after", "inset", false)).toBe("-2px");
+  });
+  it("booking's month arrows and choices are 44px, and its day cells keep to their columns at 320px", () => {
+    const src = readFileSync(`${process.cwd()}/src/features/cal/booking-ui.tsx`, "utf8");
+    for (const name of ["Previous month", "Next month"]) expect(src).toMatch(new RegExp(`aria-label="${name}"[^>]*\\bmax-md:min-w-11\\b`));
+    // A choice's line is 22px of text (15px at 1.45) between 11px above and below.
+    expect(src).toContain('const CHECK = "twc-check max-sm:py-[11px]";');
+    expect(src).not.toContain('className="twc-check"');
+    // Square cells 44px tall are 44px wide too unless told otherwise: wider than a 320px phone's seventh, they covered the next day.
+    expect(value("twc-public.css", ".twc-daypick button", "width", true)).toBe("100%");
   });
   it("Notifications' email choices and Add business logo carry the classes that make them 44px", () => {
     const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
@@ -159,6 +170,14 @@ describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
   });
 });
 
+describe("the public forms' numbered questions", () => {
+  const onQuestion = rules(read("twc-forms.css")).filter((r) => r.selectors.some((s) => /\[data-question\]/.test(s)));
+  it("draw their hairline on the label or legend, never on the fieldset, whose edge runs through its legend's text", () => {
+    const drawn = onQuestion.filter((r) => ["box-shadow", "border", "border-top", "background"].some((p) => p in r.decls)).map((r) => r.selectors.join(", "));
+    expect(drawn).toEqual([".twc-form [data-question] > :is(label, legend)"]);
+  });
+});
+
 describe("the sign-in pages' text links (SYE-76)", () => {
   it("are 44px tall: Forgot password?, Back to log in, Not a member yet? Apply", async () => {
     const { slink } = await import("./auth-ui");
@@ -236,10 +255,10 @@ describe("admin on a phone (SYE-96)", () => {
     expect(panels()).toMatch(/<label className="air-pick [^"]*"><input type="checkbox" checked=\{member\.ambassador\}/);
     expect(panels()).toMatch(/<label key=\{badge\} className="air-pick /);
   });
-  it("a form card's 32px Duplicate and Delete take 44px-tall hit areas that meet in their 6px gap, never past the card", () => {
+  it("a form card's Duplicate and Delete are 44px on phones; from sm, 32px with hit areas that meet in their 6px gap, never past the card", () => {
     const src = panels();
-    expect(src.match(/relative z-10 grid size-8 [^"]*after:absolute after:-inset-x-\[3px\] after:-inset-y-1\.5 after:content-\[''\]/g)).toHaveLength(2);
-    expect(src).toMatch(/<div className="flex min-w-0 flex-wrap items-center gap-1\.5">\s*<FormStatusChip status=\{status\} \/>/); // 3px + 3px
+    expect(src.match(/relative z-10 grid size-8 max-sm:size-11 [^"]*after:absolute after:-inset-x-\[3px\] after:-inset-y-1\.5 after:content-\[''\] max-sm:after:inset-0/g)).toHaveLength(2);
+    expect(src).toMatch(/<div className="flex min-w-0 flex-wrap items-center gap-1\.5 [^"]*max-sm:gap-0">\s*<FormStatusChip status=\{status\} \/>/); // 3px + 3px; on phones a row of its own
   });
   it("a form card's title row wraps, so its status and actions drop under a long title in a narrow card instead of overflowing it", () => {
     expect(panels()).toMatch(/<div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">\s*<h3 id=\{headingId\}/);
@@ -258,6 +277,19 @@ describe("admin on a phone (SYE-96)", () => {
     const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
     expect(editor).toMatch(/function CompactSwitch[\s\S]*?<label className="air-pick /);
     expect(editor).toMatch(/id=\{id\(`\$\{q\.uid\}-type`\)\}[\s\S]{0,200}className=\{cn\("min-h-11 /);
+  });
+  it("the question editor's move, delete and remove-choice buttons are 44px and its notes and choices 16px on phones", () => {
+    const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
+    expect(editor).toMatch(/const iconButton = cn\("grid size-9 max-sm:size-11 /);
+    expect(editor).toMatch(/className=\{cn\(iconButton, "size-8 max-sm:size-11"\)\}/);
+    expect(editor).toMatch(/aria-label="Help text \(optional\)"[\s\S]{0,300}max-sm:min-h-11 [^"]*max-sm:text-base/);
+    expect(editor).toMatch(/cn\(pill, "max-w-full [^"]*max-sm:text-base/);
+  });
+  it("below lg a form editor's save bar rests at the form's end, and floats above Eve's button only while it has something to say", () => {
+    const bar = rules(read("twc-app.css")).filter((r) => r.media.includes("@media (width < 64rem)"));
+    const of = (selector: string) => bar.find((r) => r.selectors.includes(selector))?.decls;
+    expect(of(".air-formbar:not([data-floats])")?.position).toBe("static");
+    expect(of(".air-formbar[data-floats]")?.bottom).toBe("76px"); // Eve: 16px up, 44px tall, a 6px shadow
   });
   it("a custom form's Answers, Questions and Settings tabs and its Change in Settings are 44px tall", () => {
     const src = panels();

@@ -6,8 +6,12 @@ import { useCopy } from "@/features/form-copy/use-copy";
 import { FieldErrors, checkErrorKey } from "./form-state";
 import { LIMITS } from "./schema";
 
-// The space keeps a screen reader's name "Anything else? Optional", not "Anything else?Optional".
-const Optional = () => <>{" "}<span className="ml-1 text-[13px] font-normal normal-case tracking-normal text-sb-muted">Optional</span></>;
+/**
+ * A quiet word or two after a question. The space before it is a real one, widened, not a margin: it keeps a screen
+ * reader's name "Anything else? Optional", lets the line break there, and leaves nothing behind on the new line.
+ */
+const Aside = ({ children }: { children: React.ReactNode }) => <><span className="[word-spacing:4px]">{" "}</span><span className="text-[13px] font-normal normal-case tracking-normal text-sb-muted">{children}</span></>;
+export const Optional = () => <Aside>Optional</Aside>;
 
 export const Input = (props: React.ComponentProps<"input">) => <input className="twc-input" {...props} />;
 export const Select = (props: React.ComponentProps<typeof SelectControl>) => <SelectControl className="twc-input cursor-pointer" {...props} />;
@@ -94,7 +98,7 @@ export function Choices({ name, legend, options, type = "checkbox", hint, option
     <fieldset ref={group} data-question={t(legend)} data-required={required || undefined} aria-describedby={message ? errorId : undefined} className={cn("min-w-0", className)}>
       <legend className="twc-label mb-2.5">
         {t(legend)}{optional && <Optional />}
-        {hint && <span className="ml-2 text-[13px] font-normal normal-case tracking-normal text-sb-muted">{t(hint)}</span>}
+        {hint && <Aside>{t(hint)}</Aside>}
       </legend>
       <div className="flex flex-wrap gap-2">
         {options.map((option, i) => {

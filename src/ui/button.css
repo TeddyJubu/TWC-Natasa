@@ -34,7 +34,7 @@
 .twc-btn--danger, .air-btn--wine { --btn-bg: var(--color-sb-wine); --btn-fg: #fff; --btn-bg-hover: color-mix(in srgb, var(--color-sb-wine) 86%, black); }
 
 /* Sizes: `--sm` is the canvas's small pill in tracked capitals (still 44px tall), `--compact` the signed-in tools' 36px one */
-.twc-btn--sm { padding: 5.5px 12.5px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+.twc-btn--sm { padding: 7px 14px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
 .twc-btn--compact, .air-btn--sm { min-height: var(--ui-control-h-sm); padding: 6px 14.5px; font-size: 13px; line-height: 1.2; }
 .twc-btn--compact svg, .air-btn svg { width: 15px; height: 15px; }
 @media (max-width: 640px) { .twc-btn--compact, .air-btn--sm { min-height: var(--ui-control-h); } }
