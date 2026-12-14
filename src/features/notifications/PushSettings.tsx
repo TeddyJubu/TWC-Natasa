@@ -47,8 +47,8 @@ export function PushBox({ group, describedBy }: { group: Group; describedBy: str
   const on = set.isPending && set.variables ? set.variables.push : row.push;
   return (
     <>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" aria-describedby={describedBy} checked={on} disabled={set.isPending} onChange={(e) => { set.reset(); set.mutate({ group, push: e.target.checked }); }} />
+      <label className="air-pick flex items-center gap-2 text-sm">
+        <input type="checkbox" className="air-tick" aria-describedby={describedBy} checked={on} disabled={set.isPending} onChange={(e) => { set.reset(); set.mutate({ group, push: e.target.checked }); }} />
         Notify my devices
       </label>
       {set.isError && <span role="alert" className="text-sm text-danger">{errorMessage(set.error)}</span>}

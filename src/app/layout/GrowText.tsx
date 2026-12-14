@@ -6,10 +6,10 @@ import { cn } from "@/index";
  * `oneLine` keeps line breaks out, as an input does: Enter presses the form's Save (unless `onKeyDown` prevents it) and
  * a pasted break becomes a space. The browser sizes it (`field-sizing`); where it can't yet (older iPhones), its height is measured as the words or the width change.
  */
-export function GrowText({ oneLine, value, onText, onKeyDown, className, ...props }: {
+export function GrowText({ oneLine, value, onText, onKeyDown, className, ref, ...props }: {
   oneLine?: boolean; value: string; onText: (value: string) => void;
-} & Omit<React.ComponentProps<"textarea">, "value" | "onChange" | "ref">) {
-  const box = React.useRef<HTMLTextAreaElement>(null);
+} & Omit<React.ComponentProps<"textarea">, "value" | "onChange">) {
+  const box = React.useRef<HTMLTextAreaElement | null>(null);
   React.useLayoutEffect(() => {
     const el = box.current;
     if (!el || typeof ResizeObserver === "undefined" || CSS.supports("field-sizing", "content")) return;
@@ -30,10 +30,11 @@ export function GrowText({ oneLine, value, onText, onKeyDown, className, ...prop
     // 229: in Safari the Enter that confirms a typed candidate comes after the composition has ended.
     if (!oneLine || e.key !== "Enter" || e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229) return;
     e.preventDefault();
-    e.currentTarget.form?.querySelector<HTMLButtonElement>("button[type=submit]")?.click();
+    // `elements`, not a search inside the form: a field or its Save can sit outside, tied on by `form`.
+    [...(e.currentTarget.form?.elements ?? [])].find((el): el is HTMLButtonElement => el instanceof HTMLButtonElement && el.type === "submit")?.click();
   };
   return (
-    <textarea ref={box} rows={1} {...props} value={value} className={cn("resize-none [field-sizing:content]", className)}
+    <textarea ref={(el) => { box.current = el; if (typeof ref === "function") ref(el); else if (ref) ref.current = el; }} rows={1} {...props} value={value} className={cn("resize-none [field-sizing:content]", className)}
       onKeyDown={keys}
       onChange={(e) => onText(oneLine ? e.currentTarget.value.replace(/\s*\n\s*/g, " ") : e.currentTarget.value)} />
   );

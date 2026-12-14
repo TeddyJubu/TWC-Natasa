@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { SelectControl } from "@/index";
 import { InlineError, Letter } from "@/app/layout/app-ui";
 import { fieldClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { LineField } from "@/app/layout/LineField";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { errorMessage } from "@/features/account/helpers";
@@ -71,7 +72,7 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
   }
   return (
     <div className="flex flex-col gap-5 pt-5">
-      <div className="grid max-w-sm gap-1">
+      <div className="air-ask grid max-w-sm gap-1">
         <label htmlFor={visId} className="air-lbl">Who sees My market</label>
         <SelectControl id={visId} value={visibility} className={fieldClass} disabled={setVisibility.isPending}
           onValueChange={(v) => { setVisibility.reset(); setVisibility.mutate(v as Visibility); }}>
@@ -86,7 +87,7 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
         <ul className="air-rows" aria-label="Your listings">
           {items.map((item) => (
             <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 max-sm:basis-full">
                 <p className="air-lbl">{KIND_LABELS[item.kind]}{item.price && ` · ${item.price}`}{item.expired && " · Ended"}</p>
                 <p className="font-medium">{item.title}</p>
                 {item.details && <p className="whitespace-pre-line text-sm text-app-muted">{item.details}</p>}
@@ -129,32 +130,32 @@ function ItemForm({ userId, start, offers, onDone }: { userId: string; start: Ma
   }
   return (
     <form onSubmit={submit} className="grid gap-4 border-t border-app-rule pt-4" aria-label={start.id === undefined ? "New listing" : "Change listing"}>
-      <div className="grid max-w-sm gap-1">
+      <div className="air-ask grid max-w-sm gap-1">
         <label htmlFor={ids.kind} className="air-lbl">What it is</label>
         <SelectControl id={ids.kind} value={draft.kind} className={fieldClass} onValueChange={(v) => setKind(v as MarketKind)}>
           {MARKET_KINDS.filter((k) => offers || k !== "offer" || draft.kind === "offer").map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
         </SelectControl>
       </div>
-      <div className="grid gap-1">
+      <div className="air-ask grid gap-1">
         <label htmlFor={ids.title} className="air-lbl">Title</label>
-        <input id={ids.title} className={fieldClass} value={draft.title} maxLength={MARKET_LIMITS.title} required
+        <LineField id={ids.title} value={draft.title} maxLength={MARKET_LIMITS.title} required
           placeholder={draft.kind === "offer" ? "e.g. 15% off a first session" : "e.g. Vintage linen tablecloth"}
-          onChange={(e) => set({ title: e.target.value })} />
+          onValue={(title) => set({ title })} />
       </div>
-      <div className="grid gap-1">
+      <div className="air-ask grid gap-1">
         <label htmlFor={ids.details} className="air-lbl">Details (optional)</label>
         <textarea id={ids.details} className={fieldClass} rows={3} value={draft.details ?? ""} maxLength={MARKET_LIMITS.details}
           onChange={(e) => set({ details: e.target.value })} />
       </div>
       {draft.kind === "sell" && (
-        <div className="grid max-w-xs gap-1">
+        <div className="air-ask grid max-w-xs gap-1">
           <label htmlFor={ids.price} className="air-lbl">Price (optional)</label>
           <input id={ids.price} className={fieldClass} value={draft.price ?? ""} maxLength={MARKET_LIMITS.price} placeholder="e.g. $40"
             onChange={(e) => set({ price: e.target.value })} />
         </div>
       )}
       {draft.kind === "offer" && (
-        <div className="grid max-w-xs gap-1">
+        <div className="air-ask grid max-w-xs gap-1">
           <label htmlFor={ids.ends} className="air-lbl">Ends on (optional)</label>
           <input id={ids.ends} type="date" className={fieldClass} value={draft.endsOn ?? ""} onChange={(e) => set({ endsOn: e.target.value })} />
         </div>
