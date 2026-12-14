@@ -74,7 +74,7 @@ const COPY: Record<Mode, { script: string; title: string; lede: string; submit: 
 };
 /** Beside the Password label: the link's own line height, so the field sits as close as under any other label; its 44px
  *  target grows mostly upwards, into the gap above, and stops at the field. */
-const forgotLink = "relative min-h-0 text-[13px] after:absolute after:inset-x-0 after:-top-4 after:-bottom-2 after:content-['']";
+const forgotLink = "relative min-h-0 text-[13px]/5 after:absolute after:inset-x-0 after:-top-4 after:-bottom-2 after:content-['']";
 const TABS = [["signin", "Log in"], ["signup", "Create account"]] as const;
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;

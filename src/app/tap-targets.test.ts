@@ -154,7 +154,7 @@ describe("joining and signing in on a phone", () => {
     expect(src("routes/unsubscribe.tsx")).toMatch(/className="twc-inlink twc-hit w-fit">Choose what we email you/);
   });
   it("Forgot password? keeps its own line height, so the field sits under its label, with a 44px target (16 + 20 + 8)", () => {
-    expect(src("routes/auth.tsx")).toMatch(/forgotLink = "relative min-h-0 [^"]*after:-top-4 after:-bottom-2/);
+    expect(src("routes/auth.tsx")).toMatch(/forgotLink = "relative min-h-0 text-\[13px\]\/5 [^"]*after:-top-4 after:-bottom-2/);
   });
   it("the application's sticky progress runs edge to edge and stays one line", () => {
     expect(value("twc-forms.css", ".twc-fprogress", "margin-inline", true)).toBe("calc(-1 * var(--twc-gut))");
