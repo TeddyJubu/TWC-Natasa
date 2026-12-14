@@ -743,6 +743,9 @@ function RemoveApplication({ id, name, claimable, busy }: { id: string; name: st
   );
 }
 
+/** An answer that is an email address, and not a link to a page with an @handle in it (a Spotlight video's). */
+const isAddress = (answer: string) => isEmail(answer) && !/[/:]/.test(answer);
+
 function AnswerList({ entries }: { entries: AnswerEntry[] }) {
   return (
     <dl className="grid gap-x-8 gap-y-3 border-t border-app-rule px-3.5 py-3.5 md:grid-cols-[minmax(10rem,0.4fr)_1fr]">
@@ -752,7 +755,7 @@ function AnswerList({ entries }: { entries: AnswerEntry[] }) {
           <dd className="text-sm break-words text-ink">
             {Array.isArray(e.value)
               ? <ul className="list-disc pl-5">{e.value.map((v, i) => <li key={i}>{v}</li>)}</ul>
-              : isEmail(e.value.trim()) ? <MailTo email={e.value.trim()} /> : e.value}
+              : isAddress(e.value.trim()) ? <MailTo email={e.value.trim()} /> : e.value}
           </dd>
         </React.Fragment>
       ))}

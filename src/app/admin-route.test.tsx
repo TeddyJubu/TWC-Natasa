@@ -1392,6 +1392,14 @@ describe("/admin", () => {
     expect(within(card("All members")).getAllByRole("link", { name: "rosa@x.test" })[0]!.getAttribute("href")).toBe("mailto:rosa@x.test");
   });
 
+  it("an answer links as an address only when it is one, and half a character in it can't take the page down (Devin on #291)", () => {
+    const video = "https://www.tiktok.com/@rosa.diaz/video/123";
+    renderAdmin({ reviews: [{ id: "r1", member_id: "u1", full_name: "Rosa Diaz", created_at: "2026-11-09T15:00:00Z", answers: { full_name: video, email: "ro\ud800sa@x.test", membership: "keep" } }] });
+    const row = within(card("Member reviews")).getByRole("article", { name: "Rosa Diaz" });
+    expect(within(row).getByText(video).tagName).toBe("DD");
+    expect(within(row).getAllByRole("link", { name: /@x\.test/ })[0]!.getAttribute("href")).toBe("mailto:rosa@x.test");
+  });
+
   it("Spotlight answers: lists sent and imported answers with the question's words (CRM-037, CRM-097)", () => {
     renderAdmin({ spotlights: [
       { id: "s1", full_name: "Rosa Diaz", business: "Rosa’s", neighborhood: "Astoria", created_at: "2026-11-09T15:00:00Z", imported: false, member_id: "u1", email: "rosa@x.test",
