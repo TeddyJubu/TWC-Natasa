@@ -13,6 +13,8 @@
 .twc-phd .twc-eyebrow { display: block; margin-bottom: 14px; line-height: 21.75px; } /* the canvas's inline eyebrow sits in a 15px/1.45 line */
 .twc-phd .twc-lede { margin-top: 18px; }
 
+@media (max-width: 600px) { .twc-phd__media { width: 100%; } } /* a phone's photo fills the column, like the sections under it */
+
 /* A section's own measure: copy never runs the full width of the canvas gutter */
 .twc-measure { max-width: 62ch; }
 .twc-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--twc-space-40); align-items: start; }
@@ -25,8 +27,8 @@
 .twc-steps > li { aspect-ratio: auto; min-height: 340px; justify-content: space-between; text-align: left; }
 .twc-steps > li h3 { margin: 10px 0 0; font: 800 condensed clamp(30px, 2.6vw, 40px)/0.95 var(--font-display); letter-spacing: -0.01em; }
 .twc-steps > li p { margin: 0; font-size: 15px; line-height: 1.45; }
-@media (max-width: 1100px) { .twc-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .twc-steps { grid-template-columns: 1fr; } .twc-steps > li { min-height: 0; gap: 28px; } }
+@media (max-width: 1100px) { .twc-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } .twc-steps > li { padding-inline: var(--twc-gut); } } /* on the page's own margin */
+@media (max-width: 600px) { .twc-steps { grid-template-columns: 1fr; } .twc-steps > li { min-height: 0; gap: 28px; } .twc-steps > li p { text-wrap: pretty; } }
 
 /* Values / gives as stepped cards: the card body under its condensed title */
 .twc-cards--values .twc-card p { margin: 18px 0 0; font-size: 15px; line-height: 1.5; }
@@ -68,7 +70,19 @@
 .twc-qlist li > span { padding-top: 2px; color: var(--color-sb-muted); font: 400 11px var(--font-plex); }
 .twc-qlist li em { display: block; color: var(--color-sb-ink); font: italic 400 18px/1.2 var(--font-serif); }
 .twc-partnerform { display: grid; gap: 14px; padding: var(--twc-space-30); }
-@media (max-width: 1100px) { .twc-fieldcs, .twc-twocol, .twc-pkg { grid-template-columns: 1fr; } }
+.twc-panel__info--rows span { display: block; }
+@media (max-width: 1100px) {
+  .twc-fieldcs, .twc-twocol, .twc-pkg { grid-template-columns: minmax(0, 1fr); }
+  .twc-field-c { padding-inline: var(--twc-gut); } /* on the page's own margin */
+  .twc-pkg { gap: var(--twc-space-8); } /* name, price and text read as one package */
+}
+@media (max-width: 600px) {
+  .twc-partnerform { padding: var(--twc-space-24) var(--twc-gut); }
+  .twc-partnerform .twc-choice { flex: 1 1 auto; justify-content: center; } /* the interests fill their lines, no ragged column */
+  .twc-panel__info--rows { gap: 0; padding-top: 0; }
+  .twc-panel__info--rows p { display: flex; justify-content: space-between; gap: var(--twc-space-16); margin: 0; padding: var(--twc-space-10) 0; border-bottom: var(--twc-border-hairline) solid rgb(21 20 20 / 0.2); font-size: 14px; }
+  .twc-panel__info--rows p > :last-child { text-align: right; }
+}
 
 /* ---- Neighborhood page: the band opened onto its sheet ---- */
 .twc-hood-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: var(--twc-space-40); align-items: center; padding: var(--twc-space-60) var(--twc-gut); border-top: 1px solid var(--color-sb-ink); }
@@ -192,6 +206,7 @@
 .twc-faqs h2 { padding-bottom: 10px; border-bottom: 1px solid var(--color-sb-ink); }
 .twc-toc { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--color-sb-ink); }
 .twc-toc a { display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--color-sb-hairline); color: var(--color-sb-ink); font-size: 15px; font-weight: 600; text-decoration: none; }
+@media (max-width: 640px) { .twc-toc a { align-items: baseline; align-content: center; min-height: 44px; } } /* tap targets */
 .twc-toc a:hover { text-decoration: underline; text-underline-offset: 4px; }
 
 /* ---- Booking: the type cards and the day picker in the calendar's ink grid ---- */
@@ -214,12 +229,21 @@
   .twc-hband, .twc-person__ph { transition: none; }
   .twc-person:hover .twc-person__ph { translate: none; }
 }
-/* ---- /membership: the Tiers spec's tables and fact lists (ink rules, mono column heads; scrolls sideways on a phone) ---- */
-.twc-ptable-wrap { overflow-x: auto; }
-.twc-ptable-wrap:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 3px; }
-.twc-ptable { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 15px; line-height: 1.45; }
+/* ---- /membership: the Tiers spec's tables and fact lists (ink rules, mono column heads). On a phone a row stacks: its
+   name, then each tier's answer beside the tier's name, so all of them compare without a sideways scroll ---- */
+.twc-ptable { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.45; }
 .twc-ptable th, .twc-ptable td { border-top: var(--twc-border-hairline) solid var(--color-sb-ink); padding: var(--twc-space-10) var(--twc-space-16) var(--twc-space-10) 0; text-align: left; vertical-align: top; }
 .twc-ptable thead th { font-family: var(--font-mono); font-size: 12px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; }
 .twc-ptable tbody th { font-weight: 600; width: 26%; }
+@media (max-width: 720px) {
+  .twc-ptable { position: relative; }
+  .twc-ptable, .twc-ptable tbody { display: block; }
+  .twc-ptable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* each line names its column instead */
+  .twc-ptable tbody tr { display: grid; gap: var(--twc-space-8); padding: 14px 0 var(--twc-space-16); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
+  .twc-ptable tbody :is(th, td) { width: auto; padding: 0; border: 0; }
+  .twc-ptable tbody th { font-size: 17px; line-height: 1.3; }
+  .twc-ptable td { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--twc-space-10); align-items: baseline; text-wrap: pretty; }
+  .twc-ptable td::before { content: attr(data-col); content: attr(data-col) / ""; color: var(--color-sb-muted); font: 400 12px/1 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+}
 .twc-pfacts { display: grid; gap: var(--twc-space-10); max-width: 75ch; padding-left: 1.2em; list-style: disc; font-size: 16px; line-height: 1.5; }
 }

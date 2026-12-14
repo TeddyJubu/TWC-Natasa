@@ -139,14 +139,15 @@
 /* Three across (the events page's propose, host and guest panels): their buttons on one line, whatever the copy's length */
 .twc-duo--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .twc-duo--three .twc-panel > .twc-btn { margin-top: auto; }
-@media (max-width: 1100px) { .twc-duo, .twc-duo--three { grid-template-columns: 1fr; } }
-@media (max-width: 600px) { .twc-panel__info { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .twc-duo, .twc-duo--three { grid-template-columns: 1fr; } .twc-duo > .twc-panel { min-height: 0; } } /* stacked, a short one has no partner to match */
+@media (max-width: 600px) { .twc-panel__info { grid-template-columns: 1fr; } .twc-panel h2 { text-wrap: balance; } .twc-panel .copy { text-wrap: pretty; } }
 
 /* ---- Framed map (canvas .twc-map) and a hard-shadow photo ---- */
 .twc-map { margin: 0; padding: 8px; background: var(--color-sb-paper); border: var(--twc-border-control) solid var(--color-sb-ink); rotate: var(--twc-tilt-map); box-shadow: var(--twc-shadow-hard); }
 .twc-map svg, .twc-map img { display: block; width: 100%; height: auto; }
 .twc-map figcaption { padding: 8px 4px 2px; font: 500 11px/1.5 var(--font-plex); color: var(--color-sb-muted); }
 .twc-hardphoto { display: block; border: 6px solid var(--color-sb-paper); box-shadow: var(--twc-shadow-hard); object-fit: cover; }
+@media (max-width: 1100px) { .twc-hardphoto { max-width: calc(100% - 6px); } } /* its shadow ends on the margin, not past it */
 
 /* ---- Filter pills row and the sliding underline nav are plain .twc-choice / aria-current; this is just the row ---- */
 .twc-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--twc-space-24); }
@@ -209,7 +210,11 @@
 .twc-btn--on-cobalt { background: var(--color-sb-paper); border-color: var(--color-sb-paper); color: var(--color-sb-cobalt); }
 .twc-btn--on-cobalt:focus-visible { outline-color: var(--color-sb-paper); } /* its ring sits on the cobalt arch, where ink is 2.1:1 */
 @media (max-width: 1100px) { .twc-arch-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 0; } }
-@media (max-width: 600px) { .twc-arch-row { grid-template-columns: 1fr; } }
+@media (max-width: 600px) {
+  .twc-arch-row { grid-template-columns: 1fr; border-bottom: 0; } /* stacked, only the last would stand on the shelf */
+  .twc-arch summary { position: relative; padding-inline: 26px; text-wrap: balance; }
+  .twc-arch__cue { position: absolute; top: 50%; right: 0; width: 20px; margin: -12px 0 0; line-height: 20px; } /* one column of +, not trailing each wrapped line */
+}
 }
 
 /* ---- A band's member cards (canvas .pf / .pslide / .pf-card, Bands.tsx): a sliding row under the chart ---- */

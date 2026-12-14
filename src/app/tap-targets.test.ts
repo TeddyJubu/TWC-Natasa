@@ -97,6 +97,9 @@ describe("the Lexicon cover's actions", () => {
 
 describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
   const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+  it("/faq's Topics links are 44px tall on phones", () => {
+    expect(value("twc-public.css", ".twc-toc a", "min-height", true)).toBe("44px");
+  });
   it("/leadership's Meet the team buttons are 44px tall on phones", () => {
     expect(value("twc-public.css", ".twc-leadnav button", "min-height", true)).toBe("44px");
   });
