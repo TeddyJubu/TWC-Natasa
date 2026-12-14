@@ -9,7 +9,7 @@ import { bad, isObject } from "@/server/validate";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { checkEventRequest, type EventRequest } from "./event-request";
 import { eventFacts } from "./inbox-kinds";
-import { checkContact, checkPartnership, type ContactInput, type PartnershipInput } from "./schema";
+import { checkContact, checkPartnership, withInterest, type ContactInput, type PartnershipInput } from "./schema";
 
 /** The three posts that end in the inbox; `event` is /events/propose and /events/host, told apart by the body's `kind`. */
 export type InboxForm = "contact" | "partnership" | "event";
@@ -25,11 +25,11 @@ export function contactEmail(input: ContactInput): { subject: string; text: stri
 
 export function partnershipEmail(input: PartnershipInput): { subject: string; text: string } {
   return {
-    subject: oneLine(`Partnership inquiry: ${input.collaboration_type} — ${input.name}`),
+    subject: oneLine(`Partnership inquiry: ${input.interest} — ${input.name}`),
     text: [
       `From: ${oneLine(input.name)} <${input.email}>`,
       ...(input.business ? [`Business: ${oneLine(input.business)}`] : []),
-      `Wants to: ${input.collaboration_type}`,
+      `Interested in: ${input.interest}`,
       "", input.message, "", replyLine(input.email, "partnerships"),
     ].join("\n"),
   };
@@ -119,8 +119,8 @@ export function receiveMessage({ db }: Ctx, kind: InboxForm, input: unknown): vo
   if ("errors" in checked) throw new AccessError(Object.values(checked.errors)[0]!, 400);
   const v = checked.value;
   tx(db, () => {
-    db.prepare("insert into inbox_messages (kind, name, email, business, collaboration_type, message) values ('partnership', ?, ?, ?, ?, ?)")
-      .run(v.name, v.email, v.business || null, v.collaboration_type, v.message);
+    db.prepare("insert into inbox_messages (kind, name, email, business, collaboration_type, message) values ('partnership', ?, ?, ?, 'other', ?)")
+      .run(v.name, v.email, v.business || null, withInterest(v.interest, v.message));
     if (!notifyAdmins(db, { kind: "admin.partnership", ...partnershipEmail(v) })) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
     confirmPartnership(db, v);
   });

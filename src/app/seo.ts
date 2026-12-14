@@ -49,10 +49,11 @@ export const absoluteHttps = (site: string | undefined, path: string | null | un
 
 /**
  * The share card: public/og-image.jpg, 1200x630, the wordmark lockup on the Programme ground, kept inside the middle
- * 486px a chat app's thumbnail crops to. Raise `v` when the picture changes: the CDN and chat apps cache it by address.
+ * 486px a chat app's thumbnail crops to. Raise `v` when the picture changes: the CDN and chat apps cache it by address, so never
+ * request the new address before its deploy is live (the CDN would keep the old picture under it for 4 hours).
  */
 export const OG_IMAGE = {
-  src: "/og-image.jpg?v=2",
+  src: "/og-image.jpg?v=3",
   width: 1200,
   height: 630,
   type: "image/jpeg",

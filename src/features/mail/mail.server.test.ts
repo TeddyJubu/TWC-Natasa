@@ -10,6 +10,7 @@ import {
   changeMail, composeMail, connectGmail, disconnectGmail, forwardMail, LIST_SIZE, MAIL_VIEWS, mailOverview, openMail, openThread, quoted, recipientsOf, replyMail,
   replyToInbox,
 } from "./mail.server";
+import { receiveMessage } from "@/features/contact/contact.server";
 import { syncGmail } from "./sync.server";
 
 const email = vi.hoisted(() => ({ send: vi.fn<(m: unknown) => Promise<{ sent: true; missed?: string[] } | { sent: false; reason: "not-configured" | "send-failed" }>>() }));
@@ -301,6 +302,15 @@ describe("replies", () => {
     expect(adminInbox(as(ADMIN)).find((m) => m.id === "m1")).toMatchObject({ replied_by: "Nat Admin" });
     expect(audit().at(-1)).toEqual({ actor_id: ADMIN, kind: "inbox.replied", subject_type: "inbox_message", subject_id: "m1", detail: JSON.stringify({ kind: "contact", copied: true }) });
     expect(JSON.stringify(db.prepare("select * from audit_log").all())).not.toMatch(/rosa@|Thanks|Line one|maya/);
+  });
+
+  it("answers a partner's inquiry as the form stored it, at the address she gave, quoting what she was interested in", async () => {
+    receiveMessage({ db, actor: null }, "partnership", { name: "Ana Ruiz", email: "ana@x.test", business: "", interest: "Funding a membership", message: "One seat, please.", consent: true });
+    const { id } = adminInbox(as(ADMIN)).find((m) => m.kind === "partnership")!;
+    expect(await replyToInbox(as(ADMIN), { id, text: "Thanks, Ana!" })).toEqual({ sent: true, copied: true });
+    const sent = email.send.mock.calls[0]![0] as { to: string; subject: string; text: string };
+    expect([sent.to, sent.subject]).toEqual(["ana@x.test", "Re: Your partnership inquiry"]);
+    expect(sent.text).toContain("wrote through our partnerships form:\n> Interested in: Funding a membership\n> \n> One seat, please.");
   });
 
   it("quotes her message under the reply, with the day and the form", () => {

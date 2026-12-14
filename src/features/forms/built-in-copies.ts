@@ -6,8 +6,7 @@
 import {
   communityOptions, connectionOptions, eventOptions, heardOptions, industryOptions, supportOptions,
 } from "@/features/applications/schema";
-import { TOPICS } from "@/features/contact/schema";
-import { COLLABORATIONS } from "@/features/contact/partnership";
+import { INTERESTS, TOPICS } from "@/features/contact/schema";
 import type { CopyForm } from "@/features/form-copy/manifest";
 import { CORRECTIONS, INFO_FIELDS, MEMBERSHIP, PERMISSIONS } from "@/features/member-links/schema";
 import { choiceValue } from "./form-draft";
@@ -88,8 +87,8 @@ export const BUILT_IN_COPIES: Record<CopyForm, FormTemplate> = {
     questions: [
       q("name", "short", "Your name", true),
       q("email", "email", "Email", true),
-      q("business", "short", "Business", true),
-      q("collaboration_type", "radio", "Type of collaboration", true, { choices: opts(COLLABORATIONS) }),
+      q("business", "short", "Business"),
+      q("interest", "radio", "I’m interested in", true, { choices: pick(INTERESTS) }),
       q("message", "paragraph", "What did you have in mind?", true, { help: "A couple of sentences is plenty. Include your neighborhood if it’s relevant." }),
     ],
   },
