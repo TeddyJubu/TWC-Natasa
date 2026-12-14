@@ -44,6 +44,7 @@ describe("tap targets on phones (390px)", () => {
     ["twc.css", ".twc-nav a:not(.twc-btn)", "min-width"], // Events, Log in (43px and 37px wide)
     ["twc.css", ".twc-footer__cols a", "min-height"], // the footer's links (20px)
     ["twc.css", ".twc-footer__cols a", "min-width"], // About, FAQ
+    ["twc-public.css", ".twc-daylist a", "min-height"], // the events calendar's day list (22px)
     ["twc-sections.css", ".twc-bill button", "min-height"], // /membership's Monthly · Yearly (20px)
     ["twc-sections.css", ".twc-arch summary", "min-height"], // the arches' benefit lines
     ["twc-app.css", ".air-btn--sm", "min-height"], // /account's small pills (36px)

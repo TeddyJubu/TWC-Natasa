@@ -154,7 +154,7 @@
 .twc-ev:hover .twc-ev__link { text-decoration: underline; }
 .twc-ev .twc-ev__link:focus-visible::after { outline: 3px solid var(--color-sb-ink); outline-offset: -6px; }
 @media (max-width: 1100px) { .twc-evs--list .twc-ev { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 600px) { .twc-evs--list .twc-ev { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .twc-evs--list { padding-bottom: 0; } .twc-evs--list .twc-ev { grid-template-columns: 1fr; row-gap: 8px; } .twc-evs--list .twc-ev > :first-child { margin-bottom: 4px; } }
 /* Past events (the owner's approved prototype's .pastcards): a wall of flyers in near-grey, each in colour under the
    pointer or focus, and always in colour where there is no pointer to ask with. Two across on a phone, so the whole past is not a 30-flyer
    scroll. A flyer far from 4:5, and a Cal cover, whose shape isn't known, is shown whole on white. */
@@ -170,6 +170,7 @@
 .twc-past h3 { margin: 0; font: 400 24px/1.05 var(--font-serif); }
 .twc-past__where { font-size: 14px; line-height: 1.4; }
 @media (max-width: 600px) { .twc-past { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--twc-space-28) var(--twc-space-16); } .twc-past h3 { font-size: 21px; } .twc-past__none { padding: var(--twc-space-10); font-size: 26px; } }
+@media (max-width: 640px) { .twc-past__date { text-wrap: balance; } }
 .twc-past__note { color: var(--color-sb-muted); font-size: 13px; line-height: 1.45; }
 .twc-past__link { text-decoration: none; outline: none; }
 .twc-past__link::after { content: ""; position: absolute; inset: 0; }
@@ -197,9 +198,15 @@
 .twc-cal .twc-e__kind { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .twc-cal .twc-e:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 1px; }
 .twc-cal__more { margin-top: 2px; border: 0; padding: 0; background: none; color: inherit; font: 600 11px var(--font-sans); text-decoration: underline; cursor: pointer; }
-/* Phones, where a day shows only how many events it has: the count is a pill under the day's number, not a footnote beside it. */
-@media (max-width: 639px) { .twc-cal__more { display: grid; place-items: center; min-width: 22px; height: 20px; margin: 0 0 0 2px; padding: 0 6px; border-radius: var(--twc-radius-pill); background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px var(--color-sb-ink); font-size: 12px; text-decoration: none; } }
 @media (max-width: 600px) { .twc-cal td { height: 64px; padding: 4px; } .twc-cal th { padding: 6px 4px; } .twc-cal__num { font-size: 18px; } }
+/* Phones, where a day shows only how many events it has: the count is a pill under the day's number, in its category's
+   colour when the day has only one (.twc-kind), and an open day's list comes straight under the grid, before the legend. */
+.twc-cal__count { display: inline-grid; place-items: center; box-sizing: border-box; min-width: 22px; height: 22px; padding-inline: 5px; border: 1px solid var(--color-sb-ink); border-radius: var(--twc-radius-pill); font: 600 12px/1 var(--font-sans); }
+.twc-cal__count:not(.twc-kind) { background: var(--color-sb-paper); }
+@media (max-width: 640px) { .twc-cal__more { display: block; margin: 4px auto 0 2px; } .twc-legend { order: 1; } }
+/* Previous, Today, next: at the right, and on a phone across the grid, an arrow at each edge */
+.twc-cal__bar { display: flex; gap: 8px; margin-left: auto; }
+@media (max-width: 640px) { .twc-cal__bar { width: 100%; justify-content: space-between; } }
 .twc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; }
 .twc-legend .twc-e { display: inline-block; width: 18px; height: 12px; margin-right: 6px; padding: 0; vertical-align: middle; }
 /* Stone on the ground would not read as a swatch: the shared neutral is ruled in ink. */
@@ -210,7 +217,12 @@
 .twc-daylist li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .twc-daylist .twc-e { max-width: 100%; padding: 1px 6px; font-size: 12px; overflow-wrap: anywhere; }
 .twc-daylist a { min-width: 0; overflow-wrap: anywhere; }
-@media (max-width: 639px) { .twc-daylist { gap: 0; } .twc-daylist a { display: inline-block; padding-block: 11px; } } /* tap targets: a one-line title is 44px tall */
+@media (max-width: 640px) {
+  .twc-daylist { gap: 0; }
+  .twc-daylist li { border-top: 1px solid var(--color-sb-hairline); }
+  .twc-daylist .twc-e { margin-top: 8px; }
+  .twc-daylist a { display: flex; flex: 1 0 100%; align-items: center; min-height: 44px; padding-block: 8px; }
+}
 .twc-cal-title { margin: 0; font: 400 clamp(2.4rem, 5vw, 4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; }
 
 /* ---- FAQ on hairlines (canvas .twc-qlist rows): the shared accordion, restated for this page only ---- */
