@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "./db";
 import type { Ctx } from "./context.server";
 import { mediaFile, serveMedia, writeMedia } from "./media";
-import { directory, intros, memberPage, ownProfile, removeLogo, saveProfile, uploadImage } from "@/features/members/members.server";
+import { directory, intros, memberPage, ownProfile, removeLogo, removePortrait, saveProfile, uploadImage } from "@/features/members/members.server";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { viewer } from "@/features/auth/viewer.server";
 import { createPost, feed, reply } from "@/features/feed/feed.server";
@@ -29,6 +29,7 @@ import {
   removeLoggedAction, restoreLoggedAction, reviewApplication, setBookingStatus,
   setMemberNeighborhood, setMemberStatus,
 } from "@/features/admin/admin.server";
+import { removeMemberPhoto, setMemberPhoto } from "@/features/admin/member-photo.server";
 import { adminReviews, markReviewDone, mintReviewLink, openReview, reviewLinkStates, revokeReviewLink, submitReview } from "@/features/member-links/member-links.server";
 import { adminSpotlights, openSpotlight, submitSpotlight } from "@/features/member-links/spotlight.server";
 import { adminFormResponses, deleteAdminForm, formResponsesCsv, openForm, saveAdminForm, setFormOpen, submitResponse } from "@/features/forms/forms.server";
@@ -540,6 +541,18 @@ describe("access rules (ported from the RLS checks)", () => {
     expect(get("select \"notnull\" as nn, type from pragma_table_info('profiles') where name = 'business_logo_url'")).toEqual({ nn: 0, type: "TEXT" });
   });
   let ownLogo = "";
+  it("a member takes off her own portrait only, whoever put it there, and an admin's photo tools are no member's", () => {
+    setMemberPhoto(as(A), { member: L30 }, PNG);
+    const portrait = () => get<{ p: string | null }>("select avatar_path as p from profiles where id = ?", L30).p;
+    const path = portrait()!;
+    throwsAccess(() => removePortrait(anon()));
+    removePortrait(as(L31));
+    throwsAccess(() => setMemberPhoto(as(L31), { member: L30 }, PNG));
+    throwsAccess(() => removeMemberPhoto(as(L31), { member: L30, confirm: true }));
+    expect(portrait()).toBe(path);
+    removePortrait(as(L30));
+    expect([portrait(), existsSync(mediaFile("avatars", path)!)]).toEqual([null, false]);
+  });
   it("member can upload a logo to her own folder", () => {
     ownLogo = uploadImage(as(L30), "logo", PNG).business_logo_url!;
     expect(existsSync(mediaFile("avatars", ownLogo)!)).toBe(true);

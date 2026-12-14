@@ -1,0 +1,56 @@
+// /admin/photos without its screen: who a photo can be for, the suggestion a file's name makes, and the two writes.
+import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { postApi } from "@/app/api";
+import { removeMemberPhotoFn } from "./fns";
+import type { AdminMember, ImportedMember } from "./queries";
+
+/** Someone a photo can be for: a member's account, or an imported record nobody has claimed (`waits`: it has no account yet). */
+export type Person = { key: string; of: { member: string } | { imported: string }; name: string; email: string; waits: boolean; status: string; photo?: string };
+
+const photoUrl = (path: string | null) => (path ? `/media/avatars/${path}` : undefined);
+
+/** Everyone a photo can be for, by name. A declined account is left out, unless it has a photo to take away. */
+export function photoPeople(members: AdminMember[], imported: ImportedMember[]): Person[] {
+  return [
+    ...members.filter((m) => m.status !== "declined" || m.avatar_path).map((m): Person => ({
+      key: `member:${m.id}`, of: { member: m.id }, name: m.full_name.trim() || "Unnamed member", email: m.email ?? "", waits: false, status: m.status, photo: photoUrl(m.avatar_path),
+    })),
+    ...imported.map((m): Person => ({
+      key: `imported:${m.id}`, of: { imported: m.id }, name: m.full_name.trim() || "Unnamed member", email: m.email, waits: true, status: "", photo: photoUrl(m.avatar_path),
+    })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const letters = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}]/gu, "");
+
+/**
+ * The one person whose whole name is in the file's name ("jane-doe_2.jpg" and "JaneDoe.png" for Jane Doe), or nobody
+ * when none or several are. Only ever offered: the admin says whether it is her. The picture itself is never read.
+ */
+export function suggestPerson(fileName: string, people: Person[]): Person | undefined {
+  const file = letters(fileName.replace(/\.[^.]*$/, ""));
+  const found = people.filter((p) => {
+    const name = p.name.replace(/\(.*?\)/g, " ").trim(); // "(Demo)"
+    return /\S\s+\S/.test(name) && letters(name).length >= 5 && file.includes(letters(name));
+  });
+  return found.length === 1 ? found[0] : undefined;
+}
+
+/** Sends one prepared photo (`prepareImage`) for her; the page refreshes once the run is over (`refreshPhotos`). */
+export function saveMemberPhoto(person: Person, file: File): Promise<{ saved: true }> {
+  const form = new FormData();
+  form.set("kind", "member-photo");
+  for (const [key, id] of Object.entries(person.of)) form.set(key, id);
+  form.set("file", file);
+  return postApi("/api/images", form);
+}
+
+/** Every screen that shows her portrait, and her star, whose cover needs one. */
+export const refreshPhotos = (qc: QueryClient) =>
+  Promise.all([["admin", "members"], ["admin", "imported-members"], ["directory"], ["intros"], ["public-profiles"], ["lexicon"], ["profile"], ["feed"]]
+    .map((queryKey) => qc.invalidateQueries({ queryKey })));
+
+export const useRemoveMemberPhoto = () => {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (person: Person) => removeMemberPhotoFn({ data: { ...person.of, confirm: true } }), onSettled: () => refreshPhotos(qc) });
+};

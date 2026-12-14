@@ -604,7 +604,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 /* ui-sdk popups on the internal pages (unlayered, so they beat the design system's utilities): square, a 1.5px ink
    edge and the canvas's hard shadow. */
 .air [data-slot="alert-dialog-content"], .air [data-slot="dialog-content"]:not(.dprof-dialog) { border: 0; border-radius: 0; background: var(--bl-air-paper); color: var(--bl-air-navy); box-shadow: var(--bl-air-shadow-menu); }
-.air [data-slot="select-content"] { border: 0; border-radius: 0; background: var(--bl-air-paper); color: var(--bl-air-navy); box-shadow: var(--bl-air-shadow-menu); }
+.air :is([data-slot="select-content"], [data-slot="combobox-content"]) { border: 0; border-radius: 0; background: var(--bl-air-paper); color: var(--bl-air-navy); box-shadow: var(--bl-air-shadow-menu); }
 /* Every display face on the internal pages is the canvas's serif (unlayered, so it beats a `font-display` utility and
    its weight utilities: Instrument Serif has one weight). */
 .air .font-display { font-family: var(--font-serif); font-weight: 400; font-stretch: normal; letter-spacing: -0.01em; }

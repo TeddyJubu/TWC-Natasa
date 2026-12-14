@@ -1,4 +1,4 @@
-// Server-only: the members' Zoom calendar (migration 0074, docs/agents/cal-events.md). A member whose tier has "Speak,
+// Server-only: the members' Zoom calendar (migration 0075, docs/agents/cal-events.md). A member whose tier has "Speak,
 // host or pitch an idea" asks to host one of the club's Zooms in a month of the twelve ahead; an admin confirms,
 // declines or takes it back, and settles the day. Members see confirmed hosts by name and only that a month is waiting,
 // never who asked. Nothing here reaches Cal: the event itself is the admin's to add in Events. Each change, its audit

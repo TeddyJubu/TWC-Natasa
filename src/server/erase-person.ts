@@ -5,7 +5,8 @@
 // (`on delete cascade`). Notes and logged actions on her applications go with the applications, and so do the cards
 // saved on them (`billing_setups`). Her Stripe customer, subscriptions, billing jobs and tickets stay as rows that name no one
 // (`on delete set null`): only Stripe's ids, so a cancellation still finds her subscription. Her upload folders
-// are files, removed after the commit (`eraseUploads`).
+// are files, removed after the commit (`eraseUploads`), and so is a portrait still waiting on her imported record (0074):
+// `erasePerson` returns those, for the caller to delete once its transaction is in (`dropWaitingPhotos`).
 //
 // Kept, each for its reason (`KEPT` in erase-person.test.ts scans the schema against this list):
 // - One `outbox` row of kind 'unsubscribe', until Beehiiv has deleted her subscription (task M-8b, outbox.ts); one that
@@ -34,11 +35,12 @@ export type Person = { userId: string; email: string | null } | { userId: null; 
 
 /**
  * Deletes every row the app keeps about her, in one transaction, the account row included. Without a `userId`, an
- * account with her address is hers, and goes too.
+ * account with her address is hers, and goes too. Returns the `photo_path`s of the portraits that waited on her imported
+ * records: files, for `dropWaitingPhotos` after the caller's commit.
  */
-export function erasePerson(db: DB, { userId, email }: Person, now = Date.now()): void {
+export function erasePerson(db: DB, { userId, email }: Person, now = Date.now()): string[] {
   const address = email === null ? null : email.trim().toLowerCase();
-  tx(db, () => {
+  return tx(db, () => {
     const id = userId ?? (db.prepare(`select id from "user" where lower(trim(email)) = ?`).get(address) as { id: string } | undefined)?.id ?? "";
     // Admins are never erased: their account goes only after another admin takes the role away.
     if (id && hasAdminRole(db, id)) throw new Error("erasePerson: an admin's account can't be erased");
@@ -60,6 +62,8 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
     mine(`delete from outbox where topic = 'decline:member:' || :id or topic in (select t || a.id from applications a,
       (select 'welcome:' as t union all select 'decline:application:') where a.user_id = :id or lower(trim(a.email)) = :address)`);
     mine("delete from applications where user_id = :id or lower(trim(email)) = :address");
+    const photos = (db.prepare("select photo_path as path from legacy_members where photo_path is not null and (user_id = ? or lower(trim(email)) = ?)")
+      .all(id, address) as { path: string }[]).map((r) => r.path);
     mine("delete from legacy_members where user_id = :id or lower(trim(email)) = :address");
     mine("delete from event_waitlist where user_id = :id or lower(trim(email)) = :address");
     // Tickets sold online (SYE-79) and headshot payments (SYE-86) stay for the accounts as amounts and Stripe's ids,
@@ -109,6 +113,7 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
     }
     mine("delete from guest_invitations where guest_email = :address");
     if (id) mine(`delete from "user" where id = :id`);
+    return photos;
   });
 }
 

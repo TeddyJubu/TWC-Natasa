@@ -39,6 +39,11 @@ export const saveProfileFn = createServerFn({ method: "POST" })
     return serve((c) => m.saveProfile(c, data));
   });
 
+export const removePortraitFn = createServerFn({ method: "POST" }).handler(async () => {
+  const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./members.server")]);
+  return serve(m.removePortrait);
+});
+
 export const removeLogoFn = createServerFn({ method: "POST" }).handler(async () => {
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./members.server")]);
   return serve(m.removeLogo);

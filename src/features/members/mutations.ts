@@ -2,7 +2,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import type { Profile, ProfileData } from "./queries";
 import { postApi } from "@/app/api";
 import { LOGO_RESIZE, PORTRAIT_RESIZE, resizeImage } from "@/app/resize-image";
-import { removeLogoFn, saveProfileFn } from "./fns";
+import { removeLogoFn, removePortraitFn, saveProfileFn } from "./fns";
 import type { ProfilePatch } from "./members.server";
 
 export type { ProfilePatch };
@@ -14,11 +14,17 @@ export const saveProfile = (_id: string, patch: ProfilePatch): Promise<Profile> 
 export const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 export const AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-/** Uploads a portrait or logo to her own folder, shrunk and upright first; the server points her card at it. */
-async function uploadImage(picked: File, kind: "avatar" | "logo"): Promise<Profile> {
+/** A picked portrait or logo as it will be sent: a JPG, PNG or WebP, shrunk and upright, within the server's limit. */
+export async function prepareImage(picked: File, kind: "avatar" | "logo"): Promise<File> {
   if (!AVATAR_TYPES.includes(picked.type)) throw new Error("Please choose a JPG, PNG or WebP image.");
   const file = await resizeImage(picked, kind === "avatar" ? PORTRAIT_RESIZE : LOGO_RESIZE);
   if (file.size > AVATAR_MAX_BYTES) throw new Error("That image is over 5 MB. Please choose a smaller one.");
+  return file;
+}
+
+/** Uploads a portrait or logo to her own folder, shrunk and upright first; the server points her card at it. */
+async function uploadImage(picked: File, kind: "avatar" | "logo"): Promise<Profile> {
+  const file = await prepareImage(picked, kind);
   const form = new FormData();
   form.set("kind", kind);
   form.set("file", file);
@@ -60,6 +66,12 @@ export const useUploadLogo = (id: string) => {
 export const useRemoveLogo = (id: string) => {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (path: string) => removeLogo(id, path), onSuccess: () => refreshImages(qc, id) });
+};
+
+/** Takes her own portrait off; the server deletes the file. */
+export const useRemovePortrait = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (): Promise<Profile> => removePortraitFn(), onSuccess: () => refreshImages(qc, id) });
 };
 
 export const useSaveProfile = (id: string) => useMutation(saveProfileMutation(useQueryClient(), id));

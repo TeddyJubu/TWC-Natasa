@@ -31,7 +31,7 @@ const canonical = (hash: string) => LEGACY_ANCHORS[hash] ?? hash;
  * Each section has its own page at /admin/<section>. A section's slug is also its card's id, so an old /admin#<slug>
  * link (in sent emails) forwards there.
  */
-export const ADMIN_SECTIONS = ["inbox", "mail", "applications", "reviews", "bookings", "members", "newsletter", "highlights", "spotlight", "question", "guests", "events", "appointments", "zoom", "neighborhoods", "activity"] as const;
+export const ADMIN_SECTIONS = ["inbox", "mail", "applications", "reviews", "bookings", "members", "photos", "newsletter", "highlights", "spotlight", "question", "guests", "events", "appointments", "zoom", "neighborhoods", "activity"] as const;
 export type AdminSection = (typeof ADMIN_SECTIONS)[number];
 export const isAdminSection = (s: string): s is AdminSection => (ADMIN_SECTIONS as readonly string[]).includes(s);
 const SECTION_ITEMS: Record<AdminSection, { label: string; icon: IconName }> = {
@@ -41,6 +41,7 @@ const SECTION_ITEMS: Record<AdminSection, { label: string; icon: IconName }> = {
   reviews: { label: "Member reviews", icon: "message-circle" },
   bookings: { label: "Headshot bookings", icon: "camera" },
   members: { label: "All members", icon: "badge-check" },
+  photos: { label: "Photos", icon: "camera" },
   newsletter: { label: "Newsletter", icon: "newspaper" },
   highlights: { label: "Monday Highlights", icon: "megaphone" },
   spotlight: { label: "Spotlight answers", icon: "megaphone" },
@@ -59,7 +60,7 @@ export const sectionItem = (section: AdminSection) => SECTION_ITEMS[section];
 export type AdminArea = { label: string; icon: IconName; sections: readonly AdminSection[]; forms?: boolean };
 export const ADMIN_AREAS: AdminArea[] = [
   { label: "Inbox", icon: "mail", sections: ["inbox", "mail"] },
-  { label: "People", icon: "badge-check", sections: ["applications", "members", "newsletter", "highlights", "neighborhoods"] },
+  { label: "People", icon: "badge-check", sections: ["applications", "members", "photos", "newsletter", "highlights", "neighborhoods"] },
   { label: "Calendar", icon: "calendar-days", sections: ["events", "appointments", "bookings", "zoom"] },
   { label: "Forms", icon: "pencil", sections: ["reviews", "spotlight", "question", "guests"], forms: true },
 ];
