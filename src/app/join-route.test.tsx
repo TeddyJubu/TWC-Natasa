@@ -84,6 +84,20 @@ function fillMinimum() {
 const renderSignedOut = () => renderWithQueries(<Page />, [[["applicant"], null]]);
 
 describe("/join", () => {
+  it("says membership is free until 1 January 2027 in New York, then drops the line", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-01T04:59:59Z"));
+    try {
+      renderSignedOut();
+      expect(screen.getByText("Membership is free until 1 January 2027. Paid plans start that day.")).toBeTruthy();
+      cleanup();
+      now.mockReturnValue(Date.parse("2027-01-01T05:00:00Z"));
+      renderSignedOut();
+      expect(screen.queryByText(/Membership is free until/)).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("moves on to /join/thanks only after the insert resolves", async () => {
     const insert = deferred();
     fake.results = [insert.promise];
