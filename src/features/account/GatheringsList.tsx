@@ -85,6 +85,12 @@ function Ticket({ ev, plan, color, ready, busy, onChange, heading: H }: {
   const waiting = !!plan?.waitlisted && !going;
   // The place's name, a call as "Online": a list never prints a link (the event's page has it for members).
   const where = placeName(ev);
+  // Only the parts she has: an event without a neighborhood leaves no empty part between two dots.
+  const facts: { key: string; part: React.ReactNode }[] = [
+    ...(where ? [{ key: "where", part: where }] : []),
+    ...(ev.neighborhood ? [{ key: "hood", part: <span className="inline-flex items-center gap-1.5">{color && <span aria-hidden className="size-2 rounded-full bg-(--hood)" style={hoodStyle(color)} />}{ev.neighborhood}</span> }] : []),
+    { key: "time", part: when.time },
+  ];
   const named = (verb: string, prep: string) => <>{verb}<span className="sr-only"> {prep} {ev.title}</span></>;
   const seat = (label: string) => (
     <button type="button" disabled={busy || !ready} onClick={() => onChange({ eventId: ev.id, going: true })} className={cn(secondaryButton, "shrink-0")}>
@@ -108,11 +114,11 @@ function Ticket({ ev, plan, color, ready, busy, onChange, heading: H }: {
       <div className="air-t-body">
         {/* The event page takes a slug or a uid, so a row without a slug still opens its page. */}
         <H>
-          <Link to="/events/$slug" params={{ slug: ev.slug || ev.id }} className={cn("no-underline hover:underline", ring)}>{ev.title}</Link>
+          <Link to="/events/$slug" params={{ slug: ev.slug || ev.id }} className={cn("twc-hit inline-block no-underline hover:underline", ring)}>{ev.title}</Link>
         </H>
         <p className="air-meta">
           <Icon name="map-pin" />
-          <span><span className="sr-only">{when.weekday}, {when.month} {when.day} · </span>{where && `${where} · `}<span className="inline-flex items-center gap-1.5">{color && <span aria-hidden className="size-2 rounded-full bg-(--hood)" style={hoodStyle(color)} />}{ev.neighborhood}</span> · {when.time}</span>
+          <span><span className="sr-only">{when.weekday}, {when.month} {when.day} · </span>{facts.map(({ key, part }, i) => <React.Fragment key={key}>{i > 0 && " · "}{part}</React.Fragment>)}</span>
         </p>
         {ev.membersOnly && <p><Chip>Members only</Chip></p>}
         {ev.atDoor && <p className="air-meta">{ev.atDoor.memberPrice ? `Member price ${ev.atDoor.memberPrice} · pay at the door` : "Pay at the door"}</p>}
