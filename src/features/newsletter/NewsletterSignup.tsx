@@ -83,11 +83,12 @@ export function NewsletterSignup({ id, className, send = sendSignup }: Newslette
           <p aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
             <label>If you can see this, leave it empty <input name="honeypot" type="text" tabIndex={-1} autoComplete="off" defaultValue="" /></label>
           </p>
-          <div aria-live="assertive">
+          {/* Always mounted; while empty on a phone it gives back the form's gap, so the button isn't pushed down. */}
+          <div aria-live="assertive" className="max-sm:empty:-mt-4">
             {failure && (
               <div role="alert" className="twc-notice twc-notice--danger">
-                <p className="twc-notice__title">You’re not signed up yet.</p>
-                <p className="text-[15px]">{failure}</p>
+                <p className="twc-notice__title text-balance">You’re not signed up yet.</p>
+                <p className="text-[15px] text-pretty">{failure}</p>
               </div>
             )}
           </div>
