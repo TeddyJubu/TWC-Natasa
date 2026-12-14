@@ -2,7 +2,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { MultiSelectControl, SelectControl } from "@/index";
+import { cn, MultiSelectControl, SelectControl } from "@/index";
 import { Refusal } from "@/app/refusal";
 import { calSlotsQuery, invalidateCal, manageBooking, sendBooking } from "./queries";
 import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
@@ -23,7 +23,7 @@ export function EventTypeCard({ type, business }: { type: PublicEventType; busin
           className="after:absolute after:inset-0 after:rounded-(--twc-radius-card) after:content-[''] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-3 focus-visible:after:outline-sb-ink"
         >{type.title}</Link>
       </h2>
-      {type.description && <p className="whitespace-pre-line text-sb-muted">{type.description}</p>}
+      {type.description && <p className="whitespace-pre-line text-sb-muted max-sm:text-pretty">{type.description}</p>}
       <p className="mt-auto flex flex-wrap gap-2 pt-2">
         <span className="twc-chip twc-chip--ring">{type.lengthInMinutes} min</span>
         {type.seatsPerSlot !== null && <span className="twc-chip twc-chip--ring">Group · {type.seatsPerSlot} seats</span>}
@@ -61,8 +61,8 @@ export function DatePicker({ month, minMonth, selected, available, onMonth, onSe
       <div className="flex items-center justify-between gap-2">
         <h2 aria-live="polite" className="font-display text-[26px] font-extrabold leading-none [font-stretch:75%]">{title}</h2>
         <div className="flex gap-2">
-          <button type="button" aria-label="Previous month" disabled={month <= minMonth} className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => onMonth(shiftMonth(month, -1))}>‹</button>
-          <button type="button" aria-label="Next month" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => onMonth(shiftMonth(month, 1))}>›</button>
+          <button type="button" aria-label="Previous month" disabled={month <= minMonth} className="twc-btn twc-btn--outline twc-btn--sm max-md:min-w-11" onClick={() => onMonth(shiftMonth(month, -1))}>‹</button>
+          <button type="button" aria-label="Next month" className="twc-btn twc-btn--outline twc-btn--sm max-md:min-w-11" onClick={() => onMonth(shiftMonth(month, 1))}>›</button>
         </div>
       </div>
       <div className="twc-daypick grid-cols-7">
@@ -96,10 +96,10 @@ export function SlotPicker({ slots, timeZone, selected, onSelect, locale: locale
         <li key={s.start}>
           <button
             type="button" aria-pressed={selected === s.start} onClick={() => onSelect(s.start)}
-            className="twc-choice twc-choice--filter w-full justify-center"
+            className={cn("twc-choice twc-choice--filter w-full justify-center", s.seatsRemaining !== null && "max-sm:flex-col max-sm:gap-0 max-sm:py-0")}
           >
             {formatTime({ iso: s.start, timeZone, locale })}
-            {s.seatsRemaining !== null && <span className="text-xs">· {s.seatsRemaining} left</span>}
+            {s.seatsRemaining !== null && <span className="text-xs"><span className="max-sm:hidden">· </span>{s.seatsRemaining} left</span>}
           </button>
         </li>
       ))}
@@ -131,6 +131,9 @@ function SlotChooser({ eventTypeId, timeZone, onTimeZone, slot, onSlot, bookingU
   const [day, setDay] = React.useState<string | null>(null);
   const { query, days } = useMonthSlots(eventTypeId, month, timeZone, bookingUid, business);
   const available = React.useMemo(() => new Set(Object.keys(days)), [days]);
+  // On a phone the times are under the month: a picked day brings its heading and first times up from below the screen.
+  const times = React.useRef<HTMLHeadingElement>(null);
+  React.useEffect(() => { if (day) times.current?.scrollIntoView?.({ block: "nearest" }); }, [day]);
   return (
     <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
       <div className="flex flex-col gap-4">
@@ -138,7 +141,7 @@ function SlotChooser({ eventTypeId, timeZone, onTimeZone, slot, onSlot, bookingU
         <TimezoneSelect value={timeZone} onChange={(next) => { onTimeZone(next); setDay(null); onSlot(null); }} />
       </div>
       <div className="flex flex-col gap-3">
-        <h2 className="font-display text-[26px] font-extrabold leading-none [font-stretch:75%]">{day ? formatDay({ iso: `${day}T12:00:00Z`, timeZone: "UTC", locale: "en-US" }) : "Times"}</h2>
+        <h2 ref={times} className="font-display text-[26px] font-extrabold leading-none [font-stretch:75%] max-md:scroll-mb-40">{day ? formatDay({ iso: `${day}T12:00:00Z`, timeZone: "UTC", locale: "en-US" }) : "Times"}</h2>
         {query.isError ? <ErrorBanner message="We couldn’t load the open times." onRetry={() => void query.refetch()} />
           : query.isPending ? <p role="status" className="text-sb-muted">Loading times…</p>
           : !available.size ? <p className="text-sb-muted">No open times this month. Try the next one.</p>
@@ -149,6 +152,8 @@ function SlotChooser({ eventTypeId, timeZone, onTimeZone, slot, onSlot, bookingU
 }
 
 type Answer = string | string[] | boolean;
+/** A choice's whole line is its target: 44px tall on a phone. */
+const CHECK = "twc-check max-sm:py-[11px]";
 
 /** Keeps the words as typed, so a comma survives until the next address; the form holds the parsed list. */
 function MultiEmailInput({ emails, onEmails, draft, onDraft, ...input }: Omit<React.ComponentProps<"input">, "value" | "onChange"> & {
@@ -173,8 +178,8 @@ function CustomField({ field, value, error, onChange, draft, onDraft }: {
   const placeholderProp = placeholder ? { placeholder } : {};
   if (type === "boolean") {
     return (
-      <div className="flex flex-col gap-1">
-        <label className="twc-check"><input type="checkbox" checked={value === true} aria-invalid={error ? true : undefined} onChange={(e) => onChange(e.target.checked)} /><span>{label}{required && <span aria-hidden> *</span>}</span></label>
+      <div className={cn("flex flex-col gap-1 max-sm:-mt-2 max-sm:gap-0", !error && "max-sm:-mb-2")}>
+        <label className={CHECK}><input type="checkbox" checked={value === true} aria-invalid={error ? true : undefined} onChange={(e) => onChange(e.target.checked)} /><span>{label}{required && <span aria-hidden> *</span>}</span></label>
         {error && <p className="twc-error">{error}</p>}
       </div>
     );
@@ -182,10 +187,10 @@ function CustomField({ field, value, error, onChange, draft, onDraft }: {
   if (type === "radio" || type === "checkbox") {
     const toggle = (option: string, on: boolean) => onChange(on ? [...list, option] : list.filter((v) => v !== option));
     return (
-      <fieldset className="flex flex-col gap-2">
+      <fieldset className={cn("flex flex-col gap-2 max-sm:gap-0", !error && "max-sm:-mb-2")}>
         <legend className="twc-label mb-1">{label}{required && <span aria-hidden> *</span>}</legend>
         {options.map((o) => (
-          <label key={o} className="twc-check">
+          <label key={o} className={CHECK}>
             {type === "radio"
               ? <input type="radio" name={field.slug} checked={text === o} aria-invalid={error ? true : undefined} onChange={() => onChange(o)} />
               : <input type="checkbox" checked={list.includes(o)} aria-invalid={error ? true : undefined} onChange={(e) => toggle(o, e.target.checked)} />}
@@ -223,7 +228,7 @@ function CustomField({ field, value, error, onChange, draft, onDraft }: {
 function GuestFields({ guests, onChange, error }: { guests: string[]; onChange: (next: string[]) => void; error?: string }) {
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="twc-label mb-1">Guests</legend>
+      <legend className="twc-label mb-1 max-sm:mb-2">Guests</legend>
       {guests.map((g, i) => (
         <div key={i} className="flex gap-2">
           <input
@@ -242,10 +247,11 @@ function GuestFields({ guests, onChange, error }: { guests: string[]; onChange: 
 export function BookingSummary({ title, lengthInMinutes, start, timeZone, end }: { title: string; lengthInMinutes: number; start?: string | null; end?: string; timeZone: string }) {
   const locale = useVisitorLocale();
   const finish = end ?? (start ? new Date(Date.parse(start) + lengthInMinutes * 60_000).toISOString() : undefined);
+  // The date and the time each stay whole, so a narrow phone breaks the line between them.
   return (
     <div className="flex flex-col gap-1 border-t border-sb-ink bg-sb-cream px-5 py-4">
       <p className="font-display text-[26px] font-extrabold leading-none [font-stretch:75%]">{title}</p>
-      {start && finish ? <p className="text-sm">{formatRange(start, finish, timeZone, locale)}</p> : <p className="text-sm">{lengthInMinutes} minutes</p>}
+      {start && finish ? <p className="text-sm">{formatRange(start, finish, timeZone, locale).split(" · ").map((part, i) => <React.Fragment key={i}>{i > 0 && " · "}<span className="max-sm:inline-block">{part}</span></React.Fragment>)}</p> : <p className="text-sm">{lengthInMinutes} minutes</p>}
     </div>
   );
 }
@@ -364,15 +370,18 @@ export function BookingFlow({ type, business }: { type: PublicEventType; busines
   const [taken, setTaken] = React.useState(false);
   const form = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { if (slot) form.current?.scrollIntoView?.({ block: "nearest" }); }, [slot]);
+  // The form she sent goes away with the taken time, and the notice saying why is above the month.
+  const notice = React.useRef<HTMLParagraphElement>(null);
+  React.useEffect(() => { if (taken) notice.current?.scrollIntoView?.({ block: "nearest" }); }, [taken]);
   return (
     <div className="flex flex-col gap-8">
       <BookingSummary title={type.title} lengthInMinutes={type.lengthInMinutes} start={slot} timeZone={timeZone ?? "UTC"} />
-      {taken && <p role="alert" className="twc-notice twc-notice--danger">That time was just taken. Please pick another.</p>}
+      {taken && <p ref={notice} role="alert" className="twc-notice twc-notice--danger scroll-mt-5">That time was just taken. Please pick another.</p>}
       {timeZone ? (
         <SlotChooser eventTypeId={type.id} timeZone={timeZone} onTimeZone={setTimeZone} slot={slot} onSlot={(s) => { setSlot(s); if (s) setTaken(false); }} business={business} />
       ) : <p role="status" className="text-sb-muted">Loading times…</p>}
       {slot && timeZone && (
-        <div ref={form} className="max-w-140">
+        <div ref={form} className="max-w-140 scroll-mt-5">
           <h2 className="twc-h3 mb-4">Your details</h2>
           <BookingForm
             type={type} start={slot} timeZone={timeZone} business={business} state={booking}
@@ -388,12 +397,15 @@ export function BookingFlow({ type, business }: { type: PublicEventType; busines
   );
 }
 
+/** A row of pills that fills a phone's width, so one that wraps is never left alone and short. */
+const PILLS = "flex flex-wrap gap-2 max-sm:*:grow";
+
 export function BookingConfirmation({ booking }: { booking: PublicBooking }) {
   return (
     <div role="status" className="flex flex-col gap-3 border-t border-sb-ink bg-sb-lime p-5">
       <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">You’re booked.</p>
       <p>We’ve emailed you the details. This page is your private link to change or cancel, so keep it to yourself.</p>
-      <AddToCalendar entry={{ uid: booking.uid, title: booking.title, location: booking.location, startTime: booking.start, endTime: booking.end }} />
+      <AddToCalendar entry={{ uid: booking.uid, title: booking.title, location: booking.location, startTime: booking.start, endTime: booking.end }} className={PILLS} />
     </div>
   );
 }
@@ -429,6 +441,9 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
       setBusy(false);
     }
   };
+  // The chosen time's next step is the button under the list, below a phone's screen on a day with many times.
+  const move = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => { if (slot) move.current?.scrollIntoView?.({ block: "nearest" }); }, [slot]);
   const cancelled = booking.status === "cancelled" || booking.status === "rejected";
   const ended = Date.parse(booking.end) <= Date.now();
   const kind = STATUS_KIND[booking.status as keyof typeof STATUS_KIND];
@@ -439,25 +454,25 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
         {ended && !cancelled && <StatusBadge kind="ended" />}
       </div>
       <BookingSummary title={booking.title} lengthInMinutes={booking.duration} start={booking.start} end={booking.end} timeZone={booking.timeZone} />
-      <dl className="flex flex-col gap-1 text-sm">
-        {booking.attendeeName && <div className="flex gap-2"><dt className="font-medium">Booked by</dt><dd>{booking.attendeeName}</dd></div>}
-        {booking.hostName && <div className="flex gap-2"><dt className="font-medium">With</dt><dd>{booking.hostName}</dd></div>}
-        {booking.location && <div className="flex gap-2"><dt className="font-medium">Where</dt><dd className="min-w-0 break-words">{booking.location}</dd></div>}
+      <dl className="flex flex-col gap-1 text-sm max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:gap-x-4">
+        {booking.attendeeName && <div className="flex gap-2 max-sm:contents"><dt className="font-medium">Booked by</dt><dd>{booking.attendeeName}</dd></div>}
+        {booking.hostName && <div className="flex gap-2 max-sm:contents"><dt className="font-medium">With</dt><dd>{booking.hostName}</dd></div>}
+        {booking.location && <div className="flex gap-2 max-sm:contents"><dt className="font-medium">Where</dt><dd className="min-w-0 break-words">{booking.location}</dd></div>}
       </dl>
       <p role="status" aria-live="polite" className={done ? "twc-notice twc-notice--mint" : "sr-only"}>{done}</p>
-      {problem && <p role="alert" className="twc-notice twc-notice--danger">{problem}</p>}
+      {problem && !confirmCancel && <p role="alert" className="twc-notice twc-notice--danger">{problem}</p>}
       {cancelled ? <p>This booking has been cancelled.</p> : ended ? <p>This appointment has passed.</p> : (
         <>
-          <div className="flex flex-wrap gap-2">
+          <div className={PILLS}>
             <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" aria-expanded={panel === "reschedule"} onClick={() => setPanel(panel === "reschedule" ? "none" : "reschedule")}>Reschedule</button>
             {booking.guestsAllowed && <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" aria-expanded={panel === "guests"} onClick={() => setPanel(panel === "guests" ? "none" : "guests")}>Add guests</button>}
-            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => setConfirmCancel(true)}>Cancel booking</button>
+            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => { setProblem(""); setConfirmCancel(true); }}>Cancel booking</button>
           </div>
           {panel === "reschedule" && (
             <section aria-label="Reschedule" className="flex flex-col gap-4">
               <SlotChooser eventTypeId={booking.eventTypeId} timeZone={timeZone} onTimeZone={setTimeZone} slot={slot} onSlot={setSlot} bookingUid={booking.uid} business={business} />
               <button
-                type="button" className="twc-btn w-fit" disabled={!slot || busy}
+                ref={move} type="button" className="twc-btn w-fit scroll-mb-5" disabled={!slot || busy}
                 onClick={() => void run({ action: "reschedule", start: slot }, ({ uid, seatUid }) => void navigate({
                   to: "/booking/$uid", params: { uid }, search: { ...(seatUid ? { seat: seatUid } : {}), moved: 1, ...(business ? { business } : {}) }, replace: true,
                 }).then(() => { setPanel("none"); setSlot(null); setDone("Your booking has moved."); }))}
@@ -471,7 +486,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
                 type="button" className="twc-btn w-fit" disabled={busy}
                 onClick={() => {
                   const emails = guests.map((g) => g.trim().toLowerCase()).filter(Boolean);
-                  if (!emails.length || emails.some((g) => !isEmail(g))) return setProblem("Please enter valid guest emails.");
+                  if (!emails.length || emails.some((g) => !isEmail(g))) { setDone(""); return setProblem("Please enter valid guest emails."); }
                   return void run({ action: "guests", guests: emails }, () => { setGuests([""]); setPanel("none"); setDone("Your guests have been added."); onChanged(); });
                 }}
               >{busy ? "Adding…" : "Add guests"}</button>
@@ -481,12 +496,14 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
       )}
       <ConfirmDialog
         open={confirmCancel} title="Cancel this booking?" confirmLabel="Cancel booking" cancelLabel="Keep it" danger busy={busy}
-        onClose={() => setConfirmCancel(false)}
+        onClose={() => { setProblem(""); setConfirmCancel(false); }}
         onConfirm={() => void run({ action: "cancel", reason }, () => { setConfirmCancel(false); setDone("Your booking is cancelled."); onChanged(); })}
       >
         <FormField label="Reason (optional)">
           {(p) => <textarea {...p} className="twc-input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />}
         </FormField>
+        {/* Here, not on the page: the dialog covers the notice there. */}
+        {problem && <p role="alert" className="twc-error">{problem}</p>}
       </ConfirmDialog>
     </div>
   );

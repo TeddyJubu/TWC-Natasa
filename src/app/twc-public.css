@@ -244,7 +244,7 @@
 .twc-daypick { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--color-sb-ink); border: 1px solid var(--color-sb-ink); }
 .twc-daypick > * { min-height: 44px; background: var(--color-sb-paper); }
 .twc-daypick__dow { display: grid; place-items: center; min-height: 32px; font: 500 10px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; }
-.twc-daypick button { border: 0; font: 800 condensed 20px/1 var(--font-display); color: var(--color-sb-ink); cursor: pointer; }
+.twc-daypick button { width: 100%; border: 0; font: 800 condensed 20px/1 var(--font-display); color: var(--color-sb-ink); cursor: pointer; }
 .twc-daypick button:disabled { background: var(--color-sb-cream); color: var(--color-sb-muted); cursor: default; font-weight: 500; }
 .twc-daypick button[aria-pressed="true"] { background: var(--color-sb-ink); color: var(--color-sb-paper); }
 .twc-daypick button:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: -4px; }

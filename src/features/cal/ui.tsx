@@ -97,7 +97,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel
         <DialogContent className={CONFIRM_PANEL}>
           <DialogTitle className={CONFIRM_TITLE}>{title}</DialogTitle>
           {body}
-          <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <div className="mt-6 flex flex-wrap justify-end gap-3 max-sm:gap-2 max-sm:*:grow">
             <DialogClose className={CONFIRM_CANCEL}>{cancelLabel}</DialogClose>
             {confirm}
           </div>
@@ -110,7 +110,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel
       <AlertDialogContent className={CONFIRM_PANEL}>
         <AlertDialogTitle className={CONFIRM_TITLE}>{title}</AlertDialogTitle>
         {body}
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
+        <div className="mt-6 flex flex-wrap justify-end gap-3 max-sm:gap-2 max-sm:*:grow">
           <AlertDialogClose className={CONFIRM_CANCEL}>{cancelLabel}</AlertDialogClose>
           {confirm}
         </div>

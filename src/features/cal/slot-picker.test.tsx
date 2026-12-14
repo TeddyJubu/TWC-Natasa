@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { BookingFlow, BookingForm, ManageBooking, SlotPicker } from "./booking-ui";
 import type { CalSlot, PublicBooking, PublicEventType } from "./types";
@@ -83,6 +83,21 @@ describe("booking forms", () => {
     };
     renderWithQueries(<ManageBooking booking={booking} moved onChanged={() => undefined} />);
     expect(screen.getByRole("status").textContent).toBe("Your booking has moved.");
+  });
+
+  it("says a cancel failed in the dialog, not on the page it covers", async () => {
+    const booking: PublicBooking = {
+      uid: "b1", seatUid: null, title: "T", eventTypeId: 1, eventTypeSlug: "t", start: "2036-12-01T15:00:00.000Z", end: "2036-12-01T15:30:00.000Z",
+      duration: 30, status: "accepted", location: null, hostName: null, attendeeName: "A", timeZone: "UTC", guestsAllowed: true,
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "The calendar is down for a moment." }, { status: 503 })));
+    renderWithQueries(<ManageBooking booking={booking} onChanged={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel booking" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel booking" }));
+    expect((await dialog.findByRole("alert")).textContent).toBe("The calendar is down for a moment.");
+    fireEvent.click(dialog.getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(screen.queryByText("The calendar is down for a moment.")).toBeNull());
   });
 });
 
