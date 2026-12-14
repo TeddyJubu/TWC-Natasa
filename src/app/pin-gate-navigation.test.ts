@@ -34,6 +34,13 @@ describe("pinGateNavigation", () => {
     }
   });
 
+  it("loads a link to a card on such a page (/account#headshot) without its #: with it the browser only jumps within the page, and the guard would run without end", () => {
+    rememberPinless(true);
+    for (const [href, loads] of [["/account#headshot", "/account"], ["/events?tab=past#list", "/events?tab=past"]]) {
+      expect((thrown(go(href!)) as { options?: object }).options).toMatchObject({ href: loads, reloadDocument: true });
+    }
+  });
+
   it("stops a hover's preload of such a page before its loader asks the server anything, without a word", () => {
     rememberPinless(true);
     expect(isNotFound(thrown(go("/about", true)))).toBe(true);

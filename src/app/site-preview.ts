@@ -61,5 +61,7 @@ export function pinGateNavigation({ location, preload }: { location: { pathname:
   const path = gatePath(location.pathname);
   if (PIN_FRONT_PAGES.has(path) || isPinOpen(path)) return;
   if (preload) throw notFound();
-  throw redirect({ href: location.href, reloadDocument: true });
+  // Without its #card: the address bar already shows it, and a load of the same address with a fragment is only a jump
+  // within the page, so the gate was never asked and the guard ran again without end. The PIN form couldn't keep it either.
+  throw redirect({ href: location.href.split("#")[0], reloadDocument: true });
 }
