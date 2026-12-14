@@ -141,6 +141,19 @@ describe("/partnerships", () => {
     expect(sendPartnership).not.toHaveBeenCalled();
   });
 
+  it("drops a field's complaint once she answers it, in the form or through a \"Ways to partner\" button", () => {
+    show(Partnerships);
+    submit();
+    const interests = screen.getByRole("group", { name: "I’m interested in" });
+    const consent = screen.getByLabelText(/I’m happy for/);
+    fireEvent.click(consent);
+    expect(consent.getAttribute("aria-invalid")).toBeNull();
+    expect(interests.textContent).toContain("Please choose");
+    fireEvent.click(screen.getByRole("link", { name: "Fund a membership" }));
+    expect(interests.textContent).not.toContain("Please choose");
+    expect(screen.getByLabelText(/your name/i).getAttribute("aria-invalid")).toBe("true");
+  });
+
   it("requires consent before it sends", () => {
     show(Partnerships);
     fill();

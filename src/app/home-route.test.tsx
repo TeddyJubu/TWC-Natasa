@@ -364,7 +364,7 @@ describe("/ (home) structure", () => {
     const { container } = renderWithQueries(<Page />);
     const partner = screen.getByRole("heading", { name: "Partner with us" }).closest(".twc-panel")!;
     expect([...partner.querySelectorAll(".twc-panel__info p")].map((p) => p.textContent)).toEqual(
-      ["Event$500–1,500", "Letter$150–500 an issue", "Founding$7,500–10,000 a year"]);
+      ["Event $500–1,500", "Letter $150–500 an issue", "Founding $7,500–10,000 a year"]);
     expect(container.textContent).toMatch(/Uptown.?Two seats open/);
     expect(screen.getByRole("link", { name: "Apply to be an ambassador" }).getAttribute("href")).toBe("/contact");
     expect(screen.getByRole("link", { name: /Ways to partner/ }).getAttribute("href")).toBe("/partnerships");

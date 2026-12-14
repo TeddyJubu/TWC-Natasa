@@ -13,7 +13,9 @@ export function PartnershipForm({ interest, onInterest, send = sendPartnership }
   interest: Interest | null; onInterest: (interest: Interest) => void; send?: (input: PartnershipInput) => Promise<void>;
 }) {
   const t = useCopy();
-  const [errors, setErrors] = useState<PartnershipErrors>({});
+  const [found, setErrors] = useState<PartnershipErrors>({});
+  // An answered question's complaint goes at once; a "Ways to partner" button can answer the interest from outside the form.
+  const errors: PartnershipErrors = interest ? { ...found, interest: undefined } : found;
   const [failure, setFailure] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -62,6 +64,7 @@ export function PartnershipForm({ interest, onInterest, send = sendPartnership }
 
   return (
     <form method="post" ref={form} onSubmit={submit} noValidate aria-label="Partnership inquiry"
+      onChange={(e) => { const { name } = e.target as unknown as HTMLInputElement; setErrors((now) => ({ ...now, [name]: undefined })); }}
       className="twc-form flex flex-col gap-6">
       {/* Honeypot: off-screen, out of the tab order and hidden from screen readers; people leave it empty. */}
       <div aria-hidden className="pointer-events-none absolute -left-[9999px] size-px overflow-hidden">

@@ -4,6 +4,7 @@ import { calProgramQuery } from "@/features/cal/queries";
 import type { CalEvent } from "@/features/cal/types";
 import { rosterQuery } from "@/features/roster/queries";
 import { stripMembers } from "@/app/canvas/strip";
+import { PanelFacts } from "@/app/canvas/PanelFacts";
 import { CoverImage } from "@/features/cal/events-ui";
 import { cn } from "@/index";
 import { programRow, programWeeks } from "@/app/canvas/program";
@@ -192,22 +193,14 @@ function Duo() {
         <h2>Lead a <i>constellation</i></h2>
         <p className="copy">Every neighborhood is led by two or three women who live there. Uptown and Downtown Manhattan are waiting for theirs.</p>
         <Link to="/contact" className="twc-btn">Apply to be an ambassador</Link>
-        <div className="twc-panel__info">
-          <p>Uptown<br />Two seats open</p>
-          <p>Downtown<br />Two seats open</p>
-          <p>Term<br />One year</p>
-        </div>
+        <PanelFacts facts={[["Uptown", "Two seats open"], ["Downtown", "Two seats open"], ["Term", "One year"]]} />
       </div>
       <div className="twc-panel twc-c-blush">
         <span className="twc-eyebrow text-sb-ink!">Partners</span>
         <h2>Partner <i>with</i> us</h2>
         <p className="copy">Bring a space, a product or a budget, and meet the women who run businesses and households in our neighborhoods.</p>
         <Link to="/partnerships" className="twc-btn twc-btn--outline">Ways to partner <span aria-hidden>→</span></Link>
-        <div className="twc-panel__info">
-          <p>Event<br />$500–1,500</p>
-          <p>Letter<br />$150–500 an issue</p>
-          <p>Founding<br />$7,500–10,000 a year</p>
-        </div>
+        <PanelFacts facts={[["Event", "$500–1,500"], ["Letter", "$150–500 an issue"], ["Founding", "$7,500–10,000 a year"]]} />
       </div>
     </section>
   );

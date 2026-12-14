@@ -107,7 +107,7 @@ function CalendarPage() {
             {cal.isPending ? <p role="status" className="mt-8 text-sm text-app-muted">Loading events…</p>
               : events.length > 0 && <div className="mt-10"><h2 className="sr-only">This month’s events</h2><EventList events={events} going={going} /></div>}
             {canRsvp && (
-              <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app" className={cn("mt-14 max-w-3xl", events.length > 0 ? "max-sm:mt-0" : "max-sm:mt-8")}>
+              <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app" className="mt-14 max-w-3xl max-sm:mt-8">
                 <CalendarFeed userId={user.id} />
               </Letter>
             )}
