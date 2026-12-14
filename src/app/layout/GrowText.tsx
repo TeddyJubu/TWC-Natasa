@@ -8,7 +8,7 @@ const unbroken = (text: string) => text.replace(/\s*\n\s*/g, " ");
  * `oneLine` keeps line breaks out, as an input does: Enter presses the form's Save (unless `onKeyDown` prevents it) and
  * a pasted break becomes a space. The browser sizes it (`field-sizing`); where it can't yet (older iPhones), its height is measured as the words or the width change.
  */
-export function GrowText({ oneLine, value, onText, onKeyDown, className, ref, ...props }: {
+export function GrowText({ oneLine, value, onText, onKeyDown, onPaste, className, ref, ...props }: {
   oneLine?: boolean; value: string; onText: (value: string) => void;
 } & Omit<React.ComponentProps<"textarea">, "value" | "onChange">) {
   const box = React.useRef<HTMLTextAreaElement | null>(null);
@@ -35,9 +35,17 @@ export function GrowText({ oneLine, value, onText, onKeyDown, className, ref, ..
     // `elements`, not a search inside the form: a field or its Save can sit outside, tied on by `form`.
     [...(e.currentTarget.form?.elements ?? [])].find((el): el is HTMLButtonElement => el instanceof HTMLButtonElement && el.type === "submit")?.click();
   };
+  /** Collapsed on the way in: the browser counts a paste's breaks and indents against `maxLength`, and would cut its end. */
+  const paste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    onPaste?.(e);
+    const text = e.clipboardData.getData("text/plain");
+    if (!oneLine || e.defaultPrevented || !text.includes("\n")) return;
+    // execCommand, deprecated as it is, is the one way to insert text that keeps undo, the caret and maxLength.
+    if (typeof document.execCommand === "function" && document.execCommand("insertText", false, unbroken(text))) e.preventDefault();
+  };
   return (
     <textarea ref={(el) => { box.current = el; if (typeof ref === "function") ref(el); else if (ref) ref.current = el; }} rows={1} {...props} value={value} className={cn("resize-none [field-sizing:content]", className)}
-      onKeyDown={keys}
+      onKeyDown={keys} onPaste={paste}
       onChange={(e) => {
         const el = e.currentTarget, words = oneLine ? unbroken(el.value) : el.value;
         if (words !== el.value) {

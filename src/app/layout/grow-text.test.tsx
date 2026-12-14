@@ -55,4 +55,20 @@ describe("GrowText", () => {
     expect(box().value).toBe("Start one two end");
     expect([box().selectionStart, box().selectionEnd]).toEqual([13, 13]);
   });
+  it("collapses a pasted break before the browser counts it against maxLength", () => {
+    const insert = vi.fn(() => true);
+    Object.assign(document, { execCommand: insert });
+    try {
+      const paste = (text: string) => fireEvent.paste(box(), { clipboardData: { getData: () => text } });
+      const { rerender } = render(<Form oneLine onSave={() => {}} />);
+      expect(paste("one\r\n      two")).toBe(false); // ours, not the browser's as well
+      expect(insert.mock.calls).toEqual([["insertText", false, "one two"]]);
+      expect(paste("one two")).toBe(true);
+      rerender(<Form onSave={() => {}} />);
+      expect(paste("one\ntwo")).toBe(true); // a longer text keeps its breaks
+      expect(insert).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+    }
+  });
 });
