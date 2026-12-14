@@ -117,3 +117,18 @@ describe("opening Eve", () => {
     await waitFor(() => expect(document.activeElement).toBe(field));
   });
 });
+
+describe("the message field", () => {
+  it("Enter sends, but not the Enter that confirms a typed candidate, which Safari reports as key code 229", async () => {
+    const sent = serve({});
+    renderWithQueries(<EveChat onClose={() => {}} />);
+    const field = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message Eve" });
+    fireEvent.change(field, { target: { value: "Show me Rosa" } });
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    expect(field.value).toBe("Show me Rosa");
+    expect(sent).toEqual([]);
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 13 });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(field.value).toBe("");
+  });
+});

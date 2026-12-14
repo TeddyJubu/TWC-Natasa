@@ -6,7 +6,9 @@ import { Link } from "@tanstack/react-router";
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } from "@ui-sdk/react/drawer";
 import { LOCKUP, cn, initials } from "@/index";
 import { Icon, type IconName } from "./icons";
+import { useBelowLg } from "./narrow";
 import { useMailOn, useWaitingCounts } from "@/features/admin/waiting";
+import { EveBarButton } from "@/features/eve/EveLauncher";
 import { ADMIN_AREAS, areaOf, sectionItem, type AdminSection, type ShellPage } from "./shell-nav";
 import { ring, secondaryButton } from "./app-classes";
 import { AppFooter } from "./AppLayout";
@@ -15,12 +17,34 @@ import { useButtonSparkles } from "./sparkles";
 import { ConfirmHost } from "./ConfirmHost";
 import { NotificationBell } from "@/features/notifications/Bell";
 
-/** The canvas's lockup (the three stars and the name), linking home. */
-function Brand({ className }: { className?: string }) {
+/** The canvas's lockup (the three stars and the name), linking home; `small` in the menu bar, at the public header's phone size. */
+function Brand({ className, small }: { className?: string; small?: boolean }) {
   return (
-    <Link to="/" aria-label="The Women’s Collective home" className={cn("air-brand self-start px-1.5", ring, className)}>
-      <img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" className="h-[61px] w-auto" />
+    <Link to="/" aria-label="The Women’s Collective home" className={cn("air-brand", !small && "self-start px-1.5", ring, className)}>
+      <img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" className={cn("w-auto", small ? "h-13" : "h-[61px]")} />
     </Link>
+  );
+}
+
+/** Who is signed in: the head's link to her account, with her portrait (or initials) and name. */
+export type Who = { name: string; avatar?: string };
+/** Set by `AppShell` for the head: the menu bar draws her below lg, the `TopBar` from lg. */
+const WhoContext = React.createContext<Who | undefined>(undefined);
+
+/** Her bell and account link. `bare` (the menu bar) leaves her name to the link's label. */
+function WhoLinks({ who, bare }: { who: Who; bare?: boolean }) {
+  return (
+    <>
+      <NotificationBell className="shrink-0" />
+      <Link to="/account" aria-label={`${who.name}, your account`} className={cn(
+        "flex min-h-11 items-center rounded-full text-sm font-semibold text-ink underline-offset-4 hover:underline", bare ? "w-11 shrink-0 justify-center" : "min-w-0 gap-2.5", ring,
+      )}>
+        {who.avatar
+          ? <span className="air-avatar"><img src={who.avatar} alt="" /></span>
+          : <span aria-hidden className="air-avatar">{initials(who.name)}</span>}
+        {!bare && <span className="truncate">{who.name}</span>}
+      </Link>
+    </>
   );
 }
 
@@ -75,7 +99,6 @@ function ShellNav({ page, onSignOut, onNavigate }: { page: ShellPage; onSignOut:
   );
 }
 
-/** Below lg: the brand and a menu button opening the nav in a modal left drawer (focus trapped, Escape closes). */
 /**
  * While a sticky bar shows (the menu bar below lg, the TopBar from lg), the page keeps its height clear
  * (`--twc-header-h`, which the page's scroll-padding reads, twc.css), so a field focused with Tab, a link to a section
@@ -102,22 +125,30 @@ function useKeptClear(ref: React.RefObject<HTMLElement | null>) {
   }, [ref]);
 }
 
+/**
+ * Below lg: the brand, then Eve, her bell, her account and a menu button opening the nav in a modal left drawer (focus
+ * trapped, Escape closes). Everything that stays at hand while a page scrolls is here, so nothing floats over the page.
+ */
 function MobileBar(props: { page: ShellPage; onSignOut: () => void }) {
   const [open, setOpen] = React.useState(false);
+  const who = React.useContext(WhoContext);
+  const belowLg = useBelowLg();
   const bar = React.useRef<HTMLElement>(null);
   useKeptClear(bar);
   return (
-    <header ref={bar} className="air-panel sticky top-0 z-20 flex min-h-16 items-center justify-between gap-3 border-b border-ink px-4 py-2.5 lg:hidden">
-      <Brand />
+    <header ref={bar} className="air-panel sticky top-0 z-20 flex items-center border-b border-ink px-5 py-2.5 min-[360px]:gap-1 lg:hidden">
+      <Brand small className="mr-auto" />
+      <EveBarButton />
+      {who && belowLg && <WhoLinks who={who} bare />}
       <Drawer side="left" open={open} onOpenChange={setOpen}>
         <DrawerTrigger aria-label="Open menu" className={cn("air-icon-btn shrink-0 text-ink", ring)}>
           <Icon name="menu" className="size-5" />
         </DrawerTrigger>
         <DrawerBackdrop className="fixed inset-0 bg-black/40" />
         <DrawerContent aria-label="Menu" className="h-dvh w-[min(20rem,85vw)] overflow-y-auto bg-app text-ink shadow-[1.5px_0_0_var(--color-ink)]">
-          <div className="flex min-h-full flex-col gap-3 px-4 pt-4 pb-6">
-            <div className="flex items-center gap-2">
-              <Brand className="flex-1" />
+          <div className="flex min-h-full flex-col gap-3 px-5 pt-2.5 pb-6">
+            <div className="flex items-center justify-between gap-2">
+              <Brand small />
               <DrawerClose aria-label="Close menu" className={cn("air-icon-btn shrink-0 text-ink", ring)}>
                 <Icon name="x" className="size-5" />
               </DrawerClose>
@@ -133,81 +164,86 @@ function MobileBar(props: { page: ShellPage; onSignOut: () => void }) {
 /**
  * Sidebar + page column for an internal page, on the white ground (Archivo throughout: `app-ground` points the
  * script face at it). `children` is the page's one `<main id="main" tabIndex={-1}>`, starting with its
- * `TopBar` (the admin pages) or its own header (/account's cover). Sign out lives here; a failed sign-out shows above the page.
+ * `TopBar`; `who` is the signed-in admin for the head. Sign out lives here; a failed sign-out shows above the page.
  */
-export function AppShell({ page, children }: { page: ShellPage; children: React.ReactNode }) {
+export function AppShell({ page, who, children }: { page: ShellPage; who?: Who; children: React.ReactNode }) {
   const { signOut, error } = useSignOut();
   useButtonSparkles();
   // Cards land below the sticky bar when a sidebar link jumps to them: the menu bar on phones, the TopBar from lg.
   return (
-    <div className="app-ground air text-ink [&_.air-card]:scroll-mt-22 lg:[&_.air-card]:scroll-mt-28">
-      <ConfirmHost />
-      <div className="min-h-screen lg:flex">
-        <MobileBar page={page} onSignOut={signOut} />
-        <aside className="air-panel sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-ink px-5 pt-6 pb-6 lg:flex">
-          <Brand />
-          <ShellNav page={page} onSignOut={signOut} />
-        </aside>
-        <div className="air-eve-clear min-w-0 flex-1">
-          {error && <p role="alert" className="mx-4 mt-4 px-4 py-3 text-sm text-danger shadow-[inset_0_0_0_1.5px_currentColor] sm:mx-8">{error}</p>}
-          {children}
+    <WhoContext.Provider value={who}>
+      <div className="app-ground air text-ink [&_.air-card]:scroll-mt-22 lg:[&_.air-card]:scroll-mt-28">
+        <ConfirmHost />
+        <div className="min-h-screen lg:flex">
+          <MobileBar page={page} onSignOut={signOut} />
+          <aside className="air-panel sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-ink px-5 pt-6 pb-6 lg:flex">
+            <Brand />
+            <ShellNav page={page} onSignOut={signOut} />
+          </aside>
+          <div className="air-eve-clear min-w-0 flex-1">
+            {error && <p role="alert" className="mx-5 mt-4 px-4 py-3 text-sm text-danger shadow-[inset_0_0_0_1.5px_currentColor] sm:mx-8">{error}</p>}
+            {children}
+          </div>
         </div>
+        {/* From lg, room under the last line for the floating Eve button */}
+        <div className="bg-sb-paper lg:pb-16"><AppFooter /></div>
       </div>
-      {/* Room under the last line for the floating Eve button */}
-      <div className="bg-sb-paper pb-16"><AppFooter /></div>
-    </div>
+    </WhoContext.Provider>
   );
 }
 
-/** Who is signed in, at the top bar's end: her portrait (or initials) and name. */
-export type Who = { name: string; avatar?: string };
-
 /**
- * The page head atop the column (canvas .phd: a giant heavy condensed title over a hairline ink rule; sticky from lg,
- * where it shrinks to a bar; on phones the menu bar is the one that sticks) and who is signed in. `heading` makes the title
- * the page's h1 (pages whose body has no other h1). `wide` spans the whole column, over a page whose body does (Mail).
+ * The page head atop the column (canvas .phd: a giant serif title over a hairline ink rule). From lg it sticks, the
+ * title on one line with who is signed in at its end; below lg the menu bar sticks and has her, so the head is the title
+ * alone, as many lines as it needs. `heading` makes the title the page's h1 (pages whose body has no other h1). `wide`
+ * spans the whole column, over a page whose body does (Mail).
  */
-export function TopBar({ title, heading, who, wide }: { title: string; heading?: boolean; who?: Who; wide?: boolean }) {
+export function TopBar({ title, heading, wide }: { title: string; heading?: boolean; wide?: boolean }) {
+  const who = React.useContext(WhoContext);
+  const belowLg = useBelowLg();
   const Title = heading ? "h1" : "p";
   const bar = React.useRef<HTMLDivElement>(null);
   useKeptClear(bar);
   return (
-    <div ref={bar} className={cn("air-panel z-20 flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b border-ink px-4 pt-8 pb-4 sm:px-8 lg:sticky lg:top-0 lg:pt-12", !wide && "lg:max-w-250")}>
-      <Title className="air-title min-w-0 truncate text-ink">{title}</Title>
-      {who && (
-        <div className="mb-1 flex min-w-0 items-center gap-2">
-          <NotificationBell />
-          <Link to="/account" aria-label={`${who.name}, your account`} className={cn("flex min-h-11 min-w-0 items-center gap-2.5 rounded-full text-sm font-semibold text-ink underline-offset-4 hover:underline", ring)}>
-            {who.avatar
-              ? <span className="air-avatar"><img src={who.avatar} alt="" /></span>
-              : <span aria-hidden className="air-avatar">{initials(who.name)}</span>}
-            <span className="truncate">{who.name}</span>
-          </Link>
-        </div>
-      )}
+    <div ref={bar} className={cn("air-panel z-20 flex flex-wrap items-end justify-between gap-x-5 gap-y-3 border-b border-ink px-5 py-4 sm:px-8 lg:sticky lg:top-0 lg:pt-12", !wide && "lg:max-w-250")}>
+      {/* On one line the box clips at its edge: room under the baseline keeps a p or g whole. */}
+      <Title className="air-title min-w-0 wrap-anywhere text-balance text-ink lg:-mb-[0.2em] lg:truncate lg:pb-[0.2em]">{title}</Title>
+      {who && !belowLg && <div className="mb-1 flex min-w-0 items-center gap-2"><WhoLinks who={who} /></div>}
     </div>
   );
 }
 
-/** An area's pages as tabs under the top bar. Links, so each keeps its own address; none for a one-page area. */
+/**
+ * An area's pages as tabs under the top bar. Links, so each keeps its own address; none for a one-page area. Below lg
+ * they are one row that scrolls sideways (`air-tabs`), opening with the current one in view.
+ */
 export function AreaTabs({ page }: { page: ShellPage }) {
+  const row = React.useRef<HTMLElement>(null);
   const area = areaOf(page);
   // Mail's tab exists only while admin Mail (Gmail) is set up; without it the Inbox area has one page and no tabs.
   const mailOn = useMailOn();
   const sections = area?.sections.filter((s) => s !== "mail" || mailOn) ?? [];
+  React.useLayoutEffect(() => {
+    const el = row.current, here = el?.querySelector('[aria-current="page"]');
+    if (!el || !here) return;
+    const tab = here.getBoundingClientRect(), box = el.getBoundingClientRect();
+    el.scrollLeft += tab.left + tab.width / 2 - (box.left + box.width / 2);
+  }, [page, sections.length]);
   if (!area || sections.length + (area.forms ? 1 : 0) < 2) return null;
   const cls = (current: boolean) => cn(
-    "-mb-px inline-flex min-h-11 min-w-11 items-center justify-center border-b-2 px-0.5 text-sm transition-colors duration-150 motion-reduce:transition-none", ring,
+    "inline-flex min-h-11 min-w-11 items-center justify-center border-b-2 px-0.5 text-sm transition-colors duration-150 motion-reduce:transition-none", ring,
     current ? "border-ink font-semibold text-ink" : "border-transparent font-medium text-app-muted hover:text-ink",
   );
   return (
-    <nav aria-label={`${area.label} pages`} className="flex flex-wrap gap-x-5 border-b border-air-line">
-      {area.forms && <Link to="/admin/forms" aria-current={page === "/admin/forms" ? "page" : undefined} className={cls(page === "/admin/forms")}>Forms</Link>}
-      {sections.map((s) => (
-        <Link key={s} to="/admin/$section" params={{ section: s }} aria-current={page === `/admin/${s}` ? "page" : undefined} className={cls(page === `/admin/${s}`)}>
-          {sectionItem(s).label}
-        </Link>
-      ))}
-    </nav>
+    <div className="border-b border-air-line">
+      <nav ref={row} aria-label={`${area.label} pages`} className="air-tabs">
+        {area.forms && <Link to="/admin/forms" aria-current={page === "/admin/forms" ? "page" : undefined} className={cls(page === "/admin/forms")}>Forms</Link>}
+        {sections.map((s) => (
+          <Link key={s} to="/admin/$section" params={{ section: s }} aria-current={page === `/admin/${s}` ? "page" : undefined} className={cls(page === `/admin/${s}`)}>
+            {sectionItem(s).label}
+          </Link>
+        ))}
+      </nav>
+    </div>
   );
 }
