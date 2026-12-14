@@ -61,7 +61,7 @@ export function PartnershipForm({ interest, onInterest, send = sendPartnership }
   const invalid = (f: PartnershipField) => (errors[f] ? true : undefined);
 
   return (
-    <form ref={form} onSubmit={submit} noValidate aria-label="Partnership inquiry"
+    <form method="post" ref={form} onSubmit={submit} noValidate aria-label="Partnership inquiry"
       className="twc-form flex flex-col gap-6">
       {/* Honeypot: off-screen, out of the tab order and hidden from screen readers; people leave it empty. */}
       <div aria-hidden className="pointer-events-none absolute -left-[9999px] size-px overflow-hidden">

@@ -1,6 +1,6 @@
 // The /contact form: inline errors from the shared check, then POST /api/contact; on success a confirmation
 // replaces the form. A hidden honeypot field travels with the message; the server ignores anything it fills.
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/app/layout/twc";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { sendContact, type ContactMessage } from "./mutations";
@@ -18,6 +18,11 @@ export function ContactForm({ send = sendContact, seat }: { send?: (input: Conta
   const form = useRef<HTMLFormElement>(null);
   const thanks = useRef<HTMLHeadingElement>(null);
 
+  // Once sent, the form and its focused button are gone: the focus goes to the confirmation as it is drawn, so it is announced.
+  useEffect(() => {
+    if (sentTo) thanks.current?.focus();
+  }, [sentTo]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -34,8 +39,6 @@ export function ContactForm({ send = sendContact, seat }: { send?: (input: Conta
     try {
       await send({ ...checked.value, honeypot: String(data.get("honeypot") ?? "") });
       setSentTo(checked.value.email);
-      // The form (and its focused button) is gone: move focus to the confirmation so it is announced.
-      requestAnimationFrame(() => thanks.current?.focus());
     } catch (error) {
       setFailure((error as Error).message || "We couldn’t send your message just now. Please try again in a little while.");
     } finally {
@@ -58,6 +61,7 @@ export function ContactForm({ send = sendContact, seat }: { send?: (input: Conta
 
   return (
     <form
+      method="post"
       ref={form}
       onSubmit={submit}
       noValidate

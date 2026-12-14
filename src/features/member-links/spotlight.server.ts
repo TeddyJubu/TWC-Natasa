@@ -18,6 +18,8 @@ export type SpotlightPrefill = { firstName: string; values: Record<IdentityField
 export type AdminSpotlight = {
   id: string; full_name: string; business: string; neighborhood: string; answers: Record<string, string>;
   created_at: string; imported: boolean; member_id: string | null;
+  /** Her account's address, so an admin can write to her; null on an imported answer with no account. */
+  email: string | null;
 };
 
 /** Name, business and neighborhood to prefill (MF:1217-1218); null when the token doesn't open the form. */
@@ -57,8 +59,8 @@ export function submitSpotlight({ db }: Ctx, input: unknown): string | null {
  */
 export function adminSpotlights({ db, actor }: Ctx): AdminSpotlight[] {
   requireAdmin(db, actor);
-  const rows = db.prepare(`select id, full_name, business, neighborhood, answers, created_at, legacy_id, member_id from spotlight_answers
-    order by created_at desc, rowid desc`).all() as (Omit<AdminSpotlight, "answers" | "imported"> & { answers: string; legacy_id: string | null })[];
+  const rows = db.prepare(`select s.id, s.full_name, s.business, s.neighborhood, s.answers, s.created_at, s.legacy_id, s.member_id, u.email
+    from spotlight_answers s left join "user" u on u.id = s.member_id order by s.created_at desc, s.rowid desc`).all() as (Omit<AdminSpotlight, "answers" | "imported"> & { answers: string; legacy_id: string | null })[];
   return rows.map(({ legacy_id, answers, ...r }) => ({ ...r, imported: legacy_id !== null, answers: JSON.parse(answers) as Record<string, string> }));
 }
 

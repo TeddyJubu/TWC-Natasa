@@ -88,7 +88,7 @@ function Resend() {
     <div className={authCard}>
       <h1 className={authH}>This link has run its course.</h1>
       <p className="twc-lede">Confirmation links only work once and expire after a while. Pop in your email and we’ll send a fresh one.</p>
-      <form onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
+      <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
         <div className="twc-field">
           <label htmlFor="email">Email</label>
           <input id="email" name="email" type="email" required autoComplete="email" className="twc-input" aria-describedby={failed ? "resend-error" : undefined} />

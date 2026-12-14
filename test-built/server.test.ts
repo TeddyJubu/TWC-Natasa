@@ -378,6 +378,27 @@ describe("the built server", () => {
     expect((await request(server, "/media/no-such-bucket/file.png")).status).toBe(404);
   });
 
+  // Devin on #288: with JavaScript off (or not loaded yet) the browser sends a form itself. Each one posts, so nothing
+  // is in the address; the answer says it didn't send, and repeats nothing.
+  it("draws its public forms to post, and tells a browser that sent one by itself that it didn't send", async () => {
+    for (const path of ["/contact", "/partnerships", "/events/propose", "/events/host", "/auth", "/join"]) {
+      const page = await (await request(server, path)).text();
+      const forms = page.match(/<form\b[^>]*>/g) ?? [];
+      expect(forms.length, path).toBeGreaterThan(0);
+      for (const form of forms) expect(form, path).toMatch(/\bmethod="post"/);
+      const body = new URLSearchParams({ name: "Rosa Reyes", email: "rosa@x.test", message: "Hello there" });
+      const answer = await request(server, path, { method: "POST", headers: SAME_ORIGIN, body });
+      expect(answer.status, path).toBe(405);
+      expect(answer.headers.get("allow")).toBe("GET, HEAD");
+      expect(answer.headers.get("cache-control")).toBe("private, no-store");
+      expectSecurityHeaders(answer);
+      const html = await answer.text();
+      expect(html).toContain("That didn’t send.");
+      expect(html).not.toContain("rosa@x.test");
+      expect((await request(server, path, { method: "POST", headers: CROSS_SITE, body })).status, path).toBe(403);
+    }
+  });
+
   describe("CSRF", () => {
     it("refuses a cross-site post to a body route, and lets a same-origin one reach the handler", async () => {
       const refused = await post(server, "/api/contact", CROSS_SITE);

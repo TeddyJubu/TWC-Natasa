@@ -73,7 +73,7 @@ export function ReviewForm({ token, prefill, send = sendReview }: {
   return (
     <FieldErrors.Provider value={shown.byField}>
     {/* noValidate: the browser would stop at the first problem; the summary lists them all. */}
-    <form className="twc-form" noValidate onSubmit={submit} onChange={shown.onEdit} aria-busy={busy}>
+    <form method="post" className="twc-form" noValidate onSubmit={submit} onChange={shown.onEdit} aria-busy={busy}>
       <div className="flex flex-col gap-12">
         <Section index="01 — Your information" title="Your information" description="Prefilled from our private records. Correct anything that has changed.">
           <div className="grid gap-[22px] sm:grid-cols-2">

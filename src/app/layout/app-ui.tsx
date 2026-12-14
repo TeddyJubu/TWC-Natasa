@@ -143,6 +143,14 @@ export function Toggle({ label, description, ...control }: { label: string; desc
   );
 }
 
+/**
+ * A person's address on the admin, always a link that opens a message to her, so an admin can answer from where she
+ * read it. Encoded, since an address she typed may hold a `?`, which would add fields to the message.
+ */
+export function MailTo({ email }: { email: string }) {
+  return <a className={cn("underline", ring)} href={`mailto:${encodeURIComponent(email).replace("%40", "@")}`}>{email}</a>;
+}
+
 export function InlineError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="flex flex-wrap items-center gap-4 px-4 py-4 text-sm text-app-muted sm:px-5.5">

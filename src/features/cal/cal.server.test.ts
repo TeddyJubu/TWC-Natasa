@@ -838,6 +838,10 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
       // /events/propose and /events/host are the site's own forms.
       for (const slug of ["propose", "Host"]) expect(errorsOf({ slug }).slug).toMatch(/already has a page/);
       expect(errorsOf({ slug: "host-a-table" }).slug).toBeUndefined();
+      // A new event with no address gets the one Cal makes from its title; a change that names none keeps the stored one.
+      const made = (over: object, creating?: boolean) => { const r = checkEvent({ ...base, ...over }, creating); return r.ok ? null : r.errors.slug; };
+      for (const title of ["Host", " Propose! "]) expect(made({ title }, true)).toMatch(/this title makes/);
+      expect([made({ title: "Host" }), made({ title: "Host", slug: "open-house" }, true), made({ title: "Host a table" }, true)]).toEqual([null, null, null]);
       expect(checkEvent({ ...base, mode: "in_person", location: "Zoom Bar, 99 Wythe Ave", joinDetails: ZOOM })).toMatchObject({ ok: true, value: { location: "Zoom Bar, 99 Wythe Ave", mode: "in_person", joinDetails: null } });
       expect(checkEvent({ ...base, mode: "online", location: "Astoria Park", joinDetails: ZOOM })).toMatchObject({ ok: true, value: { location: "Online", mode: "online", joinDetails: ZOOM } });
       // An older form sends no mode: its location goes to Cal as typed, and nothing about the place is decided here.

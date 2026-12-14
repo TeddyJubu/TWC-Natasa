@@ -68,8 +68,11 @@ describe("BringAGuest", () => {
     expect(calls).toEqual([]);
     fireEvent.change(screen.getByLabelText("Her name"), { target: { value: " Fran Friend " } });
     fireEvent.change(screen.getByLabelText("Her email"), { target: { value: "fran@x.test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send her invitation" }));
+    const send = screen.getByRole("button", { name: "Send her invitation" });
+    send.focus();
+    fireEvent.click(send);
     expect(await screen.findByText(/You invited Fran Friend \(fran@x.test\)/)).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Bring a guest" })); // the form is gone
     expect(calls).toEqual([{ fn: "invite", data: { eventUid: "ev-1", name: "Fran Friend", email: "fran@x.test" } }]);
     fireEvent.click(screen.getByRole("button", { name: "Withdraw the invitation" }));
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
@@ -106,7 +109,8 @@ describe("the guest's page", () => {
     expect(calls).toEqual([]);
     fireEvent.click(box);
     fireEvent.click(screen.getByRole("button", { name: "Accept and RSVP" }));
-    expect(await screen.findByRole("heading", { name: "You’re going." })).toBeTruthy();
+    const going = await screen.findByRole("heading", { name: "You’re going." });
+    expect(document.activeElement).toBe(going);
     expect(calls).toEqual([{ fn: "accept", data: { token: "abc", waiver: view0.waiver } }]);
   });
 

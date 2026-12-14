@@ -302,8 +302,15 @@ export type EventInput = {
   access?: EventAccess | null;
 };
 
-/** The event editor's rules, checked again on the server. Capacity against the Going count is Cal's check (a 400). */
-export function checkEvent(raw: unknown): CheckResult<EventInput> {
+/** /events/propose and /events/host are the site's own forms: an event there could never be opened. */
+const isOwnPage = (slug: string) => slug === "propose" || slug === "host";
+
+/**
+ * The event editor's rules, checked again on the server. Capacity against the Going count is Cal's check (a 400).
+ * `creating`: a new event with no web address gets the one Cal makes from its title, so that is checked too; a change
+ * that names none keeps the stored one.
+ */
+export function checkEvent(raw: unknown, creating = false): CheckResult<EventInput> {
   const input = record(raw) ?? {};
   const errors: Record<string, string> = {};
   const title = text(input.title);
@@ -311,8 +318,8 @@ export function checkEvent(raw: unknown): CheckResult<EventInput> {
   else if (title.length > 200) errors.title = "Please keep the title under 200 characters.";
   const slug = slugify(text(input.slug));
   if (text(input.slug) && !slug) errors.slug = "Use letters or numbers in the web address.";
-  // /events/propose and /events/host are the site's own forms: an event there could never be opened.
-  else if (slug === "propose" || slug === "host") errors.slug = "The site already has a page at that web address. Choose another.";
+  else if (isOwnPage(slug)) errors.slug = "The site already has a page at that web address. Choose another.";
+  else if (creating && !slug && isOwnPage(slugify(title))) errors.slug = "The site already has a page at the web address this title makes. Type another here.";
   const description = text(input.description);
   if (description.length > 10_000) errors.description = "Please keep the description under 10,000 characters.";
   const category = text(input.category);

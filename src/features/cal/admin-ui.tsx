@@ -359,7 +359,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         : { rsvp: d.rsvpPlace === "site" ? null : { place: d.rsvpPlace, url: d.rsvpUrl, lumaId: d.lumaId } }),
       startTime: wallToIso(d.start, d.timeZone) ?? "", endTime: wallToIso(d.end, d.timeZone) ?? "",
     };
-    const checked = checkEvent(raw);
+    const checked = checkEvent(raw, !event);
     // The address is `location` to the check.
     if (!checked.ok) invalid.refused();
     if (!checked.ok) return setErrors({ ...checked.errors, ...(checked.errors.location ? { address: checked.errors.location } : {}) });

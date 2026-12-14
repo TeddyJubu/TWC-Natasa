@@ -324,7 +324,7 @@ function AuthPage() {
             </>
           )}
 
-          <form onSubmit={submit} noValidate className="twc-form flex flex-col gap-[18px]">
+          <form method="post" onSubmit={submit} noValidate className="twc-form flex flex-col gap-[18px]">
             {!signedUp && (
               <>
                 {mode === "signup" && field("name", "Full name", { autoComplete: "name", maxLength: 120 })}

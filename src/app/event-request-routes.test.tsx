@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // /events/propose and /events/host: the pages, their inline errors, the prefill for a signed-in member, and what is sent.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { INDEXED } from "@/app/seo";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
@@ -55,6 +55,19 @@ describe.each([["/events/propose", Propose, "Propose an event", "/events/host"],
     cleanup();
     show(route);
     expect([field(/your name/i).value, field(/^email$/i).value]).toEqual(["", ""]);
+  });
+
+  // Devin on #288: a sign-out in another tab resets the query cache, and this page stays open.
+  it("takes back what it filled in once she signs out, and keeps what she changed", async () => {
+    const { queryClient } = show(route, { fullName: "Rosa Diaz", email: "rosa@x.test" });
+    type(/^email$/i, "studio@x.test");
+    act(() => { queryClient.setQueryData(["applicant"], null); });
+    await waitFor(() => expect(field(/your name/i).value).toBe(""));
+    expect(field(/^email$/i).value).toBe("studio@x.test");
+    // Someone else signs in: her name fills the empty field, and the typed address still stands.
+    act(() => { queryClient.setQueryData(["applicant"], { fullName: "Ana Ruiz", email: "ana@x.test" }); });
+    await waitFor(() => expect(field(/your name/i).value).toBe("Ana Ruiz"));
+    expect(field(/^email$/i).value).toBe("studio@x.test");
   });
 });
 

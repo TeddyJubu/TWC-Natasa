@@ -5,7 +5,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { fieldClass, linkClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
-import { Card, Chip, InlineError } from "@/app/layout/app-ui";
+import { Card, Chip, InlineError, MailTo } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { errorMessage } from "@/features/account/helpers";
 import { useDayField } from "./day-field";
@@ -69,7 +69,7 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
         <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
           <h4 id={`${id}-name`} className="text-base font-medium text-ink">{z.name}, {month}</h4>
           <p className="text-[15px]/[1.45] text-ink">{z.topic}</p>
-          <p className={meta}>{z.email}{z.tier && ` · ${TIER[z.tier] ?? z.tier}`}</p>
+          <p className={meta}><MailTo email={z.email} />{z.tier && ` · ${TIER[z.tier] ?? z.tier}`}</p>
           <p className={meta}>{confirmed ? dayName(z.date, z.time) ?? "Day to be set" : wish ? `She’d like ${wish}` : "No day in mind"}</p>
           {z.note && <p className="mt-1 text-sm whitespace-pre-line text-ink">{z.note}</p>}
           {z.status === "requested" && rivals > 0 && <p className={meta}>{rivals === 1 ? "Another request stands" : `${rivals} other requests stand`} for {month}. You can confirm more than one.</p>}

@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Icon } from "@/app/layout/twc";
+import { usePrefill } from "@/app/prefill";
 import { canRetry, Refusal } from "@/app/refusal";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { GUIDELINES, HONEYPOT, LIMITS, applicationContactOptions, coffeeOptions, communityOptions, contactOptions, connectionOptions, eventOptions, heardOptions, industryOptions, parseApplication, supportOptions, type ApplicationInput, type Area } from "./schema";
@@ -243,15 +244,9 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
     setDraftState("restored");
   }, [restored]);
 
-  // Prefill arrives asynchronously; fill only fields that are still empty so nothing typed is overwritten.
+  // Prefill arrives asynchronously, and goes again if she signs out, here or in another tab.
   const nameInput = React.useRef<HTMLInputElement>(null);
-  const emailInput = React.useRef<HTMLInputElement>(null);
-  React.useEffect(() => {
-    if (initial?.fullName && nameInput.current && !nameInput.current.value && !savedDraft.current?.["full-name"]) nameInput.current.value = initial.fullName;
-  }, [initial?.fullName]);
-  React.useEffect(() => {
-    if (initial?.email && emailInput.current && !emailInput.current.value && !savedDraft.current?.email) emailInput.current.value = initial.email;
-  }, [initial?.email]);
+  const untouched = usePrefill(form, { "full-name": initial?.fullName, email: initial?.email }, (name) => !!savedDraft.current?.[name]);
 
   // Set here, not in the markup: the server doesn't know the applicant's day. `max` also stops a browser taking a 6-digit year.
   const dateInput = React.useRef<HTMLInputElement>(null);
@@ -284,7 +279,8 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
     onEdit(event.currentTarget);
     setConfirmingClear(false);
     if (!drafts) return;
-    const ok = saveDraft(collectDraft(event.currentTarget));
+    // What we filled in for her is no answer of hers: kept on the device, it would be there for whoever uses it next.
+    const ok = saveDraft(Object.fromEntries(Object.entries(collectDraft(event.currentTarget)).filter(([name]) => !untouched(name))));
     setDraftState((current) => (!ok ? "unavailable" : current === "restored" ? current : "saved"));
   };
 
@@ -294,7 +290,7 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
   return (
     <FieldErrors.Provider value={errorsByField}>
     {/* noValidate: the browser would stop at the first problem; collectErrors reports them all. */}
-    <form ref={form} noValidate className="twc-form" onSubmit={onSubmit} onChange={onFormChange} aria-busy={busy}>
+    <form method="post" ref={form} noValidate className="twc-form" onSubmit={onSubmit} onChange={onFormChange} aria-busy={busy}>
       <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
         <label>Leave this field empty<input name={HONEYPOT} type="text" tabIndex={-1} autoComplete="off" /></label>
       </div>
@@ -322,7 +318,7 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
             <Field id="full-name" label="Full name"><Input ref={nameInput} name="full-name" autoComplete="name" maxLength={LIMITS.fullName} required /></Field>
             <Field id="preferred-name" label="Preferred name" optional><Input name="preferred-name" /></Field>
             <Field id="pronouns" label="Pronouns" optional><Input name="pronouns" /></Field>
-            <Field id="email" label="Email address"><Input ref={emailInput} name="email" type="email" autoComplete="email" maxLength={254} required /></Field>
+            <Field id="email" label="Email address"><Input name="email" type="email" autoComplete="email" maxLength={254} required /></Field>
             <Field id="phone" label="Phone number"><Input name="phone" type="tel" autoComplete="tel" required /></Field>
             <Field id="neighborhood" label="Where are you based?" hint="Just your neighborhood, not your street address."><Input name="neighborhood" maxLength={LIMITS.neighborhood} required /></Field>
           </div>

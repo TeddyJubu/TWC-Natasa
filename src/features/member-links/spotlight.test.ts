@@ -62,7 +62,7 @@ describe("Spotlight links", () => {
     submitSpotlight(as(null), { token, ...story({ business: "B Books", q_community_never_do: "  ", q_coffee_with_interview_opt_in: "Yes" }) });
     expect(profile()).toEqual(before);
     const [s] = adminSpotlights(as(ADMIN));
-    expect(s).toMatchObject({ member_id: BEA, full_name: "Bea Lopez", business: "B Books", imported: false });
+    expect(s).toMatchObject({ member_id: BEA, full_name: "Bea Lopez", business: "B Books", imported: false, email: "bea@x.test" });
     expect(s!.answers).toEqual({
       "What Inspired You to Start": "Books.", "What Are You Currently Focused On": "A second shop.", "What Are You Most Proud Of": "Ten years.",
       "One Fact Others Should Know": "I bind them myself.", "Coffee With Interview Opt-In": "Yes",

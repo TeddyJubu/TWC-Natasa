@@ -1052,7 +1052,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?
   const before = uid ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }) : null;
   const stored = before ? toAdminEvent(db, acc.name)(before) : null;
   const keptBefore = uid ? eventPlaces(db).get(uid) : undefined;
-  const change = checked(checkEvent(stored && isObject(input.event) ? laidOver(stored, input.event) : input.event));
+  const change = checked(checkEvent(stored && isObject(input.event) ? laidOver(stored, input.event) : input.event, !uid));
   // How people come and the call's details are kept here, never in Cal (E-9): Cal is sent only the address or "Online".
   const { visibility, rsvp, mode, joinDetails, access, ...fields } = change;
   const members = visibility === "members";

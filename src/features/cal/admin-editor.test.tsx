@@ -455,6 +455,23 @@ describe("unsaved changes (audit A-48)", () => {
     expect(unsaved()).toBe(true);
   });
 
+  it("a new event titled like one of the site's own pages needs a web address of its own before anything is saved", async () => {
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    save.mockResolvedValue({ ...event, title: "Host", version: 1 });
+    renderWithQueries(<EventEditorForm />);
+    fireEvent.change(screen.getByLabelText(/^Title/), { target: { value: "Host" } });
+    fireEvent.change(screen.getByLabelText(/^Starts/), { target: { value: "2030-03-01T19:00" } });
+    fireEvent.change(screen.getByLabelText(/^Ends/), { target: { value: "2030-03-01T21:00" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    expect(await screen.findByText(/The site already has a page at the web address this title makes/)).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^Web address/)));
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/^Web address/), { target: { value: "open-house" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(sent(0).event).toMatchObject({ title: "Host", slug: "open-house" });
+  });
+
   it("leave a new event's next save changing the event its first save created, never creating a second one", async () => {
     list.mockResolvedValue({ events: [], total: 0, categories: [] });
     let answer!: (value: AdminCalEvent) => void;

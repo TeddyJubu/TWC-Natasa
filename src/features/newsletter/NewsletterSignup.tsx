@@ -1,7 +1,7 @@
 // The email-only sign-up for the Collective's weekly letter: inline errors from the shared check, then
 // POST /api/newsletter. The answer is the same for a new and a known address, so the thanks never says which.
 // Native fields in the twc-* form classes, readable on a light card. A hidden honeypot travels with the sign-up.
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/app/layout/twc";
 import { sendSignup } from "./mutations";
 import { checkSignup, EMAIL_MAX, type SignupErrors, type SignupRequest } from "./schema";
@@ -23,6 +23,11 @@ export function NewsletterSignup({ id, className, send = sendSignup }: Newslette
   const thanks = useRef<HTMLParagraphElement>(null);
   const field = (name: string) => `${uid}-${name}`;
 
+  // Once sent, the form and its focused button are gone: the focus goes to the thanks as it is drawn, so it is announced.
+  useEffect(() => {
+    if (sentTo) thanks.current?.focus();
+  }, [sentTo]);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -38,8 +43,6 @@ export function NewsletterSignup({ id, className, send = sendSignup }: Newslette
     try {
       await send({ ...checked.value, honeypot: String(data.get("honeypot") ?? "") });
       setSentTo(checked.value.email);
-      // The form (and its focused button) is gone: move focus to the thanks so it is announced.
-      requestAnimationFrame(() => thanks.current?.focus());
     } catch (error) {
       setFailure((error as Error).message || "We couldn’t add you just now. Please try again in a little while.");
     } finally {
@@ -61,7 +64,7 @@ export function NewsletterSignup({ id, className, send = sendSignup }: Newslette
         )}
       </div>
       {!sentTo && (
-        <form ref={form} onSubmit={submit} noValidate aria-label="Newsletter sign-up" className="twc-form flex flex-col gap-4">
+        <form method="post" ref={form} onSubmit={submit} noValidate aria-label="Newsletter sign-up" className="twc-form flex flex-col gap-4">
           <div className="twc-field">
             <label htmlFor={field("email")}>Email</label>
             <input className="twc-input" id={field("email")} name="email" type="email" autoComplete="email" required maxLength={EMAIL_MAX}

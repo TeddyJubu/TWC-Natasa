@@ -1,4 +1,5 @@
 import { createCsrfMiddleware, createServerOnlyFn, createStart } from "@tanstack/react-start";
+import { formPostMiddleware } from "@/app/form-post";
 import { refusalAdapter } from "@/app/refusal";
 import { securityHeadersMiddleware } from "@/app/security-headers";
 import { trustedOrigins } from "@/server/config";
@@ -28,9 +29,9 @@ export const trustedOrigin = createServerOnlyFn((origin: string) => trustedOrigi
 
 export const csrfMiddleware = createCsrfMiddleware({ filter: csrfChecked, origin: (origin: string) => trustedOrigin(origin) });
 
-// Headers first, so they also land on a CSRF 403.
+// Headers first, so they also land on a CSRF 403; then a form the browser sent by itself to a page (form-post.ts).
 export const startInstance = createStart(() => ({
-  requestMiddleware: [securityHeadersMiddleware, csrfMiddleware],
+  requestMiddleware: [securityHeadersMiddleware, csrfMiddleware, formPostMiddleware],
   // A refusal crosses with its status and code; Start's own plugin would send its message alone.
   serializationAdapters: [refusalAdapter],
 }));

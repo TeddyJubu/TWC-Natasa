@@ -93,7 +93,9 @@ describe("/contact", () => {
     renderWithQueries(<Page />);
     fill();
     submit();
-    expect(await screen.findByRole("heading", { name: "Thanks for reaching out." })).toBeTruthy();
+    // The button she pressed is gone with the form, so the focus goes to the confirmation, whenever it is drawn.
+    const thanks = await screen.findByRole("heading", { name: "Thanks for reaching out." });
+    expect(document.activeElement).toBe(thanks);
     expect(sendContact).toHaveBeenCalledWith({
       name: "Rosa Diaz", email: "rosa@x.test", topic: "Press", message: "Hello from Astoria.", consent: true, honeypot: "",
     });

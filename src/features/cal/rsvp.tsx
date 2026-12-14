@@ -217,7 +217,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
   const sendLabel = busy ? "Sending…" : initial ? "Update my RSVP" : "Send my RSVP";
 
   return (
-    <form ref={form} noValidate className="flex flex-col gap-5" aria-label={`RSVP to ${event.title}`} onSubmit={(e) => { e.preventDefault(); void submit(status); }}>
+    <form method="post" ref={form} noValidate className="flex flex-col gap-5" aria-label={`RSVP to ${event.title}`} onSubmit={(e) => { e.preventDefault(); void submit(status); }}>
       <RsvpStatusSelector
         value={status} onChange={(s) => { setStatus(s); setProblem(null); }} disabled={busy} closed={fullForNew || raceFull ? ["GOING"] : []}
       />

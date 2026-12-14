@@ -120,6 +120,12 @@ describe("a change is laid over the stored event", () => {
     expect(patches).toEqual([]);
     const made = await saveAdminEvent(ctx(), { event: { title: "Brunch", startTime: future(5), endTime: future(5.1), timeZone: "America/New_York", visibility: "link" } });
     expect(made).toMatchObject({ uid: "fresh", version: 0 });
+    // Titled like one of the site's own pages with no web address of its own: refused before Cal makes a draft there.
+    const host = { title: "Host", startTime: future(5), endTime: future(5.1), timeZone: "America/New_York", visibility: "draft" };
+    await expect(saveAdminEvent(ctx(), { event: host })).rejects.toThrow(/site already has a page/);
+    expect(patches).toHaveLength(1);
+    expect((await saveAdminEvent(ctx(), { event: { ...host, slug: "open-house" } })).uid).toBe("fresh");
+    expect(await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Host" } })).toMatchObject({ title: "Host" });
     expect(patches[0]).toMatchObject({ title: "Brunch", description: null, location: null, capacity: null, hidden: true });
   });
 });

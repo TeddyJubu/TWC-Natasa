@@ -315,6 +315,22 @@ describe("/join", () => {
     expect(field(/^full name$/i).value).toBe("Rosa Diaz");
   });
 
+  // Devin on #288: a sign-out in another tab resets the query cache, and this page stays open.
+  it("takes back what it filled in once she signs out, and never keeps it in the draft on this device", async () => {
+    const { queryClient } = renderWithQueries(<Page />, [[["applicant"], { email: "rosa@x.test", fullName: "Rosa Diaz" }]]);
+    expect([field(/^full name$/i).value, field(/^email address$/i).value]).toEqual(["Rosa Diaz", "rosa@x.test"]);
+    const draft = () => (JSON.parse(localStorage.getItem("twc-join-draft")!) as { values: Record<string, string[]> }).values;
+    type(/professional title or role/i, "Baker");
+    expect(draft()).not.toHaveProperty("full-name");
+    expect(draft()).not.toHaveProperty("email");
+    type(/^full name$/i, "Rosie Diaz"); // her own now
+    expect(draft()["full-name"]).toEqual(["Rosie Diaz"]);
+    act(() => { queryClient.setQueryData(["applicant"], null); });
+    await waitFor(() => expect(field(/^email address$/i).value).toBe(""));
+    expect(field(/^full name$/i).value).toBe("Rosie Diaz");
+    expect(field(/professional title or role/i).value).toBe("Baker");
+  });
+
   it("never overwrites what the applicant already typed", async () => {
     const session = deferred();
     fake.results = [session.promise];

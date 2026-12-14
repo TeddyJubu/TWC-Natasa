@@ -53,12 +53,15 @@ function Invitation({ token }: { token: string }) {
   const view = invite.data;
   // The waiver changed under her: the box goes back to unticked for the words she now has to read.
   React.useEffect(() => { setAgreed(false); setTried(false); }, [view?.waiver]);
+  // The form and its button are gone once she has accepted: focus goes to the answer as it is drawn.
+  const going = React.useRef<HTMLHeadingElement>(null);
+  React.useEffect(() => { if (accept.isSuccess) going.current?.focus(); }, [accept.isSuccess]);
   if (invite.isPending) return <p role="status">Opening your invitation…</p>;
   if (invite.isError && !view) return <p role="alert" className="twc-notice twc-notice--danger">{errorMessage(invite.error)}</p>;
   if (accept.isSuccess) {
     return (
       <div role="status" className="flex flex-col gap-3">
-        <h1 className="twc-h2">You’re going.</h1>
+        <h1 ref={going} tabIndex={-1} className="twc-h2 outline-none">You’re going.</h1>
         <p>{accept.data.emailed ? "We’ve emailed you a confirmation with the details and a link to change your answer." : "You’re on the list."} See you there.</p>
       </div>
     );
@@ -79,7 +82,7 @@ function Invitation({ token }: { token: string }) {
         <EventDateTime event={view.event} />
         {view.event.location && <span className="text-sm">{view.event.location}</span>}
       </div>
-      <form noValidate className="flex flex-col gap-4" aria-label="Accept your invitation" onSubmit={submit}>
+      <form method="post" noValidate className="flex flex-col gap-4" aria-label="Accept your invitation" onSubmit={submit}>
         <h2 id={ids.waiver} className="twc-label">Guest waiver</h2>
         <div role="document" aria-labelledby={ids.waiver} tabIndex={0}
           className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap border-[1.5px] border-sb-ink bg-sb-paper p-4 text-[15px]/[1.55]">

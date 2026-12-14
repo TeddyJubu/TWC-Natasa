@@ -57,7 +57,7 @@ export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => 
     );
   }
   return (
-    <form onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
+    <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
       <p className="twc-lede">{backup ? "Enter one of the backup codes you saved. Each works once." : "Enter the 6-digit code from your authenticator app."}</p>
       <div className="twc-field">
         <label htmlFor="code">{backup ? "Backup code" : "Code"}</label>
@@ -196,7 +196,7 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
     <section aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
       <h3 id={headingId} className="air-lbl mb-0">Two-step sign-in</h3>
       {step === "password" && (
-        <form onSubmit={start} className="flex flex-col gap-3">
+        <form method="post" onSubmit={start} className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="two-step-password" className="air-lbl mb-0">Your password</label>
             <input ref={first} id="two-step-password" name="password" type="password" required autoComplete="current-password" className={fieldClass}
@@ -210,7 +210,7 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
         </form>
       )}
       {step === "code" && setup && (
-        <form onSubmit={confirm} className="flex flex-col gap-3">
+        <form method="post" onSubmit={confirm} className="flex flex-col gap-3">
           <p className="text-[13px]/[1.5]">
             In your authenticator app (Google Authenticator, 1Password, Authy…), add an account with this key, or{" "}
             <a href={setup.uri} className="air-link">open it in the app</a> on this device:

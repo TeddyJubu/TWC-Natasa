@@ -59,6 +59,7 @@ describe("/rsvp", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Can’t go" }));
     fireEvent.click(change);
     expect(await screen.findByText("We’ve emailed you a confirmation with a new link; this one is used.")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByText("You can’t go.")); // the form and its button are gone
     expect(sent(1)).toEqual({ url: "/api/gatherings/manage", body: { token: "tok-123", status: "NOT_GOING" } });
     expect(screen.queryByText("Where to join")).toBeNull();
   });

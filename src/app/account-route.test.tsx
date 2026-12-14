@@ -923,6 +923,7 @@ describe("/account", () => {
         expect(fake.calls).toContainEqual(["bookHeadshotFn", { preferred_date: "2099-12-03", preferred_time: "Evening", notes: "Bringing cakes" }]),
       );
       expect(await screen.findByText(/request received/i)).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: /request received/i }))); // the form is gone
     });
 
     it("sends a session that is paid first to Stripe's page, at the server's price (SYE-86)", async () => {

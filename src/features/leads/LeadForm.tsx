@@ -6,6 +6,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { InlineError } from "@/app/layout/app-ui";
 import { fieldClass, primaryButton } from "@/app/layout/app-classes";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage } from "@/features/account/helpers";
 import { LEAD_MAX } from "./types";
 import { leadFormQuery, recordView, useSendLead } from "./queries";
@@ -17,6 +18,10 @@ export function LeadForm({ slug, heading: H = "h3" }: { slug: string; heading?: 
   const [message, setMessage] = React.useState("");
   const [sent, setSent] = React.useState(false);
   const id = React.useId();
+  // Sending swaps the form for "Sent.", and "Write another" swaps it back: focus goes with each (MEM-1).
+  const land = useFocusLanding();
+  const again = React.useRef<HTMLButtonElement>(null);
+  const field = React.useRef<HTMLTextAreaElement>(null);
   const form = state.data;
   const length = [...message].length;
   React.useEffect(() => { void recordView(slug); }, [slug]);
@@ -26,7 +31,7 @@ export function LeadForm({ slug, heading: H = "h3" }: { slug: string; heading?: 
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    send.mutate(message, { onSuccess: () => { setMessage(""); setSent(true); } });
+    send.mutate(message, { onSuccess: () => { setMessage(""); setSent(true); land(() => again.current); } });
   };
 
   return (
@@ -35,12 +40,12 @@ export function LeadForm({ slug, heading: H = "h3" }: { slug: string; heading?: 
       {sent ? (
         <div className="grid gap-2">
           <p role="status">Sent. {form.to} will find your message on her account page; she gets no email address of yours.</p>
-          <div><button type="button" className={primaryButton} onClick={() => { setSent(false); send.reset(); }}>Write another</button></div>
+          <div><button ref={again} type="button" className={primaryButton} onClick={() => { setSent(false); send.reset(); land(() => field.current); }}>Write another</button></div>
         </div>
       ) : (
         <form onSubmit={submit} className="grid gap-2">
           <label htmlFor={`${id}-message`} className="air-lbl">Your message to {form.to}</label>
-          <textarea id={`${id}-message`} className={fieldClass} rows={4} value={message} onChange={(e) => setMessage(e.target.value)} aria-describedby={`${id}-help`} />
+          <textarea ref={field} id={`${id}-message`} className={fieldClass} rows={4} value={message} onChange={(e) => setMessage(e.target.value)} aria-describedby={`${id}-help`} />
           <p id={`${id}-help`} className="text-sm text-app-muted">
             Sent as {form.from}. {length} of {LEAD_MAX} characters, plain text. Neither of you sees the other’s email address.
           </p>

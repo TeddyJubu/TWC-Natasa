@@ -28,7 +28,7 @@ export function FindConstellation({ H = "h2", plan, className = "" }: { H?: "h2"
   return (
     <section className={`twc-find ${className}`.trim()} aria-labelledby={`${uid}-title`}>
       <H id={`${uid}-title`} className="twc-h3">Find your <i>constellation</i></H>
-      <form className="twc-find__form" role="search" aria-labelledby={`${uid}-title`} onSubmit={submit} noValidate>
+      <form method="post" className="twc-find__form" role="search" aria-labelledby={`${uid}-title`} onSubmit={submit} noValidate>
         <div className="twc-field">
           <label htmlFor={`${uid}-zip`}>Your zip code</label>
           <input id={`${uid}-zip`} name="zip" className="twc-input" inputMode="numeric" autoComplete="postal-code"

@@ -65,7 +65,7 @@ function JoinPay() {
   };
   return (
     <StatusPage bare script="step 5 of 5" title="Save your card." intro={`Your plan: ${planName(plan) ?? plan}. Nothing is charged now. Your first payment is taken only when you’re approved, and never before 1 January 2027.`}>
-      <form noValidate onSubmit={(e) => void onSubmit(e)} className="flex w-full max-w-[62ch] flex-col gap-6">
+      <form method="post" noValidate onSubmit={(e) => void onSubmit(e)} className="flex w-full max-w-[62ch] flex-col gap-6">
         {quote?.changed && (
           <Notice title="Please confirm your new price.">
             <p>{quote.changed}</p>

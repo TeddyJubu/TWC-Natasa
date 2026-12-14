@@ -80,6 +80,10 @@ function GuestRsvpPage() {
     }
   }
 
+  // The form and its button are gone once the change is saved: focus goes to the answer as it is drawn.
+  const answer = React.useRef<HTMLParagraphElement>(null);
+  React.useEffect(() => { if (state.at === "changed") answer.current?.focus(); }, [state.at]);
+
   const view = state.at === "open" || state.at === "changed" ? state.view : null;
   return (
     <AppPage trail={false}>
@@ -97,7 +101,7 @@ function GuestRsvpPage() {
             </p>
             {state.view.joinDetails && <WhereToJoin link={state.view.joinDetails} />}
             {state.view.event.status === "CANCELLED" ? <p>This event has been cancelled.</p> : (
-              <form noValidate className="flex flex-col gap-4" aria-label="Change your RSVP" onSubmit={(e) => void change(e)}>
+              <form method="post" noValidate className="flex flex-col gap-4" aria-label="Change your RSVP" onSubmit={(e) => void change(e)}>
                 <RsvpStatusSelector value={status} onChange={(s) => { setStatus(s); setProblem(null); }} disabled={busy} />
                 {problem && <p role="alert" className="twc-notice twc-notice--danger">{problem}</p>}
                 <button type="submit" className="twc-btn w-fit" disabled={busy || status === state.view.rsvp?.status}>
@@ -110,7 +114,7 @@ function GuestRsvpPage() {
         )}
         {state.at === "changed" && (
           <div role="status" className="flex flex-col gap-3">
-            <p className="font-display text-[28px] font-extrabold leading-none [font-stretch:75%]">{ANSWER[state.status]}</p>
+            <p ref={answer} tabIndex={-1} className="font-display text-[28px] font-extrabold leading-none outline-none [font-stretch:75%]">{ANSWER[state.status]}</p>
             <p>{state.emailed ? "We’ve emailed you a confirmation with a new link; this one is used." : "Your answer is saved. This link is used."}</p>
           </div>
         )}
