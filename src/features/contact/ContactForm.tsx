@@ -4,11 +4,12 @@ import { useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/app/layout/twc";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { sendContact, type ContactMessage } from "./mutations";
-import { checkContact, LIMITS, TOPICS, type ContactErrors, type ContactField } from "./schema";
+import { checkContact, LIMITS, SEAT_TOPIC, TOPICS, type ContactErrors, type ContactField } from "./schema";
 
 const FIELDS: ContactField[] = ["name", "email", "topic", "message", "consent"];
 
-export function ContactForm({ send = sendContact }: { send?: (input: ContactMessage) => Promise<void> }) {
+/** `seat`: the leadership seat she is applying for, which picks the topic and starts her message. */
+export function ContactForm({ send = sendContact, seat }: { send?: (input: ContactMessage) => Promise<void>; seat?: string }) {
   const t = useCopy();
   const [errors, setErrors] = useState<ContactErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
@@ -82,7 +83,7 @@ export function ContactForm({ send = sendContact }: { send?: (input: ContactMess
         <div className="flex flex-wrap gap-2">
           {TOPICS.map((t, i) => (
             <label key={t} className="twc-choice">
-              <input type="radio" name="topic" value={t} defaultChecked={i === 0} />{t}
+              <input type="radio" name="topic" value={t} defaultChecked={seat ? t === SEAT_TOPIC : i === 0} />{t}
             </label>
           ))}
         </div>
@@ -91,6 +92,7 @@ export function ContactForm({ send = sendContact }: { send?: (input: ContactMess
       <div className="twc-field">
         <label htmlFor="c-message">{t("Message")}</label>
         <textarea className="twc-input" id="c-message" name="message" rows={6} required maxLength={LIMITS.message}
+          defaultValue={seat && `I’d like to apply for: ${seat}.\n\n`}
           aria-invalid={errors.message ? true : undefined} aria-describedby={describe("message")} />
         {error("message")}
       </div>
