@@ -163,6 +163,7 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
   });
   it.each([
     ["features/cal/events-ui.tsx", /className="twc-link twc-hit min-w-0 break-words"/], // the event's map link (69×20)
+    ["routes/index.tsx", /<Link to="\/directory" className="twc-hit">Open the directory/], // the home page's member strip (134×17)
     ["features/account/AccountSettings.tsx", /"air-link twc-hit"[^>]*>Need to change it\? Contact us/], // 185×20
     ["features/account/ProfileCards.tsx", /"twc-link twc-hit">Payments and membership/], // 181×21
     ["routes/_authenticated/account_.billing.tsx", /"twc-link twc-hit self-start">Back to your account/], // 139×22

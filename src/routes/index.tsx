@@ -82,7 +82,7 @@ function Constellations() {
       <div className="twc-sec twc-sec--tight">
         <div className="twc-home-shead">
           <h2 id="constellations-title" className="twc-h3">Five <i>constellations</i></h2>
-          <p className="twc-meta">Live<br />North Brooklyn, Western Queens</p>
+          <p className="twc-meta">Live<br />North Brooklyn, <span className="whitespace-nowrap">Western Queens</span></p>
           <p className="twc-meta">Launching next<br />Brownstone Brooklyn</p>
         </div>
       </div>
@@ -116,7 +116,7 @@ function Members() {
           <span className="twc-members__giant">collective</span>
         </h2>
         <p className="twc-members__aside">A constellation of talent, ambition, and local connections. Meet the women shaping our community.<br />
-          <Link to="/directory">Open the directory <span aria-hidden>→</span></Link></p>
+          <Link to="/directory" className="twc-hit">Open the directory <span aria-hidden>→</span></Link></p>
       </div>
     </section>
   );
@@ -155,7 +155,7 @@ function Program() {
   const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: events[0].timeZone }).format(new Date(events[0].startTime));
   return (
     <section aria-labelledby="program-title">
-      <div className="twc-sec">
+      <div className="twc-sec twc-prog__head">
         <div className="twc-shead twc-shead--meta">
           <h2 id="program-title" className="twc-h2">Program, <i>{month}</i></h2>
           <p className="twc-meta">Season<br />Winter 2026–27</p>
