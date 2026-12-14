@@ -45,6 +45,7 @@ describe("tap targets on phones (390px)", () => {
     ["twc.css", ".twc-footer__cols a", "min-height"], // the footer's links (20px)
     ["twc.css", ".twc-footer__cols a", "min-width"], // About, FAQ
     ["twc-sections.css", ".twc-bill button", "min-height"], // /membership's Monthly · Yearly (20px)
+    ["twc-sections.css", ".twc-arch summary", "min-height"], // the arches' benefit lines
     ["twc-app.css", ".air-btn--sm", "min-height"], // /account's small pills (36px)
     ["twc-app.css", ".dir-filters .air-filter", "min-height"], // /directory's neighborhood filters (32px)
     ["twc-app.css", ".air-feed-filters .air-filter", "min-height"], // /feed's filters (32px, SYE-76)

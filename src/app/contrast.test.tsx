@@ -380,6 +380,14 @@ describe("focus rings", () => {
     expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(RING);
   });
 
+  it("a benefit line, its sentence, its links and its ring take the arch's own text colour, AA on all four", () => {
+    for (const sel of [String.raw`\.twc-arch`, String.raw`\.twc-arch--cobalt`]) expect(sections).toMatch(new RegExp(String.raw`(?:^|\n)${sel} \{[^}]*(?<!-)color: var\(--color-sb-(?:ink|paper)\);`));
+    expect(sections).toMatch(/\.twc-arch details a \{ color: inherit;[^}]*text-decoration: underline;/);
+    expect(sections).toMatch(/\.twc-arch summary:focus-visible, \.twc-arch details a:focus-visible \{ outline: 2px solid currentColor;/);
+    for (const field of ["paper", "blush", "butter"] as const) expect(contrast(sb.ink, sb[field]), field).toBeGreaterThanOrEqual(AA);
+    expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(AA);
+  });
+
   // Audit A-49, owner's answer to question 26: nothing on the directory map takes focus (the select and the cards are
   // the keyboard path; directory-route.test.tsx), so it keeps no focus style that would suggest otherwise.
   it("a directory map area, callout or star has no focus style, since none of them takes focus", () => {

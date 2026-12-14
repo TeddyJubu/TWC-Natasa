@@ -189,7 +189,20 @@
 .twc-arch__k { font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; }
 .twc-arch__amt { margin: 18px 0 4px; font: 400 92px/0.9 var(--font-serif); letter-spacing: -0.02em; }
 .twc-arch__per { margin: 0; font: italic 400 20px var(--font-serif); }
-.twc-arch ul { display: grid; gap: var(--twc-space-8); margin: 26px 0 30px; padding: 0; list-style: none; font-size: 14px; line-height: 1.35; }
+.twc-arch ul { width: 100%; margin: 20px 0 30px; padding: 0; list-style: none; font-size: 14px; line-height: 1.35; }
+/* A benefit: a ruled line that opens onto its sentence. Everything in it takes the arch's own text colour, rings too. */
+.twc-arch li + li { border-top: var(--twc-border-hairline) solid color-mix(in srgb, currentColor 28%, transparent); }
+.twc-arch summary { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 5px 0; list-style: none; cursor: pointer; }
+.twc-arch summary::-webkit-details-marker { display: none; }
+.twc-arch summary:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.twc-arch__cue { display: inline-block; margin-left: 6px; font-size: 1.3em; line-height: 0.8; vertical-align: -0.06em; }
+.twc-arch__cue::before { content: "+"; }
+.twc-arch [open] .twc-arch__cue { rotate: 45deg; }
+.twc-arch details p { margin: 0; padding: 2px 0 14px; line-height: 1.45; text-wrap: pretty; }
+.twc-arch details a { color: inherit; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.twc-arch details a:hover { text-decoration-thickness: 2px; }
+.twc-arch summary:focus-visible, .twc-arch details a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
+@media (prefers-reduced-motion: no-preference) { .twc-arch__cue { transition: rotate 200ms var(--twc-ease); } }
 .twc-arch .twc-btn { margin-top: auto; }
 .twc-arch .twc-arrow, .twc-nav .twc-arrow, .twc-cband__more .twc-btn .twc-arrow { display: none; } /* canvas pills carry no arrow */
 /* Pill on the cobalt arch (canvas .twc-pill.on-cobalt.is-solid): white with cobalt words */
