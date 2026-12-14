@@ -47,13 +47,16 @@ const absolute = (site: string, path: string) => site + (path.startsWith("/") ? 
 export const absoluteHttps = (site: string | undefined, path: string | null | undefined) =>
   site?.startsWith("https://") && path?.startsWith("/") ? absolute(site, path) : undefined;
 
-/** The share card: public/og-image.jpg, a 1200x630 crop of the home hero (hero-rock.webp), at a stable URL. */
+/**
+ * The share card: public/og-image.jpg, 1200x630, the wordmark lockup on the Programme ground, kept inside the middle
+ * 486px a chat app's thumbnail crops to. Raise `v` when the picture changes: the CDN and chat apps cache it by address.
+ */
 export const OG_IMAGE = {
-  src: "/og-image.jpg",
+  src: "/og-image.jpg?v=2",
   width: 1200,
   height: 630,
   type: "image/jpeg",
-  alt: "A woman in sunglasses sitting on a sunlit rock beneath a wide blue sky",
+  alt: "The Women’s Collective logo: three black stars beside the club’s name",
 };
 export type OgImage = typeof OG_IMAGE;
 
