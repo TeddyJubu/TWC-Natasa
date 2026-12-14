@@ -8,6 +8,7 @@
 import * as React from "react";
 import { cn } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
+import { freeUntilLine } from "@/features/membership/free-until";
 import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
 
 type Tier = { n: string; field: string; k: string; p: [string, string]; s: [string, string]; f: string[]; cta: string; plan?: "member" | "business"; feat?: boolean };
@@ -30,6 +31,7 @@ const TIERS: Tier[] = [
 export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
   const [yearly, setYearly] = React.useState(true); // the canvas opens on Yearly
   const i = yearly ? 1 : 0;
+  const free = freeUntilLine();
   const T = H === "h1" ? "h2" : "h3"; // the tiers sit one level under the headline
   return (
     <section className="twc-arches" aria-labelledby="arches-title">
@@ -37,6 +39,7 @@ export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
         <div>
           <span className="twc-eyebrow">Membership from {PAID_FROM}</span>
           <H id="arches-title" className="twc-h2 mt-3">Community is free to try. <i>Belonging</i> is a commitment.</H>
+          {free && <p className="twc-lede mt-3">{free}</p>}
         </div>
         <div className="twc-bill" role="group" aria-label="Billing">
           <button type="button" aria-pressed={!yearly} onClick={() => setYearly(false)}>Monthly</button>

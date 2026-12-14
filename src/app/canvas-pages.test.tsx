@@ -185,6 +185,20 @@ describe("/membership", () => {
     expect(main().textContent).toMatch(/\$220per year, yearly only/);
   });
 
+  it("says membership is free until 1 January 2027 in New York, then drops the line", () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-01T04:59:59Z"));
+    try {
+      show(Membership);
+      expect(screen.getByText("Membership is free until 1 January 2027. Paid plans start that day.")).toBeTruthy();
+      cleanup();
+      now.mockReturnValue(Date.parse("2027-01-01T05:00:00Z"));
+      show(Membership);
+      expect(screen.queryByText(/Membership is free until/)).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("states that paid membership starts 1 January 2027 and that women who join in 2026 get founding terms", () => {
     show(Membership);
     expect(main().textContent).toMatch(/Paid membership starts 1 January 2027; nothing is charged before then\. Women who join in 2026 get founding terms\./);

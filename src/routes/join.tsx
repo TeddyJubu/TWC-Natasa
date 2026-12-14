@@ -9,6 +9,7 @@ import { handoffState } from "@/features/applications/handoff";
 import { useSubmitApplication } from "@/features/applications/mutations";
 import { AREAS, areaById } from "@/features/applications/schema";
 import { GuestSignup, PlanChoice, PlanSwitch } from "@/features/applications/PlanChoice";
+import { freeUntilLine } from "@/features/membership/free-until";
 import { isPlan, type PlanId } from "@/features/membership/plans";
 import { applicantQuery } from "@/features/applications/queries";
 import { CLOSED_TITLE } from "@/features/forms-state/constants";
@@ -61,6 +62,7 @@ function JoinPage() {
   const search = Route.useSearch();
   const area = areaById(search.area);
   const plan = search.plan;
+  const free = freeUntilLine();
   const { mutateAsync: submit } = useSubmitApplication();
   const navigate = useNavigate();
   // Prefill is a convenience: while it loads, or if it fails, the form simply starts empty.
@@ -102,6 +104,7 @@ function JoinPage() {
             <span className="twc-eyebrow">{t("Membership application")}</span>
             <h1 className="twc-display">{t("Tell us about your place in the constellation.")}</h1>
             <p className="twc-lede">{t("Complete this application so we can learn about you, your work, and how you would like to participate in The Women’s Collective.")}</p>
+            {free && <p className="twc-lede"><strong>{free}</strong></p>}
             <p className="twc-fmono">{t("Seven short sections. Your answers save on this device as you go.")}</p>
           </div>
           <p className="twc-fmono twc-fhead__side">{t("psst — there’s a seat for you")}</p>
