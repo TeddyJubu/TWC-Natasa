@@ -270,7 +270,7 @@ describe("admin on a phone (SYE-96)", () => {
   });
   it("an area's page tabs (Inbox · Mail, Forms · Questions…) are 44px tall and at least 44px wide (Mail was 31px, TWCN-21)", () => {
     const shell = readFileSync(`${process.cwd()}/src/app/layout/AppShell.tsx`, "utf8");
-    expect(shell).toMatch(/export function AreaTabs[\s\S]*?"-mb-px inline-flex min-h-11 min-w-11 items-center justify-center /);
+    expect(shell).toMatch(/export function AreaTabs[\s\S]*?"inline-flex min-h-11 min-w-11 items-center justify-center /);
   });
   it("a question's Required switch and Answer type picker are 44px tall", () => {
     const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
@@ -284,11 +284,11 @@ describe("admin on a phone (SYE-96)", () => {
     expect(editor).toMatch(/aria-label="Help text \(optional\)"[\s\S]{0,300}max-sm:min-h-11 [^"]*max-sm:text-base/);
     expect(editor).toMatch(/cn\(pill, "max-w-full [^"]*max-sm:text-base/);
   });
-  it("below lg a form editor's save bar rests at the form's end, and floats above Eve's button only while it has something to say", () => {
+  it("below lg a form editor's save bar rests at the form's end, and floats at the window's foot only while it has something to say", () => {
     const bar = rules(read("twc-app.css")).filter((r) => r.media.includes("@media (width < 64rem)"));
     const of = (selector: string) => bar.find((r) => r.selectors.includes(selector))?.decls;
     expect(of(".air-formbar:not([data-floats])")?.position).toBe("static");
-    expect(of(".air-formbar[data-floats]")?.bottom).toBe("76px"); // Eve: 16px up, 44px tall, a 6px shadow
+    expect(of(".air-formbar[data-floats]")?.bottom).toBe("12px"); // Eve is in the menu bar there
   });
   it("a custom form's Answers, Questions and Settings tabs and its Change in Settings are 44px tall", () => {
     const src = panels();
@@ -304,5 +304,10 @@ describe("Eve on a phone (TWCN-21)", () => {
     expect(value(EVE, '.eve-root [data-slot="button"]', "min-width", true)).toBe("2.75rem");
     expect(value(EVE, '.eve-root [data-slot="button"]', "min-height", false)).toBeUndefined();
     expect(value(EVE, '.eve-root [data-slot="textarea"]', "font-size", true)).toBe("1rem");
+  });
+  it("her button is in the menu bar, 44px both ways, and the floating one is gone below lg, so it never covers a control", () => {
+    const dock = readFileSync(`${process.cwd()}/src/features/eve/eve-dock.css`, "utf8");
+    expect(dock).toMatch(/\.eve-bar-btn \{[^}]*min-width: 2\.75rem; min-height: 2\.75rem;/);
+    expect(dock).toMatch(/@media not all and \(min-width: 64rem\) \{ \.eve-trigger \{ display: none; \} \}/);
   });
 });
