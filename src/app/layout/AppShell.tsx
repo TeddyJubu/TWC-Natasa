@@ -3,8 +3,8 @@
 // /account uses AirShell (a top bar and account menu, no sidebar). Public pages use AppNav/AppFooter. See DESIGN.md "Internal tools".
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
-import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } from "@ui-sdk/react/drawer";
 import { LOCKUP, cn, initials } from "@/index";
+import { Drawer, IconButton } from "@/ui";
 import { Icon, type IconName } from "./icons";
 import { useMailOn, useWaitingCounts } from "@/features/admin/waiting";
 import { ADMIN_AREAS, areaOf, sectionItem, type AdminSection, type ShellPage } from "./shell-nav";
@@ -109,22 +109,11 @@ function MobileBar(props: { page: ShellPage; onSignOut: () => void }) {
   return (
     <header ref={bar} className="air-panel sticky top-0 z-20 flex min-h-16 items-center justify-between gap-3 border-b border-ink px-4 py-2.5 lg:hidden">
       <Brand />
-      <Drawer side="left" open={open} onOpenChange={setOpen}>
-        <DrawerTrigger aria-label="Open menu" className={cn("air-icon-btn shrink-0 text-ink", ring)}>
-          <Icon name="menu" className="size-5" />
-        </DrawerTrigger>
-        <DrawerBackdrop className="fixed inset-0 bg-black/40" />
-        <DrawerContent aria-label="Menu" className="h-dvh w-[min(20rem,85vw)] overflow-y-auto bg-app text-ink shadow-[1.5px_0_0_var(--color-ink)]">
-          <div className="flex min-h-full flex-col gap-3 px-4 pt-4 pb-6">
-            <div className="flex items-center gap-2">
-              <Brand className="flex-1" />
-              <DrawerClose aria-label="Close menu" className={cn("air-icon-btn shrink-0 text-ink", ring)}>
-                <Icon name="x" className="size-5" />
-              </DrawerClose>
-            </div>
-            <ShellNav {...props} onNavigate={() => setOpen(false)} />
-          </div>
-        </DrawerContent>
+      <Drawer
+        open={open} onOpenChange={setOpen} label="Menu" closeLabel="Close menu" head={<Brand className="flex-1" />}
+        trigger={<IconButton label="Open menu"><Icon name="menu" className="size-5" /></IconButton>}
+      >
+        <div className="flex flex-1 flex-col px-4 pb-6"><ShellNav {...props} onNavigate={() => setOpen(false)} /></div>
       </Drawer>
     </header>
   );

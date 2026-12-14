@@ -4,10 +4,11 @@
 // nothing: where the highlight runs and in what words is decided outside it.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { CopyButton } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { Card, Chip, InlineError } from "@/app/layout/app-ui";
 import { cn, SelectControl } from "@/index";
-import { fieldClass, linkClass, secondaryButton } from "@/app/layout/app-classes";
+import { fieldClass, linkClass } from "@/app/layout/app-classes";
 import { errorMessage } from "@/features/account/helpers";
 import { addWeeks, weekLabel } from "@/features/weekly/weekly";
 import { factsText } from "./highlights";
@@ -76,11 +77,7 @@ export function HighlightsPanel() {
 
 function CandidateRow({ c, week, picked }: { c: HighlightCandidate; week: string; picked: boolean }) {
   const pick = usePickHighlight();
-  const [copied, setCopied] = React.useState(false);
   const text = factsText(c.facts);
-  async function copy() {
-    try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); }
-  }
   return (
     <div className="flex flex-col gap-1.5 px-3.5 py-3.5 max-sm:gap-0.5 max-sm:pb-2">
       <p className="flex flex-wrap items-center gap-2">
@@ -102,7 +99,7 @@ function CandidateRow({ c, week, picked }: { c: HighlightCandidate; week: string
               <div key={a.label} className="flex gap-2"><dt className="w-24 shrink-0 text-app-muted">{a.label}</dt><dd className="min-w-0 break-words">{a.text} <span className={meta}>(seen by {VIS[a.visibility] ?? a.visibility})</span></dd></div>
             ))}
           </dl>
-          <button type="button" onClick={() => void copy()} className={secondaryButton}>{copied ? "Copied" : "Copy her facts"}</button>
+          <CopyButton value={text}>Copy her facts</CopyButton>
         </details>
         {!picked && (
           <p>

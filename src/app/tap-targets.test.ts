@@ -128,8 +128,9 @@ describe("the member header on phones", () => {
     expect(value("twc-app.css", ".air-nav", "order", true)).toBe("1"); // after the bell and avatar, which follow it in the page
   });
   it("keeps its account menu and the bell's panel inside the screen, scrolling past it", () => {
-    for (const panel of [".air-menu", ".air-bell-panel"]) expect(value("twc-app.css", panel, "max-height", true)).toMatch(/^var\(--available-height,/);
-    expect(value("twc-app.css", ".air-menu", "overflow-y", true)).toBe("auto");
+    // Both are the library's PopoverPanel.
+    expect(value("../ui/popover.css", ".ui-popover", "max-height", true)).toMatch(/^var\(--available-height,/);
+    expect(value("../ui/popover.css", ".ui-popover", "overflow-y", true)).toBe("auto");
     expect(value("twc-app.css", ".air-bell-panel ul", "overflow-y", true)).toBe("auto");
     expect(value("twc-app.css", ".air-bell-panel ul", "min-height", true)).toBe("0");
   });
@@ -286,7 +287,7 @@ describe("admin on a phone (SYE-96)", () => {
     expect(editor).toMatch(/cn\(pill, "max-w-full [^"]*max-sm:text-base/);
   });
   it("below lg a form editor's save bar rests at the form's end, and floats above Eve's button only while it has something to say", () => {
-    const bar = rules(read("twc-app.css")).filter((r) => r.media.includes("@media (width < 64rem)"));
+    const bar = rules(read("../ui/save-bar.css")).filter((r) => r.media.includes("@media (width < 64rem)"));
     const of = (selector: string) => bar.find((r) => r.selectors.includes(selector))?.decls;
     expect(of(".air-formbar:not([data-floats])")?.position).toBe("static");
     expect(of(".air-formbar[data-floats]")?.bottom).toBe("76px"); // Eve: 16px up, 44px tall, a 6px shadow

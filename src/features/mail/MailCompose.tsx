@@ -3,13 +3,12 @@
 // next Compose, or the next Forward of that message, as replies are kept. The outcome is said in words, and a sent
 // message is never offered again.
 import * as React from "react";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { cn, SelectControl } from "@/index";
-import { fieldClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { fieldClass } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
-import { Icon } from "@/app/layout/icons";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { postedAt } from "@/features/feed/format";
+import { Button, Dialog, DialogClose, Icon } from "@/ui";
 import { addressParts, badAddresses, notAddresses } from "./addresses";
 import { person } from "./people";
 import { senderName } from "./senders";
@@ -86,72 +85,62 @@ export function ComposeDialog({ what, senders, kept, onDirty, onClose }: {
   const fieldError = (id: Field) => wrong[id] && <p id={`mail-compose-${id}-error`} className="text-[13px] text-danger">{wrong[id]}</p>;
   const title = forward ? `Forward “${what.subject}”` : "New message";
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) leave(); }} dismissible={!dirty && !send.isPending} onDismissAttempt={leave}>
-      <DialogContent className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(600px,calc(100vw-32px))] overflow-y-auto rounded-air-card bg-air-paper p-6 text-left font-sans text-air-navy shadow-air-menu backdrop:bg-black/50">
-        <div className="flex items-start justify-between gap-3">
-          <DialogTitle className="font-display text-[28px]/[1.1] break-words">{title}</DialogTitle>
-          <button type="button" aria-label="Close" onClick={leave} disabled={send.isPending} className="air-icon-btn shrink-0 text-ink"><Icon name="x" className="size-5" /></button>
-        </div>
-        <DialogDescription className="mt-2 text-[15px]/[1.5] text-air-muted">
-          {what.kind === "forward"
-            ? `It forwards ${person(what.from).name}’s message of ${what.at ? postedAt(what.at) : "an unknown date"}${what.earlier ? ", an earlier one in this conversation: your kept draft is for it" : ""}. Your note goes first, then the message itself with its attachments. ${what.sendsAs ? `It goes out from ${what.sendsAs}, the address it came to, as “${senderName(what.sendsAs)}”,` : "It goes out as the club"} and lands in Gmail’s Sent.`
-            : "It lands in Gmail’s Sent. Separate addresses with commas."}
-        </DialogDescription>
-        {done
-          ? (
-            <div className="mt-5 flex flex-col gap-4">
-              <p role="status" className="text-[15px] text-ink">{done}</p>
-              <div className="flex justify-end"><DialogClose className={primaryButton}>Done</DialogClose></div>
+    <Dialog
+      onClose={leave} dismissible={!dirty} busy={send.isPending} onDismissAttempt={leave} title={title}
+      description={what.kind === "forward"
+        ? `It forwards ${person(what.from).name}’s message of ${what.at ? postedAt(what.at) : "an unknown date"}${what.earlier ? ", an earlier one in this conversation: your kept draft is for it" : ""}. Your note goes first, then the message itself with its attachments. ${what.sendsAs ? `It goes out from ${what.sendsAs}, the address it came to, as “${senderName(what.sendsAs)}”,` : "It goes out as the club"} and lands in Gmail’s Sent.`
+        : "It lands in Gmail’s Sent. Separate addresses with commas."}
+      {...(!done && { noValidate: true, onSubmit: submit })}
+      error={!done && send.isError && errorWords(send.error)}
+      footer={done
+        ? <DialogClose variant="primary">Done</DialogClose>
+        : (
+          <>
+            <Button variant="outline" size="compact" onClick={leave} disabled={send.isPending}>Cancel</Button>
+            <Button type="submit" size="compact" busy={send.isPending} busyLabel="Sending…"><Icon name={forward ? "forward" : "send"} className="size-4" />{forward ? "Forward" : "Send"}</Button>
+          </>
+        )}
+    >
+      {done ? <p role="status" className="text-[15px] text-ink">{done}</p> : (
+        <>
+          {!forward && senders.length > 0 && (
+            <div className="flex flex-col gap-1.5">
+              <span id="mail-compose-from-label" className={label}>From</span>
+              {senders.length > 1
+                ? (
+                  <SelectControl id="mail-compose-from" aria-labelledby="mail-compose-from-label" aria-describedby="mail-compose-from-name" className={cn(fieldClass, "[&>span]:min-w-0 [&>span]:truncate")} value={from}
+                    icon={(a) => <ClubMark address={a} />} onValueChange={(next) => setDraft((d) => ({ ...d, from: next }))}>
+                    {senders.map((a) => <option key={a} value={a}>{a}</option>)}
+                  </SelectControl>
+                )
+                : <p className="flex items-center gap-2 text-[15px] text-ink"><ClubMark address={from} />{from}</p>}
+              <p id="mail-compose-from-name" className="text-[13px] text-air-muted">It goes out as “{senderName(from)}”.</p>
             </div>
-          )
-          : (
-            <form className="mt-5 flex flex-col gap-4" noValidate onSubmit={submit}>
-              {!forward && senders.length > 0 && (
-                <div className="flex flex-col gap-1.5">
-                  <span id="mail-compose-from-label" className={label}>From</span>
-                  {senders.length > 1
-                    ? (
-                      <SelectControl id="mail-compose-from" aria-labelledby="mail-compose-from-label" aria-describedby="mail-compose-from-name" className={cn(fieldClass, "[&>span]:min-w-0 [&>span]:truncate")} value={from}
-                        icon={(a) => <ClubMark address={a} />} onValueChange={(next) => setDraft((d) => ({ ...d, from: next }))}>
-                        {senders.map((a) => <option key={a} value={a}>{a}</option>)}
-                      </SelectControl>
-                    )
-                    : <p className="flex items-center gap-2 text-[15px] text-ink"><ClubMark address={from} />{from}</p>}
-                  <p id="mail-compose-from-name" className="text-[13px] text-air-muted">It goes out as “{senderName(from)}”.</p>
-                </div>
-              )}
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="mail-compose-to" className={label}>To</label>
-                <input {...field("to")} autoComplete="off" inputMode="email" required placeholder="name@example.com, another@example.com" />
-                {fieldError("to")}
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="mail-compose-cc" className={label}>Cc</label>
-                <input {...field("cc")} autoComplete="off" inputMode="email" />
-                {fieldError("cc")}
-              </div>
-              {!forward && (
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="mail-compose-subject" className={label}>Subject</label>
-                  <input {...field("subject")} maxLength={300} required />
-                  {fieldError("subject")}
-                </div>
-              )}
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="mail-compose-text" className={label}>{forward ? "Your note (optional)" : "Message"}</label>
-                <textarea {...field("text")} rows={8} maxLength={10_000} required={!forward} className={cn(fieldClass, "min-h-40")} />
-                {fieldError("text")}
-              </div>
-              {send.isError && <p role="alert" className="text-sm text-danger">{errorWords(send.error)}</p>}
-              <div className="flex flex-wrap justify-end gap-2.5">
-                <button type="button" className={secondaryButton} onClick={leave} disabled={send.isPending}>Cancel</button>
-                <button type="submit" className={primaryButton} disabled={send.isPending}>
-                  <Icon name={forward ? "forward" : "send"} className="size-4" />{send.isPending ? "Sending…" : forward ? "Forward" : "Send"}
-                </button>
-              </div>
-            </form>
           )}
-      </DialogContent>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="mail-compose-to" className={label}>To</label>
+            <input {...field("to")} autoComplete="off" inputMode="email" required placeholder="name@example.com, another@example.com" />
+            {fieldError("to")}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="mail-compose-cc" className={label}>Cc</label>
+            <input {...field("cc")} autoComplete="off" inputMode="email" />
+            {fieldError("cc")}
+          </div>
+          {!forward && (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="mail-compose-subject" className={label}>Subject</label>
+              <input {...field("subject")} maxLength={300} required />
+              {fieldError("subject")}
+            </div>
+          )}
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="mail-compose-text" className={label}>{forward ? "Your note (optional)" : "Message"}</label>
+            <textarea {...field("text")} rows={8} maxLength={10_000} required={!forward} className={cn(fieldClass, "min-h-40")} />
+            {fieldError("text")}
+          </div>
+        </>
+      )}
     </Dialog>
   );
 }

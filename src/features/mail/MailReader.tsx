@@ -3,9 +3,9 @@
 // linkified, no HTML is rendered and no remote image loads.
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { cn, initials } from "@/index";
+import { Menu, MenuItem, MenuPanel, MenuTrigger } from "@/ui";
 import { fieldClass, linkClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
 import { Icon, type IconName } from "@/app/layout/icons";
@@ -23,7 +23,6 @@ export type Draft = { draft: string; setDraft: (text: string) => void; clearDraf
 
 const size = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
 const iconButton = cn("grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-air-tint disabled:opacity-50 lg:size-9", ring);
-const menuItem = "flex min-h-11 cursor-default items-center gap-2.5 border-t border-air-rule px-4 text-sm text-ink no-underline outline-none first:border-0 data-[highlighted]:bg-air-sky lg:min-h-10";
 
 export function MailReader({ id, row, draftFor, onForward, onClose }: {
   id: string; row: MailSummary | undefined; draftFor: (key: string) => Draft;
@@ -89,15 +88,13 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
         {place === "mail" && <ActionButton icon="forward" label="Forward" onClick={() => onForward(subject, messages.map(({ id: m, from, at, replyFrom }) => ({ id: m, from, at, sendsAs: replyFrom })))} />}
         <Menu>
           <MenuTrigger aria-label="More" title="More" className={cn(iconButton, "ml-auto")}><Icon name="ellipsis" className="size-4.5" /></MenuTrigger>
-          <MenuContent align="end" sideOffset={6} className="z-30 min-w-52 bg-air-paper shadow-air-menu">
-            {narrow && <MenuItem value="unread" className={menuItem} onSelect={() => run("unread", onClose)}><Icon name="mail" className="size-4" />Mark unread</MenuItem>}
+          <MenuPanel>
+            {narrow && <MenuItem value="unread" icon="mail" onSelect={() => run("unread", onClose)}>Mark unread</MenuItem>}
             {place === "spam"
-              ? <MenuItem value="notspam" className={menuItem} onSelect={() => run("notspam")}><Icon name="inbox" className="size-4" />Not spam</MenuItem>
-              : place === "mail" && <MenuItem value="spam" className={menuItem} onSelect={() => run("spam")}><Icon name="octagon-alert" className="size-4" />Report spam</MenuItem>}
-            <MenuItem value="gmail" className={menuItem} render={<a href={link} target="_blank" rel="noopener noreferrer" />}>
-              <Icon name="external-link" className="size-4" />Open in Gmail
-            </MenuItem>
-          </MenuContent>
+              ? <MenuItem value="notspam" icon="inbox" onSelect={() => run("notspam")}>Not spam</MenuItem>
+              : place === "mail" && <MenuItem value="spam" icon="octagon-alert" onSelect={() => run("spam")}>Report spam</MenuItem>}
+            <MenuItem value="gmail" icon="external-link" render={<a href={link} target="_blank" rel="noopener noreferrer" />}>Open in Gmail</MenuItem>
+          </MenuPanel>
         </Menu>
       </div>
       {act.isError && <p role="alert" className="border-b border-air-rule px-5 py-2.5 text-sm text-danger">{errorWords(act.error)}</p>}

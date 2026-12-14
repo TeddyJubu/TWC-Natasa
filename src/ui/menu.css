@@ -1,0 +1,20 @@
+/* Menu (src/ui/menu.tsx) and the rows of any menu: 44px, on hairlines. The row the pointer or the arrow keys are on is
+   tinted; with the keys it has a ring too, since a tint alone is too faint to follow. */
+@layer components {
+.ui-menu { min-width: 200px; font-size: 14px; }
+.ui-menu-row { display: flex; box-sizing: border-box; width: 100%; align-items: center; gap: 10px; min-height: var(--ui-control-h); padding: 4px 16px; color: inherit; font: 500 14px/1.3 var(--font-sans); text-align: left; text-decoration: none; cursor: pointer; user-select: none; outline: none; touch-action: manipulation; transition: background-color var(--ui-dur-press) var(--ui-ease); }
+.ui-menu-row svg { flex: none; }
+.ui-menu-row[data-highlighted] { background: var(--ui-tint); }
+/* In a Menu the pointer moves the highlight itself; a link in a Popover has only its hover. */
+@media (hover: hover) { li > .ui-menu-row:hover:not([aria-current]) { background: var(--ui-tint); } }
+.ui-menu-row:active:not([data-disabled], [aria-current]) { background: color-mix(in srgb, var(--ui-tint) 88%, var(--color-sb-ink)); }
+.ui-menu-row:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -3px; }
+.ui-menu-row[data-disabled] { color: color-mix(in srgb, var(--color-sb-ink) 50%, transparent); cursor: not-allowed; } /* not opacity: the arrow keys stop on it, and its ring stays whole */
+.ui-menu-row[aria-current] { background: var(--ui-fill); color: var(--color-sb-paper); font-weight: 600; }
+.ui-menu-row[aria-current]:focus-visible { outline-color: var(--color-sb-paper); }
+.ui-menu .ui-menu-row + .ui-menu-row, li + li > .ui-menu-row { border-top: 1px solid color-mix(in srgb, var(--color-sb-ink) 16%, transparent); }
+.ui-menu__check { display: grid; flex: none; place-items: center; width: 16px; height: 16px; }
+@media (min-width: 1024px) { .ui-menu .ui-menu-row { min-height: 40px; } }
+@media (prefers-reduced-motion: reduce) { .ui-menu-row { transition: none; } }
+@media (forced-colors: active) { .ui-menu-row[data-highlighted] { outline: 2px solid Highlight; outline-offset: -3px; } }
+}

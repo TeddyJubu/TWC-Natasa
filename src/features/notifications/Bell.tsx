@@ -4,8 +4,8 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { cn } from "@/index";
+import { Popover, PopoverPanel, PopoverTrigger } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -36,7 +36,7 @@ export function NotificationBell({ className }: { className?: string }) {
         <Icon name="bell" className="size-5" />
         {unread > 0 && <span aria-hidden className="air-bell-count">{unread > 99 ? "99+" : unread}</span>}
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="end" sideOffset={8} className="air-bell-panel">
+      <PopoverPanel className="air-bell-panel">
         <div className="air-bell-head">
           <h2 ref={heading} tabIndex={-1} className={cn("text-sm font-semibold", ring)}>Notifications</h2>
           {unread > 0 && (
@@ -70,7 +70,7 @@ export function NotificationBell({ className }: { className?: string }) {
             </ul>
           )}
         <Link to="/account/notifications" onClick={close} className={cn("air-bell-foot", ring)}>Choose what you’re told</Link>
-      </PopoverContent>
+      </PopoverPanel>
     </Popover>
   );
 }

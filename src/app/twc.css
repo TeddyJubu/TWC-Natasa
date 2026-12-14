@@ -33,11 +33,10 @@
   --twc-header-compact-narrow: calc(2 * var(--twc-header-pad-compact-narrow) + 2 * var(--twc-header-nav-pad) + var(--twc-header-row));
   --twc-header-h: 0px;
 }
-/* A link to a section, a focused field and scrollIntoView stop below the sticky header, and above /account's save bar
-   while it is open (its measured height, SaveActions.tsx, however it wraps). The site header sticks on every width;
+/* A link to a section, a focused field and scrollIntoView stop below the sticky header (and above an open save
+   bar: src/ui/save-bar.css). The site header sticks on every width;
    AirShell's top bar only above 1100px. */
 html { scroll-padding-top: var(--twc-header-h); }
-html:has(.app-savebar:not([inert])) { scroll-padding-bottom: var(--twc-savebar-h, 96px); }
 @media (min-width: 1101px) {
   :root:has(.twc-header, .air-top) { --twc-header-h: var(--twc-header-full); }
   :root:has(.twc-header--compact) { --twc-header-h: var(--twc-header-compact); }

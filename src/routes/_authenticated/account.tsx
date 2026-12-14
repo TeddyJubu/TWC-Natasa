@@ -1,13 +1,14 @@
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Button, MemberDialog, type MemberProfile } from "@/index";
+import { Button, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { InlineError, Letter } from "@/app/layout/app-ui";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useNeighborhoods, type Neighborhood } from "@/features/neighborhoods/queries";
 import { profileQuery, viewerQuery, type Profile } from "@/features/members/queries";
+import { MemberDialog } from "@/features/members/MemberDialog";
 import { useSaveProfile, type ProfilePatch } from "@/features/members/mutations";
 import { AccountHeader } from "@/features/account/AccountHeader";
 import { AccountSettings } from "@/features/account/AccountSettings";

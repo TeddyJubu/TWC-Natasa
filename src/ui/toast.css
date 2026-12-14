@@ -1,0 +1,31 @@
+/* Toast, DoneNote, CopyButton (src/ui/toast.tsx). The toast rises in, is replaced in place by the next one's words, and
+   sinks away faster than it came. */
+@layer components {
+.twc-toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 60; box-sizing: border-box; width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 11px 22px; border-radius: var(--ui-radius-control); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 600 14px/1.45 var(--font-sans); letter-spacing: 0; text-transform: none; white-space: normal; translate: -50% 16px; opacity: 0; pointer-events: none;
+  transition: opacity var(--ui-dur-fast) var(--ui-ease-exit), translate var(--ui-dur-fast) var(--ui-ease-exit); }
+.twc-toast[data-open] { translate: -50% 0; opacity: 1; pointer-events: auto; transition: opacity var(--ui-dur) var(--ui-ease), translate var(--ui-dur-slow) var(--ui-spring); }
+.twc-toast__words { display: flex; align-items: center; gap: 9px; text-wrap: balance; animation: ui-toast-words var(--ui-dur) var(--ui-ease); }
+.twc-toast .ui-tick { flex: none; color: var(--color-sb-lime); animation-delay: var(--ui-dur-press); animation-fill-mode: backwards; }
+@keyframes ui-toast-words { from { opacity: 0; translate: 0 8px; } }
+
+.ui-note { color: var(--color-sb-muted); font-size: 13px; line-height: 1.45; border-radius: 4px; }
+.ui-note:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ui-note--none { position: absolute; }
+.ui-note__words { display: inline-flex; align-items: center; gap: 6px; animation: ui-note-in var(--ui-dur) var(--ui-ease); }
+.ui-note .ui-tick { flex: none; color: var(--color-sb-ink); }
+@keyframes ui-note-in { from { opacity: 0; translate: -6px 0; } }
+
+/* Two labels in one place: the button is as wide as the longer of them, and they trade places on the spot. */
+.ui-swap { display: grid; place-items: center; }
+.ui-swap > * { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: 8px; transition: opacity var(--ui-dur-press) var(--ui-ease), translate var(--ui-dur-fast) var(--ui-ease); }
+.ui-swap > [data-off] { opacity: 0; }
+.ui-swap > :first-child[data-off] { translate: 0 -6px; }
+.ui-swap > :last-child[data-off] { translate: 0 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .twc-toast, .twc-toast[data-open] { translate: -50% 0; transition: opacity var(--ui-dur-press) linear; }
+  .twc-toast__words, .ui-note__words { animation: none; }
+  .ui-swap > * { translate: none !important; transition: none; }
+}
+@media (forced-colors: active) { .twc-toast { border: 2px solid CanvasText; } }
+}
