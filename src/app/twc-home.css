@@ -3,7 +3,7 @@
 @layer components {
 /* Section head: the title, then two small meta columns (canvas .shead: 1fr 140px 150px) */
 .twc-home-shead { display: grid; grid-template-columns: minmax(0, 1fr) 140px 150px; gap: var(--twc-space-24); align-items: end; }
-@media (max-width: 1100px) { .twc-home-shead { grid-template-columns: 1fr 1fr; } .twc-home-shead > h2 { grid-column: 1 / -1; } }
+@media (max-width: 1100px) { .twc-home-shead { grid-template-columns: 1fr 1fr; align-items: start; } .twc-home-shead > h2 { grid-column: 1 / -1; } }
 .twc-home-shead i, .twc-panel h2 i { font-style: italic; }
 
 /* The constellation chart (StarChart.tsx, canvas .starchart): one spark per real member; hovering a spark or her card
@@ -95,6 +95,7 @@
   .twc-members__giant { font-size: 18vw; }
   .twc-members__words { min-width: 0; }
 }
+@media (max-width: 640px) { .twc-members { padding-block: var(--twc-space-40); } .twc-members__words { margin-top: var(--twc-space-40); } }
 /* While the roster loads the strip keeps roughly its height, so nothing jumps when it arrives */
 .twc-members--pending { min-height: 560px; }
 @media (max-width: 600px) { .twc-members--pending { min-height: 1300px; } }
@@ -111,6 +112,7 @@
 .twc-home-intro__h { margin: 0; max-width: 22ch; font: 400 clamp(2.4rem, 5vw, 4.4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; }
 .twc-home-intro__h i { font-style: italic; }
 .twc-home-intro__p { max-width: 60ch; margin: var(--twc-space-18) 0 0; font-size: 17px; line-height: 1.45; }
+@media (max-width: 640px) { .twc-home-intro__h { text-wrap: balance; } .twc-home-intro__p { text-wrap: pretty; } }
 
 /* Event rows (/events, /calendar): a long word or address wraps */
 .twc-ev h3 { overflow-wrap: break-word; min-width: 0; }
@@ -162,6 +164,9 @@
   .twc-prog__ev h3 { font-size: 32px; }
 }
 .twc-prog__more { margin: 0; padding: var(--twc-space-40) var(--twc-gut) var(--twc-space-90); text-align: center; }
+/* The head stands alone (its meta is hidden here), so it takes the intro's spacing, not a row's margin on top of it */
+@media (max-width: 1100px) { .twc-prog__head { padding-bottom: var(--twc-space-40); } .twc-prog__head > .twc-shead { margin-bottom: 0; } }
+@media (max-width: 640px) { .twc-prog__more { padding-bottom: var(--twc-space-40); } }
 @media (max-width: 760px) {
   .twc-prog__week { display: block; border: 0; }
   .twc-prog :is(.twc-prog__names, .twc-prog__day:not(.is-on)) { display: none; }
@@ -176,4 +181,5 @@
 
 /* No dates yet: one line under the tiles */
 .twc-home-next { margin: 0; font-size: 17px; color: var(--color-sb-ink); }
+@media (max-width: 640px) { .twc-home-next { padding-block: var(--twc-space-40); } }
 }
