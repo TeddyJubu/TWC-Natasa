@@ -43,7 +43,7 @@ function SelectPopup({ groups, icon }: { groups: SelectOptionGroup[]; icon?: (va
   const item = (o: SelectOption) => {
     const mark = icon?.(o.value);
     return (
-      <SelectItem key={o.value} value={toItem(o.value)} label={o.label} disabled={o.disabled} data-value={o.value} className="flex min-h-10 cursor-pointer items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-[15px] outline-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-ink/10 data-selected:font-semibold">
+      <SelectItem key={o.value} value={toItem(o.value)} label={o.label} disabled={o.disabled} data-value={o.value} className="flex min-h-10 max-sm:min-h-11 cursor-pointer items-center justify-between gap-3 rounded-[8px] px-3 py-2 text-[15px] outline-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-ink/10 data-selected:font-semibold">
         {mark ? <span className="flex min-w-0 items-center gap-2"><SelectItemIcon className="flex shrink-0">{mark}</SelectItemIcon>{o.label}</span> : o.label}
         <SelectItemIndicator className="shrink-0">
           <svg viewBox="0 0 24 24" aria-hidden className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5L20 7" /></svg>
@@ -52,7 +52,7 @@ function SelectPopup({ groups, icon }: { groups: SelectOptionGroup[]; icon?: (va
     );
   };
   return (
-    <SelectContent sideOffset={4} className="max-h-[min(20rem,var(--available-height))] min-w-(--anchor-width) overflow-y-auto rounded-control border border-line bg-canvas p-1 text-ink shadow-soft">
+    <SelectContent sideOffset={4} className="max-h-[min(20rem,var(--available-height))] min-w-(--anchor-width) max-sm:max-w-[max(var(--anchor-width),16rem)] overflow-y-auto rounded-control border border-line bg-canvas p-1 text-ink shadow-soft">
       {groups.map((g) => g.label
         ? <SelectGroup key={g.label}><SelectGroupLabel className="px-3 pt-2 pb-1 text-xs font-medium text-ink-muted">{g.label}</SelectGroupLabel>{g.options.map(item)}</SelectGroup>
         : g.options.map(item))}

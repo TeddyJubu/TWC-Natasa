@@ -2,7 +2,7 @@
 // shared check's, beside its field and in one summary; then POST /api/review. On success a confirmation replaces the form; the link is used up on the server.
 import * as React from "react";
 import { Icon } from "@/app/layout/twc";
-import { Check, Choices, Field, Input, Notice, Section } from "@/features/applications/twc-fields";
+import { Check, Choices, Field, Input, Notice, Optional, Section } from "@/features/applications/twc-fields";
 import { ErrorSummary } from "@/features/applications/error-summary";
 import { useFormErrors } from "@/features/applications/form-errors";
 import { FieldErrors } from "@/features/applications/form-state";
@@ -96,12 +96,12 @@ export function ReviewForm({ token, prefill, send = sendReview }: {
           <p className="text-[13px] text-sb-muted">Leaving a question unanswered means we will treat it as unanswered — never as a yes.</p>
         </Section>
         <Section index="04 — Corrections" title="Corrections & removal requests" description="Tick anything you would like us to do. A person handles each request.">
-          <fieldset className="flex min-w-0 flex-col gap-2">
+          <fieldset className="flex min-w-0 flex-col gap-2 max-sm:gap-0">
             <legend className="sr-only">Corrections and removal requests</legend>
             {CORRECTIONS.map((c) => <Check key={c.value} name="correction_requests" value={c.value} label={c.label} />)}
           </fieldset>
           <div className="twc-field">
-            <label htmlFor="correction_request">{t("Anything we should correct, or details about your request")}<span className="ml-2 text-[13px] font-normal normal-case tracking-normal text-sb-muted">Optional</span></label>
+            <label htmlFor="correction_request">{t("Anything we should correct, or details about your request")}<Optional /></label>
             <textarea id="correction_request" name="other_note" className="twc-input" rows={4} maxLength={LIMITS.note} />
           </div>
           {/* Honeypot: off-screen and out of the tab order and accessibility tree; people never fill it, bots do. */}
