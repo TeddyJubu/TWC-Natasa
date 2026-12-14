@@ -12,6 +12,15 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 import { fake } from "@/test/fake-fns";
 import { Route } from "@/routes/_authenticated/directory";
 
+// jsdom has no PointerEvent, so a fired pointer event would carry no pointerType.
+if (!window.PointerEvent) {
+  class TestPointerEvent extends MouseEvent {
+    pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerType = init.pointerType ?? ""; }
+  }
+  window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
+}
+
 vi.spyOn(Route, "useRouteContext").mockReturnValue({ user: { id: "u1", name: "Rosa", email: "u1@x.test" } } as never);
 const Page = Route.options.component as React.ComponentType;
 afterEach(() => {
@@ -97,6 +106,49 @@ describe("/directory", () => {
     expect(screen.getAllByRole("button", { name: /^Turn over: read .+’s lexicon$/ })).toHaveLength(12);
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(screen.getAllByRole("button", { name: /^Turn over: read .+’s lexicon$/ })).toHaveLength(1);
+  });
+
+  // A finger covers several stars on the whole map: there it picks a constellation, and zoomed in the star nearest to it.
+  it("a tap on the map zooms to a constellation first, then opens the nearest star; a mouse opens the star it is on", () => {
+    renderWithQueries(<Page />, seed);
+    const tap = (el: Element, at = { clientX: 0, clientY: 0 }) => { fireEvent.pointerDown(el, { pointerType: "touch", ...at }); fireEvent.click(el, at); };
+    const size = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 326, bottom: 400, x: 0, y: 0, width: 326, height: 400 } as DOMRect);
+    tap(star("Lucía Ferreira"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(conSelect().textContent).toBe("Western Queens");
+    // Eighteen pixels beside her star, on the land around it.
+    const [x0, y0, w] = map().getAttribute("viewBox")!.split(" ").map(Number);
+    const dot = star("Lucía Ferreira").querySelector("circle")!;
+    const unit = 326 / w!, at = { clientX: (Number(dot.getAttribute("cx")) - x0!) * unit, clientY: (Number(dot.getAttribute("cy")) - y0!) * unit };
+    tap(map(), { clientX: at.clientX + 2000, clientY: at.clientY });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    tap(map(), { clientX: at.clientX + 18, clientY: at.clientY });
+    expect(screen.getByRole("dialog", { name: "Lucía Ferreira" })).toBeTruthy();
+    size.mockRestore();
+  });
+
+  it("a tap at the edge of the zoomed map never opens a star the zoom has put out of sight", () => {
+    renderWithQueries(<Page />, seed);
+    const size = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 326, bottom: 400, x: 0, y: 0, width: 326, height: 400 } as DOMRect);
+    fireEvent.click(map().querySelector('[data-callout="nb"]')!);
+    // Woodside's star is a few pixels above what North Brooklyn's zoom shows.
+    const [x0, y0, w] = map().getAttribute("viewBox")!.split(" ").map(Number);
+    const dot = star("Lucía Ferreira").querySelector("circle")!, unit = 326 / w!;
+    const above = (y0! - Number(dot.getAttribute("cy"))) * unit;
+    expect(above).toBeGreaterThan(0);
+    expect(above).toBeLessThan(20);
+    const at = { clientX: (Number(dot.getAttribute("cx")) - x0!) * unit, clientY: 2 };
+    fireEvent.pointerDown(map(), { pointerType: "touch", ...at });
+    fireEvent.click(map(), at);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    size.mockRestore();
+  });
+
+  it("says which of the members a page holds, for a phone's swiped row", () => {
+    renderWithQueries(<Page />, seed);
+    expect(screen.getByText("1–12 of 13")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByText("13 of 13")).toBeTruthy();
   });
 
   it("names the constellation select by its visible label, outside any label element", () => {

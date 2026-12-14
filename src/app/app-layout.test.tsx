@@ -230,6 +230,22 @@ describe("AppNav", () => {
     }
   });
 
+  // The home page's main opens with an empty live region (AccountDeletedNotice): taken for the first section, it made
+  // the home header compact from the start.
+  it("skips an empty element before the first section, so the header opens full", () => {
+    const rect = (bottom: number, height: number) => ({ top: bottom - height, bottom, height, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.tagName === "HEADER") return rect(72, 72);
+      return this.dataset.testid === "hero" ? rect(600, 528) : rect(72, 0);
+    });
+    try {
+      renderWithQueries(<><AppNav /><main id="main"><div role="status" /><section data-testid="hero" /></main></>, signedOut);
+      expect(screen.getByRole("banner").className).toBe("twc-header");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("keeps the compact header's full height in the flow, on every width", () => {
     const css = readFileSync(resolve(process.cwd(), "src/app/twc.css"), "utf8");
     const block = css.slice(css.indexOf("@media (min-width: 1101px) {", css.indexOf("/* Compact header")));
@@ -334,7 +350,7 @@ describe("AppFooter", () => {
 
   it("links the constellations line and gives the club's email", () => {
     render(<AppFooter />);
-    expect(screen.getByRole("link", { name: /North Brooklyn · Western Queens/ }).getAttribute("href")).toBe("/constellations");
+    expect(screen.getByRole("link", { name: "North Brooklyn · Western Queens · Brownstone Brooklyn · Uptown Manhattan · Downtown Manhattan" }).getAttribute("href")).toBe("/constellations");
     expect(screen.getByRole("link", { name: "info@thewomenscollective.club" }).getAttribute("href")).toBe("mailto:info@thewomenscollective.club");
   });
 

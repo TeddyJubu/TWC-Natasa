@@ -52,6 +52,7 @@ describe("tap targets on phones (390px)", () => {
     ["twc-app.css", ".air-feed-filters .air-filter", "min-height"], // /feed's filters (32px, SYE-76)
     ["twc-app.css", ".air .dir-search .twc-input", "min-height"], // /directory's search (40px)
     ["twc-app.css", ".dir-select", "min-height"], // /directory's constellation select (40px)
+    ["twc-app.css", ".dmap-all", "min-height"], // the zoomed map's way back (31px)
     ["twc-app.css", "button.air-link", "min-height"], // "Add another", "Discard changes" (20px)
     ["twc-app.css", ".air-mode", "min-height"], // Notifications' email choices (21px, TWCN-21 MEM-5)
     ["twc-app.css", ".air-bell-head button", "min-height"], // the bell's Mark all read (20px)
@@ -88,6 +89,20 @@ describe("tap targets on phones (390px)", () => {
   });
 });
 
+describe("the member header on phones", () => {
+  it("is two rows: the lockup with the bell and her avatar, then the links from gutter to gutter", () => {
+    expect(value("twc-app.css", ".air-top", "flex-wrap", true)).toBe("wrap");
+    expect(value("twc-app.css", ".air-nav", "flex", true)).toBe("1 0 100%");
+    expect(value("twc-app.css", ".air-nav", "order", true)).toBe("1"); // after the bell and avatar, which follow it in the page
+  });
+  it("keeps its account menu and the bell's panel inside the screen, scrolling past it", () => {
+    for (const panel of [".air-menu", ".air-bell-panel"]) expect(value("twc-app.css", panel, "max-height", true)).toMatch(/^var\(--available-height,/);
+    expect(value("twc-app.css", ".air-menu", "overflow-y", true)).toBe("auto");
+    expect(value("twc-app.css", ".air-bell-panel ul", "overflow-y", true)).toBe("auto");
+    expect(value("twc-app.css", ".air-bell-panel ul", "min-height", true)).toBe("0");
+  });
+});
+
 describe("the Lexicon cover's actions", () => {
   it("style only the Share and Introduce me buttons themselves, never the buttons in their dialogs", () => {
     const cover = rules(read("twc-lexicon.css")).flatMap((r) => r.selectors).filter((s) => s.includes(".lex-cover-acts") && s.includes(".air-btn"));
@@ -98,6 +113,9 @@ describe("the Lexicon cover's actions", () => {
 
 describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
   const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+  it("/faq's Topics links are 44px tall on phones", () => {
+    expect(value("twc-public.css", ".twc-toc a", "min-height", true)).toBe("44px");
+  });
   it("/leadership's Meet the team buttons are 44px tall on phones", () => {
     expect(value("twc-public.css", ".twc-leadnav button", "min-height", true)).toBe("44px");
   });
@@ -155,6 +173,7 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
   });
   it.each([
     ["features/cal/events-ui.tsx", /className="twc-link twc-hit min-w-0 break-words"/], // the event's map link (69×20)
+    ["routes/index.tsx", /<Link to="\/directory" className="twc-hit">Open the directory/], // the home page's member strip (134×17)
     ["features/account/AccountSettings.tsx", /"air-link twc-hit"[^>]*>Need to change it\? Contact us/], // 185×20
     ["features/account/ProfileCards.tsx", /"twc-link twc-hit">Payments and membership/], // 181×21
     ["routes/_authenticated/account_.billing.tsx", /"twc-link twc-hit self-start">Back to your account/], // 139×22

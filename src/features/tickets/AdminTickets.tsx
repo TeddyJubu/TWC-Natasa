@@ -1,8 +1,8 @@
 // An event's tickets sold online, on its admin page (SYE-79, slice T3), with Refund ticket. Checked again by requireAdmin.
 import * as React from "react";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SelectControl } from "@/index";
-import { secondaryButton } from "@/app/layout/app-classes";
+import { cn, SelectControl } from "@/index";
+import { fieldClass, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, InlineError, MailTo, type ChipTone } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { formatCents } from "@/features/cal/types";
@@ -38,15 +38,16 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
   };
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-2.5 wrap-anywhere last:border-0 max-lg:flex-col max-lg:items-start">
-      <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+      {/* On phones: her name and the chip on one line, her email and the price on the next. */}
+      <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 max-sm:grid max-sm:w-full max-sm:grid-cols-[minmax(0,1fr)_auto]">
         <span className="font-medium">{who}</span>
-        {t.email && <span className="text-sm text-app-muted"><MailTo email={t.email} /></span>}
-        <span className="tabular-nums">{formatCents(t.cents)}</span>
-        <Chip tone={tone}>{label}</Chip>
+        {t.email && <span className="text-sm text-app-muted max-sm:col-start-1 max-sm:row-start-2"><MailTo email={t.email} /></span>}
+        <span className="tabular-nums max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-end">{formatCents(t.cents)}</span>
+        <Chip tone={tone} className="max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-self-end">{label}</Chip>
       </span>
       {(t.status === "paid" || t.status === "seated") && (
-        <span className="flex flex-wrap items-center gap-2">
-          <SelectControl aria-label={`Why refund ${who}’s ticket`} value={why} onValueChange={(v) => setWhy(v as AdminRefundWhy | "")}>
+        <span className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap">
+          <SelectControl className={cn(fieldClass, "min-w-0 sm:w-auto")} aria-label={`Why refund ${who}’s ticket`} value={why} onValueChange={(v) => setWhy(v as AdminRefundWhy | "")}>
             <option value="">Why refund it?</option>
             {(Object.keys(WHY_LABEL) as AdminRefundWhy[]).map((w) => <option key={w} value={w}>{WHY_LABEL[w]}</option>)}
           </SelectControl>
@@ -66,7 +67,7 @@ export function TicketsCard({ uid }: { uid: string }) {
   if (list.isPending || (list.data && !list.data.length)) return null;
   return (
     <Card title="Tickets" subtitle="Paid online. Her own Can’t go frees her seat without a refund.">
-      {list.isError ? <div className="p-4"><InlineError message={messageOf(list.error)} onRetry={() => void list.refetch()} /></div> : (
+      {list.isError ? <InlineError message={messageOf(list.error)} onRetry={() => void list.refetch()} /> : (
         <ul role="list" className="flex flex-col">
           {list.data.map((t) => <TicketRow key={t.id} t={t} uid={uid} />)}
         </ul>

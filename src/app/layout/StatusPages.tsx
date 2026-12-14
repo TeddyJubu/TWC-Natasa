@@ -40,7 +40,7 @@ export function StatusPage({ script, title, intro, children, bare: asked }: {
             <p className="twc-lede mt-4.5">{intro}</p>
             {children && <div className="twc-status__acts">{children}</div>}
           </div>
-          <ConstellationLogo alt="" sizes="96px" className="twc-phd__mark" />
+          <ConstellationLogo alt="" sizes="96px" className="twc-phd__mark max-sm:hidden" />
         </section>
       </main>
       <AppFooter bare={bare} />
