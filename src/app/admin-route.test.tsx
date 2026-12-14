@@ -2053,6 +2053,30 @@ describe("/admin", () => {
       expect(head.getAttribute("aria-expanded")).toBe("true");
     });
 
+    it("asks before edits nobody saved are left behind, once for the whole page (Devin on #304)", async () => {
+      open();
+      const asks = () => guard.mock.lastCall?.[0];
+      const form = screen.getByRole("form", { name: "Edit Astoria" });
+      const name = within(form).getByLabelText("Name");
+      expect(asks()).toBe(false);
+      fireEvent.change(name, { target: { value: "Astoria Heights" } });
+      fireEvent.click(within(form).getByRole("button", { name: "Edit Astoria" }));
+      expect(guard.mock.lastCall).toEqual([true, "the neighborhoods"]);
+      fireEvent.change(name, { target: { value: "Astoria" } });
+      expect(asks()).toBe(false);
+      fireEvent.click(within(form).getByRole("switch", { name: /active/i }));
+      expect(asks()).toBe(true);
+      fireEvent.click(within(form).getByRole("switch", { name: /active/i }));
+      expect(asks()).toBe(false);
+      const add = screen.getByRole("form", { name: /add a neighborhood/i });
+      fireEvent.change(within(add).getByLabelText("Name"), { target: { value: "Woodside" } });
+      fireEvent.change(within(add).getByLabelText("Slug"), { target: { value: "woodside" } });
+      expect(asks()).toBe(true);
+      fake.results = [null, [hood]];
+      fireEvent.submit(add);
+      await waitFor(() => expect(asks()).toBe(false));
+    });
+
     it("switching an existing row off sends active: false", async () => {
       open();
       const form = screen.getByRole("form", { name: "Edit Astoria" });
