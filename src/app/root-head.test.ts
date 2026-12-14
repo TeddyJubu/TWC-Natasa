@@ -52,7 +52,7 @@ describe("root head", () => {
     expect(links.find((l) => l.rel === "canonical")?.href).toBe("https://example.com/about");
     expect(metaContent(meta, "og:url")).toBe("https://example.com/about");
     const image = metaContent(meta, "og:image");
-    expect(image).toBe("https://example.com/og-image.jpg?v=2");
+    expect(image).toBe("https://example.com/og-image.jpg?v=3");
     expect(metaContent(meta, "og:image:width")).toBe("1200");
     expect(metaContent(meta, "og:image:height")).toBe("630");
     expect(metaContent(meta, "og:image:alt")).toBeTruthy();
