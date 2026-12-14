@@ -574,7 +574,7 @@ function InboxRow({ message: m }: { message: InboxMessage }) {
     <Item
       headingId={`message-${m.id}`} title={m.name} status={m.kind}
       details={<p className={cn(meta, "break-words")}>
-        <MailTo email={m.email} /> · {about} · Received {formatDate(m.created_at)}
+        <MailTo email={m.email} /> · {about} · <span className="whitespace-nowrap">Received {formatDate(m.created_at)}</span>
         {m.replied_at && <> · Replied {formatDate(m.replied_at)}{m.replied_by ? ` by ${m.replied_by}` : ""}</>}
       </p>}
     >
@@ -1392,7 +1392,7 @@ export function ActivityPanel({ query = "" }: { query?: string }) {
             {list.map((a) => (
               <li key={a.key} className={cn(pad, "border-b border-app-rule py-3 text-sm break-words text-ink last:border-0")}>
                 <span className="font-medium">{a.actor}</span> {a.text}
-                <span className={meta}> · <time dateTime={a.at}>{formatDateTime(a.at)}</time></span>
+                <span className={meta}> · <time dateTime={a.at} className="whitespace-nowrap">{formatDateTime(a.at)}</time></span>
               </li>
             ))}
           </ol>

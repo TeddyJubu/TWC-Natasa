@@ -122,7 +122,7 @@ export function ComposeDialog({ what, senders, kept, onDirty, onClose }: {
               )}
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="mail-compose-to" className={label}>To</label>
-                <input {...field("to")} autoComplete="off" inputMode="email" required placeholder="name@example.com, another@example.com" />
+                <input {...field("to")} autoComplete="off" inputMode="email" required placeholder="name@example.com, another@example.com" className={cn(fieldClass, "text-ellipsis")} />
                 {fieldError("to")}
               </div>
               <div className="flex flex-col gap-1.5">

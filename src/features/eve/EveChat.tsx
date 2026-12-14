@@ -99,6 +99,18 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, proposals, isRunning]);
+  // A shorter log (a phone's keyboard, a message growing a line) keeps the lines above the message field in view.
+  React.useEffect(() => {
+    const el = log.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let height = el.clientHeight;
+    const watch = new ResizeObserver(() => {
+      el.scrollTop += height - el.clientHeight;
+      height = el.clientHeight;
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
 
   const send = (text: string) => {
     const message = text.trim();

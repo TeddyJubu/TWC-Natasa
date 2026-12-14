@@ -26,10 +26,10 @@ function NewGathering() {
   const source = useQuery({ ...adminCalEventQuery(from ?? "", business), enabled: !!from, retry: false });
   return (
     <AppPage trail={false}>
-      <AppShell page="/admin/events">
+      <AppShell page="/admin/events" who={{ name: user.name || user.email }}>
         <main id="main" tabIndex={-1} className="outline-none">
-          <TopBar title={from ? "Duplicate event" : "New event"} heading who={{ name: user.name || user.email }} />
-          <div className="flex max-w-250 flex-col gap-6 px-4 pt-5 pb-14 sm:px-8 sm:pt-8">
+          <TopBar title={from ? "Duplicate event" : "New event"} heading />
+          <div className="flex max-w-250 flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
             <Link to="/admin/$section" params={{ section: "events" }} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Back to events</Link>
             {!from ? <Card title="Details"><EventEditorForm business={business} /></Card>
               : source.isError ? <InlineError message={(source.error as Error).message || "The calendar isn’t responding."} onRetry={() => void source.refetch()} />
