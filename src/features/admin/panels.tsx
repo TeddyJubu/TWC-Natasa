@@ -679,7 +679,7 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
     <Item
       headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}
       details={<>
-        <p className={cn(meta, "break-words")}><MailTo email={app.email} /> · {app.neighborhood || "No neighborhood given"} · Submitted {formatDate(app.created_at)}</p>
+        <p className={cn(meta, "break-words")}><MailTo email={app.email} /> · {app.neighborhood || "No neighborhood given"} · <span className="whitespace-nowrap">Submitted {formatDate(app.created_at)}</span></p>
         <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}{app.card && ` · ${app.card === "saved" ? "Card saved" : app.card === "reconfirm" ? "Card saved, waiting for her to confirm her new price" : "No card"}`}</p>
       </>}
     >
@@ -878,7 +878,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
 
 // Long words (an address) break inside the row instead of pushing it past the page.
 const stackedRow = "flex flex-col items-start gap-2.5 border-b border-app-rule px-4 py-4 wrap-anywhere last:border-0 *:max-w-full";
-const catalogueText = (n: number | null) => (n === null ? "—" : `Nº ${String(n).padStart(3, "0")}`);
+const catalogueText = (n: number | null) => (n === null ? "—" : `Nº\u00a0${String(n).padStart(3, "0")}`);
 
 /**
  * One member: a table row from 78rem, a stacked row below it (her actions at its start), the way the events lists switch (ADM-1). Details and Notes (`more`) open across the whole width, under
@@ -1163,7 +1163,7 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
       <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); change({ id, cohort: picked || null }); }}>
         <label htmlFor={cohortId} className={meta}>Founding cohort for {name}</label>
         <div className="flex flex-wrap gap-2">
-          <SelectControl id={cohortId} value={picked} disabled={save.isPending} onValueChange={(next) => { save.reset(); setCohort(next); }} className={cn(fieldClass, "min-w-0 flex-1")}>
+          <SelectControl id={cohortId} value={picked} disabled={save.isPending} onValueChange={(next) => { save.reset(); setCohort(next); }} className={cn(fieldClass, "min-w-0 flex-[1_1_12rem]")}>
             <option value="">No cohort</option>
             {COHORTS.map((c) => <option key={c} value={c}>{COHORT_LABELS[c]}</option>)}
           </SelectControl>
