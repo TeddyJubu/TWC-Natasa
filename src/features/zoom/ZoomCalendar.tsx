@@ -60,10 +60,12 @@ function MonthCell({ m, onAsk, onWithdrawn }: { m: ZoomMonth; onAsk: () => void;
   const [month, year] = name.split(" ");
   const confirmed = m.hosts.length > 0;
   const ask = askable(m);
+  // A month with nothing in it yet is one row on a phone: its name and state, then the button; the chip says it all.
+  const bare = !confirmed && !m.waiting && !m.mine;
   return (
-    <li className={cn("-mt-px -ml-px flex min-w-0 flex-col gap-4 border border-ink p-5", confirmed ? "twc-c-lime" : "bg-air-paper")}>
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <h3 id={headingId(m.month)} tabIndex={-1} className={cn("font-serif text-[28px]/none text-ink", ring)}>
+    <li className={cn("-mt-px -ml-px flex min-w-0 flex-col gap-4 border border-ink p-5 max-sm:gap-3 max-sm:px-3.5 max-sm:py-4", confirmed ? "twc-c-lime" : "bg-air-paper", bare && "max-sm:flex-row max-sm:items-center max-sm:justify-between max-sm:py-3")}>
+      <div className={cn("flex flex-wrap items-start justify-between gap-2", bare && "max-sm:flex-col max-sm:flex-nowrap max-sm:gap-1.5")}>
+        <h3 id={headingId(m.month)} tabIndex={-1} className={cn("font-serif text-[28px]/none text-ink max-sm:text-2xl/none", ring)}>
           {month} <span className="font-sans text-[13px] text-app-muted tabular-nums">{year}</span>
         </h3>
         <span className="flex flex-wrap gap-1.5">
@@ -73,16 +75,16 @@ function MonthCell({ m, onAsk, onWithdrawn }: { m: ZoomMonth; onAsk: () => void;
         </span>
       </div>
       {m.hosts.map((h) => (
-        <div key={h.id} className="min-w-0 text-[15px]/[1.45] wrap-anywhere text-ink">
+        <div key={h.id} className="min-w-0 text-[15px]/[1.45] text-pretty wrap-anywhere text-ink">
           <p className="font-display text-xl/[1.2]">{h.topic}</p>
           <p className="mt-1">Hosted by <b className="font-semibold">{h.name}</b>{h.mine && " (you)"}</p>
           <p className="text-[13px] text-app-muted">{dayName(h.date, h.time) ?? "Day to be set"}</p>
         </div>
       ))}
       {m.mine && <Mine mine={m.mine} month={name} onWithdrawn={onWithdrawn} />}
-      {!confirmed && !m.mine && <p className="text-[13px]/[1.5] text-app-muted">{m.waiting ? "Someone has asked to host. You can ask too: the club chooses." : "No host yet."}</p>}
+      {!confirmed && !m.mine && <p className={cn("text-[13px]/[1.5] text-pretty text-app-muted", bare && "max-sm:hidden")}>{m.waiting ? "Someone has asked to host. You can ask too: the club chooses." : "No host yet."}</p>}
       {ask && (
-        <button type="button" onClick={onAsk} aria-haspopup="dialog" className={cn(confirmed || m.waiting ? secondaryButton : primaryButton, "mt-auto self-start")}>
+        <button type="button" onClick={onAsk} aria-haspopup="dialog" className={cn(confirmed || m.waiting ? secondaryButton : primaryButton, "mt-auto self-start", bare && "max-sm:my-0 max-sm:shrink-0 max-sm:self-center")}>
           {confirmed ? "Ask to host another" : m.mine ? "Ask again" : "Ask to host"}<span className="sr-only"> in {name}</span>
         </button>
       )}
@@ -101,13 +103,13 @@ function Mine({ mine, month, onWithdrawn }: { mine: MyZoom; month: string; onWit
   return (
     <div className="flex min-w-0 flex-col items-start gap-2">
       {!confirmed && (
-        <div className="min-w-0 text-[15px]/[1.45] wrap-anywhere text-ink">
+        <div className="min-w-0 text-[15px]/[1.45] text-pretty wrap-anywhere text-ink">
           <p><b className="font-semibold">You asked to host:</b> {mine.topic}</p>
           <p className="text-[13px] text-app-muted">{dayName(mine.date, mine.time) ?? "No day in mind"}. We’ll email you the club’s answer.</p>
         </div>
       )}
       <button
-        type="button" className={cn("air-link", ring)} disabled={withdraw.isPending}
+        type="button" className={cn("air-link max-sm:-mb-2", ring)} disabled={withdraw.isPending}
         onClick={() => void askConfirm(question, confirmed ? "Step down" : "Withdraw", true).then((yes) => { if (yes) withdraw.mutate({ id: mine.id }, { onSuccess: onWithdrawn }); })}
       >
         {confirmed ? "I can’t host after all" : "Withdraw my request"}<span className="sr-only"> for {month}</span>
@@ -132,7 +134,7 @@ export function MyZooms({ zooms }: { zooms: MyStandingZoom[] }) {
       <p role="status" className="text-[15px]/[1.5] text-ink empty:hidden">{said}</p>
       {zooms.length > 0 && (
         <>
-          <p className="text-[15px]/[1.5] text-app-muted">{zooms.length === 1 ? "This one still stands. If you can’t host it" : "These still stand. If you can’t host one"}, tell the club here.</p>
+          <p className="text-[15px]/[1.5] text-pretty text-app-muted">{zooms.length === 1 ? "This one still stands. If you can’t host it" : "These still stand. If you can’t host one"}, tell the club here.</p>
           <ul className="grid gap-4">
             {zooms.map((z) => (
               <li key={z.id} className={cn("flex min-w-0 flex-col items-start gap-3 border border-ink p-5", z.status === "confirmed" ? "twc-c-lime" : "bg-air-paper")}>
@@ -141,7 +143,7 @@ export function MyZooms({ zooms }: { zooms: MyStandingZoom[] }) {
                   {z.status === "confirmed" ? <Chip tone="ok">Confirmed</Chip> : <Chip tone="pending">Waiting on the club</Chip>}
                 </div>
                 {z.status === "confirmed" && (
-                  <div className="min-w-0 text-[15px]/[1.45] wrap-anywhere text-ink">
+                  <div className="min-w-0 text-[15px]/[1.45] text-pretty wrap-anywhere text-ink">
                     <p><b className="font-semibold">You’re hosting:</b> {z.topic}</p>
                     <p className="text-[13px] text-app-muted">{dayName(z.date, z.time) ?? "Day to be set"}</p>
                   </div>
