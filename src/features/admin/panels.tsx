@@ -587,7 +587,7 @@ function InboxRow({ message: m }: { message: InboxMessage }) {
     <Item
       headingId={`message-${m.id}`} title={m.name} status={m.kind}
       details={<p className={cn(meta, "break-words")}>
-        <MailTo email={m.email} /> · {about} · Received {formatDate(m.created_at)}
+        <MailTo email={m.email} /> · {about} · <span className="whitespace-nowrap">Received {formatDate(m.created_at)}</span>
         {m.replied_at && <> · Replied {formatDate(m.replied_at)}{m.replied_by ? ` by ${m.replied_by}` : ""}</>}
       </p>}
     >
@@ -885,8 +885,7 @@ const stackedRow = "flex flex-col items-start gap-2.5 border-b border-app-rule p
 const catalogueText = (n: number | null) => (n === null ? "—" : `Nº ${String(n).padStart(3, "0")}`);
 
 /**
- * One member: a table row from 78rem, a stacked row below it (her actions at its start, where the floating Eve button
- * never is), the way the events lists switch (ADM-1). Details and Notes (`more`) open across the whole width, under
+ * One member: a table row from 78rem, a stacked row below it (her actions at its start), the way the events lists switch (ADM-1). Details and Notes (`more`) open across the whole width, under
  * her row, never inside the actions cell.
  */
 function MemberEntry({ narrow, name, status, neighborhood, listed, catalogue, email, actions, more }: {
@@ -1421,7 +1420,7 @@ export function ActivityPanel({ query = "" }: { query?: string }) {
             {list.map((a) => (
               <li key={a.key} className={cn(pad, "border-b border-app-rule py-3 text-sm break-words text-ink last:border-0")}>
                 <span className="font-medium">{a.actor}</span> {a.text}
-                <span className={meta}> · <time dateTime={a.at}>{formatDateTime(a.at)}</time></span>
+                <span className={meta}> · <time dateTime={a.at} className="whitespace-nowrap">{formatDateTime(a.at)}</time></span>
               </li>
             ))}
           </ol>
@@ -2329,16 +2328,20 @@ export function NeighborhoodsPanel() {
   const hoods = useQuery(adminNeighborhoodsQuery);
   const list = hoods.data ?? [];
   const nextOrder = list.reduce((max, h) => Math.max(max, h.sort_order), 0) + 1;
+  // The forms with edits nobody saved, by slug ("" is the new one): one guard for the page, so leaving asks once.
+  const [unsaved, setUnsaved] = React.useState<readonly string[]>([]);
+  const mark = React.useCallback((form: string, on: boolean) => setUnsaved((all) => (on === all.includes(form) ? all : on ? [...all, form] : all.filter((f) => f !== form))), []);
+  useUnsavedGuard(unsaved.length > 0, "the neighborhoods");
   return (
     <Card id="neighborhoods" title="Neighborhoods" subtitle="Names, colors and logos across the Collective’s five constellations">
       <QueryGate query={hoods} what="neighborhoods">
-        <AddNeighborhood nextOrder={nextOrder} />
+        <AddNeighborhood nextOrder={nextOrder} onUnsaved={mark} />
         {[...CONSTELLATIONS.map((c) => ({ id: c.id, name: c.name })), { id: NO_CON, name: "Not in a constellation" }].map((g) => {
           const rows = list.filter((h) => (conOf(h.name) ?? NO_CON) === g.id);
           return rows.length > 0 && (
             <section key={g.id} aria-labelledby={`hoods-${g.id}`} className="flex flex-col">
               <h3 id={`hoods-${g.id}`} className={cn(pad, "pt-5 font-display text-[22px]/[1.2] text-ink max-sm:px-0 max-sm:pb-2")}>{g.name}</h3>
-              {rows.map((h) => <NeighborhoodRow key={h.slug} hood={h} />)}
+              {rows.map((h) => <NeighborhoodRow key={h.slug} hood={h} onUnsaved={mark} />)}
             </section>
           );
         })}
@@ -2347,11 +2350,25 @@ export function NeighborhoodsPanel() {
   );
 }
 
-function AddNeighborhood({ nextOrder }: { nextOrder: number }) {
+type OnUnsaved = (form: string, on: boolean) => void;
+/** Tells the panel whether a form holds edits nobody saved, and takes it back when the form goes. */
+function useUnsavedForm(form: string, unsaved: boolean, onUnsaved: OnUnsaved) {
+  React.useEffect(() => {
+    onUnsaved(form, unsaved);
+    return () => onUnsaved(form, false);
+  }, [form, unsaved, onUnsaved]);
+}
+
+const NEW_COLOR = "#2f9dff";
+
+function AddNeighborhood({ nextOrder, onUnsaved }: { nextOrder: number; onUnsaved: OnUnsaved }) {
   const create = useCreateNeighborhood();
   const pick = useLogoPick();
   const [formKey, setFormKey] = React.useState(0);
   const [open, setOpen] = React.useState(false);
+  const [typed, setTyped] = React.useState(false);
+  useUnsavedForm("", typed || !!pick.logo, onUnsaved);
+  const clear = () => { pick.reset(); setTyped(false); setFormKey((k) => k + 1); };
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -2363,15 +2380,20 @@ function AddNeighborhood({ nextOrder }: { nextOrder: number }) {
         sort_order: nextOrder, logo: pick.logo,
       },
       {
-        onSuccess: () => { pick.reset(); setFormKey((k) => k + 1); },
+        onSuccess: clear,
         // The row exists; only its logo is missing. Clear the form so a resubmit can't hit "duplicate key".
-        onError: (error) => { if (error instanceof LogoNotSavedError) { pick.reset(); setFormKey((k) => k + 1); } },
+        onError: (error) => { if (error instanceof LogoNotSavedError) clear(); },
       },
     );
   }
 
+  const check = (e: React.FormEvent<HTMLFormElement>) => {
+    const f = new FormData(e.currentTarget);
+    setTyped(!!f.get("name") || !!f.get("slug") || f.get("color") !== NEW_COLOR);
+  };
+
   return (
-    <form key={formKey} onSubmit={submit} aria-label="Add a neighborhood" className={cn(subpanel, "max-sm:mx-0 max-sm:px-4", !open && "max-sm:py-2")}>
+    <form key={formKey} onSubmit={submit} onChange={check} aria-label="Add a neighborhood" className={cn(subpanel, "max-sm:mx-0 max-sm:px-4", !open && "max-sm:py-2")}>
       <div className="relative flex items-center justify-between gap-3">
         <h3 className="font-display text-xl/[1.3] text-ink">Add a neighborhood</h3>
         <FoldButton label="Add a neighborhood" open={open} controls="hood-new" onClick={() => setOpen(!open)} />
@@ -2382,7 +2404,7 @@ function AddNeighborhood({ nextOrder }: { nextOrder: number }) {
           <Field id="hood-new-slug" label="Slug" hint="Lowercase words joined by hyphens. Can’t be changed later.">
             <input id="hood-new-slug" name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="woodside" aria-describedby="hood-new-slug-hint" className={fieldClass} />
           </Field>
-          <Field id="hood-new-color" label="Color"><input id="hood-new-color" type="color" name="color" defaultValue="#2f9dff" className={colorField} /></Field>
+          <Field id="hood-new-color" label="Color"><input id="hood-new-color" type="color" name="color" defaultValue={NEW_COLOR} className={colorField} /></Field>
         </div>
         <LogoPicker id="hood-new-logo" label="Upload a logo" hint="Optional · PNG or WebP, up to 2 MB" pick={pick} />
         <MutationError mutation={create} />
@@ -2392,7 +2414,7 @@ function AddNeighborhood({ nextOrder }: { nextOrder: number }) {
   );
 }
 
-function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
+function NeighborhoodRow({ hood, onUnsaved }: { hood: AdminNeighborhood; onUnsaved: OnUnsaved }) {
   const update = useUpdateNeighborhood();
   const pick = useLogoPick();
   const id = (field: string) => `hood-${hood.slug}-${field}`;
@@ -2400,12 +2422,16 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
   const form = React.useRef<HTMLFormElement>(null);
   // Phones start with each one closed. Closed over edits nobody saved, the head says so.
   const [open, setOpen] = React.useState(false);
-  const [unsaved, setUnsaved] = React.useState(false);
-  const fold = () => {
+  // Her edits count only over the values they were typed over: when those change, the form starts again from the new ones.
+  const saved = [hood.name, hood.color, hood.active, hood.sort_order, hood.logo_path].join("|");
+  const [editedOver, setEditedOver] = React.useState<string | null>(null);
+  const unsaved = editedOver === saved || !!pick.logo;
+  useUnsavedForm(hood.slug, unsaved, onUnsaved);
+  const check = (active?: boolean) => {
     const f = new FormData(form.current!);
-    setUnsaved(open && (!!pick.logo || f.get("name") !== hood.name || f.get("color") !== hood.color.toLowerCase()
-      || (f.get("active") === "on") !== hood.active || Number(f.get("sort_order")) !== hood.sort_order));
-    setOpen(!open);
+    const edited = f.get("name") !== hood.name || f.get("color") !== hood.color.toLowerCase()
+      || (active ?? f.get("active") === "on") !== hood.active || f.get("sort_order") !== String(hood.sort_order);
+    setEditedOver(edited ? saved : null);
   };
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -2419,7 +2445,7 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
         previousLogoPath: hood.logo_path, logo: pick.logo,
       },
       // Closed while it saved, a refusal opens it again: the reason is under its fields.
-      { onSuccess: () => { pick.reset(); setUnsaved(false); }, onError: () => setOpen(true) },
+      { onSuccess: () => { pick.reset(); setEditedOver(null); }, onError: () => setOpen(true) },
     );
   }
 
@@ -2427,9 +2453,10 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
     // Keyed by the saved values so the uncontrolled defaults follow the refetched row; the mutation (and any
     // warning it returned) lives outside the key and survives.
     <form
-      key={[hood.name, hood.color, hood.active, hood.sort_order, hood.logo_path].join("|")}
+      key={saved}
       ref={form}
       onSubmit={submit}
+      onChange={() => check()}
       aria-label={`Edit ${hood.name}`} className={cn(pad, "flex flex-col gap-5 py-5 max-sm:border-t max-sm:border-app-rule max-sm:px-0", !open && "max-sm:py-2")}>
       <div className="relative flex items-center gap-x-3.5 gap-y-2 sm:flex-wrap">
         <span aria-hidden className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-(--hood)" style={hoodStyle(hood.color)}>
@@ -2442,7 +2469,7 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
           {unsaved && !open && <p role="status" className={cn(meta, "sm:hidden")}>Not saved yet</p>}
         </div>
         <Chip tone={hood.active ? "ok" : "muted"}>{hood.active ? "Active" : "Inactive"}</Chip>
-        <FoldButton label={`Edit ${hood.name}`} open={open} controls={id("fields")} onClick={fold} />
+        <FoldButton label={`Edit ${hood.name}`} open={open} controls={id("fields")} onClick={() => setOpen(!open)} />
       </div>
       <div id={id("fields")} className={foldBody(open)}>
         <div className="grid grid-cols-2 gap-5 max-sm:gap-x-3 lg:grid-cols-4">
@@ -2458,6 +2485,7 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
             id={id("active")}
             name="active"
             defaultChecked={hood.active}
+            onCheckedChange={check}
             label="Active"
             description="Inactive neighborhoods leave the pickers and filters; members who chose one keep it."
           />

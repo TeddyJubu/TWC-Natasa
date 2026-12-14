@@ -164,7 +164,7 @@ function Connect({ overview }: { overview: MailOverview }) {
 function Connection({ overview }: { overview: MailOverview }) {
   const narrow = useNarrow();
   return (
-    <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1", meta)}>
+    <div className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 text-balance", meta)}>
       {!narrow && <span className="font-medium text-ink">{overview.account}</span>}
       <span role="status">{overview.fetching
         ? overview.fetching.total === null
@@ -241,8 +241,8 @@ function BackButton({ label, onBack }: { label: string; onBack: () => void }) {
   const ref = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => { ref.current?.focus(); }, []);
   return (
-    <div className="border-b border-air-rule px-1 py-1">
-      <button ref={ref} type="button" onClick={onBack} className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink hover:bg-air-tint", ring)}>
+    <div className="border-b border-air-rule px-1 py-1 max-lg:px-0">
+      <button ref={ref} type="button" onClick={onBack} className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink hover:bg-air-tint max-lg:-ml-1 max-lg:pl-0", ring)}>
         <Icon name="chevron-left" className="size-4.5" /><span className="sr-only">Back to </span>{label}
       </button>
     </div>
@@ -334,7 +334,7 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
   const list = <MailList overview={overview} state={state} focusRow={focusRow} />;
   return (
     <Tabs value={state.show} onValueChange={(next) => { if (next) state.setShow(next as Show); }} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-air-rule px-4 py-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-air-rule px-4 py-3 max-lg:gap-x-1.5 max-lg:px-0">
         {lead}
         <h2 className="min-w-0 flex-1 truncate font-display text-[26px]/[1.1] text-ink">{title}</h2>
         <TabsList aria-label="Show" className="flex gap-0.5 rounded-full p-0.5 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
@@ -342,15 +342,15 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
           <TabsTab value="unread" className={tabClass(state.show === "unread")}>Unread{unread > 0 ? ` (${unread})` : ""}</TabsTab>
         </TabsList>
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-b border-air-rule px-4 py-3">
-        <form role="search" className="relative min-w-28 flex-1" onSubmit={(e) => { e.preventDefault(); state.search(); }}>
+      <div className="flex flex-wrap items-center gap-2 border-b border-air-rule px-4 py-3 max-lg:px-0">
+        <form role="search" className="relative min-w-28 flex-1 max-lg:min-w-36 max-sm:grow-[99]" onSubmit={(e) => { e.preventDefault(); state.search(); }}>
           <label htmlFor="mail-search" className="sr-only">Search the club’s mail</label>
           <Icon name="search" className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-app-muted" />
           <input id="mail-search" type="search" value={state.typed} maxLength={200} autoComplete="off" placeholder="Search mail"
             onChange={(e) => state.setTyped(e.currentTarget.value)}
-            className={cn("h-11 w-full rounded-full bg-air-paper pr-4 pl-10 text-sm text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] placeholder:text-app-muted lg:h-9", ring)} />
+            className={cn("h-11 w-full rounded-full bg-air-paper pr-3 pl-9.5 text-base text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] placeholder:text-app-muted lg:h-9 lg:pr-4 lg:pl-10 lg:text-sm", ring)} />
         </form>
-        <div className="ml-auto flex min-w-0 items-center gap-2">
+        <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:grow">
           {overview.club.length > 1 && <AddressPicker club={overview.club} address={state.address} onPick={state.pickAddress} />}
           <SortMenu order={state.order} onOrder={state.setOrder} />
         </div>
@@ -366,7 +366,7 @@ function AddressPicker({ club, address, onPick }: { club: readonly string[]; add
   return (
     <SelectControl aria-label="Club address" value={address || ALL_ADDRESSES} onValueChange={(next) => onPick(next === ALL_ADDRESSES ? "" : next)}
       icon={(a) => (a === ALL_ADDRESSES ? null : <ClubMark address={a} />)}
-      className={cn("h-11 max-w-48 min-w-0 shrink-0 rounded-full bg-air-paper px-4 text-[13px] font-semibold text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] hover:bg-air-tint lg:h-9 [&>span]:min-w-0 [&>span]:truncate", ring)}>
+      className={cn("h-11 max-w-48 min-w-0 shrink-0 rounded-full max-sm:max-w-none max-sm:shrink max-sm:grow max-sm:justify-between bg-air-paper px-4 text-[13px] font-semibold text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] hover:bg-air-tint lg:h-9 [&>span]:min-w-0 [&>span]:truncate", ring)}>
       <option value={ALL_ADDRESSES}>All addresses</option>
       {club.map((a) => <option key={a} value={a}>{shortAddress(a, club)}</option>)}
     </SelectControl>
@@ -416,7 +416,7 @@ function MailList({ overview, state, focusRow }: { overview: MailOverview; state
     buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus();
   };
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div className="min-h-0 flex-1 lg:overflow-y-auto">
       <ul ref={list} aria-label={`Conversations in ${boxLabel(state.view)}`} onKeyDown={move}>
         {rows.map((m) => (
           <MailRow key={m.id} message={m} view={state.view} selected={state.openId === m.id} tabbable={stop === m.id}
@@ -446,7 +446,7 @@ function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar
       selected ? "bg-air-tint before:opacity-100" : "before:opacity-0 hover:bg-air-sky",
     )}>
       <button type="button" data-row={m.id} tabIndex={tabbable ? 0 : -1} aria-current={selected ? "true" : undefined} onFocus={onFocus} onClick={onOpen}
-        className={cn("flex w-full items-start gap-3 py-3 pr-12 pl-4 text-left", ring, "focus-visible:-outline-offset-2")}>
+        className={cn("flex w-full items-start gap-3 py-3 pr-12 pl-4 text-left max-lg:pr-9 max-lg:pl-0", ring, "focus-visible:-outline-offset-2")}>
         <span aria-hidden className="air-avatar">{initials(face)}</span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">
@@ -464,7 +464,7 @@ function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar
       </button>
       {onStar && (
         <button type="button" tabIndex={-1} aria-label="Star" aria-pressed={m.starred} onClick={onStar} title={m.starred ? "Unstar" : "Star"}
-          className={cn("absolute top-1.5 right-1.5 grid size-11 place-items-center rounded-full hover:bg-air-sky lg:size-9", m.starred ? "text-ink" : "text-app-muted", ring)}>
+          className={cn("absolute top-1.5 right-1.5 grid size-11 place-items-center rounded-full hover:bg-air-sky max-lg:-right-3.5 lg:size-9", m.starred ? "text-ink" : "text-app-muted", ring)}>
           <Icon name="star" className={cn("size-4", m.starred && "fill-current")} />
         </button>
       )}

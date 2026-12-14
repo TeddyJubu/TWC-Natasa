@@ -5,7 +5,7 @@
    Instrument Serif titles over Archivo text. The `air-*` class and token names are
    historical (the airmail look they once drew is gone); `.air` sits on every internal page root next to `app-ground`
    and re-points the shell's tokens at the kit, so shared controls follow. Light only. Shared section pieces
-   (`twc-phd`, `twc-c-*`, `twc-toast`) are in twc-sections.css. */
+   (`twc-phd`, `twc-c-*`) are in twc-sections.css. */
 @layer components {
 /* ---- Base ---- */
 .app-ground { background: var(--color-app-ground); accent-color: var(--color-ink); scrollbar-color: color-mix(in srgb, var(--color-ink) 25%, transparent) transparent; }
@@ -142,6 +142,7 @@
 .air-no:empty::before { content: counter(air-letter, decimal-leading-zero); }
 .air-card h2 { font: 400 24px/1.05 var(--font-serif); letter-spacing: -0.01em; }
 .air-sub { margin-top: 6px; max-width: 60ch; font-size: 14px; line-height: 1.45; color: var(--bl-air-muted); }
+@media not all and (min-width: 64rem) { .air-sub { text-wrap: pretty; } }
 .air-rule { border-top: 1px solid var(--bl-air-navy); }
 .air-rows > :is(ol, ul) { display: contents; }
 .air-rows > :not(ol, ul), .air-rows > :is(ol, ul) > li { border-bottom: 1px solid var(--bl-air-line); }
@@ -209,8 +210,27 @@
 
 /* The admin column stays clear of the floating Eve button (eve-dock.css: fixed at the right edge, 1rem in): from lg it
    gives up the button's width, so no row control passes under it while the page scrolls. On a wide screen the column's
-   own max-width already ends before the button and nothing moves; below lg, rows keep their controls at the start. */
+   own max-width already ends before the button and nothing moves; below lg the button is in the menu bar. */
 @media (min-width: 64rem) { .air-eve-clear { padding-right: 5.5rem; } }
+
+/* An admin area's page tabs (AreaTabs) on a hairline. Below lg they are one row that scrolls sideways, out through the
+   page's gutters, where the tabs behind fade as the public header's links do; from lg they wrap. Until the row has been
+   scrolled to its end the fade reaches into the last tab on show (`--tabs-more`), so a row that happens to stop between
+   two tabs still says there are more; a row that fits has nothing to scroll and no such fade. */
+@property --tabs-more { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes air-tabs-more { 0%, 90% { --tabs-more: 28px; } 100% { --tabs-more: 0px; } }
+.air-tabs { display: flex; flex-wrap: wrap; column-gap: 20px; margin-bottom: -1px; }
+@media not all and (min-width: 64rem) {
+  .air-tabs {
+    --tabs-gut: 20px; flex-wrap: nowrap; margin-inline: calc(-1 * var(--tabs-gut)); padding-inline: var(--tabs-gut);
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+    mask-image: linear-gradient(to right, transparent, #000 var(--tabs-gut), #000 calc(100% - var(--tabs-gut) - var(--tabs-more)), transparent);
+    animation: air-tabs-more linear; animation-timeline: scroll(self inline);
+  }
+  .air-tabs::-webkit-scrollbar { display: none; }
+  .air-tabs > a { flex: none; white-space: nowrap; }
+}
+@media (min-width: 40rem) { .air-tabs { --tabs-gut: 32px; } }
 
 /* Dated rows (headshot session, events): a stone date block and the details, under a hairline each */
 .air-tickets { display: grid; border-top: 1px solid var(--bl-air-navy); }

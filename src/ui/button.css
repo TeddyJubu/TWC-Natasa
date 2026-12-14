@@ -29,7 +29,7 @@
 /* Variants */
 .twc-btn--outline, .air-btn--line { --btn-bg: transparent; --btn-fg: var(--color-sb-ink); --btn-line: currentColor; --btn-bg-hover: var(--ui-fill); --btn-fg-hover: var(--color-sb-paper); --btn-line-hover: var(--ui-fill); }
 .twc-btn--blue { --btn-bg: var(--color-sb-cobalt); --btn-bg-hover: color-mix(in srgb, var(--color-sb-cobalt) 86%, black); }
-.twc-btn--paper { --btn-bg: var(--color-sb-paper); --btn-fg: var(--color-sb-ink); --btn-bg-hover: var(--ui-tint); }
+.twc-btn--paper { --btn-bg: var(--color-sb-paper); --btn-fg: var(--color-sb-ink); --btn-bg-hover: var(--ui-tint); --ui-focus: var(--color-sb-paper); } /* for ink fields, so its ring is paper too */
 .twc-btn--on-cobalt { --btn-bg: var(--color-sb-paper); --btn-fg: var(--color-sb-cobalt); --btn-bg-hover: var(--ui-tint); --ui-focus: var(--color-sb-paper); } /* its ring sits on the cobalt arch, where ink is 2.1:1 */
 .twc-btn--danger, .air-btn--wine { --btn-bg: var(--color-sb-wine); --btn-fg: #fff; --btn-bg-hover: color-mix(in srgb, var(--color-sb-wine) 86%, black); }
 

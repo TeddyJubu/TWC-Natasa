@@ -16,7 +16,6 @@
   --twc-tilt-odd: -0.45deg; --twc-tilt-even: 0.35deg; --twc-tilt-map: -1.4deg;
   /* Motion: the canvas's transitions.dev recipes, one easing */
   --twc-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --twc-toast-open: 350ms; --twc-toast-close: 250ms;
   --twc-page-dur: 250ms; --twc-stagger-dur: 500ms; --twc-stagger-step: 40ms; --twc-tabs-dur: 250ms;
   --twc-press-dur: 150ms; --twc-learn-dur: 350ms; --twc-learn-shift: 3px;
   /* The sticky header (.twc-header, and AirShell's .air-top): its parts, its two heights, and --twc-header-h, the

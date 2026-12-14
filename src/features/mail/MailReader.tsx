@@ -22,7 +22,7 @@ import type { Source } from "./drafts";
 export type Draft = { draft: string; setDraft: (text: string) => void; clearDraft: (sent: string) => void };
 
 const size = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
-const iconButton = cn("grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-air-tint disabled:opacity-50 lg:size-9", ring);
+const iconButton = cn("grid size-11 place-items-center lg:shrink-0 rounded-full text-ink hover:bg-air-tint disabled:opacity-50 lg:size-9", ring);
 
 export function MailReader({ id, row, draftFor, onForward, onClose }: {
   id: string; row: MailSummary | undefined; draftFor: (key: string) => Draft;
@@ -69,7 +69,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
   const toThem = latest.sent && !latest.inbox;
   return (
     <article aria-label={subject} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-0.5 border-b border-air-rule px-2 py-1.5 lg:px-3">
+      <div className="flex flex-wrap items-center gap-0.5 border-b border-air-rule px-3 py-1.5 max-lg:-mx-3.5 max-lg:flex-nowrap max-lg:gap-0 max-lg:border-0 max-lg:px-0">
         {place === "mail" && (
           inbox
             ? <ActionButton icon="archive" label="Archive" busy={act.isPending} onClick={() => run("archive")} />
@@ -98,7 +98,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
         </Menu>
       </div>
       {act.isError && <p role="alert" className="border-b border-air-rule px-5 py-2.5 text-sm text-danger">{errorWords(act.error)}</p>}
-      <header className="flex items-start gap-3 border-b border-air-rule px-5 py-4">
+      <header className="flex items-start gap-3 border-b border-air-rule px-5 py-4 max-lg:border-t max-lg:px-0">
         <span aria-hidden className="air-avatar max-md:hidden">{initials(toThem ? person(latest.to).name : head.name)}</span>
         <div className="min-w-0 flex-1">
           <h2 className="font-display text-[24px]/[1.15] wrap-break-word text-ink">{subject}</h2>
@@ -115,7 +115,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
           <p className="mt-0.5 text-[13px] text-app-muted"><time dateTime={latest.at}>{latest.at ? postedAt(latest.at) : ""}</time></p>
         </div>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 px-5 py-4 max-lg:px-0 lg:overflow-y-auto">
         {earlier.length > 0 && (
           <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded((open) => !open)}
             className={cn("inline-flex min-h-11 items-center gap-2 self-start rounded-full pr-3 text-sm font-semibold text-app-muted hover:text-ink lg:min-h-8", ring)}>
@@ -151,7 +151,7 @@ function Message({ message: m, boxed }: { message: MailDetail; boxed?: boolean }
             <time dateTime={m.at} title={m.at ? postedAt(m.at) : undefined} className="shrink-0 text-xs text-app-muted">{m.at ? postedAgo(m.at) : ""}</time>
           </p>
           {from.address !== from.name && <p className="text-xs break-all text-app-muted">{from.address}</p>}
-          {m.cc && <p className="text-xs break-all text-app-muted">Cc: {m.cc}</p>}
+          {m.cc && <p className="text-xs wrap-anywhere text-app-muted">Cc: {m.cc}</p>}
           {m.club && <ClubAddress address={m.club} sent={m.sent && !m.inbox} />}
         </div>
       </div>
@@ -164,7 +164,7 @@ function Message({ message: m, boxed }: { message: MailDetail; boxed?: boolean }
             <li key={f.part} className="inline-flex items-center gap-1.5 border border-air-line px-3 py-1.5 text-sm">
               <Icon name="paperclip" className="size-3.5 text-app-muted" />
               <a href={`/api/gmail/attachment/${encodeURIComponent(m.id)}/${encodeURIComponent(f.part)}`} download className={linkClass}>{f.name}</a>
-              <span className="text-xs text-app-muted">({size(f.size)})</span>
+              <span className="text-xs whitespace-nowrap text-app-muted">({size(f.size)})</span>
             </li>
           ))}
         </ul>
@@ -198,9 +198,9 @@ function ReplyBox({ latest, all, setAll, box, draft: text, setDraft: setText, cl
       reply.mutateAsync({ id: latest.id, text, all }).then(() => clearDraft(text), () => undefined);
     }}>
       <label htmlFor={fieldId} className="text-[13px] wrap-anywhere text-app-muted">
-        Reply to <span className="font-semibold text-ink">{latest.replyTo}</span> from <ClubMark address={latest.replyFrom} className="inline size-4 align-[-3px]" /> <span className="font-semibold text-ink">{latest.replyFrom}</span>
+        Reply to <span className="font-semibold text-ink">{latest.replyTo}</span> from <span className="inline-block max-w-full font-semibold text-ink"><ClubMark address={latest.replyFrom} className="inline size-4 align-[-3px]" /> {latest.replyFrom}</span>
       </label>
-      {all && <p id={`${fieldId}-cc`} className="-mt-1 text-[13px] break-all text-app-muted">Cc: <span className="text-ink">{latest.replyAllCc.join(", ")}</span></p>}
+      {all && <p id={`${fieldId}-cc`} className="-mt-1 text-[13px] wrap-anywhere text-app-muted">Cc: <span className="text-ink">{latest.replyAllCc.join(", ")}</span></p>}
       <textarea ref={box} id={fieldId} value={text} rows={3} maxLength={10_000} onChange={(e) => setText(e.currentTarget.value)}
         aria-describedby={all ? `${fieldId}-cc` : undefined} placeholder="Write your reply…"
         className={cn(fieldClass, "max-h-48 min-h-20 resize-y")} />
