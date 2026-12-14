@@ -7,7 +7,8 @@ import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { Card, Chip, InlineError } from "@/app/layout/app-ui";
 import { cn, SelectControl } from "@/index";
-import { fieldClass, linkClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { fieldClass, growField, linkClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { GrowText } from "@/app/layout/GrowText";
 import { errorMessage } from "@/features/account/helpers";
 import { tabLabel } from "@/features/lexicon/prompts";
 import { adminWeeksQuery, useRemoveWeeklyQuestion, useSetWeeklyQuestion } from "./queries";
@@ -85,8 +86,8 @@ function QuestionForm({ draft, setDraft, open, current, taken }: {
     save.mutate({ week: draft.week, question: draft.question, tab: draft.tab, choices });
   }
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3 px-3.5 py-3.5">
-      <div className="flex flex-wrap gap-3">
+    <form onSubmit={submit} className="flex flex-col gap-3 py-3.5 max-sm:gap-4 sm:px-3.5">
+      <div className="flex flex-wrap gap-3 max-sm:flex-col max-sm:gap-4">
         <div className="flex min-w-48 flex-col gap-1">
           <label htmlFor={`${id}-week`} className={meta}>Week</label>
           <SelectControl id={`${id}-week`} value={draft.week} onValueChange={pickWeek} className={fieldClass}>
@@ -102,11 +103,11 @@ function QuestionForm({ draft, setDraft, open, current, taken }: {
       </div>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-q`} className={meta}>Question</label>
-        <input id={`${id}-q`} className={fieldClass} value={draft.question} maxLength={WEEKLY_LIMITS.question} required
-          onChange={(e) => set({ question: e.currentTarget.value })} />
+        <GrowText oneLine id={`${id}-q`} className={growField} value={draft.question} maxLength={WEEKLY_LIMITS.question} required
+          onText={(question) => set({ question })} />
       </div>
       <fieldset className="flex flex-col gap-1">
-        <legend className={meta}>One-tap choices (optional: leave empty for a short written answer)</legend>
+        <legend className={cn(meta, "max-sm:mb-1")}>One-tap choices (optional: leave empty for a short written answer)</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {draft.choices.map((c, i) => (
             <input key={i} aria-label={`Choice ${i + 1}`} className={fieldClass} value={c} maxLength={WEEKLY_LIMITS.choice}
@@ -146,7 +147,7 @@ function WeekRow({ week: w, editing, onEdit, onRemoved }: { week: AdminWeek; edi
       <p>{w.question}</p>
       {w.choices.length > 0 && <p className={meta}>Choices: {w.choices.join(" · ")}</p>}
       <p className="flex flex-wrap gap-4">
-        {w.editable && <button type="button" onClick={onEdit} aria-label={`Edit the question for ${weekPhrase(w.week)}`} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Edit</button>}
+        {w.editable && <button type="button" onClick={onEdit} aria-label={`Edit the question for ${weekPhrase(w.week)}`} className={cn(linkClass, "inline-flex min-h-11 items-center max-sm:min-w-11")}>Edit</button>}
         <button type="button" onClick={drop} disabled={remove.isPending} aria-label={`Remove the question for ${weekPhrase(w.week)}`} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Remove</button>
       </p>
       {remove.isError && <p role="alert" className="text-sm">{errorMessage(remove.error)}</p>}

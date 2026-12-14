@@ -5,8 +5,8 @@ export type ConfirmQuestion = { title: string; body: string; label: string; dang
 
 export const confirmQuestion = createConfirm<ConfirmQuestion>();
 
-/** Asks in the shell's alert dialog: the message's first question is its title, the rest its description. */
+/** Asks in the shell's alert dialog: the message's first question is its title, the rest its description. A “?” inside quoted words (a form's question) doesn't end it. */
 export function askConfirm(message: string, label: string, danger = false, cancel?: string): Promise<boolean> {
-  const [, title = message, body = ""] = /^(.*?\?)\s*(.*)$/s.exec(message) ?? [];
+  const [, title = message, body = ""] = /^((?:“[^”]*”|.)*?\?)\s*(.*)$/s.exec(message) ?? [];
   return confirmQuestion({ title, body, label, danger, ...(cancel ? { cancel } : {}) });
 }

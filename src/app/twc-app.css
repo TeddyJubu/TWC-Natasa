@@ -17,9 +17,17 @@
 /* Fields: the canvas pill with a 1.5px ink edge (a textarea keeps square corners), a 2px focus ring. */
 .app-ground .twc-input { min-height: 44px; padding: 10px 16px; border: 0; border-radius: var(--twc-radius-pill); background: var(--color-sb-paper); font-size: 15px; box-shadow: inset 0 0 0 1.5px var(--color-sb-ink); }
 .app-ground textarea.twc-input { min-height: 132px; border-radius: 0; padding: 12px 14px; }
-/* A one-line field that grows instead of cutting a long answer (LineField.tsx): the pill at 44px, its corners kept as it grows. */
-.app-ground textarea.air-line-field { display: block; min-height: 44px; padding: calc((44px - 1lh) / 2) 16px; border-radius: 22px; resize: none; overflow: hidden; field-sizing: content; }
+/* A one-line answer that may run long (GrowText, LineField): the same pill, growing into a box with its 22px corners as it wraps. */
+.app-ground textarea.twc-input.air-grow { display: block; min-height: 44px; border-radius: 22px; padding: calc((44px - 1lh) / 2) 16px; resize: none; overflow: hidden; }
 .app-ground .twc-input:focus { outline: 2px solid var(--color-app-accent); outline-offset: 2px; }
+/* A form editor's save bar (form-bar.ts): it sticks to the window's foot from lg. Below lg Eve's button floats there (eve-dock.css:
+   1rem up, 44px tall and its shadow), so the bar rests at the form's end and floats above Eve only while it has something to say. */
+.air-formbar { position: sticky; bottom: 0; z-index: 10; }
+html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h, 160px); }
+@media (width < 64rem) {
+  .air-formbar:not([data-floats]) { position: static; }
+  .air-formbar[data-floats] { bottom: 76px; box-shadow: var(--bl-air-shadow-menu); }
+}
 /* /account's save bar: out of sight (and inert) until there is something to save, then it rises into place. */
 .app-savebar { transition: opacity var(--twc-tabs-dur) var(--twc-ease), translate var(--twc-tabs-dur) var(--twc-ease), visibility var(--twc-tabs-dur); }
 .app-savebar[inert] { visibility: hidden; opacity: 0; translate: 0 12px; }
