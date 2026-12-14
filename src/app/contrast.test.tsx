@@ -167,12 +167,11 @@ describe("internal-page app shell (app palette)", () => {
     const src = [
       ...dir("src/features/account"), ...dir("src/features/feed"), "src/features/admin/panels.tsx", "src/features/forms/FormEditor.tsx",
       "src/features/cal/admin-ui.tsx", "src/routes/_authenticated/directory.tsx", "src/routes/_authenticated/feed.tsx",
-      "src/app/layout/AppShell.tsx", "src/app/layout/app-ui.tsx", "src/app/layout/app-classes.ts",
+      ...dir("src/ui"), "src/app/layout/AppShell.tsx", "src/app/layout/app-ui.tsx", "src/app/layout/app-classes.ts",
       "src/routes/_authenticated/account.tsx", "src/routes/_authenticated/_admin/admin.tsx",
     ].map(read).join("\n");
     expect(src).toMatch(/text-app-muted/);
     expect(src).toMatch(/text-app-accent/);
-    expect(src).toMatch(/bg-air-navy/);
     expect(src).not.toMatch(/app-glass|app-tiles/);
     expect(src).not.toMatch(/(?:bg|text|border|fill|stroke|ring|outline)-\[#|(?:bg|text|border)-(?:zinc|gray|neutral|slate|blue)-\d/);
   });

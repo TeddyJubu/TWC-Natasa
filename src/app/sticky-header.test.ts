@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (file: string) => readFileSync(`${process.cwd()}/src/app/${file}`, "utf8");
-const twc = read("twc.css"), app = read("twc-app.css"), forms = read("twc-forms.css"), sections = read("twc-sections.css");
-const all = [twc, app, forms, sections].join("\n");
+const twc = read("twc.css"), app = read("twc-app.css"), forms = read("twc-forms.css"), sections = read("twc-sections.css"), library = read("../ui/section.css");
+const all = [twc, app, forms, sections, library].join("\n");
 
 /** The declarations of the first rule whose selector is exactly `selector` (the base rule, before any media query). */
 function rule(css: string, selector: string): Record<string, string> {
@@ -77,7 +77,7 @@ describe("the sticky header's height", () => {
     expect(rule(forms, ".twc-fprogress").top).toBe("var(--twc-header-h)");
     expect(app).toMatch(/\.dmap-wrap \{ position: sticky; top: calc\(var\(--twc-header-h\) \+ 17px\); \}/);
     // A section's own margin is only the gap below the header, never the header again.
-    for (const [css, selector] of [[app, ".air-card"], [app, ".air-phead"], [sections, ".twc-cband"]] as const) {
+    for (const [css, selector] of [[library, ".air-card"], [app, ".air-phead"], [sections, ".twc-cband"]] as const) {
       const margins = [...css.matchAll(new RegExp(`${selector.replace(".", "\\.")} \\{[^}]*scroll-margin-top: ([^;]+);`, "g"))];
       expect(margins.length, selector).toBeGreaterThan(0);
       for (const [, margin] of margins) expect(px(margin!), selector).toBeLessThanOrEqual(16);

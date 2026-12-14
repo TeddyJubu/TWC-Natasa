@@ -21,7 +21,7 @@ export function GuestWaiverPanel() {
   const save = useSetGuestWaiver();
   return (
     <Card id="guests" title="Guest waiver" subtitle="What a member’s invited guest reads and accepts before she’s on the list. Empty, Bring a guest is off.">
-      {saved.isError ? <InlineError message={errorMessage(saved.error)} onRetry={() => void saved.refetch()} />
+      {saved.isError ? <InlineError message={errorMessage(saved.error)} onRetry={() => saved.refetch()} />
         : !saved.data ? <p className={meta}>Loading the waiver…</p>
         : <WaiverForm saved={saved.data} save={save} />}
     </Card>

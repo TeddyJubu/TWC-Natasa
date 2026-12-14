@@ -99,7 +99,7 @@ function CalendarPage() {
           </section>
           <section className="air-sec air-cal">
             {canRsvp && <CalendarTabs page="/calendar" />}
-            {cal.isError && <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => void cal.refetch()} className="mb-6" />}
+            {cal.isError && <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => cal.refetch()} className="mb-6" />}
             <div className={cn("mb-6", !categories && !cal.isError && "min-h-18", categories?.length === 0 && "max-sm:hidden")}><CategoryFilter categories={categories ?? []} value={category} onChange={setCategory} /></div>
             {month
               ? <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle categories={categories} next={loaded && ahead.data ? ahead.data.events[0] ?? null : undefined} />

@@ -64,7 +64,7 @@ export default function AutomationWorkspace({ id, tab, onTab }: { id: string; ta
   if (automation.data === undefined) {
     if ((automation.error as { status?: number } | null)?.status === 404) return <NotFound />;
     return automation.isError
-      ? <InlineError message="We couldn’t load this automation right now." onRetry={() => void automation.refetch()} />
+      ? <InlineError message="We couldn’t load this automation right now." onRetry={() => automation.refetch()} />
       : <p role="status" className="text-sm text-app-muted">Loading the automation…</p>;
   }
   const neighborhoods = options.data?.neighborhoods ?? (options.isError ? null : []);

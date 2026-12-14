@@ -111,12 +111,12 @@ export function AutomationsPanel({ query = "" }: { query?: string }) {
   const failed = remove.isError ? remove.error : duplicate.isError ? duplicate.error : null;
   if (list.data === undefined) {
     return list.isError
-      ? <InlineError message="We couldn’t load the automations right now." onRetry={() => void list.refetch()} />
+      ? <InlineError message="We couldn’t load the automations right now." onRetry={() => list.refetch()} />
       : <p role="status" className="text-sm text-app-muted">Loading automations…</p>;
   }
   return (
     <section aria-label="Automations" className="flex flex-col gap-4">
-      {list.isError && <InlineError message="We couldn’t load the latest automations right now." onRetry={() => void list.refetch()} />}
+      {list.isError && <InlineError message="We couldn’t load the latest automations right now." onRetry={() => list.refetch()} />}
       {all.length === 0 && (
         <EmptySlot icon="workflow">
           <p className="font-display text-[22px]/[1.2] text-ink">No automations yet</p>

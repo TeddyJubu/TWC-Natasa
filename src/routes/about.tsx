@@ -6,6 +6,7 @@ import natasaFounder from "@/assets/photography/home/natasa-founder.webp";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
+import { Chip } from "@/ui";
 
 const TITLE = "About — The Women’s Collective";
 const DESCRIPTION = "The Women’s Collective brings women across Brooklyn, Queens and Manhattan together to meet, share knowledge, support one another’s work, and build real relationships close to home.";
@@ -50,7 +51,7 @@ function AboutPage() {
             <p className="twc-eyebrow">About the collective</p>
             <h1 className="twc-display">A collective built close to home.</h1>
             <p className="twc-lede">{DESCRIPTION}</p>
-            <p className="twc-chip twc-chip--ring mt-6"><Icon name="pin" />Brooklyn, Queens and Manhattan, New York</p>
+            <p className="mt-6"><Chip look="tag" tone="outline"><Icon name="pin" />Brooklyn, Queens and Manhattan, New York</Chip></p>
           </div>
           <figure className="twc-phd__media">
             <img src={aboutGathering} srcSet={aboutGatheringSrcSet} sizes={aboutGatheringSizes} alt="A group of women laughing together outdoors on a sunny day" width={1280} height={1600} fetchPriority="high" className="twc-hardphoto aspect-[4/5]" />

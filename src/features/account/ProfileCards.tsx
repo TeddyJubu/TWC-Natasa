@@ -16,6 +16,7 @@ import { LineField } from "@/app/layout/LineField";
 import { PROFILE_FORM, editButtonId, errorMessage, fieldId, monthYear, type ProfileEditor } from "./helpers";
 import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
 import { helperStateQuery } from "@/features/lexicon-ai/queries";
+import { Chip } from "@/ui";
 
 type TextRow = {
   key: "full_name" | "role_title" | "business" | "specialty" | "website"; label: string; icon?: IconName; empty: string; max: number;
@@ -68,7 +69,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
   return (
     // Named for where it shows: the members-only directory. Nothing here is public. An old #public-card link lands
     // here too (LEGACY_ANCHORS in shell-nav.ts).
-    <Letter id="directory-card" no={3} title="Directory card" subtitle="How neighbors see you in the member directory" action={<EditButton id={editButtonId("directory")} card="directory card" editing={editing} onClick={() => editor.toggle("directory")} />}>
+    <Letter id="directory-card" title="Directory card" subtitle="How neighbors see you in the member directory" action={<EditButton id={editButtonId("directory")} card="directory card" editing={editing} onClick={() => editor.toggle("directory")} />}>
       <dl className="air-form">
       {CARD_ROWS.map(text)}
       <Field
@@ -136,7 +137,7 @@ export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: s
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const editing = editor.isEditing("words");
   return (
-    <Letter span={7} no={4} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
+    <Letter span={7} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
       <div className="air-letter air-rule">
         <div className="min-w-0">
           {editing ? (
@@ -193,7 +194,7 @@ export function MembershipCard({ profile, applied }: { profile: Profile; applied
   // Membership payments (slice B5): her billing page, and step 5's link while a paid plan waits on a card.
   const billing = useQuery(billingQuery(profile.id)).data;
   return (
-    <Letter id="membership" span={5} no={5} title="Membership" subtitle="Your standing in the collective">
+    <Letter id="membership" span={5} title="Membership" subtitle="Your standing in the collective">
       <dl className="air-rule">
         <div className="air-catno">
           <dt className="air-lbl">Catalogue number</dt>
@@ -205,7 +206,7 @@ export function MembershipCard({ profile, applied }: { profile: Profile; applied
           <dt className="air-lbl">Status</dt>
           <dd>
             {approved
-              ? <>Approved <span className="air-chip">Verified</span></>
+              ? <>Approved <Chip tone="ok" look="tag" className="ml-1.5">Verified</Chip></>
               : declined ? "Your application wasn’t approved" : applied ? "Your application is being reviewed" : "You haven’t applied yet"}
           </dd>
         </div>
@@ -246,7 +247,7 @@ export function VisibilityCard({ editor, profile }: { editor: ProfileEditor; pro
         : "Only you and the collective’s admins can see your card.";
   return (
     // First after the head: turning this on is the step that makes her findable.
-    <Letter id="visibility" no={1} title="Visibility" subtitle={audience}>
+    <Letter id="visibility" title="Visibility" subtitle={audience}>
       <div className="air-opts air-rule">
       <Toggle
         label="Show me in the member directory"

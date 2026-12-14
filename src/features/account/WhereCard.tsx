@@ -10,6 +10,7 @@ import { Icon } from "@/app/layout/icons";
 import type { ProfileEditor } from "./helpers";
 import { EditButton, EmptySlot, Letter } from "@/app/layout/app-ui";
 import { NeighborhoodMap } from "./NeighborhoodMap";
+import { Img } from "@/ui";
 
 /**
  * Her pin on the collective's map: the neighborhood's centre (never an address), its post (ZIP, nearest stop), where
@@ -35,7 +36,7 @@ export function WhereCard({ editor, userId, hood, approved, avatar, hoodList }: 
 
   if (!hood) {
     return (
-      <Letter id="where" no={2} title="Where you belong" subtitle="Your pin on the collective’s map of neighbors" action={edit}>
+      <Letter id="where" title="Where you belong" subtitle="Your pin on the collective’s map of neighbors" action={edit}>
         <EmptySlot icon="map-pin">
           <p className="air-empty-title">No neighborhood yet</p>
           <p>{card.status === "declined" ? "Choose yours and your pin goes on the map." : "Choose yours and your pin goes on the map, next to the neighbors you’ll meet first."}</p>
@@ -46,7 +47,7 @@ export function WhereCard({ editor, userId, hood, approved, avatar, hoodList }: 
   }
 
   return (
-    <Letter id="where" no={2} title="Where you belong" subtitle="Your pin on the collective’s map of neighbors" action={edit}>
+    <Letter id="where" title="Where you belong" subtitle="Your pin on the collective’s map of neighbors" action={edit}>
       <div className={cn("air-where", !place && "air-where--nomap")}>
         {place && (
           <NeighborhoodMap center={place.center} label={hood}>
@@ -57,7 +58,7 @@ export function WhereCard({ editor, userId, hood, approved, avatar, hoodList }: 
                 {work && <small>{work}</small>}
               </div>
               <div aria-hidden className="air-map-pulse" />
-              <div aria-hidden className="air-map-face">{avatar ? <img src={avatar} alt="" /> : initials(card.full_name)}</div>
+              <div aria-hidden className="air-map-face">{initials(card.full_name)}<Img src={avatar} alt="" /></div>
             </div>
             <p aria-hidden className="air-map-hood"><Icon name="map-pin" className="size-3" />{hood} · {place.zip}</p>
           </NeighborhoodMap>

@@ -7,6 +7,7 @@ import xpCoffee from "@/assets/photography/home/xp-coffee.webp";
 import xpPanel from "@/assets/photography/home/xp-panel.webp";
 import xpWorkshop from "@/assets/photography/home/xp-workshop.webp";
 import xpEvening from "@/assets/photography/home/xp-evening.webp";
+import { Photo } from "@/ui";
 
 const XP = [
   { k: "Constellation Zooms", h: "A monthly call with your own Constellation to share updates, ask for introductions, and follow up on what you’re working on.", a: ["Included in membership", "Your Constellation"], field: "bg-sb-ev-green" },
@@ -43,11 +44,7 @@ export function Experiences({ heading: H = "h2" }: { heading?: "h1" | "h2" }) {
         {GRID.map((cell) => {
           if ("photo" in cell) {
             const p = PHOTOS[cell.photo];
-            return (
-              <div key={cell.photo} className="twc-tile twc-tile--photo twc-film">
-                <img src={p.src} alt={p.alt} loading="lazy" decoding="async" />
-              </div>
-            );
+            return <Photo key={cell.photo} src={p.src} alt={p.alt} loading="lazy" decoding="async" className="twc-tile twc-tile--photo" />;
           }
           const x = XP[cell.tile];
           return (

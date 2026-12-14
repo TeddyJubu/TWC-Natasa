@@ -17,6 +17,7 @@ import { Letter } from "@/app/canvas/Letter";
 import { jsonLdScript, organizationLd, parseSiteUrl } from "@/app/seo";
 import { siteUrl } from "@/app/site-url";
 import { AccountDeletedNotice } from "@/features/account/account-deleted";
+import { Photo } from "@/ui";
 
 export const Route = createFileRoute("/")({
   head: () => {
@@ -104,7 +105,7 @@ function Members() {
       <ul className="twc-strip" role="list">
         {members.map((m) => (
           <li key={m.photo} className="twc-strip__item">
-            <div className="twc-strip__ph twc-film"><img src={m.photo} alt="" loading="lazy" decoding="async" /></div>
+            <Photo src={m.photo} alt="" loading="lazy" decoding="async" className="twc-strip__ph" />
             <p className="twc-strip__n">{m.name}</p>
             <span className="twc-strip__who">{[m.role, m.hood].filter(Boolean).join(" · ")}</span>
           </li>

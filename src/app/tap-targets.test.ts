@@ -244,7 +244,7 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
     expect(lexicon).toMatch(/<label className="air-pick [^"]*">\s*<input type="checkbox"/);
     expect(lexicon).toMatch(/<label key=\{c\} className="air-pick /);
     expect(lexicon).toMatch(/"air-link min-w-11 justify-center", ring\)\} onClick=\{\(\) => onChange\(undefined\)\}>Clear</);
-    expect(src("app/layout/app-ui.tsx")).toMatch(/onClick=\{add\.onClick\} className=\{cn\(className, "min-w-11 /);
+    expect(value("../ui/section.css", ".ui-add", "min-width", false)).toBe("44px");
   });
 });
 

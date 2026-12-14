@@ -3,6 +3,7 @@ import membersGathering from "@/assets/photography/site/members-gathering.webp";
 import { membersGatheringSizes, membersGatheringSrcSet } from "@/app/responsive-images";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
+import { Chip } from "@/ui";
 
 const TITLE = "The Fellowship — The Women’s Collective";
 const DESCRIPTION = "Membership in The Women’s Collective: a directory of women across Brooklyn, Queens and Manhattan, the events that bring them together, and a real person who reads every application.";
@@ -39,7 +40,7 @@ function FellowshipPage() {
             <p className="twc-eyebrow">Membership</p>
             <h1 className="twc-display">The Fellowship.</h1>
             <p className="twc-lede">Read by a person, and small enough that people recognize each other.</p>
-            <p className="twc-chip twc-chip--ring mt-6"><Icon name="pin" />Brooklyn, Queens and Manhattan, New York</p>
+            <p className="mt-6"><Chip look="tag" tone="outline"><Icon name="pin" />Brooklyn, Queens and Manhattan, New York</Chip></p>
           </div>
           <figure className="twc-phd__media twc-phd__media--wide">
             <img src={membersGathering} srcSet={membersGatheringSrcSet} sizes={membersGatheringSizes} alt="Two women in conversation at a stylish indoor event, holding wine glasses" width={1600} height={1069} fetchPriority="high" className="twc-hardphoto aspect-[3/2]" />

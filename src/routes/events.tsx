@@ -224,7 +224,7 @@ function GatheringsPage() {
                 <LoadMore shown={events.length} total={first?.total ?? 0} busy={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} />
               </>
             )}
-          {list.isFetchNextPageError && <ErrorBanner message="We couldn’t load more events." onRetry={() => void list.fetchNextPage()} />}
+          {list.isFetchNextPageError && <ErrorBanner message="We couldn’t load more events." onRetry={() => list.fetchNextPage()} />}
         </section>
 
         {feed && (

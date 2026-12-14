@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxLabel, ComboboxList, ComboboxTrigger,
 } from "@ui-sdk/react/combobox";
-import { cn, initials } from "@/index";
+import { cn } from "@/index";
 import { fieldClass, linkClass, primaryButton, rowDanger, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, InlineError } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
@@ -19,6 +19,7 @@ import { hasPhoto, photoPeople, refreshPhotos, saveMemberPhoto, suggestPerson, u
 import { AdminSearch, FilterSelect } from "./panels";
 import { adminImportedMembersQuery, adminMembersQuery } from "./queries";
 import { usePage } from "./use-page";
+import { Portrait } from "@/ui";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const pad = "px-5 sm:px-7";
@@ -119,7 +120,7 @@ export function PhotosPanel() {
   if (members.isPending || imported.isPending) return <p className={meta}>Loading members…</p>;
   if (!members.data || !imported.data) {
     const broken = members.data ? imported : members;
-    return <Card id="photos" title="Photos"><InlineError message="We couldn’t load members right now." onRetry={() => void broken.refetch()} /></Card>;
+    return <Card id="photos" title="Photos"><InlineError message="We couldn’t load members right now." onRetry={() => broken.refetch()} /></Card>;
   }
 
   return (
@@ -185,28 +186,19 @@ function PickButton({ label, of, multiple, primary, quiet, disabled, inputRef, o
   );
 }
 
-/** A portrait as her directory card crops it, 4:5. */
-function Portrait({ src, name, className }: { src?: string; name: string; className?: string }) {
-  return (
-    <span className={cn("grid aspect-4/5 shrink-0 place-items-center overflow-hidden bg-app-sunken text-app-muted", className)}>
-      {src ? <img src={src} alt="" loading="lazy" className="size-full object-cover" /> : <span aria-hidden>{initials(name)}</span>}
-    </span>
-  );
-}
-
 /** The photo to be saved, beside the one it would replace. */
 function Preview({ draft, person }: { draft: Draft; person?: Person }) {
   return (
     <div className="flex shrink-0 gap-3">
       <figure className="flex flex-col gap-1">
         {draft.url
-          ? <Portrait src={draft.url} name="" className="w-28" />
+          ? <Portrait tone="stone" src={draft.url} name="" className="w-28" />
           : <span className={cn("grid aspect-4/5 w-28 place-items-center bg-app-sunken px-2 text-center", meta)}>{draft.error ? "No preview" : "Preparing…"}</span>}
         {person?.photo && <figcaption className={meta}>New</figcaption>}
       </figure>
       {person?.photo && (
         <figure className="flex flex-col gap-1">
-          <Portrait src={person.photo} name={person.name} className="w-28 opacity-60" />
+          <Portrait tone="stone" src={person.photo} name={person.name} className="w-28 opacity-60" />
           <figcaption className={meta}>Now</figcaption>
         </figure>
       )}
@@ -306,7 +298,7 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
   return (
     <li className={cn(pad, "flex flex-col gap-4 py-4 max-sm:py-2.5")}>
       <div className="flex items-center gap-4">
-        <Portrait src={person.photo} name={person.name} className="w-14" />
+        <Portrait tone="stone" src={person.photo} name={person.name} className="w-14" />
         <div className="flex min-w-0 flex-1 flex-col gap-2 max-sm:gap-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 className="text-base font-medium text-ink">{person.name}</h3>
@@ -327,7 +319,7 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
       </div>
       {person.waiting.map((w) => (
         <div key={w.of.imported} role="group" aria-label={`Photo waiting for ${person.name}`} className="flex items-center gap-4 bg-app-sunken p-4">
-          <Portrait src={w.url} name={person.name} className="w-14" />
+          <Portrait tone="stone" src={w.url} name={person.name} className="w-14" />
           <div className="flex min-w-0 flex-col gap-2">
             <p className={meta}>Added before she had an account. It goes on her profile when she confirms her email and signs in, unless she has a photo by then.</p>
             <button type="button" className={cn(rowDanger, "w-fit")} disabled={remove.isPending || saving} aria-label={`Remove the photo waiting for ${person.name}`} onClick={() => takeAway(askWaiting, w.of)}>Remove</button>

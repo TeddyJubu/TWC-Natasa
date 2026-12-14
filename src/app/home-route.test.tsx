@@ -292,7 +292,7 @@ describe("/ (home) structure", () => {
     expect(more).toHaveLength(0);
     expect(first.parentElement).toBe(second.parentElement);
     const img = first.querySelector("img")!;
-    expect([img.getAttribute("src"), img.alt, img.className]).toEqual([event.coverSrc, "", "object-contain"]);
+    expect([img.getAttribute("src"), img.alt, img.className]).toEqual([event.coverSrc, "", "ui-img object-contain"]);
     expect(second.querySelector(".twc-prog__poster")).toBeNull();
   });
 

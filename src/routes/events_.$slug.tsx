@@ -118,7 +118,7 @@ function GatheringPage() {
           <div className="twc-phd flex flex-col items-stretch gap-6">
             <h1 className="twc-display">Event</h1>
             {query.isError || loaded?.event === null
-              ? <ErrorBanner message="We couldn’t load this event right now." onRetry={() => void query.refetch()} />
+              ? <ErrorBanner message="We couldn’t load this event right now." onRetry={() => query.refetch()} />
               : <EventsSkeleton />}
           </div>
         ) : (

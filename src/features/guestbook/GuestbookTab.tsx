@@ -28,7 +28,7 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
   const view = state.data;
   const length = [...body].length;
 
-  if (state.isError) return <InlineError message="We couldn’t load the Guestbook." onRetry={() => void state.refetch()} />;
+  if (state.isError) return <InlineError message="We couldn’t load the Guestbook." onRetry={() => state.refetch()} />;
   if (!view) return null;
 
   const others = view.notes.filter((n) => n.id !== view.mine?.id);

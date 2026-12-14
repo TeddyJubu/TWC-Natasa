@@ -1293,7 +1293,7 @@ describe("/admin", () => {
       const alert = await within(card("Applications")).findByRole("alert");
       expect(alert.textContent).toMatch(/member names/i);
       fake.results = [members];
-      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Try again" }));
       await waitFor(() => expect(within(card("Applications")).getByRole("article").textContent).toMatch(/by Natasa Admin/));
       expect(screen.queryByRole("alert")).toBeNull();
     });
@@ -1301,9 +1301,9 @@ describe("/admin", () => {
     it("shows a load error with a Retry that refetches", async () => {
       fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ applications: FETCH });
-      const alert = await within(card("Applications")).findByRole("alert");
+      await within(card("Applications")).findByRole("alert");
       fake.results = [[application("a1", "Pia Pending")]];
-      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Try again" }));
       expect(await within(card("Applications")).findByRole("article")).toBeTruthy();
     });
   });
@@ -1329,7 +1329,7 @@ describe("/admin", () => {
     expect(alert.textContent).toMatch(/member names/i);
     expect(screen.queryByText(/unknown member/i)).toBeNull();
     fake.results = [members];
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    fireEvent.click(within(card("Headshot bookings")).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(within(card("Headshot bookings")).getByRole("article").textContent).toMatch(/Rosa Diaz/));
   });
 
@@ -1989,8 +1989,8 @@ describe("/admin", () => {
     fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
     renderAdmin({ members: [member("u2", "Lena Ortiz", { status: "approved" })], "decision-mails": FETCH });
     const message = "We couldn’t load the decision emails’ delivery states right now.";
-    await waitFor(() => expect(within(card("All members")).getAllByRole("alert").map((a) => a.textContent)).toContain(`${message}Try again`));
-    expect(within(card("Applications")).getAllByRole("alert").map((a) => a.textContent)).toContain(`${message}Try again`);
+    await waitFor(() => expect(within(card("All members")).getAllByRole("alert").map((a) => a.textContent)).toContain(`${message}`));
+    expect(within(card("Applications")).getAllByRole("alert").map((a) => a.textContent)).toContain(`${message}`);
   });
 
   describe("neighborhoods", () => {

@@ -16,13 +16,14 @@ import { eventWhen } from "@/features/events/format";
 import { OutsideRsvpLink } from "@/features/cal/ui";
 import { introsQuery, profileQuery, viewerQuery, type ProfileData } from "@/features/members/queries";
 import { Composer } from "@/features/feed/Composer";
-import { FeedPost, MiniStamp } from "@/features/feed/FeedPost";
+import { FeedPost } from "@/features/feed/FeedPost";
 import { ProfileLinks } from "@/features/feed/profile-links";
 import { feedQuery } from "@/features/feed/queries";
 import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
 import { areaOfPlace } from "@/features/applications/schema";
 import type { FeedFilter } from "@/features/feed/kinds";
 import { LockedWording } from "@/features/membership/LockedWording";
+import { Avatar, OpenRow, Section } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/feed")({
   head: () => ({
@@ -78,7 +79,7 @@ function FeedPage() {
           <div className="air-two">
           <div className="min-w-0">
             {viewer.isError ? (
-              <InlineError message="We couldn’t load the feed right now." onRetry={() => void viewer.refetch()} />
+              <InlineError message="We couldn’t load the feed right now." onRetry={() => viewer.refetch()} />
             ) : viewer.isPending ? (
               <p role="status" className="air-feed-status">Loading the feed…</p>
             ) : !member ? (
@@ -99,7 +100,7 @@ function FeedPage() {
                 </div>
                 {filter === "all" && <WeeklyFeedItem />}
                 {feed.isError && !feed.data ? (
-                  <InlineError message="We couldn’t load the feed right now." onRetry={() => void feed.refetch()} />
+                  <InlineError message="We couldn’t load the feed right now." onRetry={() => feed.refetch()} />
                 ) : feed.isPending ? (
                   <p role="status" className="air-feed-status">Loading posts…</p>
                 ) : posts.length === 0 ? (
@@ -124,11 +125,10 @@ function FeedPage() {
 
           {member && (
             <aside aria-label="Your constellation and what’s coming up" className="air-side">
-              <section className="air-blk" aria-labelledby="mine-title">
-                <h2 id="mine-title">Your constellation</h2>
+              <Section side title="Your constellation">
                 <p className="text-app-muted">{[hood, area?.name].filter(Boolean).join(" · ") || "Choose your neighborhood on your profile."}</p>
                 <p className="mt-2"><Link to="/directory" className={cn("air-link inline-flex min-h-11 items-center", ring)}>Who’s in the directory →</Link></p>
-              </section>
+              </Section>
               <ComingUp userId={user.id} />
               <Neighbors userId={user.id} hood={hood} onOpen={setOpenMember} />
               <FeedPass own={own} name={name} mine={head?.mine} />
@@ -153,7 +153,7 @@ function FeedPass({ own, name, mine }: { own: ProfileData | null | undefined; na
     <section aria-label="Your member pass" className={cn("air-feed-pass", `pass--${p?.card_color ?? "mustard"}`)}>
       <p className="air-feed-pass-top"><b>Member card</b>{n != null && <span>No. {no4(n)}</span>}</p>
       <div className="air-feed-pass-who">
-        <MiniStamp name={name} image={own?.avatarUrl} size="xl" />
+        <Avatar name={name} src={own?.avatarUrl} size="2xl" />
         <div className="min-w-0"><p className="air-feed-pass-name">{name}</p>{caption && <p className="air-feed-pass-cap">{caption}</p>}</div>
       </div>
       <div aria-hidden className="air-feed-pass-perf" />
@@ -173,19 +173,16 @@ function Neighbors({ userId, hood, onOpen }: { userId: string; hood: string | nu
   const list = intros.data ?? [];
   if (list.length === 0) return null;
   return (
-    <section className="air-blk" aria-labelledby="neighbors-title">
-      <h2 id="neighbors-title">Neighbors to meet</h2>
+    <Section side title="Neighbors to meet">
       <ul>
         {list.map((m) => (
           <li key={m.id}>
-            <button type="button" onClick={() => onOpen(m)} aria-haspopup="dialog" className={cn("air-who-row min-h-11", ring)}>
-              <MiniStamp name={m.name} image={m.image} size="s" />
-              <span className="min-w-0"><b>{m.name}</b>{(m.role || m.neighborhood) && <small>{[m.role, m.neighborhood].filter(Boolean).join(" · ")}</small>}</span>
-            </button>
+            <OpenRow media={<Avatar name={m.name} src={m.image} size="sm" />} title={m.name} note={[m.role, m.neighborhood].filter(Boolean).join(" · ")}
+              aria-haspopup="dialog" onClick={() => onOpen(m)} />
           </li>
         ))}
       </ul>
-    </section>
+    </Section>
   );
 }
 
@@ -196,8 +193,7 @@ function ComingUp({ userId }: { userId: string }) {
   const next = (events.data ?? []).slice(0, COMING_UP);
   if (next.length === 0) return null;
   return (
-    <section className="air-blk" aria-labelledby="coming-up-title">
-      <h2 id="coming-up-title">Coming up</h2>
+    <Section side title="Coming up">
       <ul className="air-evlist">
         {next.map((e) => {
           const when = eventWhen(e.starts_at);
@@ -216,6 +212,6 @@ function ComingUp({ userId }: { userId: string }) {
         })}
       </ul>
       <p className="mt-2"><Link to="/calendar" className={cn("air-link inline-flex min-h-11 items-center", ring)}>The calendar →</Link></p>
-    </section>
+    </Section>
   );
 }

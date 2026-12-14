@@ -8,7 +8,7 @@ import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } fro
 import { Menu, MenuContent, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
-import { cn, initials, SelectControl } from "@/index";
+import { cn, SelectControl } from "@/index";
 import { linkClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
@@ -27,6 +27,7 @@ import { draftKey, hasWords, type ComposeDraft, type ComposeWhat, type Source } 
 import { useBelowXl, useFitToScreen, useNarrow } from "./narrow";
 import { shortAddress } from "./senders";
 import { ClubMark } from "./ClubMark";
+import { Avatar } from "@/ui";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const when = (iso: string) => (iso ? postedAt(iso) : "");
@@ -109,14 +110,14 @@ export function MailPanel() {
       {outcome && <p role="status" className="text-sm text-ink">{outcome}</p>}
       {data === undefined
         ? overview.isError
-          ? <InlineError message={errorWords(overview.error)} onRetry={() => void overview.refetch()} />
+          ? <InlineError message={errorWords(overview.error)} onRetry={() => overview.refetch()} />
           : <p role="status" className="py-4 text-sm text-app-muted">Loading mail…</p>
         : !data.connected
           ? <Connect overview={data} />
           : (
             <>
               <Connection overview={data} />
-              {overview.isError && <InlineError message={errorWords(overview.error)} onRetry={() => void overview.refetch()} />}
+              {overview.isError && <InlineError message={errorWords(overview.error)} onRetry={() => overview.refetch()} />}
               <MailApp overview={data} state={state} />
             </>
           )}
@@ -460,7 +461,7 @@ function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar
     )}>
       <button type="button" data-row={m.id} tabIndex={tabbable ? 0 : -1} aria-current={selected ? "true" : undefined} onFocus={onFocus} onClick={onOpen}
         className={cn("flex w-full items-start gap-3 py-3 pr-12 pl-4 text-left", ring, "focus-visible:-outline-offset-2")}>
-        <span aria-hidden className="air-avatar">{initials(face)}</span>
+        <Avatar size="md" name={face} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">
             <span className={cn("min-w-0 flex-1 truncate text-sm text-ink", m.unread ? "font-semibold" : "font-normal")}>
