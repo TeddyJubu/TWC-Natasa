@@ -49,6 +49,13 @@ const QUESTIONS = [
   ["Is my support tax-deductible?", "Not at this time. The Collective is a business, not a registered nonprofit."],
 ];
 
+/** A panel's three facts: columns, and on a phone ruled rows with the name left and the fact right. */
+const PanelFacts = ({ facts }: { facts: [string, string][] }) => (
+  <div className="twc-panel__info twc-panel__info--rows">
+    {facts.map(([name, fact]) => <p key={name}><span>{name}</span> <span>{fact}</span></p>)}
+  </div>
+);
+
 function PartnershipsPage() {
   const copy = Route.useLoaderData();
   const t = (text: string) => copy?.[text] ?? text;
@@ -110,14 +117,14 @@ function PartnershipsPage() {
             <h2>Lead a <i>constellation</i></h2>
             <p className="copy">Every neighborhood is led by two or three women who live there. Uptown and Downtown Manhattan are waiting for theirs.</p>
             <Link to="/contact" className="twc-btn">Apply to be an ambassador <Icon name="arrow" className="twc-arrow" /></Link>
-            <div className="twc-panel__info"><p>Uptown<br />Two seats open</p><p>Downtown<br />Two seats open</p><p>Term<br />One year</p></div>
+            <PanelFacts facts={[["Uptown", "Two seats open"], ["Downtown", "Two seats open"], ["Term", "One year"]]} />
           </div>
           <div className="twc-panel twc-c-blush">
             <span className="twc-eyebrow text-sb-ink!">Partners</span>
             <h2>Partner <i>with</i> us</h2>
             <p className="copy">Bring a space, a product or a budget, and meet the women who run businesses and households in our neighborhoods.</p>
             <a href="#packages" className="twc-btn twc-btn--outline">Ways to partner <Icon name="arrow" className="twc-arrow" /></a>
-            <div className="twc-panel__info"><p>Event<br />$500–1,500</p><p>Letter<br />$150–500 an issue</p><p>Founding<br />$7,500–10,000 a year</p></div>
+            <PanelFacts facts={[["Event", "$500–1,500"], ["Letter", "$150–500 an issue"], ["Founding", "$7,500–10,000 a year"]]} />
           </div>
         </section>
       </main>
