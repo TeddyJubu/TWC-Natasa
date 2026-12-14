@@ -13,6 +13,7 @@ import { Route } from "@/routes/contact";
 const Page = Route.options.component as React.ComponentType;
 // The loader reads the page's editable wording; none saved means the defaults.
 vi.spyOn(Route, "useLoaderData").mockReturnValue({} as never);
+const search = vi.spyOn(Route, "useSearch").mockReturnValue({} as never);
 afterEach(() => {
   cleanup();
   sendContact.mockReset();
@@ -69,6 +70,16 @@ describe("/contact", () => {
     expect(document.getElementById(box.getAttribute("aria-describedby")!)?.textContent).toBe("Please tick the box so we can hold your details to reply.");
     expect(document.activeElement).toBe(box);
     expect(sendContact).not.toHaveBeenCalled();
+  });
+
+  it("opens on the leadership topic with the seat in the message when a seat's button led here", async () => {
+    search.mockReturnValueOnce({ seat: "Council Chair, Advisory Council" } as never);
+    sendContact.mockResolvedValue(undefined);
+    renderWithQueries(<Page />);
+    expect((screen.getByLabelText("Applying for a leadership seat") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(/message/i) as HTMLTextAreaElement).value).toBe("I’d like to apply for: Council Chair, Advisory Council.\n\n");
+    const validate = Route.options.validateSearch as unknown as (raw: Record<string, unknown>) => { seat?: string };
+    expect([validate({ seat: " Council Chair " }).seat, validate({ seat: 3 }).seat, validate({ seat: "x".repeat(161) }).seat]).toEqual(["Council Chair", undefined, undefined]);
   });
 
   it("keeps the honeypot out of the tab order and the accessibility tree", () => {

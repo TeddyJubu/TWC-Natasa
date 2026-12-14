@@ -102,7 +102,7 @@ function LeadershipPage() {
                       <div className={cn("twc-port__ph", open || !p.name ? "bg-sb-cream" : fieldOf(p.name))} aria-hidden="true">{open ? "+" : p.name ? initials(p.name) : "✦"}</div>
                       <figcaption className="twc-port__cap">{p.role}{p.note && ` · ${p.note}`}</figcaption>
                       <h3>{p.name ?? (p.held ? "Name kept private" : "Open seat")}</h3>
-                      {open && <Link to="/contact" className="twc-btn twc-btn--outline twc-btn--sm mt-2.5 self-start">Apply for this seat</Link>}
+                      {open && <Link to="/contact" search={{ seat: `${p.role}, ${g.title}` }} className="twc-btn twc-btn--outline twc-btn--sm mt-2.5 self-start">Apply for this seat</Link>}
                     </figure>
                   );
                 })}

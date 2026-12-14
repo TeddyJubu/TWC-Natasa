@@ -6,6 +6,7 @@ export const TOPICS = [
   "A question about membership",
   "Hosting or sponsoring an event",
   "Partnerships",
+  "Applying for a leadership seat",
   "Press",
   "Nominating someone for Member Monday",
   "Accessibility",
@@ -13,6 +14,8 @@ export const TOPICS = [
   "Something else",
 ] as const;
 export type Topic = (typeof TOPICS)[number];
+/** The topic /leadership's "Apply for this seat" opens the form on (`/contact?seat=<role>, <team>`). */
+export const SEAT_TOPIC: Topic = "Applying for a leadership seat";
 
 /** The old partnerships form's five values (SITE-057); the same set is a CHECK in migration 0002. */
 export const COLLABORATION_TYPES = ["host", "teach", "supply", "support", "other"] as const;

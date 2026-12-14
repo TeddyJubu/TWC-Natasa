@@ -257,7 +257,7 @@ describe("/leadership", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Western Queens" })).toBeTruthy();
     expect(screen.getByRole("heading", { level: 3, name: "Wren Example" })).toBeTruthy();
     expect(screen.getAllByRole("heading", { level: 3, name: "Open seat" })).toHaveLength(2);
-    expect(screen.getAllByRole("link", { name: "Apply for this seat" })[0].getAttribute("href")).toBe("/contact");
+    expect(screen.getAllByRole("link", { name: "Apply for this seat" })[0].getAttribute("href")).toBe("/contact?seat=Programs+Lead%2C+Western+Queens");
   });
 
   // Below 1100px the team list sits under the portraits: a pick whose team starts above the screen brings its heading

@@ -5,6 +5,10 @@ import { FormCopyProvider } from "@/features/form-copy/FormCopy";
 import { loadFormCopy } from "@/features/form-copy/queries";
 
 export const Route = createFileRoute("/contact")({
+  // The seat an "Apply for this seat" button names; plain text in her own message, never trusted for more.
+  validateSearch: (raw: Record<string, unknown>): { seat?: string } => ({
+    seat: typeof raw.seat === "string" && raw.seat.trim() && raw.seat.length <= 160 ? raw.seat.trim() : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Contact — The Women’s Collective" },
@@ -21,6 +25,7 @@ export const Route = createFileRoute("/contact")({
 
 function ContactPage() {
   const copy = Route.useLoaderData();
+  const { seat } = Route.useSearch();
   const t = (text: string) => copy?.[text] ?? text;
   return (
     <FormCopyProvider copy={copy}>
@@ -38,7 +43,7 @@ function ContactPage() {
         </div>
         <div className="twc-fbody">
           <div className="twc-ftwo">
-            <ContactForm />
+            <ContactForm key={seat} seat={seat} />
             <aside aria-labelledby="conduct-title" className="twc-fieldc twc-c-blush">
               <h2 id="conduct-title">Something happened that shouldn’t have?</h2>
               <p>
