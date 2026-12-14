@@ -40,6 +40,7 @@
 .ui-tabs--line > .ui-tab[aria-current="page"] { color: var(--color-sb-ink); font-weight: 600; }
 .ui-tabs--line:not([data-slide]) > .ui-tab[aria-current="page"] { border-bottom-color: var(--color-sb-ink); }
 .ui-tabs--line > .ui-tab:focus-visible { outline-offset: -2px; }
+@media (min-width: 1024px) { .ui-tabs--line > .ui-tab:focus-visible { outline-offset: 2px; } } /* clear of the word where the row no longer scrolls, which would cut it */
 .ui-tabs--line > .ui-slide { z-index: 0; border-bottom: 2px solid var(--color-sb-ink); box-sizing: border-box; }
 
 /* TabLinks `scrolls` (an admin area's pages). Below lg they are one row that scrolls sideways, out through the

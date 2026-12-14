@@ -25,6 +25,9 @@ const entry: Entry = {
       <Stage title='look="line" · a tier’s benefits'>
         <div className="w-72 text-center text-[13px]"><Disclosure look="line" label="Member price on workshops and panels"><p className="pb-3">Pay the member price, and pitch us a topic of your own.</p></Disclosure><Disclosure look="line" label="Unlimited news feed posts" open><p className="pb-3">Post as often as you like.</p></Disclosure></div>
       </Stage>
+      <Stage title='look="line" on cobalt: its ring takes the words’ colour' on="cobalt">
+        <div className="w-72 text-center text-[13px] text-sb-paper"><Disclosure look="line" label="Citywide directory search"><p className="pb-3">Find any member, in every constellation.</p></Disclosure></div>
+      </Stage>
       <Stage title='look="tray" · in an admin card' on="app">
         <State name="closed" className="w-72"><Disclosure className="w-full" label="Message"><p className="px-3.5 pb-3">I would love to host a coffee.</p></Disclosure></State>
         <State name="open" className="w-72"><Disclosure className="w-full" label="Notes (2)" open><p className="px-3.5 pb-3">Called her on Tuesday.</p></Disclosure></State>
