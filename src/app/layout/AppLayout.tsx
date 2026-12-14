@@ -65,7 +65,7 @@ function Lockup() {
 }
 
 /**
- * `true` once the page's first section (the hero, `#main`'s first child) has scrolled up under the header, so the sticky
+ * `true` once the page's first section (the hero, `#main`'s first child with any height) has scrolled up under the header, so the sticky
  * header can shrink (`.twc-header--compact`, on every width). The compact header keeps its full height in the flow
  * (twc.css adds the difference as margin, at once), so the switch never moves the page; the threshold is always the
  * full header's height (re-read after a resize), so it can't flicker. A header with no height (as in jsdom) stays full.
@@ -91,7 +91,8 @@ function useCompactHeader(ref: React.RefObject<HTMLElement | null>) {
       frame = 0;
       if (remeasure || !full) { measureFull(); remeasure = false; }
       if (!full) return;
-      const hero = document.querySelector("#main > *");
+      // The first one drawn: an empty live region before it (the home page's deleted-account notice) is no section.
+      const hero = [...document.querySelectorAll("#main > *")].find((el) => el.getBoundingClientRect().height > 0);
       const edge = hero ? hero.getBoundingClientRect().bottom : full * 3 - window.scrollY;
       setCompact(edge <= full);
     };
@@ -107,6 +108,30 @@ function useCompactHeader(ref: React.RefObject<HTMLElement | null>) {
     };
   }, [ref]);
   return compact;
+}
+
+/** The widest the link row's edge fade gets (`.twc-nav` in twc.css). */
+const NAV_FADE = 44;
+
+/** Scrolls the link row until `link` is in view, clear of the fades; the last one (the pill) by going to the row's end. */
+function showInRow(nav: HTMLElement, link: Element) {
+  if (nav.scrollWidth <= nav.clientWidth) return;
+  const a = link.getBoundingClientRect(), row = nav.getBoundingClientRect();
+  if (!a.width) return; // a link left to the footer on a phone
+  if (link === nav.lastElementChild) nav.scrollLeft = nav.scrollWidth;
+  else if (a.left < row.left + (nav.scrollLeft > 0 ? NAV_FADE : 0) || a.right > row.right - NAV_FADE) nav.scrollLeft += a.left + a.width / 2 - (row.left + row.width / 2);
+}
+
+/** Where the link row scrolls (1100px and below), it opens with the current page's link in view, clear of the fades. The
+ *  Join and Account pills are left out: nothing marks them as the current page. `links` re-runs it when the links change. */
+function useCurrentLinkInView(ref: React.RefObject<HTMLElement | null>, links: string) {
+  React.useEffect(() => {
+    const nav = ref.current;
+    if (!nav) return;
+    const here = window.location.pathname;
+    const link = [...nav.querySelectorAll<HTMLAnchorElement>("a:not(.twc-btn)")].find((a) => here === a.pathname || here.startsWith(`${a.pathname}/`));
+    if (link) showInRow(nav, link);
+  }, [ref, links]);
 }
 
 /** The site header, the canvas's `.twc-header` (Programme): the club lockup, then Constellations · Directory (members and
@@ -134,12 +159,15 @@ function SiteNav({ plain }: { plain: boolean }) {
   const member = viewer?.member === true || viewer?.admin === true;
   const ref = React.useRef<HTMLElement>(null);
   const compact = useCompactHeader(ref);
+  const nav = React.useRef<HTMLElement>(null);
+  useCurrentLinkInView(nav, `${member} ${signedIn}`);
   return (
     <header ref={ref} className={cn("twc-header", compact && "twc-header--compact")}>
       {plain
         ? <a href="/" className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></a>
         : <Link to="/" activeOptions={{ exact: true }} className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></Link>}
-      <nav aria-label="Main" className="twc-nav">
+      {/* Tab leaves a link that is partly in view where it is, so the row brings it out from under the fade itself. */}
+      <nav ref={nav} aria-label="Main" className="twc-nav" onFocus={(e) => { if (e.target.matches(":focus-visible")) showInRow(e.currentTarget, e.target); }}>
         {NAV.filter((l) => !l.members || member).map((l) => {
           const className = l.wide ? "twc-nav__wide" : undefined;
           return plain ? <a key={l.to} href={l.to} className={className}>{l.label}</a> : <Link key={l.to} to={l.to} className={className}>{l.label}</Link>;
@@ -164,40 +192,48 @@ const FOOTER: SiteLink[] = [
   { label: "Contact", to: "/contact" },
 ];
 
+const CONSTELLATIONS = ["North Brooklyn", "Western Queens", "Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"];
+
 /** Site footer, the canvas's `.twc-footer`: a giant "find your people." over four Plex Mono columns (the serif wordmark
  *  with the club's Instagram accounts under it, opening in a new tab, the five constellations, the Collective's pages, the small print). No legal links until the pages exist again
- *  (docs/LEGAL-PAGES-REQUIRED.md). The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
+ *  (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns become one aligned two-column list (twc.css). The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
  *  PIN, its links load from the server while the PIN is on: a router Link would draw the unpublished site in the
  *  browser, past the PIN. Once SITE_PIN is unset they are router Links like any page's. */
 export function AppFooter({ bare = false }: { bare?: boolean }) {
   const plain = bare && previewOn();
-  const link = (to: SiteLink["to"], label: string) => (plain ? <a key={to} href={to}>{label}</a> : <Link key={to} to={to}>{label}</Link>);
+  const link = (to: SiteLink["to"], label: React.ReactNode) => (plain ? <a key={to} href={to}>{label}</a> : <Link key={to} to={to}>{label}</Link>);
   return (
     <footer className="twc-footer">
       <p className="twc-footer__big">find your people.</p>
       <div className="twc-footer__cols">
         <div>
-          <p className="twc-footer__wm">The Women’s <i>Collective</i></p>
-          <p className="mt-2">A local-first network of women in business, one neighborhood at a time.</p>
-          <p className="mt-2">Instagram</p>
-          <nav aria-label="Instagram">
-            {INSTAGRAM.map((ig) => <a key={ig.href} href={ig.href} target="_blank" rel="noopener noreferrer" aria-label={`Instagram: ${ig.label}`}>{ig.label}</a>)}
-          </nav>
+          <div>
+            <p className="twc-footer__wm">The Women’s <i>Collective</i></p>
+            <p className="mt-2">A local-first network of women in business, one neighborhood at a time.</p>
+          </div>
+          <div className="twc-footer__ig sm:mt-2">
+            <p className="twc-footer__label">Instagram</p>
+            <nav aria-label="Instagram">
+              {INSTAGRAM.map((ig) => <a key={ig.href} href={ig.href} target="_blank" rel="noopener noreferrer" aria-label={`Instagram: ${ig.label}`}>{ig.label}</a>)}
+            </nav>
+          </div>
+        </div>
+        <div className="twc-footer__cons">
+          <p className="twc-footer__label">Constellations</p>
+          <p>{link("/constellations", CONSTELLATIONS.map((name, i) => (
+            <React.Fragment key={name}>{i > 0 && " "}<span>{name}{i < CONSTELLATIONS.length - 1 && <span className="twc-footer__dot"> ·</span>}</span></React.Fragment>
+          )))}</p>
         </div>
         <div>
-          <p>Constellations</p>
-          <p>{link("/constellations", "North Brooklyn · Western Queens · Brownstone Brooklyn · Uptown Manhattan · Downtown Manhattan")}</p>
-        </div>
-        <div>
-          <p>The Collective</p>
+          <p className="twc-footer__label">The Collective</p>
           <nav aria-label="Footer">{FOOTER.map((l) => link(l.to, l.label))}</nav>
-          <p className="mt-2"><a href="mailto:info@thewomenscollective.club">info@thewomenscollective.club</a></p>
+          <p className="sm:mt-2"><a href="mailto:info@thewomenscollective.club">info@thewomenscollective.club</a></p>
         </div>
         <div>
-          <p>Small print</p>
+          <p className="twc-footer__label">Small print</p>
           {/* Owner's request, 2026-11-27 */}
           <p className="mt-2">Member headshots are the property of The Women’s Collective and may not be copied or used on any other platform without our written permission.</p>
-          <p className="mt-2"><a href="/google-data">Google data in admin Mail</a></p>
+          <p className="sm:mt-2"><a href="/google-data">Google data in admin Mail</a></p>
         </div>
       </div>
     </footer>

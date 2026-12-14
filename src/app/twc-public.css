@@ -209,6 +209,14 @@
 .twc-status { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--twc-space-40); align-items: end; padding: var(--twc-space-90) var(--twc-gut) var(--twc-space-120); border-top: 1px solid var(--color-sb-ink); }
 .twc-status__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 28px; }
 @media (max-width: 1100px) { .twc-status { grid-template-columns: 1fr; padding-block: var(--twc-space-60) var(--twc-space-90); } }
+/* Phones: the words and the way on, then the footer; the header's stars are the mark. The 404's links take their own row. */
+@media (max-width: 640px) {
+  .twc-status { padding-block: var(--twc-space-40); }
+  .twc-status .twc-display { text-wrap: balance; }
+  .twc-status .twc-lede { text-wrap: pretty; }
+  .twc-status__acts { row-gap: var(--twc-space-22); }
+  .twc-status__acts > nav { flex-basis: 100%; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .twc-hband, .twc-person__ph { transition: none; }

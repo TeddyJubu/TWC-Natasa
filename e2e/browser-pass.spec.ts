@@ -101,6 +101,41 @@ test("on a phone the header sticks as one row of links, and the page's scroll-pa
   expect(problems).toEqual([]);
 });
 
+test("on a phone the link row opens on the current page's link, and scrolls to its end with Join in full", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [path, name] of [["/constellations", "Constellations"], ["/membership", "Membership"], ["/auth", "Log in"]] as const) {
+    await open(page, path);
+    const row = page.locator(".twc-nav");
+    const inside = (label: string) => row.evaluate((nav, text) => {
+      const a = [...nav.querySelectorAll("a")].find((el) => el.textContent!.trim() === text)!.getBoundingClientRect(), n = nav.getBoundingClientRect();
+      return a.left >= n.left && a.right <= n.right - 20;
+    }, label);
+    await expect.poll(() => inside(name), path).toBe(true);
+    await row.evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
+    await expect.poll(() => inside("Join the Collective"), path).toBe(true);
+    // A keyboard reaches the pill in full too.
+    await row.evaluate((nav) => { nav.scrollLeft = 0; });
+    await page.locator(".twc-header").getByRole("link", { name: "Log in" }).focus();
+    await page.keyboard.press("Tab");
+    await expect.poll(() => inside("Join the Collective"), path).toBe(true);
+  }
+});
+
+test("on a 320px phone the footer is two aligned columns, each link a 44px target and no name split", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await open(page, "/faq");
+  const footer = await page.locator(".twc-footer").evaluate((el) => {
+    const nav = [...el.querySelectorAll('nav[aria-label="Footer"] a')].map((a) => a.getBoundingClientRect());
+    return {
+      columns: new Set(nav.map((r) => Math.round(r.left))).size,
+      small: [...el.querySelectorAll("a")].map((a) => a.getBoundingClientRect()).filter((r) => r.height < 44 || r.width < 44).length,
+      names: [...el.querySelectorAll(".twc-footer__cons a > span")].map((s) => Math.round(s.getBoundingClientRect().height)),
+      pageFits: document.documentElement.scrollWidth <= window.innerWidth,
+    };
+  });
+  expect(footer).toEqual({ columns: 2, small: 0, names: [22, 22, 22, 22, 22], pageFits: true });
+});
+
 test("/join draws with no console error or CSP violation", async ({ page }) => {
   const problems = await watch(page);
   await open(page, "/join");
