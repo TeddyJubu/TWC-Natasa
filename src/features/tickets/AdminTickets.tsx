@@ -3,7 +3,7 @@ import * as React from "react";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SelectControl } from "@/index";
 import { secondaryButton } from "@/app/layout/app-classes";
-import { Card, Chip, InlineError, type ChipTone } from "@/app/layout/app-ui";
+import { Card, Chip, InlineError, MailTo, type ChipTone } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { formatCents } from "@/features/cal/types";
 import { adminRefundTicketFn, adminTicketsFn } from "./fns";
@@ -40,7 +40,7 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
     <li className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-2.5 wrap-anywhere last:border-0 max-lg:flex-col max-lg:items-start">
       <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="font-medium">{who}</span>
-        {t.email && <span className="text-sm text-app-muted">{t.email}</span>}
+        {t.email && <span className="text-sm text-app-muted"><MailTo email={t.email} /></span>}
         <span className="tabular-nums">{formatCents(t.cents)}</span>
         <Chip tone={tone}>{label}</Chip>
       </span>

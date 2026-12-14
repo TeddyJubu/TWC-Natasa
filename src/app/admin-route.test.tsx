@@ -318,6 +318,7 @@ describe("/admin", () => {
       expect(builtIn.getAllByRole("article")).toHaveLength(4);
       expect(builtIn.queryByRole("article", { name: "Newsletter" })).toBeNull();
       expect(builtIn.getByRole("link", { name: "Newsletter" }).getAttribute("href")).toBe("/admin/newsletter");
+      expect(card("Built-in forms").textContent).toContain("Newsletter sign-ups come from the letter’s form");
       for (const [list, name, id, chip] of [
         [builtIn, "Membership application", "application", /Open/], [builtIn, "Member review", "review", /Open/],
         [builtIn, "Contact", "contact", /Always on/], [builtIn, "Partnership", "partnership", /Always on/],
@@ -572,7 +573,7 @@ describe("/admin", () => {
       const all = card("All members");
       const row = within(all).getByRole("rowheader", { name: "June Park" }).closest("tbody")!;
       expect(within(row).getByText("june@x.test")).toBeTruthy();
-      expect(within(row).getByText("Applied as june.old@x.test")).toBeTruthy();
+      expect(within(row).getByText(/^Applied as/).textContent).toBe("Applied as june.old@x.test");
       const rosa = within(all).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tbody")!;
       expect(within(rosa).queryByText(/Applied as/)).toBeNull();
       fireEvent.change(screen.getByRole("searchbox"), { target: { value: "june.old" } });
@@ -1375,11 +1376,35 @@ describe("/admin", () => {
     expect(within(row).getByRole("button", { name: "Make review link for Rosa Diaz" }).textContent).toBe("Make review link");
   });
 
+  // The owner's question, 2026-12-14: how to write back to a person, from wherever her request is read.
+  it("every request on the admin links to the address of the woman who sent it, encoded so it can't add to the message", () => {
+    const link = (title: string, article: string) => within(within(card(title)).getByRole("article", { name: article })).getAllByRole("link", { name: /@/ }).map((a) => [a.textContent, a.getAttribute("href")]);
+    renderAdmin({
+      applications: [{ ...application("a1", "Pia Baker"), email: "pia?bcc=boss@x.test" }],
+      bookings: [{ id: "b1", user_id: "u1", preferred_date: "2026-12-20", preferred_time: "Morning", notes: null, status: "requested", created_at: "2026-11-09T15:00:00Z", payment_id: null, payment_status: null, payment_cents: null }],
+      reviews: [{ id: "r1", member_id: "u1", full_name: "Rosa Diaz", created_at: "2026-11-09T15:00:00Z", answers: { full_name: "Rosa D.", email: "new@x.test", membership: "keep" } }],
+      spotlights: [{ id: "s1", full_name: "Rosa Diaz", business: "", neighborhood: "", created_at: "2026-11-09T15:00:00Z", imported: false, member_id: "u1", email: "rosa@x.test", answers: {} }],
+    });
+    expect(link("Applications", "Pia Baker")).toEqual([["pia?bcc=boss@x.test", "mailto:pia%3Fbcc%3Dboss@x.test"]]);
+    expect(link("Headshot bookings", "Rosa Diaz")).toEqual([["rosa@x.test", "mailto:rosa@x.test"]]);
+    expect(link("Member reviews", "Rosa Diaz")[0]).toEqual(["new@x.test", "mailto:new@x.test"]);
+    expect(link("Spotlight answers", "Rosa Diaz")).toEqual([["rosa@x.test", "mailto:rosa@x.test"]]);
+    expect(within(card("All members")).getAllByRole("link", { name: "rosa@x.test" })[0]!.getAttribute("href")).toBe("mailto:rosa@x.test");
+  });
+
+  it("an answer links as an address only when it is one, and half a character in it can't take the page down (Devin on #291)", () => {
+    const video = "https://www.tiktok.com/@rosa.diaz/video/123";
+    renderAdmin({ reviews: [{ id: "r1", member_id: "u1", full_name: "Rosa Diaz", created_at: "2026-11-09T15:00:00Z", answers: { full_name: video, email: "ro\ud800sa@x.test", membership: "keep" } }] });
+    const row = within(card("Member reviews")).getByRole("article", { name: "Rosa Diaz" });
+    expect(within(row).getByText(video).tagName).toBe("DD");
+    expect(within(row).getAllByRole("link", { name: /@x\.test/ })[0]!.getAttribute("href")).toBe("mailto:rosa@x.test");
+  });
+
   it("Spotlight answers: lists sent and imported answers with the question's words (CRM-037, CRM-097)", () => {
     renderAdmin({ spotlights: [
-      { id: "s1", full_name: "Rosa Diaz", business: "Rosa’s", neighborhood: "Astoria", created_at: "2026-11-09T15:00:00Z", imported: false, member_id: "u1",
+      { id: "s1", full_name: "Rosa Diaz", business: "Rosa’s", neighborhood: "Astoria", created_at: "2026-11-09T15:00:00Z", imported: false, member_id: "u1", email: "rosa@x.test",
         answers: { "What Inspired You to Start": "Bread." } },
-      { id: "s2", full_name: "Nell Fixture", business: "", neighborhood: "", created_at: "2026-10-01T12:00:00Z", imported: true, member_id: null,
+      { id: "s2", full_name: "Nell Fixture", business: "", neighborhood: "", created_at: "2026-10-01T12:00:00Z", imported: true, member_id: null, email: null,
         answers: { "Old Column": "Kept." } },
     ] });
     const panel = within(card("Spotlight answers"));

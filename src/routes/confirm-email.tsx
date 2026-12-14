@@ -96,7 +96,7 @@ function ConfirmEmail() {
         {status === "ready" && (
           <>
             <p className="twc-lede">Enter the password you chose when you made your account.</p>
-            <form onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
+            <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
               <div className="twc-field">
                 <label htmlFor="password">Password</label>
                 <input id="password" name="password" type="password" required autoComplete="current-password" className="twc-input"

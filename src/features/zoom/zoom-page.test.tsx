@@ -172,7 +172,8 @@ describe("/admin/zoom", () => {
     expect(screen.getByRole("link", { name: "Add the event in Events" }).getAttribute("href")).toBe("/admin/events/new");
     const ana = within(screen.getByRole("article", { name: "Ana Lima, March 2027" }));
     expect(ana.getByText("She’d like Thursday, March 11, 6:30 PM New York time")).toBeTruthy();
-    expect(ana.getByText("ana@x.test · Business")).toBeTruthy();
+    expect(ana.getByRole("link", { name: "ana@x.test" }).getAttribute("href")).toBe("mailto:ana@x.test");
+    expect(ana.getByText("· Business", { exact: false })).toBeTruthy();
     expect(ana.getByText(/Another request stands for March 2027/)).toBeTruthy();
     fireEvent.change(ana.getByLabelText("Day (optional)"), { target: { value: "2027-03-18" } });
     fake.results = [undefined, [request({ status: "confirmed", date: "2027-03-18", time: "18:30" })]];

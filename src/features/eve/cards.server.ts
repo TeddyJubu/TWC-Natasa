@@ -562,7 +562,7 @@ export const CARDS = {
   create_event: {
     keys: ["business", ...EVENT_KEYS],
     describe: (_c, i) => {
-      const e = ok(checkEvent(i.event));
+      const e = ok(checkEvent(i.event, true));
       return card(null, [
         ...EVENT_ROWS.filter((r) => !r.onlyIfSet || r.onlyIfSet(e)).map((r) => ({ label: r.label, after: r.value(e) })),
         ...business(i),

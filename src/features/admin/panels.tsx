@@ -7,7 +7,7 @@ import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
 import { dangerButton, fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { Card, Chip, InlineError, Toggle, type ChipTone } from "@/app/layout/app-ui";
+import { Card, Chip, InlineError, MailTo, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
 import { useNarrow } from "@/app/layout/narrow";
 import { sectionItem, type AdminSection } from "@/app/layout/shell-nav";
@@ -27,7 +27,7 @@ import {
   useSetBookingStatus, useSetMemberNeighborhood, useSetMemberStatus, useUpdateNeighborhood, type LoggedActionInput, type MemberReview, type NoteInput, type Review,
 } from "./mutations";
 import { usePaymentAction, useRefundHeadshot, useRemoveImportedMember, useSetStanding, type StandingChange } from "./mutations";
-import { formatCents } from "@/features/cal/types";
+import { formatCents, isEmail } from "@/features/cal/types";
 import type { PaymentAction } from "./fns";
 import { adminRegistered2026Query, adminStandingsQuery, type BillingStanding } from "./queries";
 import { COHORTS, PLANS as BILLING_PLANS, type Cohort, type PlanKey } from "@/features/billing/plans";
@@ -574,7 +574,7 @@ function InboxRow({ message: m }: { message: InboxMessage }) {
     <Item
       headingId={`message-${m.id}`} title={m.name} status={m.kind}
       details={<p className={cn(meta, "break-words")}>
-        <a className={cn("underline", ring)} href={`mailto:${m.email}`}>{m.email}</a> · {about} · Received {formatDate(m.created_at)}
+        <MailTo email={m.email} /> · {about} · Received {formatDate(m.created_at)}
         {m.replied_at && <> · Replied {formatDate(m.replied_at)}{m.replied_by ? ` by ${m.replied_by}` : ""}</>}
       </p>}
     >
@@ -670,7 +670,7 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
     <Item
       headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}
       details={<>
-        <p className={cn(meta, "break-words")}>{app.email} · {app.neighborhood || "No neighborhood given"} · Submitted {formatDate(app.created_at)}</p>
+        <p className={cn(meta, "break-words")}><MailTo email={app.email} /> · {app.neighborhood || "No neighborhood given"} · Submitted {formatDate(app.created_at)}</p>
         <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}{app.card && ` · ${app.card === "saved" ? "Card saved" : app.card === "reconfirm" ? "Card saved, waiting for her to confirm her new price" : "No card"}`}</p>
       </>}
     >
@@ -743,6 +743,9 @@ function RemoveApplication({ id, name, claimable, busy }: { id: string; name: st
   );
 }
 
+/** An answer that is an email address, and not a link to a page with an @handle in it (a Spotlight video's). */
+const isAddress = (answer: string) => isEmail(answer) && !/[/:]/.test(answer);
+
 function AnswerList({ entries }: { entries: AnswerEntry[] }) {
   return (
     <dl className="grid gap-x-8 gap-y-3 border-t border-app-rule px-3.5 py-3.5 md:grid-cols-[minmax(10rem,0.4fr)_1fr]">
@@ -752,7 +755,7 @@ function AnswerList({ entries }: { entries: AnswerEntry[] }) {
           <dd className="text-sm break-words text-ink">
             {Array.isArray(e.value)
               ? <ul className="list-disc pl-5">{e.value.map((v, i) => <li key={i}>{v}</li>)}</ul>
-              : e.value}
+              : isAddress(e.value.trim()) ? <MailTo email={e.value.trim()} /> : e.value}
           </dd>
         </React.Fragment>
       ))}
@@ -912,7 +915,7 @@ function ImportedRow({ member, narrow }: { member: ImportedMember; narrow: boole
   return (
     <MemberEntry
       narrow={narrow} name={member.full_name || "Unnamed member"} status={<Chip>Not signed up yet</Chip>} neighborhood={member.neighborhood ?? null}
-      listed={false} catalogue={null} email={member.email}
+      listed={false} catalogue={null} email={<MailTo email={member.email} />}
       actions={(
         <div>
           <p className={meta}>Approved automatically when they sign up with this email.</p>
@@ -951,8 +954,8 @@ function MemberRow({ narrow, member, link, spotlight, notes, actions, app, decid
       narrow={narrow} name={name} status={<StatusChip status={member.status} />} neighborhood={member.neighborhood ?? null}
       listed={member.directory_visible} catalogue={member.catalogue_number}
       email={<>
-        {member.email ?? "—"}
-        {member.applicationEmail && <span className={cn("block", meta)}>Applied as {member.applicationEmail}</span>}
+        {member.email ? <MailTo email={member.email} /> : "—"}
+        {member.applicationEmail && <span className={cn("block", meta)}>Applied as <MailTo email={member.applicationEmail} /></span>}
       </>}
       actions={(
         <div className="flex flex-col items-start gap-2">
@@ -1485,10 +1488,11 @@ function ReviewRow({ review: r }: { review: AdminReview }) {
   const done = useMarkReviewDone();
   const name = r.full_name || "Unnamed member";
   const entries = reviewEntries(r.answers);
+  const email = typeof r.answers.email === "string" ? r.answers.email : "";
   return (
     <Item
       headingId={`review-${r.id}`} title={name} status={String(r.answers.membership ?? "review")}
-      details={<p className={meta}>Sent {formatDate(r.created_at)}</p>}
+      details={<p className={cn(meta, "break-words")}>{email && <><MailTo email={email} /> · </>}Sent {formatDate(r.created_at)}</p>}
     >
       <details className="group rounded-md bg-app-sunken">
         <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-3.5 text-sm font-medium text-ink [&::-webkit-details-marker]:hidden", ring)}>
@@ -1529,7 +1533,7 @@ function SpotlightRow({ spotlight: s }: { spotlight: AdminSpotlight }) {
   return (
     <Item
       headingId={`spotlight-${s.id}`} title={s.full_name} status={s.imported ? "imported" : "sent"}
-      details={<p className={meta}>{about && `${about} · `}{s.imported ? "Added" : "Sent"} {formatDate(s.created_at)}</p>}
+      details={<p className={cn(meta, "break-words")}>{s.email && <><MailTo email={s.email} /> · </>}{about && `${about} · `}{s.imported ? "Added" : "Sent"} {formatDate(s.created_at)}</p>}
     >
       <details className="group rounded-md bg-app-sunken">
         <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-3.5 text-sm font-medium text-ink [&::-webkit-details-marker]:hidden", ring)}>
@@ -1737,7 +1741,7 @@ export function FormsListPanel() {
           })}
         </div>
         <p className={meta}>
-          Newsletter sign-ups come from the membership application’s opt-in; there is no separate form. See them in{" "}
+          Newsletter sign-ups come from the letter’s form, on the home page among others, and from the membership application. See them in{" "}
           <a className={linkClass} href={BUILT_IN_INFO.newsletter.answers[1]}>{BUILT_IN_INFO.newsletter.answers[0]}</a>.
         </p>
       </section>
@@ -2411,9 +2415,9 @@ const BOOKING_OPTIONS = [{ status: "confirmed" as const, label: "Confirm" }, { s
 export function BookingsPanel() {
   const bookings = useQuery(adminBookingsQuery);
   const members = useQuery(adminMembersQuery);
-  const names = new Map((members.data ?? []).map((m) => [m.id, m.full_name]));
+  const people = new Map((members.data ?? []).map((m) => [m.id, m]));
   const nameFor = (userId: string) =>
-    names.get(userId) || (members.data ? "Unknown member" : members.isError ? "Member name unavailable" : "Loading name…");
+    people.get(userId)?.full_name || (members.data ? "Unknown member" : members.isError ? "Member name unavailable" : "Loading name…");
   const list = bookings.data ?? [];
   return (
     <Card id="bookings" title="Headshot bookings" subtitle="Confirm or decline requested sessions">
@@ -2421,7 +2425,7 @@ export function BookingsPanel() {
         <NamesError members={members} />
         {list.length === 0
           ? <Empty>No headshot sessions requested yet.</Empty>
-          : list.map((b) => <BookingRow key={b.id} booking={b} name={nameFor(b.user_id)} />)}
+          : list.map((b) => <BookingRow key={b.id} booking={b} name={nameFor(b.user_id)} email={people.get(b.user_id)?.email ?? null} />)}
       </QueryGate>
     </Card>
   );
@@ -2432,7 +2436,7 @@ const PAYMENT_WORDS: Record<string, string> = {
   seated: "Paid", refunding: "Refund under way", refunded: "Refunded", refund_failed: "Refund failed: press Refund session to try again",
 };
 
-function BookingRow({ booking, name }: { booking: AdminBooking; name: string }) {
+function BookingRow({ booking, name, email }: { booking: AdminBooking; name: string; email: string | null }) {
   const setStatus = useSetBookingStatus();
   const refund = useRefundHeadshot();
   const [reason, setReason] = React.useState<string | null>(null);
@@ -2442,7 +2446,7 @@ function BookingRow({ booking, name }: { booking: AdminBooking; name: string }) 
     <Item
       headingId={`booking-${booking.id}`} title={name} status={booking.status}
       details={<>
-        <p className={meta}>{formatDay(booking.preferred_date)} · {booking.preferred_time}</p>
+        <p className={cn(meta, "break-words")}>{email && <><MailTo email={email} /> · </>}{formatDay(booking.preferred_date)} · {booking.preferred_time}</p>
         {booking.notes && <p className="mt-1 text-sm break-words text-ink">{booking.notes}</p>}
         {booking.payment_status && booking.payment_cents !== null && (
           <p className={meta}>{formatCents(booking.payment_cents)} · {PAYMENT_WORDS[booking.payment_status] ?? booking.payment_status}</p>

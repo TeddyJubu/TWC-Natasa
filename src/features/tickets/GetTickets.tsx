@@ -88,7 +88,7 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
     );
   }
   return (
-    <form ref={form} noValidate className="flex flex-col gap-5" aria-label={`Get tickets to ${event.title}`} onSubmit={(e) => { e.preventDefault(); void buy(); }}>
+    <form method="post" ref={form} noValidate className="flex flex-col gap-5" aria-label={`Get tickets to ${event.title}`} onSubmit={(e) => { e.preventDefault(); void buy(); }}>
       <p className="text-sm">
         A guest ticket is {formatCents(guestPrice!)}, paid by card on Stripe’s page; it is your RSVP. Member? <Link to="/auth" search={{ next: `/events/${event.slug}` }} className="twc-link">Log in</Link> for yours.
       </p>

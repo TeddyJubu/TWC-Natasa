@@ -8,6 +8,7 @@ import { POLICY } from "@/features/billing/plans";
 import { localDateISO } from "@/features/events/format";
 import { fieldClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Icon } from "@/app/layout/icons";
 import { dayParts, errorMessage } from "./helpers";
 import { Field, Letter, TicketDate } from "@/app/layout/app-ui";
@@ -24,6 +25,7 @@ const longDate = (iso: string) => new Date(iso + "T12:00").toLocaleDateString("e
 
 const DATE_ID = "headshot-date";
 const NOTES_ID = "headshot-notes";
+const STANDING_ID = "headshot-standing";
 
 /** Her headshot session: the current request's status, or the request rows (values until an Add opens them). */
 export function HeadshotBooking({ userId, approved, applied, declined }: { userId: string; approved: boolean; applied: boolean; declined: boolean }) {
@@ -56,6 +58,8 @@ function Booking({ userId }: { userId: string }) {
   const [changing, setChanging] = React.useState(false);
   const [editing, setEditing] = React.useState(false);
   const [focus, setFocus] = React.useState<string | null>(null);
+  // Sending swaps the form for where her request stands: focus goes to that (MEM-1).
+  const land = useFocusLanding();
   const [request, setRequest] = React.useState({ preferred_date: "", preferred_time: "Morning", notes: "" });
   const booking = changing ? null : bookingState.data ?? null;
 
@@ -70,7 +74,7 @@ function Booking({ userId }: { userId: string }) {
     e.preventDefault();
     if (!request.preferred_date) return open(DATE_ID);
     if (cents !== null) return checkout.mutate(request, { onSuccess: ({ url }) => window.location.assign(url) });
-    book.mutate(request, { onSuccess: () => { setChanging(false); setEditing(false); } });
+    book.mutate(request, { onSuccess: () => { setChanging(false); setEditing(false); land(() => document.getElementById(STANDING_ID)); } });
   }
 
   if (bookingState.isError) return <InlineError message="We couldn’t load your headshot request." onRetry={() => void bookingState.refetch()} />;
@@ -81,7 +85,7 @@ function Booking({ userId }: { userId: string }) {
       <div className="air-tickets"><div className="air-ticket">
         <TicketDate when={dayParts(booking.preferred_date)} tone={copy.tone} />
         <div className="air-t-body">
-        <h3>{copy.title}</h3>
+        <h3 id={STANDING_ID} tabIndex={-1} className="outline-none">{copy.title}</h3>
         <p>{longDate(booking.preferred_date)} · {booking.preferred_time}. {copy.body}</p>
         <button
           type="button" className={cn("air-link mt-2.5", ring)}

@@ -74,7 +74,7 @@ export function CustomForm({ form, onSent, send = sendFormAnswers }: {
   return (
     <FieldErrors.Provider value={shown.byField}>
     {/* noValidate: the browser would stop at the first problem; the summary lists them all. */}
-    <form className="twc-form flex max-w-[760px] flex-col gap-[22px]" noValidate onSubmit={submit} onChange={shown.onEdit} aria-busy={busy}>
+    <form method="post" className="twc-form flex max-w-[760px] flex-col gap-[22px]" noValidate onSubmit={submit} onChange={shown.onEdit} aria-busy={busy}>
       {form.questions.map((q) => <QuestionField key={q.key} q={q} />)}
       {/* Honeypot: off-screen and out of the tab order and accessibility tree; people never fill it, bots do. */}
       <p aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">

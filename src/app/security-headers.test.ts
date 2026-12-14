@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { csrfMiddleware, startInstance } from "../start";
+import { formPostMiddleware } from "./form-post";
 import { publicError } from "@/server/request";
 import { FUNCTION_FAILED, SECURITY_HEADERS, contentSecurityPolicy, createNonce, isSignedInPage, securityHeadersMiddleware, withSecurityHeaders } from "./security-headers";
 
@@ -318,9 +319,9 @@ describe("security headers", () => {
 });
 
 describe("start instance", () => {
-  it("registers the headers middleware first and keeps Start's CSRF check for server functions", async () => {
+  it("registers the headers middleware first and keeps Start's CSRF check before anything that answers a post", async () => {
     const { requestMiddleware } = await startInstance.getOptions();
-    expect(requestMiddleware).toEqual([securityHeadersMiddleware, csrfMiddleware]);
+    expect(requestMiddleware).toEqual([securityHeadersMiddleware, csrfMiddleware, formPostMiddleware]);
   });
 
   it("CSRF middleware rejects a cross-site server-function call, by GET too, and ignores a page being read", async () => {

@@ -16,10 +16,18 @@ const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 export function BringAGuest({ eventUid, className }: { eventUid: string; className?: string }) {
   const view = useQuery(bringGuestQuery(eventUid));
   const data = view.data;
+  // Sending (and withdrawing) replaces the form and its button: focus goes to the section's title, never to the page.
+  const title = React.useRef<HTMLHeadingElement>(null);
+  const state = data?.state;
+  const was = React.useRef(state);
+  React.useEffect(() => {
+    if (was.current && was.current !== state && document.activeElement === document.body) title.current?.focus();
+    was.current = state;
+  }, [state]);
   if (!data || data.state === "off") return null;
   return (
     <section aria-labelledby={`bring-guest-${eventUid}`} className={cn("twc-card flex flex-col gap-4", className)}>
-      <h2 id={`bring-guest-${eventUid}`} className="twc-label">Bring a guest</h2>
+      <h2 ref={title} tabIndex={-1} id={`bring-guest-${eventUid}`} className="twc-label outline-none">Bring a guest</h2>
       {data.state === "locked" && <p className="twc-hint"><LockedWording text={data.locked} /></p>}
       {data.state === "open" && <InviteForm eventUid={eventUid} />}
       {data.state === "invited" && <Invited eventUid={eventUid} view={data} />}
@@ -45,7 +53,7 @@ function InviteForm({ eventUid }: { eventUid: string }) {
     invite.mutate({ name: name.trim(), email: email.trim() });
   };
   return (
-    <form noValidate className="flex flex-col gap-4" aria-label="Invite a guest" onSubmit={submit}>
+    <form method="post" noValidate className="flex flex-col gap-4" aria-label="Invite a guest" onSubmit={submit}>
       <p className="text-[15px]/[1.5]">Invite one friend to this event. Her first visit is free. We’ll email her an invitation, with the guest waiver to read and accept.</p>
       <div className="twc-field">
         <label htmlFor={ids.name}>Her name</label>

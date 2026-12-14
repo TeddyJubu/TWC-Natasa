@@ -117,5 +117,5 @@ export const BUILT_IN_INFO: Record<BuiltIn, { title: string; href?: string; answ
   review: { title: "Member review", href: "/review", answers: ["Member reviews", "/admin/reviews"], note: "Personal single-use links for current members. Can be closed." },
   contact: { title: "Contact", href: "/contact", answers: ["Inbox", "/admin/inbox"], note: "Always on." },
   partnership: { title: "Partnership", href: "/partnerships", answers: ["Inbox", "/admin/inbox"], note: "Always on." },
-  newsletter: { title: "Newsletter", answers: ["Newsletter", "/admin/newsletter"], note: "No public signup page yet; sign-ups come from the membership application’s opt-in." },
+  newsletter: { title: "Newsletter", answers: ["Newsletter", "/admin/newsletter"], note: "Sign-ups come from the letter’s form, on the home page among others, and from the membership application." },
 };

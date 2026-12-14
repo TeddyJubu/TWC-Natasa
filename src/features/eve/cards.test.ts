@@ -403,6 +403,7 @@ describe("events and appointments", () => {
 
   it("a new event that wouldn't pass the form's own check gets no card", async () => {
     await expect(propose(ctx(), "create_event", { event: { title: "Supper" } })).rejects.toThrow(/start/i);
+    await expect(propose(ctx(), "create_event", { event: { title: "Propose", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "link" } })).rejects.toThrow(/site already has a page/);
     expect((await cardFor("create_event", { business: "Club", event: { title: "Supper", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "link", capacity: 8 } })).rows)
       .toEqual(expect.arrayContaining([{ label: "Who can see it", after: "Only people with its link" }, { label: "Capacity", after: "8" }, { label: "Calendar", after: "Club" }, { label: "Place", after: "None" }]));
   });

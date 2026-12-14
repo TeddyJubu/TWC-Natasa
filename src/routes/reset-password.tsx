@@ -79,7 +79,7 @@ function ResetPassword() {
         {status === "ready" && (
           <>
             <p className="twc-lede">Set a new password for your member account.</p>
-            <form onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
+            <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
               <div className="twc-field">
                 <label htmlFor="password">New password</label>
                 <input id="password" name="password" type="password" minLength={8} required autoComplete="new-password" className="twc-input"

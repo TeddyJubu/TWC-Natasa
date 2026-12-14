@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Icon } from "@/app/layout/twc";
+import { usePrefill } from "@/app/prefill";
 import { applicantQuery } from "@/features/applications/queries";
 import { sendEventRequest } from "./event-mutation";
 import {
@@ -25,14 +26,10 @@ export function EventRequestForm({ kind, send = sendEventRequest }: { kind: Even
   const form = useRef<HTMLFormElement>(null);
   const thanks = useRef<HTMLHeadingElement>(null);
 
-  // A convenience, as on /join: while it loads, or if it fails, the fields stay empty; what she typed is never replaced.
+  // A convenience, as on /join: while it loads, or if it fails, the fields stay empty; what she typed is never replaced,
+  // and what was filled in for her goes when she signs out, in this tab or another.
   const { data: member } = useQuery(applicantQuery);
-  useEffect(() => {
-    for (const [name, value] of [["name", member?.fullName], ["email", member?.email]] as const) {
-      const input = form.current?.querySelector<HTMLInputElement>(`[name="${name}"]`);
-      if (input && !input.value && value) input.value = value;
-    }
-  }, [member]);
+  usePrefill(form, { name: member?.fullName, email: member?.email });
 
   // Once sent, the form and its focused button are gone: the focus goes to the confirmation as it is drawn, so it is announced.
   useEffect(() => {
@@ -93,7 +90,7 @@ export function EventRequestForm({ kind, send = sendEventRequest }: { kind: Even
   );
 
   return (
-    <form ref={form} onSubmit={submit} noValidate aria-label={words.form} className="twc-form twc-form--panel flex flex-col gap-6">
+    <form method="post" ref={form} onSubmit={submit} noValidate aria-label={words.form} className="twc-form twc-form--panel flex flex-col gap-6">
       <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-5">
         {line("name", "Your name", { autoComplete: "name", required: true })}
         {line("email", "Email", { type: "email", autoComplete: "email", required: true })}
