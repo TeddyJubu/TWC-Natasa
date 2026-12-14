@@ -42,6 +42,7 @@ describe("tap targets on phones (390px)", () => {
   it.each([
     ["twc.css", ".twc-nav .twc-btn", "min-height"], // the header's Join and Account pills (33px before)
     ["twc.css", ".twc-nav a:not(.twc-btn)", "min-width"], // Events, Log in (43px and 37px wide)
+    ["twc.css", ".twc-check", "min-height"], // every tick box with a one-line label: the review's corrections (22px)
     ["twc.css", ".twc-footer__cols a", "min-height"], // the footer's links (20px)
     ["twc.css", ".twc-footer__cols a", "min-width"], // About, FAQ
     ["twc-public.css", ".twc-daylist a", "min-height"], // the events calendar's day list (22px)
@@ -165,6 +166,14 @@ describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
   it("/auth's fields take the shared 16px on phones (ADM-12): no sign-in rule sets a smaller size", () => {
     expect(value("twc.css", ".twc-input", "font-size", true)).toBe("16px");
     expect(value("twc-forms.css", ".twc-flogin .twc-input", "font-size", true)).toBeUndefined();
+  });
+});
+
+describe("the public forms' numbered questions", () => {
+  const onQuestion = rules(read("twc-forms.css")).filter((r) => r.selectors.some((s) => /\[data-question\]/.test(s)));
+  it("draw their hairline on the label or legend, never on the fieldset, whose edge runs through its legend's text", () => {
+    const drawn = onQuestion.filter((r) => ["box-shadow", "border", "border-top", "background"].some((p) => p in r.decls)).map((r) => r.selectors.join(", "));
+    expect(drawn).toEqual([".twc-form [data-question] > :is(label, legend)"]);
   });
 });
 
