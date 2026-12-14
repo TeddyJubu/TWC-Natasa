@@ -16,6 +16,8 @@ The founder is Nataša Tuohy, a New York–based architectural and interior desi
 - [About]({{APP_URL}}/about): what the collective is, and joining in four steps
 - [The Fellowship]({{APP_URL}}/fellowship): what membership gives and asks of you
 - [Events]({{APP_URL}}/events): what’s coming up
+- [Propose an event]({{APP_URL}}/events/propose): suggest an event you’d like to see or lead
+- [Host an event]({{APP_URL}}/events/host): offer your café, studio, shop or bar
 - [Questions]({{APP_URL}}/faq): membership, profiles, headshots, events and privacy
 - [Partnerships]({{APP_URL}}/partnerships): sponsor, collaborate or support
 - [Join]({{APP_URL}}/join): the membership application

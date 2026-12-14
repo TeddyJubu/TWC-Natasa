@@ -835,6 +835,9 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
       // A call's host with its code, no link: still the call, never an address.
       expect(errorsOf({ mode: "in_person", location: "meet.google.com, code 1234" })).toHaveProperty("location");
       expect(errorsOf({ mode: "hybrid", location: "zoom.us 555 000 1111 passcode 42" })).toHaveProperty("location");
+      // /events/propose and /events/host are the site's own forms.
+      for (const slug of ["propose", "Host"]) expect(errorsOf({ slug }).slug).toMatch(/already has a page/);
+      expect(errorsOf({ slug: "host-a-table" }).slug).toBeUndefined();
       expect(checkEvent({ ...base, mode: "in_person", location: "Zoom Bar, 99 Wythe Ave", joinDetails: ZOOM })).toMatchObject({ ok: true, value: { location: "Zoom Bar, 99 Wythe Ave", mode: "in_person", joinDetails: null } });
       expect(checkEvent({ ...base, mode: "online", location: "Astoria Park", joinDetails: ZOOM })).toMatchObject({ ok: true, value: { location: "Online", mode: "online", joinDetails: ZOOM } });
       // An older form sends no mode: its location goes to Cal as typed, and nothing about the place is decided here.

@@ -76,6 +76,14 @@ describe("/events", () => {
     expect(within(section).getByRole("link", { name: "Apple or Outlook" }).getAttribute("href")).toBe(`${site.replace(/^https?:/, "webcal:")}/calendar.ics`);
   });
 
+  it("asks for an idea, a space or a guest at the foot of the page, each button leading to its own page", () => {
+    loaderData = listLoad([event("e1", "Supper club")]);
+    renderPage();
+    const panels = within(screen.getByRole("region", { name: "Ideas, hosts and guests" }));
+    expect(panels.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Propose an event", "Host an event", "Bring a guest"]);
+    expect(panels.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/events/propose", "/events/host", "/membership"]);
+  });
+
   it("opens on the program: its h1 names it, the first event comes before the experience tiles, with no client fetch", () => {
     loaderData = listLoad([event("e1", "Supper club")]);
     renderPage();

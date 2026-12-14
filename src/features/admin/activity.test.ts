@@ -109,6 +109,8 @@ describe("Activity's sentences", () => {
     expect(say("import.photo_set", { replaced: true }, ["legacy_member", "u2"])).toBe("replaced the photo waiting for Ana Ruiz, who hadn’t signed up yet");
     expect(say("import.photo_removed", {}, ["legacy_member", "l1"])).toBe("removed the photo waiting for an imported member");
     expect(say("inbox.message-removed", { kind: "partnership" }, ["inbox", "m1"])).toBe("removed a partnership inquiry for good");
+    expect(say("inbox.message-removed", { kind: "event_proposal" }, ["inbox", "m1"])).toBe("removed an event idea for good");
+    expect(say("inbox.replied", { kind: "event_host" }, ["inbox_message", "m1"])).toBe("answered an offer to host by email");
     expect(say("inbox.message-removed", { kind: "contact" }, ["inbox", "m1"])).toBe("removed a contact message for good");
     expect(say("highlight.picked", { week: "2026-12-14", replaced: null })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14");
     expect(say("highlight.picked", { week: "2026-12-14", replaced: "u2" })).toBe("picked Rosa Diaz for Monday Highlights on 2026-12-14, in place of Ana Ruiz");

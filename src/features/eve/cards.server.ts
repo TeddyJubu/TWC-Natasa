@@ -10,6 +10,7 @@ import { tx } from "@/server/db";
 import { bad, isObject } from "@/server/validate";
 import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
 import * as admin from "@/features/admin/admin.server";
+import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { accountFor } from "@/features/members/claim";
 import * as cal from "@/features/cal/cal.server";
 import { formatRange } from "@/features/cal/time";
@@ -516,11 +517,11 @@ export const CARDS = {
     rehearse: true,
     keys: ["id"],
     describe: ({ db }, i) => {
-      const message = db.prepare("select kind, name, email, message, status, created_at from inbox_messages where id = ?").get(idOf(i.id, "message")) as
-        | { kind: string; name: string; email: string; message: string; status: string; created_at: string } | undefined;
+      const message = db.prepare("select * from inbox_messages where id = ?").get(idOf(i.id, "message")) as
+        | (EventFacts & { kind: string; name: string; email: string; message: string; status: string; created_at: string }) | undefined;
       if (!message) throw missing("message");
       return card(`Message (${message.kind}) from ${who(message.name, message.email)}, ${day(message.created_at)}`, [
-        { label: "Status", before: message.status, after: "archived" }, { label: "Message", after: message.message },
+        { label: "Status", before: message.status, after: "archived" }, { label: "Message", after: inboxText(message) },
       ]);
     },
   },

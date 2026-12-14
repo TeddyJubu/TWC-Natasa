@@ -12,7 +12,7 @@ import { cancelledMail, changedMail, rsvpMail, type EventFacts } from "@/feature
 import { invitationEmail } from "@/features/guest-invites/guest-invites.server";
 import { renewalEmail } from "@/features/billing/sweep.server";
 import { weeklyText } from "@/features/weekly/weekly-email.server";
-import { contactEmail, partnershipEmail } from "@/features/contact/contact.server";
+import { contactEmail, eventConfirmation, eventRequestEmail, partnershipEmail } from "@/features/contact/contact.server";
 import { confirmationEmail } from "@/features/forms/forms.server";
 import { coffeeEmail } from "@/features/coffee/coffee.server";
 import { adminZoomMail, adminZoomWithdrawnMail, zoomConfirmedMail, zoomDayMail, zoomDeclinedMail, zoomTakenBackMail } from "@/features/zoom/zoom-mail";
@@ -137,6 +137,13 @@ The Women’s Collective
       "We refunded your $75.00 headshot payment in full.", "It reaches your card within 5–10 days.", "", "Questions? Write to info@thewomenscollective.club.",
     ].join("\n"), undefined, true),
     s("event.cancelled_paid", "event.cancelled_paid", ...pick(cancelledMail(supper, { name: "Ana Lima", email: to }, "", 3000))),
+    ...([
+      { kind: "event_proposal", event_type: "Workshop", business: "", place: "", guests: "", message: "A pottery evening for beginners. I’d love to lead it." },
+      { kind: "event_host", event_type: "Happy hour", business: "Lima Bakery", place: "Greenpoint", guests: "25", message: "Tuesdays work best." },
+    ] as const).flatMap((r) => {
+      const input = { ...r, name: "Ana Lima", email: to, constellation: "North Brooklyn", consent: true as const, honeypot: "" };
+      return [s(`admin.${r.kind}`, `admin.${r.kind}`, ...pick(eventRequestEmail(input))), s(`confirmation.${r.kind}`, `confirmation.${r.kind}`, ...pick(eventConfirmation(input)))];
+    }),
     s("confirmation.partnership", "confirmation.partnership", "Thanks for reaching out about a partnership", ["Hi Ana,", "",
       "Thanks for writing about a partnership with The Women's Collective. We've got your inquiry and will be in touch.", "", confirmFooter("partnerships form")].join("\n"), undefined, true),
     s("admin.review", "admin.review", "Member review: Ana Lima", ["Ana Lima has sent a member review and answered.", "",

@@ -13,7 +13,7 @@ vi.mock("@/server/email", () => ({
 }));
 
 import { checkContact, checkPartnership, LIMITS, NOT_FROM_THE_FORM, PARTNERSHIP_LIMITS, TOPICS } from "./schema";
-import { contactEmail, inboxRequest, partnershipEmail, type InboxKind } from "./contact.server";
+import { contactEmail, inboxRequest, partnershipEmail, type InboxForm } from "./contact.server";
 import { runOutbox } from "@/server/outbox";
 
 const good = { name: "Rosa Diaz", email: "rosa@x.test", topic: TOPICS[2], message: "Coffee next week?", consent: true as const };
@@ -57,7 +57,7 @@ function post(body: string, headers: Record<string, string> = {}) {
   } as RequestInit);
   return { request, state };
 }
-const send = (ip: string, body: object = good, kind: InboxKind = "contact") =>
+const send = (ip: string, body: object = good, kind: InboxForm = "contact") =>
   inboxRequest(ctx(), post(JSON.stringify(body), { "cf-connecting-ip": ip }).request, kind);
 const sendContactRequest = (c: ReturnType<typeof ctx>, request: Request) => inboxRequest(c, request, "contact");
 const stored = () => db.prepare("select kind, name, email, topic, business, collaboration_type, message, status from inbox_messages order by rowid").all();

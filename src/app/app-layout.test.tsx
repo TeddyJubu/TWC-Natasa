@@ -318,7 +318,7 @@ describe("bare chrome", () => {
     for (const f of ["src/app/layout/AppShell.tsx", "src/features/account/AirShell.tsx", "src/app/layout/StatusPages.tsx", "src/app/auth-ui.tsx"])
       expect(readFileSync(resolve(process.cwd(), f), "utf8"), f).toMatch(/<AppFooter\b/);
   });
-  it.each(["join", "join_.thanks", "review", "contact", "partnerships", "spotlight", "f.$slug", "f.$slug_.thanks"])("src/routes/%s.tsx uses only the bare chrome", (f) => {
+  it.each(["join", "join_.thanks", "review", "contact", "partnerships", "events_.propose", "events_.host", "spotlight", "f.$slug", "f.$slug_.thanks"])("src/routes/%s.tsx uses only the bare chrome", (f) => {
     const src = readFileSync(resolve(process.cwd(), `src/routes/${f}.tsx`), "utf8");
     expect(src).not.toMatch(/<AppNav \/>|<AppFooter \/>|<StatusPage (?!bare)|<Link to="\/"/);
   });

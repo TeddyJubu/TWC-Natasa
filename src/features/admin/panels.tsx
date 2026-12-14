@@ -41,6 +41,7 @@ import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { useMailOn, useWaiting } from "./waiting";
 import { InboxReply } from "@/features/mail/InboxReply";
+import { inboxText } from "@/features/contact/inbox-kinds";
 import { ACTIVITY_MAX_PAGES } from "./activity";
 import { AREAS } from "@/features/applications/schema";
 import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
@@ -545,8 +546,8 @@ export function InboxPanel({ query = "" }: { query?: string }) {
   const waiting = loaded.filter((m) => m.status === "new").length;
   const archived = loaded.filter((m) => m.status === "archived").length;
   const subtitle = inbox.data
-    ? `${shownOf(list.length, inView.length)}${status === "new" ? `${waiting} waiting` : `${archived} archived`} · contact messages and partnership inquiries`
-    : "Contact messages and partnership inquiries";
+    ? `${shownOf(list.length, inView.length)}${status === "new" ? `${waiting} waiting` : `${archived} archived`} · messages, partnership inquiries and event requests`
+    : "Messages, partnership inquiries and event requests";
   return (
     <Card id="inbox" title="Inbox" subtitle={subtitle}>
       <QueryGate query={inbox} what="messages">
@@ -566,19 +567,19 @@ function InboxRow({ message: m }: { message: InboxMessage }) {
   const archive = useArchiveMessage();
   const remove = useRemoveMessage();
   const mailOn = useMailOn();
-  const about = m.kind === "contact"
-    ? m.topic
-    : [`Partnership: ${interestOf(m.message) ?? humanizeKey(m.collaboration_type ?? "other")}`, m.business].filter(Boolean).join(" · ");
+  const about = m.kind === "contact" ? m.topic
+    : m.kind === "partnership" ? [`Partnership: ${interestOf(m.message) ?? humanizeKey(m.collaboration_type ?? "other")}`, m.business].filter(Boolean).join(" · ")
+    : [m.kind === "event_host" ? `Would host: ${m.event_type}` : `Event idea: ${m.event_type}`, m.business, m.constellation].filter(Boolean).join(" · ");
   return (
     <Item
-      headingId={`message-${m.id}`} title={m.name} status={m.kind === "contact" ? "contact" : "partnership"}
+      headingId={`message-${m.id}`} title={m.name} status={m.kind}
       details={<p className={cn(meta, "break-words")}>
         <a className={cn("underline", ring)} href={`mailto:${m.email}`}>{m.email}</a> · {about} · Received {formatDate(m.created_at)}
         {m.replied_at && <> · Replied {formatDate(m.replied_at)}{m.replied_by ? ` by ${m.replied_by}` : ""}</>}
       </p>}
     >
       <Disclosure label="Message">
-        <p className="border-t border-app-rule px-3.5 py-3.5 text-sm break-words whitespace-pre-line text-ink">{m.message}</p>
+        <p className="border-t border-app-rule px-3.5 py-3.5 text-sm break-words whitespace-pre-line text-ink">{inboxText(m)}</p>
       </Disclosure>
       {mailOn && (
         <Disclosure label="Reply by email">
@@ -2533,7 +2534,7 @@ export function AdminOverview() {
   const { inbox, applications: apps, reviews, bookings, zoom, counts: n } = useWaiting();
   const duplicates = apps.data?.filter((a) => a.duplicate).length ?? 0;
   const waiting: [AdminSection, TileData][] = [
-    ["inbox", { figure: n.inbox ?? null, unit: "new", waiting: "to answer", note: "Contact messages and partnership inquiries", query: inbox }],
+    ["inbox", { figure: n.inbox ?? null, unit: "new", waiting: "to answer", note: "Messages, partnership inquiries and event requests", query: inbox }],
     ["applications", { figure: n.applications ?? null, unit: "pending", waiting: "to review",
       note: apps.data && `${apps.data.length} in all${duplicates ? ` · ${plural(duplicates, "possible duplicate")}` : ""}`, query: apps }],
     ["reviews", { figure: n.reviews ?? null, unit: "to read", waiting: "to apply", note: "Members’ answers to their review links", query: reviews }],

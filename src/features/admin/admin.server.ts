@@ -7,6 +7,7 @@ import { bad, isObject, oneOf, str, type Json } from "@/server/validate";
 import { HttpError, checkSize, fileBytes, readForm, respond } from "@/server/request";
 import { confirmable } from "@/features/headshot/headshot.server";
 import { toProfile, type MembershipStatus, type Profile } from "@/features/members/members.server";
+import type { InboxKind } from "@/features/contact/inbox-kinds";
 import type { Booking } from "@/features/events/events.server";
 import { neighborhoodRows, type NeighborhoodRow } from "@/features/neighborhoods/neighborhoods.server";
 import { mediaUrl } from "@/server/media";
@@ -420,16 +421,16 @@ export function neighborhoodLogoRequest(c: Ctx, request: Request): Promise<Respo
   });
 }
 
-// ---------- Inbox (migration 0002): /contact messages and /partnerships inquiries ----------
+// ---------- Inbox (migrations 0002 and 0076): /contact messages, /partnerships inquiries, event ideas and offers to host ----------
 
 /** `replied_at`/`replied_by`: the newest Reply by email (an `inbox.replied` audit row) and the admin who sent it. */
 export type InboxMessage = {
-  id: string; kind: "contact" | "partnership"; name: string; email: string; topic: string | null; business: string | null;
-  collaboration_type: string | null; message: string; status: "new" | "archived"; created_at: string;
+  id: string; kind: InboxKind; name: string; email: string; topic: string | null; business: string | null;
+  collaboration_type: string | null; constellation: string | null; event_type: string | null; place: string | null; guests: string | null; message: string; status: "new" | "archived"; created_at: string;
   replied_at: string | null; replied_by: string | null;
 };
 
-/** Every contact / partnership message (new and archived), newest first. The Inbox card filters to Needs attention or Archived. */
+/** Every message (new and archived), newest first. The Inbox card filters to Needs attention or Archived. */
 export function adminInbox({ db, actor }: Ctx): InboxMessage[] {
   requireAdmin(db, actor);
   return db.prepare(`select m.*, r.at as replied_at, u.name as replied_by from inbox_messages m

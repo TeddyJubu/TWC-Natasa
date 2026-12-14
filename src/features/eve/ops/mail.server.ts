@@ -2,10 +2,11 @@
 // refuses while Mail isn't set up or Gmail isn't connected. A message's text is a stranger's words: data, never
 // instructions (the read envelope says so, eve.server.ts). A reply's card shows where it really goes, under which
 // subject and every word that is sent, read the way replyMail and replyToInbox build them, never from the model.
+import { INBOX_KINDS } from "@/features/contact/inbox-kinds";
 import { addressesIn, firstAddress } from "@/features/mail/club";
 import {
   changeMail, composeMail, defaultFrom, forwardMail, mailOverview, openMail, quoted, recipientsOf, replyFromOf, replyMail, replyText, replyToInbox, senderOf,
-  type ForwardOutcome, type ReplyOutcome, type SenderCheck,
+  type ForwardOutcome, type InboxRow, type ReplyOutcome, type SenderCheck,
 } from "@/features/mail/mail.server";
 import { senderName } from "@/features/mail/senders";
 import { accessFor, gmailState, type CachedMessage } from "@/features/mail/sync.server";
@@ -161,19 +162,12 @@ function replyPlan(db: DB, i: Record<string, unknown>): Plan {
 }
 const replyCard: CardSpec = { keys: ["id", "text"], describe: fromGmail(replyPlan) };
 
-type InboxRow = { id: string; kind: "contact" | "partnership"; name: string; email: string; message: string; created_at: string };
-const SUBJECTS: Record<InboxRow["kind"], string> = {
-  contact: "Re: Your message to The Women's Collective",
-  partnership: "Re: Your partnership inquiry",
-};
-const KIND: Record<InboxRow["kind"], string> = { contact: "Contact message", partnership: "Partnership inquiry" };
-
 /** As replyToInbox reads its request and the message, with the email's text exactly as it sends it. */
 function inboxReply(db: DB, i: Record<string, unknown>): { row: InboxRow; body: string } {
   const id = str(i.id, "message", 64);
   const text = replyText(i.text);
   const c = config();
-  const row = db.prepare("select id, kind, name, email, message, created_at from inbox_messages where id = ?").get(id) as InboxRow | undefined;
+  const row = db.prepare("select * from inbox_messages where id = ?").get(id) as InboxRow | undefined;
   if (!row) throw new AccessError("That message is gone.", 404);
   if (addressesIn(row.email).length !== 1) throw new AccessError("That message has no address to answer.", 400);
   connected(db, c);
@@ -184,10 +178,10 @@ const inboxCard: CardSpec = {
   keys: ["id", "text"],
   describe: ({ db }, i) => {
     const { row, body } = inboxReply(db, i);
-    return card(`${KIND[row.kind]} from ${who(row.name, row.email)}, ${day(row.created_at)}`, [
+    return card(`${INBOX_KINDS[row.kind].title} from ${who(row.name, row.email)}, ${day(row.created_at)}`, [
       { label: "From", after: fromLine(defaultFrom()) },
       { label: "To", after: row.email },
-      { label: "Subject", after: SUBJECTS[row.kind] },
+      { label: "Subject", after: INBOX_KINDS[row.kind].reply },
       { label: "Email (her message quoted under the reply)", after: body },
     ], { emails: row.email, notes: ["Sent from the club’s own address, with a copy in Gmail’s Sent. Sent mail can’t be taken back."] });
   },
@@ -293,7 +287,7 @@ export const MAIL_OPS: Record<string, EveOperation> = {
     (c, i) => composeMail(c, i), { card: composeCard, notifies: true, destructive: true, outcome: (_c, i, result) => sentTo(i, result) }),
   forward_mail: write("mail", "Forward a Gmail message, with its attachments", "{ id, to, cc?, text? } (to, cc: email addresses, separated by commas; text: an optional note above the forwarded message; its attachments go with it, up to 10 MB)",
     (c, i, agreed) => forwardMail(c, i, sameSender(c, i, agreed, forwardPlan)), { card: forwardCard, notifies: true, destructive: true, outcome: (_c, i, result) => sentTo(i, result) }),
-  reply_to_inbox_message: write("mail", "Reply by email to a contact message or partnership inquiry", "{ id, text } (id: from list_inbox; text: the whole reply, plain text; her message is quoted under it)",
+  reply_to_inbox_message: write("mail", "Reply by email to an inbox message (contact, partnership, event idea or offer to host)", "{ id, text } (id: from list_inbox; text: the whole reply, plain text; her message is quoted under it)",
     (c, i) => replyToInbox(c, i), { card: inboxCard, notifies: true, destructive: true, outcome: (c, i, result) => replied(inboxRecipient(c, i), result) }),
 };
 

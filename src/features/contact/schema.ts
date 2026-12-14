@@ -55,8 +55,8 @@ const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 /** A checkbox sends "on" in a form post; JSON callers send true. */
 const ticked = (v: unknown) => v === true || v === "on";
 
-/** The fields both forms share, trimmed, with their problems added to `errors`. */
-function checkPerson(input: Record<string, unknown>, errors: Partial<Record<keyof Person, string>>, most: number = LIMITS.message): Person {
+/** The fields every form here shares (event-request.ts too), trimmed, with their problems added to `errors`. */
+export function checkPerson(input: Record<string, unknown>, errors: Partial<Record<keyof Person, string>>, most: number = LIMITS.message): Person {
   const name = text(input.name);
   const email = text(input.email);
   const message = text(input.message);
@@ -106,6 +106,6 @@ export function checkPartnership(input: Record<string, unknown>): { value: Partn
 }
 
 /** The same errors with keys in form order, so the first one is the first field to fix. */
-function order<K extends string>(errors: Partial<Record<K, string>>, keys: K[]): Partial<Record<K, string>> {
+export function order<K extends string>(errors: Partial<Record<K, string>>, keys: K[]): Partial<Record<K, string>> {
   return Object.fromEntries(keys.filter((k) => errors[k]).map((k) => [k, errors[k]])) as Partial<Record<K, string>>;
 }
