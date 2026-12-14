@@ -99,6 +99,9 @@ function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo:
   );
 }
 
+/** A tab partly past the row's edge slides into view when chosen. */
+const slideIn = (e: React.MouseEvent<HTMLElement>) => e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "center" });
+
 function Empty({ tab, own, name }: { tab: ProfileTab; own: boolean; name: string }) {
   if (own) {
     return (
@@ -206,8 +209,8 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction,
       {(tabs.length > 0 || extraTabs.length > 0) && (
         <Tabs defaultValue={tabs[0]?.id ?? extraTabs[0]!.id} className="lex-book">
           <TabsList aria-label={own ? "Your pages" : `${name}’s pages`} className="lex-tabs">
-            {tabs.map((t) => <TabsTab key={t.id} value={t.id} className="lex-ntab">{t.label}</TabsTab>)}
-            {extraTabs.map((t) => <TabsTab key={t.id} value={t.id} className="lex-ntab">{t.label}</TabsTab>)}
+            {tabs.map((t) => <TabsTab key={t.id} value={t.id} className="lex-ntab" onClick={slideIn}>{t.label}</TabsTab>)}
+            {extraTabs.map((t) => <TabsTab key={t.id} value={t.id} className="lex-ntab" onClick={slideIn}>{t.label}</TabsTab>)}
           </TabsList>
           {tabs.map((t) => (
             <TabsPanel key={t.id} value={t.id} className="lex-sheet lex-page">
