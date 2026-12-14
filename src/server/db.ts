@@ -137,6 +137,8 @@ export function getDb(): DB {
 
 // Connections on which tx() itself holds the open transaction.
 const ours = new WeakSet<DB>();
+// What waits for the transaction tx() holds open on a connection to commit (afterCommit).
+const waiting = new WeakMap<DB, (() => void)[]>();
 
 /** Makes an async callback a type error: its return type becomes `never`. */
 type Sync<T> = T & (T extends PromiseLike<unknown> ? never : unknown);
@@ -164,15 +166,38 @@ export function tx<T>(db: DB, fn: () => Sync<T>, end: "commit" | "rollback" = "c
   if (db.isTransaction) throw new Error("tx(): a transaction it did not open is already open on this connection");
   db.exec("begin immediate");
   ours.add(db);
+  let result: T;
+  let after: (() => void)[] = [];
   try {
-    const result = sync(fn());
+    result = sync(fn());
     db.exec(end);
-    return result;
+    if (end === "commit") after = waiting.get(db) ?? [];
   } catch (error) {
     db.exec("rollback");
     throw error;
   } finally {
     ours.delete(db);
+    waiting.delete(db);
+  }
+  for (const run of after) settle(run);
+  return result;
+}
+
+/**
+ * Runs `fn` once the change it belongs to is in: after the outermost `tx()` on this connection commits, at once when
+ * none is open, never when it rolls back. For what a rollback can't put back, deleting a file above all: the function
+ * asking for it may itself be running inside another's transaction (Eve rehearses a write in one it rolls back). The
+ * change stands whatever `fn` does, so one that fails is a log line, not an error.
+ */
+export function afterCommit(db: DB, fn: () => void): void {
+  if (!ours.has(db)) return settle(fn);
+  waiting.set(db, [...(waiting.get(db) ?? []), fn]);
+}
+function settle(fn: () => void): void {
+  try {
+    fn();
+  } catch (error) {
+    console.error("[db] a step after a commit failed:", (error as NodeJS.ErrnoException)?.code ?? (error instanceof Error ? error.name : "error"));
   }
 }
 

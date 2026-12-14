@@ -69,9 +69,9 @@ export async function removeMember({ db, actor }: Ctx, input: unknown, eraseFrom
     uploads?.restore();
     throw error;
   }
+  dropWaitingPhotos(db, waiting);
   try {
     uploads?.drop();
-    dropWaitingPhotos(waiting);
     dropUploadsSetAside(db);
   } catch {
     console.error("[remove-member] removed; an upload folder set aside could not be deleted (the next removal tries again)");

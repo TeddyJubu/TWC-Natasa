@@ -1,10 +1,12 @@
 // Eve's People and payment operations (TWCN-20, 2 of 4): each runs the admin page's own function after the admin
 // confirms a card read from the database, never from the model's words.
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
+import { mediaFile, writeMedia } from "@/server/media";
+import { TINY } from "@/test/images";
 import type { Ctx } from "@/server/context.server";
 import { EVE_OPERATIONS } from "../catalog.server";
 import { decideProposal, listProposals, propose, resetWriteLimits } from "../eve.server";
@@ -180,6 +182,24 @@ describe("imported records and messages", () => {
     expect(audits("import.removed")[0]!.detail).toMatchObject({ applications: 1, via: "eve" });
   });
 
+  it("deletes a photo's file only when the removal is confirmed: never on the card, and not when it is cancelled", async () => {
+    const file = (path: string) => existsSync(mediaFile("avatars", path)!);
+    run("insert into legacy_members (legacy_id, email, full_name, photo_path) values ('L1', 'old@x.test', 'Olga Old', 'waiting-1/avatar-1.png'), ('L2', 'older@x.test', 'Pola Old', 'waiting-2/avatar-1.png')");
+    run("update profiles set avatar_path = ? where id = ?", `${ROSA}/avatar-1.png`, ROSA);
+    for (const [operation, input, path] of [
+      ["remove_imported_member", { id: "L1" }, "waiting-1/avatar-1.png"], ["remove_member_photo", { imported: "L2" }, "waiting-2/avatar-1.png"], ["remove_member_photo", { member: ROSA }, `${ROSA}/avatar-1.png`],
+    ] as const) {
+      writeMedia("avatars", path, TINY.png);
+      const cancelled = await cardFor(operation, input);
+      expect(file(path), `${operation} proposed`).toBe(true);
+      await decideProposal(ctx(), cancelled.id, "cancel");
+      expect(file(path), `${operation} cancelled`).toBe(true);
+      await confirm(await cardFor(operation, input));
+      expect(file(path), `${operation} confirmed`).toBe(false);
+    }
+    expect(get("select 1 from legacy_members where legacy_id = 'L1'")).toBeUndefined();
+  });
+
   it("takes a member's photo away on her card, never unseen: a new one since the card needs a new card", async () => {
     await refusedWith("remove_member_photo", { member: ROSA }, 409);
     run("insert into legacy_members (legacy_id, email, full_name) values ('L1', 'old@x.test', 'Olga Old')");
@@ -194,7 +214,7 @@ describe("imported records and messages", () => {
       const card = await cardFor("remove_member_photo", of);
       expect(card).toMatchObject("member" in of
         ? { target: "Member: Rosa Member <rosa@x.test>", rows: [{ label: "Photo", before: "On her profile", after: "Removed" }] }
-        : { target: "Imported member: Olga Old <old@x.test>", rows: [{ label: "Photo", before: "Waiting for her to sign up", after: "Removed" }] });
+        : { target: "Imported member: Olga Old <old@x.test>", rows: [{ label: "Photo", before: "Waiting for her first sign-in", after: "Removed" }] });
       await confirm(card);
       expect(photo()).toBeNull();
     }

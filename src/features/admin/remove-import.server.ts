@@ -39,5 +39,5 @@ export function removeImportedMember({ db, actor }: Ctx, input: unknown): void {
     logAudit(db, { actor: me.id, kind: "import.removed", subject: { type: "legacy_member", id }, detail: { spotlight_answers: answers, applications, notes, logged_actions: actions } });
     return row.photo_path;
   });
-  if (photo) dropWaitingPhotos([photo]);
+  if (photo) dropWaitingPhotos(db, [photo]);
 }

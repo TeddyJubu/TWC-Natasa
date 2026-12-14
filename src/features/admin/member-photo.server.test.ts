@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { tx } from "@/server/db";
 import { mediaFile, serveMedia } from "@/server/media";
 import { purgeUnverified, UNVERIFIED_DAYS } from "@/server/purge-unverified";
 import { beforeAccountDelete } from "@/server/account-delete";
@@ -186,6 +187,42 @@ describe("a photo for an imported member who hasn't signed up", () => {
     w.signUp(EMAIL, { verified: false });
     expect(() => setMemberPhoto(w.admin(), { imported: OLD }, TINY.png)).toThrow(expect.objectContaining({ message: SIGNED_UP_SINCE, status: 409 }));
     expect([waiting(), folders()]).toEqual([null, []]);
+  });
+
+  it("stays in sight and removable until she claims it: her account made, then confirmed, not signed in yet", () => {
+    for (const verified of [false, true]) {
+      const email = `${verified}@lifecycle.test`;
+      const record = `m-${email}`;
+      w.importMember(email);
+      setMemberPhoto(w.admin(), { imported: record }, TINY.png);
+      const path = waiting(record)!;
+      const id = w.signUp(email, { verified });
+      expect(adminMembers(w.admin()).find((m) => m.id === id)).toMatchObject({ avatar_path: null, waiting_photos: [{ imported: record, path }] });
+      expect(adminMembers(w.admin()).filter((m) => m.id !== id).every((m) => !m.waiting_photos.length)).toBe(true);
+      expect(sees(w.admin().actor!.id, path)).toBe(true);
+      expect(() => removeMemberPhoto(as(id), { imported: record, confirm: true })).toThrow(expect.objectContaining({ status: 403 }));
+      removeMemberPhoto(w.admin(), { imported: record, confirm: true });
+      expect([waiting(record), stored(path)]).toEqual([null, false]);
+      expect(adminMembers(w.admin()).find((m) => m.id === id)?.waiting_photos).toEqual([]);
+      w.verify(id);
+      claimPhoto(w.db, id);
+      expect(own(id)).toBeNull();
+      expect(() => removeMemberPhoto(w.admin(), { imported: record, confirm: true })).toThrow(expect.objectContaining({ message: NO_PHOTO, status: 409 }));
+    }
+  });
+
+  it("no file goes when the change it belongs to is rolled back: replaced, removed, or removed with her record", () => {
+    setMemberPhoto(w.admin(), { imported: OLD }, TINY.png);
+    setMemberPhoto(w.admin(), { member }, TINY.png);
+    const [hers, waits] = [own(member)!, waiting()!];
+    for (const change of [
+      () => setMemberPhoto(w.admin(), { member }, TINY.jpg), () => removeMemberPhoto(w.admin(), { member, confirm: true }),
+      () => setMemberPhoto(w.admin(), { imported: OLD }, TINY.jpg), () => removeMemberPhoto(w.admin(), { imported: OLD, confirm: true }),
+      () => removeImportedMember(w.admin(), { id: OLD, confirm: true }), () => beforeAccountDelete(w.db, { id: member, email: EMAIL }),
+    ]) {
+      tx(w.db, () => { change(); return null; }, "rollback");
+      expect([own(member), waiting(), stored(hers), stored(waits)]).toEqual([hers, waits, true, true]);
+    }
   });
 
   it("is replaced, and removed, with its file", () => {

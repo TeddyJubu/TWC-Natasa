@@ -16,7 +16,10 @@ vi.mock("./fns", async (orig) => ({
   removeMemberPhotoFn: async ({ data }: { data: Record<string, unknown> }) => {
     server.removed.push(data);
     await serverAnswer();
-    for (const row of [...server.members, ...server.imported] as { id: string; avatar_path: string | null }[]) if (row.id === (data.member ?? data.imported)) row.avatar_path = null;
+    for (const row of [...server.members, ...server.imported] as { id: string; avatar_path: string | null; waiting_photos?: { imported: string }[] }[]) {
+      if (row.id === (data.member ?? data.imported)) row.avatar_path = null;
+      if (data.imported) row.waiting_photos = row.waiting_photos?.filter((p) => p.imported !== data.imported);
+    }
   },
 }));
 vi.mock("@/app/api", () => ({
@@ -38,7 +41,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 import { photoPeople, suggestPerson } from "./member-photos";
 import { PhotosPanel } from "./PhotosPanel";
 
-const member = (id: string, full_name: string, over: Partial<AdminMember> = {}) => ({ id, full_name, email: `${id}@x.test`, status: "approved", avatar_path: null, ...over }) as AdminMember;
+const member = (id: string, full_name: string, over: Partial<AdminMember> = {}) => ({ id, full_name, email: `${id}@x.test`, status: "approved", avatar_path: null, waiting_photos: [], ...over }) as AdminMember;
 const imported = (id: string, full_name: string, over: Partial<ImportedMember> = {}) => ({ id, full_name, email: `${id}@old.test`, business: "", neighborhood: "", member_since: null, avatar_path: null, ...over }) as ImportedMember;
 const png = (name: string) => new File(["x"], name, { type: "image/png" });
 
@@ -175,6 +178,19 @@ describe("/admin/photos", () => {
     expect(await screen.findByText("Removed Bea Cole’s photo.")).toBeTruthy();
     expect(server.removed).toEqual([{ member: "u2", confirm: true }]);
     await waitFor(() => expect(within(row("Bea Cole")).queryByRole("button")).toBeNull());
+  });
+
+  it("shows the photo still waiting for a member who hasn't signed in, and takes it away", async () => {
+    server.members.push(member("u5", "Fay Moss", { status: "pending", waiting_photos: [{ imported: "L9", path: "waiting-9/avatar-1.png" }] }));
+    await open();
+    expect(screen.getByText("2 of 5 have one")).toBeTruthy();
+    const waits = within(row("Fay Moss")).getByRole("group", { name: "Photo waiting for Fay Moss" });
+    expect(waits.querySelector("img")?.getAttribute("src")).toBe("/media/avatars/waiting-9/avatar-1.png");
+    expect(within(row("Fay Moss")).getByLabelText("Add photo for Fay Moss")).toBeTruthy();
+    fireEvent.click(within(waits).getByRole("button", { name: "Remove the photo waiting for Fay Moss" }));
+    await waitFor(() => expect(within(row("Fay Moss")).queryByRole("group")).toBeNull());
+    expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Remove the photo waiting for Fay Moss?"));
+    expect(server.removed).toEqual([{ imported: "L9", confirm: true }]);
   });
 
   it("finds people by search and by whether they have a photo", async () => {

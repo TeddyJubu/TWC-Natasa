@@ -2,7 +2,7 @@
 // (0001 members-only directory, 0000/0001 self-only profile edits + protect_profile_fields).
 import type { MemberProfile } from "@/index";
 import type { Ctx } from "@/server/context.server";
-import { tx, type DB } from "@/server/db";
+import { afterCommit, tx, type DB } from "@/server/db";
 import { storeUploadedCover } from "@/server/covers";
 import { AccessError, requireAdmin, requireSession } from "@/server/guard";
 import { readsDirectory } from "@/server/entitlements";
@@ -178,7 +178,7 @@ export function storeImage(db: DB, ownerId: string, kind: ImageKind, bytes: Uint
     return { old: previous, row: db.prepare("select * from profiles where id = ?").get(ownerId) as ProfileRow };
   });
   // After the commit: a failed update never loses the file her card still shows.
-  if (old && old !== name) removeMedia("avatars", old);
+  if (old && old !== name) afterCommit(db, () => removeMedia("avatars", old));
   return toProfile(row);
 }
 
@@ -195,7 +195,8 @@ export function clearImage(db: DB, ownerId: string, kind: ImageKind, also?: () =
     also?.();
     return { old, row: db.prepare("select * from profiles where id = ?").get(ownerId) as ProfileRow };
   });
-  if (profile.old) removeMedia("avatars", profile.old);
+  const { old } = profile;
+  if (old) afterCommit(db, () => removeMedia("avatars", old));
   return toProfile(profile.row);
 }
 

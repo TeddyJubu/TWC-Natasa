@@ -306,7 +306,7 @@ test("admin activity lists what these flows did", async () => {
     /put Ruth Feldman \(Demo\)’s application back to pending/,
     /created an event/,
     /changed who an event is for/,
-    /removed the photo waiting for Olga Oldsite, who hadn’t signed up yet/,
+    /removed the photo waiting for Olga Oldsite/,
     new RegExp(`picked ${world.member(8).name.replace(/[()]/g, "\\$&")} for Monday Highlights`),
   ]) await expect(list.getByText(line).first()).toBeVisible();
 });

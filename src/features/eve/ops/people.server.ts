@@ -157,7 +157,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
   }),
 
   // Adding one is a file from the admin's own device (EVE_EXCEPTIONS); taking one away needs none.
-  remove_member_photo: write("people", "Remove a member's photo", "{ member } (her id from list_members) or { imported } (a record's id from list_imported_members); avatar_path there is null when she has none",
+  remove_member_photo: write("people", "Remove a member's photo", "{ member } (her id from list_members) or { imported } (a record's id from list_imported_members, or from a member's waiting_photos: a photo waiting until she signs in); avatar_path there is null when she has none",
     (c, i) => removeMemberPhoto(c, confirmed(i)), {
       destructive: true,
       card: {
@@ -168,7 +168,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           const imported = target.kind === "imported"
             ? db.prepare("select full_name as name, email from legacy_members where legacy_id = ?").get(target.id) as { name: string; email: string } : null;
           return card(imported ? `Imported member: ${who(imported.name, imported.email)}` : memberLabel(memberRow(db, target.id)), [
-            { label: "Photo", before: imported ? "Waiting for her to sign up" : "On her profile", after: "Removed" },
+            { label: "Photo", before: imported ? "Waiting for her first sign-in" : "On her profile", after: "Removed" },
           ], { notes: [
             imported ? "Her record stays as it is, without the photo." : "Her initials show instead. Nothing else on her profile changes, and she can add a photo herself.",
             "The photo can’t be restored from here.",
