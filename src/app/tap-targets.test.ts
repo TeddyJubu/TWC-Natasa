@@ -70,6 +70,15 @@ describe("tap targets on phones (390px)", () => {
     expect(value("twc-lexicon.css", ".lex-dialog-x", "width", false)).toBe("40px");
     expect(value("twc-lexicon.css", ".lex-dialog-x::after", "inset", false)).toBe("-2px");
   });
+  it("booking's month arrows and choices are 44px, and its day cells keep to their columns at 320px", () => {
+    const src = readFileSync(`${process.cwd()}/src/features/cal/booking-ui.tsx`, "utf8");
+    for (const name of ["Previous month", "Next month"]) expect(src).toMatch(new RegExp(`aria-label="${name}"[^>]*\\bmax-md:min-w-11\\b`));
+    // A choice's line is 22px of text (15px at 1.45) between 11px above and below.
+    expect(src).toContain('const CHECK = "twc-check max-sm:py-[11px]";');
+    expect(src).not.toContain('className="twc-check"');
+    // Square cells 44px tall are 44px wide too unless told otherwise: wider than a 320px phone's seventh, they covered the next day.
+    expect(value("twc-public.css", ".twc-daypick button", "width", true)).toBe("100%");
+  });
   it("Notifications' email choices and Add business logo carry the classes that make them 44px", () => {
     const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
     expect(src("features/notifications/NotificationPrefs.tsx")).toMatch(/<SelectControl aria-labelledby=\{id\} className="air-mode"/);
