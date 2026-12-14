@@ -52,7 +52,7 @@ export function GuestbookSection({ userId, approved, applied, no }: { userId: st
       {own && !own.open && <p className="text-sm text-app-muted"><LockedWording text={lockedWording("member", "guestbook")} /></p>}
       {own && own.open && (
         <div className="grid gap-5">
-          <div className="grid max-w-xs gap-1">
+          <div className="air-ask grid max-w-xs gap-1">
             <label htmlFor="guestbook-visibility" className="air-lbl">Who sees your Guestbook</label>
             <SelectControl id="guestbook-visibility" value={own.visibility} className={fieldClass} disabled={visibility.isPending}
               onValueChange={(v) => visibility.mutate(v as Visibility)}>
