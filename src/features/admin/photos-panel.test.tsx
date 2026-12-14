@@ -110,7 +110,8 @@ describe("/admin/photos", () => {
     expect(guard).toHaveBeenLastCalledWith(false, "the photos you chose");
     expect(revoked).toHaveLength(3);
     await waitFor(() => expect(screen.getByText("3 of 4 have one")).toBeTruthy());
-    expect(document.activeElement?.textContent).toBe("Saved 3 photos.");
+    // The page moves the focus on the next frame, after the line is drawn.
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Saved 3 photos."));
   });
 
   it("offers each person once, everyone but a declined account, by name or email", async () => {
