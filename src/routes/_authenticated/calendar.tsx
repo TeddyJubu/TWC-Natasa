@@ -100,14 +100,14 @@ function CalendarPage() {
           <section className="air-sec air-cal">
             {canRsvp && <CalendarTabs page="/calendar" />}
             {cal.isError && <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => void cal.refetch()} className="mb-6" />}
-            <div className={cn("mb-6", !categories && !cal.isError && "min-h-18")}><CategoryFilter categories={categories ?? []} value={category} onChange={setCategory} /></div>
+            <div className={cn("mb-6", !categories && !cal.isError && "min-h-18", categories?.length === 0 && "max-sm:hidden")}><CategoryFilter categories={categories ?? []} value={category} onChange={setCategory} /></div>
             {month
               ? <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle categories={categories} next={loaded && ahead.data ? ahead.data.events[0] ?? null : undefined} />
               : <MonthCalendarPlaceholder month={thisMonth} />}
             {cal.isPending ? <p role="status" className="mt-8 text-sm text-app-muted">Loading events…</p>
               : events.length > 0 && <div className="mt-10"><h2 className="sr-only">This month’s events</h2><EventList events={events} going={going} /></div>}
             {canRsvp && (
-              <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app" className="mt-14 max-w-3xl">
+              <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app" className={cn("mt-14 max-w-3xl", events.length > 0 ? "max-sm:mt-0" : "max-sm:mt-8")}>
                 <CalendarFeed userId={user.id} />
               </Letter>
             )}

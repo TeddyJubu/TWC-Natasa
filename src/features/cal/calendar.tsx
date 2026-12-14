@@ -190,7 +190,7 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
       </table>
       {empty && (
         <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sb-ink">
-          <p>{next === null ? `No events in ${title}, and none announced after it yet.` : `No events in ${title}.`}</p>
+          <p className="max-sm:text-pretty">{next === null ? `No events in ${title}, and none announced after it yet.` : `No events in ${title}.`}</p>
           {nextMonth && (
             <button type="button" className={BAR_BUTTON} onClick={() => { setOpenDay(null); onMonthChange(nextMonth); }}>
               Next event: {monthTitle(nextMonth, locale)}
