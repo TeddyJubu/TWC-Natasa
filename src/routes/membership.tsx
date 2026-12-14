@@ -29,17 +29,16 @@ const JOIN_STEPS = [
   { field: "twc-c-sky", title: "Welcome", text: "Every application is read by a person. We reply by email; once you’re approved, your member card, events and the members’ directory open to you." },
 ];
 
-function Table({ caption, head, rows }: { caption: string; head: string[]; rows: string[][] }) {
+/** On a phone each row stacks: its name, then one line per tier, labelled by `data-col` (.twc-ptable). The explicit roles
+ *  keep it a table for screen readers there, since `display` other than a table's drops them in some browsers. */
+function Table({ labelledBy, head, rows }: { labelledBy: string; head: string[]; rows: string[][] }) {
   return (
-    <div className="twc-ptable-wrap" tabIndex={0} role="region" aria-label={caption}>
-      <table className="twc-ptable">
-        <caption className="sr-only">{caption}</caption>
-        <thead><tr>{head.map((h, i) => <th key={h || i} scope="col">{h}</th>)}</tr></thead>
-        <tbody>{rows.map(([first, ...rest]) => (
-          <tr key={first}><th scope="row">{first}</th>{rest.map((c, i) => <td key={i}>{c}</td>)}</tr>
-        ))}</tbody>
-      </table>
-    </div>
+    <table role="table" aria-labelledby={labelledBy} className="twc-ptable">
+      <thead role="rowgroup"><tr role="row">{head.map((h) => <th key={h} role="columnheader" scope="col">{h}</th>)}</tr></thead>
+      <tbody role="rowgroup">{rows.map(([first, ...rest]) => (
+        <tr key={first} role="row"><th role="rowheader" scope="row">{first}</th>{rest.map((c, i) => <td key={head[i + 1]} role="cell" data-col={head[i + 1]}>{c}</td>)}</tr>
+      ))}</tbody>
+    </table>
   );
 }
 
@@ -65,12 +64,12 @@ function MembershipPage() {
         </section>
         <section className="twc-sec twc-sec--tight">
           <h2 id="includes-title" className="twc-h3 mb-5">What each tier includes</h2>
-          <Table caption="What each tier includes" head={["What she gets", "Guest", "Member", "Business"]} rows={INCLUDES} />
+          <Table labelledBy="includes-title" head={["What she gets", "Guest", "Member", "Business"]} rows={INCLUDES} />
           <p className="mt-4 text-[15px] text-sb-muted">Nonprofit: {usd(PRICE.nonprofit.year)} a year, with proof of status; gets Business benefits.</p>
         </section>
         <section className="twc-sec twc-sec--tight">
           <h2 id="events-title" className="twc-h3 mb-5">Events: included or ticketed</h2>
-          <Table caption="Events: included or ticketed" head={["Event", "Members", "Guests"]} rows={EVENTS} />
+          <Table labelledBy="events-title" head={["Event", "Members", "Guests"]} rows={EVENTS} />
         </section>
         <Facts id="founding-title" title="Founding members and upgrades" items={FOUNDING} />
         <Facts id="payment-title" title="Payment rules" items={PAYMENT} />

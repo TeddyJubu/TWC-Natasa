@@ -65,8 +65,8 @@ function Lockup() {
 }
 
 /**
- * `true` once the page's first section (the hero, `#main`'s first child with any height) has scrolled up under the header, so the sticky
- * header can shrink (`.twc-header--compact`, on every width). The compact header keeps its full height in the flow
+ * `true` once the page's first section (the hero, `#main`'s first child with any height) has scrolled up under the
+ * header, so the sticky header can shrink (`.twc-header--compact`, on every width). The compact header keeps its full height in the flow
  * (twc.css adds the difference as margin, at once), so the switch never moves the page; the threshold is always the
  * full header's height (re-read after a resize), so it can't flicker. A header with no height (as in jsdom) stays full.
  */
@@ -196,7 +196,8 @@ const CONSTELLATIONS = ["North Brooklyn", "Western Queens", "Brownstone Brooklyn
 
 /** Site footer, the canvas's `.twc-footer`: a giant "find your people." over four Plex Mono columns (the serif wordmark
  *  with the club's Instagram accounts under it, opening in a new tab, the five constellations, the Collective's pages, the small print). No legal links until the pages exist again
- *  (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns become one aligned two-column list (twc.css). The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
+ *  (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns become one aligned two-column list (twc.css).
+ *  The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
  *  PIN, its links load from the server while the PIN is on: a router Link would draw the unpublished site in the
  *  browser, past the PIN. Once SITE_PIN is unset they are router Links like any page's. */
 export function AppFooter({ bare = false }: { bare?: boolean }) {

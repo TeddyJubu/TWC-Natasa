@@ -136,6 +136,28 @@ test("on a 320px phone the footer is two aligned columns, each link a 44px targe
   expect(footer).toEqual({ columns: 2, small: 0, names: [22, 22, 22, 22, 22], pageFits: true });
 });
 
+// The experience tiles are 3:4.1 until their words need more; the photo or tile beside a taller one used to stay short and
+// leave a bare strip under it, and the notes sat against the description. At 320px the zip search keeps one line.
+test("on a phone the home page's tiles fill their rows, their words fit, and the zip search stays on one line", async ({ page }) => {
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 740 });
+    await open(page, "/");
+    const found = await page.evaluate(() => {
+      const box = (el: Element) => el.getBoundingClientRect();
+      const tiles = [...document.querySelectorAll(".twc-grid6 > .twc-tile")];
+      return {
+        tiles: tiles.length,
+        short: tiles.filter((t, i) => Math.abs(box(t).height - box(tiles[i % 2 ? i - 1 : i + 1]!).height) > 1).length,
+        spilling: tiles.filter((t) => t.matches("article") && (t.scrollWidth > t.clientWidth || [...t.querySelectorAll("h3")].some((h) => h.scrollWidth > h.clientWidth))).length,
+        touching: tiles.filter((t) => t.querySelector(".p") && box(t.querySelector(".p")!).top - box(t.querySelector(".h")!).bottom < 17).length,
+        findLine: Math.abs(box(document.querySelector(".twc-find input")!).bottom - box(document.querySelector(".twc-find__form button")!).bottom) < 2,
+        pageFits: document.documentElement.scrollWidth <= window.innerWidth,
+      };
+    });
+    expect(found, `${width}px`).toEqual({ tiles: 12, short: 0, spilling: 0, touching: 0, findLine: true, pageFits: true });
+  }
+});
+
 test("/join draws with no console error or CSP violation", async ({ page }) => {
   const problems = await watch(page);
   await open(page, "/join");

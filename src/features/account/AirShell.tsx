@@ -1,7 +1,7 @@
 // The members' frame for /feed, /directory, /calendar, /zoom and /account (DESIGN.md "Member pages"): the canvas's member
 // header — the lockup on the left; Feed, Directory, Calendar and My profile on the right, then her round avatar and
-// her flag (Member, or Admin) opening the account menu — the page, and the canvas footer. The admin pages keep
-// AppShell's sidebar.
+// her flag (Member, or Admin) opening the account menu (on a phone these sit beside the lockup, over the links) — the
+// page, and the canvas footer. The admin pages keep AppShell's sidebar.
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
@@ -50,12 +50,14 @@ export function AirShell({ page = "/account", admin, declined = false, name, ava
           {NAV.filter((l) => l.to !== "/directory" || flag).map((l) => (
             <Link key={l.to} to={l.to} aria-current={l.to === (page === "/zoom" ? "/calendar" : page) ? "page" : undefined} className={ring}>{l.label}</Link>
           ))}
+        </nav>
+        <div className="air-acts">
           <NotificationBell />
           <AccountMenu
             page={page} admin={admin} declined={declined} active={page === "/account" ? active : null} name={name} avatar={avatar} flag={flag}
             onSignOut={signOut}
           />
-        </nav>
+        </div>
       </header>
       {error && <p role="alert" className="mx-4 mb-3 px-4 py-3 text-sm text-danger shadow-[inset_0_0_0_1.5px_currentColor] lg:mx-10">{error}</p>}
       {children}

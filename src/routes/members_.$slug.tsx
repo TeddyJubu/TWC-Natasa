@@ -143,7 +143,7 @@ function MemberPage() {
           <section className="twc-sec" aria-labelledby="neighbors">
             <div className="twc-shead">
               <h2 id="neighbors" className="twc-h2 min-w-0">More neighbors from {card.neighborhood}</h2>
-              <Link to="/directory" className="twc-link inline-flex min-h-11 items-center font-plex text-xs uppercase leading-5 tracking-[0.08em]">
+              <Link to="/directory" className="twc-link inline-flex min-h-11 items-center gap-1.5 font-plex text-xs uppercase leading-5 tracking-[0.08em]">
                 See the directory <span aria-hidden>→</span>
               </Link>
             </div>
