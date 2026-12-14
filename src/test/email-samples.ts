@@ -12,6 +12,7 @@ import { cancelledMail, changedMail, rsvpMail, type EventFacts } from "@/feature
 import { invitationEmail } from "@/features/guest-invites/guest-invites.server";
 import { renewalEmail } from "@/features/billing/sweep.server";
 import { weeklyText } from "@/features/weekly/weekly-email.server";
+import { automationEmail, tagValues } from "@/features/automations/engine.server";
 import { contactEmail, eventConfirmation, eventRequestEmail, partnershipEmail } from "@/features/contact/contact.server";
 import { confirmationEmail } from "@/features/forms/forms.server";
 import { coffeeEmail } from "@/features/coffee/coffee.server";
@@ -103,6 +104,11 @@ The Women’s Collective
     opt("guestbook.waiting", "guestbook.waiting", guestbookWaitingMail(base, "Ana", "Bea"), "Bea"),
     opt("guestbook.approved", "guestbook.approved", guestbookApprovedMail(base, "Ana", "Cora"), "Cora"),
     opt("community.weekly_question", "community.weekly_question", { subject: "This week’s Lexicon question", text: weeklyText("Ana Lima", "What are you making this winter?", ["Bread", "Quilts", "Plans"]) }),
+    // An admin's own words in an automation (/admin/automations), as the engine fills its tags; these are a sample.
+    opt("automation.email", "automation.email", automationEmail({
+      subject: "Welcome to the Collective, {{first_name}}",
+      body: "Hi {{first_name}},\n\nYou’re in, and we’re so glad. Two things to do this week: add a portrait and say hello in the feed.\n\nYour account: {{account_link}}\n\nSee you soon,\nThe Women's Collective",
+    }, tagValues("Ana Lima"))),
     opt("community.new_member", "community.new_member", newMemberMail(base, "Ana", "Fay New", "Western Queens"), "Fay New"),
     opt("community.new_event", "community.new_event", newEventMail(base, "Ana", { title: "Winter walk", when: "Sat, Jan 9, 10:00 AM", slug: "winter-walk" }, "Western Queens")),
     s("summary.daily", null, ...pick(summaryMail(base, "Ana", "daily", items, [unsubscribeLine(ANA, "replies")]))),

@@ -25,6 +25,7 @@ import { waitingForTerms } from "@/features/billing/reconfirm.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { gmailOn } from "@/server/gmail";
 import { billingDecision } from "@/features/billing/start.server";
+import { APPROVED_SUBJECT, startRuns } from "@/features/automations/engine.server";
 import { awardedByMember } from "@/features/badges/badges.server";
 import type { AwardedBadge } from "@/features/badges/rules";
 import { tellHeadshotDecided } from "@/features/notifications/tell.server";
@@ -222,10 +223,12 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () 
     logAction(db, me.id, status, { application_id: id });
     retireContradicted(db, status, { applicationId: id, memberId: app.user_id });
     if (app.user_id) {
-      db.prepare("update profiles set status = ? where id = ? and status is not ? and status is not 'approved'").run(status, app.user_id, status);
+      const moved = db.prepare("update profiles set status = ? where id = ? and status is not ? and status is not 'approved'").run(status, app.user_id, status).changes > 0;
       if (status === "approved") prefillProfileFromApplication(db, app.user_id, { fromApproval: true });
       // Membership payments (slice B4): her start queued on approval, or her starts voided and subscription cancelled.
       billingDecision(db, app.user_id);
+      // Email automations that start when a member is approved: only when this decision made her one (never throws).
+      if (status === "approved" && moved) startRuns(db, "member.approved", { userId: app.user_id, subject: APPROVED_SUBJECT });
     }
     then?.();
   });
@@ -288,6 +291,8 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (appl
     }
     if (changed && status === "approved") prefillProfileFromApplication(db, id, { fromApproval: true });
     if (changed) billingDecision(db, id);
+    // Email automations that start when a member is approved (never throws; undo-decline makes her pending, so starts none).
+    if (changed && status === "approved") startRuns(db, "member.approved", { userId: id, subject: APPROVED_SUBJECT });
     if (changed) {
       // Every application of hers, not only the newest: an older one's welcome or decline must not arrive after this.
       retireContradicted(db, status, { memberId: id });

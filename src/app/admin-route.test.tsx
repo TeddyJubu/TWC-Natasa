@@ -212,8 +212,9 @@ describe("/admin", () => {
       ["applications", "People", ["Applications", "All members", "Photos", "Newsletter", "Monday Highlights", "Neighborhoods"]],
       ["bookings", "Calendar", ["Events", "Appointments", "Headshot bookings", "Zoom hosts"]],
       ["spotlight", "Forms", ["Forms", "Member reviews", "Spotlight answers", "Weekly question", "Guest waiver"]],
+      ["automations", "Inbox", ["Inbox", "Automations"]],
     ] as const)("/admin/%s sits under %s, with its area's pages as tabs", (section, area, tabs) => {
-      renderAdmin({}, [], sectionPage(section));
+      renderAdmin({}, [[["admin", "automations"], []]], sectionPage(section));
       expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([area]);
       const nav = screen.getByRole("navigation", { name: `${area} pages` });
       expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([...tabs]);
@@ -222,21 +223,19 @@ describe("/admin", () => {
       expect(within(main).getByRole("link", { name: area }).getAttribute("aria-current")).toBe("page");
     });
 
-    it("a one-page area has no tabs, and Admin activity has none either", () => {
-      renderAdmin({}, [], sectionPage("inbox"));
-      expect(screen.queryByRole("navigation", { name: "Inbox pages" })).toBeNull();
-      cleanup();
+    it("Admin activity is a page of its own, with no tabs", () => {
       renderAdmin({}, [], sectionPage("activity"));
+      expect(screen.queryByRole("navigation", { name: /pages$/ })).toBeNull();
       expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["Admin activity"]);
     });
 
-    it("the Inbox gets a Mail tab only while admin Mail (Gmail) is set up (design TWCN-17 §6)", () => {
+    it("the Inbox gets a Mail tab only while admin Mail (Gmail) is set up (design TWCN-17 §6); Automations is always there", () => {
       renderAdmin({ counts: { inbox: 0, applications: 0, reviews: 0, bookings: 0, mail: true } }, [], sectionPage("inbox"));
       const tabs = screen.getByRole("navigation", { name: "Inbox pages" });
-      expect(within(tabs).getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([["Inbox", "/admin/inbox"], ["Mail", "/admin/mail"]]);
+      expect(within(tabs).getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([["Inbox", "/admin/inbox"], ["Mail", "/admin/mail"], ["Automations", "/admin/automations"]]);
       cleanup();
       renderAdmin({ counts: { inbox: 0, applications: 0, reviews: 0, bookings: 0, mail: false } }, [], sectionPage("inbox"));
-      expect(screen.queryByRole("navigation", { name: "Inbox pages" })).toBeNull();
+      expect(within(screen.getByRole("navigation", { name: "Inbox pages" })).getAllByRole("link").map((l) => l.textContent)).toEqual(["Inbox", "Automations"]);
     });
 
     it("Home shows a card only for what waits, and a failed list is never read as nothing waiting", async () => {

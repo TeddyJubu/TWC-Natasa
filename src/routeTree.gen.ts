@@ -103,6 +103,7 @@ import { Route as ApiGatheringsUidRsvpRouteImport } from './routes/api/gathering
 import { Route as ApiGatheringsUidRsvpLinkRouteImport } from './routes/api/gatherings.$uid.rsvp-link'
 import { Route as ApiGatheringsUidWaitlistRouteImport } from './routes/api/gatherings.$uid.waitlist'
 import { Route as ApiTicketsUidCheckoutRouteImport } from './routes/api/tickets.$uid.checkout'
+import { Route as AuthenticatedAdminAdminAutomationsAutomationIdRouteImport } from './routes/_authenticated/_admin/admin_.automations.$automationId'
 import { Route as AuthenticatedAdminAdminEventsUidRouteImport } from './routes/_authenticated/_admin/admin_.events.$uid'
 import { Route as AuthenticatedAdminAdminEventsNewRouteImport } from './routes/_authenticated/_admin/admin_.events.new'
 import { Route as AuthenticatedAdminAdminFormsIndexRouteImport } from './routes/_authenticated/_admin/admin_.forms.index'
@@ -583,6 +584,12 @@ const ApiTicketsUidCheckoutRoute = ApiTicketsUidCheckoutRouteImport.update({
   path: '/api/tickets/$uid/checkout',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedAdminAdminAutomationsAutomationIdRoute =
+  AuthenticatedAdminAdminAutomationsAutomationIdRouteImport.update({
+    id: '/admin_/automations/$automationId',
+    path: '/admin/automations/$automationId',
+    getParentRoute: () => AuthenticatedAdminRouteRoute,
+  } as any)
 const AuthenticatedAdminAdminEventsUidRoute =
   AuthenticatedAdminAdminEventsUidRouteImport.update({
     id: '/admin_/events/$uid',
@@ -707,6 +714,7 @@ export interface FileRoutesByFullPath {
   '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
   '/api/tickets/$uid/checkout': typeof ApiTicketsUidCheckoutRoute
+  '/admin/automations/$automationId': typeof AuthenticatedAdminAdminAutomationsAutomationIdRoute
   '/admin/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/admin/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
   '/admin/forms/$formId': typeof AuthenticatedAdminAdminFormsFormIdRoute
@@ -806,6 +814,7 @@ export interface FileRoutesByTo {
   '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
   '/api/tickets/$uid/checkout': typeof ApiTicketsUidCheckoutRoute
+  '/admin/automations/$automationId': typeof AuthenticatedAdminAdminAutomationsAutomationIdRoute
   '/admin/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/admin/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
   '/admin/forms/$formId': typeof AuthenticatedAdminAdminFormsFormIdRoute
@@ -908,6 +917,7 @@ export interface FileRoutesById {
   '/api/gatherings/$uid/rsvp-link': typeof ApiGatheringsUidRsvpLinkRoute
   '/api/gatherings/$uid/waitlist': typeof ApiGatheringsUidWaitlistRoute
   '/api/tickets/$uid/checkout': typeof ApiTicketsUidCheckoutRoute
+  '/_authenticated/_admin/admin_/automations/$automationId': typeof AuthenticatedAdminAdminAutomationsAutomationIdRoute
   '/_authenticated/_admin/admin_/events/$uid': typeof AuthenticatedAdminAdminEventsUidRoute
   '/_authenticated/_admin/admin_/events/new': typeof AuthenticatedAdminAdminEventsNewRoute
   '/_authenticated/_admin/admin_/forms/$formId': typeof AuthenticatedAdminAdminFormsFormIdRoute
@@ -1009,6 +1019,7 @@ export interface FileRouteTypes {
     | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
     | '/api/tickets/$uid/checkout'
+    | '/admin/automations/$automationId'
     | '/admin/events/$uid'
     | '/admin/events/new'
     | '/admin/forms/$formId'
@@ -1108,6 +1119,7 @@ export interface FileRouteTypes {
     | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
     | '/api/tickets/$uid/checkout'
+    | '/admin/automations/$automationId'
     | '/admin/events/$uid'
     | '/admin/events/new'
     | '/admin/forms/$formId'
@@ -1209,6 +1221,7 @@ export interface FileRouteTypes {
     | '/api/gatherings/$uid/rsvp-link'
     | '/api/gatherings/$uid/waitlist'
     | '/api/tickets/$uid/checkout'
+    | '/_authenticated/_admin/admin_/automations/$automationId'
     | '/_authenticated/_admin/admin_/events/$uid'
     | '/_authenticated/_admin/admin_/events/new'
     | '/_authenticated/_admin/admin_/forms/$formId'
@@ -1963,6 +1976,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTicketsUidCheckoutRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/_admin/admin_/automations/$automationId': {
+      id: '/_authenticated/_admin/admin_/automations/$automationId'
+      path: '/admin/automations/$automationId'
+      fullPath: '/admin/automations/$automationId'
+      preLoaderRoute: typeof AuthenticatedAdminAdminAutomationsAutomationIdRouteImport
+      parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
     '/_authenticated/_admin/admin_/events/$uid': {
       id: '/_authenticated/_admin/admin_/events/$uid'
       path: '/admin/events/$uid'
@@ -2004,6 +2024,7 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedAdminRouteRouteChildren {
   AuthenticatedAdminAdminRoute: typeof AuthenticatedAdminAdminRoute
   AuthenticatedAdminAdminSectionRoute: typeof AuthenticatedAdminAdminSectionRoute
+  AuthenticatedAdminAdminAutomationsAutomationIdRoute: typeof AuthenticatedAdminAdminAutomationsAutomationIdRoute
   AuthenticatedAdminAdminEventsUidRoute: typeof AuthenticatedAdminAdminEventsUidRoute
   AuthenticatedAdminAdminEventsNewRoute: typeof AuthenticatedAdminAdminEventsNewRoute
   AuthenticatedAdminAdminFormsFormIdRoute: typeof AuthenticatedAdminAdminFormsFormIdRoute
@@ -2014,6 +2035,8 @@ const AuthenticatedAdminRouteRouteChildren: AuthenticatedAdminRouteRouteChildren
   {
     AuthenticatedAdminAdminRoute: AuthenticatedAdminAdminRoute,
     AuthenticatedAdminAdminSectionRoute: AuthenticatedAdminAdminSectionRoute,
+    AuthenticatedAdminAdminAutomationsAutomationIdRoute:
+      AuthenticatedAdminAdminAutomationsAutomationIdRoute,
     AuthenticatedAdminAdminEventsUidRoute:
       AuthenticatedAdminAdminEventsUidRoute,
     AuthenticatedAdminAdminEventsNewRoute:

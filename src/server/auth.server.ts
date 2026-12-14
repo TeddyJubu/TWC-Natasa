@@ -15,6 +15,7 @@ import { assertStillProven, beforeVerification, confirming } from "./confirm-ema
 import { sessionProof } from "./guard";
 import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
+import { startIfNewlyApproved } from "@/features/automations/engine.server";
 import { claimForAccount } from "@/features/members/claim";
 import { claimPhoto } from "@/features/members/claim-photo";
 import { NAME_MAX } from "@/features/members/profile-name";
@@ -34,6 +35,9 @@ type Late = { internalAdapter: { updateUser(id: string, data: { emailVerified: b
 function claimAtSignIn(db: DB, userId: string): void {
   try {
     claimForAccount(db, userId);
+    // The welcome automations of a member whom an approved application (not an imported record) has just made one at
+    // sign-up: the database's sign-up triggers and the claim approve her without passing reviewApplication. Once only.
+    startIfNewlyApproved(db, userId);
     // A card saved under an application she had before her account (membership payments): her start, when owed.
     void import("@/features/billing/start.server").then(({ startIfOwed }) => startIfOwed(db, userId, "sign-in")).catch((error: unknown) => {
       console.error("[billing] start check failed at sign-in:", error instanceof Error ? error.name : "error");

@@ -18,7 +18,7 @@ const ERASED = [
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
   "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "zoom_hosts", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off", "notification_prefs", "notifications", "notification_digest", "event_reminders", "push_subscriptions", "push_outbox",
   "event_tickets", "gmail_messages",
-  "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges",
+  "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges", "automation_runs", "automation_steps",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -33,6 +33,8 @@ const NO_PERSON = [
   "billing_events", "billing_reminders", "weekly_questions", "guest_waiver", "stripe_refunds_seen",
   // Admin Mail's connection (the club's Gmail account) and an admin's Connect in flight: an admin is never erased.
   "gmail_state", "gmail_connects",
+  // Email automations an admin drew, and their saved versions: the admins' own; a member's runs are erased.
+  "automations", "automation_versions",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -163,6 +165,11 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into article_lifts (member_id, month) values (?, '2026-12')`, id);
   run(`insert into star_of_the_month (month, user_id) values (?, ?)`, `2026-${String(++starMonths).padStart(2, "0")}`, id);
   run(`insert into member_badges (user_id, badge) values (?, 'host')`, id);
+  // Email automations (0077): her run of an admin's automation and its history, gone with her account (cascade).
+  run(`insert into automations (id, name, graph, created_at, updated_at) values ('auto-1', 'Welcome', '{"nodes":[],"edges":[]}', 0, 0) on conflict do nothing`);
+  run(`insert into automation_versions (automation_id, version, graph, created_at) values ('auto-1', 1, '{"nodes":[],"edges":[]}', 0) on conflict do nothing`);
+  const automationRun = mark(one(`insert into automation_runs (id, automation_id, version, user_id, trigger_kind, subject_ref, node_id, status, due_at, started_at, updated_at) values (?, 'auto-1', 1, ?, 'member.approved', 'approved', 't', 'waiting', 0, 0, 0) returning id`, `run-${id}`, id));
+  run(`insert into automation_steps (run_id, node_id, outcome, at) values (?, 't', 'started', 0)`, automationRun);
   return marks;
 }
 

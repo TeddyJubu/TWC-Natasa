@@ -62,6 +62,10 @@ import {
 import { setWeeklyEmail, weeklyEmailSetting } from "@/features/weekly/weekly-email.server";
 import { changeMail, connectGmail, disconnectGmail, mailOverview, openMail, replyMail, replyToInbox } from "@/features/mail/mail.server";
 import { gmailAttachmentRequest } from "@/features/mail/routes.server";
+import {
+  automationOptions, automationRuns, createAutomation, deleteAutomation, duplicateAutomation, enrollMembers, getAutomation, listAutomations, memberChoices,
+  saveAutomation, sendTestEmail, setAutomationStatus, stopRun,
+} from "@/features/automations/automations.server";
 import { GMAIL_ENV } from "@/test/fake-gmail";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -1311,6 +1315,7 @@ async function serverFunctionNames(): Promise<string[]> {
     import("@/features/admin/approval-email"), import("@/features/member-links/fns"), import("@/features/forms/fns"),
     import("@/features/calendar-feed/fns"), import("@/features/lexicon/fns"), import("@/features/guestbook/fns"), import("@/features/weekly/fns"), import("@/features/introductions/fns"), import("@/features/coffee/fns"), import("@/features/highlights/fns"),
     import("@/features/membership/fns"), import("@/features/market/fns"), import("@/features/articles/fns"), import("@/features/guest-invites/fns"), import("@/features/leads/fns"),
+    import("@/features/automations/fns"),
   ]);
   return modules.flatMap((m) => Object.keys(m));
 }
@@ -1328,6 +1333,34 @@ describe("own profile: hasApplication", () => {
     expect(ownProfile(as(H))!.hasApplication).toBe(true);
     expect(ownProfile(as(C))!.hasApplication).toBe(false);
     throwsAccess(() => ownProfile(anon()));
+  });
+});
+
+// Email automations (migration 0077): admins only. Nobody else lists, reads, draws, switches on, enrolls into or tests
+// one, and nothing is written or mailed for them.
+describe("email automations", () => {
+  it("refuses anon, a pending and an approved member every function, and an admin passes", () => {
+    const { id: automation } = createAutomation(as(A), { name: "Policy check" });
+    const graph = { nodes: [{ id: "t", kind: "trigger", x: 0, y: 0, config: { trigger: "manual" } }], edges: [] };
+    const before = get<{ n: number }>("select (select count(*) from automations) + (select count(*) from outbox) + (select count(*) from automation_runs) as n").n;
+    for (const who of [anon(), as(C), as(B)]) {
+      throwsAccess(() => listAutomations(who));
+      throwsAccess(() => getAutomation(who, { id: automation }));
+      throwsAccess(() => automationOptions(who));
+      throwsAccess(() => createAutomation(who, { name: "Mine" }));
+      throwsAccess(() => saveAutomation(who, { id: automation, name: "Mine", graph }));
+      throwsAccess(() => setAutomationStatus(who, { id: automation, on: true }));
+      throwsAccess(() => duplicateAutomation(who, { id: automation }));
+      throwsAccess(() => deleteAutomation(who, { id: automation }));
+      throwsAccess(() => automationRuns(who, { id: automation }));
+      throwsAccess(() => stopRun(who, { runId: "r" }));
+      throwsAccess(() => memberChoices(who, { q: "Member" }));
+      throwsAccess(() => enrollMembers(who, { id: automation, memberIds: [B] }));
+      throwsAccess(() => sendTestEmail(who, { subject: "S", body: "B" }));
+    }
+    expect(get<{ n: number }>("select (select count(*) from automations) + (select count(*) from outbox) + (select count(*) from automation_runs) as n").n).toBe(before);
+    expect(listAutomations(as(A)).map((a) => a.id)).toContain(automation);
+    deleteAutomation(as(A), { id: automation });
   });
 });
 

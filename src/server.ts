@@ -5,6 +5,7 @@ import { authSecret, checkProductionEnv } from "@/server/secret";
 import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
 import { startOutbox } from "@/server/outbox";
+import { startAutomations } from "@/features/automations/engine.server";
 import { startPush } from "@/server/push";
 import { startBillingJobs } from "@/features/billing/jobs.server";
 import { startOneOffWork } from "@/features/one-off/purposes.server";
@@ -33,6 +34,9 @@ checkProductionEnv();
 checkDemoBeforeLaunch(getDb());
 // The one outbox worker of this process (audit section 4.4): what is due goes out, a restart's unfinished send is taken back.
 startOutbox(getDb());
+// Email automations' worker (admin, /admin/automations): each minute, the due runs of automations that are on take their
+// next steps, their emails handed to the outbox above through notify().
+startAutomations(getDb());
 // Browser push's worker (TWCN-19): what notify() queued goes out outside quiet hours; only while the VAPID_* settings are set.
 startPush(getDb());
 // Membership payments' calls to Stripe, queued by decisions and webhooks; only while PAYMENTS_ENABLED.

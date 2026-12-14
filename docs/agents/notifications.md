@@ -18,6 +18,7 @@ These rules bind every change in this area exactly as AGENTS.md's do; AGENTS.md 
   - **Retention.** Rows go after `BELL_KEEP_DAYS` (90), read or not (`startBellPrune`, at start and daily), and with her account.
   - **What the bell misses.** A sweep that picks recipients by their email choice (the weekly question) rings only those it mails.
 - The Zoom calendar's kinds (`docs/agents/cal-events.md`) are ordinary ones, not `new`, so they send whatever `NOTIFY_NEW` says: `zoom.decided` (Events, `required`: the club's answer to her own request is emailed even with Events off), `admin.zoom_host` and `admin.zoom_withdrawn` (Needs a decision).
+- `automation.email` (Community; `docs/agents/admin.md`, "Email automations") is an admin's own words from one of her automations: not `new` (switching the automation on is its approval), no bell (it would ring with her email off and say nothing she could open) and `summary: false` (the automation's waits are its timing), so a member whose Community choice is the weekly summary gets it at once and one who turned Community off is `skipped`.
 - **The new notifications and the summaries (PR 3).** Every kind added with PR 3 is `new: true` in `KINDS`, and all of them stay off until the owner approves their wording. While `NOTIFY_NEW` is not `on` (`newNotificationsOn()`):
   - such a kind sends nothing and rings no bell;
   - the page shows today's groups, modes and descriptions;
