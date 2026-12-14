@@ -29,7 +29,7 @@ const LINES: Record<string, [line: string, links: [words: string, href: string][
     ["Your full profile and card", [["Fill in your profile", "/account"]]],
     ["Unlimited news feed posts, one article a month", [["the news feed", "/feed"], ["an article", "/my-articles?edit=new"]]],
     ["Member price on workshops and panels", [["panels and workshops", "/events"], ["panel topic", "/events/propose"]]],
-    ["Bring a guest to a Coffee Connection or happy hour", [["Invite", "/events"]]],
+    ["Bring a guest to a Coffee Connection or happy hour", [["Invite", "/calendar"]]],
   ],
   Business: [
     ["Everything in Member, in every constellation", [["see what’s on", "/events"]]],
@@ -37,7 +37,7 @@ const LINES: Record<string, [line: string, links: [words: string, href: string][
     ["Citywide directory search", [["the whole directory", "/directory"]]],
     ["Gold ribbon, placed first in search, lead form and profile stats", [["your account", "/account#leads"]]],
     ["A guaranteed yearly spotlight: newsletter, Instagram and a short reel", [["your profile", "/account#lexicon"]]],
-    ["4 free workshop tickets a year", [["workshops", "/events"]]],
+    ["4 free workshop tickets a year", [["ask us", "/contact"]]],
     ["One headshot refresh a year", [["Ask for a session", "/account#headshot"]]],
     ["15% off Collective Services", []], // nowhere on the site to ask for them yet
   ],
