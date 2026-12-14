@@ -478,9 +478,9 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         </>
       )}
       <Toggle label="Show who’s coming" description="First names on the public page." checked={d.showAttendees} onCheckedChange={(on) => set("showAttendees", on)} />
-      {/* On phones Save stays at the window's foot for as long as the form is in view, beside the Eve button, with what
+      {/* On phones Save stays at the window's foot for as long as the form is in view, with what
           stops it right above. `bg-`: a Card's rows take the side padding off a form's direct children without one. */}
-      <div className="flex flex-col items-start gap-5 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-4 max-sm:gap-3 max-sm:border-t max-sm:border-ink max-sm:bg-sb-ground max-sm:px-4 max-sm:py-4">
+      <div className="flex flex-col items-start gap-5 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-5 max-sm:gap-3 max-sm:border-t max-sm:border-ink max-sm:bg-sb-ground max-sm:px-5 max-sm:py-4">
         {moved && (
           <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
             <p className="text-sm"><strong>This event changed since you opened it.</strong> What you typed is still here, and saving it would undo that change. Copy anything you want to keep, then load the latest.</p>
