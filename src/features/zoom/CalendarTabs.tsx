@@ -7,7 +7,7 @@ const TABS = [{ to: "/calendar", label: "Events" }, { to: "/zoom", label: "Zooms
 
 export function CalendarTabs({ page }: { page: (typeof TABS)[number]["to"] }) {
   return (
-    <nav aria-label="Calendars" className="mb-8 flex flex-wrap gap-x-5 border-b border-air-line">
+    <nav aria-label="Calendars" className="mb-5 flex flex-wrap gap-x-5 border-b border-air-line sm:mb-8">
       {TABS.map(({ to, label }) => (
         <Link
           key={to} to={to} aria-current={to === page ? "page" : undefined}

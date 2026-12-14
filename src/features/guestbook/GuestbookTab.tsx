@@ -87,7 +87,7 @@ function Note({ note: n, onRemove }: { note: GuestbookNote; onRemove?: () => voi
     <li className="grid gap-1 border-t border-ink/15 pt-3">
       <p className="whitespace-pre-line">{n.body}</p>
       <p className="text-sm text-app-muted">
-        {n.writer.slug ? <Link to="/members/$slug" params={{ slug: n.writer.slug }} className={linkClass}>{n.writer.name}</Link> : n.writer.name}
+        {n.writer.slug ? <Link to="/members/$slug" params={{ slug: n.writer.slug }} className={cn(linkClass, "twc-hit")}>{n.writer.name}</Link> : n.writer.name}
         {" · "}{when(n.at)}
         {onRemove && <> {" · "}<button type="button" className={linkClass} onClick={onRemove}>Remove</button></>}
       </p>

@@ -726,7 +726,7 @@ describe("/account", () => {
 
     it("on phones each member header link is a 44px tap target (A7)", () => {
       const css = readFileSync(resolve(process.cwd(), "src/app/twc-app.css"), "utf8");
-      const phone = /@media \(max-width: 640px\) \{\s*\.air-nav > a \{([^}]*)\}/.exec(css)?.[1] ?? "";
+      const phone = /@media \(max-width: 1100px\) \{\s*\.air-top \{[^@]*?\.air-nav > a \{([^}]*)\}/.exec(css)?.[1] ?? ""; // landscape phones too
       expect(phone).toMatch(/min-height: 44px/);
       expect(phone).toMatch(/min-width: 44px/);
     });

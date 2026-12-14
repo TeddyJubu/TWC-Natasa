@@ -140,8 +140,9 @@ describe("/ (home): members come only from the roster", () => {
     renderWithQueries(<Page />, withRoster(ROSTER));
     const region = screen.getByRole("region", { name: "North Brooklyn member profiles" });
     expect(region.tabIndex).toBe(0);
-    expect(screen.getAllByRole("button", { name: "Next profiles" })).toHaveLength(5);
-    expect(screen.getAllByRole("button", { name: "Previous profiles" })).toHaveLength(5);
+    // Western Queens has one card here, so nothing to turn to: no buttons that do nothing.
+    const turns = bandsOf(document.body).map((d) => ["Previous profiles", "Next profiles"].map((name) => within(d as HTMLElement).queryAllByRole("button", { name }).length));
+    expect(turns).toEqual([[1, 1], [0, 0], [1, 1], [1, 1], [1, 1]]);
   });
 
   it("the member strip shows roster portraits with name and role · neighborhood, both areas in turn, and opens the directory once", () => {
