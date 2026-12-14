@@ -1,8 +1,10 @@
 import * as React from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import * as K from "@/index";
 import { demoMembers } from "@/showcase/demo-members";
 import { Shell, Specimen } from "@/showcase/Shell";
+import { GROUPS, library } from "@/showcase/library";
+import type { Entry } from "@/showcase/library-kit";
 import { previewHead, previewOnly } from "@/showcase/preview-only";
 import hero from "@/assets/photography/hero.jpg";
 import p1 from "@/assets/photography/portrait-1.jpg";
@@ -200,21 +202,54 @@ function SpecimenApplication() {
   );
 }
 
+/** One component of the library: what it is for, the file to change, and every state. */
+function LibraryEntry({ entry }: { entry: Entry }) {
+  return (
+    <section id={entry.id} data-specimen={entry.id} className="flex min-w-0 scroll-mt-8 flex-col gap-6">
+      <header className="flex flex-col gap-1.5">
+        <h2 className="font-display text-3xl">{entry.name}</h2>
+        <p className="max-w-prose text-ink-muted">{entry.use}</p>
+        <code className="text-xs text-ink-muted">{entry.source}</code>
+      </header>
+      {entry.render()}
+    </section>
+  );
+}
+
+const navLink = "rounded-xl px-3 py-1.5 text-sm text-ink-muted transition-[transform,background-color,color] duration-300 ease-[var(--ease-snap)] hover:translate-x-1 hover:bg-surface hover:text-ink motion-reduce:transform-none";
+
+/** `?c=<id>` is one component alone; without it, the whole library, then the older design-system parts under it. */
 function Components() {
   const [q, setQ] = React.useState("");
-  const shown = sections.filter((s) => s.name.toLowerCase().includes(q.toLowerCase()));
+  const { href } = useLocation();
+  const alone = new URLSearchParams(href.split("#")[0]!.split("?")[1]).get("c");
+  const found = (name: string) => name.toLowerCase().includes(q.toLowerCase());
+  const shown = alone ? library.filter((e) => e.id === alone) : library.filter((e) => found(e.name));
+  const older = alone ? [] : sections.filter((s) => found(s.name));
   return (
     <Shell>
       <ConfirmHost />
-      <div className="grid gap-10 md:grid-cols-[13rem_1fr]">
-        <aside className="md:sticky md:top-8 md:self-start">
+      <div className="grid gap-10 md:grid-cols-[13rem_minmax(0,1fr)]">
+        <aside className="md:sticky md:top-8 md:max-h-[calc(100dvh-4rem)] md:self-start md:overflow-y-auto">
           <K.Input aria-label="Search components" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} className="h-11" />
-          <nav className="mt-4 flex flex-col">
-            {shown.map((s) => <a key={s.name} href={`#${s.name}`} className="rounded-xl px-3 py-1.5 text-sm text-ink-muted transition-[transform,background-color,color] duration-300 ease-[var(--ease-snap)] hover:translate-x-1 hover:bg-surface hover:text-ink motion-reduce:transform-none">{s.name}</a>)}
+          <nav aria-label="Components" className="mt-4 flex flex-col">
+            {GROUPS.map((group) => {
+              const entries = library.filter((e) => e.group === group && found(e.name));
+              return entries.length > 0 && (
+                <React.Fragment key={group}>
+                  <p className="mt-4 px-3 pb-1 text-xs text-ink-muted">{group}</p>
+                  {entries.map((e) => <a key={e.id} href={`?c=${e.id}`} aria-current={e.id === alone || undefined} className={K.cn(navLink, "aria-[current]:bg-surface aria-[current]:text-ink")}>{e.name}</a>)}
+                </React.Fragment>
+              );
+            })}
+            {alone ? <a href="/components" className={K.cn(navLink, "mt-4 underline")}>Show everything</a> : <p className="mt-4 px-3 pb-1 text-xs text-ink-muted">Older design system</p>}
+            {older.map((s) => <a key={s.name} href={`#${s.name}`} className={navLink}>{s.name}</a>)}
           </nav>
         </aside>
         <div className="flex min-w-0 flex-col gap-16">
-          {shown.map((s) => (
+          {shown.map((e) => <LibraryEntry key={e.id} entry={e} />)}
+          {alone && shown.length === 0 && <p>No component is called “{alone}”.</p>}
+          {older.map((s) => (
             <section key={s.name} id={s.name} className="motion-scroll-reveal flex scroll-mt-8 flex-col gap-6">
               <K.Heading size="title">{s.name}</K.Heading>
               {s.render()}

@@ -57,6 +57,11 @@ export default tseslint.config(
     files: ["src/features/eve/genui/**/*.{ts,tsx}"],
     rules: { "react-hooks/rules-of-hooks": "off", "react-refresh/only-export-components": "off" },
   },
+  // A specimen file's default export is its entry; its small demos stay beside it.
+  {
+    files: ["src/showcase/library/*.tsx"],
+    rules: { "react-refresh/only-export-components": "off" },
+  },
   // Boundary (a): design-system source may only import from itself (attach copies only that subtree).
   {
     files: ["src/design-system/**/*.{ts,tsx}"],

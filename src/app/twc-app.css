@@ -12,7 +12,6 @@
 .app-ground aside { scrollbar-width: thin; }
 .app-ground ::selection { background: var(--color-sb-lime); color: var(--color-sb-ink); }
 .app-ground .twc-notice__title { font: 400 20px/1.1 var(--font-serif); letter-spacing: -0.01em; }
-.app-ground .twc-btn { font: 600 14px/20px var(--font-sans); letter-spacing: 0; text-transform: none; }
 .app-ground .twc-chip { font: 500 12px/18px var(--font-sans); letter-spacing: 0; text-transform: none; }
 /* Fields: the canvas pill with a 1.5px ink edge (a textarea keeps square corners), a 2px focus ring. */
 .app-ground .twc-input { min-height: 44px; padding: 10px 16px; border: 0; border-radius: var(--twc-radius-pill); background: var(--color-sb-paper); font-size: 15px; box-shadow: inset 0 0 0 1.5px var(--color-sb-ink); }
@@ -150,22 +149,8 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 .air-bell-panel time { font-size: 12px; font-weight: 400; }
 .air-bell-note { padding: 14px 16px; font-size: 14px; }
 .air-bell-foot { display: flex; flex-shrink: 0; align-items: center; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--bl-air-rule); font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
-.air-icon-btn { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); transition: background-color var(--twc-press-dur), scale var(--twc-press-dur) var(--twc-ease); }
-.air-icon-btn:hover:not(:disabled) { background: var(--bl-air-tint); }
-.air-icon-btn:active:not(:disabled) { scale: 0.97; }
 
-/* ---- Buttons: the canvas pill. Ink fill is the page's primary action; outline otherwise; wine destroys. ---- */
-.air-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 22px; border-radius: var(--twc-radius-pill); font: 600 14px/1.2 var(--font-sans); white-space: nowrap; transition: background-color 200ms var(--twc-ease), color 200ms var(--twc-ease), scale var(--twc-press-dur) var(--twc-ease); }
-.air-btn:active:not(:disabled) { scale: 0.97; }
-.air-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.air-btn--navy { background: var(--bl-air-navy); color: var(--bl-air-paper); box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); }
-.air-btn--navy:hover:not(:disabled) { background: #333; }
-.air-btn--wine { background: var(--bl-air-red); color: #fff; box-shadow: inset 0 0 0 1.5px var(--bl-air-red); }
-.air-btn--line { box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); }
-/* Only where a pointer hovers: on a phone the last button tapped would stay filled. */
-@media (hover: hover) { .air-btn--line:hover:not(:disabled) { background: var(--bl-air-navy); color: var(--bl-air-paper); } }
-.air-btn--sm { min-height: 36px; padding: 0 16px; font-size: 13px; }
-.air-btn svg { width: 15px; height: 15px; }
+/* Buttons are the component library's: src/ui/button.css. */
 
 /* ---- Sections (Letter / Card): a hairline ink rule over each, a mono index, a heavy condensed title ---- */
 .air-grid { display: grid; gap: 40px; margin-top: 32px; }
@@ -452,8 +437,6 @@ a.air-entry-name:hover { text-decoration: underline; }
 .air-like-dots i:nth-child(5) { --px: -16px; --py: 9px; } .air-like-dots i:nth-child(6) { --px: -16px; --py: -9px; }
 @keyframes air-like-pop { 0% { transform: scale(1); } 30% { transform: scale(0.82); } 100% { transform: scale(1); } }
 @keyframes air-like-burst { 0% { opacity: 0; transform: translate(0, 0) scale(0.4); } 20% { opacity: 1; transform: translate(calc(var(--px) * 0.25), calc(var(--py) * 0.25)) scale(1); } 100% { opacity: 0; transform: translate(var(--px), var(--py)) scale(0.6); } }
-.air-icon-btn--sm { width: 36px; height: 36px; flex-shrink: 0; box-shadow: none; color: var(--bl-air-muted); }
-.air-icon-btn--sm:hover:not(:disabled) { color: var(--bl-air-navy); }
 
 /* Replies: a stone sub-panel under the post, then a pill field and a round send button (canvas .chatin). */
 .air-thread { display: grid; justify-items: start; gap: 12px; margin-top: 12px; padding: 14px; background: var(--bl-air-tint); }
@@ -537,8 +520,8 @@ a.air-entry-name:hover { text-decoration: underline; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-savebar, .air-btn, .air-filter, .air-kind, .air-act, .air-menu a, .air-bell, .air-bell-panel a, .air-me-btn, .air-me-chev, .air-icon-btn, .air-slot-ph img, .air-phead-av img { transition: none; }
-  .air-btn:active, .air-filter:active, .air-icon-btn:active { scale: none; }
+  .app-savebar, .air-filter, .air-kind, .air-act, .air-menu a, .air-bell, .air-bell-panel a, .air-me-btn, .air-me-chev, .air-slot-ph img, .air-phead-av img { transition: none; }
+  .air-filter:active { scale: none; }
   .air-slot:hover .air-slot-ph img { transform: none; }
   .air-map-pulse { animation: none; opacity: 0.6; }
   .air-act.is-popping svg, .air-like-dots i { animation: none; }
@@ -636,7 +619,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 
 /* Phones: the small pills, the filters and the text buttons are 44px-tall tap targets too, as the header's links are */
 @media (max-width: 640px) {
-  .air-btn--sm, .air-filter, .dir-filters .air-filter, .air-feed-filters .air-filter, .air .dir-search .twc-input, .dir-select { min-height: 44px; }
+  .air-filter, .dir-filters .air-filter, .air-feed-filters .air-filter, .air .dir-search .twc-input, .dir-select { min-height: 44px; }
   button.air-link { display: inline-flex; align-items: center; min-height: 44px; }
   .air-pick { min-height: 44px; } /* a checkbox or radio label: the Lexicon editor's Show on my card and choices (SYE-95) */
   /* TWCN-21 (MEM-5): Notifications' email choices, the bell's Mark all read, the composer's Photo and kinds, the

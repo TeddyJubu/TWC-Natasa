@@ -35,7 +35,8 @@ function value(file: string, selector: string, prop: string, phone: boolean): st
     if (!r.selectors.includes(selector) || !(prop in r.decls)) continue;
     if (r.media.length === 0 || (phone && r.media.every((m) => m === PHONE))) found = r.decls[prop];
   }
-  return found;
+  // The component library's sizes are tokens (src/ui/tokens.css).
+  return found?.replace(/var\((--ui-[\w-]+)\)/g, (_, name: string) => new RegExp(`${name}: ([^;]+);`).exec(read("../ui/tokens.css"))![1]!);
 }
 
 describe("tap targets on phones (390px)", () => {
@@ -48,7 +49,7 @@ describe("tap targets on phones (390px)", () => {
     ["twc-public.css", ".twc-daylist a", "min-height"], // the events calendar's day list (22px)
     ["twc-sections.css", ".twc-bill button", "min-height"], // /membership's Monthly · Yearly (20px)
     ["twc-sections.css", ".twc-arch summary", "min-height"], // the arches' benefit lines
-    ["twc-app.css", ".air-btn--sm", "min-height"], // /account's small pills (36px)
+    ["../ui/button.css", ".twc-btn--compact", "min-height"], // /account's small pills (36px)
     ["twc-app.css", ".dir-filters .air-filter", "min-height"], // /directory's neighborhood filters (32px)
     ["twc-app.css", ".air-feed-filters .air-filter", "min-height"], // /feed's filters (32px, SYE-76)
     ["twc-app.css", ".air .dir-search .twc-input", "min-height"], // /directory's search (40px)

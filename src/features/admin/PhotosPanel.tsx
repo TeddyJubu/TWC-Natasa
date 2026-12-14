@@ -174,7 +174,7 @@ export function PhotosPanel() {
 /** A file input dressed as a button. `quiet` (one per row of a long list) draws it on phones as link words, still a 44px target. */
 function PickButton({ label, of, multiple, primary, quiet, disabled, inputRef, onPick }: { inputRef?: React.Ref<HTMLInputElement>; label: string; of?: string; multiple?: boolean; primary?: boolean; quiet?: boolean; disabled?: boolean; onPick: (files: File[]) => void }) {
   return (
-    <label className={cn(primary ? primaryButton : secondaryButton, quiet && "max-sm:px-0 max-sm:text-app-accent max-sm:underline max-sm:underline-offset-4 max-sm:shadow-none max-sm:hover:bg-transparent max-sm:hover:text-app-accent", "w-fit cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-app-accent")}>
+    <label className={cn(primary ? primaryButton : secondaryButton, quiet && "max-sm:px-0 max-sm:text-app-accent max-sm:underline max-sm:underline-offset-4 max-sm:border-transparent max-sm:hover:bg-transparent max-sm:hover:text-app-accent", "w-fit cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-app-accent")}>
       <Icon name="image" className="size-3.75" />{label}{of && <span className="sr-only"> for {of}</span>}
       <input ref={inputRef} type="file" accept={AVATAR_TYPES.join(",")} multiple={multiple} disabled={disabled} className="sr-only" onChange={(e) => {
         const files = [...(e.currentTarget.files ?? [])];

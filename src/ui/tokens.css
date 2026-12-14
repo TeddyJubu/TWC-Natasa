@@ -1,0 +1,27 @@
+/* The component library's knobs (src/ui/): change a value here and every control on every page follows. Colours are the
+   `sb-*` tokens (styles.css), which `.air` re-points for the signed-in pages, so a component needs no second palette. */
+:root {
+  /* Size and shape */
+  --ui-control-h: 44px;        /* every full-size control, and every control on a phone */
+  --ui-control-h-sm: 36px;     /* the compact control in the signed-in tools, from 641px up */
+  --ui-control-pad: 22px;      /* side padding of a full-size pill, its border included */
+  --ui-border: 1.5px;
+  --ui-radius-control: 999px;  /* buttons, fields, chips */
+  --ui-radius-panel: 0px;      /* dialogs, menus, toasts: the canvas's square sheets */
+  --ui-shadow-panel: 6px 6px 0 var(--color-sb-ink);
+  /* Colour roles */
+  --ui-fill: var(--color-sb-ink);
+  --ui-fill-hover: color-mix(in srgb, var(--color-sb-ink) 84%, white);
+  --ui-tint: var(--color-sb-cream);           /* a quiet control under the pointer */
+  --ui-focus: var(--color-sb-ink);
+  --ui-disabled: 0.5;
+  /* Motion: one easing, one spring, four lengths */
+  --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-spring: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%, 0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1);
+  --ui-dur-press: 120ms;       /* down under the finger */
+  --ui-dur-fast: 180ms;        /* hover, colour, focus */
+  --ui-dur: 260ms;             /* a thing opening, closing or moving */
+  --ui-dur-slow: 480ms;        /* a section or a drawn mark */
+  --ui-press: 0.97;            /* how far a pressed control shrinks */
+  --ui-nudge: 3px;             /* how far an arrow or an icon leans on hover */
+}
