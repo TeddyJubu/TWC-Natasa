@@ -25,6 +25,9 @@ const CONFIRMED: Record<RsvpStatus, string> = {
   NOT_GOING: "Thanks for letting us know.",
 };
 
+/** The three answers, side by side; on a phone in thirds, so "Can’t go" never drops to a line of its own. */
+const ANSWERS = "flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-3";
+
 /** `closed`: answers that can't be taken now (Going, on a full event), shown but disabled. */
 export function RsvpStatusSelector({ value, onChange, disabled, closed = [] }: {
   value: RsvpStatus; onChange: (status: RsvpStatus) => void; disabled?: boolean; closed?: readonly RsvpStatus[];
@@ -33,9 +36,9 @@ export function RsvpStatusSelector({ value, onChange, disabled, closed = [] }: {
   return (
     <fieldset className="flex flex-col gap-2.5" disabled={disabled}>
       <legend className="twc-label mb-2">Your answer</legend>
-      <div className="flex flex-wrap gap-2">
+      <div className={ANSWERS}>
         {RSVP_STATUSES.map((s) => (
-          <label key={s} className="twc-choice">
+          <label key={s} className="twc-choice max-sm:justify-center max-sm:px-1">
             <input type="radio" name={name} value={s} checked={value === s} disabled={closed.includes(s)} onChange={() => onChange(s)} className="sr-only" />
             {STATUS_LABEL[s]}
           </label>
@@ -84,8 +87,8 @@ export function RsvpConfirmation({ event, rsvp, link, emailed, onChange }: {
   const join = rsvp.status !== "NOT_GOING" ? link : undefined;
   return (
     <div className="flex flex-col gap-4">
-      <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">{CONFIRMED[rsvp.status]}</p>
-      <p className="text-sm">
+      <p className="font-display text-[32px] font-extrabold leading-none text-balance [font-stretch:75%]">{CONFIRMED[rsvp.status]}</p>
+      <p className="text-sm break-words">
         {rsvp.name ? `${rsvp.name} · ` : ""}{rsvp.email}
         {rsvp.status === "GOING" && rsvp.plusOnes > 0 ? ` · bringing ${rsvp.plusOnes}` : ""}
       </p>
@@ -302,7 +305,7 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
   }, [elsewhere]);
   return (
     // tabIndex: the page's early "RSVP" button on small screens moves focus here.
-    <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
+    <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex w-full flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
       <h2 id="rsvp-title" className="twc-h3">{event.status === "CANCELLED" ? "Cancelled" : isEnded(event) ? "Ended" : "Are you coming?"}</h2>
       {event.status !== "CANCELLED" && !isEnded(event) && <CapacityBar event={event} />}
       {!closed && <EventAccessFacts event={event} visitor={!checking && !insider} />}
@@ -410,14 +413,14 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
   return (
     <>
       {waiting && !editing && saved?.status !== "GOING" ? (
-        <div ref={outcome} tabIndex={-1} className="flex flex-col gap-4 outline-none">
-          <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">{WAITLISTED}</p>
+        <div ref={outcome} tabIndex={-1} className="scroll-my-5 flex flex-col gap-4 outline-none">
+          <p className="font-display text-[32px] font-extrabold leading-none text-balance [font-stretch:75%]">{WAITLISTED}</p>
           <p className="text-sm">{waiting}</p>
           <p className="text-sm">{WAITLIST_NEXT}</p>
           <button type="button" className="twc-btn twc-btn--outline twc-btn--sm w-fit" onClick={() => { setEditing(true); setAnnounce(""); }}>Change my RSVP</button>
         </div>
       ) : saved && !editing ? (
-        <div ref={outcome} tabIndex={-1} className="outline-none">
+        <div ref={outcome} tabIndex={-1} className="scroll-my-5 outline-none">
           <RsvpConfirmation event={event} rsvp={saved} emailed={emailed} onChange={() => { setEditing(true); setAnnounce(""); }} />
         </div>
       ) : (
@@ -432,7 +435,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
         </div>
       )}
       {(saved || waiting) && (
-        <button type="button" className="twc-link w-fit text-sm" onClick={forget}>Not you? Forget this device</button>
+        <button type="button" className="twc-link twc-hit w-fit text-sm" onClick={forget}>Not you? Forget this device</button>
       )}
       <p role="status" aria-live="polite" className="sr-only">{announce}</p>
     </>
@@ -480,16 +483,16 @@ function MemberRsvp({ event }: { event: CalEvent }) {
   const full = isFull(event) && status !== "GOING";
   return (
     <div className="flex flex-col gap-4">
-      <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">
+      <p className="font-display text-[32px] font-extrabold leading-none text-balance [font-stretch:75%]">
         {status && status !== "NOT_GOING" ? CONFIRMED[status] : waitlisted ? WAITLISTED : status ? CONFIRMED[status] : full ? "This event is full." : "Tap your answer."}
       </p>
       {status === "GOING" && plusOnes > 0 && <p className="text-sm">Bringing {plusOnes}</p>}
       {waitlisted && status !== "GOING" && <p className="text-sm">{WAITLIST_NEXT}</p>}
-      <div role="group" aria-label="Your answer" className="flex flex-wrap gap-2">
+      <div role="group" aria-label="Your answer" className={ANSWERS}>
         {RSVP_STATUSES.map((s) => (
           <button
             key={s} type="button" aria-pressed={status === s} disabled={busy || (s === "GOING" && full)}
-            className={cn("twc-btn twc-btn--sm", status !== s && "twc-btn--outline")} onClick={() => answer.mutate(s)}
+            className={cn("twc-btn twc-btn--sm max-sm:px-1", status !== s && "twc-btn--outline")} onClick={() => answer.mutate(s)}
           >
             {STATUS_LABEL[s]}
           </button>

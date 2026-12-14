@@ -726,7 +726,7 @@ describe("/account", () => {
 
     it("on phones each member header link is a 44px tap target (A7)", () => {
       const css = readFileSync(resolve(process.cwd(), "src/app/twc-app.css"), "utf8");
-      const phone = /@media \(max-width: 640px\) \{\s*\.air-nav > a \{([^}]*)\}/.exec(css)?.[1] ?? "";
+      const phone = /@media \(max-width: 1100px\) \{\s*\.air-top \{[^@]*?\.air-nav > a \{([^}]*)\}/.exec(css)?.[1] ?? ""; // landscape phones too
       expect(phone).toMatch(/min-height: 44px/);
       expect(phone).toMatch(/min-width: 44px/);
     });
@@ -796,6 +796,13 @@ describe("/account", () => {
       expect(screen.queryByRole("button", { name: /save my seat/i })).toBeNull();
       fireEvent.click(button("Can’t make it to Supper Club"));
       await waitFor(() => expect(fake.calls[0]).toEqual(["setRsvpFn", { eventId: "e1", going: false }]));
+    });
+
+    it("says where and when with one dot between, and none for a neighborhood the event doesn't have", () => {
+      withPlans([ev("e1", { title: "Supper Club", location: "The Library, 1 Main St", neighborhood: null }), ev("e2", { title: "Book Swap", location: null, neighborhood: "Astoria" })], []);
+      const line = (name: string) => screen.getByRole("link", { name }).closest("li")!.querySelector(".air-meta")!.textContent!.replace(/^.*? · /, "");
+      expect(line("Supper Club")).toMatch(/^The Library · \d+:\d\d [AP]M$/);
+      expect(line("Book Swap")).toMatch(/^Astoria · \d+:\d\d [AP]M$/);
     });
 
     it("an event whose RSVPs are elsewhere leads there, and takes no answer here", () => {

@@ -5,7 +5,8 @@ import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { InlineError } from "@/app/layout/app-ui";
-import { fieldClass } from "@/app/layout/app-classes";
+import { cn } from "@/index";
+import { fieldClass, ring } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { AirShell } from "@/features/account/AirShell";
@@ -64,7 +65,7 @@ function MyArticlesPage() {
               : viewer.isError ? <InlineError message="We couldn’t check your membership right now." onRetry={() => void viewer.refetch()} />
               : !member ? <p>Articles are for members. They open once you’re welcomed in.</p>
               : mine.isError ? <InlineError message="We couldn’t load your articles right now." onRetry={() => void mine.refetch()} />
-              : edit && edit !== "new" && !editing ? <p>That article isn’t there. <Link to="/my-articles" className="twc-link">Back to my articles</Link></p>
+              : edit && edit !== "new" && !editing ? <p>That article isn’t there. <Link to="/my-articles" className="twc-inlink">Back to my articles</Link></p>
               : edit ? <Editor key={edit} article={editing ?? undefined} onDone={() => open()} onClose={() => open()} />
               : (
                 <>
@@ -72,9 +73,9 @@ function MyArticlesPage() {
                   {mine.data!.articles.length === 0 ? <p>You haven’t written an article yet.</p> : (
                     <ul className="flex flex-col">
                       {mine.data!.articles.map((a) => (
-                        <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-3 border-t border-sb-ink py-4">
+                        <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-3 border-t border-sb-ink py-4 max-sm:flex-col max-sm:items-stretch">
                           <div className="min-w-0">
-                            <Link to="/articles/$slug" params={{ slug: a.slug }} className="twc-link font-serif text-2xl leading-tight">{a.title}</Link>
+                            <Link to="/articles/$slug" params={{ slug: a.slug }} className="twc-link twc-hit font-serif text-2xl leading-tight [overflow-wrap:anywhere]">{a.title}</Link>
                             <p className="text-sm">{a.status === "published" ? `Published${a.publishedAt ? ` ${day(a.publishedAt)}` : ""}` : a.publishedAt ? "Taken down" : "Draft"}</p>
                           </div>
                           <div className="flex flex-wrap gap-2">
@@ -97,11 +98,11 @@ function MyArticlesPage() {
 function PublishButton({ id, published }: { id: string; published: boolean }) {
   const publish = usePublishArticle();
   return (
-    <span className="flex flex-col items-end gap-1">
+    <span className="flex flex-col items-end gap-1 max-sm:contents">
       <button type="button" className="twc-btn twc-btn--sm" disabled={publish.isPending} onClick={() => publish.mutate({ id, on: !published })}>
         {published ? "Unpublish" : "Publish"}
       </button>
-      {publish.error && <span role="alert" className="max-w-[320px] text-sm">{errorMessage(publish.error)}</span>}
+      {publish.error && <span role="alert" className="max-w-[320px] text-sm max-sm:basis-full">{errorMessage(publish.error)}</span>}
     </span>
   );
 }
@@ -150,12 +151,13 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
       </div>
       <div className="flex flex-col gap-1.5">
         <span className="font-medium">Cover photo (optional)</span>
-        <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Cover photo" className="min-h-11" onChange={(e) => void pick(e)} />
+        <input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Cover photo" onChange={(e) => void pick(e)}
+          className="min-h-11 max-w-full text-sm file:mr-3 file:min-h-11 file:rounded-full file:border-[1.5px] file:border-solid file:border-sb-ink file:bg-transparent file:px-4 file:font-semibold" />
         {cover ? <span className="text-sm">New cover: {cover.name}</span>
           : article?.cover && !removeCover ? (
             <span className="flex items-center gap-3 text-sm">
               <img src={article.cover} alt="" className="h-16 w-24 border border-sb-ink object-cover" />
-              <button type="button" className="twc-link" onClick={() => setRemoveCover(true)}>Remove the cover</button>
+              <button type="button" className={cn("air-link", ring)} onClick={() => setRemoveCover(true)}>Remove the cover</button>
             </span>
           ) : null}
       </div>

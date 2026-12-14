@@ -3,7 +3,7 @@
 @layer components {
 /* Section head: the title, then two small meta columns (canvas .shead: 1fr 140px 150px) */
 .twc-home-shead { display: grid; grid-template-columns: minmax(0, 1fr) 140px 150px; gap: var(--twc-space-24); align-items: end; }
-@media (max-width: 1100px) { .twc-home-shead { grid-template-columns: 1fr 1fr; } .twc-home-shead > h2 { grid-column: 1 / -1; } }
+@media (max-width: 1100px) { .twc-home-shead { grid-template-columns: 1fr 1fr; align-items: start; } .twc-home-shead > h2 { grid-column: 1 / -1; } }
 .twc-home-shead i, .twc-panel h2 i { font-style: italic; }
 
 /* The constellation chart (StarChart.tsx, canvas .starchart): one spark per real member; hovering a spark or her card
@@ -27,7 +27,8 @@
 .twc-starchart .sc-sub { font: 500 10px var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; fill: currentColor; opacity: 0.8; }
 /* At 390px the whole chart would be a third of its size (4.5px labels): keep it at 720px with larger type, scrolled */
 @media (max-width: 760px) {
-  .twc-cband__chart { overflow-x: auto; overscroll-behavior-x: contain; margin-inline: calc(-1 * var(--twc-gut)); padding-inline: var(--twc-gut); }
+  .twc-cband__chart { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin-inline: calc(-1 * var(--twc-gut)); padding-inline: var(--twc-gut);
+    mask-image: linear-gradient(to right, transparent, #000 var(--twc-gut), #000 calc(100% - 2 * var(--twc-gut)), transparent); } /* the header row's fade: there is more */
   .twc-starchart { width: 720px; max-width: none; }
   .twc-starchart .sc-name { font-size: 18px; }
   .twc-starchart .sc-sub { font-size: 14px; translate: 0 3px; } /* the larger type keeps the canvas's gap under the name */
@@ -49,16 +50,25 @@
 .twc-pf-card:hover, .twc-pf-card.is-hl { transform: translateY(-6px); box-shadow: 5px 6px 0 var(--color-sb-ink); }
 .twc-pf-card__name { margin: 0; min-height: 2em; text-align: center; text-transform: uppercase; font: 400 25px/.98 var(--font-serif); letter-spacing: -.005em; text-wrap: balance; }
 .twc-pf-card__name sup { margin-left: 3px; vertical-align: top; font: 500 9px var(--font-plex); letter-spacing: .04em; }
-.twc-pf-card__ph { flex: none; height: 250px; min-height: 0; margin: 0; overflow: hidden; display: grid; place-items: center; background: rgb(0 0 0 / .08); }
+.twc-pf-card__ph { flex: 0 1 250px; min-height: 0; grid-template-rows: minmax(0, 1fr); margin: 0; overflow: hidden; display: grid; place-items: center; background: rgb(0 0 0 / .08); }
 .twc-pf-card__ph img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .5s cubic-bezier(.22, 1, .36, 1); }
 .twc-pf-card:hover .twc-pf-card__ph img { transform: scale(1.05); }
-.twc-pf-card__line, .twc-pf-card__job { margin: 0; }
+.twc-pf-card__line, .twc-pf-card__job { flex: none; margin: 0; } /* a long name takes its room from the photo, never from the words */
 .twc-pf-card__line { max-width: 30ch; font: 400 10.5px/1.35 var(--font-sans); }
 .twc-pf-card__job { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 500 13px/1.3 var(--font-sans); }
 .twc-pf-card__job span { display: block; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-size: 11.5px; font-weight: 400; color: var(--color-sb-muted); }
-.twc-pf-card__tag { margin-top: auto; align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 12px 4px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 500 12px/1 var(--font-serif); text-transform: uppercase; letter-spacing: .02em; }
+.twc-pf-card__tag { flex: none; margin-top: auto; align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 12px 4px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 500 12px/1 var(--font-serif); text-transform: uppercase; letter-spacing: .02em; }
 .twc-pf-card.is-open { border-style: dashed; }
 .twc-pf-card.is-open .twc-pf-card__ph { background: transparent; border: 1px dashed var(--color-sb-ink); font-size: 40px; }
+
+/* Phones: the row runs to the screen's edges, so a card leaves at the edge and not against the gutter; its small type grows */
+@media (max-width: 760px) {
+  .twc-pslide { margin-inline: calc(-1 * var(--twc-gut)); padding-inline: var(--twc-gut); scroll-padding-inline: var(--twc-gut); }
+  .twc-pf-card { max-width: calc(100vw - 3 * var(--twc-gut)); }
+  .twc-pf-card__line { font-size: 13px; }
+  .twc-pf-card__job, .twc-pf-card__job span { white-space: normal; } /* a long business name wraps; it widened its card past a 320px screen */
+  .twc-pf-card__job span { font-size: 12px; }
+}
 
 /* The member strip (canvas .twc-members): eight portraits, then "The women behind the / collective" */
 .twc-members { padding: var(--twc-space-90) var(--twc-gut) 70px; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
@@ -85,6 +95,7 @@
   .twc-members__giant { font-size: 18vw; }
   .twc-members__words { min-width: 0; }
 }
+@media (max-width: 640px) { .twc-members { padding-block: var(--twc-space-40); } .twc-members__words { margin-top: var(--twc-space-40); } }
 /* While the roster loads the strip keeps roughly its height, so nothing jumps when it arrives */
 .twc-members--pending { min-height: 560px; }
 @media (max-width: 600px) { .twc-members--pending { min-height: 1300px; } }
@@ -101,6 +112,7 @@
 .twc-home-intro__h { margin: 0; max-width: 22ch; font: 400 clamp(2.4rem, 5vw, 4.4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; }
 .twc-home-intro__h i { font-style: italic; }
 .twc-home-intro__p { max-width: 60ch; margin: var(--twc-space-18) 0 0; font-size: 17px; line-height: 1.45; }
+@media (max-width: 640px) { .twc-home-intro__h { text-wrap: balance; } .twc-home-intro__p { text-wrap: pretty; } }
 
 /* Event rows (/events, /calendar): a long word or address wraps */
 .twc-ev h3 { overflow-wrap: break-word; min-width: 0; }
@@ -152,6 +164,9 @@
   .twc-prog__ev h3 { font-size: 32px; }
 }
 .twc-prog__more { margin: 0; padding: var(--twc-space-40) var(--twc-gut) var(--twc-space-90); text-align: center; }
+/* The head stands alone (its meta is hidden here), so it takes the intro's spacing, not a row's margin on top of it */
+@media (max-width: 1100px) { .twc-prog__head { padding-bottom: var(--twc-space-40); } .twc-prog__head > .twc-shead { margin-bottom: 0; } }
+@media (max-width: 640px) { .twc-prog__more { padding-bottom: var(--twc-space-40); } }
 @media (max-width: 760px) {
   .twc-prog__week { display: block; border: 0; }
   .twc-prog :is(.twc-prog__names, .twc-prog__day:not(.is-on)) { display: none; }
@@ -166,4 +181,5 @@
 
 /* No dates yet: one line under the tiles */
 .twc-home-next { margin: 0; font-size: 17px; color: var(--color-sb-ink); }
+@media (max-width: 640px) { .twc-home-next { padding-block: var(--twc-space-40); } }
 }

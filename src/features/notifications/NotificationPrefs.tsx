@@ -21,8 +21,8 @@ function GroupRow({ g }: { g: GroupView }) {
   const value = set.isPending && set.variables && "email" in set.variables ? set.variables.email : g.email;
   const onBell = bell.isPending && bell.variables && "inApp" in bell.variables ? bell.variables.inApp : g.inApp;
   return (
-    <div className="air-mrow flex flex-wrap items-start justify-between gap-3">
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+    <div className="air-mrow air-notify flex flex-wrap items-start justify-between gap-3" data-required={g.required ? "" : undefined}>
+      <div className="air-notify-txt flex min-w-0 flex-1 flex-col gap-1">
         <span id={id} className="font-semibold text-ink">{g.label}</span>
         <span className="text-sm font-normal text-app-muted">{g.about}</span>
         {g.required && <span className="text-sm font-normal text-app-muted">{g.required}</span>}
@@ -31,15 +31,15 @@ function GroupRow({ g }: { g: GroupView }) {
       </div>
       {g.required ? (
         // An admin's money alerts are always emailed without a club inbox, and her devices are still hers to choose.
-        <div className="flex flex-col items-end gap-2"><Chip tone="ok">Always on</Chip><PushBox group={g.group} describedBy={id} /></div>
+        <div className="air-notify-set flex flex-col items-end gap-2"><Chip tone="ok">Always on</Chip><PushBox group={g.group} describedBy={id} /></div>
       ) : (
-        <div className="flex flex-col items-end gap-2">
+        <div className="air-notify-set flex flex-col items-end gap-2">
           <SelectControl aria-labelledby={id} className="air-mode" value={value} disabled={set.isPending} onValueChange={(v) => { set.reset(); set.mutate({ group: g.group, email: v as EmailMode }); }}>
             {g.modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
           </SelectControl>
           {onBell !== null && (
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" aria-describedby={id} checked={onBell} disabled={bell.isPending} onChange={(e) => { bell.reset(); bell.mutate({ group: g.group, inApp: e.target.checked }); }} />
+            <label className="air-pick flex items-center gap-2 text-sm">
+              <input type="checkbox" className="air-tick" aria-describedby={id} checked={onBell} disabled={bell.isPending} onChange={(e) => { bell.reset(); bell.mutate({ group: g.group, inApp: e.target.checked }); }} />
               Show on the bell
             </label>
           )}

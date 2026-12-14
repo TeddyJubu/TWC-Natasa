@@ -72,6 +72,9 @@ const COPY: Record<Mode, { script: string; title: string; lede: string; submit: 
   signup: { script: "hello, neighbor", title: "Open your member account", lede: "Create your login now; your profile unlocks once the collective approves your application.", submit: "Create account" },
   forgot: { script: "it happens", title: "Reset your password", lede: "We’ll send a link to choose a new password.", submit: "Send reset link" },
 };
+/** Beside the Password label: the link's own line height, so the field sits as close as under any other label; its 44px
+ *  target grows mostly upwards, into the gap above, and stops at the field. */
+const forgotLink = "relative min-h-0 text-[13px]/5 after:absolute after:inset-x-0 after:-top-4 after:-bottom-2 after:content-['']";
 const TABS = [["signin", "Log in"], ["signup", "Create account"]] as const;
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -332,7 +335,7 @@ function AuthPage() {
                 {mode !== "forgot" && field(
                   "password", "Password",
                   { type: "password", minLength: 8, autoComplete: mode === "signup" ? "new-password" : "current-password" },
-                  mode === "signin" ? <button type="button" onClick={() => switchTo("forgot")} className={cn(slink, "text-[13px]")}>Forgot password?</button> : undefined,
+                  mode === "signin" ? <button type="button" onClick={() => switchTo("forgot")} className={cn(slink, forgotLink)}>Forgot password?</button> : undefined,
                   mode === "signup" ? "At least 8 characters." : undefined,
                 )}
               </>
@@ -345,12 +348,12 @@ function AuthPage() {
               </div>
             )}
             {signedUp ? (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-3 max-sm:flex-col max-sm:items-stretch">
                 <button type="button" onClick={() => void resend()} disabled={busy} aria-busy={busy || undefined} className="twc-btn twc-btn--outline">Send the link again</button>
-                <button type="button" onClick={() => switchTo("signup")} className={slink}>Use a different email</button>
+                <button type="button" onClick={() => switchTo("signup")} className={cn(slink, "max-sm:self-center")}>Use a different email</button>
               </div>
             ) : (
-              <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 self-start">{copy.submit}</button>
+              <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 sm:self-start">{copy.submit}</button>
             )}
           </form>
 

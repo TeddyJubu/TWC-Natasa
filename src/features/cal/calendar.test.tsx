@@ -200,6 +200,14 @@ describe("event kinds", () => {
     expect(legend()).toEqual([["Coffee", "twc-kind twc-kind--1"], ["Panel", "twc-kind twc-kind--2"]]);
   });
 
+  it("a phone's count wears the day's one category, and is plain on a day of several", () => {
+    renderWithQueries(<Harness events={[withCategory("a", "Coffee"), withCategory("b", "Coffee"), withCategory("c", "Coffee", "2026-12-11T15:00:00.000Z"), withCategory("d", "Panel", "2026-12-11T18:00:00.000Z")]} />);
+    const count = (day: string) => cell(day).querySelector(".twc-cal__count")!;
+    expect([count("2026-12-10").textContent, count("2026-12-11").textContent]).toEqual(["2", "2"]);
+    expect(count("2026-12-10").className).toContain("twc-kind twc-kind--1");
+    expect(count("2026-12-11").className).not.toContain("twc-kind");
+  });
+
   it("takes each colour from the page's whole category list, the same on the chip, in the legend and in the day's list", () => {
     const categories = ["Book club", "Coffee", "Happy hour", "Headshots", "Supper club", "Walk"];
     const classes = kindClasses(categories);

@@ -48,7 +48,9 @@ export function DateTimeText({ iso, end, timeZone, mode = "range", className }: 
     : mode === "time"
       ? `${formatTime({ iso, timeZone, locale })} ${zoneLabel({ iso, timeZone, locale })}`
       : formatRange(iso, end ?? iso, timeZone, locale);
-  return <time dateTime={iso} className={className}>{text}</time>;
+  const [day, ...time] = text.split(" · ");
+  // On a phone the time moves down whole, never "6:00" over "PM".
+  return <time dateTime={iso} className={className}>{day}{time.length > 0 && <> · <span className="max-sm:inline-block">{time.join(" · ")}</span></>}</time>;
 }
 
 /** A read that failed, with the one retry wording every page uses ("Try again", as `InlineError` in the signed-in kit). */
@@ -61,10 +63,10 @@ export function ErrorBanner({ message, onRetry, className }: { message: string; 
   );
 }
 
-/** The canvas toast (`twc-toast`): always mounted, so a screen reader announces each change. */
+/** The canvas toast (`twc-toast`): always mounted, so a screen reader announces each change; `absolute`, so the empty box takes no gap in a row of buttons. */
 export function Toast({ message }: { message: string }) {
   return (
-    <div role="status" aria-live="polite">
+    <div role="status" aria-live="polite" className="absolute">
       <p className={cn("twc-toast max-w-[calc(100vw-32px)]", !message && "pointer-events-none")} data-open={message ? "" : undefined}>{message}</p>
     </div>
   );
@@ -95,7 +97,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel
         <DialogContent className={CONFIRM_PANEL}>
           <DialogTitle className={CONFIRM_TITLE}>{title}</DialogTitle>
           {body}
-          <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <div className="mt-6 flex flex-wrap justify-end gap-3 max-sm:gap-2 max-sm:*:grow">
             <DialogClose className={CONFIRM_CANCEL}>{cancelLabel}</DialogClose>
             {confirm}
           </div>
@@ -108,7 +110,7 @@ export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel
       <AlertDialogContent className={CONFIRM_PANEL}>
         <AlertDialogTitle className={CONFIRM_TITLE}>{title}</AlertDialogTitle>
         {body}
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
+        <div className="mt-6 flex flex-wrap justify-end gap-3 max-sm:gap-2 max-sm:*:grow">
           <AlertDialogClose className={CONFIRM_CANCEL}>{cancelLabel}</AlertDialogClose>
           {confirm}
         </div>

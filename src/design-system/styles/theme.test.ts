@@ -33,8 +33,14 @@ describe("resting motion states don't trap position: fixed", () => {
     ),
   ];
 
-  it("finds the route transition and the check mark among the filled animations", () => {
-    expect(filled).toEqual(expect.arrayContaining(["bl-route-in", "bl-check"]));
+  it("finds the check mark among the filled animations", () => {
+    expect(filled).toContain("bl-check");
+  });
+
+  // Every page sits inside it, and a filled transform animation is a containing block whatever its last frame says:
+  // Share's toast opened at the foot of the page, out of sight.
+  it("the route transition lets go of the page when it ends", () => {
+    expect(css).toMatch(/@utility motion-route-in \{ animation: bl-route-in [^;]* backwards; \}/);
   });
 
   it.each(filled)("%s ends with no transform or filter", (name) => {

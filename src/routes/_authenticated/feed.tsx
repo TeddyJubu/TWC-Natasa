@@ -64,12 +64,12 @@ function FeedPage() {
         catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}
       >
         <main id="main" tabIndex={-1} className="outline-none">
-          <section className="twc-phd">
+          <section className="twc-phd air-feed-phd">
             <div>
               <span className="twc-eyebrow">{area ? area.name : "Members"} · {today}</span>
               <h1>The <i>feed</i></h1>
               <p className="twc-lede">News, asks, offers and events from members across Brooklyn, Queens and Manhattan.</p>
-              {member && <p className="mt-5"><Link to="/my-articles" className="twc-btn twc-btn--outline twc-btn--sm">Write an article</Link></p>}
+              {member && <p className="air-feed-write"><Link to="/my-articles" className="twc-btn twc-btn--outline twc-btn--sm">Write an article</Link></p>}
             </div>
             {head && <p className="air-feed-note"><span aria-hidden className="air-dot" />{head.week ? `${head.week} new this week` : "Quiet this week"}</p>}
           </section>

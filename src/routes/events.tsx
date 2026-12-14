@@ -168,14 +168,15 @@ function GatheringsPage() {
     <AppPage>
       <AppNav />
       <main id="main" tabIndex={-1} className="outline-none">
-        <section aria-labelledby="program-title" className="twc-sec flex flex-col gap-6">
+        <section aria-labelledby="program-title" className="twc-sec flex flex-col gap-6 max-sm:pb-8">
           <div className="twc-shead twc-shead--meta mb-0">
             <h1 id="program-title" className="twc-h2">{title}</h1>
             <p className="twc-meta">{meta && <>{meta[0]}<br />{meta[1]}</>}</p>
             <p className="twc-meta">Members<br />Zooms, coffees and happy hours included</p>
           </div>
-          <div className="flex flex-wrap items-end justify-between gap-4">
-            {calendarView ? <span /> : <EventsTabs tab={tab} onChange={(t) => update({ tab: t === "past" ? "past" : undefined })} />}
+          {/* Phones stack the two groups, List / Calendar first: it is there in both views, so the pill just pressed stays put. */}
+          <div className="flex flex-wrap items-end justify-between gap-4 max-sm:flex-col max-sm:items-start max-sm:gap-3">
+            {calendarView ? <span className="max-sm:hidden" /> : <EventsTabs tab={tab} onChange={(t) => update({ tab: t === "past" ? "past" : undefined })} />}
             {!bare && <EventsViewToggle view={view} onChange={(v) => update({ view: v === "grid" ? undefined : v, ...(v === "calendar" ? { tab: undefined } : { month: undefined }) })} />}
           </div>
           {!bare && (

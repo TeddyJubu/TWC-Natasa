@@ -65,6 +65,7 @@
   .twc-cband__name { grid-row: 2; grid-column: 1 / -1; text-align: left; font-size: 46px; margin-top: 8px; white-space: normal; }
   .twc-cband__more { grid-template-columns: 1fr; grid-template-rows: none; row-gap: 28px; margin-top: 0; padding: 24px var(--twc-gut) 28px; }
   .twc-cband__more > *, .twc-cband__more > :first-child, .twc-cband__more > .twc-pf { grid-column: 1; grid-row: auto; }
+  .twc-cband__more p.body { text-wrap: pretty; }
   .twc-cband__facts { order: 1; margin-top: 0 !important; }
   .twc-cband__chart { order: 2; }
   .twc-cband__more > .twc-pf { order: 3; }
@@ -104,8 +105,16 @@
 .twc-tile .p { margin: 0; font-size: 13px; line-height: 1.35; }
 .twc-tile--photo { position: relative; overflow: hidden; justify-content: flex-end; align-items: flex-start; padding: 14px; }
 .twc-tile--photo > img { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; object-fit: cover; }
-@media (max-width: 1100px) { .twc-grid6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 600px) { .twc-grid6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Narrower, words outgrow the tile's 3:4.1: the whole row (photos too) takes the tallest tile's height, and the notes
+   keep their distance from the description. */
+@media (max-width: 1100px) { .twc-grid6 { grid-template-columns: repeat(3, minmax(0, 1fr)); place-items: stretch; } .twc-grid6 > .twc-tile { gap: var(--twc-space-18); } }
+@media (max-width: 600px) {
+  .twc-grid6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .twc-grid6 > .twc-tile { padding-inline: 12px; } /* "Constellation" fits at 320px */
+  .twc-tile :is(.h, .p) { text-wrap: balance; }
+  .twc-tile .p > span + span { margin-top: 4px; } /* notes wrap here: each stays its own */
+}
+@media (max-width: 640px) { .twc-inline { padding-block: var(--twc-space-60); } }
 
 /* ---- Event rows (canvas .twc-ev): stacked, lifted, gently tilted strips ---- */
 .twc-evs { padding-bottom: var(--twc-space-60); }
@@ -139,20 +148,21 @@
 /* Three across (the events page's propose, host and guest panels): their buttons on one line, whatever the copy's length */
 .twc-duo--three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .twc-duo--three .twc-panel > .twc-btn { margin-top: auto; }
-@media (max-width: 1100px) { .twc-duo, .twc-duo--three { grid-template-columns: 1fr; } }
-@media (max-width: 600px) { .twc-panel__info { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .twc-duo, .twc-duo--three { grid-template-columns: 1fr; } .twc-duo > .twc-panel { min-height: 0; } } /* stacked, a short one has no partner to match */
+@media (max-width: 600px) { .twc-panel__info { grid-template-columns: 1fr; } .twc-panel h2 { text-wrap: balance; } .twc-panel .copy { text-wrap: pretty; } }
 
 /* ---- Framed map (canvas .twc-map) and a hard-shadow photo ---- */
 .twc-map { margin: 0; padding: 8px; background: var(--color-sb-paper); border: var(--twc-border-control) solid var(--color-sb-ink); rotate: var(--twc-tilt-map); box-shadow: var(--twc-shadow-hard); }
 .twc-map svg, .twc-map img { display: block; width: 100%; height: auto; }
 .twc-map figcaption { padding: 8px 4px 2px; font: 500 11px/1.5 var(--font-plex); color: var(--color-sb-muted); }
 .twc-hardphoto { display: block; border: 6px solid var(--color-sb-paper); box-shadow: var(--twc-shadow-hard); object-fit: cover; }
+@media (max-width: 1100px) { .twc-hardphoto { max-width: calc(100% - 6px); } } /* its shadow ends on the margin, not past it */
 
 /* ---- Filter pills row and the sliding underline nav are plain .twc-choice / aria-current; this is just the row ---- */
 .twc-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--twc-space-24); }
 
 /* ---- Toast (canvas #toast): rises in on the slow clock, leaves on the fast one ---- */
-.twc-toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 60; padding: 11px 22px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font-size: 14px; font-weight: 600; translate: -50% var(--toast-y, 16px); opacity: 0; transition: opacity var(--twc-toast-close) var(--twc-ease), translate var(--twc-toast-close) var(--twc-ease); }
+.twc-toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 60; width: max-content; padding: 11px 22px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font-size: 14px; font-weight: 600; translate: -50% var(--toast-y, 16px); opacity: 0; transition: opacity var(--twc-toast-close) var(--twc-ease), translate var(--twc-toast-close) var(--twc-ease); }
 .twc-toast[data-open] { --toast-y: 0; opacity: 1; transition-duration: var(--twc-toast-open); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -169,6 +179,7 @@
 .twc-letter__words { display: flex; flex-direction: column; gap: var(--twc-space-18); }
 .twc-letter__big { font-size: 19px; line-height: 1.2; }
 @media (max-width: 900px) { .twc-letter__card { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .twc-letter { padding-block: var(--twc-space-40); } .twc-letter__card .twc-card__title { font-size: min(46px, 13vw); } } /* two lines at 320px, never "The" alone */
 }
 
 /* ---- Membership arches (canvas .twc-arches, src/app/canvas/Arches.tsx): four arched tiers on the stone shelf ---- */
@@ -209,7 +220,11 @@
 .twc-btn--on-cobalt { background: var(--color-sb-paper); border-color: var(--color-sb-paper); color: var(--color-sb-cobalt); }
 .twc-btn--on-cobalt:focus-visible { outline-color: var(--color-sb-paper); } /* its ring sits on the cobalt arch, where ink is 2.1:1 */
 @media (max-width: 1100px) { .twc-arch-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; padding: 0; } }
-@media (max-width: 600px) { .twc-arch-row { grid-template-columns: 1fr; } }
+@media (max-width: 600px) {
+  .twc-arch-row { grid-template-columns: 1fr; border-bottom: 0; } /* stacked, only the last would stand on the shelf */
+  .twc-arch summary { position: relative; padding-inline: 26px; text-wrap: balance; }
+  .twc-arch__cue { position: absolute; top: 50%; right: 0; width: 20px; margin: -12px 0 0; line-height: 20px; } /* one column of +, not trailing each wrapped line */
+}
 }
 
 /* ---- A band's member cards (canvas .pf / .pslide / .pf-card, Bands.tsx): a sliding row under the chart ---- */
@@ -244,10 +259,10 @@
 @layer components {
 .twc-find { display: flex; flex-direction: column; gap: var(--twc-space-24); padding: var(--twc-space-40) var(--twc-gut); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
 .twc-find__form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
-.twc-find__form .twc-field { flex: 1 1 200px; max-width: 260px; }
+.twc-find__form .twc-field { flex: 1 1 160px; max-width: 260px; } /* one line with the button, at 320px too */
 .twc-find__answer { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 60ch; color: var(--color-sb-ink); }
 .twc-find__answer:empty { display: none; }
-.twc-find__answer p { margin: 0; }
+.twc-find__answer p { margin: 0; text-wrap: pretty; }
 .twc-find__answer p:not(.twc-meta) { font-size: 17px; }
 .twc-find__letter { width: min(100%, 420px); }
 }

@@ -39,6 +39,8 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
   const label = new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(utc(day));
   const count = events.length ? `, ${events.length} ${events.length === 1 ? "event" : "events"}` : "";
   const hidden = events.length - MAX_PILLS;
+  // The phone's count wears its day's one category, as the chips do; a day of several is plain.
+  const oneKind = new Set(events.map((e) => e.category?.trim() ?? "")).size === 1;
   return (
     <td
       role="gridcell" data-day={day} tabIndex={active ? 0 : -1} aria-label={`${label}${count}`} aria-current={today ? "date" : undefined}
@@ -57,7 +59,7 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
           type="button" tabIndex={active ? 0 : -1} onClick={() => onMore(day)}
           className={cn("twc-cal__more after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-sb-ink sm:after:hidden", hidden <= 0 && "sm:hidden")}
         >
-          <span className="sm:hidden">{events.length}</span>
+          <span className={cn("twc-cal__count sm:hidden", oneKind && kindClass(events[0]!.category, kinds))}>{events.length}</span>
           <span className="hidden sm:inline">+{Math.max(hidden, 0)} more</span>
           <span className="sr-only"> on {label}</span>
         </button>
@@ -111,7 +113,12 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
     moved.current = null;
     grid.current?.querySelector<HTMLElement>(`[data-day="${active}"]`)?.focus();
   }, [active]);
-  React.useEffect(() => { if (openDay) dayPanel.current?.focus(); }, [openDay]);
+  // The whole list comes into view, not only its heading: on a phone it opens under the grid, past the screen's end.
+  React.useEffect(() => {
+    if (!openDay) return;
+    dayPanel.current?.closest("section")?.scrollIntoView?.({ block: "nearest" });
+    dayPanel.current?.focus({ preventScroll: true });
+  }, [openDay]);
 
   const go = (day: string) => {
     moved.current = day;
@@ -163,10 +170,10 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {hideTitle ? <p aria-live="polite" className="sr-only">{title}</p> : <h3 aria-live="polite" className="twc-cal-title">{title}</h3>}
-        <div className="ml-auto flex gap-2">
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm min-w-11" aria-label="Previous month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, -1)); }}>‹</button>
+        <div className="twc-cal__bar">
+          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm min-w-11 max-sm:text-xl max-sm:leading-none" aria-label="Previous month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, -1)); }}>‹</button>
           <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={goToday}>Today</button>
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm min-w-11" aria-label="Next month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, 1)); }}>›</button>
+          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm min-w-11 max-sm:text-xl max-sm:leading-none" aria-label="Next month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, 1)); }}>›</button>
         </div>
       </div>
       <table ref={grid} role="grid" aria-label={title} onKeyDown={onKeyDown} className="twc-cal">
@@ -190,7 +197,7 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
       </table>
       {empty && (
         <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sb-ink">
-          <p>{next === null ? `No events in ${title}, and none announced after it yet.` : `No events in ${title}.`}</p>
+          <p className="max-sm:text-pretty">{next === null ? `No events in ${title}, and none announced after it yet.` : `No events in ${title}.`}</p>
           {nextMonth && (
             <button type="button" className={BAR_BUTTON} onClick={() => { setOpenDay(null); onMonthChange(nextMonth); }}>
               Next event: {monthTitle(nextMonth, locale)}
@@ -200,9 +207,9 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
       )}
       <KindLegend events={shown} kinds={kinds} />
       {openDay && (
-        <section aria-labelledby="calendar-day" className="flex flex-col gap-2 border border-sb-ink bg-sb-cream p-4">
+        <section aria-labelledby="calendar-day" className="flex scroll-my-4 flex-col gap-2 border border-sb-ink bg-sb-cream p-4">
           <div className="flex items-center justify-between gap-3">
-            <h4 id="calendar-day" ref={dayPanel} tabIndex={-1} className="font-display text-[26px] font-extrabold leading-none outline-none [font-stretch:75%]">
+            <h4 id="calendar-day" ref={dayPanel} tabIndex={-1} className="font-display text-[26px] font-extrabold leading-none text-balance outline-none max-sm:text-[22px] [font-stretch:75%]">
               {new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(utc(openDay))}
             </h4>
             <button
@@ -234,7 +241,7 @@ export function MonthCalendarPlaceholder({ month }: { month: string }) {
   const weeks = monthCells(month, firstWeekday(useVisitorLocale())).length / 7;
   return (
     <div aria-hidden className="flex flex-col gap-4">
-      <div className="ml-auto flex gap-2">
+      <div className="twc-cal__bar">
         <button type="button" disabled className={BAR_BUTTON}>‹</button>
         <button type="button" disabled className={BAR_BUTTON}>Today</button>
         <button type="button" disabled className={BAR_BUTTON}>›</button>

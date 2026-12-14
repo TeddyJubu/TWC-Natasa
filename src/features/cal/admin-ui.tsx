@@ -31,6 +31,14 @@ const region = "overflow-x-auto focus-visible:outline-2 focus-visible:-outline-o
 // Long words (a link in a note, an address) break instead of pushing the row past the page, which would clip them.
 const stackedRow = "flex flex-col items-start gap-2.5 border-b border-app-rule px-4 py-4 wrap-anywhere last:border-0 *:max-w-full";
 
+/** A field focused from the keyboard stops above the editor's bar, which sticks to the window's foot on phones. */
+const clearOfBar = "max-sm:[&_:is(input,textarea,button)]:scroll-mb-24";
+
+/** An empty list: the dashed box beside a table, one line where rows are stacked, so two of them don't fill a phone. */
+function Nothing({ narrow, children }: { narrow: boolean; children: React.ReactNode }) {
+  return narrow ? <p className="px-4 py-4 text-[15px] text-app-muted">{children}</p> : <div className="p-4"><EmptySlot>{children}</EmptySlot></div>;
+}
+
 /**
  * After a save the checks refuse, focus goes to the first field they name, in the order the form shows them, so the
  * message is where she is (ADM-3): Save sits far below Title, Starts and Ends.
@@ -97,28 +105,32 @@ const spotForWaitlist = (e: AdminCalEvent) =>
 
 /**
  * A table from 78rem (a date takes two lines); below it each event is a stacked row of a list, its controls at the row's
- * start, where the floating Eve button never is.
+ * start.
  */
 export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[]; caption: string }) {
   const narrow = useNarrow();
   const cells = (e: AdminCalEvent) => {
     const [tone, label] = eventChip(e);
+    const marks = [...(e.visibility !== "public" ? [VISIBILITY_LABEL[e.visibility]] : []), ...(e.rsvp ? [`RSVP on ${RSVP_PLACE_NAME[e.rsvp.place]}`] : [])];
+    const going = <><span className="font-plex tabular-nums">{e.goingCount}{e.capacity !== null ? ` / ${e.capacity}` : ""}</span> going</>;
+    const others = `${e.maybeCount} maybe · ${e.waiting ?? 0} waiting`;
+    const spot = spotForWaitlist(e) && <Chip tone="pending">Spot open</Chip>;
     return {
       name: (
         <>
           <Link to="/admin/events/$uid" params={{ uid: e.uid }} className={cn("twc-hit font-display text-lg text-ink underline-offset-2 hover:underline", ring)}>{e.title}</Link>
-          {e.visibility !== "public" && <span className="ml-2 align-middle"><Chip>{VISIBILITY_LABEL[e.visibility]}</Chip></span>}
-          {e.rsvp && <span className="ml-2 align-middle"><Chip>RSVP on {RSVP_PLACE_NAME[e.rsvp.place]}</Chip></span>}
+          {!narrow && marks.map((mark) => <span key={mark} className="ml-2 align-middle"><Chip>{mark}</Chip></span>)}
           {e.category && <span className="block text-sm text-app-muted">{e.category}</span>}
         </>
       ),
       when: <When start={e.startTime} end={e.endTime} timeZone={e.timeZone} />,
-      status: <Chip tone={tone}>{label}</Chip>,
-      counts: (
+      // Stacked, every chip sits on one line and the counts on the next; in the table each keeps its column.
+      status: <><Chip tone={tone}>{label}</Chip>{narrow && marks.map((mark) => <Chip key={mark}>{mark}</Chip>)}{narrow && spot}</>,
+      counts: narrow ? <>{going}<span className="text-app-muted"> · {others}</span></> : (
         <>
-          <span className="block whitespace-nowrap"><span className="font-plex tabular-nums">{e.goingCount}{e.capacity !== null ? ` / ${e.capacity}` : ""}</span> going</span>
-          <span className="block text-sm whitespace-nowrap text-app-muted">{e.maybeCount} maybe · {e.waiting ?? 0} waiting</span>
-          {spotForWaitlist(e) && <span className="mt-1.5 block"><Chip tone="pending">Spot open</Chip></span>}
+          <span className="block whitespace-nowrap">{going}</span>
+          <span className="block text-sm whitespace-nowrap text-app-muted">{others}</span>
+          {spot && <span className="mt-1.5 block">{spot}</span>}
         </>
       ),
       actions: (
@@ -138,7 +150,8 @@ export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[];
             <li key={e.uid} className={stackedRow}>
               <div className="min-w-0">{c.name}</div>
               <p className="text-sm">{c.when}</p>
-              <div className="flex flex-wrap items-start gap-x-4 gap-y-2">{c.status}<div>{c.counts}</div></div>
+              <div className="flex flex-wrap gap-2">{c.status}</div>
+              <p className="text-sm">{c.counts}</p>
               <div className="flex flex-wrap gap-2">{c.actions}</div>
             </li>
           );
@@ -194,7 +207,7 @@ export function GatheringsPanel() {
         </div>
         <BusinessSwitcher value={business} onChange={(b) => { setBusiness(b); setSkip(0); }} />
       </div>
-      {events.isError ? <div className="p-4"><InlineError message={messageOf(events.error)} onRetry={() => void events.refetch()} /></div>
+      {events.isError ? <InlineError message={messageOf(events.error)} onRetry={() => void events.refetch()} />
         : events.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading events…</p>
         : !events.data.events.length ? <div className="p-4"><EmptySlot icon="calendar-days">{tab === "upcoming" ? "Nothing on the calendar yet. Add the first event." : "No past events yet."}</EmptySlot></div>
         : <AdminEventsTable events={events.data.events} caption={tab === "upcoming" ? "Upcoming events" : "Past events"} />}
@@ -374,7 +387,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     </FormField>
   );
   return (
-    <form ref={invalid.form} noValidate aria-label={event ? `Edit ${event.title}` : template ? `Copy of ${template.title}` : "New event"} className="flex flex-col gap-5 p-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form ref={invalid.form} noValidate aria-label={event ? `Edit ${event.title}` : template ? `Copy of ${template.title}` : "New event"} className={cn("flex flex-col gap-5 py-4 max-sm:pb-0", clearOfBar)} onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {template && !event && <p className="text-sm">A copy of <strong>{template.title}</strong>, a week on. Check the date, then create it; its RSVPs and waitlist stay with the original.</p>}
       {text("title", "Title", undefined, true)}
       {text("slug", "Web address", d.slug ? `/events/${slugify(d.slug)}` : template && !event ? "Made from the title and date when left blank." : "Made from the title when left blank.")}
@@ -465,15 +478,18 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         </>
       )}
       <Toggle label="Show who’s coming" description="First names on the public page." checked={d.showAttendees} onCheckedChange={(on) => set("showAttendees", on)} />
-      {moved && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
-          <p className="text-sm"><strong>This event changed since you opened it.</strong> What you typed is still here, and saving it would undo that change. Copy anything you want to keep, then load the latest.</p>
-          <button type="button" className={secondaryButton} onClick={loadLatest}>Load the latest</button>
-        </div>
-      )}
-      {save.isError && !moved && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
-      {/* In its own box: a Card's rows take the side padding off a form's direct children, the pill's included. */}
-      <div><button type="submit" className={mainButton} disabled={save.isPending || moved}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "draft" ? "Save draft" : "Create and publish"}</button></div>
+      {/* On phones Save stays at the window's foot for as long as the form is in view, with what
+          stops it right above. `bg-`: a Card's rows take the side padding off a form's direct children without one. */}
+      <div className="flex flex-col items-start gap-5 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-5 max-sm:gap-3 max-sm:border-t max-sm:border-ink max-sm:bg-sb-ground max-sm:px-5 max-sm:py-4">
+        {moved && (
+          <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
+            <p className="text-sm"><strong>This event changed since you opened it.</strong> What you typed is still here, and saving it would undo that change. Copy anything you want to keep, then load the latest.</p>
+            <button type="button" className={secondaryButton} onClick={loadLatest}>Load the latest</button>
+          </div>
+        )}
+        {save.isError && !moved && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
+        <button type="submit" className={mainButton} disabled={save.isPending || moved}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "draft" ? "Save draft" : "Create and publish"}</button>
+      </div>
       {toastNode}
     </form>
   );
@@ -536,7 +552,7 @@ export function PublishBar({ event, business }: { event: AdminCalEvent; business
   return (
     <div role="status" className="flex flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
       <p className="text-sm"><strong>Not published.</strong> It isn’t on the calendar or in search, and only admins can open it.</p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
         <button type="button" className={secondaryButton} disabled={publish.isPending} onClick={() => publish.mutate("members")}>Publish to members only</button>
         <button type="button" className={mainButton} disabled={publish.isPending} onClick={() => publish.mutate("public")}>{publish.isPending ? "Publishing…" : "Publish"}</button>
       </div>
@@ -565,7 +581,7 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
   const emails = !ended && !nobody;
   return (
     <>
-      <button type="button" className={cn(dangerButton, "air-btn--sm")} onClick={() => setOpen(true)}>Cancel event</button>
+      <button type="button" className={cn(dangerButton, "air-btn--sm max-sm:bg-transparent max-sm:text-danger")} onClick={() => setOpen(true)}>Cancel event</button>
       <ConfirmDialog
         form open={open} title={`Cancel ${event.title}?`} confirmLabel={emails ? "Cancel and email" : "Cancel event"} cancelLabel="Keep it" danger busy={cancel.isPending}
         onClose={() => setOpen(false)} onConfirm={() => cancel.mutate()}
@@ -641,11 +657,12 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
   };
   return (
     <Card
-      title="RSVPs" subtitle={`${totals.going} going${totals.guests ? ` + ${totals.guests} ${totals.guests === 1 ? "guest" : "guests"} = ${totals.seats} seats` : ""} · ${totals.maybe} maybe · ${totals.notGoing} can’t go`}
+      title="RSVPs" subtitle={`${totals.going} going${totals.guests ? ` + ${totals.guests} ${totals.guests === 1 ? "guest" : "guests"} = ${totals.seats} seats` : ""} · ${totals.maybe}\u00a0maybe · ${totals.notGoing}\u00a0can’t\u00a0go`}
       action={event.rsvp ? undefined : <AddRsvpDialog event={event} business={business} />}
     >
       {event.rsvp && <p className="px-4 pt-3 text-sm">People RSVP on {RSVP_PLACE_NAME[event.rsvp.place]}. This list is who answered here before.</p>}
-      <div className="flex flex-wrap items-end justify-between gap-3 px-4 py-3">
+      {/* Stacked, nothing to filter or download is no row of controls. */}
+      {(!narrow || rows.length > 0) && <div className="flex flex-wrap items-end justify-between gap-3 px-4 py-3">
         <FormField label="Show" className="max-w-50">
           {(p) => (
             <SelectControl {...p} className={fieldClass} value={filter} onValueChange={(next) => setFilter(next as RsvpStatus | "ALL")}>
@@ -655,16 +672,16 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
           )}
         </FormField>
         <button type="button" className={secondaryButton} disabled={!shown.length} onClick={download}>Download CSV</button>
-      </div>
-      {rsvps.isError ? <div className="p-4"><InlineError message={messageOf(rsvps.error)} onRetry={() => void rsvps.refetch()} /></div>
+      </div>}
+      {rsvps.isError ? <InlineError message={messageOf(rsvps.error)} onRetry={() => void rsvps.refetch()} />
         : rsvps.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading RSVPs…</p>
-        : !shown.length ? <div className="p-4"><EmptySlot>No RSVPs here yet.</EmptySlot></div>
+        : !shown.length ? <Nothing narrow={narrow}>No RSVPs here yet.</Nothing>
         : narrow ? (
           <ul role="list" aria-label="RSVP list">
             {shown.map((r) => (
               <li key={r.uid} className={cn(stackedRow, "gap-1.5 py-3")}>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5"><span className="font-medium">{r.name}</span><Chip tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Chip></div>
-                <a className={cn(linkClass, "max-w-full break-words")} href={`mailto:${encodeURIComponent(r.email)}`}>{r.email}</a>
+                <div className="flex w-full items-start justify-between gap-3"><span className="min-w-0 font-medium">{r.name}</span><Chip tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Chip></div>
+                <a className={cn(linkClass, "twc-hit break-words")} href={`mailto:${encodeURIComponent(r.email)}`}>{r.email}</a>
                 {r.plusOnes > 0 && <p className="text-sm">+ {r.plusOnes} {r.plusOnes === 1 ? "guest" : "guests"}</p>}
                 {r.note && <p className="text-sm break-words whitespace-pre-line">{r.note}</p>}
               </li>
@@ -700,6 +717,7 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
 export function WaitlistCard({ event, business }: { event: AdminCalEvent; business?: string }) {
   const queryClient = useQueryClient();
   const list = useQuery({ ...adminCalWaitlistQuery(event.uid), retry: false });
+  const narrow = useNarrow();
   const add = useMutation({
     mutationFn: (person: { name: string; email: string }) =>
       addCalRsvpFn({ data: { uid: event.uid, rsvp: { ...person, status: "GOING" }, ...(business ? { business } : {}) } }),
@@ -709,24 +727,25 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
   return (
     <Card title="Waitlist" subtitle={rows.length ? `${rows.length} waiting, first come first` : "Nobody is waiting"}>
       {rows.length > 0 && spotForWaitlist({ ...event, waiting: rows.length }) && (
-        <p role="status" className="mx-4 mt-3 border border-ink bg-app-pending px-3 py-2 text-sm text-ink">
+        <p role="status" className="mx-4 mt-3 max-sm:mx-0 border border-ink bg-app-pending px-3 py-2 text-sm text-ink">
           {event.spotsLeft === 1 ? "A spot is open." : `${event.spotsLeft} spots are open.`} Add the first in line as going, then let her know.
         </p>
       )}
       {add.isError && <p role="alert" className="px-4 pt-3 text-sm text-danger">{messageOf(add.error)}</p>}
-      {list.isError ? <div className="p-4"><InlineError message={messageOf(list.error)} onRetry={() => void list.refetch()} /></div>
+      {list.isError ? <InlineError message={messageOf(list.error)} onRetry={() => void list.refetch()} />
         : list.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading the waitlist…</p>
-        : !rows.length ? <div className="p-4"><EmptySlot>When the event is full, people can join the waitlist from its page.</EmptySlot></div>
+        : !rows.length ? <Nothing narrow={narrow}>When the event is full, people can join the waitlist from its page.</Nothing>
         : (
           <ol role="list" className="flex flex-col">
             {rows.map((r, i) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-2.5 wrap-anywhere last:border-0 max-lg:flex-col max-lg:items-start">
-                <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                {/* On phones: her place, her name and the chip on one line, then her email and the date under the name. */}
+                <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 max-sm:grid max-sm:w-full max-sm:grid-cols-[auto_minmax(0,1fr)_auto]">
                   <span className="tabular-nums text-app-muted">{i + 1}.</span>
                   <span className="font-medium">{r.name}</span>
-                  <a className={linkClass} href={`mailto:${encodeURIComponent(r.email)}`}>{r.email}</a>
+                  <a className={cn(linkClass, "twc-hit max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-start")} href={`mailto:${encodeURIComponent(r.email)}`}>{r.email}</a>
                   {r.member && <Chip tone="ok">Member</Chip>}
-                  <span className="text-sm text-app-muted">{new Date(r.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</span>
+                  <span className="text-sm text-app-muted max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-3">{new Date(r.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</span>
                 </span>
                 {!event.rsvp && (
                   <button type="button" className={secondaryButton} disabled={add.isPending} onClick={() => add.mutate({ name: r.name, email: r.email })}>
@@ -763,13 +782,13 @@ export function AdminBookingsTable({ business }: { business?: string }) {
   });
   return (
     <Card title="Bookings" subtitle="Who has booked an appointment">
-      <div role="group" aria-label="Which bookings" className="flex flex-wrap gap-2 px-4 py-3">
-        {BOOKING_TABS.map((t) => <button key={t.id} type="button" aria-pressed={status === t.id} className="air-filter" onClick={() => { setStatus(t.id); setSkip(0); }}>{t.label}</button>)}
+      <div role="group" aria-label="Which bookings" className="flex flex-wrap gap-2 px-4 py-3 max-sm:grid max-sm:grid-cols-2">
+        {BOOKING_TABS.map((t) => <button key={t.id} type="button" aria-pressed={status === t.id} className="air-filter justify-center" onClick={() => { setStatus(t.id); setSkip(0); }}>{t.label}</button>)}
       </div>
-      {bookings.isError ? <div className="p-4"><InlineError message={messageOf(bookings.error)} onRetry={() => void bookings.refetch()} /></div>
+      {bookings.isError ? <InlineError message={messageOf(bookings.error)} onRetry={() => void bookings.refetch()} />
         : bookings.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading bookings…</p>
         : !bookings.data.bookings.length ? <div className="p-4"><EmptySlot icon="calendar">Nothing here.</EmptySlot></div>
-        : narrow ? <ul role="list" aria-label="Bookings">{bookings.data.bookings.map((b) => { const c = cells(b); return <li key={b.uid} className={stackedRow}><div className="min-w-0">{c.name}</div><p className="text-sm">{c.when}</p><div className="min-w-0 text-sm">{c.who}</div><div>{c.status}</div></li>; })}</ul>
+        : narrow ? <ul role="list" aria-label="Bookings">{bookings.data.bookings.map((b) => { const c = cells(b); return <li key={b.uid} className={stackedRow}><div className="min-w-0">{c.name}</div><p className="text-sm">{c.when}</p><div className="flex min-w-0 flex-col gap-1.5 text-sm">{c.who}</div><div>{c.status}</div></li>; })}</ul>
         : (
           <div role="region" aria-label="Bookings" tabIndex={0} className={region}>
             <table className="w-full min-w-[38rem] text-left text-[15px]">
@@ -809,6 +828,11 @@ export function EventTypeEditor({ type, business, onDone }: { type?: EditableEve
   });
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const invalid = useFirstInvalid();
+  // It opens under the list of types, out of sight on a phone and under a long list: bring it, and the focus, into view.
+  React.useEffect(() => {
+    invalid.form.current?.focus({ preventScroll: true });
+    invalid.form.current?.scrollIntoView?.({ block: "start" });
+  }, [invalid.form]);
   const save = useMutation({
     mutationFn: (eventType: unknown) => saveCalEventTypeFn({ data: { eventType, ...(business ? { business } : {}) } }),
     onSuccess: async () => { await invalidateCal(queryClient); onDone(); },
@@ -823,7 +847,7 @@ export function EventTypeEditor({ type, business, onDone }: { type?: EditableEve
     return save.mutate(checked.value);
   };
   return (
-    <form ref={invalid.form} noValidate aria-label={type ? `Edit ${type.title}` : "New appointment type"} className="flex flex-col gap-4 border-t border-app-rule p-4" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form ref={invalid.form} tabIndex={-1} noValidate aria-label={type ? `Edit ${type.title}` : "New appointment type"} className="flex flex-col gap-4 border-t border-app-rule py-4 outline-none" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <FormField label="Title" required error={errors.title}>{(p) => <input {...p} className={fieldClass} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} />}</FormField>
       <FormField label="Web address" hint={`/book/${slugify(v.slug || v.title) || "…"}`} error={errors.slug}>{(p) => <input {...p} className={fieldClass} value={v.slug} onChange={(e) => setV({ ...v, slug: e.target.value })} />}</FormField>
       <FormField label="Description">{(p) => <textarea {...p} className={fieldClass} maxLength={2000} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} />}</FormField>
@@ -841,20 +865,26 @@ export function EventTypeEditor({ type, business, onDone }: { type?: EditableEve
   );
 }
 
+/** A required number question is one the booking form can't ask. */
+const unbookable = (t: EditableEventType) => t.fields.some((f) => f.type === "number" && f.required);
+
 function EventTypesCard({ business }: { business?: string }) {
   const types = useQuery({ ...adminCalEventTypesQuery(business), retry: false });
   const [editing, setEditing] = React.useState<EditableEventType | "new" | null>(null);
   return (
-    <Card title="Appointment types" subtitle="What people can book at /book" action={<button type="button" className={primaryButton} onClick={() => setEditing("new")}>New type</button>}>
-      {types.isError ? <div className="p-4"><InlineError message={messageOf(types.error)} onRetry={() => void types.refetch()} /></div>
+    <Card title="Appointment types" subtitle={"What people can book at\u00a0/book"} action={<button type="button" className={primaryButton} onClick={() => setEditing("new")}>New type</button>}>
+      {types.isError ? <InlineError message={messageOf(types.error)} onRetry={() => void types.refetch()} />
         : types.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading…</p>
         : !types.data.length ? <div className="p-4"><EmptySlot icon="calendar">No appointment types yet.</EmptySlot></div>
         : (
           <ul>
             {types.data.map((t) => (
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-3 last:border-0 max-lg:flex-col max-lg:items-start">
-                <span className="min-w-0"><span className="font-display text-lg">{t.title}</span> <span className="text-sm text-app-muted">/book/{t.slug} · {t.lengthInMinutes} min{t.seatsPerSlot ? ` · ${t.seatsPerSlot} seats` : ""}</span></span>
-                <span className="flex items-center gap-2">{t.fields.some((f) => f.type === "number" && f.required) && <Chip tone="no">Required number field can’t be booked</Chip>}{t.hidden && <Chip>Hidden</Chip>}<button type="button" className={secondaryButton} aria-label={`Edit ${t.title}`} onClick={() => setEditing(t)}>Edit</button></span>
+                <span className="min-w-0"><span className="font-display text-lg">{t.title}</span> <span className="text-sm wrap-anywhere text-app-muted max-lg:block">/book/{t.slug} · {t.lengthInMinutes} min{t.seatsPerSlot ? ` · ${t.seatsPerSlot} seats` : ""}</span></span>
+                <span className="flex items-center gap-2 max-lg:flex-col max-lg:items-start max-lg:gap-3">
+                  {(unbookable(t) || t.hidden) && <span className="flex flex-wrap gap-2">{unbookable(t) && <Chip tone="no">Required number field can’t be booked</Chip>}{t.hidden && <Chip>Hidden</Chip>}</span>}
+                  <button type="button" className={secondaryButton} aria-label={`Edit ${t.title}`} onClick={() => setEditing(t)}>Edit</button>
+                </span>
               </li>
             ))}
           </ul>

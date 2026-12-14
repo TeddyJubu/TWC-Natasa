@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn, SelectControl } from "@/index";
 import { InlineError, Letter } from "@/app/layout/app-ui";
 import { fieldClass, mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { LineField } from "@/app/layout/LineField";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Icon } from "@/app/layout/icons";
@@ -106,16 +107,16 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
   };
 
   return (
-    <form id={FORM} noValidate onSubmit={submit} className="grid gap-8 pt-5">
+    <form id={FORM} noValidate onSubmit={submit} className="air-lexicon grid gap-8 pt-5">
       {/* Nothing is typed while a save is out, so the answer it brings back never drops an edit. */}
       <fieldset disabled={save.isPending} className="grid gap-8">
       <Star star={saved.star} />
 
-      <div className="grid gap-2">
+      <div className="air-ask grid gap-2">
         <label htmlFor={fid("currently")} className="air-lbl">Currently</label>
-        <input
-          id={fid("currently")} value={draft.currently} maxLength={LIMITS.currently} placeholder="e.g. launching my spring collection" className={fieldClass}
-          onChange={(e) => { const currently = e.currentTarget.value; setDone(false); setDraft((d) => ({ ...d, currently })); }}
+        <LineField
+          id={fid("currently")} value={draft.currently} maxLength={LIMITS.currently} placeholder="e.g. launching my spring collection"
+          onValue={(currently) => { setDone(false); setDraft((d) => ({ ...d, currently })); }}
         />
         <p className="text-xs text-app-muted">One line on your card, in your own words. Change it whenever you like.</p>
       </div>
@@ -131,22 +132,26 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
         {REQUIRED_PROMPTS.map(prompt)}
       </fieldset>
 
+      <div className="air-folds grid gap-8">
       {TABS.map((tab) => {
         const ids = PROMPT_ORDER.filter((id) => PROMPTS[id].tab === tab.id && !PROMPTS[id].required);
         const answered = PROMPT_ORDER.some((id) => PROMPTS[id].tab === tab.id && filled(draft.answers[id]));
         const hasSaved = ids.some((id) => filled(saved.answers[id]));
         return (
           // Each tab folds away so the page stays short; one with answers starts open.
-          <details key={tab.id} open={hasSaved || undefined} className="group border-t border-ink/15 pt-5">
+          <details key={tab.id} open={hasSaved || undefined} className="air-fold group border-t border-ink/15 pt-5">
             <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-sm [&::-webkit-details-marker]:hidden", ring)}>
               <Icon name="chevron-down" className="size-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
-              <h3 className="font-serif text-2xl">{tab.label}</h3>
-              <span className="ml-auto text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>
+              {/* A long name and who sees it share the line while they fit; on a narrow phone the second drops under the first. */}
+              <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+                <h3 className="font-serif text-2xl">{tab.label}</h3>
+                <span className="text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>
+              </span>
             </summary>
           <fieldset className="mt-4 grid gap-4">
             <legend className="sr-only">{tab.label}</legend>
             <div className="flex flex-wrap items-end justify-end gap-3">
-              <div className="grid gap-1">
+              <div className="air-ask grid gap-1 max-sm:w-full">
                 <label htmlFor={fid(`vis-${tab.id}`)} className="air-lbl">Who sees {tab.label}</label>
                 <SelectControl
                   id={fid(`vis-${tab.id}`)} value={draft.visibility[tab.id]} className={fieldClass}
@@ -169,6 +174,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
           </details>
         );
       })}
+      </div>
 
       </fieldset>
       {(open || done) && (
@@ -227,12 +233,13 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
   const p = PROMPTS[id];
   const v = value ?? blank(id);
   const label = `${p.required ? "★ " : ""}${p.label}`;
-  const input = (key: string, text: string, set: (s: string) => void, opts: { max?: number; placeholder?: string; label?: string; type?: string } = {}) => (
-    <input
-      id={fid(key)} value={text} maxLength={opts.max ?? LIMITS.short} placeholder={opts.placeholder} type={opts.type ?? "text"}
-      aria-label={opts.label} className={fieldClass} onChange={(e) => set(e.currentTarget.value)}
-    />
-  );
+  const input = (key: string, text: string, set: (s: string) => void, opts: { max?: number; placeholder?: string; label?: string; type?: string } = {}) => {
+    const field = { id: fid(key), value: text, maxLength: opts.max ?? LIMITS.short, placeholder: opts.placeholder, "aria-label": opts.label };
+    // Words wrap onto the next line instead of being cut; a link and a date stay one line.
+    return opts.type
+      ? <input {...field} type={opts.type} className={fieldClass} onChange={(e) => set(e.currentTarget.value)} />
+      : <LineField {...field} onValue={set} />;
+  };
   let body: React.ReactNode;
   switch (v.kind) {
     case "place":
@@ -286,26 +293,26 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
       body = input(id, v.url, (s) => onChange({ kind: "link", url: s }), { max: LIMITS.url, placeholder: p.placeholder, type: "url" });
       break;
     case "choice":
-      body = <div role="radiogroup" aria-labelledby={fid(`${id}-label`)} className="flex flex-wrap gap-4 text-sm">
+      body = <div role="radiogroup" aria-labelledby={fid(`${id}-label`)} className="flex flex-wrap gap-4 text-sm max-sm:gap-x-3 max-sm:gap-y-0">
         {(Object.keys(CHOICES) as Choice[]).map((c) => (
           <label key={c} className="air-pick flex items-center gap-2">
-            <input type="radio" name={fid(id)} checked={value?.kind === "choice" && value.choice === c} onChange={() => onChange({ kind: "choice", choice: c })} />{CHOICES[c]}
+            <input type="radio" className="air-tick" name={fid(id)} checked={value?.kind === "choice" && value.choice === c} onChange={() => onChange({ kind: "choice", choice: c })} />{CHOICES[c]}
           </label>
         ))}
-        {value && <button type="button" className={cn("air-link min-w-11 justify-center", ring)} onClick={() => onChange(undefined)}>Clear</button>}
+        {value && <button type="button" className={cn("max-sm:justify-start", "air-link min-w-11 justify-center", ring)} onClick={() => onChange(undefined)}>Clear</button>}
       </div>;
       break;
   }
   const answered = filled(value);
   return (
-    <div className="grid gap-1.5">
+    <div className="air-ask grid gap-1.5">
       {v.kind === "choice"
         ? <span id={fid(`${id}-label`)} className="air-lbl">{label}</span>
         : <label htmlFor={fid(id)} className="air-lbl">{label}</label>}
       {body}
       {onPick && (answered || picked) && id !== "looking_for" && v.kind !== "link" && (
         <label className="air-pick flex items-center gap-2 text-xs text-app-muted">
-          <input type="checkbox" checked={picked} disabled={!picked && !canPick} onChange={onPick} />
+          <input type="checkbox" className="air-tick" checked={picked} disabled={!picked && !canPick} onChange={onPick} />
           Show on my card{!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}
         </label>
       )}

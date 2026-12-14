@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { errorMessage } from "@/features/account/helpers";
-import { EventDateTime } from "@/features/cal/events-ui";
+import { EventDateTime, EventLocation } from "@/features/cal/events-ui";
 import { INVALID_INVITE } from "@/features/guest-invites/guest-invites";
 import { guestInviteQuery, useAcceptGuestInvite } from "@/features/guest-invites/queries";
 
@@ -80,7 +80,7 @@ function Invitation({ token }: { token: string }) {
       <p className="text-[17px]/[1.5]">Hi {view.guestName.trim().split(/\s+/)[0]}, {view.memberName} has invited you as her guest. Your first visit is free.</p>
       <div className="flex flex-col gap-1">
         <EventDateTime event={view.event} />
-        {view.event.location && <span className="text-sm">{view.event.location}</span>}
+        {view.event.location && <EventLocation location={view.event.location} />}
       </div>
       <form method="post" noValidate className="flex flex-col gap-4" aria-label="Accept your invitation" onSubmit={submit}>
         <h2 id={ids.waiver} className="twc-label">Guest waiver</h2>

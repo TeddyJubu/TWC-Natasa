@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import {
@@ -20,6 +21,8 @@ export const Route = createFileRoute("/google-data")({
   component: GoogleDataPage,
 });
 
+/** The scope's address, cut after each slash of its path: a phone breaks the line there, not mid-word. */
+const scopeParts = GOOGLE_SCOPE.split(/(?<=[^/]\/)(?!\/)/);
 const list = (fields: Record<string, string>) => Object.values(fields).join("; ");
 
 function Part({ id, title, children }: { id: string; title: string; children: React.ReactNode }) {
@@ -57,7 +60,7 @@ function GoogleDataPage() {
                 permission given back at once.
               </p>
               <p>
-                It asks for one permission, <code>{GOOGLE_SCOPE}</code>, which Google describes as: “{GOOGLE_SCOPE_WORDS}”
+                It asks for one permission, <code className="[overflow-wrap:anywhere]">{scopeParts.map((part, i) => <Fragment key={i}>{i > 0 && <wbr className="sm:hidden" />}{part}</Fragment>)}</code>, which Google describes as: “{GOOGLE_SCOPE_WORDS}”
                 The site does not send mail through Gmail and never deletes mail for good: mail an admin moves to Trash
                 stays in Gmail’s Trash, which Gmail itself empties after 30 days. It shows and keeps only mail to or
                 from the club’s addresses. To tell which new mail that is, the server reads the headers of each new

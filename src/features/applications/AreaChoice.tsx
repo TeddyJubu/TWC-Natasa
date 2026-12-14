@@ -22,7 +22,7 @@ export function AreaChoice({ plan }: { plan?: PlanId } = {}) {
             <Link to="/join" search={{ area: a.id, ...(plan && { plan }) }} className={`twc-farea w-full ${FIELD[a.id] ?? "twc-c-stone"}`}>
               <span aria-hidden className="twc-fmono">{String(i + 1).padStart(2, "0")}</span>
               <span className="flex flex-col gap-3">
-                <span className="twc-farea__name">{a.name} <span className="twc-arrow" aria-hidden>→</span></span>
+                <span className="twc-farea__name">{/* A no-break space: the arrow never drops to a line of its own. */}{a.name}{"\u00a0"}<span className="twc-arrow" aria-hidden>→</span></span>
                 <span className="text-[15px] leading-[1.5]">{a.neighborhoods.join(", ")} and nearby</span>
               </span>
             </Link>
@@ -39,9 +39,16 @@ export function AreaSwitch({ area, plan }: { area: Area; plan?: PlanId }) {
   return (
     <p className="text-[15px] text-sb-muted">
       Applying in <b className="font-semibold text-sb-ink">{area.name}</b>.{" "}
-      {AREAS.filter((a) => a.id !== area.id).map((a, i) => (
-        <span key={a.id}>{i > 0 && " · "}<Link to="/join" search={{ area: a.id, ...(plan && { plan }) }} replace className="twc-inlink">Switch to {a.name}</Link></span>
-      ))}
+      {/* On phones a sentence of links is hard to tap: "Switch to:" once, then each area's name as its own 44px target. */}
+      <span aria-hidden className="sm:hidden">Switch to:</span>
+      <span className="max-sm:flex max-sm:flex-wrap max-sm:gap-x-5">
+        {AREAS.filter((a) => a.id !== area.id).map((a, i) => (
+          <span key={a.id}>
+            {i > 0 && <span className="max-sm:hidden"> · </span>}
+            <Link to="/join" search={{ area: a.id, ...(plan && { plan }) }} replace className="twc-inlink relative max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"><span className="max-sm:sr-only">Switch to </span>{a.name}</Link>
+          </span>
+        ))}
+      </span>
     </p>
   );
 }

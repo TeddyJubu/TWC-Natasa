@@ -803,6 +803,10 @@ describe("/admin", () => {
       expect(rows[0]!.textContent).toContain("No neighborhood · Not listed · —");
       expect(within(rows[0]!).getByRole("button", { name: "Approve Lena Ortiz" })).toBeTruthy();
       expect(within(rows[2]!).getByText("Details").closest("details")).toBeTruthy();
+      // Her buttons are one wrapping line, with no rule drawn between them.
+      const line = within(rows[2]!).getByRole("button", { name: "Decline Rosa Diaz" }).parentElement!.parentElement!;
+      for (const b of ["Make review link for Rosa Diaz", "Invite to Spotlight for Rosa Diaz"]) expect(line.contains(within(rows[2]!).getByRole("button", { name: b }))).toBe(true);
+      expect(line.querySelector('[class*="border-t"]')).toBeNull();
     });
 
     it("crossing 78rem draws the rows again but keeps a typed note and a link shown once", async () => {
@@ -2021,6 +2025,65 @@ describe("/admin", () => {
       );
       expect(fake.calls.some((c) => c[0] === "/api/neighborhood-logos")).toBe(false);
       expect(await screen.findByRole("form", { name: "Edit Woodside" })).toBeTruthy();
+    });
+
+    it("on phones each opens from its head, and closing one keeps and names the edits nobody saved", async () => {
+      open();
+      const form = screen.getByRole("form", { name: "Edit Astoria" });
+      const head = within(form).getByRole("button", { name: "Edit Astoria" });
+      const fields = document.getElementById(head.getAttribute("aria-controls")!)!;
+      const name = within(form).getByLabelText("Name") as HTMLInputElement;
+      expect(head.getAttribute("aria-expanded")).toBe("false");
+      expect(fields.className).toContain("max-sm:hidden"); // from 640px up the fields always show
+      fireEvent.click(head);
+      expect(head.getAttribute("aria-expanded")).toBe("true");
+      expect(fields.className).not.toContain("hidden");
+      fireEvent.click(head);
+      expect(within(form).queryByText("Not saved yet")).toBeNull(); // nothing was changed
+      fireEvent.click(head);
+      fireEvent.change(name, { target: { value: "Astoria Heights" } });
+      fireEvent.click(head);
+      expect(within(form).getByText("Not saved yet")).toBeTruthy();
+      fireEvent.click(head);
+      expect((within(form).getByLabelText("Name") as HTMLInputElement).value).toBe("Astoria Heights");
+      fake.results = [new Error("That name is taken.")];
+      fireEvent.submit(form);
+      fireEvent.click(head); // closed while it saves: a refusal opens it again
+      await waitFor(() => expect(within(form).getByRole("alert").textContent).toBe("That name is taken."));
+      expect(head.getAttribute("aria-expanded")).toBe("true");
+    });
+
+    it("asks before edits nobody saved are left behind, once for the whole page (Devin on #304)", async () => {
+      open();
+      const asks = () => guard.mock.lastCall?.[0];
+      const form = screen.getByRole("form", { name: "Edit Astoria" });
+      const name = within(form).getByLabelText("Name");
+      expect(asks()).toBe(false);
+      fireEvent.change(name, { target: { value: "Astoria Heights" } });
+      fireEvent.click(within(form).getByRole("button", { name: "Edit Astoria" }));
+      expect(guard.mock.lastCall).toEqual([true, "the neighborhoods"]);
+      fireEvent.change(name, { target: { value: "Astoria" } });
+      expect(asks()).toBe(false);
+      fireEvent.click(within(form).getByRole("switch", { name: /active/i }));
+      expect(asks()).toBe(true);
+      fireEvent.click(within(form).getByRole("switch", { name: /active/i }));
+      expect(asks()).toBe(false);
+      const add = screen.getByRole("form", { name: /add a neighborhood/i });
+      fireEvent.change(within(add).getByLabelText("Name"), { target: { value: "Woodside" } });
+      fireEvent.change(within(add).getByLabelText("Slug"), { target: { value: "woodside" } });
+      expect(asks()).toBe(true);
+      fake.results = [null, [hood]];
+      fireEvent.submit(add);
+      await waitFor(() => expect(asks()).toBe(false));
+    });
+
+    it("asks when a sort order of 0 is cleared: a blank is not a saved 0 (Devin on #305)", () => {
+      renderAdmin({ neighborhoods: [{ ...hood, sort_order: 0 }] });
+      const order = within(screen.getByRole("form", { name: "Edit Astoria" })).getByLabelText("Sort order");
+      fireEvent.change(order, { target: { value: "" } });
+      expect(guard.mock.lastCall?.[0]).toBe(true);
+      fireEvent.change(order, { target: { value: "0" } });
+      expect(guard.mock.lastCall?.[0]).toBe(false);
     });
 
     it("switching an existing row off sends active: false", async () => {

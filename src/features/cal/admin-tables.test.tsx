@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { renderWithQueries } from "@/test/dom";
-import { AdminBookingsTable, AdminEventsTable, EventEditorForm, GatheringsPanel, RsvpTable } from "./admin-ui";
+import { AdminBookingsTable, AdminEventsTable, EventEditorForm, EventTypeEditor, GatheringsPanel, RsvpTable } from "./admin-ui";
 import type { AdminBooking, AdminCalEvent } from "./types";
 
 const { list, rsvps, bookings, post } = vi.hoisted(() => ({ list: vi.fn(), rsvps: vi.fn(), bookings: vi.fn(), post: vi.fn() }));
@@ -75,10 +75,12 @@ describe("the events list", () => {
     expect(row.getByText("Thu, Jan 8, 2099")).toBeTruthy();
     expect(row.getByText("9:00 AM – 10:30 AM EST")).toBeTruthy();
     expect(row.getByText("Scheduled")).toBeTruthy();
-    expect(rows[0].textContent).toContain("3 / 12 going2 maybe · 1 waiting");
+    // Every chip on one line, then the counts on the next.
+    expect(row.getByText("Scheduled").parentElement!.textContent).toBe("ScheduledSpot open");
+    expect(rows[0].textContent).toContain("3 / 12 going · 2 maybe · 1 waiting");
     expect(row.getByRole("link", { name: "Open Coffee Connection" })).toBeTruthy();
     expect(row.getByRole("button", { name: "Copy link to Coffee Connection" })).toBeTruthy();
-    // Nothing forces a width, and the controls sit at the row's start (the Eve button floats at the end).
+    // Nothing forces a width, and the controls sit at the row's start.
     expect(rows[0].className).toMatch(/flex-col items-start/);
     // A long word breaks inside the row, and Safari keeps the list's role without its markers.
     expect(rows[0].className).toMatch(/wrap-anywhere .*\*:max-w-full/);
@@ -116,6 +118,44 @@ describe("the RSVP list", () => {
     expect(rows[0].textContent).toBe("Guest 1Goingg1@x.test+ 1 guestRunning late");
     expect(within(rows[0]).getByRole("link", { name: "g1@x.test" }).getAttribute("href")).toBe("mailto:g1%40x.test");
     expect(rows[1].textContent).toBe("Guest 2Goingg2@x.test");
+  });
+});
+
+describe("the event page's sections on a phone", () => {
+  it("an empty list is one line, with no row of controls that have nothing to act on", async () => {
+    rsvps.mockResolvedValue([]);
+    renderWithQueries(<RsvpTable event={event} />);
+    expect((await screen.findByText("No RSVPs here yet.")).closest(".air-empty")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Download CSV" })).toBeTruthy();
+    cleanup();
+    phone();
+    renderWithQueries(<RsvpTable event={event} />);
+    expect((await screen.findByText("No RSVPs here yet.")).closest(".air-empty")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download CSV" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add an RSVP" })).toBeTruthy();
+  });
+
+  it("the editor's fields line up with the rules above them, and Save sticks to the window's foot", () => {
+    renderWithQueries(<EventEditorForm />);
+    const form = screen.getByRole("form", { name: "New event" });
+    expect(form.className).not.toMatch(/(^| )p[xlr]?-4( |$)/); // a Card's rows keep no side padding; a form's own would inset it
+    expect(screen.getByRole("button", { name: "Save draft" }).parentElement!.className).toMatch(/max-sm:sticky max-sm:bottom-0/);
+  });
+
+  it("a toast's empty box takes no gap between the buttons it sits with", () => {
+    renderWithQueries(<EventEditorForm />);
+    expect(document.querySelector(".twc-toast")!.parentElement!.className).toBe("absolute");
+  });
+});
+
+describe("an appointment type's editor", () => {
+  it("takes the focus and the view when it opens under the list", () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    renderWithQueries(<EventTypeEditor onDone={() => undefined} />);
+    expect(document.activeElement).toBe(screen.getByRole("form", { name: "New appointment type" }));
+    expect(scroll).toHaveBeenCalledWith({ block: "start" });
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   });
 });
 
