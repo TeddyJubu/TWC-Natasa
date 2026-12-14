@@ -40,7 +40,7 @@ export function SaveActions({ formId, dirty, pending, saved, error, onSubmit, on
           </span>
           {(dirty || pending) && (
             <>
-              <button type="button" onClick={onDiscard} disabled={pending} className={cn("air-link mr-1.5", ring)}>
+              <button type="button" onClick={onDiscard} disabled={pending} className={cn("air-link sm:mr-1.5", ring)}>
                 Discard<span className="sr-only"> changes</span>
               </button>
               <button type="button" onClick={onPreview} className={cn("air-btn air-btn--line", ring)}>

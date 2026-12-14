@@ -7,7 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
 import { InlineError, Letter } from "@/app/layout/app-ui";
 import { cn } from "@/index";
-import { fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { LineField } from "@/app/layout/LineField";
 import { Icon } from "@/app/layout/icons";
 import { errorMessage } from "@/features/account/helpers";
 import { MiniStamp } from "@/features/feed/FeedPost";
@@ -65,8 +66,8 @@ export function MondayEmail() {
   const on = change.isPending ? change.variables : setting.data.on;
   return (
     <div className="mt-4">
-      <label className="flex items-center gap-2 text-[13px]/[1.5]">
-        <input type="checkbox" checked={on} disabled={change.isPending} onChange={(e) => { change.reset(); change.mutate(e.target.checked); }} />
+      <label className="air-pick flex items-center gap-2 text-[13px]/[1.5]">
+        <input type="checkbox" className="air-tick" checked={on} disabled={change.isPending} onChange={(e) => { change.reset(); change.mutate(e.target.checked); }} />
         Email me on Mondays when I haven’t answered yet
       </label>
       {change.isError && <p role="alert" className="air-entry-err">{errorMessage(change.error)}</p>}
@@ -80,7 +81,7 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
   const [draft, setDraft] = React.useState(q.mine ?? "");
   const [editing, setEditing] = React.useState(q.mine === null);
   const fieldId = React.useId();
-  const field = React.useRef<HTMLInputElement>(null);
+  const field = React.useRef<HTMLTextAreaElement>(null);
   // Change puts the field where its button was: focus follows, so a keyboard user keeps her place.
   const [focusField, setFocusField] = React.useState(false);
   React.useEffect(() => { if (focusField && editing) { field.current?.focus(); setFocusField(false); } }, [focusField, editing]);
@@ -103,8 +104,8 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
       ) : editing ? (
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) send(draft); }}>
           <label htmlFor={fieldId} className="sr-only">Your answer</label>
-          <input ref={field} id={fieldId} className={cn(fieldClass, "min-w-0 flex-1")} value={draft} maxLength={WEEKLY_LIMITS.answer}
-            onChange={(e) => setDraft(e.currentTarget.value)} placeholder="A short answer" autoComplete="off" />
+          <LineField ref={field} id={fieldId} className="min-w-0 flex-1" value={draft} maxLength={WEEKLY_LIMITS.answer}
+            onValue={setDraft} placeholder="A short answer" autoComplete="off" />
           <button type="submit" disabled={answer.isPending || !draft.trim()} className={primaryButton}>{answer.isPending ? "Saving…" : "Answer"}</button>
           {q.mine !== null && <button type="button" onClick={() => { setDraft(q.mine ?? ""); setEditing(false); }} className={secondaryButton}>Cancel</button>}
         </form>

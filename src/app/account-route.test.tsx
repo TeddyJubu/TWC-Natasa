@@ -798,6 +798,13 @@ describe("/account", () => {
       await waitFor(() => expect(fake.calls[0]).toEqual(["setRsvpFn", { eventId: "e1", going: false }]));
     });
 
+    it("says where and when with one dot between, and none for a neighborhood the event doesn't have", () => {
+      withPlans([ev("e1", { title: "Supper Club", location: "The Library, 1 Main St", neighborhood: null }), ev("e2", { title: "Book Swap", location: null, neighborhood: "Astoria" })], []);
+      const line = (name: string) => screen.getByRole("link", { name }).closest("li")!.querySelector(".air-meta")!.textContent!.replace(/^.*? · /, "");
+      expect(line("Supper Club")).toMatch(/^The Library · \d+:\d\d [AP]M$/);
+      expect(line("Book Swap")).toMatch(/^Astoria · \d+:\d\d [AP]M$/);
+    });
+
     it("an event whose RSVPs are elsewhere leads there, and takes no answer here", () => {
       withPlans([ev("e1", { title: "Supper Club", rsvp: { place: "luma", url: "https://luma.com/abc", lumaId: "evt-Ab12" } })], []);
       const link = screen.getByRole("link", { name: /^RSVP on Luma/ });
