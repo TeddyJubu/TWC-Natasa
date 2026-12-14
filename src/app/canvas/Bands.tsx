@@ -78,7 +78,13 @@ function useBandFocus() {
   const takeScreen = (el: HTMLDetailsElement) => {
     before.current ??= window.scrollY;
     opened(el.parentElement).forEach((d) => { if (d !== el) fold(d); });
-    if (reduced()) { el.scrollIntoView?.({ block: "start", behavior: "auto" }); return; }
+    if (reduced()) {
+      const land = () => el.scrollIntoView?.({ block: "start", behavior: "auto" });
+      land();
+      // The jump can shrink the header, and with it the place to stop at: once it has, land again.
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (el.open) land(); }));
+      return;
+    }
     const top = () => el.getBoundingClientRect().top, from = top();
     const to = () => (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0) + (parseFloat(getComputedStyle(el).scrollMarginTop) || 0);
     glide(OPEN_MS, (k) => top() - (from + (to() - from) * k));
@@ -148,10 +154,10 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
             members={members.map((m, i) => ({ id: ids[i], name: m.name, hood: m.hood, job: [m.role, m.business].filter(Boolean).join(" · "), card: true }))} />
         </div>
         {(members.length > 0 || !c.live) && <div className="twc-pf">
-          <div className="twc-pf__head">
+          {members.length !== 1 && <div className="twc-pf__head">
             <button type="button" className="twc-pf__btn" aria-label="Previous profiles" onClick={() => slider.current?.scrollBy({ left: -slider.current.clientWidth * 0.8, behavior: behavior() })}>←</button>
             <button type="button" className="twc-pf__btn" aria-label="Next profiles" onClick={() => slider.current?.scrollBy({ left: slider.current.clientWidth * 0.8, behavior: behavior() })}>→</button>
-          </div>
+          </div>}
           <div ref={slider} className="twc-pslide" tabIndex={0} role="region" aria-label={`${c.name} member profiles`} {...dragScroll}>
             {members.length ? members.map((m, i) => (
               <article key={ids[i]} data-m={ids[i]} className={`twc-pf-card${hl === ids[i] ? " is-hl" : ""}`}>
