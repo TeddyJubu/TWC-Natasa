@@ -1,0 +1,292 @@
+// The builder's canvas: step cards at their x/y over one SVG of arrows, in a scrolling viewport the size of graph.ts's
+// canvas. Pointer events with pointer capture move a card, draw an arrow from a way out (a rubber band follows the
+// pointer) and pan the background; the palette's tiles can be dragged in, or pressed to add a step at a free spot.
+// Every edit goes back through the props to the editor, which applies edit.ts; this file holds only the gesture in
+// progress. Cards are buttons in reading order (Tab), moved with the arrow keys and removed with Delete; joining
+// without a pointer is the inspector's "Then go to".
+//
+// Positions are runtime values no utility can express, and DESIGN.md allows no inline style for them: they are written
+// through the CSSOM in a layout effect (`--x`/`--y` on a card, `--gx`/`--gy` on the drag ghost, as sparkles.ts places
+// its stars), read by twc-automations.css; the arrows are SVG geometry (path data), not style.
+import * as React from "react";
+import { cn } from "@/index";
+import { Icon } from "@/app/layout/icons";
+import { ring } from "@/app/layout/app-classes";
+import { LIMITS, NODE_LABELS, PORT_LABELS, portsOf, type Graph, type GraphNode, type Port } from "./graph";
+import { KIND_ICON, NODE_H, NODE_W, STEP_KINDS, arrowPath, clampPoint, moveNode, nodeAt, portAnchor, summary, wirePath, type Choice, type Point, type StepKind } from "./edit";
+
+export type EdgeKey = { from: string; port: Port };
+
+/** How far (px) a press must travel before it is a drag rather than a click. */
+const SLOP = 5;
+
+/** Writes CSS custom properties through the CSSOM (never a `style` attribute in the markup). */
+function useCssVars(ref: React.RefObject<HTMLElement | null>, vars: Record<string, string>) {
+  const key = JSON.stringify(vars);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    for (const [name, value] of Object.entries(JSON.parse(key) as Record<string, string>)) el.style.setProperty(name, value);
+  }, [ref, key]);
+}
+
+type NodeProps = {
+  node: GraphNode; label: string; neighborhoods: readonly Choice[]; selected: boolean; bad: boolean; dragging: boolean;
+  onSelect: () => void; onKey: (e: React.KeyboardEvent<HTMLButtonElement>) => void;
+  onDragStart: (e: React.PointerEvent<HTMLButtonElement>) => void; onPortDown: (e: React.PointerEvent<HTMLSpanElement>, port: Port) => void;
+};
+
+/** One step's card: kind, its settings in a line, a mark while it has a problem, its input on top and ways out below. */
+function NodeCard({ node, label, neighborhoods, selected, bad, dragging, onSelect, onKey, onDragStart, onPortDown }: NodeProps) {
+  const ref = React.useRef<HTMLButtonElement>(null);
+  useCssVars(ref, { "--x": `${node.x}px`, "--y": `${node.y}px` });
+  // A card moved with the keyboard stays in view.
+  React.useLayoutEffect(() => {
+    if (ref.current && document.activeElement === ref.current) ref.current.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [node.x, node.y]);
+  const ports = portsOf(node.kind);
+  return (
+    <button ref={ref} type="button" data-node={node.id} aria-label={label} aria-pressed={selected}
+      className={cn("aut-node", `aut-node--${node.kind}`, selected && "is-selected", bad && "is-bad", dragging && "is-dragging", ring)}
+      onFocus={onSelect} onClick={onSelect} onKeyDown={onKey} onPointerDown={onDragStart}>
+      {node.kind !== "trigger" && <span aria-hidden className="aut-port aut-port--in" />}
+      <span aria-hidden className="aut-node-head">
+        <Icon name={KIND_ICON[node.kind]} className="size-3.5" />
+        <span className="min-w-0 flex-1 truncate">{NODE_LABELS[node.kind]}</span>
+        {bad && <Icon name="octagon-alert" className="aut-node-bad size-4" />}
+      </span>
+      <span aria-hidden className="aut-node-sum">{summary(node, neighborhoods)}</span>
+      {ports.map((port, i) => (
+        <span key={port} aria-hidden data-port={port} title={`Drag to join ${PORT_LABELS[port]}`}
+          className={cn("aut-port aut-port--out", `aut-port--${i + 1}of${ports.length}`)} onPointerDown={(e) => onPortDown(e, port)}>
+          {node.kind === "condition" && <span className="aut-port-label">{PORT_LABELS[port]}</span>}
+        </span>
+      ))}
+    </button>
+  );
+}
+
+/** The ghost card that follows the pointer while a palette tile is dragged. */
+function Ghost({ kind, at }: { kind: StepKind; at: Point }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  useCssVars(ref, { "--gx": `${at.x}px`, "--gy": `${at.y}px` });
+  return (
+    <div ref={ref} aria-hidden className="aut-ghost">
+      <Icon name={KIND_ICON[kind]} className="size-3.5" />{NODE_LABELS[kind]}
+    </div>
+  );
+}
+
+export type CanvasProps = {
+  graph: Graph;
+  /** The cards in reading order (their tab order), each with its accessible name. */
+  order: GraphNode[];
+  labels: Map<string, string>;
+  neighborhoods: readonly Choice[];
+  bad: Set<string>;
+  selected: string | null;
+  selectedEdge: EdgeKey | null;
+  /** A card to move the focus to (after an add, a remove or a chosen problem); `n` makes a repeat count. */
+  focus: { id: string; n: number } | null;
+  /** Bumped by "Fit": scrolls every card into view. */
+  fit: number;
+  onSelect: (id: string | null) => void;
+  onSelectEdge: (edge: EdgeKey | null) => void;
+  onMove: (id: string, to: Point) => void;
+  onNudge: (id: string, dx: number, dy: number) => void;
+  onDelete: (id: string) => void;
+  onDeleteEdge: (edge: EdgeKey) => void;
+  onConnect: (from: string, port: Port, to: string) => void;
+  /** A palette tile pressed (`at` undefined) or dropped on the canvas at `at`. */
+  onAdd: (kind: StepKind, at?: Point) => void;
+  wireName: (edge: EdgeKey) => string;
+};
+
+type Press =
+  | { type: "node"; id: string; pointer: number; start: Point; origin: Point; moved: boolean }
+  | { type: "pan"; pointer: number; start: Point; scroll: Point; moved: boolean }
+  | { type: "wire"; pointer: number; from: string; port: Port }
+  | { type: "tile"; pointer: number; kind: StepKind; start: Point; moved: boolean };
+
+export function Canvas(props: CanvasProps) {
+  const { graph, order, labels, neighborhoods, bad, selected, selectedEdge, focus, fit, onSelect, onSelectEdge } = props;
+  const viewport = React.useRef<HTMLDivElement>(null);
+  const press = React.useRef<Press | null>(null);
+  const skipClick = React.useRef(false);
+  const markerId = React.useId().replace(/:/g, "");
+  const [drag, setDrag] = React.useState<{ id: string; to: Point } | null>(null);
+  const [wire, setWire] = React.useState<{ from: string; port: Port; to: Point } | null>(null);
+  const [ghost, setGhost] = React.useState<{ kind: StepKind; at: Point } | null>(null);
+  const [panning, setPanning] = React.useState(false);
+  const shown = drag ? moveNode(graph, drag.id, drag.to) : graph;
+
+  /** A pointer's place in canvas units. */
+  const toCanvas = (clientX: number, clientY: number): Point => {
+    const v = viewport.current;
+    if (!v) return { x: 0, y: 0 };
+    const r = v.getBoundingClientRect();
+    return { x: clientX - r.left - v.clientLeft + v.scrollLeft, y: clientY - r.top - v.clientTop + v.scrollTop };
+  };
+  const insideViewport = (clientX: number, clientY: number) => {
+    const r = viewport.current?.getBoundingClientRect();
+    return !!r && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom;
+  };
+
+  // "Fit" (and the first look): the top-left of the cards, with a margin, at the viewport's top-left. Only when asked
+  // (`fit`): a card moved never scrolls the view, so the graph is read from a ref.
+  const latest = React.useRef(graph);
+  React.useLayoutEffect(() => { latest.current = graph; }, [graph]);
+  React.useLayoutEffect(() => {
+    const v = viewport.current;
+    const { nodes } = latest.current;
+    if (!v || !nodes.length) return;
+    v.scrollLeft = Math.max(0, Math.min(...nodes.map((n) => n.x)) - 40);
+    v.scrollTop = Math.max(0, Math.min(...nodes.map((n) => n.y)) - 40);
+  }, [fit]);
+
+  React.useEffect(() => {
+    if (!focus) return;
+    viewport.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(focus.id)}"]`)?.focus();
+  }, [focus]);
+
+  const end = () => { press.current = null; setDrag(null); setWire(null); setGhost(null); setPanning(false); };
+
+  // ---- A card: press to select, drag to move.
+  const startNode = (node: GraphNode) => (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 || press.current) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    press.current = { type: "node", id: node.id, pointer: e.pointerId, start: { x: e.clientX, y: e.clientY }, origin: { x: node.x, y: node.y }, moved: false };
+  };
+  // ---- A way out: drag to another card to join them.
+  const startWire = (node: GraphNode) => (e: React.PointerEvent<HTMLSpanElement>, port: Port) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    press.current = { type: "wire", pointer: e.pointerId, from: node.id, port };
+    setWire({ from: node.id, port, to: toCanvas(e.clientX, e.clientY) });
+  };
+  // ---- The background: drag to pan (a finger scrolls natively), press to clear the selection.
+  const startPan = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || press.current || (e.target as Element).closest("[data-node],[data-wire]")) return;
+    const v = viewport.current!;
+    if (e.pointerType !== "touch") v.setPointerCapture?.(e.pointerId);
+    press.current = { type: "pan", pointer: e.pointerId, start: { x: e.clientX, y: e.clientY }, scroll: { x: v.scrollLeft, y: v.scrollTop }, moved: false };
+  };
+
+  const onMove = (e: React.PointerEvent) => {
+    const p = press.current;
+    if (!p || p.pointer !== e.pointerId) return;
+    if (p.type === "wire") { setWire({ from: p.from, port: p.port, to: toCanvas(e.clientX, e.clientY) }); return; }
+    const dx = e.clientX - p.start.x;
+    const dy = e.clientY - p.start.y;
+    if (!p.moved && Math.hypot(dx, dy) < SLOP) return;
+    p.moved = true;
+    if (p.type === "node") setDrag({ id: p.id, to: clampPoint({ x: p.origin.x + dx, y: p.origin.y + dy }) });
+    else if (p.type === "pan" && e.pointerType !== "touch") {
+      setPanning(true);
+      viewport.current!.scrollLeft = p.scroll.x - dx;
+      viewport.current!.scrollTop = p.scroll.y - dy;
+    } else if (p.type === "tile") setGhost({ kind: p.kind, at: { x: e.clientX, y: e.clientY } });
+  };
+
+  const onUp = (e: React.PointerEvent) => {
+    const p = press.current;
+    if (!p || p.pointer !== e.pointerId) return;
+    if (p.type === "node" && p.moved && drag) props.onMove(p.id, drag.to);
+    else if (p.type === "wire") {
+      const target = nodeAt(graph, toCanvas(e.clientX, e.clientY));
+      if (target && target.id !== p.from) props.onConnect(p.from, p.port, target.id);
+    } else if (p.type === "pan" && !p.moved) { onSelect(null); onSelectEdge(null); }
+    else if (p.type === "tile" && p.moved) {
+      skipClick.current = true;
+      if (insideViewport(e.clientX, e.clientY)) {
+        const at = toCanvas(e.clientX, e.clientY);
+        props.onAdd(p.kind, { x: at.x - NODE_W / 2, y: at.y - NODE_H / 2 });
+      }
+    }
+    end();
+  };
+  const pointer = { onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: end, onLostPointerCapture: (e: React.PointerEvent) => { if (press.current?.pointer === e.pointerId) end(); } };
+
+  const nodeKey = (node: GraphNode) => (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const step = e.shiftKey ? 40 : 8;
+    const move: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    if (move[e.key]) { e.preventDefault(); props.onNudge(node.id, ...move[e.key]!); }
+    else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); props.onDelete(node.id); }
+    else if (e.key === "Escape") { onSelect(null); }
+  };
+
+  const edges = shown.edges.flatMap((edge) => {
+    const a = shown.nodes.find((n) => n.id === edge.from);
+    const b = shown.nodes.find((n) => n.id === edge.to);
+    return a && b ? [{ edge, d: arrowPath(a, edge.port, b) }] : [];
+  });
+  const draftFrom = wire ? shown.nodes.find((n) => n.id === wire.from) : undefined;
+  const isSelectedEdge = (e: EdgeKey) => selectedEdge?.from === e.from && selectedEdge.port === e.port;
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div role="group" aria-label="Add a step" className="flex flex-wrap items-center gap-2">
+        <span className="twc-eyebrow mr-1">Add a step</span>
+        {STEP_KINDS.map((kind) => (
+          <button key={kind} type="button" className={cn("aut-tile", ring)} aria-label={`Add ${NODE_LABELS[kind]}`}
+            title="Press to add, or drag onto the canvas"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              press.current = { type: "tile", pointer: e.pointerId, kind, start: { x: e.clientX, y: e.clientY }, moved: false };
+            }}
+            {...pointer}
+            onClick={() => { if (skipClick.current) { skipClick.current = false; return; } props.onAdd(kind); }}>
+            <Icon name={KIND_ICON[kind]} className="size-4" />{NODE_LABELS[kind]}
+          </button>
+        ))}
+      </div>
+      <div ref={viewport} role="group" aria-label="Canvas" aria-describedby="automation-canvas-help"
+        className={cn("aut-viewport", panning && "is-panning", wire && "is-wiring")} onPointerDown={startPan} {...pointer}>
+        <div className="aut-world">
+          <svg className="aut-wires" width={LIMITS.width} height={LIMITS.height} viewBox={`0 0 ${LIMITS.width} ${LIMITS.height}`}>
+            <defs>
+              <marker id={`${markerId}-a`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0L10 5L0 10z" className="aut-head" />
+              </marker>
+              <marker id={`${markerId}-s`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0L10 5L0 10z" className="aut-head is-selected" />
+              </marker>
+            </defs>
+            {edges.map(({ edge, d }) => {
+              const sel = isSelectedEdge(edge);
+              return (
+                <g key={`${edge.from}:${edge.port}`}>
+                  <path d={d} className={cn("aut-wire", sel && "is-selected")} markerEnd={`url(#${markerId}-${sel ? "s" : "a"})`} />
+                  <path d={d} data-wire={`${edge.from}:${edge.port}`} className="aut-wire-hit" role="button" tabIndex={-1}
+                    aria-label={props.wireName(edge)} aria-pressed={sel}
+                    onClick={(e) => { onSelectEdge({ from: edge.from, port: edge.port }); (e.currentTarget as SVGPathElement).focus(); }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); props.onDeleteEdge(edge); }
+                      else if (e.key === "Escape") onSelectEdge(null);
+                    }} />
+                </g>
+              );
+            })}
+            {wire && draftFrom && <path d={wirePath(portAnchor(draftFrom, wire.port), wire.to)} className="aut-wire aut-wire--draft" />}
+          </svg>
+          {order.map((node) => {
+            const at = shown.nodes.find((n) => n.id === node.id) ?? node;
+            return (
+              <NodeCard key={node.id} node={at} label={labels.get(node.id) ?? NODE_LABELS[node.kind]} neighborhoods={neighborhoods}
+                selected={selected === node.id} bad={bad.has(node.id)} dragging={drag?.id === node.id}
+                onSelect={() => { onSelect(node.id); onSelectEdge(null); }} onKey={nodeKey(node)}
+                onDragStart={startNode(at)} onPortDown={startWire(at)} />
+            );
+          })}
+        </div>
+      </div>
+      <p id="automation-canvas-help" className="text-[13px]/[1.5] text-app-muted">
+        Drag a card to move it, or focus it and use the arrow keys (Shift for bigger steps). Drag from a dot under a card to another card to join them, or choose “Then go to” in the step’s settings. Drag the background to look around. Delete removes the focused step or chosen arrow.
+      </p>
+      {ghost && <Ghost kind={ghost.kind} at={ghost.at} />}
+    </div>
+  );
+}

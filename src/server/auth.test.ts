@@ -107,6 +107,73 @@ describe("email + password", () => {
     expect(row<{ status: string }>(`select status from profiles where id = ?`, id).status).toBe("approved");
   });
 
+  describe("welcome automations for a member an approved application makes one at sign-up (0077)", () => {
+    const welcome = JSON.stringify({
+      nodes: [{ id: "t", kind: "trigger", x: 0, y: 0, config: { trigger: "member.approved" } }, { id: "e1", kind: "email", x: 0, y: 0, config: { subject: "Welcome", body: "Hi" } }],
+      edges: [{ from: "t", port: "next", to: "e1" }],
+    });
+    const runs = () => db.prepare("select user_id, subject_ref, status from automation_runs").all();
+    beforeEach(() => {
+      db.prepare("insert into automations (id, name, status, trigger_kind, graph, version, switched_on_at, created_at, updated_at) values ('auto-1', 'Welcome', 'on', 'member.approved', ?, 1, 0, 0, 0)").run(welcome);
+      db.prepare("insert into automation_versions (automation_id, version, graph, created_at) values ('auto-1', 1, ?, 0)").run(welcome);
+    });
+
+    it("start once when the application was approved before she had an account, and again for nothing at the next sign-in", async () => {
+      db.prepare(`insert into applications (email, full_name, status) values ('rosa@x.test', 'Rosa', 'approved')`).run();
+      const id = await signUp("rosa@x.test");
+      expect(runs()).toEqual([]);
+      await confirm(linkIn(sent[0].text));
+      expect(row<{ status: string }>("select status from profiles where id = ?", id).status).toBe("approved");
+      expect(runs()).toEqual([{ user_id: id, subject_ref: "approved", status: "waiting" }]);
+      expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+      expect(runs()).toHaveLength(1);
+    });
+
+    it("start none for a member approved while the automation was off, when it is switched on later and she signs in again that day", async () => {
+      db.prepare("update automations set status = 'off'").run();
+      db.prepare(`insert into applications (email, full_name, status) values ('rosa@x.test', 'Rosa', 'approved')`).run();
+      const id = await signUp("rosa@x.test");
+      await confirm(linkIn(sent[0].text));
+      expect(row<{ status: string }>("select status from profiles where id = ?", id).status).toBe("approved");
+      // Switched on after her approval (as setAutomationStatus stamps it).
+      const since = Date.parse(row<{ s: string }>("select member_since as s from profiles where id = ?", id).s);
+      db.prepare("update automations set status = 'on', switched_on_at = ?").run(since + 60_000);
+      expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+      expect(runs()).toEqual([]);
+    });
+
+    it("start for an application approved after she confirmed, at the sign-in whose claim approves her", async () => {
+      const id = await signUp("rosa@x.test");
+      await confirm(linkIn(sent[0].text));
+      expect(runs()).toEqual([]);
+      db.prepare(`insert into applications (email, full_name, status) values ('rosa@x.test', 'Rosa', 'approved')`).run();
+      // Switched on after her account was confirmed but before this claim approves her: it was on when she became a member.
+      db.prepare("update automations set switched_on_at = ?").run(Date.now());
+      expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+      expect(row<{ status: string }>("select status from profiles where id = ?", id).status).toBe("approved");
+      expect(runs()).toEqual([{ user_id: id, subject_ref: "approved", status: "waiting" }]);
+      expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+      expect(runs()).toHaveLength(1);
+    });
+
+    it("start none for an imported member signing up at last, nor for one whose approval is older than a day", async () => {
+      db.prepare("insert into legacy_members (legacy_id, email, full_name) values ('m-1', 'rosa@x.test', 'Rosa')").run();
+      db.prepare(`insert into applications (email, full_name, status) values ('rosa@x.test', 'Rosa', 'approved')`).run();
+      await signUp("rosa@x.test");
+      await confirm(linkIn(sent[0].text));
+      expect(runs()).toEqual([]);
+
+      db.prepare(`insert into applications (email, full_name, status) values ('lena@x.test', 'Lena', 'approved')`).run();
+      const lena = await signUp("lena@x.test", "Lena Ortiz");
+      db.prepare("update automations set status = 'off'").run();
+      await confirm(linkIn(sent.at(-1)!.text));
+      db.prepare("update automations set status = 'on'").run();
+      db.prepare("update profiles set member_since = '2020-01-01T00:00:00.000Z' where id = ?").run(lena);
+      expect((await signIn("lena@x.test", "correct horse")).status).toBe(200);
+      expect(runs()).toEqual([]);
+    });
+  });
+
   it("signing in brings her the portrait an admin put on her imported record, not before her address is confirmed (0074)", async () => {
     vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-auth-photo-")));
     db.prepare("insert into legacy_members (legacy_id, email, full_name, photo_path) values ('m-1', 'rosa@x.test', 'Rosa', 'waiting-1/avatar-1.png')").run();

@@ -54,8 +54,8 @@ export const DEFAULTS: Record<Group, GroupDefaults> = {
   replies: { label: "Replies", about: "Replies and loves on your posts and your Looking for, and your Guestbook note approved.", email: "daily", modes: ["now", "daily", "off"], live: false, liveWithNew: true, inApp: true, push: false },
   events: { label: "Events", about: "Changes to and cancellations of events you said you’d come to, and the club’s answer when you ask to host a Zoom. A cancelled event you paid for and that answer are always emailed.", email: "now", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "Changes to, cancellations of and a reminder the day before events you said you’d come to, your guest’s answer, your headshot request and the club’s answer when you ask to host a Zoom. A cancelled event you paid for and that Zoom answer are always emailed." },
-  community: { label: "Community", about: "This week’s Lexicon question and the Monday email.", email: "weekly", modes: ["weekly", "off"], live: true, inApp: true, push: null,
-    aboutWithNew: "This week’s Lexicon question, the Monday email, and new members and events in your constellation in one weekly summary." },
+  community: { label: "Community", about: "This week’s Lexicon question, the Monday email and the club’s welcome and follow-up emails.", email: "weekly", modes: ["weekly", "off"], live: true, inApp: true, push: null,
+    aboutWithNew: "This week’s Lexicon question, the Monday email, the club’s welcome and follow-up emails, and new members and events in your constellation in one weekly summary." },
   admin_decisions: { label: "Needs a decision", about: "New applications, member reviews, Spotlight answers, requests to host a Zoom and a spot opening on a full event.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
     aboutWithNew: "New applications, member reviews, Spotlight answers, a spot opening on a full event, requests to host a Zoom, headshot requests and guests accepting an invitation." },
   admin_messages: { label: "Messages", about: "Contact messages, partnership inquiries, event ideas and offers to host.", email: "now", emailWithClubInbox: "off", modes: ["now", "off"], live: true, inApp: true, push: false,
@@ -96,6 +96,11 @@ export const KINDS = {
   "message.introduction": { group: "messages", bell: "A member introduced you to someone. The email has the details.", link: "/directory" },
   "message.lead": { group: "messages", bell: "You have a new message through your profile.", link: "/account#leads" },
   "community.weekly_question": { group: "community", summary: false, bell: "This week’s Lexicon question is up.", link: "/account#weekly" },
+  // An email an admin wrote into one of her automations (/admin/automations): its words and its timing are hers, and her
+  // switching the automation on is its approval, so it is not `new`. No bell (its line would be all it could say, and it
+  // rings even when Community's email is off, so a "the club wrote to you" with no email would mislead) and never in a
+  // summary: a wait in the automation is the timing she chose.
+  "automation.email": { group: "community", summary: false },
   "guest.invitation": { group: "events", guests: true, required: true },
   "confirmation.contact": { group: "messages", guests: true, required: true },
   "confirmation.partnership": { group: "messages", guests: true, required: true },

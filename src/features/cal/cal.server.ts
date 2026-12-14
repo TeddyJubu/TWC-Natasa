@@ -23,6 +23,7 @@ import {
 import { locationKind, publicLocation } from "./event-state";
 import { formatRange, monthKey } from "./time";
 import { constellationName } from "@/app/canvas/program";
+import { startRuns, stopEventRuns } from "@/features/automations/engine.server";
 import {
   checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
@@ -731,6 +732,11 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   invalidate(acc);
   if (status === "GOING") leaveWaitlist(db, uid, who.email);
   if (status === "NOT_GOING") withdrawn(db, uid, who.email);
+  // Email automations that start when a member says she's going: only when her answer becomes Going, once per event
+  // (the event's uid is the run's subject); only an approved member is enrolled, and it never throws. When her answer
+  // stops being Going, her runs for this event stop where they are, so no "see you there" follows a Can't go.
+  if (status === "GOING" && mine?.status !== "GOING") startRuns(db, "event.going", { userId: who.id, subject: uid });
+  else if (status !== "GOING") stopEventRuns(db, uid, who.id);
   await alertOpenSpot(db, acc, uid);
 }
 
@@ -1223,6 +1229,8 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
     db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
     retireEmails(db, moveTopic(uid));
+    // Every email automation run this event started stops with it: nobody is reminded of an event that won't happen.
+    stopEventRuns(db, uid);
     // Tickets sold online (SYE-79): every paid one is refunded in full, and her cancel mail says so; one paid but not
     // yet on Cal's list (or on a past event) is told too, since no other mail tells her of that refund.
     const { told: refunds, sessions } = refundEventTickets(db, uid, me.id, Date.now());

@@ -3,8 +3,8 @@
 import * as React from "react";
 import type { IconName } from "./icons";
 
-/** The internal pages. `/admin/forms/edit` stands for any one form's edit page. */
-export type ShellPage = "/account" | "/admin" | "/admin/forms" | "/admin/forms/edit" | `/admin/${AdminSection}`;
+/** The internal pages. `/admin/forms/edit` stands for any one form's edit page, `/admin/automations/edit` for any one automation's builder. */
+export type ShellPage = "/account" | "/admin" | "/admin/forms" | "/admin/forms/edit" | "/admin/automations/edit" | `/admin/${AdminSection}`;
 /** `members`: a card a declined account doesn't get (/account shows her only the head and Account settings). */
 export type NavItem = { label: string; icon: IconName; to: "/account"; hash?: string; members?: true };
 
@@ -31,12 +31,13 @@ const canonical = (hash: string) => LEGACY_ANCHORS[hash] ?? hash;
  * Each section has its own page at /admin/<section>. A section's slug is also its card's id, so an old /admin#<slug>
  * link (in sent emails) forwards there.
  */
-export const ADMIN_SECTIONS = ["inbox", "mail", "applications", "reviews", "bookings", "members", "photos", "newsletter", "highlights", "spotlight", "question", "guests", "events", "appointments", "zoom", "neighborhoods", "activity"] as const;
+export const ADMIN_SECTIONS = ["inbox", "mail", "automations", "applications", "reviews", "bookings", "members", "photos", "newsletter", "highlights", "spotlight", "question", "guests", "events", "appointments", "zoom", "neighborhoods", "activity"] as const;
 export type AdminSection = (typeof ADMIN_SECTIONS)[number];
 export const isAdminSection = (s: string): s is AdminSection => (ADMIN_SECTIONS as readonly string[]).includes(s);
 const SECTION_ITEMS: Record<AdminSection, { label: string; icon: IconName }> = {
   inbox: { label: "Inbox", icon: "mail" },
   mail: { label: "Mail", icon: "mail" },
+  automations: { label: "Automations", icon: "workflow" },
   applications: { label: "Applications", icon: "notebook-pen" },
   reviews: { label: "Member reviews", icon: "message-circle" },
   bookings: { label: "Headshot bookings", icon: "camera" },
@@ -59,13 +60,15 @@ export const sectionItem = (section: AdminSection) => SECTION_ITEMS[section];
 /** The sidebar after Home: each area opens on its first page, its other pages are tabs. `forms`: /admin/forms is the first tab. */
 export type AdminArea = { label: string; icon: IconName; sections: readonly AdminSection[]; forms?: boolean };
 export const ADMIN_AREAS: AdminArea[] = [
-  { label: "Inbox", icon: "mail", sections: ["inbox", "mail"] },
+  // Automations sit beside Mail: the club's outgoing mail, sent on its own to members as they're approved or say they're going.
+  { label: "Inbox", icon: "mail", sections: ["inbox", "mail", "automations"] },
   { label: "People", icon: "badge-check", sections: ["applications", "members", "photos", "newsletter", "highlights", "neighborhoods"] },
   { label: "Calendar", icon: "calendar-days", sections: ["events", "appointments", "bookings", "zoom"] },
   { label: "Forms", icon: "pencil", sections: ["reviews", "spotlight", "question", "guests"], forms: true },
 ];
+/** The area a page belongs to: its section's, a section's own sub-page's (`/admin/automations/edit`), or Forms. */
 export const areaOf = (page: ShellPage) =>
-  ADMIN_AREAS.find((a) => a.sections.some((s) => page === `/admin/${s}`) || (a.forms && page.startsWith("/admin/forms")));
+  ADMIN_AREAS.find((a) => a.sections.some((s) => page === `/admin/${s}` || page.startsWith(`/admin/${s}/`)) || (a.forms && page.startsWith("/admin/forms")));
 
 /**
  * This page's anchored card nearest the top of the viewport, or the one the URL hash names. One instance per page

@@ -20,6 +20,17 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   // Her own account settings, not the admin area (Account → Notifications); Eve never acts on an admin's settings.
   "features/notifications/prefs.server.ts#setNotificationPref": "The admin's own Account → Notifications choices: account settings, outside the admin area, which Eve never changes.",
   "features/notifications/push.server.ts#setPushPref": "The admin's own browser-push choices on Account → Notifications: account settings, which Eve never changes.",
+  // Email automations (/admin/automations): Eve reads them (list_automations, get_automation, list_automation_runs,
+  // get_automation_options) but writes none. An automation is a graph drawn on the builder's canvas, and turning one into mail is the admin's own act.
+  "features/automations/automations.server.ts#createAutomation": "An automation is drawn on the builder's canvas, arrow by arrow; a new one is a draft that only the canvas fills in.",
+  "features/automations/automations.server.ts#saveAutomation": "Saves the graph the admin drew on the builder's canvas; a model writing a whole graph of emails is not a change a confirm card can show knowingly.",
+  "features/automations/automations.server.ts#setAutomationStatus": "Switching an automation on is what lets it email members; it stays the admin's own act on the builder, never a change Eve prepares.",
+  "features/automations/automations.server.ts#duplicateAutomation": "Copies a drawn graph as a new draft for the admin to edit on the canvas; nothing Eve could go on to do with it.",
+  "features/automations/automations.server.ts#deleteAutomation": "Deleting an automation takes back its unsent mail and every member's run history; the admin does it on the builder, where she sees them.",
+  "features/automations/automations.server.ts#stopRun": "Stopping a member's run is done from the Runs tab beside her run's history; Eve reads that history with list_automation_runs.",
+  "features/automations/automations.server.ts#memberChoices": "The Runs tab's name search for adding members by hand; Eve has no enrolment to make, so no picker to fill.",
+  "features/automations/automations.server.ts#enrollMembers": "Adding members to a manual automation emails each of them; it stays the admin's own act of sending, never one Eve prepares.",
+  "features/automations/automations.server.ts#sendTestEmail": "Sends the email being drawn, saved or not, to the admin's own address; it belongs to the builder in her own browser.",
   // Eve's own machinery.
   "features/eve/eve.server.ts#proxyEve": "The admin's chat with Eve itself.",
   "features/eve/eve.server.ts#toolRequest": "Eve's own calls into the app; every operation goes through it.",

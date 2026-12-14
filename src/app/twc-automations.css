@@ -1,0 +1,100 @@
+/* The email automation builder (/admin/automations/<id>; src/features/automations/Canvas.tsx), on the internal pages'
+   kit (DESIGN.md "Internal tools"): a paper canvas in a 1px ink frame with a faint dot grid, step cards in the canvas's
+   1.5px ink frame on paper with ink text, ink arrows behind them, cobalt for what is chosen and wine for a problem.
+   A card's place comes from `--x`/`--y`, the palette's drag ghost from `--gx`/`--gy`: runtime values written through
+   the CSSOM in a layout effect, never a style attribute (as sparkles.ts places its stars). No motion here moves on its
+   own; the few colour and shadow transitions are off under reduced motion. Light only, like every internal page. */
+@layer components {
+/* The scrolling viewport: the whole canvas (graph.ts LIMITS, 4000 × 3000 units) inside it, panned by scroll. */
+.aut-viewport {
+  position: relative; height: min(70vh, 640px); overflow: auto; overscroll-behavior: contain; cursor: grab;
+  background-color: var(--color-air-paper);
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--color-ink) 18%, transparent) 1px, transparent 1.2px);
+  background-size: 24px 24px; background-attachment: local;
+  box-shadow: inset 0 0 0 1px var(--color-ink);
+}
+.aut-viewport.is-panning { cursor: grabbing; }
+.aut-viewport.is-wiring { cursor: crosshair; }
+.aut-world { position: relative; width: 4000px; height: 3000px; }
+
+/* Arrows: one SVG under the cards. Only the wide, invisible hit path takes a click. */
+.aut-wires { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.aut-wire { fill: none; stroke: var(--color-ink); stroke-width: 1.5; }
+.aut-wire.is-selected { stroke: var(--color-app-accent); stroke-width: 3; }
+.aut-wire--draft { stroke: var(--color-app-accent); stroke-dasharray: 6 5; }
+.aut-wire-hit { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: pointer; }
+.aut-wire-hit:focus { outline: none; }
+.aut-wire-hit:focus-visible { stroke: color-mix(in srgb, var(--color-app-accent) 25%, transparent); }
+.aut-head { fill: var(--color-ink); }
+.aut-head.is-selected { fill: var(--color-app-accent); }
+
+/* A step's card: always 240 × 96 units, so the arrows' anchors (edit.ts NODE_W/NODE_H) meet its edges. */
+.aut-node {
+  position: absolute; top: 0; left: 0; z-index: 1; display: flex; flex-direction: column; gap: 6px;
+  width: 240px; height: 96px; padding: 12px 14px; text-align: left; color: var(--color-ink); cursor: grab; touch-action: none; user-select: none;
+  translate: var(--x, 0px) var(--y, 0px);
+  background: var(--color-air-paper); box-shadow: inset 0 0 0 1.5px var(--color-ink);
+  transition: box-shadow 150ms var(--twc-ease);
+}
+.aut-node:hover { box-shadow: inset 0 0 0 1.5px var(--color-ink), 4px 4px 0 var(--color-ink); }
+.aut-node.is-selected { z-index: 2; box-shadow: inset 0 0 0 2.5px var(--color-app-accent), 4px 4px 0 var(--color-ink); }
+.aut-node.is-dragging { z-index: 3; cursor: grabbing; box-shadow: inset 0 0 0 2.5px var(--color-app-accent), 6px 6px 0 var(--color-ink); }
+.aut-node.is-bad { box-shadow: inset 0 0 0 1.5px var(--color-ink), inset 4px 0 0 var(--color-air-red); }
+.aut-node.is-bad.is-selected { box-shadow: inset 0 0 0 2.5px var(--color-app-accent), inset 6px 0 0 var(--color-air-red), 4px 4px 0 var(--color-ink); }
+.aut-node--trigger { background: var(--color-air-tint); }
+.aut-node-head { display: flex; align-items: center; gap: 6px; min-width: 0; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-ink); }
+.aut-node-bad { color: var(--color-air-red); }
+.aut-node-sum {
+  display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-clamp: 2;
+  font: 400 19px/1.15 var(--font-serif); color: var(--color-ink); overflow-wrap: anywhere;
+}
+
+/* Ports: the input on top (an arrow's head stops just above it, edit.ts `arrowTip`); ways out spread along the bottom (a
+   condition's Yes left, No right), as edit.ts anchors them. Each dot keeps a 32px target for a finger. */
+.aut-port {
+  position: absolute; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+  background: var(--color-air-paper); box-shadow: inset 0 0 0 2px var(--color-ink);
+}
+.aut-port--in { top: -7px; left: 50%; pointer-events: none; }
+.aut-port--out { bottom: -7px; cursor: crosshair; touch-action: none; }
+.aut-port--out::after { content: ""; position: absolute; inset: -9px; }
+.aut-port--out:hover { background: var(--color-ink); }
+.aut-port--1of1 { left: 50%; }
+.aut-port--1of2 { left: calc(100% / 3); }
+.aut-port--2of2 { left: calc(200% / 3); }
+/* A condition's Yes and No sit beside their dots, outside them, so the arrow leaving each dot never crosses its word. */
+.aut-port-label {
+  position: absolute; top: -2px; padding: 0 6px; border-radius: var(--twc-radius-pill);
+  font: 500 11px/18px var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-ink);
+  background: var(--color-air-paper); box-shadow: inset 0 0 0 1px var(--color-ink); pointer-events: none;
+}
+.aut-port--1of2 .aut-port-label { right: 20px; }
+.aut-port--2of2 .aut-port-label { left: 20px; }
+
+/* The palette: outline pills that add a step when pressed and can be dragged onto the canvas. */
+.aut-tile {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: var(--twc-radius-pill);
+  font: 600 13px/1.2 var(--font-sans); color: var(--color-ink); background: var(--color-air-paper); box-shadow: inset 0 0 0 1.5px var(--color-ink);
+  cursor: grab; touch-action: none; transition: background-color 150ms var(--twc-ease);
+}
+.aut-tile:hover { background: var(--color-air-sky); }
+.aut-ghost {
+  position: fixed; top: 0; left: 0; z-index: 60; display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px;
+  translate: calc(var(--gx, 0px) - 50%) calc(var(--gy, 0px) - 50%); pointer-events: none;
+  font: 600 13px/1.2 var(--font-sans); color: var(--color-ink); background: var(--color-air-paper);
+  box-shadow: inset 0 0 0 1.5px var(--color-ink), 6px 6px 0 var(--color-ink);
+}
+
+/* The inspector: the chosen step's settings, a column of fields beside (or under) the canvas. */
+.aut-inspector { display: flex; flex-direction: column; gap: 16px; align-self: start; padding: 20px; background: var(--color-air-paper); box-shadow: inset 0 0 0 1px var(--color-ink); }
+.aut-tag { min-height: 44px; padding: 0 12px; }
+
+/* A run's steps: a thin ink line with a dot per step. */
+.aut-timeline { display: flex; flex-direction: column; gap: 6px; margin-left: 4px; padding-left: 14px; border-left: 1px solid var(--color-ink); }
+.aut-timeline li { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.aut-timeline li::before { content: ""; position: absolute; top: 6px; left: -18px; width: 7px; height: 7px; border-radius: 50%; background: var(--color-ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  .aut-node, .aut-tile { transition: none; }
+}
+}

@@ -15,6 +15,7 @@ import { HighlightsPanel } from "@/features/highlights/AdminHighlights";
 import { GuestWaiverPanel } from "@/features/guest-invites/AdminGuestWaiver";
 import { ZoomHostsPanel } from "@/features/zoom/AdminZooms";
 import { MailPanel } from "@/features/mail/MailPanel";
+import { AutomationsPanel } from "@/features/automations/AutomationsPanel";
 import { adminCountsQuery } from "@/features/admin/queries";
 
 /**
@@ -25,6 +26,7 @@ import { adminCountsQuery } from "@/features/admin/queries";
 const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ query?: string }>; search?: boolean; hint?: string; wide?: boolean }> = {
   inbox: { intro: "Contact messages, partnership inquiries, event ideas and offers to host. Archive one once it’s answered.", Panel: InboxPanel, search: true },
   mail: { intro: "The club’s mail from Gmail, in step with it both ways: read, answer, archive. Only mail to or from the club’s addresses shows here.", Panel: MailPanel, wide: true },
+  automations: { intro: "Emails that send themselves: a welcome when a member is approved, a reminder when she says she’s going. Click a card to draw its steps, switch it on or see who is on her way through it.", Panel: AutomationsPanel },
   applications: { intro: "Everyone who has asked to join. Approve or decline, add notes, and download the list.", Panel: ApplicationsPanel, search: true },
   reviews: { intro: "Members’ answers to their review links. Apply what they ask on their profile, then mark it handled.", Panel: MemberReviewsPanel },
   bookings: { intro: "Headshot sessions members have asked for. Confirm or decline each one.", Panel: BookingsPanel },

@@ -38,6 +38,8 @@ const WHY: Record<string, string> = { cant_come: "she can’t come", host: "the 
 /** A form by the name it had when the row was written. */
 const formName = (name: unknown) => (typeof name === "string" && name ? `the form “${name}”` : "a form");
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** An automation by the name it had when the row was written. */
+const automationName = (name: unknown) => (typeof name === "string" && name ? `the automation “${name}”` : "an automation");
 /** A mail action's object: one message, or a whole conversation of so many. */
 /** What went wrong around a send that went out: the Sent copy missing, addresses it never reached. */
 const sendNotes = (d: Record<string, unknown>) =>
@@ -127,6 +129,15 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "form.created": return `created ${formName(d.name)}${d.open === false ? ", closed" : ""}`;
     case "form.opened": return `opened ${formName(d.name)}`;
     case "form.closed": return `closed ${formName(d.name)}`;
+    case "automation.created": return `created ${automationName(d.name)}, a draft`;
+    case "automation.saved": return `saved ${automationName(d.name)} (version ${num(d.version)}${num(d.problems) ? `, ${plural(num(d.problems), "step")} to fix` : ""})`;
+    case "automation.switched_on": return `switched ${automationName(d.name)} on`;
+    case "automation.switched_off": return `switched ${automationName(d.name)} off`;
+    case "automation.duplicated": return `made ${automationName(d.name)} as a copy, a draft`;
+    case "automation.deleted": return `deleted ${automationName(d.name)} with ${plural(num(d.runs), "run")}${num(d.retired) ? ` (${plural(num(d.retired), "unsent email")} taken back)` : ""}`;
+    case "automation.run_stopped": return `stopped ${whose(subject)} run of ${automationName(d.name)}`;
+    case "automation.members_added": return `added ${plural(num(d.started), "member")} to ${automationName(d.name)}${num(d.asked) > num(d.started) ? ` (${num(d.asked) - num(d.started)} passed by: not approved, or already added)` : ""}`;
+    case "automation.test_sent": return "sent herself a test of an automation email";
     case "review.handled": return `marked ${whose(d.member)} review handled`;
     case "guestbook.remove": return `removed a guestbook note from ${person(d.writer)} to ${person(d.owner)}`;
     case "guest.invited": return "invited a guest to an event";
