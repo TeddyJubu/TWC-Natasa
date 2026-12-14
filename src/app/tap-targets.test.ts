@@ -51,6 +51,7 @@ describe("tap targets on phones (390px)", () => {
     ["twc-app.css", ".air-feed-filters .air-filter", "min-height"], // /feed's filters (32px, SYE-76)
     ["twc-app.css", ".air .dir-search .twc-input", "min-height"], // /directory's search (40px)
     ["twc-app.css", ".dir-select", "min-height"], // /directory's constellation select (40px)
+    ["twc-app.css", ".dmap-all", "min-height"], // the zoomed map's way back (31px)
     ["twc-app.css", "button.air-link", "min-height"], // "Add another", "Discard changes" (20px)
     ["twc-app.css", ".air-mode", "min-height"], // Notifications' email choices (21px, TWCN-21 MEM-5)
     ["twc-app.css", ".air-bell-head button", "min-height"], // the bell's Mark all read (20px)
