@@ -1,18 +1,10 @@
 import * as React from "react";
+import { mediaHook, useBelowLg } from "@/app/layout/narrow";
 
 // Below lg the panes don't fit beside the admin sidebar: the list, then the conversation, one at a time. From lg to xl
 // the list and the conversation sit side by side and the mailboxes open in the drawer; the three panes need xl.
-const NARROW = "not all and (min-width: 64rem)";
-const BELOW_XL = "not all and (min-width: 80rem)";
-const watch = (query: string) => (changed: () => void) => {
-  const list = window.matchMedia?.(query);
-  list?.addEventListener?.("change", changed);
-  return () => list?.removeEventListener?.("change", changed);
-};
-const watchNarrow = watch(NARROW);
-const watchBelowXl = watch(BELOW_XL);
-export const useNarrow = () => React.useSyncExternalStore(watchNarrow, () => window.matchMedia?.(NARROW).matches ?? false, () => false);
-export const useBelowXl = () => React.useSyncExternalStore(watchBelowXl, () => window.matchMedia?.(BELOW_XL).matches ?? false, () => false);
+export const useNarrow = useBelowLg;
+export const useBelowXl = mediaHook("not all and (min-width: 80rem)");
 
 /**
  * Sizes the panes from their own top, so the whole mail app (the reply's Send included) is on the first screen whatever

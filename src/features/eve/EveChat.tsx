@@ -10,6 +10,7 @@ import { isSitePath } from "./genui/safe";
 import { Button } from "./genui/ui/button";
 import { Textarea } from "./genui/ui/textarea";
 import { createEveLLM, NOTE_PREFIX } from "./eve-llm";
+import { useKeepPlace } from "./keep-place";
 import { ProposalCard, type Proposal } from "./ProposalCard";
 import { changeOf } from "./proposal-change";
 import "./eve.css";
@@ -99,6 +100,7 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, proposals, isRunning]);
+  useKeepPlace(log);
 
   const send = (text: string) => {
     const message = text.trim();
@@ -234,7 +236,8 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            // 229: in Safari the Enter that confirms a typed candidate comes after the composition has ended.
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault();
               send(draft);
             }

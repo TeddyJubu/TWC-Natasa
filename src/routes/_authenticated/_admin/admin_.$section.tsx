@@ -72,12 +72,12 @@ function SectionPage() {
   React.useEffect(() => { setQuery(""); }, [section]);
   return (
     <AppPage trail={false}>
-      <AppShell page={`/admin/${section}`}>
+      <AppShell page={`/admin/${section}`} who={{ name: user.name || user.email }}>
         <main id="main" tabIndex={-1} className="outline-none">
-          <TopBar title={areaOf(`/admin/${section}`)?.label ?? sectionItem(section).label} heading who={{ name: user.name || user.email }} wide={wide} />
-          <div className={cn("flex flex-col gap-6 px-4 pt-5 pb-14 sm:px-8 sm:pt-8", !wide && "max-w-250")}>
+          <TopBar title={areaOf(`/admin/${section}`)?.label ?? sectionItem(section).label} heading wide={wide} />
+          <div className={cn("flex flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8", !wide && "max-w-250")}>
             <AreaTabs page={`/admin/${section}`} />
-            <p className={cn("text-[15px] text-app-muted", wide && "max-lg:hidden")}>{intro}</p>
+            <p className={cn("text-[15px] text-app-muted max-lg:text-pretty", wide && "max-lg:hidden")}>{intro}</p>
             {search && <AdminSearch value={query} onChange={setQuery} label={`Search ${sectionItem(section).label.toLowerCase()}`} hint={hint} />}
             <Panel key={section} query={query} />
           </div>
