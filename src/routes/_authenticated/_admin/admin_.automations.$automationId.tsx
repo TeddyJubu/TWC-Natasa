@@ -37,10 +37,10 @@ function AutomationPage() {
   const automation = useQuery(automationQuery(automationId));
   return (
     <AppPage trail={false}>
-      <AppShell page="/admin/automations/edit">
+      <AppShell page="/admin/automations/edit" who={{ name: user.name || user.email }}>
         <main id="main" tabIndex={-1} className="outline-none">
-          <TopBar title={automation.data?.name ?? "Automation"} heading wide who={{ name: user.name || user.email }} />
-          <div className="flex flex-col gap-6 px-4 pt-5 pb-14 sm:px-8 sm:pt-8">
+          <TopBar title={automation.data?.name ?? "Automation"} heading wide />
+          <div className="flex flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
             <Link to="/admin/$section" params={{ section: "automations" }}
               className={cn("inline-flex min-h-11 w-fit items-center gap-1.5 rounded-sm text-sm text-app-muted underline-offset-4 hover:text-ink hover:underline", ring)}>
               <Icon name="arrow-left" className="size-4" />Back to automations
