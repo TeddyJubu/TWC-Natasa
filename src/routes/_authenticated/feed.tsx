@@ -7,7 +7,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { MemberDialog, cn, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { Chip, EmptySlot, InlineError } from "@/app/layout/app-ui";
-import { ring, secondaryButton } from "@/app/layout/app-classes";
+import { ring } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { AirShell } from "@/features/account/AirShell";
 import { DeclinedSlot } from "@/features/account/shared";
@@ -23,6 +23,7 @@ import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
 import { areaOfPlace } from "@/features/applications/schema";
 import type { FeedFilter } from "@/features/feed/kinds";
 import { LockedWording } from "@/features/membership/LockedWording";
+import { FilterPills, ShowMore } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/feed")({
   head: () => ({
@@ -92,11 +93,7 @@ function FeedPage() {
             ) : (
               <ProfileLinks.Provider value={!viewer.data.locked?.directory}>
                 {viewer.data.locked?.feedPosts ? <p className="twc-notice text-sm"><LockedWording text={viewer.data.locked.feedPosts} /></p> : <Composer name={name} />}
-                <div role="group" aria-label="Filter the feed" className="air-feed-filters">
-                  {filters.map(([key, label]) => (
-                    <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={cn("air-filter", ring)}>{label}</button>
-                  ))}
-                </div>
+                <FilterPills label="Filter the feed" size="xs" fills className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
                 {filter === "all" && <WeeklyFeedItem />}
                 {feed.isError && !feed.data ? (
                   <InlineError message="We couldn’t load the feed right now." onRetry={() => void feed.refetch()} />
@@ -112,11 +109,7 @@ function FeedPage() {
                 )}
                 {feed.isFetchNextPageError && <p role="alert" className="air-entry-err mt-4">We couldn’t load older posts. Please try again.</p>}
                 {posts.length > 0 && (feed.hasNextPage ? (
-                  <div className="air-feed-more">
-                    <button type="button" onClick={() => void feed.fetchNextPage()} disabled={feed.isFetchingNextPage} className={secondaryButton}>
-                      <Icon name="arrow-down" />{feed.isFetchingNextPage ? "Loading…" : "Older posts"}
-                    </button>
-                  </div>
+                  <ShowMore size="compact" className="mt-6" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
                 ) : <p className="air-feed-end">You’re all caught up</p>)}
               </ProfileLinks.Provider>
             )}

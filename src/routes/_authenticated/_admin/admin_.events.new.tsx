@@ -1,13 +1,12 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { AppShell, TopBar } from "@/app/layout/AppShell";
-import { cn } from "@/index";
-import { linkClass } from "@/app/layout/app-classes";
 import { Card, InlineError } from "@/app/layout/app-ui";
 import { useAdminBusiness } from "@/features/cal/admin-state";
 import { EventEditorForm } from "@/features/cal/admin-ui";
 import { adminCalEventQuery } from "@/features/cal/queries";
+import { BackLink } from "@/ui";
 
 /** `?from=<uid>` makes the new event a copy of that one (Duplicate on an event's page). */
 type Search = { from?: string };
@@ -30,7 +29,7 @@ function NewGathering() {
         <main id="main" tabIndex={-1} className="outline-none">
           <TopBar title={from ? "Duplicate event" : "New event"} heading />
           <div className="flex max-w-250 flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
-            <Link to="/admin/$section" params={{ section: "events" }} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Back to events</Link>
+            <BackLink to="/admin/$section" params={{ section: "events" }}>Back to events</BackLink>
             {!from ? <Card title="Details"><EventEditorForm business={business} /></Card>
               : source.isError ? <div className="air-rows"><InlineError message={(source.error as Error).message || "The calendar isn’t responding."} onRetry={() => void source.refetch()} /></div>
               : !source.data ? <p role="status" className="text-sm text-app-muted">Loading…</p>

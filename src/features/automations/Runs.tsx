@@ -11,6 +11,7 @@ import { errorMessage } from "@/features/account/helpers";
 import { nodeById, nodeName, type Choice } from "./edit";
 import { automationRunsQuery, memberChoicesQuery, useEnrollMembers, useStopRun } from "./queries";
 import type { Automation, AutomationRun, RunStatus } from "./types";
+import { Count, Pager } from "@/ui";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const pad = "px-5 sm:px-7";
@@ -160,11 +161,9 @@ export function RunsTab({ automation, neighborhoods }: { automation: Automation;
             )}
         {stop.isError && <p role="alert" className={cn(pad, "py-3 text-sm text-danger")}>{errorMessage(stop.error)}</p>}
         {runs.data && pages > 1 && (
-          <nav aria-label="Runs pages" className={cn(pad, "flex items-center justify-between gap-3 py-4")}>
-            <button type="button" className={secondaryButton} disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Newer</button>
-            <p className={meta}>Page {page} of {pages}</p>
-            <button type="button" className={secondaryButton} disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>Older</button>
-          </nav>
+          <Pager label="Runs pages" prev="Newer" next="Older" atStart={page <= 1} atEnd={page >= pages} onPrev={() => setPage((p) => p - 1)} onNext={() => setPage((p) => p + 1)} className={cn(pad, "py-4")}>
+            <p className={meta}>Page <Count value={page} /> of {pages}</p>
+          </Pager>
         )}
       </Card>
     </>

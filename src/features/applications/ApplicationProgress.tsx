@@ -1,6 +1,7 @@
 import * as React from "react";
 import { cn } from "@/index";
 import { countRequired, type RequiredCount } from "./form-state";
+import { Steps } from "@/ui";
 
 const STEPS = ["About", "Work", "Community", "Events", "Contact", "Guidelines", "Finish"];
 
@@ -86,17 +87,7 @@ export function ApplicationProgress({ form, errorCount, onShowErrors }: {
           )}
         </div>
       </div>
-      <ol aria-label="Application sections" className="mt-2 grid grid-cols-7 gap-1">
-        {STEPS.map((name, i) => (
-          <li
-            key={name}
-            aria-current={i + 1 === step ? "step" : undefined}
-            className={cn("h-1.5 transition-colors motion-reduce:transition-none", i < step ? "bg-sb-ink" : "bg-sb-ink/15")}
-          >
-            <span className="sr-only">{i + 1}. {name}</span>
-          </li>
-        ))}
-      </ol>
+      <Steps label="Application sections" names={STEPS} step={step} className="mt-2" />
     </div>
   );
 }

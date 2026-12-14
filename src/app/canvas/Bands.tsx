@@ -11,6 +11,7 @@ import { rosterQuery, type RosterMember } from "@/features/roster/queries";
 import { JoinButton } from "@/app/layout/twc";
 import { StarChart } from "@/app/StarChart";
 import { CONSTELLATIONS } from "./constellations";
+import { ArrowButton, DisclosureMark, useScrollEnds } from "@/ui";
 
 type Con = (typeof CONSTELLATIONS)[number];
 /** Each band's join-form area: "Join <constellation>" opens the join flow with it already chosen (Tiers spec §6). */
@@ -119,6 +120,7 @@ function useBandFocus() {
 function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" | "h3"; lead?: string; members: RosterMember[]; focus: ReturnType<typeof useBandFocus> }) {
   const [hl, setHl] = useState<string | null>(null);
   const slider = useRef<HTMLDivElement>(null);
+  const ends = useScrollEnds(slider);
   const ids = members.map((_, i) => `${c.short.toLowerCase()}-${String(i + 1).padStart(2, "0")}`);
   const behavior = (): ScrollBehavior => (reduced() ? "auto" : "smooth");
   // A star shows her card: the slider turns to it and the page brings it into view (it sits below the chart).
@@ -136,7 +138,7 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
       <summary onClick={focus.onTab}>
         <span className="twc-cband__no" aria-hidden="true">Nº{no}<b>{c.short}</b></span>
         <span className="twc-cband__name">{c.name}</span>
-        <span className="twc-cband__st">{c.status}<span className="twc-cband__cue" aria-hidden /></span>
+        <span className="twc-cband__st">{c.status}<DisclosureMark look="plus" className="twc-cband__cue" /></span>
       </summary>
       <div className="twc-cband__more" onMouseOver={(e) => setHl((e.target as Element).closest<HTMLElement>("[data-m]")?.dataset.m ?? null)} onMouseLeave={() => setHl(null)}>
         <div>
@@ -155,8 +157,8 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
         </div>
         {(members.length > 0 || !c.live) && <div className="twc-pf">
           {members.length !== 1 && <div className="twc-pf__head">
-            <button type="button" className="twc-pf__btn" aria-label="Previous profiles" onClick={() => slider.current?.scrollBy({ left: -slider.current.clientWidth * 0.8, behavior: behavior() })}>←</button>
-            <button type="button" className="twc-pf__btn" aria-label="Next profiles" onClick={() => slider.current?.scrollBy({ left: slider.current.clientWidth * 0.8, behavior: behavior() })}>→</button>
+            <ArrowButton dir="prev" label="Previous profiles" end={ends.start} onClick={() => slider.current?.scrollBy({ left: -slider.current.clientWidth * 0.8, behavior: behavior() })} />
+            <ArrowButton dir="next" label="Next profiles" end={ends.end} onClick={() => slider.current?.scrollBy({ left: slider.current.clientWidth * 0.8, behavior: behavior() })} />
           </div>}
           <div ref={slider} className="twc-pslide" tabIndex={0} role="region" aria-label={`${c.name} member profiles`} {...dragScroll}>
             {members.length ? members.map((m, i) => (

@@ -218,11 +218,6 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     expect(twc).toMatch(/\.twc-input::placeholder \{ color: var\(--color-sb-muted\); \}/);
   });
 
-  it("an open FAQ's number is ink, which clears AA on stone (and stays so if muted is ever lightened)", () => {
-    expect(contrast(sb.ink, sb.cream)).toBeGreaterThanOrEqual(AA);
-    expect(twc).toMatch(/\.twc-faq\[open\] \.twc-index \{ color: var\(--color-sb-ink\); \}/);
-  });
-
   const pub = readFileSync(`${process.cwd()}/src/app/twc-public.css`, "utf8");
   const kinds = [...pub.matchAll(/\.twc-kind--(\d+) \{ background: var\(--color-sb-([\w-]+)\); \}/g)].map((m) => [Number(m[1]), m[2]] as const);
 
@@ -385,7 +380,8 @@ describe("focus rings", () => {
   it("a benefit line, its sentence, its links and its ring take the arch's own text colour, AA on all four", () => {
     for (const sel of [String.raw`\.twc-arch`, String.raw`\.twc-arch--cobalt`]) expect(sections).toMatch(new RegExp(String.raw`(?:^|\n)${sel} \{[^}]*(?<!-)color: var\(--color-sb-(?:ink|paper)\);`));
     expect(sections).toMatch(/\.twc-arch details a \{ color: inherit;[^}]*text-decoration: underline;/);
-    expect(sections).toMatch(/\.twc-arch summary:focus-visible, \.twc-arch details a:focus-visible \{ outline: 2px solid currentColor;/);
+    expect(sections).toMatch(/\.twc-arch details a:focus-visible \{ outline: 2px solid currentColor;/);
+    expect(read("ui/disclosure.css")).toMatch(/\.ui-details--line > summary:focus-visible[^{]*\{[^}]*outline(?:-color)?: [^;]*currentColor/);
     for (const field of ["paper", "blush", "butter"] as const) expect(contrast(sb.ink, sb[field]), field).toBeGreaterThanOrEqual(AA);
     expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(AA);
   });

@@ -7,6 +7,7 @@ import { KindLegend } from "./events-ui";
 import { browserTimeZone, dayKey, firstWeekday, formatTime, monthCells, monthKey, shiftMonth } from "./time";
 import type { CalEvent } from "./types";
 import { useVisitorLocale } from "./locale";
+import { ArrowButton } from "@/ui";
 
 const MAX_PILLS = 2;
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
@@ -171,9 +172,9 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
       <div className="flex flex-wrap items-center justify-between gap-3">
         {hideTitle ? <p aria-live="polite" className="sr-only">{title}</p> : <h3 aria-live="polite" className="twc-cal-title">{title}</h3>}
         <div className="twc-cal__bar">
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm min-w-11 max-sm:text-xl max-sm:leading-none" aria-label="Previous month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, -1)); }}>‹</button>
+          <ArrowButton dir="prev" label="Previous month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, -1)); }} />
           <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={goToday}>Today</button>
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm min-w-11 max-sm:text-xl max-sm:leading-none" aria-label="Next month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, 1)); }}>›</button>
+          <ArrowButton dir="next" label="Next month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, 1)); }} />
         </div>
       </div>
       <table ref={grid} role="grid" aria-label={title} onKeyDown={onKeyDown} className="twc-cal">
@@ -242,9 +243,9 @@ export function MonthCalendarPlaceholder({ month }: { month: string }) {
   return (
     <div aria-hidden className="flex flex-col gap-4">
       <div className="twc-cal__bar">
-        <button type="button" disabled className={BAR_BUTTON}>‹</button>
+        <ArrowButton dir="prev" label="Previous month" disabled onClick={() => {}} />
         <button type="button" disabled className={BAR_BUTTON}>Today</button>
-        <button type="button" disabled className={BAR_BUTTON}>›</button>
+        <ArrowButton dir="next" label="Next month" disabled onClick={() => {}} />
       </div>
       <table className="twc-cal">
         <thead><tr>{Array.from({ length: 7 }, (_, i) => <th key={i}>&nbsp;</th>)}</tr></thead>

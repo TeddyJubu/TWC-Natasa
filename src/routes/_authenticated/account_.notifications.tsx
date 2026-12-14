@@ -1,11 +1,12 @@
 // /account/notifications (TWCN-19): what the site emails her and puts on her bell, group by group (NotificationPrefs).
 // Signed-in only; the server decides what is required and what each choice may be.
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { AirShell } from "@/features/account/AirShell";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { NotificationPrefs } from "@/features/notifications/NotificationPrefs";
+import { BackLink } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/account_/notifications")({
   head: () => ({ meta: [{ title: "Notifications — The Women’s Collective" }, { name: "robots", content: "noindex" }] }),
@@ -32,7 +33,7 @@ function NotificationsPage() {
           </section>
           <section className="air-sec flex max-w-[62ch] flex-col gap-6" aria-live="polite">
             <NotificationPrefs />
-            <Link to="/account" className="twc-link twc-hit self-start">Back to your account</Link>
+            <BackLink to="/account">Back to your account</BackLink>
           </section>
         </main>
       </AirShell>

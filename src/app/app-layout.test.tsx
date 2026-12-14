@@ -93,7 +93,7 @@ describe("live pages: skip link and one main landmark", () => {
       const skip = container.querySelector("a")!;
       expect(skip.textContent).toBe("Skip to content");
       expect(skip.getAttribute("href")).toBe("#main");
-      expect(skip.className.split(" ")).toEqual(expect.arrayContaining(["sr-only", "focus:not-sr-only"]));
+      expect(skip.className).toBe("ui-skip"); // out of sight until it has the focus (ui/pager.css)
       // Nav first, footer (when present) last: both outside main.
       expect(mains[0].querySelector("header nav[aria-label='Main']")).toBeNull();
       expect(mains[0].querySelector("footer")).toBeNull();
@@ -106,7 +106,7 @@ describe("showcase pages keep the toolbar and stay out of search", () => {
     it(`${path} renders the dark-theme toggle`, () => {
       const Page = component(route);
       renderWithQueries(<Page />, seed);
-      expect(screen.getByRole("button", { name: "Toggle dark theme" })).toBeTruthy();
+      expect(screen.getByLabelText("Toggle dark theme").tagName).toBe("BUTTON"); // by label: /components draws the whole library, too much for a search by role
     });
 
     it(`${path} is noindex`, () => {
@@ -211,11 +211,11 @@ describe("AppNav", () => {
       expect(header.className).toBe("twc-header");
       expect(header.querySelector("img.twc-header__mark")!.getAttribute("width")).toBe("168"); // the canvas's mark-ink
       scrollTo(100);
-      expect(header.className.split(" ")).toEqual(["twc-header", "twc-header--compact"]);
+      expect(header.className).toContain("twc-header--compact");
       scrollTo(110); // under the full header's 115px, though the compact one is only 60px tall: stays compact
       expect(header.className).toContain("twc-header--compact");
       scrollTo(400);
-      expect(header.className).toBe("twc-header");
+      expect(header.className).toBe("twc-header twc-header--moved"); // full again, and it shows growing back
       // A narrow window's taller header (170px), compact, then widened to the desktop's 115px: the threshold follows.
       fullHeight = 170;
       act(() => { fireEvent(window, new Event("resize")); });
@@ -223,7 +223,7 @@ describe("AppNav", () => {
       expect(header.className).toContain("twc-header--compact");
       fullHeight = 115;
       act(() => { fireEvent(window, new Event("resize")); });
-      expect(header.className).toBe("twc-header");
+      expect(header.className).not.toContain("twc-header--compact");
     } finally {
       spy.mockRestore();
       raf.mockRestore();
@@ -256,7 +256,7 @@ describe("AppNav", () => {
     expect(row).toMatch(/^@media \(max-width: 1100px\) \{[^@]*\.twc-header--compact \{ padding-block: var\(--twc-header-pad-compact-narrow\); margin-bottom: calc\(var\(--twc-header-full-narrow\) - var\(--twc-header-compact-narrow\)\);/);
     // The mark takes the lockup's place on every width, outside any media query.
     expect(css).toMatch(/\n\.twc-header--compact \.twc-header__lockup \{ display: none; \}\n\.twc-header--compact \.twc-header__mark \{ display: block;/);
-    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.twc-header \{ transition: none; \}/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.twc-header::before \{ transition: none; \}/);
   });
 
   // Owner's decision, 2026-12-01: the directory is for members only, and so is its link.
@@ -299,7 +299,7 @@ describe("bare chrome", () => {
     // whose /join the PIN leaves open.
     const src = readFileSync(resolve(process.cwd(), "src/app/layout/AppLayout.tsx"), "utf8");
     const site = src.slice(src.indexOf("function SiteNav"), src.indexOf("// The canvas's \"The Collective\" column"));
-    expect(site.match(/plain\s*\?\s*(?:\(\s*)?<a /g)).toHaveLength(4); // home, the links, Account, Log in
+    expect(site.match(/plain\s*\?\s*(?:\(\s*)?<(?:a|NavAnchor) /g)).toHaveLength(4); // home, the links, Account, Log in
     expect(site).toContain("enabled: !plain");
     expect(src).toContain("return <SiteNav plain={bare && previewOn()} />;");
   });

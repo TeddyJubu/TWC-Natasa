@@ -60,13 +60,14 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
   --bl-app-rule: var(--bl-air-rule); --color-app-rule: var(--bl-air-rule);
   --bl-danger: var(--bl-air-red); --color-danger: var(--bl-air-red);
   --color-sb-ink: var(--bl-air-navy); --color-sb-paper: var(--bl-air-paper); --color-sb-muted: var(--bl-air-muted);
+  --ui-focus: var(--color-app-accent); /* every ring in the signed-in frames, the library's too */
   counter-reset: air-letter;
   position: relative; color: var(--bl-air-navy); font: 400 15px/1.45 var(--font-sans); font-variant-numeric: tabular-nums;
   background: var(--color-sb-ground);
 }
 .air ::selection { background: var(--color-sb-lime); color: var(--bl-air-navy); }
 /* Colour fields keep ink text, so muted copy and links on one turn ink too (muted and cobalt miss AA on some). */
-.air [class*="twc-c-"]:not(.twc-c-ink), .air [class*="pass--"] { --bl-app-muted: var(--bl-air-navy); --color-app-muted: var(--bl-air-navy); --bl-air-muted: var(--bl-air-navy); --bl-app-accent: var(--bl-air-navy); --color-app-accent: var(--bl-air-navy); }
+.air [class*="twc-c-"]:not(.twc-c-ink), .air [class*="pass--"] { --bl-app-muted: var(--bl-air-navy); --color-app-muted: var(--bl-air-navy); --bl-air-muted: var(--bl-air-navy); --bl-app-accent: var(--bl-air-navy); --color-app-accent: var(--bl-air-navy); --ui-focus: var(--bl-air-navy); }
 .air-wrap { max-width: 1200px; margin-inline: auto; padding: 0 16px 40px; }
 /* The canvas's page frame: a head (`twc-phd`) then sections (`.sec`), each under a full-width hairline ink rule. */
 .air-sec { border-top: 1px solid var(--bl-air-navy); padding: var(--twc-space-40) var(--twc-gut) var(--twc-space-60); }
@@ -103,8 +104,7 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 .air-brand { display: block; flex-shrink: 0; border-radius: 2px; }
 .air-brand img { display: block; width: auto; height: var(--twc-header-lockup); }
 .air-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; margin-left: auto; font-size: 14px; }
-.air-nav > a { min-height: 32px; display: inline-flex; align-items: center; border-radius: 2px; white-space: nowrap; text-decoration: none; }
-.air-nav > a:hover, .air-nav > a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
+.air-nav > a { min-height: 32px; display: inline-flex; align-items: center; }
 .air-acts { display: flex; flex-shrink: 0; align-items: center; gap: 20px; }
 @media (max-width: 1100px) {
   .air-top { position: static; padding-block: var(--twc-header-pad-compact); }
@@ -232,24 +232,6 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
    own max-width already ends before the button and nothing moves; below lg the button is in the menu bar. */
 @media (min-width: 64rem) { .air-eve-clear { padding-right: 5.5rem; } }
 
-/* An admin area's page tabs (AreaTabs) on a hairline. Below lg they are one row that scrolls sideways, out through the
-   page's gutters, where the tabs behind fade as the public header's links do; from lg they wrap. Until the row has been
-   scrolled to its end the fade reaches into the last tab on show (`--tabs-more`), so a row that happens to stop between
-   two tabs still says there are more; a row that fits has nothing to scroll and no such fade. */
-@property --tabs-more { syntax: "<length>"; inherits: false; initial-value: 0px; }
-@keyframes air-tabs-more { 0%, 90% { --tabs-more: 28px; } 100% { --tabs-more: 0px; } }
-.air-tabs { display: flex; flex-wrap: wrap; column-gap: 20px; margin-bottom: -1px; }
-@media not all and (min-width: 64rem) {
-  .air-tabs {
-    --tabs-gut: 20px; flex-wrap: nowrap; margin-inline: calc(-1 * var(--tabs-gut)); padding-inline: var(--tabs-gut);
-    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none;
-    mask-image: linear-gradient(to right, transparent, #000 var(--tabs-gut), #000 calc(100% - var(--tabs-gut) - var(--tabs-more)), transparent);
-    animation: air-tabs-more linear; animation-timeline: scroll(self inline);
-  }
-  .air-tabs::-webkit-scrollbar { display: none; }
-  .air-tabs > a { flex: none; white-space: nowrap; }
-}
-@media (min-width: 40rem) { .air-tabs { --tabs-gut: 32px; } }
 
 /* Dated rows (headshot session, events): a stone date block and the details, under a hairline each */
 .air-tickets { display: grid; border-top: 1px solid var(--bl-air-navy); }
@@ -351,11 +333,6 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 
 /* ---- /directory: a page head, filter pills, people (canvas .people/.dcard) and the selected member's colour panel ---- */
 /* Filter pills (canvas .filters .twc-pill): outlined, ink once pressed, tracked capitals. */
-.air-filter { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: var(--twc-radius-pill); box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); font: 600 12px/1 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; transition: background-color 200ms var(--twc-ease), color 200ms var(--twc-ease), scale var(--twc-press-dur) var(--twc-ease); }
-.air-filter:hover { background: var(--bl-air-tint); }
-.air-filter:active { scale: 0.97; }
-.air-filter span { font: 500 11px var(--font-plex); letter-spacing: 0; }
-.air-filter[aria-pressed="true"] { background: var(--bl-air-navy); color: var(--bl-air-paper); }
 /* The selected member: a lime colour field (ink text), her facts on hairlines (canvas .field-c). */
 .air-dir-hint { display: flex; gap: 10px; margin-top: 16px; font-size: 13px; line-height: 1.5; color: var(--bl-air-muted); }
 .air-sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 14px; }
@@ -382,11 +359,9 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 .air-feed-write { margin-top: 20px; }
 .air-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-sb-tomato); }
 .air-feed-status { margin-top: 32px; font-size: 14px; color: var(--bl-air-muted); }
-.air-feed-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
-.air-feed-filters .air-filter { min-height: 32px; padding: 0 11px; font-size: 11px; }
+.air-feed-filters { margin: 0 0 18px; }
 .twc-notice + .air-feed-filters { margin-top: 18px; } /* a Guest's locked line stands where the composer would */
 .air-feed-list { display: grid; }
-.air-feed-more { display: flex; justify-content: center; margin-top: 24px; }
 .air-feed-end { display: flex; align-items: center; gap: 16px; margin-top: 32px; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bl-air-muted); }
 .air-feed-end::before, .air-feed-end::after { content: ""; flex: 1; border-top: 1px solid var(--bl-air-line); }
 
@@ -465,11 +440,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 /* Photo has its own look (the image icon, no underline), so only the chosen kind reads as chosen (MEM-13). */
 .air-compose-add { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 500; border-radius: 2px; }
 .air-compose-add.is-full { opacity: 0.4; cursor: not-allowed; }
-.air-kinds { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.air-kind { cursor: pointer; color: var(--bl-air-muted); border-radius: 2px; }
-.air-kind:hover { color: var(--bl-air-navy); }
-.air-kind:has(:checked) { color: var(--bl-air-navy); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
-.air-kind:has(:focus-visible), .air-compose-add:has(:focus-visible) { outline: 2px solid var(--color-app-accent); outline-offset: 2px; }
+.air-compose-add:has(:focus-visible) { outline: 2px solid var(--color-app-accent); outline-offset: 2px; }
 
 /* Her card on the feed: a colour field in the colour she picked on /account (`pass--*`), ink text. */
 .air-feed-pass { padding: var(--twc-space-30); background: var(--pass); color: var(--color-sb-ink); }
@@ -520,8 +491,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-savebar, .air-filter, .air-kind, .air-act, .air-menu a, .air-bell, .air-bell-panel a, .air-me-btn, .air-me-chev, .air-slot-ph img, .air-phead-av img { transition: none; }
-  .air-filter:active { scale: none; }
+  .app-savebar, .air-act, .air-menu a, .air-bell, .air-bell-panel a, .air-me-btn, .air-me-chev, .air-slot-ph img, .air-phead-av img { transition: none; }
   .air-slot:hover .air-slot-ph img { transform: none; }
   .air-map-pulse { animation: none; opacity: 0.6; }
   .air-act.is-popping svg, .air-like-dots i { animation: none; }
@@ -539,11 +509,8 @@ a.air-entry-name:hover { text-decoration: underline; }
 .dir-hood { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .dir-hood-l { font: 500 11px/1 var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; }
 .dir-select { min-height: 40px; padding: 0 14px; border-radius: var(--twc-radius-pill); background: var(--bl-air-paper); box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); font: 400 14px var(--font-sans); }
-.dir-filters { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
-.dir-filters .air-filter { min-height: 32px; padding: 0 11px; font-size: 11px; }
 .dir-count { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bl-air-muted); }
-.dir-pager { display: flex; align-items: center; justify-content: flex-end; gap: 14px; margin-top: var(--twc-space-40); padding-top: 16px; border-top: 1px solid var(--bl-air-navy); font-weight: 600; }
-.dir-pager .air-icon-btn:disabled { opacity: 0.35; cursor: default; }
+.dir-pager { margin-top: var(--twc-space-40); padding-top: 16px; border-top: 1px solid var(--bl-air-navy); font-weight: 600; }
 .dir-pager-n { display: none; }
 .dir-tomap { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 44px; min-height: 44px; color: var(--bl-air-navy); }
 @media (min-width: 901px) { .dir-tomap { display: none; } }
@@ -619,12 +586,12 @@ a.air-entry-name:hover { text-decoration: underline; }
 
 /* Phones: the small pills, the filters and the text buttons are 44px-tall tap targets too, as the header's links are */
 @media (max-width: 640px) {
-  .air-filter, .dir-filters .air-filter, .air-feed-filters .air-filter, .air .dir-search .twc-input, .dir-select { min-height: 44px; }
+  .air .dir-search .twc-input, .dir-select { min-height: 44px; }
   button.air-link { display: inline-flex; align-items: center; min-height: 44px; }
   .air-pick { min-height: 44px; } /* a checkbox or radio label: the Lexicon editor's Show on my card and choices (SYE-95) */
   /* TWCN-21 (MEM-5): Notifications' email choices, the bell's Mark all read, the composer's Photo and kinds, the
      Directory card's Add business logo. */
-  .air-mode, .air-bell-head button, .air-compose-add, .air-kind, label.air-link { display: inline-flex; align-items: center; min-height: 44px; }
+  .air-mode, .air-bell-head button, .air-compose-add, label.air-link { display: inline-flex; align-items: center; min-height: 44px; }
   /* iOS Safari zooms into a focused field under 16px (MEM-6). */
   .app-ground .twc-input, .air .dir-search .twc-input, .air-compose-photos .twc-input, .air-compose-field { font-size: 16px; }
 
@@ -634,10 +601,6 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-feed-phd > div > * { grid-column: 1 / -1; }
   .air-feed-phd > div > .air-feed-write { grid-column: 1; }
   .air-feed-note { justify-self: end; margin-top: 20px; padding-bottom: 0; }
-  /* Four filters sit two and two (three stay on one line), so none is left alone on a second row. */
-  .air-feed-filters { display: grid; grid-auto-flow: column; }
-  .air-feed-filters:has(> :nth-child(4)) { grid: auto / 1fr 1fr; }
-  .air-feed-filters .air-filter { justify-content: center; min-width: 0; padding-inline: 8px; }
   /* A post's head: her name, the flag and the trash on the first line; below, her work, then where and when, each on
      its own line and as wide as the post (the flag used to squeeze them into a column). */
   .air-entry { padding: 18px 0 8px; }
@@ -661,7 +624,6 @@ a.air-entry-name:hover { text-decoration: underline; }
   /* The composer: Photo and the kinds spread over one line, Post under them; a photo is a row, its description beside it. */
   .air-compose-foot { gap: 8px 12px; }
   .air-kinds { flex: 1; flex-wrap: nowrap; justify-content: space-evenly; gap: 0; }
-  .air-kind { justify-content: center; min-width: 44px; }
   .air-compose-foot .air-btn { flex: 1 0 100%; }
   .air-compose-photos { grid-template-columns: minmax(0, 1fr); margin-top: 4px; }
   .air-compose-photos li { grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 10px; }
@@ -716,13 +678,6 @@ a.air-entry-name:hover { text-decoration: underline; }
   .dir-search .twc-input:placeholder-shown::-webkit-search-cancel-button { display: none; } /* it holds its room while hidden */
   .dir-hood { display: grid; gap: 8px; }
   .dir-select { width: 100%; justify-content: space-between; }
-  .dir-filters {
-    flex-wrap: nowrap; gap: 8px; min-width: 0; margin-inline: calc(var(--twc-gut, 20px) * -1); padding: 4px var(--twc-gut, 20px);
-    overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: var(--twc-gut, 20px); scrollbar-width: none;
-    mask-image: linear-gradient(to right, transparent, #000 var(--twc-gut, 20px), #000 calc(100% - var(--twc-gut, 20px) * 2), transparent);
-  }
-  .dir-filters::-webkit-scrollbar { display: none; }
-  .dir-filters > * { flex: none; }
   .dir-count { margin-bottom: 0; }
   /* Its arrows at each end of the row it pages, what the page holds between them */
   .dir-pager { justify-content: space-between; margin-top: 4px; text-align: center; }

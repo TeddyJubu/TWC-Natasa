@@ -2,7 +2,7 @@
 // subscription was made, ending her membership at the end of what she has paid for (never inside the Member monthly
 // minimum) and taking that back, Stripe's portal for her card and invoices, and Member → Business. Signed-in only;
 // the server decides every amount, date and plan.
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { InlineError } from "@/app/layout/app-ui";
@@ -13,6 +13,7 @@ import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { billingQuery } from "@/features/billing/queries";
 import { useBillingAction } from "@/features/billing/mutations";
 import type { BillingView } from "@/features/billing/billing-view";
+import { BackLink } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/account_/billing")({
   head: () => ({ meta: [{ title: "Billing — The Women’s Collective" }, { name: "robots", content: "noindex" }] }),
@@ -95,7 +96,7 @@ function BillingPage() {
                 {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : ", the end of what you’ve paid for"}.</p>}
               </>
             )}
-            <Link to="/account" className="twc-link twc-hit self-start">Back to your account</Link>
+            <BackLink to="/account">Back to your account</BackLink>
           </section>
         </main>
       </AirShell>

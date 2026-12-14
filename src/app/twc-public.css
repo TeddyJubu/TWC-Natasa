@@ -47,9 +47,6 @@
 .twc-port__cap { display: flex; gap: var(--twc-space-10); margin-top: var(--twc-space-8); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
 .twc-port__cap::before { content: "\2014"; }
 .twc-port h3 { margin: 6px 0 0; font: 400 26px/1 var(--font-serif); }
-.twc-leadnav { display: grid; margin-top: 10px; border-top: 1px solid var(--color-sb-ink); }
-.twc-leadnav button { padding: 9px 0 9px 12px; border: 0; border-bottom: 1px solid var(--color-sb-stone-rule); background: none; color: var(--color-sb-muted); text-align: left; font: inherit; font-size: 14px; cursor: pointer; transition: color var(--twc-tabs-dur) var(--twc-ease); }
-.twc-leadnav button[aria-pressed="true"] { color: var(--color-sb-ink); font-weight: 600; box-shadow: inset 2px 0 0 var(--color-sb-ink); } /* the canvas's sliding bar, at rest */
 @media (max-width: 1100px) { .twc-lead { grid-template-columns: 1fr; } }
 /* Phones: a seat is a row, its mat beside its words, so a whole team and the list under it are a screen, not five */
 @media (max-width: 640px) {
@@ -58,7 +55,6 @@
   .twc-port__ph { grid-row: 1 / -1; justify-self: stretch; align-self: start; font-size: 40px; }
   .twc-port__cap { margin-top: 0; line-height: 1.45; }
   .twc-port h3 { overflow-wrap: anywhere; text-wrap: balance; }
-  .twc-leadnav button { min-height: 44px; } /* tap targets (PUB-4) */
 }
 
 /* ---- Partner page (canvas partner(): .field-c, .pkg, .two-col, .twc-qlist, #partnerform) ---- */
@@ -134,9 +130,6 @@
 .twc-kind--12 { background: var(--color-sb-ev-peri); }
 
 /* Filter pills (canvas .filters .twc-pill): tracked capitals, filled ink when pressed; still 44px targets */
-.twc-choice--filter { padding: 6px 16px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
-.twc-choice--filter[aria-pressed="true"] { background: var(--color-sb-ink); color: var(--color-sb-paper); }
-.twc-choice--filter:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 3px; }
 
 /* ---- Events: grid cards, programme rows, the calendar table and its legend ---- */
 .twc-evcard { position: relative; display: flex; flex-direction: column; height: 100%; overflow: hidden; border-radius: var(--twc-radius-card); background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px var(--color-sb-ink); }
@@ -226,14 +219,8 @@
 .twc-cal-title { margin: 0; font: 400 clamp(2.4rem, 5vw, 4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; }
 
 /* ---- FAQ on hairlines (canvas .twc-qlist rows): the shared accordion, restated for this page only ---- */
-.twc-faqs .twc-faq { border-radius: 0; border-bottom: 1px solid var(--color-sb-ink); }
-.twc-faqs .twc-faq[open] { background: none; border-color: var(--color-sb-ink); }
-.twc-faqs .twc-faq summary { padding: 20px 0; border-radius: 0; }
-.twc-faqs .twc-faq summary:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 2px; }
-.twc-faqs .twc-faq__q { font: 800 condensed clamp(24px, 2.4vw, 32px)/1.05 var(--font-display); letter-spacing: -0.01em; }
-.twc-faqs .twc-faq__toggle { width: 40px; height: 40px; background: none; box-shadow: inset 0 0 0 1.5px var(--color-sb-ink); }
-.twc-faqs .twc-faq__a { padding: 0 56px 26px 44px; max-width: 64ch; font-size: 16px; line-height: 1.55; }
-@media (max-width: 720px) { .twc-faqs .twc-faq summary { padding: 18px 0; } .twc-faqs .twc-faq__a { padding: 0 0 22px; } }
+.twc-faqs .twc-faq__a { padding: 0 56px 26px 36px; max-width: 64ch; font-size: 16px; line-height: 1.55; }
+@media (max-width: 720px) { .twc-faqs .twc-faq__a { padding: 0 0 22px; } }
 .twc-faqs h2 { padding-bottom: 10px; border-bottom: 1px solid var(--color-sb-ink); }
 .twc-toc { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--color-sb-ink); }
 .twc-toc a { display: grid; grid-template-columns: 28px 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--color-sb-hairline); color: var(--color-sb-ink); font-size: 15px; font-weight: 600; text-decoration: none; }

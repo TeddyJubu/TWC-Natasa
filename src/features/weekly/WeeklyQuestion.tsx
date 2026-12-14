@@ -18,6 +18,7 @@ import { lockedWording } from "@/features/membership/plans";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { useAnswerWeekly, useRemoveWeeklyAnswer, useSetWeeklyEmail, weeklyEmailQuery, weeklyQuestionQuery } from "./queries";
 import { WEEKLY_LIMITS, weekLabel, type WeeklyAnswerView, type WeeklyQuestion } from "./weekly";
+import { FilterPills } from "@/ui";
 
 /** The feed's item: nothing until an admin has set this week's question; a failed read says so, with Try again. */
 export function WeeklyFeedItem() {
@@ -95,12 +96,8 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
       {!q.canAnswer && q.mine === null ? (
         <p className="text-[13px]/[1.5] text-app-muted"><LockedWording text={lockedWording("member", "weeklyAnswer")} /></p>
       ) : q.choices.length > 0 ? (
-        <div role="group" aria-labelledby={headingId} className="flex flex-wrap gap-2">
-          {q.choices.map((c) => (
-            <button key={c} type="button" aria-pressed={q.mine === c} disabled={answer.isPending || (!q.canAnswer && q.mine !== c)}
-              onClick={() => send(q.mine === c ? null : c)} className={cn("air-filter", ring)}>{c}</button>
-          ))}
-        </div>
+        <FilterPills labelledBy={headingId} size="sm" value={q.mine ?? undefined} onChange={(c) => send(q.mine === c ? null : c ?? null)}
+          options={q.choices.map((c) => ({ value: c, label: c, disabled: answer.isPending || (!q.canAnswer && q.mine !== c) }))} />
       ) : editing ? (
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) send(draft); }}>
           <label htmlFor={fieldId} className="sr-only">Your answer</label>

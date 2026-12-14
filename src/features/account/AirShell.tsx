@@ -13,6 +13,7 @@ import { Icon } from "@/app/layout/icons";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
+import { NavLink } from "@/ui";
 import { NotificationBell } from "@/features/notifications/Bell";
 
 /** The signed-in pages on this frame. */
@@ -48,7 +49,7 @@ export function AirShell({ page = "/account", admin, declined = false, name, ava
         </Link>
         <nav aria-label="Members" className="air-nav">
           {NAV.filter((l) => l.to !== "/directory" || flag).map((l) => (
-            <Link key={l.to} to={l.to} aria-current={l.to === (page === "/zoom" ? "/calendar" : page) ? "page" : undefined} className={ring}>{l.label}</Link>
+            <NavLink key={l.to} to={l.to} current={l.to === (page === "/zoom" ? "/calendar" : page)}>{l.label}</NavLink>
           ))}
         </nav>
         <div className="air-acts">

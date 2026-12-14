@@ -37,9 +37,6 @@
 /* Sliding member profiles (canvas .pf / .pslide / .pf-card): ←/→ pills, a scroll-snapped row a mouse can drag */
 .twc-pf { min-width: 0; }
 .twc-pf__head { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 14px; }
-.twc-pf__btn { width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--color-sb-ink); background: transparent; color: var(--color-sb-ink); font: 500 16px var(--font-sans); cursor: pointer; transition: background-color .2s, color .2s, transform .15s; }
-.twc-pf__btn:hover { background: var(--color-sb-ink); color: var(--color-sb-paper); }
-.twc-pf__btn:active { transform: scale(.94); }
 .twc-pslide { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; padding: 8px 2px 14px; scrollbar-width: none; cursor: grab; overscroll-behavior-x: contain; outline: none; }
 .twc-pslide::-webkit-scrollbar { display: none; }
 .twc-pslide.is-drag { cursor: grabbing; scroll-snap-type: none; scroll-behavior: auto; }
@@ -100,7 +97,7 @@
 .twc-members--pending { min-height: 560px; }
 @media (max-width: 600px) { .twc-members--pending { min-height: 1300px; } }
 @media (prefers-reduced-motion: reduce) {
-  .twc-starchart .sc-mem, .twc-pf-card, .twc-pf-card__ph img, .twc-pf__btn { transition: none; }
+  .twc-starchart .sc-mem, .twc-pf-card, .twc-pf-card__ph img { transition: none; }
   .twc-starchart .sc-tw { animation: none; }
   .twc-pslide { scroll-behavior: auto; }
 }

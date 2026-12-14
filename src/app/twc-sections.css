@@ -36,9 +36,8 @@
 .twc-cband__name { min-width: 0; min-height: 1lh; overflow: hidden; margin: -4px 0 0; text-align: center; white-space: nowrap; font: 800 clamp(40px, 4.4vw, 68px)/0.84 var(--font-display); font-stretch: 62%; letter-spacing: -0.01em; text-transform: uppercase; }
 .twc-cband__st { text-align: right; font-size: 20px; font-weight: 500; white-space: nowrap; }
 /* The open/close cue: a + that turns to × while the band is open (the summary already tells screen readers) */
-.twc-cband__cue { display: inline-block; margin-left: 12px; font-size: 1.3em; line-height: 0.8; vertical-align: -0.06em; transition: transform var(--band-dur) var(--band-ease); }
-.twc-cband__cue::before { content: "+"; }
-.twc-cband[open]:not([data-closing]) .twc-cband__cue { transform: rotate(45deg); }
+.twc-cband__cue { margin-left: 14px; transition: rotate var(--band-dur) var(--band-ease); }
+.twc-cband[open][data-closing] .twc-cband__cue { rotate: 0deg; } /* folding, it is still `open` */
 .twc-cband__acts { display: flex; flex-wrap: wrap; gap: var(--twc-space-8); }
 .twc-cband__more { display: grid; grid-template-columns: minmax(0, 380px) 1fr; grid-template-rows: auto 1fr auto; column-gap: var(--twc-space-40); row-gap: var(--twc-space-40); align-items: start;
   margin: 2px 0 0; padding: var(--twc-space-40) var(--twc-gut); background: var(--color-sb-paper); border-top: 1px solid var(--color-sb-ink); cursor: auto; }
@@ -158,8 +157,6 @@
 .twc-hardphoto { display: block; border: 6px solid var(--color-sb-paper); box-shadow: var(--twc-shadow-hard); object-fit: cover; }
 @media (max-width: 1100px) { .twc-hardphoto { max-width: calc(100% - 6px); } } /* its shadow ends on the margin, not past it */
 
-/* ---- Filter pills row and the sliding underline nav are plain .twc-choice / aria-current; this is just the row ---- */
-.twc-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--twc-space-24); }
 
 /* ---- Toast (canvas #toast): rises in on the slow clock, leaves on the fast one ---- */
 .twc-toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 60; width: max-content; padding: 11px 22px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font-size: 14px; font-weight: 600; translate: -50% var(--toast-y, 16px); opacity: 0; transition: opacity var(--twc-toast-close) var(--twc-ease), translate var(--twc-toast-close) var(--twc-ease); }
@@ -187,9 +184,6 @@
 .twc-arches { padding: var(--twc-space-60) var(--twc-gut) 0; background: var(--color-sb-cream); border-top: var(--twc-border-hairline) solid var(--color-sb-stone-rule); color: var(--color-sb-ink); }
 .twc-arches__head { margin-bottom: var(--twc-space-60); grid-template-columns: 1fr auto; } /* the canvas's .shead.wide stacks only on phones */
 @media (max-width: 720px) { .twc-arches__head { grid-template-columns: 1fr; } }
-.twc-bill { display: inline-flex; align-items: center; gap: 14px; font-size: 14px; }
-.twc-bill button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--color-sb-muted); cursor: pointer; font: inherit; }
-.twc-bill button[aria-pressed="true"] { color: var(--color-sb-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
 .twc-arch-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 46px; padding: 0 20px; border-bottom: var(--twc-border-shelf) solid var(--color-sb-stone-shelf); }
 .twc-arch { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; min-height: 640px; padding: 190px 30px 40px; border-radius: var(--twc-radius-pill) var(--twc-radius-pill) 0 0; text-align: center; color: var(--color-sb-ink); box-shadow: inset 0 0 0 10px rgb(255 255 255 / 0.35), 0 0 0 1px #c2cbd6; }
 .twc-arch--white { background: var(--color-sb-paper); } .twc-arch--blush { background: var(--color-sb-blush); }
@@ -203,17 +197,10 @@
 .twc-arch ul { width: 100%; margin: 20px 0 30px; padding: 0; list-style: none; font-size: 14px; line-height: 1.35; }
 /* A benefit: a ruled line that opens onto its sentence. Everything in it takes the arch's own text colour, rings too. */
 .twc-arch li + li { border-top: var(--twc-border-hairline) solid color-mix(in srgb, currentColor 28%, transparent); }
-.twc-arch summary { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 5px 0; list-style: none; cursor: pointer; }
-.twc-arch summary::-webkit-details-marker { display: none; }
-.twc-arch summary:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
-.twc-arch__cue { display: inline-block; margin-left: 6px; font-size: 1.3em; line-height: 0.8; vertical-align: -0.06em; }
-.twc-arch__cue::before { content: "+"; }
-.twc-arch [open] .twc-arch__cue { rotate: 45deg; }
 .twc-arch details p { margin: 0; padding: 2px 0 14px; line-height: 1.45; text-wrap: pretty; }
 .twc-arch details a { color: inherit; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .twc-arch details a:hover { text-decoration-thickness: 2px; }
-.twc-arch summary:focus-visible, .twc-arch details a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
-@media (prefers-reduced-motion: no-preference) { .twc-arch__cue { transition: rotate 200ms var(--twc-ease); } }
+.twc-arch details a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
 .twc-arch .twc-btn { margin-top: auto; }
 .twc-arch .twc-arrow, .twc-nav .twc-arrow, .twc-cband__more .twc-btn .twc-arrow { display: none; } /* canvas pills carry no arrow */
 /* Pill on the cobalt arch (canvas .twc-pill.on-cobalt.is-solid): white with cobalt words */
@@ -221,7 +208,7 @@
 @media (max-width: 600px) {
   .twc-arch-row { grid-template-columns: 1fr; border-bottom: 0; } /* stacked, only the last would stand on the shelf */
   .twc-arch summary { position: relative; padding-inline: 26px; text-wrap: balance; }
-  .twc-arch__cue { position: absolute; top: 50%; right: 0; width: 20px; margin: -12px 0 0; line-height: 20px; } /* one column of +, not trailing each wrapped line */
+  .twc-arch .ui-open { position: absolute; top: 50%; right: 4px; margin: -5px 0 0; } /* one column of +, not trailing each wrapped line */
 }
 }
 
@@ -230,9 +217,6 @@
 .twc-cband__head { margin: 0 0 8px; font: 700 13px/1.3 var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; }
 .twc-cband__more > .twc-pf { grid-column: 1 / -1; min-width: 0; }
 .twc-pf__head { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 14px; }
-.twc-pf__btn { width: 44px; height: 44px; border: 1.5px solid var(--color-sb-ink); border-radius: 50%; background: transparent; color: var(--color-sb-ink); font: 500 16px var(--font-sans); cursor: pointer; transition: background-color 0.2s, color 0.2s, scale 0.15s; }
-.twc-pf__btn:hover { background: var(--color-sb-ink); color: var(--color-sb-paper); }
-.twc-pf__btn:active { scale: 0.94; }
 .twc-pf__slide { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; overscroll-behavior-x: contain; padding: 8px 2px 14px; scrollbar-width: none; outline: none; }
 .twc-pf__slide::-webkit-scrollbar { display: none; }
 .twc-pf__slide:focus-visible { box-shadow: 0 0 0 2px var(--color-sb-ink); }
@@ -249,7 +233,7 @@
 .twc-pf__tag { align-self: flex-start; max-width: 100%; margin-top: auto; overflow: hidden; padding: 5px 12px 4px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 500 12px/1 var(--font-serif); letter-spacing: 0.02em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
 .twc-pf__card--open { border-style: dashed; }
 .twc-pf__card--open .twc-pf__ph { border: 1px dashed var(--color-sb-ink); background: transparent; font-size: 40px; }
-@media (prefers-reduced-motion: reduce) { .twc-pf__card, .twc-pf__ph img, .twc-pf__btn { transition: none; } .twc-pf__slide { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { .twc-pf__card, .twc-pf__ph img { transition: none; } .twc-pf__slide { scroll-behavior: auto; } }
 }
 
 

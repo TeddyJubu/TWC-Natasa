@@ -693,7 +693,7 @@ describe("/account", () => {
       renderAccount();
       const lexicon = document.getElementById("lexicon")!;
       await waitFor(() => expect(lexicon.querySelectorAll("summary").length).toBeGreaterThan(0));
-      for (const row of lexicon.querySelectorAll("summary")) expect(row.className).toMatch(/\bmin-h-11\b/);
+      for (const row of lexicon.querySelectorAll("summary")) expect(row.closest(".ui-details--fold, .ui-details--row, .ui-details--tray")).toBeTruthy(); // 44px in ui/disclosure.css (tap-targets.test.ts)
     });
     it("tabs anchor this page's account cards; sign out sits beside her name", () => {
       renderAccount();

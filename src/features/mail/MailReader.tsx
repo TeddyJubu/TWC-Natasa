@@ -17,6 +17,7 @@ import { useNarrow } from "./narrow";
 import { senderName } from "./senders";
 import { ClubMark } from "./ClubMark";
 import type { Source } from "./drafts";
+import { DisclosureMark } from "@/ui";
 
 /** A reply's unsent text, kept by the panel; `clearDraft` empties it after a send unless it has changed since. */
 export type Draft = { draft: string; setDraft: (text: string) => void; clearDraft: (sent: string) => void };
@@ -122,7 +123,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
         {earlier.length > 0 && (
           <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded((open) => !open)}
             className={cn("inline-flex min-h-11 items-center gap-2 self-start rounded-full pr-3 text-sm font-semibold text-app-muted hover:text-ink lg:min-h-8", ring)}>
-            <Icon name="chevron-down" className={cn("size-4 transition-transform duration-150 motion-reduce:transition-none", unfolded && "rotate-180")} />
+            <DisclosureMark />
             {earlier.length} earlier {earlier.length === 1 ? "message" : "messages"}
           </button>
         )}

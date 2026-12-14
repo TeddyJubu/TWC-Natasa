@@ -39,7 +39,7 @@ describe("colour means one thing in each place", () => {
 
   it("leads back to All events through a 44px tap target", () => {
     render(<EventHero event={event()} />);
-    expect(screen.getByRole("link", { name: /All events/ }).className).toMatch(/\bmin-h-11\b/);
+    expect(screen.getByRole("link", { name: /All events/ }).className).toContain("ui-back"); // 44px in ui/pager.css (tap-targets.test.ts)
   });
 
   it("is the same for a member, who is sent the call's link, as for a visitor, who is sent Online", () => {

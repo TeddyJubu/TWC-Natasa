@@ -9,6 +9,7 @@ import { ACCESS_TAG, RSVP_PLACE_NAME, type CalEvent, type EventMode } from "./ty
 import { CancelledBadge, CategoryChip, DateTimeText, EndedBadge, StatusBadge } from "./ui";
 import { linkIn } from "./link-in";
 import { useToast } from "./use-toast";
+import { BackLink, Count, FilterPills, ShowMore } from "@/ui";
 
 export function EventStatus({ event }: { event: CalEvent }) {
   if (event.status === "CANCELLED") return <CancelledBadge />;
@@ -31,29 +32,16 @@ export function KindLegend({ events, kinds }: { events: Pick<CalEvent, "category
   );
 }
 
-const pressable = "twc-choice twc-choice--filter";
-
 export function EventsTabs({ tab, onChange }: { tab: "upcoming" | "past"; onChange: (tab: "upcoming" | "past") => void }) {
   return (
-    <div role="group" aria-label="Which events" className="twc-filters mb-0">
-      {(["upcoming", "past"] as const).map((t) => (
-        <button key={t} type="button" aria-pressed={tab === t} className={pressable} onClick={() => onChange(t)}>
-          {t === "upcoming" ? "Upcoming" : "Past"}
-        </button>
-      ))}
-    </div>
+    <FilterPills label="Which events" value={tab} onChange={onChange} options={[{ value: "upcoming", label: "Upcoming" }, { value: "past", label: "Past" }]} />
   );
 }
 
 export function EventsViewToggle({ view, onChange }: { view: GatheringsView; onChange: (view: GatheringsView) => void }) {
   return (
-    <div role="group" aria-label="View as" className="twc-filters mb-0 max-sm:order-first">
-      {(["grid", "calendar"] as const).map((v) => (
-        <button key={v} type="button" aria-pressed={view === v || (v === "grid" && view === "list")} className={pressable} onClick={() => onChange(v)}>
-          {v === "grid" ? "List" : "Calendar"}
-        </button>
-      ))}
-    </div>
+    <FilterPills label="View as" className="max-sm:order-first" value={view === "calendar" ? "calendar" : "grid"} onChange={onChange}
+      options={[{ value: "grid", label: "List" }, { value: "calendar", label: "Calendar" }]} />
   );
 }
 
@@ -63,12 +51,8 @@ export function CategoryFilter({ categories, value, onChange }: { categories: st
   return (
     <div className="flex flex-col gap-3">
       <span id={id} className="twc-eyebrow text-sb-ink">Browse by category</span>
-      <div role="group" aria-labelledby={id} className="twc-filters mb-0">
-        <button type="button" aria-pressed={!value} className={pressable} onClick={() => onChange(undefined)}>All</button>
-        {categories.map((c) => (
-          <button key={c} type="button" aria-pressed={value === c} className={pressable} onClick={() => onChange(c)}>{c}</button>
-        ))}
-      </div>
+      <FilterPills<string | undefined> labelledBy={id} value={value || undefined} onChange={onChange}
+        options={[{ value: undefined, label: "All" }, ...categories.map((c) => ({ value: c, label: c }))]} />
     </div>
   );
 }
@@ -196,10 +180,7 @@ export function EventsSkeleton() {
 export function LoadMore({ onClick, busy, shown, total }: { onClick: () => void; busy: boolean; shown: number; total: number }) {
   if (shown >= total) return null;
   return (
-    <div className="flex flex-col items-center gap-2 pt-4">
-      <p className="text-sm text-sb-muted">Showing {shown} of {total}</p>
-      <button type="button" className="twc-btn twc-btn--outline" disabled={busy} onClick={onClick}>{busy ? "Loading…" : "Show more"}</button>
-    </div>
+    <ShowMore className="pt-4" busy={busy} onClick={onClick} note={<>Showing <Count value={shown} /> of {total}</>} />
   );
 }
 
@@ -241,9 +222,7 @@ export function EventHero({ event, membersOnly, children }: { event: CalEvent; m
   return (
     <header>
       <div className="px-(--twc-gut) py-2">
-        <Link to="/events" className="twc-link inline-flex min-h-11 w-fit items-center gap-1.5 font-plex text-xs uppercase tracking-[0.08em]">
-          <Icon name="arrowLeft" className="size-3.5" /> All events
-        </Link>
+        <BackLink to="/events" look="caps">All events</BackLink>
       </div>
       <div className={cn("twc-phd", eventField(event))}>
         <div className="min-w-0">
