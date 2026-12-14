@@ -19,12 +19,12 @@ function FormsPage() {
   const { user } = Route.useRouteContext();
   return (
     <AppPage trail={false}>
-      <AppShell page="/admin/forms">
+      <AppShell page="/admin/forms" who={{ name: user.name || user.email }}>
         <main id="main" tabIndex={-1} className="outline-none">
-          <TopBar title="Forms" heading who={{ name: user.name || user.email }} />
-          <div className="flex max-w-250 flex-col gap-6 px-4 pt-5 pb-14 sm:px-8 sm:pt-8">
+          <TopBar title="Forms" heading />
+          <div className="flex max-w-250 flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
             <AreaTabs page="/admin/forms" />
-            <p className="text-[15px] text-app-muted">Every form on the site. Click a card to change its wording, open or close it, or read its answers.</p>
+            <p className="text-[15px] text-app-muted max-lg:text-pretty">Every form on the site. Click a card to change its wording, open or close it, or read its answers.</p>
             <FormsListPanel />
           </div>
         </main>

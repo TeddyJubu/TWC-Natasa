@@ -2,16 +2,17 @@
 // The admin pages' sticky bars (SYE-76): the menu bar below lg and the TopBar from lg. The page keeps the showing bar's
 // measured height clear through --twc-header-h, the one variable the page's scroll-padding reads (twc.css), so a
 // control focused with Tab never sits under it. Before, /admin/members tabbed "Decline …" under the TopBar at 1440 and
-// under the menu bar at 390. The menu bar is the shell's banner landmark.
+// under the menu bar at 390. The menu bar is the shell's banner landmark. Who is signed in is drawn once: in the menu bar
+// below lg, where the page head is the title alone (so it keeps one shape on every page), in the TopBar from lg.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, render, within } from "@testing-library/react";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 vi.mock("./sign-out", () => ({ useSignOut: () => ({ signOut: () => undefined, error: null }) }));
-vi.mock("@/features/admin/waiting", () => ({ useWaitingCounts: () => ({}) }));
+vi.mock("@/features/admin/waiting", () => ({ useWaitingCounts: () => ({}), useMailOn: () => false }));
 // The bell reads her notifications (its own test: src/features/notifications/bell.test.tsx); here it is just a box.
 vi.mock("@/features/notifications/Bell", () => ({ NotificationBell: () => <button type="button">Notifications</button> }));
-import { AppShell, TopBar } from "./AppShell";
+import { AppShell, AreaTabs, TopBar } from "./AppShell";
 
 /** Each observed bar's ResizeObserver callback, and what the layout says of it: is it sticky, how tall is it. */
 const watchers = new Map<Element, () => void>();
@@ -39,7 +40,7 @@ const kept = () => document.documentElement.style.getPropertyValue("--twc-header
 
 it("keeps the sticky TopBar's height clear, follows it as it changes, and clears it when it stops sticking or goes", () => {
   layout.set(document.body, { position: "static", height: 0 });
-  const view = render(<TopBar title="People" heading who={{ name: "Fiona Torres" }} />);
+  const view = render(<TopBar title="People" heading />);
   const bar = view.container.firstElementChild!;
   layout.set(bar, { position: "sticky", height: 120.2 });
   resize();
@@ -73,9 +74,39 @@ it("keeps clear whichever bar shows: the menu bar on a phone, the TopBar from lg
   expect(kept()).toBe("64px");
 });
 
-it("makes her account link a 44px target", () => {
-  const { getByRole } = render(<TopBar title="People" who={{ name: "Fiona Torres" }} />);
-  expect(getByRole("link", { name: "Fiona Torres, your account" }).className).toMatch(/\bmin-h-11\b/);
+const people = (
+  <AppShell page="/admin/members" who={{ name: "Fiona Torres" }}><main id="main" tabIndex={-1}><TopBar title="People" heading /><AreaTabs page="/admin/members" /></main></AppShell>
+);
+const belowLg = () => vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("64rem"), addEventListener: () => undefined, removeEventListener: () => undefined }));
+
+it("from lg draws her bell and account link once, in the TopBar with her name", () => {
+  const { getByRole } = render(people);
+  const link = getByRole("link", { name: "Fiona Torres, your account" });
+  expect(link.className).toMatch(/\bmin-h-11\b/);
+  expect(link.textContent).toContain("Fiona Torres");
+  expect(getByRole("button", { name: "Notifications" }).closest("main")).not.toBeNull();
+});
+
+it("below lg draws them once, in the menu bar with Eve, and leaves the page head the title alone", () => {
+  belowLg();
+  const { getByRole } = render(people);
+  const bar = within(getByRole("banner"));
+  const link = getByRole("link", { name: "Fiona Torres, your account" }); // once on the page
+  expect(getByRole("banner").contains(link)).toBe(true);
+  expect(link.className).toMatch(/\bmin-h-11\b.*\bw-11\b/);
+  for (const name of ["Open Eve", "Notifications", "Open menu"]) expect(bar.getByRole("button", { name })).toBeTruthy();
+  const title = getByRole("heading", { name: "People" });
+  expect([...title.parentElement!.children]).toEqual([title]);
+  expect(title.className).not.toMatch(/(^|\s)truncate/); // a long title wraps below lg, on one line only from lg
+});
+
+it("opens an area's row of tabs with the current one in view", () => {
+  vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+    return (this.getAttribute("aria-current") === "page" && this.closest("nav")?.getAttribute("aria-label") === "People pages"
+      ? { left: 600, width: 100, height: 44 } : { left: 0, width: 390, height: 44 }) as DOMRect;
+  });
+  const { getByRole } = render(people);
+  expect(getByRole("navigation", { name: "People pages" }).scrollLeft).toBe(455); // its middle, 650, moved to the row's, 195
 });
 
 it("puts the phone menu bar in the shell's banner landmark, with the menu button in it", () => {

@@ -157,8 +157,8 @@ export function PhotosPanel() {
           </ul>
         )}
         {queue.length > 0 && (
-          // Follows her down a long list once there is something to save; the floating Eve button keeps the right-hand corner.
-          <div className={cn(pad, ready.length > 0 && "sticky bottom-0", "z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-app-rule bg-app py-3 max-sm:flex-col max-sm:items-start max-sm:pr-28")}>
+          // Follows her down a long list once there is something to save.
+          <div className={cn(pad, ready.length > 0 && "sticky bottom-0", "z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-app-rule bg-app py-3")}>
             <button type="button" className={primaryButton} disabled={saving || ready.length === 0} onClick={saveQueue}>
               {saving ? "Saving…" : ready.length ? `Save ${photos(ready.length)}` : "Save photos"}
             </button>

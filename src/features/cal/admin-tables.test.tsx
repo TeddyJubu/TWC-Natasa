@@ -80,7 +80,7 @@ describe("the events list", () => {
     expect(rows[0].textContent).toContain("3 / 12 going · 2 maybe · 1 waiting");
     expect(row.getByRole("link", { name: "Open Coffee Connection" })).toBeTruthy();
     expect(row.getByRole("button", { name: "Copy link to Coffee Connection" })).toBeTruthy();
-    // Nothing forces a width, and the controls sit at the row's start (the Eve button floats at the end).
+    // Nothing forces a width, and the controls sit at the row's start.
     expect(rows[0].className).toMatch(/flex-col items-start/);
     // A long word breaks inside the row, and Safari keeps the list's role without its markers.
     expect(rows[0].className).toMatch(/wrap-anywhere .*\*:max-w-full/);
