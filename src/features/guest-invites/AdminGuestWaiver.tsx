@@ -47,14 +47,14 @@ function WaiverForm({ saved, save }: { saved: { body: string; invited: number; a
     save.mutate(body);
   }
   return (
-    <form className="grid gap-3 px-3.5 py-3" onSubmit={(e) => void submit(e)}>
+    <form className="grid gap-3 py-3 sm:px-3.5" onSubmit={(e) => void submit(e)}>
       <p className={cn(meta, "text-sb-ink")}>
         {on ? "Bring a guest is on." : "Bring a guest is off until a waiver is saved."}
         {saved.invited > 0 && ` ${saved.invited} invitation${saved.invited === 1 ? "" : "s"} so far, ${saved.accepted} accepted.`}
       </p>
       <div className="grid gap-1.5">
         <label htmlFor={`${id}-waiver`} className={meta}>Waiver (plain text; line breaks are kept)</label>
-        <textarea id={`${id}-waiver`} className={cn(fieldClass, "min-h-[240px] font-sans")} value={body} maxLength={WAIVER_MAX} disabled={save.isPending}
+        <textarea id={`${id}-waiver`} className={cn(fieldClass, "min-h-[240px] font-sans max-sm:min-h-[50svh]")} value={body} maxLength={WAIVER_MAX} disabled={save.isPending}
           onChange={(e) => { save.reset(); setBody(e.target.value); }} />
       </div>
       <p className={meta}>A guest who has already accepted keeps the words she accepted. Changing it asks anyone who opens her invitation to read the new one.</p>

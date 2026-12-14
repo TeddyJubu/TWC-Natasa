@@ -14,6 +14,11 @@ async function open(message: string, label = "Delete") {
 }
 
 describe("askConfirm", () => {
+  it("a question quoted in the title doesn't end it", async () => {
+    await open("Remove question 3, “Are you coming?”? Answers already sent keep it in the CSV.");
+    expect(screen.getByRole("heading", { name: "Remove question 3, “Are you coming?”?" })).toBeTruthy();
+    expect(screen.getByText("Answers already sent keep it in the CSV.")).toBeTruthy();
+  });
   it("splits the question from its detail and starts on the safe answer", async () => {
     const { dialog } = await open("Delete this post? Its loves and replies go with it.");
     expect(screen.getByRole("heading", { name: "Delete this post?" })).toBeTruthy();

@@ -12,4 +12,6 @@ export const primaryButton = cn("air-btn air-btn--navy air-btn--sm", ring);
 /** A small outlined pill (Edit, Decline, Guest list, Cancel). */
 export const secondaryButton = cn("air-btn air-btn--line air-btn--sm", ring);
 export const fieldClass = "twc-input";
+/** A `GrowText` field: the canvas pill on one line, a box with the same corners once its words wrap. */
+export const growField = "twc-input air-grow";
 export const linkClass = cn("rounded-sm text-sm font-medium text-app-accent underline decoration-1 underline-offset-4 hover:decoration-2", ring);
