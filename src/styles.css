@@ -1,6 +1,7 @@
 @layer ui-sdk;
 @import "tailwindcss";
 @import "./design-system/styles/theme.css";
+@import "./ui/ui.css";
 @import "./app/twc.css";
 @import "./app/twc-sections.css";
 @import "./app/twc-home.css";

@@ -375,7 +375,9 @@ describe("focus rings", () => {
 
   it("Join on the cobalt arch takes a paper ring, since ink on cobalt is 2.1:1", () => {
     expect(sections).toMatch(/\.twc-arch--cobalt \{[^}]*background: var\(--color-sb-cobalt\);/);
-    expect(sections).toMatch(/\.twc-btn--on-cobalt:focus-visible \{ outline-color: var\(--color-sb-paper\); \}/);
+    const button = read("ui/button.css");
+    expect(button).toMatch(/\.twc-btn--on-cobalt \{[^}]*--ui-focus: var\(--color-sb-paper\);/);
+    expect(button).toMatch(/:focus-visible \{ outline: 2px solid var\(--ui-focus\);/);
     expect(contrast(sb.ink, sb.cobalt)).toBeLessThan(RING);
     expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(RING);
   });

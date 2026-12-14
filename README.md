@@ -30,6 +30,7 @@ dropped in November 2026 (Phases 8 and 9 in AUDIT-TASKS.md). The old member reco
 ```
 src/design-system/   tokens, components, effects (attachable; imports nothing from outside)
 src/index.ts         the design-system barrel (`@/index`)
+src/ui/              the component library every page takes its controls from (docs/agents/components.md)
 src/features/        domain modules: fns.ts (server functions), *.server.ts (their server-only code),
                      queries, mutations, mappers (members, events, neighborhoods, applications, admin, auth)
 src/server/          server-only core: db.ts, auth.server.ts, guard.ts (who may do what), media.ts, email.ts

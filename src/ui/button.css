@@ -1,0 +1,74 @@
+/* Button, ButtonLink, ButtonAnchor, IconButton, TextLink, TextButton (src/ui/button.tsx, src/ui/link.tsx).
+   `air-btn*` are the signed-in pages' old names for the same pill: they stay until their last `className` is gone. */
+@layer components {
+.twc-btn, .air-btn {
+  --btn-bg: var(--ui-fill); --btn-fg: var(--color-sb-paper); --btn-line: var(--btn-bg);
+  --btn-bg-hover: var(--ui-fill-hover); --btn-fg-hover: var(--btn-fg); --btn-line-hover: var(--btn-bg-hover);
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  box-sizing: border-box; min-height: var(--ui-control-h); padding: 8px calc(var(--ui-control-pad) - var(--ui-border));
+  border: var(--ui-border) solid var(--btn-line); border-radius: var(--ui-radius-control);
+  background: var(--btn-bg); color: var(--btn-fg);
+  font: 600 14px/1.45 var(--font-sans); letter-spacing: 0; text-transform: none; text-align: center; text-decoration: none;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease),
+    border-color var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur) var(--ui-spring);
+}
+/* One line wherever it fits; the narrowest phones may wrap a long label rather than overflow. */
+@media (min-width: 400px) { .twc-btn, .air-btn { white-space: nowrap; } }
+/* Only where a pointer hovers: on a phone the last button tapped would stay lit. */
+@media (hover: hover) {
+  :is(.twc-btn, .air-btn):hover:not(:disabled, [aria-disabled="true"]) { background: var(--btn-bg-hover); color: var(--btn-fg-hover); border-color: var(--btn-line-hover); }
+  .twc-btn:hover:not(:disabled, [aria-disabled="true"]) .twc-arrow { translate: var(--ui-nudge) 0; }
+}
+:is(.twc-btn, .air-btn):active:not(:disabled, [aria-disabled="true"]) { scale: var(--ui-press); transition-duration: var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-press); transition-timing-function: var(--ui-ease); }
+:is(.twc-btn, .air-btn):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+:is(.twc-btn, .air-btn):is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { opacity: var(--ui-disabled); cursor: not-allowed; }
+:is(.twc-btn, .air-btn)[aria-busy="true"] { cursor: progress; }
+.twc-btn .twc-arrow { transition: translate var(--ui-dur) var(--ui-ease); }
+
+/* Variants */
+.twc-btn--outline, .air-btn--line { --btn-bg: transparent; --btn-fg: var(--color-sb-ink); --btn-line: currentColor; --btn-bg-hover: var(--ui-fill); --btn-fg-hover: var(--color-sb-paper); --btn-line-hover: var(--ui-fill); }
+.twc-btn--blue { --btn-bg: var(--color-sb-cobalt); --btn-bg-hover: color-mix(in srgb, var(--color-sb-cobalt) 86%, black); }
+.twc-btn--paper { --btn-bg: var(--color-sb-paper); --btn-fg: var(--color-sb-ink); --btn-bg-hover: var(--ui-tint); }
+.twc-btn--on-cobalt { --btn-bg: var(--color-sb-paper); --btn-fg: var(--color-sb-cobalt); --btn-bg-hover: var(--ui-tint); --ui-focus: var(--color-sb-paper); } /* its ring sits on the cobalt arch, where ink is 2.1:1 */
+.twc-btn--danger, .air-btn--wine { --btn-bg: var(--color-sb-wine); --btn-fg: #fff; --btn-bg-hover: color-mix(in srgb, var(--color-sb-wine) 86%, black); }
+
+/* Sizes: `--sm` is the canvas's small pill in tracked capitals (still 44px tall), `--compact` the signed-in tools' 36px one */
+.twc-btn--sm { padding: 5.5px 12.5px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+.twc-btn--compact, .air-btn--sm { min-height: var(--ui-control-h-sm); padding: 6px 14.5px; font-size: 13px; line-height: 1.2; }
+.twc-btn--compact svg, .air-btn svg { width: 15px; height: 15px; }
+@media (max-width: 640px) { .twc-btn--compact, .air-btn--sm { min-height: var(--ui-control-h); } }
+.app-ground .twc-btn { font-family: var(--font-sans); letter-spacing: 0; text-transform: none; }
+.app-ground .twc-btn--sm { font-size: 14px; }
+
+/* Working, then done: the mark takes its place beside the label, and the check draws itself. */
+.ui-spin { flex: none; width: 1.1em; height: 1.1em; animation: ui-spin 800ms linear infinite; }
+.ui-mark { flex: none; display: inline-grid; animation: ui-mark-in var(--ui-dur) var(--ui-spring); }
+.ui-tick { width: 1.15em; height: 1.15em; stroke-dasharray: 1; stroke-dashoffset: 0; animation: ui-draw var(--ui-dur-slow) var(--ui-ease); }
+@keyframes ui-spin { to { rotate: 1turn; } }
+@keyframes ui-mark-in { from { scale: 0.4; opacity: 0; } }
+@keyframes ui-draw { from { stroke-dashoffset: 1; } }
+
+/* Round icon button: 44px with an ink ring; `--plain` drops the ring (a trash button at the end of a row). */
+.air-icon-btn { position: relative; display: grid; flex-shrink: 0; place-items: center; width: var(--ui-control-h); height: var(--ui-control-h); border-radius: 50%; box-shadow: inset 0 0 0 var(--ui-border) var(--color-sb-ink); color: var(--color-sb-ink); cursor: pointer; touch-action: manipulation;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur) var(--ui-spring); }
+.air-icon-btn svg { transition: translate var(--ui-dur) var(--ui-ease), rotate var(--ui-dur) var(--ui-spring); }
+@media (hover: hover) {
+  .air-icon-btn:hover:not(:disabled) { background: var(--ui-tint); }
+  .air-icon-btn[data-lean="left"]:hover:not(:disabled) svg { translate: calc(-1 * var(--ui-nudge)) 0; }
+  .air-icon-btn[data-lean="right"]:hover:not(:disabled) svg { translate: var(--ui-nudge) 0; }
+  .air-icon-btn[data-lean="turn"]:hover:not(:disabled) svg { rotate: 90deg; }
+}
+.air-icon-btn:active:not(:disabled) { scale: 0.92; transition-duration: var(--ui-dur-press); }
+.air-icon-btn:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.air-icon-btn:disabled { opacity: var(--ui-disabled); cursor: not-allowed; }
+.air-icon-btn--sm { width: var(--ui-control-h-sm); height: var(--ui-control-h-sm); box-shadow: none; color: var(--color-sb-muted); }
+@media (hover: hover) { .air-icon-btn--sm:hover:not(:disabled) { color: var(--color-sb-ink); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .twc-btn, .air-btn, .twc-btn .twc-arrow, .air-icon-btn, .air-icon-btn svg { transition: none; }
+  :is(.twc-btn, .air-btn):active:not(:disabled, [aria-disabled="true"]), .air-icon-btn:active:not(:disabled) { scale: none; }
+  .twc-btn:hover .twc-arrow, .air-icon-btn[data-lean]:hover svg { translate: none !important; rotate: none !important; }
+  .ui-spin, .ui-mark, .ui-tick { animation: none; }
+}
+}

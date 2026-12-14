@@ -55,30 +55,7 @@ html:has(.app-savebar:not([inert])) { scroll-padding-bottom: var(--twc-savebar-h
 .twc-page { background: var(--color-sb-ground); color: var(--color-sb-ink); font: 400 15px/1.45 var(--font-sans); }
 :where(.twc-page) :focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 3px; }
 
-/* Pill: 1.5px border, sentence case, press feedback (canvas .twc-pill). Default ink fill; --outline is the canvas
-   default. 44px tall at least, so every pill is a comfortable target. */
-.twc-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  min-height: 44px; padding: 11px 22px; box-sizing: border-box;
-  border: var(--twc-border-control) solid var(--color-sb-ink); border-radius: var(--twc-radius-pill);
-  cursor: pointer; text-decoration: none; text-align: center;
-  font: 600 14px/1.45 var(--font-sans); letter-spacing: 0; text-transform: none;
-  background: var(--color-sb-ink); color: var(--color-sb-paper);
-  transition: background-color 200ms var(--twc-ease), color 200ms var(--twc-ease), border-color 200ms var(--twc-ease), scale var(--twc-press-dur) var(--twc-ease);
-}
-.twc-btn:active { scale: 0.97; }
-.twc-btn:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 3px; }
-.twc-btn:disabled, .twc-btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; scale: 1; }
-.twc-btn .twc-arrow { transition: translate var(--twc-learn-dur) var(--twc-ease); }
-.twc-btn:hover .twc-arrow { translate: var(--twc-learn-shift) 0; }
-.twc-btn--outline { background: transparent; color: var(--color-sb-ink); border-color: currentColor; }
-.twc-btn--outline:hover { background: var(--color-sb-ink); color: var(--color-sb-paper); border-color: var(--color-sb-ink); }
-.twc-btn--blue { background: var(--color-sb-cobalt); border-color: var(--color-sb-cobalt); color: var(--color-sb-paper); }
-.twc-btn--paper { background: var(--color-sb-paper); border-color: var(--color-sb-paper); color: var(--color-sb-ink); }
-.twc-btn--danger { background: var(--color-sb-wine); border-color: var(--color-sb-wine); color: var(--color-sb-paper); }
-.twc-btn--sm { padding: 7px 14px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
-/* One line wherever it fits; the narrowest phones may wrap a long label rather than overflow. */
-@media (min-width: 400px) { .twc-btn { white-space: nowrap; } }
+/* The pill (.twc-btn) and every other control live in the component library: src/ui/. */
 .twc-link { color: inherit; text-decoration: none; }
 .twc-link:hover, .twc-link:focus-visible, .twc-link[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
 .twc-link:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 3px; border-radius: 2px; }
@@ -281,9 +258,8 @@ textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; re
 
 
 @media (prefers-reduced-motion: reduce) {
-  .twc-btn, .twc-faq, .twc-faq__toggle, .twc-link, .twc-choice { transition: none; }
+  .twc-faq, .twc-faq__toggle, .twc-link, .twc-choice { transition: none; }
   .twc-faq::details-content { transition: none; }
-  .twc-btn:active { scale: none; }
   .twc-film::after { animation: none; }
   .twc-film > img, .twc-film::before { transition: none; }
 }
