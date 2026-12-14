@@ -143,17 +143,18 @@ export function adminNeighborhoods(c: Ctx): AdminNeighborhood[] {
 
 /** What waits on an admin, by section: the sidebar's badges, counted here instead of from four whole lists (audit A-44). */
 /** `mail`: admin Mail (Nataša's Gmail) is set up: the Inbox area's Mail tab and Reply by email show only then. */
-export type AdminCounts = { inbox: number; applications: number; reviews: number; bookings: number; mail: boolean };
+export type AdminCounts = { inbox: number; applications: number; reviews: number; bookings: number; zoom: number; mail: boolean };
 
 /** The same rules as the lists' filters: a new message, a pending application not closed as a duplicate (`isWaiting`),
- *  a new member review, a requested booking. */
+ *  a new member review, a requested booking, a request to host a Zoom. */
 export function adminCounts({ db, actor }: Ctx): AdminCounts {
   requireAdmin(db, actor);
   const counts = db.prepare(`select
     (select count(*) from inbox_messages where status = 'new') as inbox,
     (select count(*) from applications where status = 'pending' and closed_as is null) as applications,
     (select count(*) from member_reviews r join profiles p on p.id = r.member_id where r.status = 'new') as reviews,
-    (select count(*) from headshot_bookings where status = 'requested') as bookings`).get() as Omit<AdminCounts, "mail">;
+    (select count(*) from headshot_bookings where status = 'requested') as bookings,
+    (select count(*) from zoom_hosts where status = 'requested') as zoom`).get() as Omit<AdminCounts, "mail">;
   return { ...counts, mail: gmailOn() };
 }
 

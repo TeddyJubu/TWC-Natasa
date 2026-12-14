@@ -13,6 +13,7 @@ import { AppointmentsPanel, GatheringsPanel } from "@/features/cal/admin-ui";
 import { WeeklyQuestionPanel } from "@/features/weekly/AdminWeekly";
 import { HighlightsPanel } from "@/features/highlights/AdminHighlights";
 import { GuestWaiverPanel } from "@/features/guest-invites/AdminGuestWaiver";
+import { ZoomHostsPanel } from "@/features/zoom/AdminZooms";
 import { MailPanel } from "@/features/mail/MailPanel";
 import { adminCountsQuery } from "@/features/admin/queries";
 
@@ -36,6 +37,7 @@ const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ 
   guests: { intro: "The waiver a member’s invited guest accepts. While it is empty, Bring a guest is off and shows nowhere.", Panel: GuestWaiverPanel },
   events: { intro: "The calendar, kept in Cal: add an event, change or cancel it, and see who’s coming.", Panel: GatheringsPanel },
   appointments: { intro: "Bookable appointments in Cal: who has booked, and the types people can book.", Panel: AppointmentsPanel },
+  zoom: { intro: "Members who asked to host one of the club’s Zooms. Confirm or decline each one; members see the confirmed ones on the Zoom calendar.", Panel: ZoomHostsPanel },
   neighborhoods: { intro: "The neighborhoods members choose from, with their colours and logos.", Panel: NeighborhoodsPanel },
   activity: { intro: "Everything admins and the site have recorded, newest first: decisions, notes, tiers, cohorts, removals and more. It can’t be edited.", Panel: ActivityPanel, search: true, hint: "A name or anything the line says" },
 };

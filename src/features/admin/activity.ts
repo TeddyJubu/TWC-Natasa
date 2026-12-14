@@ -2,6 +2,8 @@
 // (SYE-68; admin_actions' own sentences are describeAction's in format.ts). Pure, so the server builds the sentences it
 // searches and pages, and tests read them directly.
 import { BADGES, isAwardedBadge } from "@/features/badges/rules";
+import { isMonth } from "@/features/cal/time";
+import { monthName } from "@/features/zoom/zoom";
 
 /** One line of the Activity list: who did it (an admin's name, "The site" for the app's own jobs), what, and when. */
 export type ActivityEntry = { key: string; at: string; actor: string; text: string };
@@ -23,6 +25,7 @@ const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
 const num = (n: unknown) => (typeof n === "number" ? n : 0);
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 const day = (iso: unknown) => (typeof iso === "string" && !Number.isNaN(Date.parse(iso)) ? iso.slice(0, 10) : "an unknown date");
+const zoomMonth = (m: unknown) => (isMonth(m) ? monthName(m) : "an unknown month");
 const REFUND: Record<string, string> = {
   event_cancelled: "the event was cancelled", event_full: "the event was full", seat_failed: "her RSVP couldn’t be written",
   duplicate: "she had already paid on another page", admin: "an admin refunded it", dashboard: "refunded in Stripe",
@@ -136,6 +139,11 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "weekly.answer.removed": return `removed ${whose(subject)} weekly answer for the week of ${String(d.week)}`;
     case "highlight.picked": return `picked ${person(subject)} for Monday Highlights on ${day(d.week)}${d.replaced ? `, in place of ${person(d.replaced)}` : ""}`;
     case "highlight.cleared": return `took back ${whose(subject)} Monday Highlights pick for ${day(d.week)}`;
+    case "zoom.confirmed": return `confirmed ${person(subject)} to host a Zoom in ${zoomMonth(d.month)}`;
+    case "zoom.rescheduled": return d.date ? `set the day of ${whose(subject)} ${zoomMonth(d.month)} Zoom to ${day(d.date)}` : `cleared the day of ${whose(subject)} ${zoomMonth(d.month)} Zoom`;
+    case "zoom.declined": return `declined ${whose(subject)} request to host a Zoom in ${zoomMonth(d.month)}`;
+    case "zoom.taken_back": return `took back ${whose(subject)} Zoom in ${zoomMonth(d.month)}`;
+    case "zoom.host_withdrew": return `withdrew from hosting a Zoom in ${zoomMonth(d.month)}`;
     case "coffee.requested": return `asked ${person(d.member)} for a coffee`;
     case "ai.draft": return `asked the writing helper for a draft of ${d.prompt === "business_story" ? "how her business started" : "what she does"}`;
     case "ai.you_both": return "had a You both sentence written for a member’s page";

@@ -1,4 +1,4 @@
-// The members' frame for /feed, /directory, /calendar and /account (DESIGN.md "Member pages"): the canvas's member
+// The members' frame for /feed, /directory, /calendar, /zoom and /account (DESIGN.md "Member pages"): the canvas's member
 // header — the lockup on the left; Feed, Directory, Calendar and My profile on the right, then her round avatar and
 // her flag (Member, or Admin) opening the account menu — the page, and the canvas footer. The admin pages keep
 // AppShell's sidebar.
@@ -16,11 +16,11 @@ import { ConfirmHost } from "@/app/layout/ConfirmHost";
 import { NotificationBell } from "@/features/notifications/Bell";
 
 /** The signed-in pages on this frame. */
-/** Where she is; "/members" is a member's profile page, which no nav link names. */
-export type AirPage = "/account" | "/account/notifications" | "/feed" | "/directory" | "/calendar" | "/members";
+/** Where she is; "/members" is a member's profile page, which no nav link names, and "/zoom" is the Calendar link's other tab. */
+export type AirPage = "/account" | "/account/notifications" | "/feed" | "/directory" | "/calendar" | "/zoom" | "/members";
 
 /** The canvas's member nav (Directory for members and admins only). Rooms and Upgrade are left out: there is no chat and no paid tier behind them. */
-const NAV: { to: Exclude<AirPage, "/members" | "/account/notifications">; label: string }[] = [
+const NAV: { to: Exclude<AirPage, "/members" | "/zoom" | "/account/notifications">; label: string }[] = [
   { to: "/feed", label: "Feed" },
   { to: "/directory", label: "Directory" },
   { to: "/calendar", label: "Calendar" },
@@ -48,7 +48,7 @@ export function AirShell({ page = "/account", admin, declined = false, name, ava
         </Link>
         <nav aria-label="Members" className="air-nav">
           {NAV.filter((l) => l.to !== "/directory" || flag).map((l) => (
-            <Link key={l.to} to={l.to} aria-current={l.to === page ? "page" : undefined} className={ring}>{l.label}</Link>
+            <Link key={l.to} to={l.to} aria-current={l.to === (page === "/zoom" ? "/calendar" : page) ? "page" : undefined} className={ring}>{l.label}</Link>
           ))}
           <NotificationBell />
           <AccountMenu

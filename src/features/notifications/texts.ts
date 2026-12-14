@@ -95,7 +95,7 @@ export const adminFormAnswerMail = (base: string, form: string, formId: string):
   text: body(`Someone answered "${form}".`, "", `Read the answers: ${base}/admin/forms/${formId}`),
 });
 
-export type Waiting = { applications: number; reviews: number; inbox: number; bookings: number; failedMail: number; failedJobs: number };
+export type Waiting = { applications: number; reviews: number; inbox: number; bookings: number; zoom: number; failedMail: number; failedJobs: number };
 
 /** admin.summary: the morning summary, sent only when something waits. */
 export const adminSummaryMail = (base: string, w: Waiting): Mail => {
@@ -105,6 +105,7 @@ export const adminSummaryMail = (base: string, w: Waiting): Mail => {
     w.reviews && `- ${n(w.reviews, "member review", "member reviews")} waiting: ${base}/admin/reviews`,
     w.inbox && `- ${n(w.inbox, "new message", "new messages")} in the inbox: ${base}/admin/inbox`,
     w.bookings && `- ${n(w.bookings, "headshot request", "headshot requests")} waiting: ${base}/admin/bookings`,
+    w.zoom && `- ${n(w.zoom, "request", "requests")} to host a Zoom waiting: ${base}/admin/zoom`,
     w.failedMail && `- ${n(w.failedMail, "email", "emails")} that couldn't be sent in the last day: ${base}/admin/activity`,
     w.failedJobs && `- ${n(w.failedJobs, "payment job", "payment jobs")} that gave up in the last day: ${base}/admin/activity`,
   ].filter((l): l is string => !!l);

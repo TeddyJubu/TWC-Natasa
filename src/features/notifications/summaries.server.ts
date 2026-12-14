@@ -142,6 +142,7 @@ export function waiting(db: DB, now: Date): Waiting {
     (select count(*) from member_reviews r join profiles p on p.id = r.member_id where r.status = 'new') as reviews,
     (select count(*) from inbox_messages where status = 'new') as inbox,
     (select count(*) from headshot_bookings where status = 'requested') as bookings,
+    (select count(*) from zoom_hosts where status = 'requested') as zoom,
     (select count(*) from outbox where status in ('failed', 'capped') and updated_at > ?) as failedMail,
     (select count(*) from billing_jobs where status = 'failed' and updated_at > ?) as failedJobs`).get(day, day) as Waiting;
 }
