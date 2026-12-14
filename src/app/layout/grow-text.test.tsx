@@ -48,4 +48,11 @@ describe("GrowText", () => {
     fireEvent.keyDown(box(), { key: "Enter", keyCode: 229 });
     expect(save).not.toHaveBeenCalled();
   });
+  it("a break pasted mid-answer leaves the caret after the paste, not at the end", () => {
+    render(<Form oneLine onSave={() => {}} />);
+    // "one\n  two" pasted between "Start " and " end", the caret after "two"
+    fireEvent.change(box(), { target: { value: "Start one\n  two end", selectionStart: 15, selectionEnd: 15 } });
+    expect(box().value).toBe("Start one two end");
+    expect([box().selectionStart, box().selectionEnd]).toEqual([13, 13]);
+  });
 });
