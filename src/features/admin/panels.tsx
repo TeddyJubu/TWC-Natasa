@@ -2440,7 +2440,7 @@ function NeighborhoodRow({ hood, onUnsaved }: { hood: AdminNeighborhood; onUnsav
   const check = (active?: boolean) => {
     const f = new FormData(form.current!);
     const edited = f.get("name") !== hood.name || f.get("color") !== hood.color.toLowerCase()
-      || (active ?? f.get("active") === "on") !== hood.active || Number(f.get("sort_order")) !== hood.sort_order;
+      || (active ?? f.get("active") === "on") !== hood.active || f.get("sort_order") !== String(hood.sort_order);
     setEditedOver(edited ? saved : null);
   };
 

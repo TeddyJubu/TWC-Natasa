@@ -236,7 +236,8 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            // 229: in Safari the Enter that confirms a typed candidate comes after the composition has ended.
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault();
               send(draft);
             }

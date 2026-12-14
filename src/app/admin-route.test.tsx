@@ -2077,6 +2077,15 @@ describe("/admin", () => {
       await waitFor(() => expect(asks()).toBe(false));
     });
 
+    it("asks when a sort order of 0 is cleared: a blank is not a saved 0 (Devin on #305)", () => {
+      renderAdmin({ neighborhoods: [{ ...hood, sort_order: 0 }] });
+      const order = within(screen.getByRole("form", { name: "Edit Astoria" })).getByLabelText("Sort order");
+      fireEvent.change(order, { target: { value: "" } });
+      expect(guard.mock.lastCall?.[0]).toBe(true);
+      fireEvent.change(order, { target: { value: "0" } });
+      expect(guard.mock.lastCall?.[0]).toBe(false);
+    });
+
     it("switching an existing row off sends active: false", async () => {
       open();
       const form = screen.getByRole("form", { name: "Edit Astoria" });
