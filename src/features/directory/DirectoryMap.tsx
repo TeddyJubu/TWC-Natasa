@@ -104,10 +104,11 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
     const [x, y] = spots[slot % spots.length];
     return [{ p, x, y }];
   });
+  const arm = (narrow && zoomed ? 6 * u : 7) * z; // a star's centre to its tip
   const stars = placed.map(({ p, x, y }) => (
     <g key={p.key} className={cn("mk", `mk--${p.con}`)} data-pin={p.key} onClick={() => onPin(p.key)}>
       <circle cx={x} cy={y} r={f(13)} className="mk-hit" />
-      <path d={sparkPath(x, y, (narrow && zoomed ? 6 * u : 7) * z)} className="mstar" strokeWidth={f(1.3)} />
+      <path d={sparkPath(x, y, arm)} className="mstar" strokeWidth={f(1.3)} />
       <title>{`${p.name}${p.caption ? ` · ${p.caption}` : ""} (${p.hood})`}</title>
     </g>
   ));
@@ -126,7 +127,7 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
     const x = vb[0] + (e.clientX - r.left) * unit, y = vb[1] + (e.clientY - r.top) * unit;
     let near: string | undefined, best = REACH * unit;
     for (const s of placed) {
-      if (s.x < vb[0] || s.x > vb[0] + vb[2] || s.y < vb[1] || s.y > vb[1] + vb[3]) continue; // zoomed out of sight
+      if (s.x < vb[0] - arm || s.x > vb[0] + vb[2] + arm || s.y < vb[1] - arm || s.y > vb[1] + vb[3] + arm) continue; // wholly out of sight
       const d = Math.hypot(s.x - x, s.y - y);
       if (d < best) { best = d; near = s.p.key; }
     }
