@@ -91,10 +91,10 @@ describe("adding a step", () => {
 });
 
 describe("moving a step", () => {
-  it("moves it, whole units, inside the canvas", () => {
+  it("moves it onto the grid, inside the canvas", () => {
     const g = sample();
     const moved = moveNode(g, "email-1", { x: 300.4, y: 500.6 });
-    expect(moved.nodes.find((n) => n.id === "email-1")).toMatchObject({ x: 300, y: 501 });
+    expect(moved.nodes.find((n) => n.id === "email-1")).toMatchObject({ x: 304, y: 504 });
     expect(moveNode(g, "email-1", { x: -5, y: 1e9 }).nodes[1]).toMatchObject({ x: 0, y: LIMITS.height - NODE_H });
     valid(moved);
   });
@@ -104,7 +104,7 @@ describe("moving a step", () => {
     expect(moveBy(g, "trigger", 8, -8).nodes[0]).toMatchObject({ x: 88, y: 72 });
     expect(moveBy(g, "nope", 8, 8)).toBe(g);
     expect(moveNode(g, "trigger", { x: 80, y: 80 })).toBe(g);
-    expect(clampPoint({ x: 1.5, y: 2.4 })).toEqual({ x: 2, y: 2 });
+    expect(clampPoint({ x: 5, y: 242.4 })).toEqual({ x: 8, y: 240 });
   });
 });
 
@@ -248,7 +248,7 @@ describe("geometry", () => {
     const g = sample();
     const shuffled = { edges: g.edges.map((e) => ({ to: e.to, port: e.port, from: e.from })), nodes: g.nodes.map((n) => ({ config: n.config, y: n.y, x: n.x, kind: n.kind, id: n.id })) } as Graph;
     expect(sameGraph(g, shuffled)).toBe(true);
-    expect(sameGraph(g, moveBy(g, "trigger", 1, 0))).toBe(false);
+    expect(sameGraph(g, moveBy(g, "trigger", 8, 0))).toBe(false);
   });
 });
 
@@ -284,9 +284,9 @@ describe("undo and redo", () => {
 
   it("keeps at most its limit, and a replaced present keeps undo", () => {
     let h = startHistory(emptyGraph());
-    for (let i = 0; i < HISTORY_LIMIT + 20; i++) h = record(h, moveBy(h.present, "trigger", 1, 0));
+    for (let i = 0; i < HISTORY_LIMIT + 20; i++) h = record(h, moveBy(h.present, "trigger", 8, 0));
     expect(h.past).toHaveLength(HISTORY_LIMIT);
-    const saved = moveBy(h.present, "trigger", 0, 1);
+    const saved = moveBy(h.present, "trigger", 0, 8);
     expect(replacePresent(h, saved)).toMatchObject({ present: saved, past: h.past });
   });
 

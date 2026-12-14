@@ -25,9 +25,12 @@ export type Point = { x: number; y: number };
 /** Each kind's mark on its card, the palette and the inspector. */
 export const KIND_ICON: Record<NodeKind, IconName> = { trigger: "zap", email: "mail", wait: "clock", condition: "split" };
 
-const clampX = (x: number) => Math.min(LIMITS.width - NODE_W, Math.max(0, Math.round(x)));
-const clampY = (y: number) => Math.min(LIMITS.height - NODE_H, Math.max(0, Math.round(y)));
-/** A card's top-left kept inside the canvas, whole units. */
+/** Cards sit on this grid, the arrow keys' small step: a drop or a drag lands on its nearest line, so cards line up. */
+export const GRID = 8;
+const snap = (n: number) => Math.round(n / GRID) * GRID;
+const clampX = (x: number) => Math.min(LIMITS.width - NODE_W, Math.max(0, snap(x)));
+const clampY = (y: number) => Math.min(LIMITS.height - NODE_H, Math.max(0, snap(y)));
+/** A card's top-left kept inside the canvas, on the grid. */
 export const clampPoint = (p: Point): Point => ({ x: clampX(p.x), y: clampY(p.y) });
 
 export const nodeById = (graph: Graph, id: string | null | undefined): GraphNode | undefined => graph.nodes.find((n) => n.id === id);

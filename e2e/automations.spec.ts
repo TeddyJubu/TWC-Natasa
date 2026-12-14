@@ -135,7 +135,7 @@ const portAt = async (page: Page, id: string, port: string) => {
 
 const NODE_W = 240;
 /** The finished graph's places (each card's top-left): trigger, then a zigzag the 1440×900 viewport shows whole. */
-const PLACES = { "email-1": { x: 80, y: 240 }, "wait-1": { x: 380, y: 240 }, "condition-1": { x: 380, y: 400 }, "email-2": { x: 80, y: 540 } } as const;
+const PLACES = { "email-1": { x: 80, y: 240 }, "wait-1": { x: 384, y: 240 }, "condition-1": { x: 384, y: 400 }, "email-2": { x: 80, y: 544 } } as const;
 
 test("an admin draws an automation with the mouse: steps dragged in, a card moved, arrows drawn, one removed and undone", async () => {
   await go(admin, "/admin/automations");
