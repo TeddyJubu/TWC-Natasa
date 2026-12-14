@@ -65,6 +65,7 @@
   .twc-cband__name { grid-row: 2; grid-column: 1 / -1; text-align: left; font-size: 46px; margin-top: 8px; white-space: normal; }
   .twc-cband__more { grid-template-columns: 1fr; grid-template-rows: none; row-gap: 28px; margin-top: 0; padding: 24px var(--twc-gut) 28px; }
   .twc-cband__more > *, .twc-cband__more > :first-child, .twc-cband__more > .twc-pf { grid-column: 1; grid-row: auto; }
+  .twc-cband__more p.body { text-wrap: pretty; }
   .twc-cband__facts { order: 1; margin-top: 0 !important; }
   .twc-cband__chart { order: 2; }
   .twc-cband__more > .twc-pf { order: 3; }
