@@ -12,6 +12,7 @@ import { fieldClass, ring } from "@/app/layout/app-classes";
 import type { IconName } from "@/app/layout/icons";
 import { Toggle } from "@/app/layout/app-ui";
 import { EditButton, Field, Letter } from "@/app/layout/app-ui";
+import { LineField } from "@/app/layout/LineField";
 import { PROFILE_FORM, editButtonId, errorMessage, fieldId, monthYear, type ProfileEditor } from "./helpers";
 import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
 import { helperStateQuery } from "@/features/lexicon-ai/queries";
@@ -45,11 +46,16 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
         empty={!editing && !value.trim()}
         add={!editing && !value.trim() && row.key !== "full_name" ? { field: row.label.toLowerCase(), onClick: () => add("directory", row.key) } : undefined}
       >
-        {editing ? (
+        {editing ? row.type ? (
           <input
             id={fieldId(row.key)} form={PROFILE_FORM} name={row.key} value={value} maxLength={row.max} placeholder={row.placeholder}
-            type={row.type ?? "text"} required={row.required} className={fieldClass}
+            type={row.type} required={row.required} className={fieldClass}
             onChange={(e) => set({ [row.key]: e.currentTarget.value })}
+          />
+        ) : (
+          <LineField
+            id={fieldId(row.key)} form={PROFILE_FORM} name={row.key} value={value} maxLength={row.max} placeholder={row.placeholder}
+            required={row.required} onValue={(next) => set({ [row.key]: next })}
           />
         ) : value.trim() || row.empty}
       </Field>
@@ -104,7 +110,7 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
         {path ? (
           <>
             {url && <span className="air-logo"><img src={url} alt={`${business} logo`} /></span>}
-            <span className="ml-auto flex items-center gap-5">
+            <span className="ml-auto flex items-center gap-5 max-sm:gap-3">
               {pick("Replace")}
               <button type="button" disabled={remove.isPending} onClick={() => remove.mutate(path)} className={cn("air-link", ring)}>
                 Remove<span className="sr-only"> logo</span>
@@ -153,7 +159,7 @@ export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: s
           {editing ? (
             <>
               <label htmlFor={fieldId("looking_for")} className="air-lbl">Looking to meet</label>
-              <input id={fieldId("looking_for")} form={PROFILE_FORM} value={card.looking_for} maxLength={160} placeholder="Retail partners and fellow makers" className={cn(fieldClass, "mt-2")} onChange={(e) => set({ looking_for: e.currentTarget.value })} />
+              <LineField id={fieldId("looking_for")} form={PROFILE_FORM} value={card.looking_for} maxLength={160} placeholder="Retail partners and fellow makers" className="sm:mt-2" onValue={(looking_for) => set({ looking_for })} />
             </>
           ) : (
             <>
@@ -172,7 +178,7 @@ export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: s
 /** An empty bio or ask: a muted line with a trailing Add, like the Directory card's empty rows, never set like her words. */
 function EmptyWords({ field, onAdd, children }: { field: string; onAdd: () => void; children: React.ReactNode }) {
   return (
-    <div className="air-val air-val--empty items-start">
+    <div className="air-val air-val--empty air-val--words items-start">
       <p className="min-w-0 flex-1">{children}</p>
       <button type="button" onClick={onAdd} className={cn("air-link shrink-0", ring)}>Add<span className="sr-only"> {field}</span></button>
     </div>

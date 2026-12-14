@@ -7,7 +7,7 @@ import {
   Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxLabel, ComboboxList, ComboboxTrigger,
 } from "@ui-sdk/react/combobox";
 import { cn, initials } from "@/index";
-import { dangerButton, fieldClass, linkClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { fieldClass, linkClass, primaryButton, rowDanger, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, InlineError } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { Icon } from "@/app/layout/icons";
@@ -156,7 +156,7 @@ export function PhotosPanel() {
           </ul>
         )}
         {queue.length > 0 && (
-          // Follows her down a long list once there is something to save; the floating Eve button keeps the right-hand corner.
+          // Follows her down a long list once there is something to save.
           <div className={cn(pad, ready.length > 0 && "sticky bottom-0", "z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-app-rule bg-app py-3")}>
             <button type="button" className={primaryButton} disabled={saving || ready.length === 0} onClick={saveQueue}>
               {saving ? "Saving…" : ready.length ? `Save ${photos(ready.length)}` : "Save photos"}
@@ -171,10 +171,10 @@ export function PhotosPanel() {
   );
 }
 
-/** A file input dressed as a button. */
-function PickButton({ label, of, multiple, primary, disabled, inputRef, onPick }: { inputRef?: React.Ref<HTMLInputElement>; label: string; of?: string; multiple?: boolean; primary?: boolean; disabled?: boolean; onPick: (files: File[]) => void }) {
+/** A file input dressed as a button. `quiet` (one per row of a long list) draws it on phones as link words, still a 44px target. */
+function PickButton({ label, of, multiple, primary, quiet, disabled, inputRef, onPick }: { inputRef?: React.Ref<HTMLInputElement>; label: string; of?: string; multiple?: boolean; primary?: boolean; quiet?: boolean; disabled?: boolean; onPick: (files: File[]) => void }) {
   return (
-    <label className={cn(primary ? primaryButton : secondaryButton, "w-fit cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-app-accent")}>
+    <label className={cn(primary ? primaryButton : secondaryButton, quiet && "max-sm:px-0 max-sm:text-app-accent max-sm:underline max-sm:underline-offset-4 max-sm:shadow-none max-sm:hover:bg-transparent max-sm:hover:text-app-accent", "w-fit cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-app-accent")}>
       <Icon name="image" className="size-3.75" />{label}{of && <span className="sr-only"> for {of}</span>}
       <input ref={inputRef} type="file" accept={AVATAR_TYPES.join(",")} multiple={multiple} disabled={disabled} className="sr-only" onChange={(e) => {
         const files = [...(e.currentTarget.files ?? [])];
@@ -278,7 +278,7 @@ function Everyone({ people, drafts, saving, onPick, onSave, onDrop, onRemoved }:
   const page = usePage(list);
   return (
     <Card id="photos-everyone" title="Everyone’s photo" subtitle={`${people.filter(hasPhoto).length} of ${people.length} have one`}>
-      <div className={cn(pad, "flex flex-wrap items-start gap-4 py-4")}>
+      <div className={cn(pad, "flex flex-wrap items-start gap-4 py-4 max-sm:*:grow")}>
         <div className="min-w-60 flex-1"><AdminSearch value={query} onChange={setQuery} label="Find someone" hint="Name or email" /></div>
         <FilterSelect id="photos-shown" label="Photo" value={shown} options={SHOWN} onChange={setShown} />
       </div>
@@ -304,19 +304,19 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
   const askWaiting = `Remove the photo waiting for ${person.name}? It is deleted, and never reaches her profile.`;
   const ask = person.waits ? askWaiting : `Remove ${person.name}’s photo? It is deleted, and her initials show instead. Nothing else on her profile changes.`;
   return (
-    <li className={cn(pad, "flex flex-col gap-4 py-4")}>
+    <li className={cn(pad, "flex flex-col gap-4 py-4 max-sm:py-2.5")}>
       <div className="flex items-center gap-4">
         <Portrait src={person.photo} name={person.name} className="w-14" />
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-2 max-sm:gap-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 className="text-base font-medium text-ink">{person.name}</h3>
             {person.waits ? <Chip>Not signed up yet</Chip> : person.status === "approved" ? null : <Chip tone={person.status === "declined" ? "no" : "pending"}>{person.status}</Chip>}
           </div>
           <p className={cn(meta, "break-all")}>{person.email}</p>
-          <div className="flex flex-wrap gap-2">
-            <PickButton label={person.photo ? "Replace" : "Add photo"} of={person.name} inputRef={picker} disabled={saving} onPick={([file]) => onPick(person, file!)} />
+          <div className="flex flex-wrap gap-2 max-sm:gap-x-6">
+            <PickButton quiet label={person.photo ? "Replace" : "Add photo"} of={person.name} inputRef={picker} disabled={saving} onPick={([file]) => onPick(person, file!)} />
             {person.photo && (
-              <button type="button" className={dangerButton} disabled={remove.isPending || saving} aria-label={`Remove ${person.name}’s photo`}
+              <button type="button" className={rowDanger} disabled={remove.isPending || saving} aria-label={`Remove ${person.name}’s photo`}
                 onClick={() => takeAway(ask, person.of)}>
                 Remove
               </button>
@@ -330,7 +330,7 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
           <Portrait src={w.url} name={person.name} className="w-14" />
           <div className="flex min-w-0 flex-col gap-2">
             <p className={meta}>Added before she had an account. It goes on her profile when she confirms her email and signs in, unless she has a photo by then.</p>
-            <button type="button" className={cn(dangerButton, "w-fit")} disabled={remove.isPending || saving} aria-label={`Remove the photo waiting for ${person.name}`} onClick={() => takeAway(askWaiting, w.of)}>Remove</button>
+            <button type="button" className={cn(rowDanger, "w-fit")} disabled={remove.isPending || saving} aria-label={`Remove the photo waiting for ${person.name}`} onClick={() => takeAway(askWaiting, w.of)}>Remove</button>
           </div>
         </div>
       ))}

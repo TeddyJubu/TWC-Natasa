@@ -105,7 +105,7 @@ const spotForWaitlist = (e: AdminCalEvent) =>
 
 /**
  * A table from 78rem (a date takes two lines); below it each event is a stacked row of a list, its controls at the row's
- * start, where the floating Eve button never is.
+ * start.
  */
 export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[]; caption: string }) {
   const narrow = useNarrow();
