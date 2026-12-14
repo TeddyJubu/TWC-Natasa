@@ -67,8 +67,8 @@ function NeighborhoodPage() {
     <AppPage>
       <AppNav />
       <main id="main" tabIndex={-1} className="outline-none" style={style}>
-        <div className="px-(--twc-gut) py-5">
-          <Link to="/neighborhoods" className="twc-link inline-flex items-center gap-2 font-plex text-xs uppercase tracking-[0.08em]">
+        <div className="px-(--twc-gut) py-5 max-sm:py-1.5">
+          <Link to="/neighborhoods" className="twc-link inline-flex items-center gap-2 max-sm:min-h-11 font-plex text-xs uppercase tracking-[0.08em]">
             <Icon name="arrowLeft" />All neighborhoods
           </Link>
         </div>
@@ -107,20 +107,20 @@ function Hero({ hood }: { hood: Neighborhood }) {
       <div
         className={cn(
           "twc-hood-hero__card",
-          cardOnColor ? "bg-(--hood) px-0" : "bg-sb-paper shadow-[inset_0_0_0_1px_var(--color-sb-ink)]",
+          cardOnColor ? "bg-(--hood) px-0 max-sm:py-0" : "bg-sb-paper shadow-[inset_0_0_0_1px_var(--color-sb-ink)]",
           cardOnColor && tone.text === "paper" ? "text-sb-paper" : "text-sb-ink",
         )}
       >
         <span className="twc-chip self-start">{area ? area.name : "Neighborhood"}</span>
         <h1 id="hood-title">{hood.name}</h1>
-        <p className="max-w-[44ch] text-[17px]">One corner of our constellation{area ? ` in ${area.name}` : ""}, with its own color and its own people.</p>
+        <p className="max-w-[44ch] text-[17px] max-sm:text-pretty">One corner of our constellation{area ? ` in ${area.name}` : ""}, with its own color and its own people.</p>
       </div>
       {photo ? (
         <figure className="twc-map twc-hood-hero__media">
           <img
             src={photo.src}
             srcSet={photo.srcSet}
-            sizes="(min-width: 69rem) 404px, calc(100vw - 58px)"
+            sizes="(min-width: 69rem) 404px, calc(100vw - 72px)"
             alt={area ? `${hood.name}, ${area.borough}` : hood.name}
             width={816}
             height={816}
@@ -129,7 +129,7 @@ function Hero({ hood }: { hood: Neighborhood }) {
           />
         </figure>
       ) : (
-        <HoodLogo hood={hood} sizes="(min-width: 69rem) 128px, 72px" className="size-28 justify-self-end p-5 lg:size-48 lg:p-8" />
+        <HoodLogo hood={hood} sizes="(min-width: 69rem) 128px, 72px" className="size-28 justify-self-end p-5 max-sm:order-first max-sm:size-20 max-sm:justify-self-start max-sm:p-3.5 lg:size-48 lg:p-8" />
       )}
     </section>
   );
@@ -159,7 +159,7 @@ function Members({ hood }: { hood: Neighborhood }) {
     <section aria-labelledby="hood-members" className="twc-sec">
       <div className="twc-shead">
         <h2 id="hood-members" className="twc-h2 min-w-0">Women building in {hood.name}</h2>
-        <Link to="/directory" className="twc-link font-plex text-xs uppercase tracking-[0.08em]">See them in the directory <span aria-hidden>→</span></Link>
+        <Link to="/directory" className="twc-link max-sm:-mt-3 max-sm:-mb-6 max-sm:flex max-sm:min-h-11 max-sm:w-fit max-sm:items-center max-sm:gap-1.5 font-plex text-xs uppercase tracking-[0.08em]">See them in the directory <span aria-hidden>→</span></Link>
       </div>
       {cards.isPending ? (
         <p role="status" className="text-sm text-sb-muted">Loading members…</p>
@@ -186,7 +186,7 @@ function Gatherings({ hood }: { hood: Neighborhood }) {
   const member = viewer.data?.member === true || viewer.data?.admin === true;
   const events = useQuery({ ...eventsQuery, enabled: member });
   const here = (events.data ?? []).filter((e) => e.neighborhood === hood.name).slice(0, MAX_EVENTS);
-  const across = <Link to="/events" className="twc-inlink">See what’s happening across the collective <span aria-hidden>→</span></Link>;
+  const across = <Link to="/events" className="twc-inlink max-sm:block max-sm:w-fit max-sm:py-3">See what’s happening across the collective{"\u00a0"}<span aria-hidden>→</span></Link>;
   const list = member && events.isSuccess && here.length > 0;
   return (
     <section aria-labelledby="hood-gatherings" className="twc-sec">
@@ -201,7 +201,7 @@ function Gatherings({ hood }: { hood: Neighborhood }) {
                 <p className="twc-meta"><span>{when.month} {when.day}</span><span>{when.time}</span></p>
                 <p className="twc-meta">
                   {e.location && <span>{e.location}</span>}
-                  <Link to="/events" className="font-semibold">Details <span aria-hidden>↗</span></Link>
+                  <Link to="/events" className="font-semibold max-sm:-mt-1.5 max-sm:-mb-3.5 max-sm:w-fit max-sm:py-3.5">Details <span aria-hidden>↗</span></Link>
                 </p>
               </li>
             );
