@@ -1,0 +1,27 @@
+/* Img and Photo (src/ui/photo.tsx) */
+@layer components {
+/* A picture waiting is clear, so its mat shows; it fades in as it lands. */
+.ui-img[data-photo="waiting"] { opacity: 0; }
+.ui-img[data-photo="arrived"] { animation: ui-arrive var(--ui-dur-slow) var(--ui-ease); }
+
+/* Film photos (canvas .photo.film): a grain that flickers for 4.5 s then rests (motion stops within 5 s), and a warm
+   light leak on hover or in an open band. */
+.twc-film { position: relative; overflow: hidden; isolation: isolate; background: var(--color-sb-cream); }
+.twc-film > img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.02); transition: transform 1.4s cubic-bezier(.2, .7, .2, 1); }
+.twc-film::after { content: ""; position: absolute; inset: -60%; z-index: 2; pointer-events: none; opacity: 0.1; mix-blend-mode: overlay;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: twc-grain 0.9s steps(5) 5; }
+.twc-film::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; mix-blend-mode: screen; transition: opacity 0.9s ease;
+  background: radial-gradient(120% 70% at 105% -5%, rgba(234, 90, 44, .85), rgba(248, 222, 110, .35) 35%, transparent 62%); }
+[open] .twc-film::before { opacity: 0.55; }
+@media (hover: hover) {
+  .twc-film:hover::before { opacity: 0.55; }
+  .twc-film:hover > img, a:hover .twc-film > img { transform: scale(1.08); }
+}
+@keyframes twc-grain { 0% { transform: translate(0, 0); } 20% { transform: translate(-6%, 4%); } 40% { transform: translate(5%, -7%); } 60% { transform: translate(-3%, 8%); } 80% { transform: translate(7%, 2%); } 100% { transform: translate(0, 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .ui-img[data-photo="arrived"] { animation-duration: var(--ui-dur-fast); }
+  .twc-film::after { animation: none; }
+  .twc-film > img, .twc-film::before { transition: none; }
+}
+}

@@ -1,0 +1,37 @@
+// Avatar, Portrait and Stamp: a person's face, or her initials until there is one (never a stand-in photo). Look: avatar.css.
+import * as React from "react";
+import { cn, initials, type MemberProfile } from "@/index";
+import { Img } from "./photo";
+
+/** Her round portrait over her initials on lime. Decorative: her name is beside it. `children` draw something else on the
+ *  same disc (an icon). `sm` 30px, `md` 36px, `lg` 40px, `xl` 46px, `2xl` 64px. `stone` is the quiet mat of a long list. */
+export function Avatar({ name, src, size = "lg", tone, className, children }: {
+  name: string; src?: string | null; size?: "sm" | "md" | "lg" | "xl" | "2xl"; tone?: "stone"; className?: string; children?: React.ReactNode;
+}) {
+  return (
+    <span aria-hidden className={cn("ui-avatar", `ui-avatar--${size}`, tone && `ui-avatar--${tone}`, className)}>
+      {children ?? <>{initials(name)}<Img src={src} alt="" loading="lazy" /></>}
+    </span>
+  );
+}
+
+/** Her portrait as the directory crops it, 4:5, over her initials. Decorative, as Avatar is. */
+export function Portrait({ name, src, tone, className, children }: { name: string; src?: string | null; tone?: "stone"; className?: string; children?: React.ReactNode }) {
+  return (
+    <span aria-hidden className={cn("ui-portrait", tone && `ui-portrait--${tone}`, className)}>
+      {initials(name)}<Img src={src} alt="" loading="lazy" />{children}
+    </span>
+  );
+}
+
+/** A member as the canvas's directory card: her portrait with her number on it, her name, then her craft (else her role)
+ *  and where, only what is set. A button named by `label` that opens her card. */
+export function Stamp({ member: m, label, className, ...rest }: { member: MemberProfile; label: string } & Omit<React.ComponentProps<"button">, "aria-label" | "children">) {
+  const n = m.catalogueNumber;
+  return (
+    <button {...rest} type="button" aria-label={label} className={cn("ui-stamp", className)}>
+      <Portrait name={m.name} src={m.image}>{n !== undefined && <b>nº {String(n).padStart(2, "0")}</b>}</Portrait>
+      <span aria-hidden className="ui-stamp__foot"><strong>{m.name}</strong><small>{[m.specialty || m.role, m.neighborhood].filter(Boolean).join(" · ")}</small></span>
+    </button>
+  );
+}

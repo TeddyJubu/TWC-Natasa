@@ -1,0 +1,12 @@
+/* Empty (src/ui/empty.tsx): the canvas's dashed lock (.dir-lock), as a box */
+@layer components {
+.air-empty { display: flex; align-items: center; gap: 16px; padding: 18px; border: var(--ui-border) dashed var(--color-sb-ink); animation: ui-arrive var(--ui-dur) var(--ui-ease); }
+.air-empty-stamp { display: grid; place-items: center; width: 44px; height: 44px; flex: none; border-radius: 50%; background: var(--color-sb-cream); }
+.air-empty-stamp svg { width: 18px; height: 18px; }
+.air-empty-txt { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.air-empty p { font-size: 14px; line-height: 1.5; color: var(--color-sb-muted); text-wrap: pretty; }
+.air-empty .air-empty-title { font: 400 22px/1.1 var(--font-serif); color: var(--color-sb-ink); text-wrap: balance; }
+.air-empty-act { margin-top: 6px; }
+@media (min-width: 1024px) { .air-empty { gap: 20px; padding: 22px; } }
+@media (max-width: 640px) { .air-empty:has(.air-empty-title) { align-items: flex-start; } }
+}
