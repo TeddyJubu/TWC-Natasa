@@ -3,12 +3,14 @@
 // the inspector, the live problems, Save, undo and redo, the On switch, the unsaved guard, the Runs tab and a test send,
 // and that every control can be named by a screen reader. Dragging needs a real layout and is left to the browser; every
 // drag has a keyboard way that is tested here.
+import { readFileSync } from "node:fs";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { Refusal } from "@/app/refusal";
 import { emptyGraph, type Graph } from "./graph";
+import { PHONE, TOUCH } from "./touch";
 import type { Automation, AutomationRun, RunsPage } from "./types";
 
 /** The automation server functions, answered per name by `server.answer` (a throw rejects), each call recorded. */
@@ -597,6 +599,64 @@ describe("access", () => {
     expect(outline.className).toContain("sr-only");
     fireEvent.click(screen.getByRole("button", { name: "Outline" }));
     await waitFor(() => expect(outline.className).not.toContain("sr-only"));
+  });
+});
+
+describe("on a phone", () => {
+  const css = readFileSync(`${process.cwd()}/src/app/twc-automations.css`, "utf8");
+  /** A pointer event with its kind and id, which jsdom's may leave out. */
+  class Pointer extends MouseEvent {
+    pointerId: number; pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; this.pointerType = init.pointerType ?? ""; }
+  }
+  beforeEach(() => { vi.stubGlobal("matchMedia", (media: string) => ({ matches: media === TOUCH || media === PHONE, media, addEventListener() {}, removeEventListener() {} })); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("the stylesheet draws a finger's canvas for the same screens the code does", () => {
+    expect(css).toContain(`@media ${TOUCH} {`);
+    expect(css).toContain(`@media ${PHONE} {`);
+  });
+
+  it("the line above the canvas says what is chosen, with its one action: Edit step goes to its settings, and they lead back", async () => {
+    renderBuilder(automation({ graph: READY }));
+    expect(screen.getByText("2 of 40 steps. Tap one to change it.")).toBeTruthy();
+    fireEvent.click(card(/^Send an email/));
+    expect(screen.getByText("Step 2: Send an email")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit step" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Send an email" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the canvas" }));
+    await waitFor(() => expect(document.activeElement).toBe(card(/^Send an email/)));
+    fireEvent.click(screen.getByRole("button", { name: /^Arrow from Trigger/ }));
+    expect(screen.getByText("Arrow from step 1 to step 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Remove arrow/ }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull());
+  });
+
+  it("a finger on a card that isn't chosen never moves it; the chosen one follows the finger at the canvas's zoom", async () => {
+    renderBuilder(automation({ graph: READY }));
+    const trigger = card(/^Trigger/);
+    const at = () => [trigger.style.getPropertyValue("--x"), trigger.style.getPropertyValue("--y")];
+    const drag = () => {
+      for (const [type, clientX] of [["pointerdown", 100], ["pointermove", 164], ["pointerup", 164]] as const) {
+        fireEvent(trigger, new Pointer(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: "touch", clientX, clientY: 100 }));
+      }
+    };
+    const was = at();
+    drag();
+    expect(at()).toEqual(was);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(live().textContent).toContain("Zoom 80%.");
+    drag();
+    await waitFor(() => expect(at()).toEqual([`${parseFloat(was[0]!) + 80}px`, was[1]]));
+  });
+
+  it("Save shows only once there is something to save, and a live automation says what a save does before that", async () => {
+    renderBuilder(automation({ graph: READY, status: "on" }));
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(screen.getByText(/^It’s on: members already part-way through/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add Wait" }));
+    expect(await screen.findByRole("button", { name: "Save" })).toBeTruthy();
   });
 });
 

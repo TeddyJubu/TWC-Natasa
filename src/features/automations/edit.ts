@@ -299,16 +299,32 @@ export function arrowPath(from: GraphNode, port: Port, to: Point): string {
   return roundedPath([a, { x: a.x, y: below }, { x: gutter, y: below }, { x: gutter, y: above }, { x: b.x, y: above }, b]);
 }
 
-/** The step whose card is under `p` (the one drawn last wins), if any. */
-export function nodeAt(graph: Graph, p: Point): GraphNode | undefined {
+/** The step whose card is under `p` (the one drawn last wins), if any; `slack` also takes a miss that near its edge. */
+export function nodeAt(graph: Graph, p: Point, slack = 0): GraphNode | undefined {
   for (let i = graph.nodes.length - 1; i >= 0; i--) {
     const n = graph.nodes[i]!;
-    if (p.x >= n.x && p.x <= n.x + NODE_W && p.y >= n.y && p.y <= n.y + NODE_H) return n;
+    if (p.x >= n.x - slack && p.x <= n.x + NODE_W + slack && p.y >= n.y - slack && p.y <= n.y + NODE_H + slack) return n;
   }
   return undefined;
 }
 
-/** The box around every card, for "Fit": its top-left corner. */
+/** How far the canvas zooms (a finger's canvas only; with a mouse it stays at 1). */
+export const ZOOM_MIN = 0.3;
+export const ZOOM_MAX = 1.5;
+export const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+/** The zoom that shows every card in a window of `width` × `height` with `margin` round them, never larger than life. */
+export function fitZoom(graph: Graph, width: number, height: number, margin: number): number {
+  const b = boundsOf(graph);
+  return clampZoom(Math.min(1, (width - 2 * margin) / b.width, (height - 2 * margin) / b.height));
+}
+/** The part of the canvas a finger's canvas opens: the cards and room for one more beside or below them, so a swipe past the last card moves the page on. */
+export function roomOf(graph: Graph): { width: number; height: number } {
+  const b = boundsOf(graph);
+  return { width: Math.min(LIMITS.width, b.x + b.width + ROOM), height: Math.min(LIMITS.height, b.y + b.height + ROOM) };
+}
+const ROOM = 120;
+
+/** The box around every card, for "Fit". */
 export function boundsOf(graph: Graph): { x: number; y: number; width: number; height: number } {
   if (!graph.nodes.length) return { x: 0, y: 0, width: NODE_W, height: NODE_H };
   const xs = graph.nodes.map((n) => n.x);
