@@ -21,7 +21,7 @@ import { adminCountsQuery } from "@/features/admin/queries";
  * says it itself (Mail's panes, whose list must start on a phone's first screen; its Mailboxes drawer has the words).
  */
 const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ query?: string }>; search?: boolean; hint?: string; wide?: boolean }> = {
-  inbox: { intro: "Contact messages and partnership inquiries. Archive one once it’s answered.", Panel: InboxPanel, search: true },
+  inbox: { intro: "Contact messages, partnership inquiries, event ideas and offers to host. Archive one once it’s answered.", Panel: InboxPanel, search: true },
   mail: { intro: "The club’s mail from Gmail, in step with it both ways: read, answer, archive. Only mail to or from the club’s addresses shows here.", Panel: MailPanel, wide: true },
   applications: { intro: "Everyone who has asked to join. Approve or decline, add notes, and download the list.", Panel: ApplicationsPanel, search: true },
   reviews: { intro: "Members’ answers to their review links. Apply what they ask on their profile, then mark it handled.", Panel: MemberReviewsPanel },

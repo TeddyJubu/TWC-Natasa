@@ -278,6 +278,16 @@ describe("replies", () => {
     expect(email.send).not.toHaveBeenCalled();
   });
 
+  it("answers an offer to host with its answers quoted, though she wrote nothing more, and files it as one", async () => {
+    db.prepare(`insert into inbox_messages (id, kind, name, email, business, constellation, event_type, guests, message)
+      values ('h1', 'event_host', 'Ana Ruiz', 'ana@x.test', 'Ruiz Bakery', 'North Brooklyn', 'Happy hour', '25', '')`).run();
+    expect(await replyToInbox(as(ADMIN), { id: "h1", text: "We'd love to!" })).toEqual({ sent: true, copied: true });
+    const sent = email.send.mock.calls[0]![0] as { to: string; subject: string; text: string };
+    expect([sent.to, sent.subject]).toEqual(["ana@x.test", "Re: Your offer to host an event"]);
+    expect(sent.text).toMatch(/Ana Ruiz wrote through our host an event form:\n> Constellation: North Brooklyn\n> Venue or business: Ruiz Bakery\n> How many guests fit: 25\n> Would like to host: Happy hour$/);
+    expect(audit().at(-1)).toMatchObject({ kind: "inbox.replied", detail: JSON.stringify({ kind: "event_host", copied: true }) });
+  });
+
   it("answers an Inbox message by email with hers quoted, a copy in Sent, and the row says who replied", async () => {
     db.prepare("insert into inbox_messages (id, kind, name, email, message, topic) values ('m1', 'contact', 'Rosa Diaz', 'rosa@x.test', 'Line one\nLine two', 'Press')").run();
     expect(await replyToInbox(as(ADMIN), { id: "m1", text: "Thanks, Rosa!", to: "x@evil.test" })).toEqual({ sent: true, copied: true });

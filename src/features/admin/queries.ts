@@ -47,7 +47,7 @@ export const adminBookingsQuery = queryOptions({
   queryFn: () => adminBookingsFn(),
 });
 
-/** Contact messages and partnership inquiries (new and archived), newest first; the card filters by status. */
+/** Every inbox message (new and archived), newest first; the card filters by status. */
 export const adminInboxQuery = queryOptions({
   queryKey: ["admin", "inbox"],
   queryFn: () => adminInboxFn(),

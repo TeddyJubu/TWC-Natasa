@@ -18,6 +18,7 @@ import { AccessError, requireAdmin } from "@/server/guard";
 import { oneLine } from "@/server/notify";
 import { HttpError } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
+import { INBOX_KINDS, inboxText, type EventFacts, type InboxKind } from "@/features/contact/inbox-kinds";
 import { z } from "zod";
 import { addressParts, badAddresses, notAddresses } from "./addresses";
 import { addressesIn, clubAddressOf, clubQuery, firstAddress, headerMap, isClubMail, namesAddress, searchWords } from "./club";
@@ -574,33 +575,27 @@ export async function forwardMail({ db, actor }: Ctx, input: unknown, check?: Se
   return { ...outcome(sent), attachments: files.length };
 }
 
-type InboxRow = { id: string; kind: "contact" | "partnership"; name: string; email: string; message: string; created_at: string };
+export type InboxRow = { id: string; kind: InboxKind; name: string; email: string; message: string; created_at: string } & EventFacts;
 
-const SUBJECTS: Record<InboxRow["kind"], string> = {
-  contact: "Re: Your message to The Women's Collective",
-  partnership: "Re: Your partnership inquiry",
-};
-
-/** Her message quoted under the reply, so the answer reads on its own in her mail. */
-export function quoted(row: Pick<InboxRow, "kind" | "name" | "message" | "created_at">): string {
+/** Her message (an event request's answers with it) quoted under the reply, so the answer reads on its own in her mail. */
+export function quoted(row: Pick<InboxRow, "kind" | "name" | "message" | "created_at"> & EventFacts): string {
   const day = row.created_at.slice(0, 10);
-  const form = row.kind === "contact" ? "contact form" : "partnerships form";
-  const lines = row.message.replace(/\r\n?/g, "\n").split("\n").map((line) => `> ${line}`);
-  return [`On ${day}, ${oneLine(row.name)} wrote through our ${form}:`, ...lines].join("\n");
+  const lines = inboxText(row).replace(/\r\n?/g, "\n").split("\n").map((line) => `> ${line}`);
+  return [`On ${day}, ${oneLine(row.name)} wrote through our ${INBOX_KINDS[row.kind].form}:`, ...lines].join("\n");
 }
 
-/** Answers a contact message or partnership inquiry by email, as the club (EMAIL_FROM), with a copy in Gmail's Sent. */
+/** Answers an inbox message by email, as the club (EMAIL_FROM), with a copy in Gmail's Sent. */
 export async function replyToInbox({ db, actor }: Ctx, input: unknown): Promise<ReplyOutcome> {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("reply");
   const id = str(input.id, "message", 64);
   const text = replyText(input.text);
   const c = config();
-  const row = db.prepare("select id, kind, name, email, message, created_at from inbox_messages where id = ?").get(id) as InboxRow | undefined;
+  const row = db.prepare("select * from inbox_messages where id = ?").get(id) as InboxRow | undefined;
   if (!row) throw new AccessError("That message is gone.", 404);
   if (addressesIn(row.email).length !== 1) throw new AccessError("That message has no address to answer.", 400);
   const access = await accessFor(db, c);
-  const sent = await sendAndCopy(access, { from: defaultFrom(), to: [row.email], subject: SUBJECTS[row.kind], text: `${text.trimEnd()}\n\n${quoted(row)}` });
+  const sent = await sendAndCopy(access, { from: defaultFrom(), to: [row.email], subject: INBOX_KINDS[row.kind].reply, text: `${text.trimEnd()}\n\n${quoted(row)}` });
   try {
     tx(db, () => logAudit(db, { actor: me.id, kind: "inbox.replied", subject: { type: "inbox_message", id: row.id }, detail: { kind: row.kind, ...sentFacts(sent) } }));
   } catch (error) {

@@ -1,5 +1,5 @@
-// Server-only: /contact messages and /partnerships inquiries. Anyone may write; each is stored in inbox_messages
-// (the /admin inbox, migration 0002) and emailed (plain text) to every admin, with the sender's address in the body
+// Server-only: /contact messages, /partnerships inquiries and the event requests (/events/propose, /events/host). Anyone
+// may write; each is stored in inbox_messages (the /admin inbox, migrations 0002 and 0074) and emailed (plain text) to every admin, with the sender's address in the body
 // for a reply. A filled honeypot gets the same success with nothing stored or sent.
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
@@ -7,9 +7,12 @@ import { AccessError } from "@/server/guard";
 import { confirmFooter, confirmSubmitter, firstName, notifyAdmins, oneLine } from "@/server/notify";
 import { bad, isObject } from "@/server/validate";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
+import { checkEventRequest, type EventRequest } from "./event-request";
+import { eventFacts } from "./inbox-kinds";
 import { checkContact, checkPartnership, type ContactInput, type PartnershipInput } from "./schema";
 
-export type InboxKind = "contact" | "partnership";
+/** The three posts that end in the inbox; `event` is /events/propose and /events/host, told apart by the body's `kind`. */
+export type InboxForm = "contact" | "partnership" | "event";
 
 const replyLine = (email: string, form: string) => `Reply to ${email} (this message came from the ${form} form, not from their address).`;
 
@@ -28,6 +31,18 @@ export function partnershipEmail(input: PartnershipInput): { subject: string; te
       ...(input.business ? [`Business: ${oneLine(input.business)}`] : []),
       `Wants to: ${input.collaboration_type}`,
       "", input.message, "", replyLine(input.email, "partnerships"),
+    ].join("\n"),
+  };
+}
+
+export function eventRequestEmail(input: EventRequest): { subject: string; text: string } {
+  const host = input.kind === "event_host";
+  return {
+    subject: oneLine(host ? `Offer to host: ${input.event_type} at ${input.business} — ${input.name}` : `Event idea: ${input.event_type} — ${input.name}`),
+    text: [
+      `From: ${oneLine(input.name)} <${input.email}>`, ...eventFacts(input),
+      ...(input.message ? ["", input.message] : []),
+      "", replyLine(input.email, host ? "host an event" : "propose an event"),
     ].join("\n"),
   };
 }
@@ -52,6 +67,20 @@ export function confirmPartnership(db: DB, input: PartnershipInput): void {
   confirmSubmitter(db, { kind: "confirmation.partnership", to: input.email, subject: "Thanks for reaching out about a partnership", text }, "[inbox] partnership");
 }
 
+/** The confirmation of an event request: that we have it, never her answers (the address was typed into a form). */
+export function eventConfirmation(input: EventRequest): { subject: string; text: string } {
+  const host = input.kind === "event_host";
+  return {
+    subject: host ? "We got your offer to host" : "We got your event idea",
+    text: [
+      `Hi ${firstName(input.name)},`, "",
+      host ? "Thanks for offering to host an event with The Women's Collective. We've got your details and will be in touch."
+        : "Thanks for proposing an event to The Women's Collective. We've got your idea and will be in touch.", "",
+      confirmFooter(host ? "host an event form" : "propose an event form"),
+    ].join("\n"),
+  };
+}
+
 /** True when the hidden honeypot field has anything in it: a bot, so pretend it worked. */
 const isBot = (input: Record<string, unknown>) => input.honeypot !== undefined && input.honeypot !== "" && input.honeypot !== null;
 
@@ -60,7 +89,7 @@ const isBot = (input: Record<string, unknown>) => input.honeypot !== undefined &
  * transaction (the outbox sends them after the answer). Stored is success: a failed or unconfigured email never loses
  * the message, which waits in the /admin inbox. A honeypot hit returns before anything is stored or queued.
  */
-export function receiveMessage({ db }: Ctx, kind: InboxKind, input: unknown): void {
+export function receiveMessage({ db }: Ctx, kind: InboxForm, input: unknown): void {
   if (!isObject(input)) throw bad("message");
   if (isBot(input)) return;
   if (kind === "contact") {
@@ -71,6 +100,18 @@ export function receiveMessage({ db }: Ctx, kind: InboxKind, input: unknown): vo
       db.prepare("insert into inbox_messages (kind, name, email, topic, message) values ('contact', ?, ?, ?, ?)").run(v.name, v.email, v.topic, v.message);
       if (!notifyAdmins(db, { kind: "admin.contact", ...contactEmail(v) })) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
       confirmContact(db, v);
+    });
+    return;
+  }
+  if (kind === "event") {
+    const checked = checkEventRequest(input);
+    if ("errors" in checked) throw new AccessError(Object.values(checked.errors)[0]!, 400);
+    const v = checked.value;
+    tx(db, () => {
+      db.prepare("insert into inbox_messages (kind, name, email, business, constellation, event_type, place, guests, message) values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(v.kind, v.name, v.email, v.business || null, v.constellation, v.event_type, v.place || null, v.guests || null, v.message);
+      if (!notifyAdmins(db, { kind: `admin.${v.kind}`, ...eventRequestEmail(v) })) console.warn(`[inbox] ${v.kind} stored, but no admin alert was queued`);
+      confirmSubmitter(db, { kind: `confirmation.${v.kind}`, to: v.email, ...eventConfirmation(v) }, `[inbox] ${v.kind}`);
     });
     return;
   }
@@ -86,13 +127,14 @@ export function receiveMessage({ db }: Ctx, kind: InboxKind, input: unknown): vo
 }
 
 /** 5 per client IP per 10 minutes, counted separately for each form (as the old forms service did). */
-const limits: Record<InboxKind, ReturnType<typeof rateLimit>> = {
+const limits: Record<InboxForm, ReturnType<typeof rateLimit>> = {
   contact: rateLimit(5, 10 * 60 * 1000),
   partnership: rateLimit(5, 10 * 60 * 1000),
+  event: rateLimit(5, 10 * 60 * 1000),
 };
 
-/** POST /api/contact or /api/partnerships (JSON, ≤ 16 KB): size and the per-IP limit are checked before the body is read. */
-export function inboxRequest(c: Ctx, request: Request, kind: InboxKind): Promise<Response> {
+/** POST /api/contact, /api/partnerships or /api/event-requests (JSON, ≤ 16 KB): size and the per-IP limit are checked before the body is read. */
+export function inboxRequest(c: Ctx, request: Request, kind: InboxForm): Promise<Response> {
   return respond(async () => {
     checkSize(request, 16 * 1024);
     if (!limits[kind](clientIp(request.headers))) throw new HttpError("Too many messages from here. Please try again later.", 429);

@@ -2,6 +2,7 @@
 // (SYE-68; admin_actions' own sentences are describeAction's in format.ts). Pure, so the server builds the sentences it
 // searches and pages, and tests read them directly.
 import { BADGES, isAwardedBadge } from "@/features/badges/rules";
+import { inboxNoun } from "@/features/contact/inbox-kinds";
 
 /** One line of the Activity list: who did it (an admin's name, "The site" for the app's own jobs), what, and when. */
 export type ActivityEntry = { key: string; at: string; actor: string; text: string };
@@ -85,8 +86,8 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "member.removed": return `removed ${names(subject) ?? "a member"} for good`;
     case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `${d.status === "approved" ? "an" : "a"} ${d.status}` : "a pending"} application for good`;
     case "import.removed": return "removed an imported member’s record for good";
-    case "inbox.message-removed": return `removed ${d.kind === "partnership" ? "a partnership inquiry" : "a contact message"} for good`;
-    case "inbox.replied": return `answered ${d.kind === "partnership" ? "a partnership inquiry" : "a contact message"} by email`;
+    case "inbox.message-removed": return `removed ${inboxNoun(d.kind)} for good`;
+    case "inbox.replied": return `answered ${inboxNoun(d.kind)} by email`;
     case "mail.opened": return typeof d.thread === "number" ? `opened a conversation in the club’s mail (${plural(num(d.thread), "message")})` : "opened a message in the club’s mail";
     case "mail.replied": return `${d.all === true ? "replied to everyone on" : "replied to"} a message in the club’s mail${sendNotes(d)}`;
     case "mail.archived": return `archived ${mailWhat(d)} in the club’s mail`;

@@ -21,7 +21,7 @@ describe("database", () => {
 
   it("migrates a fresh database to the newest user_version, with foreign keys on", () => {
     const db = openDb(":memory:");
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(73);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(74);
     expect(one<{ foreign_keys: number }>(db, "pragma foreign_keys").foreign_keys).toBe(1);
     expect(one<{ busy_timeout?: number; timeout?: number }>(db, "pragma busy_timeout")).toEqual({ timeout: 5000 });
   });
@@ -43,7 +43,7 @@ describe("database", () => {
     for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
     writeFileSync(join(dir, "0074_bad.sql"), "create table half (id integer); select * from missing_table;");
     expect(() => migrate(db, dir)).toThrow(/0074_bad\.sql/);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(73);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(74);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
     expect(() => migrate(db, dir)).toThrow(/0074/);
   });
@@ -148,6 +148,37 @@ describe("database", () => {
     expect(db.prepare("insert into outbox (kind, recipient, subject, body, next_at, created_at, updated_at) values ('email', 'd@x.test', 's', 'b', 1, 1, 1) returning id").get()).toEqual({ id: 14 });
   });
 
+  it("0074 rebuilds the inbox for event requests, keeping every row, its order and the index", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const upTo73 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 73) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo73, name));
+    migrate(db, upTo73);
+    const insert = db.prepare("insert into inbox_messages (id, kind, name, email, topic, business, collaboration_type, message, status, created_at) values (?, ?, 'Ana', 'ana@x.test', ?, ?, ?, ?, ?, '2026-12-01T10:00:00.000Z')");
+    insert.run("b", "contact", "Press", null, null, "Line one\nLine two", "archived");
+    insert.run("a", "partnership", null, "Ruiz Bakery", "host", "A room.", "new");
+    insert.run("c", "partnership", null, null, "other", "Hi", "new");
+    db.exec("delete from inbox_messages where id = 'a'");
+    const rows = () => db.prepare("select rowid, id, kind, name, email, topic, business, collaboration_type, message, status, created_at from inbox_messages order by rowid").all().map((r) => ({ ...r }));
+    const before = rows();
+    migrate(db);
+    expect(before).toHaveLength(2);
+    expect(rows()).toEqual(before);
+    expect(one<{ n: number }>(db, "select count(*) as n from sqlite_master where name = 'inbox_messages_status_created' and tbl_name = 'inbox_messages'").n).toBe(1);
+    const event = (values: string) => () => db.exec(`insert into inbox_messages (kind, name, email, topic, business, constellation, event_type, place, guests, message) values ${values}`);
+    event("('event_proposal', 'A', 'a@x.test', null, null, 'North Brooklyn', 'Panel', null, null, 'An idea')")();
+    event("('event_host', 'A', 'a@x.test', null, 'Café', 'North Brooklyn', 'Panel', 'Greenpoint', '20', '')")();
+    for (const refused of [
+      "('event_proposal', 'A', 'a@x.test', null, null, 'North Brooklyn', 'Panel', null, null, '')",
+      "('event_proposal', 'A', 'a@x.test', null, 'Café', 'North Brooklyn', 'Panel', null, null, 'An idea')",
+      "('event_proposal', 'A', 'a@x.test', null, null, null, 'Panel', null, null, 'An idea')",
+      "('event_host', 'A', 'a@x.test', null, null, 'North Brooklyn', 'Panel', null, null, '')",
+      "('event_host', 'A', 'a@x.test', 'Press', 'Café', 'North Brooklyn', 'Panel', null, null, '')",
+      "('contact', 'A', 'a@x.test', 'Press', null, 'North Brooklyn', null, null, null, 'Hi')",
+      "('contact', 'A', 'a@x.test', 'Press', null, null, null, null, null, '')",
+    ]) expect(event(refused), refused).toThrow(/CHECK/);
+  });
+
   it("0042 gives every existing profile tier member, no flags, no Currently line and no card picks", () => {
     const db = new DatabaseSync(":memory:");
     db.exec("pragma foreign_keys = on");
@@ -156,7 +187,7 @@ describe("database", () => {
     migrate(db, upTo41);
     db.exec(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('u1', 'Ana', 'ana@x.test', 1, '2026-01-01', '2026-01-01')`);
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(73);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(74);
     expect({ ...one<Record<string, unknown>>(db, "select tier, founding, ambassador, currently, card_prompts from profiles where id = 'u1'") })
       .toEqual({ tier: "member", founding: 0, ambassador: 0, currently: "", card_prompts: "[]" });
     expect(() => db.exec("update profiles set tier = 'gold' where id = 'u1'")).toThrow(/CHECK/);
@@ -204,7 +235,7 @@ describe("database", () => {
     tab.run("c", "business", "hidden"); tab.run("c", "story", "hidden");     // narrowed, no link: the tab keeps its default
     tab.run("d", "business", "everyone"); link.run("d", "instagram");        // not narrowed: nothing to carry
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(73);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(74);
     expect(db.prepare("select user_id, tab, visibility from lexicon_tabs order by user_id, tab").all().map((r) => ({ ...r }))).toEqual([
       { user_id: "a", tab: "articles", visibility: "hidden" }, { user_id: "a", tab: "business", visibility: "hidden" },
       { user_id: "b", tab: "articles", visibility: "constellation" }, { user_id: "b", tab: "business", visibility: "constellation" },
@@ -234,7 +265,7 @@ describe("database", () => {
     insert.run(13, "newsletter", "fe@x.test", "newsletter", "{}", "failed", 6, null, "send-failed", null);
     const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(73);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(74);
     expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before.map((r) => ({ ...r, headers: null, look: null }))); // 0068 and 0072 add the headers and look columns, empty on each row
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
       .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);

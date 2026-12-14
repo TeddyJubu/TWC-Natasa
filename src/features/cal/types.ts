@@ -311,6 +311,8 @@ export function checkEvent(raw: unknown): CheckResult<EventInput> {
   else if (title.length > 200) errors.title = "Please keep the title under 200 characters.";
   const slug = slugify(text(input.slug));
   if (text(input.slug) && !slug) errors.slug = "Use letters or numbers in the web address.";
+  // /events/propose and /events/host are the site's own forms: an event there could never be opened.
+  else if (slug === "propose" || slug === "host") errors.slug = "The site already has a page at that web address. Choose another.";
   const description = text(input.description);
   if (description.length > 10_000) errors.description = "Please keep the description under 10,000 characters.";
   const category = text(input.category);

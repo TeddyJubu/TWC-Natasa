@@ -328,10 +328,11 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
   it("every colour field on the form pages and sign-in is one whose ink pair is checked above", () => {
     const files = [
       "src/routes/join.tsx", "src/routes/review.tsx", "src/routes/spotlight.tsx", "src/routes/contact.tsx", "src/routes/partnerships.tsx",
+      "src/routes/events_.propose.tsx", "src/routes/events_.host.tsx",
       "src/routes/f.$slug.tsx", "src/routes/auth.tsx", "src/routes/reset-password.tsx", "src/routes/verified.tsx", "src/app/auth-ui.tsx",
       "src/features/applications/ApplicationForm.tsx", "src/features/applications/AreaChoice.tsx",
       "src/features/member-links/ReviewForm.tsx", "src/features/member-links/SpotlightForm.tsx",
-      "src/features/contact/ContactForm.tsx", "src/features/contact/PartnershipForm.tsx", "src/features/forms/CustomForm.tsx",
+      "src/features/contact/ContactForm.tsx", "src/features/contact/PartnershipForm.tsx", "src/features/contact/EventRequestForm.tsx", "src/features/forms/CustomForm.tsx",
     ];
     const used = new Set(files.flatMap((f) => [...readFileSync(`${process.cwd()}/${f}`, "utf8").matchAll(/twc-c-([\w-]+)/g)].map((m) => m[1])));
     expect(used.size).toBeGreaterThan(0);

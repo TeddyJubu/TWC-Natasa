@@ -5,7 +5,7 @@
 // `/google-data` is the Google consent screen's privacy-policy URL for admin Mail: Google and the account's owner read it
 // without the PIN.
 /** Form pages and sign-in, matched exactly; `/f/<slug>` and `/f/<slug>/thanks` by prefix. */
-export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/join/pay", "/review", "/contact", "/partnerships", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email", "/guest", "/rsvp", "/google-data", "/unsubscribe"]);
+export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/join/pay", "/review", "/contact", "/partnerships", "/events/propose", "/events/host", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email", "/guest", "/rsvp", "/google-data", "/unsubscribe"]);
 /** The pages a visitor without the PIN reads when PIN_COMING_SOON is `home` (config.ts, `pinOpenHome`): the app's own. */
 export const PIN_FRONT_PAGES = new Set(["/", "/constellations"]);
 /** The body-taking routes those pages post to; `/api/forms/<slug>` and Better Auth's `/api/auth/*` by prefix. */
@@ -17,7 +17,7 @@ export const PIN_FRONT_PAGES = new Set(["/", "/constellations"]);
 // `/api/billing/setup` and `/api/billing/setup-status` are /join's step 5 (saving a card) and its return page.
 // `/unsubscribe` and `/api/unsubscribe` are an email's one-click unsubscribe (TWCN-19): a mail provider posts to it with no
 // PIN cookie, and the signed link is the credential.
-export const OPEN_APIS = new Set(["/api/billing/setup", "/api/billing/setup-status", "/api/applications", "/api/confirm-email", "/api/contact", "/api/newsletter", "/api/partnerships", "/api/review", "/api/spotlight", "/api/eve-tools", "/api/stripe/webhook", "/api/gatherings/manage", "/api/unsubscribe"]);
+export const OPEN_APIS = new Set(["/api/billing/setup", "/api/billing/setup-status", "/api/applications", "/api/confirm-email", "/api/contact", "/api/newsletter", "/api/partnerships", "/api/event-requests", "/api/review", "/api/spotlight", "/api/eve-tools", "/api/stripe/webhook", "/api/gatherings/manage", "/api/unsubscribe"]);
 // `/api/calendar/<token>.ics` is the members' private calendar feed: calendar apps send no cookie, and the token in the
 // path is the credential, checked on every request (src/features/calendar-feed/).
 const OPEN_PREFIXES = ["/f/", "/api/forms/", "/api/auth/", "/api/calendar/", "/assets/"];

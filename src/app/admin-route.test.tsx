@@ -399,6 +399,20 @@ describe("/admin", () => {
       expect(within(ana).getByText("Partnership")).toBeTruthy();
     });
 
+    it("shows an event idea and an offer to host with their answers", () => {
+      const event = { topic: null, collaboration_type: null, constellation: "North Brooklyn", place: null, guests: null };
+      renderAdmin({ inbox: [
+        msg("m1", { ...event, kind: "event_proposal", event_type: "Workshop", message: "A pottery evening." }),
+        msg("m2", { ...event, kind: "event_host", name: "Ana Ruiz", business: "Ruiz Bakery", event_type: "Happy hour", guests: "25", message: "" }),
+      ] });
+      const rosa = within(card("Inbox")).getByRole("article", { name: "Rosa Diaz" });
+      expect(rosa.textContent).toContain("Event idea: Workshop · North Brooklyn");
+      expect(within(rosa).getByText("Message").closest("details")?.textContent).toContain("Type of event: Workshop\n\nA pottery evening.");
+      const ana = within(card("Inbox")).getByRole("article", { name: "Ana Ruiz" });
+      expect(ana.textContent).toContain("Would host: Happy hour · Ruiz Bakery · North Brooklyn");
+      expect(within(ana).getByText("Message").closest("details")?.textContent).toContain("How many guests fit: 25");
+    });
+
     it("says when nothing is waiting", () => {
       renderAdmin();
       expect(within(card("Inbox")).getByText("Nothing waiting.")).toBeTruthy();

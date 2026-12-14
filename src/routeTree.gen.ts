@@ -58,6 +58,7 @@ import { Route as ApiConfirmEmailRouteImport } from './routes/api/confirm-email'
 import { Route as ApiContactRouteImport } from './routes/api/contact'
 import { Route as ApiEveProposalsRouteImport } from './routes/api/eve-proposals'
 import { Route as ApiEveToolsRouteImport } from './routes/api/eve-tools'
+import { Route as ApiEventRequestsRouteImport } from './routes/api/event-requests'
 import { Route as ApiFeedRouteImport } from './routes/api/feed'
 import { Route as ApiImagesRouteImport } from './routes/api/images'
 import { Route as ApiNeighborhoodLogosRouteImport } from './routes/api/neighborhood-logos'
@@ -71,6 +72,8 @@ import { Route as BookEventTypeRouteImport } from './routes/book_.$eventType'
 import { Route as BookingUidRouteImport } from './routes/booking.$uid'
 import { Route as EmbedEventsRouteImport } from './routes/embed.events'
 import { Route as EventsSlugRouteImport } from './routes/events_.$slug'
+import { Route as EventsHostRouteImport } from './routes/events_.host'
+import { Route as EventsProposeRouteImport } from './routes/events_.propose'
 import { Route as FSlugRouteImport } from './routes/f.$slug'
 import { Route as JoinPayRouteImport } from './routes/join_.pay'
 import { Route as JoinThanksRouteImport } from './routes/join_.thanks'
@@ -349,6 +352,11 @@ const ApiEveToolsRoute = ApiEveToolsRouteImport.update({
   path: '/api/eve-tools',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiEventRequestsRoute = ApiEventRequestsRouteImport.update({
+  id: '/api/event-requests',
+  path: '/api/event-requests',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiFeedRoute = ApiFeedRouteImport.update({
   id: '/api/feed',
   path: '/api/feed',
@@ -412,6 +420,16 @@ const EmbedEventsRoute = EmbedEventsRouteImport.update({
 const EventsSlugRoute = EventsSlugRouteImport.update({
   id: '/events_/$slug',
   path: '/events/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EventsHostRoute = EventsHostRouteImport.update({
+  id: '/events_/host',
+  path: '/events/host',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EventsProposeRoute = EventsProposeRouteImport.update({
+  id: '/events_/propose',
+  path: '/events/propose',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FSlugRoute = FSlugRouteImport.update({
@@ -638,6 +656,7 @@ export interface FileRoutesByFullPath {
   '/api/contact': typeof ApiContactRoute
   '/api/eve-proposals': typeof ApiEveProposalsRoute
   '/api/eve-tools': typeof ApiEveToolsRoute
+  '/api/event-requests': typeof ApiEventRequestsRoute
   '/api/feed': typeof ApiFeedRoute
   '/api/images': typeof ApiImagesRoute
   '/api/neighborhood-logos': typeof ApiNeighborhoodLogosRoute
@@ -651,6 +670,8 @@ export interface FileRoutesByFullPath {
   '/booking/$uid': typeof BookingUidRoute
   '/embed/events': typeof EmbedEventsRoute
   '/events/$slug': typeof EventsSlugRoute
+  '/events/host': typeof EventsHostRoute
+  '/events/propose': typeof EventsProposeRoute
   '/f/$slug': typeof FSlugRoute
   '/join/pay': typeof JoinPayRoute
   '/join/thanks': typeof JoinThanksRoute
@@ -733,6 +754,7 @@ export interface FileRoutesByTo {
   '/api/contact': typeof ApiContactRoute
   '/api/eve-proposals': typeof ApiEveProposalsRoute
   '/api/eve-tools': typeof ApiEveToolsRoute
+  '/api/event-requests': typeof ApiEventRequestsRoute
   '/api/feed': typeof ApiFeedRoute
   '/api/images': typeof ApiImagesRoute
   '/api/neighborhood-logos': typeof ApiNeighborhoodLogosRoute
@@ -746,6 +768,8 @@ export interface FileRoutesByTo {
   '/booking/$uid': typeof BookingUidRoute
   '/embed/events': typeof EmbedEventsRoute
   '/events/$slug': typeof EventsSlugRoute
+  '/events/host': typeof EventsHostRoute
+  '/events/propose': typeof EventsProposeRoute
   '/f/$slug': typeof FSlugRoute
   '/join/pay': typeof JoinPayRoute
   '/join/thanks': typeof JoinThanksRoute
@@ -831,6 +855,7 @@ export interface FileRoutesById {
   '/api/contact': typeof ApiContactRoute
   '/api/eve-proposals': typeof ApiEveProposalsRoute
   '/api/eve-tools': typeof ApiEveToolsRoute
+  '/api/event-requests': typeof ApiEventRequestsRoute
   '/api/feed': typeof ApiFeedRoute
   '/api/images': typeof ApiImagesRoute
   '/api/neighborhood-logos': typeof ApiNeighborhoodLogosRoute
@@ -844,6 +869,8 @@ export interface FileRoutesById {
   '/booking/$uid': typeof BookingUidRoute
   '/embed/events': typeof EmbedEventsRoute
   '/events_/$slug': typeof EventsSlugRoute
+  '/events_/host': typeof EventsHostRoute
+  '/events_/propose': typeof EventsProposeRoute
   '/f/$slug': typeof FSlugRoute
   '/join_/pay': typeof JoinPayRoute
   '/join_/thanks': typeof JoinThanksRoute
@@ -928,6 +955,7 @@ export interface FileRouteTypes {
     | '/api/contact'
     | '/api/eve-proposals'
     | '/api/eve-tools'
+    | '/api/event-requests'
     | '/api/feed'
     | '/api/images'
     | '/api/neighborhood-logos'
@@ -941,6 +969,8 @@ export interface FileRouteTypes {
     | '/booking/$uid'
     | '/embed/events'
     | '/events/$slug'
+    | '/events/host'
+    | '/events/propose'
     | '/f/$slug'
     | '/join/pay'
     | '/join/thanks'
@@ -1023,6 +1053,7 @@ export interface FileRouteTypes {
     | '/api/contact'
     | '/api/eve-proposals'
     | '/api/eve-tools'
+    | '/api/event-requests'
     | '/api/feed'
     | '/api/images'
     | '/api/neighborhood-logos'
@@ -1036,6 +1067,8 @@ export interface FileRouteTypes {
     | '/booking/$uid'
     | '/embed/events'
     | '/events/$slug'
+    | '/events/host'
+    | '/events/propose'
     | '/f/$slug'
     | '/join/pay'
     | '/join/thanks'
@@ -1120,6 +1153,7 @@ export interface FileRouteTypes {
     | '/api/contact'
     | '/api/eve-proposals'
     | '/api/eve-tools'
+    | '/api/event-requests'
     | '/api/feed'
     | '/api/images'
     | '/api/neighborhood-logos'
@@ -1133,6 +1167,8 @@ export interface FileRouteTypes {
     | '/booking/$uid'
     | '/embed/events'
     | '/events_/$slug'
+    | '/events_/host'
+    | '/events_/propose'
     | '/f/$slug'
     | '/join_/pay'
     | '/join_/thanks'
@@ -1212,6 +1248,7 @@ export interface RootRouteChildren {
   ApiContactRoute: typeof ApiContactRoute
   ApiEveProposalsRoute: typeof ApiEveProposalsRoute
   ApiEveToolsRoute: typeof ApiEveToolsRoute
+  ApiEventRequestsRoute: typeof ApiEventRequestsRoute
   ApiFeedRoute: typeof ApiFeedRoute
   ApiImagesRoute: typeof ApiImagesRoute
   ApiNeighborhoodLogosRoute: typeof ApiNeighborhoodLogosRoute
@@ -1225,6 +1262,8 @@ export interface RootRouteChildren {
   BookingUidRoute: typeof BookingUidRoute
   EmbedEventsRoute: typeof EmbedEventsRoute
   EventsSlugRoute: typeof EventsSlugRoute
+  EventsHostRoute: typeof EventsHostRoute
+  EventsProposeRoute: typeof EventsProposeRoute
   FSlugRoute: typeof FSlugRoute
   JoinPayRoute: typeof JoinPayRoute
   JoinThanksRoute: typeof JoinThanksRoute
@@ -1597,6 +1636,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiEveToolsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/event-requests': {
+      id: '/api/event-requests'
+      path: '/api/event-requests'
+      fullPath: '/api/event-requests'
+      preLoaderRoute: typeof ApiEventRequestsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/feed': {
       id: '/api/feed'
       path: '/api/feed'
@@ -1686,6 +1732,20 @@ declare module '@tanstack/react-router' {
       path: '/events/$slug'
       fullPath: '/events/$slug'
       preLoaderRoute: typeof EventsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/events_/host': {
+      id: '/events_/host'
+      path: '/events/host'
+      fullPath: '/events/host'
+      preLoaderRoute: typeof EventsHostRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/events_/propose': {
+      id: '/events_/propose'
+      path: '/events/propose'
+      fullPath: '/events/propose'
+      preLoaderRoute: typeof EventsProposeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/f/$slug': {
@@ -2020,6 +2080,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiContactRoute: ApiContactRoute,
   ApiEveProposalsRoute: ApiEveProposalsRoute,
   ApiEveToolsRoute: ApiEveToolsRoute,
+  ApiEventRequestsRoute: ApiEventRequestsRoute,
   ApiFeedRoute: ApiFeedRoute,
   ApiImagesRoute: ApiImagesRoute,
   ApiNeighborhoodLogosRoute: ApiNeighborhoodLogosRoute,
@@ -2033,6 +2094,8 @@ const rootRouteChildren: RootRouteChildren = {
   BookingUidRoute: BookingUidRoute,
   EmbedEventsRoute: EmbedEventsRoute,
   EventsSlugRoute: EventsSlugRoute,
+  EventsHostRoute: EventsHostRoute,
+  EventsProposeRoute: EventsProposeRoute,
   FSlugRoute: FSlugRoute,
   JoinPayRoute: JoinPayRoute,
   JoinThanksRoute: JoinThanksRoute,

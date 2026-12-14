@@ -225,16 +225,25 @@ function GatheringsPage() {
           </section>
         )}
 
-        <section className="twc-duo" aria-label="Guests and hosts">
+        {/* The approved prototype's three panels: propose an event, host one, bring a guest. */}
+        <section className="twc-duo twc-duo--three" aria-label="Ideas, hosts and guests">
+          <div className="twc-panel twc-panel--short twc-c-band-butter">
+            <span className="twc-eyebrow text-sb-ink!">Have an idea?</span>
+            <h2 id="propose">Propose an <i>event</i></h2>
+            <p className="copy">A panel topic, a workshop you’d love to attend, a walk or a supper club. Tell us what you’d like to see, or what you’d like to lead, and we’ll help make it happen.</p>
+            <Link to="/events/propose" className="twc-btn">Propose an event <Icon name="arrow" className="twc-arrow" /></Link>
+          </div>
+          <div className="twc-panel twc-panel--short twc-c-blush">
+            <span className="twc-eyebrow text-sb-ink!">Have a space?</span>
+            <h2 id="host">Host an <i>event</i></h2>
+            <p className="copy">Own a café, studio, shop or bar? Host a coffee, happy hour or workshop and meet the women who live and work in your neighborhood.</p>
+            <Link to="/events/host" className="twc-btn">I’m interested in hosting <Icon name="arrow" className="twc-arrow" /></Link>
+          </div>
           <div className="twc-panel twc-panel--short twc-c-ev-mint">
+            <span className="twc-eyebrow text-sb-ink!">Know someone?</span>
             <h2>Bring a <i>guest</i></h2>
             <p className="copy">Members can invite a friend to her first Coffee Connection or Happy Hour, free with an RSVP. After that she can join, or buy a ticket to an event that’s open to guests.</p>
             <Link to="/membership" className="twc-btn self-start">See membership <Icon name="arrow" className="twc-arrow" /></Link>
-          </div>
-          <div className="twc-panel twc-panel--short twc-c-lilac">
-            <h2 id="host">Host <i>one</i></h2>
-            <p className="copy">Have a space or a skill to share? Co-create a coffee, panel or workshop with us.</p>
-            <Link to="/partnerships" className="twc-btn twc-btn--outline self-start">Partner with us <Icon name="arrow" className="twc-arrow" /></Link>
           </div>
         </section>
 
