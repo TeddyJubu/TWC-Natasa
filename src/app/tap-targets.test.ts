@@ -108,6 +108,20 @@ describe("/feed on a phone", () => {
   });
 });
 
+describe("the member header on phones", () => {
+  it("is two rows: the lockup with the bell and her avatar, then the links from gutter to gutter", () => {
+    expect(value("twc-app.css", ".air-top", "flex-wrap", true)).toBe("wrap");
+    expect(value("twc-app.css", ".air-nav", "flex", true)).toBe("1 0 100%");
+    expect(value("twc-app.css", ".air-nav", "order", true)).toBe("1"); // after the bell and avatar, which follow it in the page
+  });
+  it("keeps its account menu and the bell's panel inside the screen, scrolling past it", () => {
+    for (const panel of [".air-menu", ".air-bell-panel"]) expect(value("twc-app.css", panel, "max-height", true)).toMatch(/^var\(--available-height,/);
+    expect(value("twc-app.css", ".air-menu", "overflow-y", true)).toBe("auto");
+    expect(value("twc-app.css", ".air-bell-panel ul", "overflow-y", true)).toBe("auto");
+    expect(value("twc-app.css", ".air-bell-panel ul", "min-height", true)).toBe("0");
+  });
+});
+
 describe("the Lexicon cover's actions", () => {
   it("style only the Share and Introduce me buttons themselves, never the buttons in their dialogs", () => {
     const cover = rules(read("twc-lexicon.css")).flatMap((r) => r.selectors).filter((s) => s.includes(".lex-cover-acts") && s.includes(".air-btn"));
@@ -118,6 +132,9 @@ describe("the Lexicon cover's actions", () => {
 
 describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
   const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
+  it("/faq's Topics links are 44px tall on phones", () => {
+    expect(value("twc-public.css", ".twc-toc a", "min-height", true)).toBe("44px");
+  });
   it("/leadership's Meet the team buttons are 44px tall on phones", () => {
     expect(value("twc-public.css", ".twc-leadnav button", "min-height", true)).toBe("44px");
   });

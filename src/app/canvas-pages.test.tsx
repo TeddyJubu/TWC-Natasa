@@ -229,11 +229,16 @@ describe("/membership", () => {
     expect(within(events).getAllByRole("rowheader")).toHaveLength(7);
   });
 
-  it("names each table's scrolling region once: no section around it carries the same name", () => {
+  it("stacks each table on a phone: every answer carries its column's name, and the roles that `display` would drop are explicit", () => {
     show(Membership);
-    const names = screen.getAllByRole("region").map((r) => r.getAttribute("aria-label") ?? document.getElementById(r.getAttribute("aria-labelledby") ?? "")?.textContent);
-    expect(names).toContain("What each tier includes");
-    expect(new Set(names).size).toBe(names.length);
+    for (const table of screen.getAllByRole("table")) {
+      const columns = within(table).getAllByRole("columnheader").slice(1).map((h) => h.textContent);
+      for (const row of within(table).getAllByRole("row").slice(1)) expect([...row.querySelectorAll("td")].map((c) => c.dataset.col)).toEqual(columns);
+      for (const el of table.querySelectorAll("thead, tbody, tr, th, td")) expect(el.getAttribute("role")).toBeTruthy();
+    }
+    const css = readFileSync(`${process.cwd()}/src/app/twc-public.css`, "utf8");
+    expect(css).toMatch(/\.twc-ptable td::before \{ content: attr\(data-col\);/);
+    expect(css).not.toMatch(/\.twc-ptable[^{]*\{[^}]*min-width: \d/); // nothing to scroll sideways
   });
 
   it("states the founding terms (§4) and the payment rules (§5), cancelling by the club's own address", () => {

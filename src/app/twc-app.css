@@ -66,6 +66,13 @@
 .air .twc-phd h1 i { font-style: italic; }
 .air .twc-phd .twc-eyebrow { display: block; font: 600 12px/16px var(--font-sans); letter-spacing: 0.16em; color: var(--bl-air-navy); }
 .air .twc-phd .twc-lede { color: var(--bl-air-muted); }
+/* Phones: the head and the space over each section are closer, so a page's own content starts on the first screen. */
+@media (max-width: 640px) {
+  .air .twc-phd { padding-block: var(--twc-space-28) var(--twc-space-24); }
+  .air .twc-phd h1 { margin-block: 0; }
+  .air .twc-phd .twc-lede { margin-top: 12px; }
+  .air-sec { padding-top: var(--twc-space-24); }
+}
 /* Two columns: the page, then a 340px side column of blocks (the canvas's .two-col / .side / .blk). */
 .air-two { display: grid; gap: var(--twc-space-40); align-items: start; }
 @media (min-width: 1101px) { .air-two { grid-template-columns: minmax(0, 1fr) 340px; } }
@@ -80,29 +87,37 @@
 .air-link:hover { text-decoration-thickness: 2px; }
 .air-link:disabled { opacity: 0.5; }
 
-/* ---- Member header (AirShell): the canvas's Programme header — the lockup left, the member nav right, ending on
-   her round avatar and dashed flag (the account menu's trigger). Sticky from 1101px; below, the nav wraps under. ---- */
-.air-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: var(--twc-space-24); padding: var(--twc-header-pad-top) var(--twc-gut) var(--twc-header-pad-bottom); background: var(--color-sb-ground); }
+/* ---- Member header (AirShell): the canvas's Programme header — the lockup left, the member nav right, ending on the
+   bell, her round avatar and dashed flag (the account menu's trigger). Sticky from 1101px; below, it scrolls away: one row
+   with the site header's smaller lockup, and on phones a second one, the links across the width. ---- */
+.air-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 20px; padding: var(--twc-header-pad-top) var(--twc-gut) var(--twc-header-pad-bottom); background: var(--color-sb-ground); }
 .air-brand { display: block; flex-shrink: 0; border-radius: 2px; }
 .air-brand img { display: block; width: auto; height: var(--twc-header-lockup); }
-.air-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; font-size: 14px; }
+.air-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; margin-left: auto; font-size: 14px; }
 .air-nav > a { min-height: 32px; display: inline-flex; align-items: center; border-radius: 2px; white-space: nowrap; text-decoration: none; }
 .air-nav > a:hover, .air-nav > a[aria-current="page"] { text-decoration: underline; text-underline-offset: 4px; }
+.air-acts { display: flex; flex-shrink: 0; align-items: center; gap: 20px; }
 @media (max-width: 1100px) {
-  .air-top { position: static; flex-direction: column; align-items: flex-start; gap: 14px; }
-  .air-brand img { height: 61px; }
-  .air-nav { justify-content: flex-start; gap: 6px 18px; }
+  .air-top { position: static; padding-block: var(--twc-header-pad-compact); }
+  .air-brand img { height: var(--twc-header-lockup-narrow); }
+  .air-nav > a { min-width: 44px; min-height: 44px; justify-content: center; } /* tap targets, as the public header's are */
 }
-/* Phones: each header link is a 44px tap target, as the public header's are. */
+/* Phones: the bell and her avatar end the lockup's row, and the links run from gutter to gutter under it
+   (they wrap only when her text is enlarged). */
 @media (max-width: 640px) {
-  .air-nav > a { min-width: 44px; min-height: 44px; justify-content: center; }
+  .air-top { flex-wrap: wrap; gap: 4px 12px; padding-bottom: 4px; }
+  .air-acts { gap: 10px; margin-left: auto; }
+  .air-nav { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 0 12px; }
+  .air-nav > a:first-child { justify-content: flex-start; }
 }
 .air-me { position: relative; }
-.air-me-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; border-radius: var(--twc-radius-pill); }
+.air-me-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; border-radius: var(--twc-radius-pill); }
 .air-me-btn .air-avatar { width: 40px; height: 40px; font-size: 17px; transition: box-shadow var(--twc-press-dur) var(--twc-ease); }
 .air-me-btn:hover .air-avatar, .air-me[data-open] .air-avatar { box-shadow: 0 0 0 1.5px var(--color-sb-ground), 0 0 0 3px var(--bl-air-navy); }
-/* Menus: a square white panel with a 1.5px ink edge and the canvas's hard shadow; items on hairlines, ink when here. */
-.air-menu ul { display: grid; min-width: 240px; background: var(--bl-air-paper); box-shadow: var(--bl-air-shadow-menu); }
+/* Menus: a square white panel with a 1.5px ink edge and the canvas's hard shadow; items on hairlines, ink when here.
+   It and the bell's panel are at most the room under their button (ui-sdk's --available-height), and scroll past that. */
+.air-menu { max-height: var(--available-height, calc(100dvh - 16px)); overflow-y: auto; overscroll-behavior: contain; background: var(--bl-air-paper); box-shadow: var(--bl-air-shadow-menu); }
+.air-menu ul { display: grid; min-width: 240px; }
 .air-menu li + li { border-top: 1px solid var(--bl-air-rule); }
 .air-menu :is(a, button) { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px; font-size: 14px; font-weight: 500; transition: background-color var(--twc-press-dur); }
 .air-menu :is(a, button):hover { background: var(--bl-air-tint); }
@@ -113,17 +128,18 @@
 /* The bell (TWCN-19): a round button with her unread count, and a popover of her newest notifications. */
 .air-bell { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--bl-air-navy); transition: background-color var(--twc-press-dur); }
 .air-bell:hover, .air-bell[aria-expanded="true"] { background: var(--bl-air-tint); }
-.air-bell-count { position: absolute; top: 4px; right: 2px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--twc-radius-pill); background: var(--bl-air-navy); color: var(--bl-air-paper); font: 600 11px/18px var(--font-sans); text-align: center; }
-.air-bell-panel { z-index: 50; width: min(360px, calc(100vw - 24px)); background: var(--bl-air-paper); color: var(--bl-air-navy); box-shadow: var(--bl-air-shadow-menu); }
-.air-bell-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--bl-air-rule); }
-.air-bell-panel ul { max-height: min(420px, 60vh); overflow-y: auto; }
+.air-bell-count { position: absolute; top: 4px; left: 22px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: var(--twc-radius-pill); background: var(--bl-air-navy); color: var(--bl-air-paper); font: 600 11px/18px var(--font-sans); text-align: center; }
+.air-bell-panel { z-index: 50; width: min(360px, calc(100vw - 24px)); max-height: var(--available-height, calc(100dvh - 16px)); background: var(--bl-air-paper); color: var(--bl-air-navy); box-shadow: var(--bl-air-shadow-menu); }
+.air-bell-panel:popover-open { display: flex; flex-direction: column; }
+.air-bell-head { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--bl-air-rule); }
+.air-bell-panel ul { min-height: 0; max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
 .air-bell-panel li + li { border-top: 1px solid var(--bl-air-rule); }
 .air-bell-panel li a { display: grid; gap: 2px; padding: 10px 16px; font-size: 14px; transition: background-color var(--twc-press-dur); }
 .air-bell-panel li a:hover { background: var(--bl-air-tint); }
 .air-bell-panel li a[data-unread] { font-weight: 600; box-shadow: inset 3px 0 0 var(--bl-air-navy); }
 .air-bell-panel time { font-size: 12px; font-weight: 400; }
 .air-bell-note { padding: 14px 16px; font-size: 14px; }
-.air-bell-foot { display: flex; align-items: center; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--bl-air-rule); font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
+.air-bell-foot { display: flex; flex-shrink: 0; align-items: center; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--bl-air-rule); font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
 .air-icon-btn { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); transition: background-color var(--twc-press-dur), scale var(--twc-press-dur) var(--twc-ease); }
 .air-icon-btn:hover:not(:disabled) { background: var(--bl-air-tint); }
 .air-icon-btn:active:not(:disabled) { scale: 0.97; }
@@ -598,14 +614,12 @@ a.air-entry-name:hover { text-decoration: underline; }
   /* iOS Safari zooms into a focused field under 16px (MEM-6). */
   .app-ground .twc-input, .air .dir-search .twc-input, .air-compose-photos .twc-input, .air-compose-field { font-size: 16px; }
 
-  /* /feed and /my-articles: the page head closes up, with Write an article and the week's count on one line. */
-  .air .air-feed-phd { grid-template-columns: auto minmax(0, 1fr); gap: 0 16px; align-items: center; padding-block: var(--twc-space-40) var(--twc-space-24); }
+  /* /feed's head: Write an article and the week's count on one line. */
+  .air .air-feed-phd { grid-template-columns: auto minmax(0, 1fr); gap: 0 16px; align-items: center; }
   .air-feed-phd > div { display: contents; }
   .air-feed-phd > div > * { grid-column: 1 / -1; }
-  .air .air-feed-phd h1, .air .air-feed-phd .twc-lede { margin-top: 0; }
   .air-feed-phd > div > .air-feed-write { grid-column: 1; }
   .air-feed-note { justify-self: end; margin-top: 20px; padding-bottom: 0; }
-  .air-feed-phd + .air-sec { padding-top: var(--twc-space-28); }
   /* Four filters sit two and two (three stay on one line), so none is left alone on a second row. */
   .air-feed-filters { display: grid; grid-auto-flow: column; }
   .air-feed-filters:has(> :nth-child(4)) { grid: auto / 1fr 1fr; }

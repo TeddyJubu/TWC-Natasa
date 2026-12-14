@@ -13,7 +13,7 @@ export function HoodLogo({ hood, sizes, className }: { hood: Neighborhood; sizes
     <span
       aria-hidden
       className={cn(
-        "grid shrink-0 place-items-center rounded-full p-2",
+        "flex shrink-0 items-center justify-center rounded-full p-2",
         hasColor(hood.color) ? "bg-sb-paper" : "border-[1.5px] border-dashed border-sb-ink/35",
         className,
       )}
@@ -21,7 +21,7 @@ export function HoodLogo({ hood, sizes, className }: { hood: Neighborhood; sizes
       {src ? (
         <img src={src} srcSet={constellationLogoSrcSet(src)} sizes={sizes} alt="" className="size-full object-contain" />
       ) : (
-        <ConstellationLogo alt="" sizes={sizes} className="size-full" />
+        <ConstellationLogo alt="" sizes={sizes} className="size-full object-contain" />
       )}
     </span>
   );

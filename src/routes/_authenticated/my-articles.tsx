@@ -53,7 +53,7 @@ function MyArticlesPage() {
         catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}
       >
         <main id="main" tabIndex={-1} className="outline-none">
-          <section className="twc-phd air-feed-phd">
+          <section className="twc-phd">
             <div>
               <span className="twc-eyebrow">Members · Articles</span>
               <h1>My <i>articles</i></h1>
