@@ -366,10 +366,12 @@
 
 /* ---- /feed: a page head, the composer and posts on hairlines (canvas .post), the side column (canvas .side) ---- */
 .air-feed-note { display: flex; align-items: center; gap: 9px; padding-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--bl-air-muted); white-space: nowrap; }
+.air-feed-write { margin-top: 20px; }
 .air-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-sb-tomato); }
 .air-feed-status { margin-top: 32px; font-size: 14px; color: var(--bl-air-muted); }
 .air-feed-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 18px; }
 .air-feed-filters .air-filter { min-height: 32px; padding: 0 11px; font-size: 11px; }
+.twc-notice + .air-feed-filters { margin-top: 18px; } /* a Guest's locked line stands where the composer would */
 .air-feed-list { display: grid; }
 .air-feed-more { display: flex; justify-content: center; margin-top: 24px; }
 .air-feed-end { display: flex; align-items: center; gap: 16px; margin-top: 32px; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bl-air-muted); }
@@ -377,6 +379,7 @@
 
 /* A member's avatar (canvas .av): round, portrait or initials on lime. */
 .air-ms { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; background: var(--color-sb-lime); }
+.air-ms svg { width: 20px; height: 20px; }
 .air-ms i { font: 400 16px/1 var(--font-serif); font-style: normal; }
 .air-ms img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
 .air-ms--s { width: 30px; height: 30px; } .air-ms--s i { font-size: 12px; }
@@ -385,8 +388,10 @@
 
 /* A post: under a hairline ink rule, no box. */
 .air-entry { position: relative; padding: 18px 0 20px; border-top: 1px solid var(--bl-air-navy); }
+.air-entry-h + .air-weekly { margin-top: 12px; }
 .air-entry:focus-visible { outline-offset: 4px; }
 .air-entry-h { display: flex; align-items: center; gap: 12px; }
+.air-entry-who { flex: 1; min-width: 0; }
 .air-entry-name { font: 400 22px/1 var(--font-serif); letter-spacing: -0.01em; }
 a.air-entry-name { position: relative; border-radius: 2px; text-underline-offset: 3px; }
 /* Her name on /feed and the weekly question: a 44px tap target, as .twc-hit draws it, on its own line (SYE-95) */
@@ -427,13 +432,13 @@ a.air-entry-name:hover { text-decoration: underline; }
 .air-thread > ul, .air-reply-in { justify-self: stretch; }
 .air-reply { display: flex; align-items: flex-start; gap: 10px; }
 .air-reply .air-entry-name { font-size: 17px; }
+.air-reply-meta { margin-left: 6px; }
 .air-reply-b { margin-top: 2px; font-size: 13.5px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .air-reply-in { display: flex; align-items: center; gap: 8px; }
 .air-reply-in .twc-input { flex: 1; min-width: 0; min-height: 44px; padding-block: 0; }
 .air-send { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%; background: var(--bl-air-navy); color: var(--bl-air-paper); }
 .air-send:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* The composer: a 1.5px ink box (canvas textarea), her avatar, the kinds as pills and Post. */
 /* The composer (canvas #composer): a label, a square field, then Photo, the kinds and Post on one line. */
 .air-compose { display: grid; gap: 10px; margin-bottom: var(--twc-space-28); }
 .air-compose .twc-eyebrow { font: 600 12px/16px var(--font-sans); letter-spacing: 0.16em; color: var(--bl-air-navy); }
@@ -611,6 +616,47 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-mode, .air-bell-head button, .air-compose-add, .air-kind, label.air-link { display: inline-flex; align-items: center; min-height: 44px; }
   /* iOS Safari zooms into a focused field under 16px (MEM-6). */
   .app-ground .twc-input, .air .dir-search .twc-input, .air-compose-photos .twc-input, .air-compose-field { font-size: 16px; }
+
+  /* /feed's head: Write an article and the week's count on one line. */
+  .air .air-feed-phd { grid-template-columns: auto minmax(0, 1fr); gap: 0 16px; align-items: center; }
+  .air-feed-phd > div { display: contents; }
+  .air-feed-phd > div > * { grid-column: 1 / -1; }
+  .air-feed-phd > div > .air-feed-write { grid-column: 1; }
+  .air-feed-note { justify-self: end; margin-top: 20px; padding-bottom: 0; }
+  /* Four filters sit two and two (three stay on one line), so none is left alone on a second row. */
+  .air-feed-filters { display: grid; grid-auto-flow: column; }
+  .air-feed-filters:has(> :nth-child(4)) { grid: auto / 1fr 1fr; }
+  .air-feed-filters .air-filter { justify-content: center; min-width: 0; padding-inline: 8px; }
+  /* A post's head: her name, the flag and the trash on the first line; below, her work, then where and when, each on
+     its own line and as wide as the post (the flag used to squeeze them into a column). */
+  .air-entry { padding: 18px 0 8px; }
+  .air-entry:not(:has(> .air-entry-act)) { padding-bottom: 20px; } /* the weekly question: no 44px row to end on */
+  .air-entry-h { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 0; }
+  .air-entry-h > .air-ms { grid-row: 1 / span 2; margin-right: 12px; }
+  .air-entry-h > .twc-flag { margin-left: 12px; }
+  .air-entry-who { display: contents; }
+  .air-entry-who > .air-entry-name { justify-self: start; overflow-wrap: anywhere; }
+  .air-entry-who > .air-entry-meta { grid-area: 2 / 2 / auto / -1; text-wrap: pretty; }
+  .air-entry-work, .air-reply-meta, .air-answer-meta { display: block; }
+  .air-entry-work > .air-sep, .air-answer-meta > .air-sep { display: none; }
+  .air-reply-meta { margin: 3px 0 0; }
+  .air-entry-b, .air-entry-loved, .air-reply-b { text-wrap: pretty; }
+  .air-entry li .air-entry-b { padding-top: 4px; }
+  .air-entry-act { margin-top: 2px; }
+  .air-thread { margin: 4px 0 12px; }
+  .air-thread > button.air-link { margin-block: -14px -8px; } /* its 44px reach into the panel's edge and the gap */
+  /* 44px round trash buttons, their icon on the post's edge and their circle in the space around it. */
+  .air-icon-btn--sm { width: 44px; height: 44px; margin: -11px -14px -11px 0; }
+  /* The composer: Photo and the kinds spread over one line, Post under them; a photo is a row, its description beside it. */
+  .air-compose-foot { gap: 8px 12px; }
+  .air-kinds { flex: 1; flex-wrap: nowrap; justify-content: space-evenly; gap: 0; }
+  .air-kind { justify-content: center; min-width: 44px; }
+  .air-compose-foot .air-btn { flex: 1 0 100%; }
+  .air-compose-photos { grid-template-columns: minmax(0, 1fr); margin-top: 4px; }
+  .air-compose-photos li { grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 10px; }
+  .air-compose-photos .twc-input { min-height: 44px; }
+  .air-compose-x { top: 4px; right: auto; left: 40px; }
+  .air-compose-x::after { content: ""; position: absolute; inset: -8px; }
 
   /* /account's head: the portrait keeps its place on the cover, and the words under it line up with the page. The facts
      are two across, an odd one out (her neighborhood, the longest) on a line of its own, and a long one wraps. */

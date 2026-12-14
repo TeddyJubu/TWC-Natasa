@@ -29,7 +29,7 @@ export function WeeklyFeedItem() {
     <article className="air-entry" aria-labelledby="weekly-q">
       <header className="air-entry-h">
         <span aria-hidden className="air-ms"><Icon name="circle-help" /></span>
-        <div className="min-w-0 flex-1">
+        <div className="air-entry-who">
           <p className="air-entry-name">The weekly question</p>
           <p className="air-entry-meta">{weekLabel(q.week)}</p>
         </div>
@@ -90,7 +90,7 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
   const tab = tabLabel(q.tab);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="air-weekly flex flex-col gap-3">
       <H id={headingId} className="font-serif text-[26px]/[1.15]">{q.question}</H>
       {!q.canAnswer && q.mine === null ? (
         <p className="text-[13px]/[1.5] text-app-muted"><LockedWording text={lockedWording("member", "weeklyAnswer")} /></p>
@@ -150,7 +150,7 @@ function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
       <MiniStamp name={a.name} image={a.image} />
       <div className="min-w-0 flex-1">
         {links ? <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link> : <span className="air-entry-name">{a.name}</span>}
-        {a.neighborhood && <span className="air-entry-meta"> · {a.neighborhood}</span>}
+        {a.neighborhood && <span className="air-entry-meta air-answer-meta"><span className="air-sep"> · </span>{a.neighborhood}</span>}
         <p className="air-entry-b mt-0.5">{a.answer}</p>
         {remove.isError && <p role="alert" className="air-entry-err">{errorMessage(remove.error)}</p>}
       </div>

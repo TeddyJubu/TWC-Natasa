@@ -57,6 +57,10 @@ describe("tap targets on phones (390px)", () => {
     ["twc-app.css", ".air-bell-head button", "min-height"], // the bell's Mark all read (20px)
     ["twc-app.css", ".air-compose-add", "min-height"], // the composer's Photo (19px)
     ["twc-app.css", ".air-kind", "min-height"], // the composer's Update, Ask, Offer, Event (19px)
+    ["twc-app.css", ".air-icon-btn--sm", "width"], // a post's and a reply's trash button (36px)
+    ["twc-app.css", ".air-icon-btn--sm", "height"],
+    ["twc-app.css", ".air-compose-photos .twc-input", "min-height"], // a picked photo's description (36px)
+    ["twc-app.css", ".air-kind", "min-width"], // Ask (23px wide)
     ["twc-app.css", "label.air-link", "min-height"], // the Directory card's Add business logo (20px)
   ])("%s %s has %s 44px", (file, selector, prop) => {
     expect(value(file, selector, prop, true)).toBe("44px");
@@ -85,6 +89,23 @@ describe("tap targets on phones (390px)", () => {
   it("the card's turn-back circle keeps its 32px look with a 44px target", () => {
     expect(value("twc-lexicon.css", ".lex-turnback", "width", false)).toBe("32px");
     expect(value("twc-lexicon.css", ".lex-turnback::after", "inset", false)).toBe("-6px");
+  });
+});
+
+describe("/feed on a phone", () => {
+  it("a picked photo's 28px remove button takes a 44px target", () => {
+    expect(value("twc-app.css", ".air-compose-x", "width", true)).toBe("28px");
+    expect(value("twc-app.css", ".air-compose-x::after", "inset", true)).toBe("-8px");
+  });
+  it("a post's work, and a reply's place and time, each take their own line, so no separator is left at a line's end", () => {
+    for (const s of [".air-entry-work", ".air-reply-meta", ".air-answer-meta"]) expect(value("twc-app.css", s, "display", true)).toBe("block");
+    for (const s of [".air-entry-work > .air-sep", ".air-answer-meta > .air-sep"]) {
+      expect(value("twc-app.css", s, "display", true)).toBe("none");
+      expect(value("twc-app.css", s, "display", false)).toBeUndefined(); // one line on a wide page
+    }
+  });
+  it("four filters sit two and two, so none is alone on a second row", () => {
+    expect(value("twc-app.css", ".air-feed-filters:has(> :nth-child(4))", "grid", true)).toBe("auto / 1fr 1fr");
   });
 });
 
