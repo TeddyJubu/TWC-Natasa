@@ -27,7 +27,8 @@ export function LineField({ value, onValue, className, ref, ...field }: {
       {...field} ref={(el) => { box.current = el; if (typeof ref === "function") ref(el); else if (ref) ref.current = el; }} rows={1} value={value} className={cn(fieldClass, "air-line-field", className)}
       onChange={(e) => onValue(e.currentTarget.value.replace(/\s*[\r\n]+\s*/g, " "))}
       onKeyDown={(e) => {
-        if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+        // 229: in Safari the Enter that confirms a typed candidate comes after the composition has ended.
+        if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         // As an input's Enter does: through the form's own button, and not while that is disabled.
         const form = e.currentTarget.form;

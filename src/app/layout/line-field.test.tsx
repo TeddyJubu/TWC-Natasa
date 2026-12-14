@@ -36,4 +36,12 @@ describe("LineField, a one-line field that grows instead of cutting its text", (
     fireEvent.keyDown(field(), { key: "Enter" });
     expect(send).toHaveBeenCalledTimes(1);
   });
+  it("the Enter that confirms a typed candidate sends nothing, in Safari too", () => {
+    const send = vi.fn();
+    render(<Form send={send} />);
+    fireEvent.keyDown(field(), { key: "Enter", isComposing: true });
+    // Safari ends the composition first, so its Enter says isComposing: false, and only the key code tells.
+    fireEvent.keyDown(field(), { key: "Enter", keyCode: 229 });
+    expect(send).not.toHaveBeenCalled();
+  });
 });
