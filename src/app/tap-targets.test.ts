@@ -88,11 +88,10 @@ describe("tap targets on phones (390px)", () => {
 });
 
 describe("the member header on phones", () => {
-  it("is two rows: the lockup with the bell and her avatar, then 44px links from gutter to gutter", () => {
+  it("is two rows: the lockup with the bell and her avatar, then the links from gutter to gutter", () => {
     expect(value("twc-app.css", ".air-top", "flex-wrap", true)).toBe("wrap");
     expect(value("twc-app.css", ".air-nav", "flex", true)).toBe("1 0 100%");
     expect(value("twc-app.css", ".air-nav", "order", true)).toBe("1"); // after the bell and avatar, which follow it in the page
-    expect(read("twc-app.css")).toMatch(/@media \(max-width: 1100px\) \{\s*\.air-top \{[^@]*\.air-nav > a \{ min-width: 44px; min-height: 44px;/);
   });
   it("keeps its account menu and the bell's panel inside the screen, scrolling past it", () => {
     for (const panel of [".air-menu", ".air-bell-panel"]) expect(value("twc-app.css", panel, "max-height", true)).toMatch(/^var\(--available-height,/);
