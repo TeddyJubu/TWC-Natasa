@@ -6,7 +6,7 @@ import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
-import { dangerButton, fieldClass, linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { dangerButton, fieldClass, linkClass, primaryButton, ring, rowDanger, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, InlineError, MailTo, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
 import { useNarrow } from "@/app/layout/narrow";
@@ -76,6 +76,12 @@ const hoodStyle = (color: string) => ({ "--hood": color }) as React.CSSPropertie
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const pad = "px-5 sm:px-7";
+/** A card's filters: on phones each line of them reaches both edges instead of ending where its words do. */
+const filterRow = "flex flex-wrap gap-x-4 gap-y-4 py-4 max-sm:gap-x-2.5 max-sm:gap-y-3 max-sm:*:grow";
+/** A row's show/hide panels side by side on phones; an open one takes the whole line. Their own labels stay on one line. */
+const sideBySide = "flex flex-wrap gap-2 *:grow [&>details[open]]:basis-full max-sm:gap-1 max-sm:*:min-w-0 max-sm:[&>details>summary]:gap-1 max-sm:[&>details>summary]:px-2 max-sm:[&>details>summary]:text-[13px] max-sm:[&>details>summary]:whitespace-nowrap";
+/** The small text buttons beside a note or a logged action. */
+const textButton = cn("text-[13px] text-app-muted underline max-sm:min-h-11 max-sm:min-w-11 max-sm:text-left", ring);
 
 // ---------- Shared states ----------
 
@@ -404,7 +410,7 @@ function Notes({ subject, name, notes }: { subject: { applicationId: string } | 
             <p className="text-sm break-words whitespace-pre-line text-ink">{n.body}</p>
             <div className="flex flex-wrap items-center gap-2.5">
               <p className={meta}>{n.author_name ?? "An admin"} · {formatDate(n.created_at)}</p>
-              <button type="button" className={cn("text-[13px] text-app-muted underline", ring)} disabled={remove.isPending}
+              <button type="button" className={textButton} disabled={remove.isPending}
                 aria-label={`Delete this note on ${name}`} onClick={() => { void askConfirm("Delete this note?", "Delete note", true).then((yes) => { if (yes) remove.mutate(n.id); }); }}>
                 Delete
               </button>
@@ -492,20 +498,21 @@ function LoggedActions({ subject, name, actions }: {
                 <div className="flex flex-wrap items-center gap-2.5">
                   <p className={meta}>{a.author_name ?? "An admin"} · logged {formatDate(a.created_at)}</p>
                   {!a.removed_at && (
-                    <>
-                      <button type="button" className={cn("text-[13px] text-app-muted underline", ring)} disabled={edit.isPending}
+                    // Together: on a phone a long name sends both to the next line, never Remove alone.
+                    <div className="flex gap-2.5">
+                      <button type="button" className={textButton} disabled={edit.isPending}
                         aria-label={`Edit this ${LOGGED_ACTION_LABELS[a.kind]} for ${name}`} onClick={() => startEdit(a)}>
                         Edit
                       </button>
-                      <button type="button" className={cn("text-[13px] text-app-muted underline", ring)} disabled={remove.isPending}
+                      <button type="button" className={textButton} disabled={remove.isPending}
                         aria-label={`Remove this ${LOGGED_ACTION_LABELS[a.kind]} for ${name}`}
                         onClick={() => { void askConfirm("Remove this logged action?", "Remove", true).then((yes) => { if (yes) remove.mutate(a.id); }); }}>
                         Remove
                       </button>
-                    </>
+                    </div>
                   )}
                   {a.removed_at && (
-                    <button type="button" className={cn("text-[13px] text-app-muted underline", ring)} disabled={restore.isPending}
+                    <button type="button" className={textButton} disabled={restore.isPending}
                       aria-label={`Restore this ${LOGGED_ACTION_LABELS[a.kind]} for ${name}`} onClick={() => restore.mutate(a.id)}>
                       Restore
                     </button>
@@ -639,7 +646,7 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
       subtitle={apps.data ? `${shownOf(list.length, all.length)}${pending} pending${duplicates ? ` · ${duplicates} possible ${duplicates === 1 ? "duplicate" : "duplicates"}` : ""} · ${all.length} in total` : "Who has asked to join"}>
       {decisions.outcome}
       <QueryGate query={apps} what="applications">
-        <div className={cn(pad, "flex flex-wrap gap-4 py-4")}>
+        <div className={cn(pad, filterRow)}>
           <FilterSelect id="applications-status" label="Status" value={status} options={APPLICATION_FILTER} onChange={setStatus} />
           <FilterSelect id="applications-constellation" label="Constellation" value={con} options={constellationOptions(all.map(conFor))} onChange={setCon} />
           <FilterSelect id="applications-plan" label="Plan" value={plan} options={planOptions(all)} onChange={setPlan} />
@@ -687,13 +694,15 @@ function ApplicationRow({ app, members, notes, actions, decisions, mails }: {
       {app.closed_as && (
         <p className={meta}>Closed as a duplicate {formatDate(app.closed_at)}{closedBy && ` by ${closedBy}`}. It takes no decision while it is closed.</p>
       )}
-      {answers.length > 0 && (
-        <Disclosure label={`Answers (${answers.length})`}>
-          <AnswerList entries={answers} />
-        </Disclosure>
-      )}
-      <Notes subject={{ applicationId: app.id }} name={app.full_name} notes={notes} />
-      <LoggedActions subject={{ applicationId: app.id }} name={app.full_name} actions={actions} />
+      <div className={cn(sideBySide, "sm:contents")}>
+        {answers.length > 0 && (
+          <Disclosure label={`Answers (${answers.length})`}>
+            <AnswerList entries={answers} />
+          </Disclosure>
+        )}
+        <Notes subject={{ applicationId: app.id }} name={app.full_name} notes={notes} />
+        <LoggedActions subject={{ applicationId: app.id }} name={app.full_name} actions={actions} />
+      </div>
       {app.closed_as ? (
         <div>
           <button type="button" className={secondaryButton} aria-label={`Reopen ${app.full_name}’s application`} disabled={decisions.pending}
@@ -733,7 +742,7 @@ function RemoveApplication({ id, name, claimable, busy }: { id: string; name: st
   const lose = claimable ? " It is approved and not yet claimed, so signing up with its address will no longer let her in." : "";
   return (
     <div className="flex flex-col items-start gap-2">
-      <button type="button" className={dangerButton} disabled={busy || remove.isPending} aria-label={`Remove ${name}’s application`}
+      <button type="button" className={rowDanger} disabled={busy || remove.isPending} aria-label={`Remove ${name}’s application`}
         onClick={() => void askConfirm(`Remove ${name}’s application for good? Its answers, notes, logged actions and decision email history are deleted, and a decision email still waiting to be sent is cancelled; her account and membership don’t change.${lose} This can’t be undone.`, "Remove application", true)
           .then((yes) => { if (yes) remove.mutate(id); })}>
         Remove application
@@ -752,7 +761,7 @@ function AnswerList({ entries }: { entries: AnswerEntry[] }) {
       {entries.map((e) => (
         <React.Fragment key={e.key}>
           <dt className="text-[13px] text-app-muted">{e.label}</dt>
-          <dd className="text-sm break-words text-ink">
+          <dd className="text-sm break-words text-ink max-sm:-mt-2">
             {Array.isArray(e.value)
               ? <ul className="list-disc pl-5">{e.value.map((v, i) => <li key={i}>{v}</li>)}</ul>
               : isAddress(e.value.trim()) ? <MailTo email={e.value.trim()} /> : e.value}
@@ -823,7 +832,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
       subtitle={members.data ? `${shownOf(list.length, all.length)}${members.data.length} profiles${waiting.length ? ` · ${waiting.length} not signed up yet` : ""} · approve or decline directly` : "Every member profile"}>
       {decisions.outcome}
       <QueryGate query={members} what="members">
-        <div className={cn(pad, "flex flex-wrap gap-4 py-4")}>
+        <div className={cn(pad, filterRow)}>
           <FilterSelect id="members-status" label="Status" value={status} options={MEMBER_FILTER} onChange={setStatus} />
           <FilterSelect id="members-constellation" label="Constellation" value={con} onChange={setCon}
             options={constellationOptions(all.map(memberCon))} />
@@ -879,7 +888,7 @@ function MemberEntry({ narrow, name, status, neighborhood, listed, catalogue, em
   email: React.ReactNode; actions: React.ReactNode; more?: React.ReactNode;
 }) {
   // Open, a disclosure takes the whole line, and the other one goes under it.
-  const disclosures = more && <div className="flex flex-wrap gap-2 *:min-w-60 *:flex-1 [&>details[open]]:basis-full">{more}</div>;
+  const disclosures = more && <div className={cn(sideBySide, "*:flex-1 sm:*:min-w-60")}>{more}</div>;
   if (narrow) {
     return (
       <li className={stackedRow}>
@@ -888,7 +897,7 @@ function MemberEntry({ narrow, name, status, neighborhood, listed, catalogue, em
           {status}
         </div>
         <p className={meta}>{neighborhood ?? "No neighborhood"} · {listed ? "Listed in the directory" : "Not listed"} · {catalogueText(catalogue)}</p>
-        <div className="text-[15px] break-all">{email}</div>
+        <div className="text-[15px] break-all max-sm:-my-2.5 max-sm:[&_a]:inline-block max-sm:[&_a]:py-2.75">{email}</div>
         {actions}
         {disclosures && <div className="self-stretch">{disclosures}</div>}
       </li>
@@ -930,9 +939,9 @@ function ImportedRow({ member, narrow }: { member: ImportedMember; narrow: boole
 function RemoveImported({ id, name, photo }: { id: string; name: string; photo: boolean }) {
   const remove = useRemoveImportedMember();
   return (
-    <div className="mt-2 flex flex-col gap-2">
+    <div className="mt-2 flex flex-col gap-2 max-sm:mt-0">
       <div>
-        <button type="button" className={dangerButton} disabled={remove.isPending} aria-label={`Remove ${name}’s imported record`}
+        <button type="button" className={rowDanger} disabled={remove.isPending} aria-label={`Remove ${name}’s imported record`}
           onClick={() => void askConfirm(`Remove ${name}’s imported record for good? It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.${photo ? " The photo waiting for her goes too." : ""}`, "Remove record", true)
             .then((yes) => { if (yes) remove.mutate(id); })}>
           Remove
@@ -958,7 +967,8 @@ function MemberRow({ narrow, member, link, spotlight, notes, actions, app, decid
         {member.applicationEmail && <span className={cn("block", meta)}>Applied as <MailTo email={member.applicationEmail} /></span>}
       </>}
       actions={(
-        <div className="flex flex-col items-start gap-2">
+        // Stacked, her buttons share one wrapping line; a link still open takes its own, with its date and Revoke.
+        <div className={narrow ? "flex flex-wrap items-center gap-2 *:max-w-full max-sm:[&_button]:px-3" : "flex flex-col items-start gap-2"}>
           <Decisions
             current={member.status}
             options={reviewOptions(member.status)}
@@ -968,9 +978,10 @@ function MemberRow({ narrow, member, link, spotlight, notes, actions, app, decid
             welcomeTo={decideOn?.email}
             onDecide={(status, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, sendDeclineEmail })}
           />
-          <DecisionMails {...mails} />
-          {member.status === "approved" && <ReviewLink memberId={member.id} name={name} link={link} />}
-          {member.status === "approved" && <ReviewLink purpose="spotlight" memberId={member.id} name={name} link={spotlight} />}
+          {!narrow && <DecisionMails {...mails} />}
+          {member.status === "approved" && <ReviewLink narrow={narrow} memberId={member.id} name={name} link={link} />}
+          {member.status === "approved" && <ReviewLink narrow={narrow} purpose="spotlight" memberId={member.id} name={name} link={spotlight} />}
+          {narrow && <div className="basis-full empty:hidden"><DecisionMails {...mails} /></div>}
         </div>
       )}
       more={<>
@@ -1255,12 +1266,30 @@ function Registered2026Card({ query = "" }: { query?: string }) {
   const list = useQuery(adminRegistered2026Query);
   const save = useSetStanding();
   const rows = (list.data ?? []).filter((r) => matchesSearch(query, [r.name, r.email, r.business]));
+  const narrow = useNarrow();
+  const page = usePage(rows);
+  const addButton = (r: (typeof rows)[number]) => !r.cohort && (
+    <button type="button" className={secondaryButton} disabled={save.isPending}
+      onClick={() => { save.reset(); save.mutate({ id: r.id, cohort: "registered_2026" }); }}>
+      Add to registered by 2026<span className="sr-only">: {r.name}</span>
+    </button>
+  );
   return (
     <Card id="registered-2026" title="Registered by 31 December 2026"
       subtitle={list.data ? `${rows.length} approved members with an account or application from before 1 January 2027` : "Approved members who registered in 2026"}>
       <QueryGate query={list} what="the registered-by-2026 list">
         <MutationError mutation={save} />
-        {rows.length === 0 ? <Empty>No approved member registered before 1 January 2027.</Empty> : (
+        {rows.length === 0 ? <Empty>No approved member registered before 1 January 2027.</Empty> : narrow ? (
+          <ul role="list" aria-label="Registered by 2026">{page.rows.map((r) => (
+            <li key={r.id} className={stackedRow}>
+              <div className="flex flex-col gap-0.5">
+                <h3 className="text-base font-medium text-ink">{r.name || "Unnamed member"}</h3>
+                <p className={meta}>{registeredText(r)}{r.cohort && ` · ${COHORT_LABELS[r.cohort]}`}</p>
+              </div>
+              {addButton(r)}
+            </li>
+          ))}</ul>
+        ) : (
           <div role="region" aria-label="Registered by 2026" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent">
             <table className="w-full min-w-[44rem] text-left text-[15px]">
               <caption className="sr-only">Approved members who registered before 1 January 2027</caption>
@@ -1275,19 +1304,13 @@ function Registered2026Card({ query = "" }: { query?: string }) {
                   <th scope="row" className={cn(cell, "font-medium")}>{r.name || "Unnamed member"}</th>
                   <td className={cell}>{registeredText(r)}</td>
                   <td className={cell}>{r.cohort ? COHORT_LABELS[r.cohort] : "None"}</td>
-                  <td className={cell}>
-                    {!r.cohort && (
-                      <button type="button" className={secondaryButton} disabled={save.isPending}
-                        onClick={() => { save.reset(); save.mutate({ id: r.id, cohort: "registered_2026" }); }}>
-                        Add to registered by 2026<span className="sr-only">: {r.name}</span>
-                      </button>
-                    )}
-                  </td>
+                  <td className={cell}>{addButton(r)}</td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
         )}
+        {narrow && page.more}
       </QueryGate>
     </Card>
   );
@@ -1424,7 +1447,7 @@ const LINK_WORDS: Record<Purpose, { kind: string; make: string; again: string; r
  * A personal review or Spotlight link (CRM-082–089, CRM-083): its state, Make / Revoke, and the new URL shown once
  * to copy into the admin's own message. Only its hash is stored, so a lost URL means making a new one (which closes the old).
  */
-function ReviewLink({ memberId, name, link, purpose = "review" }: { memberId: string; name: string; link: LinkState | null; purpose?: Purpose }) {
+function ReviewLink({ narrow, memberId, name, link, purpose = "review" }: { narrow: boolean; memberId: string; name: string; link: LinkState | null; purpose?: Purpose }) {
   const mint = useMintReviewLink(purpose);
   const revoke = useRevokeReviewLink(purpose);
   const words = LINK_WORDS[purpose];
@@ -1438,9 +1461,11 @@ function ReviewLink({ memberId, name, link, purpose = "review" }: { memberId: st
   // Its name starts with the words it shows, so a voice command naming the button finds it (WCAG 2.5.3).
   const makeWords = link?.state === "active" ? words.again : words.make;
   const copy = (url: string) => navigator.clipboard?.writeText(url).then(() => setCopied(true), () => setCopied(false));
+  // In a stacked row a lone Make button joins the line of her other buttons, and what came of an old link goes under them.
+  const alone = narrow && link?.state !== "active" && !shown && !mint.isError && !revoke.isError;
   return (
-    <div className="flex flex-col gap-2 border-t border-app-rule pt-2">
-      {link && <p className={meta}>{LINK_STATE[link.state](link, words.kind)}</p>}
+    <div className={alone ? "contents" : cn("flex flex-col gap-2", narrow ? "basis-full" : "border-t border-app-rule pt-2")}>
+      {link && <p className={cn(meta, alone && "order-last basis-full")}>{LINK_STATE[link.state](link, words.kind)}</p>}
       <div className="flex flex-wrap gap-2.5">
         <button type="button" className={secondaryButton} aria-label={`${makeWords} for ${name}`} disabled={busy}
           onClick={() => { setCopied(false); setShown(null); revoke.reset(); void mint.mutateAsync(memberId).then(setShown, () => undefined); }}>
@@ -2284,6 +2309,18 @@ function LogoPicker({ id, label, hint, pick }: { id: string; label: string; hint
 const colorField = cn(fieldClass, "h-13 cursor-pointer p-1.5");
 /** A cream sub-panel inside a card: the add/edit forms. */
 const subpanel = "m-3 flex flex-col gap-5 rounded-md bg-app-sunken p-5 sm:m-5";
+/** On phones a neighborhood's head is all that shows until it is opened; its fields stay mounted, so closing it loses nothing. */
+const foldBody = (open: boolean) => cn("flex flex-col gap-5", !open && "max-sm:hidden");
+
+/** Phones only: opens and closes a neighborhood's fields. The whole head is its tap target. */
+function FoldButton({ label, open, controls, onClick }: { label: string; open: boolean; controls: string; onClick: () => void }) {
+  return (
+    <button type="button" aria-label={label} aria-expanded={open} aria-controls={controls} onClick={onClick}
+      className={cn("-mr-3 grid size-11 shrink-0 place-items-center after:absolute after:inset-0 sm:hidden", ring)}>
+      <Icon name="chevron-down" className={cn("size-4 transition-transform motion-reduce:transition-none", open && "rotate-180")} />
+    </button>
+  );
+}
 
 export function NeighborhoodsPanel() {
   const hoods = useQuery(adminNeighborhoodsQuery);
@@ -2297,7 +2334,7 @@ export function NeighborhoodsPanel() {
           const rows = list.filter((h) => (conOf(h.name) ?? NO_CON) === g.id);
           return rows.length > 0 && (
             <section key={g.id} aria-labelledby={`hoods-${g.id}`} className="flex flex-col">
-              <h3 id={`hoods-${g.id}`} className={cn(pad, "pt-5 font-display text-[22px]/[1.2] text-ink")}>{g.name}</h3>
+              <h3 id={`hoods-${g.id}`} className={cn(pad, "pt-5 font-display text-[22px]/[1.2] text-ink max-sm:px-0 max-sm:pb-2")}>{g.name}</h3>
               {rows.map((h) => <NeighborhoodRow key={h.slug} hood={h} />)}
             </section>
           );
@@ -2311,6 +2348,7 @@ function AddNeighborhood({ nextOrder }: { nextOrder: number }) {
   const create = useCreateNeighborhood();
   const pick = useLogoPick();
   const [formKey, setFormKey] = React.useState(0);
+  const [open, setOpen] = React.useState(false);
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -2330,18 +2368,23 @@ function AddNeighborhood({ nextOrder }: { nextOrder: number }) {
   }
 
   return (
-    <form key={formKey} onSubmit={submit} aria-label="Add a neighborhood" className={subpanel}>
-      <h3 className="font-display text-xl/[1.3] text-ink">Add a neighborhood</h3>
-      <div className="grid gap-5 md:grid-cols-3">
-        <Field id="hood-new-name" label="Name"><input id="hood-new-name" name="name" required maxLength={60} className={fieldClass} /></Field>
-        <Field id="hood-new-slug" label="Slug" hint="Lowercase words joined by hyphens. Can’t be changed later.">
-          <input id="hood-new-slug" name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="woodside" aria-describedby="hood-new-slug-hint" className={fieldClass} />
-        </Field>
-        <Field id="hood-new-color" label="Color"><input id="hood-new-color" type="color" name="color" defaultValue="#2f9dff" className={colorField} /></Field>
+    <form key={formKey} onSubmit={submit} aria-label="Add a neighborhood" className={cn(subpanel, "max-sm:mx-0 max-sm:px-4", !open && "max-sm:py-2")}>
+      <div className="relative flex items-center justify-between gap-3">
+        <h3 className="font-display text-xl/[1.3] text-ink">Add a neighborhood</h3>
+        <FoldButton label="Add a neighborhood" open={open} controls="hood-new" onClick={() => setOpen(!open)} />
       </div>
-      <LogoPicker id="hood-new-logo" label="Upload a logo" hint="Optional · PNG or WebP, up to 2 MB" pick={pick} />
-      <MutationError mutation={create} />
-      <div className="flex justify-end"><button type="submit" className={primaryButton} disabled={create.isPending}>Add neighborhood <span aria-hidden className="twc-arrow">→</span></button></div>
+      <div id="hood-new" className={foldBody(open)}>
+        <div className="grid gap-5 md:grid-cols-3">
+          <Field id="hood-new-name" label="Name"><input id="hood-new-name" name="name" required maxLength={60} className={fieldClass} /></Field>
+          <Field id="hood-new-slug" label="Slug" hint="Lowercase words joined by hyphens. Can’t be changed later.">
+            <input id="hood-new-slug" name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="woodside" aria-describedby="hood-new-slug-hint" className={fieldClass} />
+          </Field>
+          <Field id="hood-new-color" label="Color"><input id="hood-new-color" type="color" name="color" defaultValue="#2f9dff" className={colorField} /></Field>
+        </div>
+        <LogoPicker id="hood-new-logo" label="Upload a logo" hint="Optional · PNG or WebP, up to 2 MB" pick={pick} />
+        <MutationError mutation={create} />
+        <div className="flex justify-end max-sm:justify-start"><button type="submit" className={primaryButton} disabled={create.isPending}>Add neighborhood <span aria-hidden className="twc-arrow">→</span></button></div>
+      </div>
     </form>
   );
 }
@@ -2351,6 +2394,16 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
   const pick = useLogoPick();
   const id = (field: string) => `hood-${hood.slug}-${field}`;
   const logoSrc = toneFor(hood.name, [hood])?.logoSrc;
+  const form = React.useRef<HTMLFormElement>(null);
+  // Phones start with each one closed. Closed over edits nobody saved, the head says so.
+  const [open, setOpen] = React.useState(false);
+  const [unsaved, setUnsaved] = React.useState(false);
+  const fold = () => {
+    const f = new FormData(form.current!);
+    setUnsaved(open && (!!pick.logo || f.get("name") !== hood.name || f.get("color") !== hood.color
+      || (f.get("active") === "on") !== hood.active || Number(f.get("sort_order")) !== hood.sort_order));
+    setOpen(!open);
+  };
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -2362,7 +2415,8 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
         active: f.get("active") === "on", sort_order: Number(f.get("sort_order") ?? hood.sort_order),
         previousLogoPath: hood.logo_path, logo: pick.logo,
       },
-      { onSuccess: pick.reset },
+      // Closed while it saved, a refusal opens it again: the reason is under its fields.
+      { onSuccess: () => { pick.reset(); setUnsaved(false); }, onError: () => setOpen(true) },
     );
   }
 
@@ -2371,38 +2425,46 @@ function NeighborhoodRow({ hood }: { hood: AdminNeighborhood }) {
     // warning it returned) lives outside the key and survives.
     <form
       key={[hood.name, hood.color, hood.active, hood.sort_order, hood.logo_path].join("|")}
+      ref={form}
       onSubmit={submit}
-      aria-label={`Edit ${hood.name}`} className={cn(pad, "flex flex-col gap-5 py-5")}>
-      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
+      aria-label={`Edit ${hood.name}`} className={cn(pad, "flex flex-col gap-5 py-5 max-sm:border-t max-sm:border-app-rule max-sm:px-0", !open && "max-sm:py-2")}>
+      <div className="relative flex items-center gap-x-3.5 gap-y-2 sm:flex-wrap">
         <span aria-hidden className="grid size-7 shrink-0 place-items-center overflow-hidden rounded-full bg-(--hood)" style={hoodStyle(hood.color)}>
           {logoSrc && <img src={logoSrc} srcSet={constellationLogoSrcSet(logoSrc)} sizes="22px" alt="" className="size-5.5 object-contain" />}
         </span>
-        <h4 className="min-w-0 font-display text-xl/[1.3] break-words text-ink">{hood.name}</h4>
-        <span className="twc-index mr-auto">{hood.slug} · order {hood.sort_order}</span>
+        {/* On phones the name sits over its order, so every head has one shape; the slug is in the fields. */}
+        <div className="min-w-0 flex-1 sm:contents">
+          <h4 className="min-w-0 font-display text-xl/[1.3] break-words text-ink">{hood.name}</h4>
+          <span className="twc-index mr-auto"><span className="max-sm:hidden">{hood.slug} · </span>order {hood.sort_order}</span>
+          {unsaved && !open && <p role="status" className={cn(meta, "sm:hidden")}>Not saved yet</p>}
+        </div>
         <Chip tone={hood.active ? "ok" : "muted"}>{hood.active ? "Active" : "Inactive"}</Chip>
+        <FoldButton label={`Edit ${hood.name}`} open={open} controls={id("fields")} onClick={fold} />
       </div>
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        <Field id={id("name")} label="Name"><input id={id("name")} name="name" defaultValue={hood.name} required maxLength={60} className={fieldClass} /></Field>
-        <Field id={id("slug")} label="Slug" hint="Fixed after creation.">
-          <input id={id("slug")} value={hood.slug} readOnly aria-describedby={`${id("slug")}-hint`} className={cn(fieldClass, "bg-app-sunken text-app-muted")} />
-        </Field>
-        <Field id={id("color")} label="Color"><input id={id("color")} type="color" name="color" defaultValue={hood.color} className={colorField} /></Field>
-        <Field id={id("sort")} label="Sort order"><input id={id("sort")} type="number" name="sort_order" step={1} defaultValue={hood.sort_order} required className={fieldClass} /></Field>
-      </div>
-      <div className="rounded-md shadow-[inset_0_0_0_1px_var(--color-app-line)]">
-        <Toggle
-          id={id("active")}
-          name="active"
-          defaultChecked={hood.active}
-          label="Active"
-          description="Inactive neighborhoods leave the pickers and filters; members who chose one keep it."
-        />
-      </div>
-      <LogoPicker id={id("logo")} label="Upload a new logo" hint="PNG or WebP, up to 2 MB" pick={pick} />
-      <MutationError mutation={update} />
-      {update.data?.warning && <p role="alert" className="text-sm text-app-muted">{update.data.warning}</p>}
-      <div className="flex justify-end">
-        <button type="submit" className={primaryButton} aria-label={`Save ${hood.name}`} disabled={update.isPending}>Save changes</button>
+      <div id={id("fields")} className={foldBody(open)}>
+        <div className="grid grid-cols-2 gap-5 max-sm:gap-x-3 lg:grid-cols-4">
+          <Field id={id("name")} label="Name" className="max-sm:col-span-2"><input id={id("name")} name="name" defaultValue={hood.name} required maxLength={60} className={fieldClass} /></Field>
+          <Field id={id("slug")} label="Slug" hint="Fixed after creation." className="max-sm:col-span-2">
+            <input id={id("slug")} value={hood.slug} readOnly aria-describedby={`${id("slug")}-hint`} className={cn(fieldClass, "bg-app-sunken text-app-muted")} />
+          </Field>
+          <Field id={id("color")} label="Color"><input id={id("color")} type="color" name="color" defaultValue={hood.color} className={colorField} /></Field>
+          <Field id={id("sort")} label="Sort order"><input id={id("sort")} type="number" name="sort_order" step={1} defaultValue={hood.sort_order} required className={fieldClass} /></Field>
+        </div>
+        <div className="rounded-md shadow-[inset_0_0_0_1px_var(--color-app-line)]">
+          <Toggle
+            id={id("active")}
+            name="active"
+            defaultChecked={hood.active}
+            label="Active"
+            description="Inactive neighborhoods leave the pickers and filters; members who chose one keep it."
+          />
+        </div>
+        <LogoPicker id={id("logo")} label="Upload a new logo" hint="PNG or WebP, up to 2 MB" pick={pick} />
+        <MutationError mutation={update} />
+        {update.data?.warning && <p role="alert" className="text-sm text-app-muted">{update.data.warning}</p>}
+        <div className="flex justify-end max-sm:justify-start">
+          <button type="submit" className={primaryButton} aria-label={`Save ${hood.name}`} disabled={update.isPending}>Save changes</button>
+        </div>
       </div>
     </form>
   );
