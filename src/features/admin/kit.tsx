@@ -10,6 +10,7 @@ import {
   TextButton, Input, type ChipTone,
 } from "@/ui";
 import { isEmail } from "@/features/cal/types";
+import { localDateISO } from "@/features/events/format";
 import { useAddLoggedAction, useAddNote, useDeleteNote, useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useResendWelcome, useRestoreLoggedAction, type LoggedActionInput, type NoteInput, type Review } from "./mutations";
 import type { AdminNote, LoggedAction, MailState } from "./queries";
 import { decisionText, resendText, type Decision } from "./decision";
@@ -343,7 +344,7 @@ export function LoggedActions({ subject, name, actions }: {
   const restore = useRestoreLoggedAction();
   const formId = `logged-${"applicationId" in subject ? subject.applicationId : subject.memberId}`;
   // Kept by member: crossing All members' table/rows width redraws this, and an unsaved entry or edit must survive it.
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => localDateISO(); // her calendar's day, not UTC's: a New York evening is still today
   const [kind, setKind] = useKept<LoggedActionKind>(`${formId}-kind`, "call");
   const [actionDate, setActionDate] = useKept(`${formId}-date`, today());
   const [note, setNote] = useKept(`${formId}-note`, "");

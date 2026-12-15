@@ -18,6 +18,7 @@ test.beforeAll(async ({ browser }) => {
   admin = await world.signIn(browser, world.member(3).email, { admin: true });
   pages.push(admin);
 });
+test.afterEach(async () => { await admin?.setViewportSize({ width: 1280, height: 900 }); });
 test.afterAll(async () => {
   for (const page of pages) {
     await page.context().unrouteAll({ behavior: "ignoreErrors" });
@@ -237,6 +238,8 @@ test("5. a failed renewal: the overdue state and its email, then the retry that 
 
 test("6. the admin's payment actions: a refund, a Code of Conduct cancel, a Business month; each on Admin activity", async () => {
   const details = async (who: Member) => {
+    // All members is a table only where the card has its room (a wide window); narrower, it stacks its rows.
+    await admin.setViewportSize({ width: 1440, height: 900 });
     await go(admin, "/admin/members");
     await admin.getByRole("searchbox", { name: "Search all members" }).fill(who.name);
     const row = admin.getByRole("table", { name: "Every member profile" }).getByRole("rowgroup").filter({ has: admin.getByRole("rowheader", { name: who.name, exact: true }) });

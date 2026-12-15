@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LoggedActions } from "./kit";
 import { KeptState } from "./kit-shared";
 import type { LoggedAction } from "./queries";
+import { localDateISO } from "@/features/events/format";
+import { restoreTz, setTz } from "@/test/tz";
 
 /** Each save waits until the test settles it, so the card can switch layout while it is in flight. */
 const pending: { resolve: () => void; reject: (e: Error) => void }[] = [];
@@ -36,7 +38,7 @@ function Card({ kept, look }: { kept: Map<string, unknown>; look: "table" | "row
 }
 
 afterEach(() => { cleanup(); pending.length = 0; sent.length = 0; });
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => localDateISO();
 
 describe("LoggedActions drafts", () => {
   it("keep an unsaved new entry and an unsaved edit when the card switches between table and rows, both ways", () => {
@@ -95,5 +97,23 @@ describe("LoggedActions drafts", () => {
     await act(async () => { pending[1]!.resolve(); });
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(screen.getAllByLabelText(/^Note/)).toHaveLength(1); // only the new entry's
+  });
+
+  it("today is the admin's own day: on a New York evening past UTC midnight the form shows that evening's date", async () => {
+    setTz("America/New_York");
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-16T01:00:00Z") }); // 8 pm on the 15th in New York
+    try {
+      client = new QueryClient();
+      const kept = new Map<string, unknown>();
+      render(<Card kept={kept} look="table" />);
+      const date = () => screen.getAllByLabelText("Date").at(-1) as HTMLInputElement;
+      expect(date().value).toBe("2026-12-15");
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Log action" })); });
+      await act(async () => { pending[0]!.resolve(); });
+      expect(date().value).toBe("2026-12-15");
+    } finally {
+      vi.useRealTimers();
+      restoreTz();
+    }
   });
 });
