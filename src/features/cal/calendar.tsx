@@ -223,7 +223,8 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
               <li key={e.uid}>
                 {e.category?.trim() && <span className={cn("twc-e", kindClass(e.category, kinds))}>{e.category.trim()}</span>}
                 <Link to="/events/$slug" params={{ slug: e.slug }} {...(business ? { search: { business } } : {})} className="twc-link">
-                  {going?.has(e.uid) && <span aria-hidden>✓ </span>}{formatTime({ iso: e.startTime, timeZone: e.timeZone, locale })} · {e.title}{e.status === "CANCELLED" ? " (cancelled)" : ""}{going?.has(e.uid) ? " (you’re going)" : ""}
+                  {/* One piece of text, so on a phone (a flex row, 44px tall) the tick stays on its first line. */}
+                  <span>{going?.has(e.uid) && <span aria-hidden>✓ </span>}{formatTime({ iso: e.startTime, timeZone: e.timeZone, locale })} · {e.title}{e.status === "CANCELLED" ? " (cancelled)" : ""}{going?.has(e.uid) ? " (you’re going)" : ""}</span>
                 </Link>
               </li>
             ))}

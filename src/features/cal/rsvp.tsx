@@ -333,7 +333,7 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
 }
 
 function MembersLogIn({ slug }: { slug: string }) {
-  return <p className="text-sm">Member? <TextLink look="quiet" to="/auth" search={{ next: `/events/${slug}` }}>Log in</TextLink> to answer.</p>;
+  return <p className="text-sm">Member? <TextLink to="/auth" search={{ next: `/events/${slug}` }}>Log in</TextLink> to answer.</p>;
 }
 
 /** RSVPs are on Partiful or Luma: one way there. Luma's own form can open here, but nothing of it loads before the tap. */
@@ -429,7 +429,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
         </div>
       ) : (
         <div ref={fresh} className="contents">
-          {memberHint && <p className="text-sm">Member? <TextLink look="quiet" to="/auth" search={{ next: `/events/${event.slug}` }}>Log in</TextLink> to answer in one tap.</p>}
+          {memberHint && <p className="text-sm">Member? <TextLink to="/auth" search={{ next: `/events/${event.slug}` }}>Log in</TextLink> to answer in one tap.</p>}
           {full && !saved && <p className="text-sm">This event is full. Join the waitlist, or say maybe.</p>}
           <RsvpForm
             key={`${saved ? `${saved.email}-${saved.status}` : "new"}-${resets}`} event={event} initial={saved} business={business}

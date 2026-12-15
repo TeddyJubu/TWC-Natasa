@@ -15,7 +15,7 @@ function Chat({ messages = [], running = false, proposals = [], busy = null, not
 }) {
   const [draft, setDraft] = React.useState(first);
   return (
-    <div className="air app-ground h-[34rem] w-[min(25rem,calc(100vw-2.5rem))] overflow-hidden border border-air-line bg-air-paper">
+    <div className="air app-ground h-[34rem] w-full max-w-[25rem] overflow-hidden border border-air-line bg-air-paper">
       <div className="eve-root h-full">
         <React.Suspense fallback={<Loading className="p-4">Opening Eve…</Loading>}>
           <ChatView messages={messages} isRunning={running} threadError={error} proposals={proposals} busyId={busy} notice={notice} undos={undos}
