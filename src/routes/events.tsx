@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
@@ -21,6 +21,7 @@ import { pastEvents } from "@/features/events/past-events";
 import { gatheringsLd } from "@/features/events/structured-data";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
 import { siteUrl } from "@/app/site-url";
+import { Button, ButtonAnchor, ButtonLink } from "@/ui";
 
 const TITLE = "Events — The Women’s Collective";
 const DESCRIPTION = "Coffee introductions, supper clubs and headshot days. See what’s coming up at The Women’s Collective and RSVP.";
@@ -182,7 +183,7 @@ function GatheringsPage() {
           {!bare && (
             <>
               <div className="flex flex-wrap items-end gap-6">
-                <EventsSearch value={search.q} onChange={(q) => update({ q })} />
+                <EventsSearch value={search.q} onChange={(q) => update({ q })} busy={!calendarView && list.isFetching && !list.isFetchingNextPage} />
               </div>
               <CategoryFilter categories={first?.categories ?? []} value={search.category} onChange={(category) => update({ category })} />
             </>
@@ -211,7 +212,7 @@ function GatheringsPage() {
               searching || search.month ? (
                 <EmptyState title="Nothing matches that.">
                   <p>Try another search or category.</p>
-                  <button type="button" className="twc-btn twc-btn--outline twc-btn--sm mt-4" onClick={clearSearch}>Clear search</button>
+                  <Button variant="outline" size="caps" className="mt-4" onClick={clearSearch}>Clear search</Button>
                 </EmptyState>
               ) : (
                 <EmptyState title={tab === "past" ? "No past events yet." : "No events on the calendar yet."}>
@@ -232,10 +233,8 @@ function GatheringsPage() {
             <h2 id="subscribe">Subscribe to our <i>calendar</i></h2>
             <p className="copy">Add it once, and new events and changes appear as your calendar refreshes, each with its RSVP link.</p>
             <div className="twc-panel__acts">
-              <a className="twc-btn" href={feed.google} target="_blank" rel="noopener noreferrer">
-                Google Calendar<span className="sr-only"> (opens in a new tab)</span>
-              </a>
-              <a className="twc-btn twc-btn--outline" href={feed.webcal}>Apple or Outlook</a>
+              <ButtonAnchor href={feed.google} newTab>Google Calendar</ButtonAnchor>
+              <ButtonAnchor variant="outline" href={feed.webcal}>Apple or Outlook</ButtonAnchor>
             </div>
           </section>
         )}
@@ -246,19 +245,19 @@ function GatheringsPage() {
             <span className="twc-eyebrow text-sb-ink!">Have an idea?</span>
             <h2 id="propose">Propose an <i>event</i></h2>
             <p className="copy">A panel topic, a workshop you’d love to attend, a walk or a supper club. Tell us what you’d like to see, or what you’d like to lead, and we’ll help make it happen.</p>
-            <Link to="/events/propose" className="twc-btn">Propose an event <Icon name="arrow" className="twc-arrow" /></Link>
+            <ButtonLink to="/events/propose">Propose an event <Icon name="arrow" className="twc-arrow" /></ButtonLink>
           </div>
           <div className="twc-panel twc-panel--short twc-c-blush">
             <span className="twc-eyebrow text-sb-ink!">Have a space?</span>
             <h2 id="host">Host an <i>event</i></h2>
             <p className="copy">Own a café, studio, shop or bar? Host a coffee, happy hour or workshop and meet the women who live and work in your neighborhood.</p>
-            <Link to="/events/host" className="twc-btn">I’m interested in hosting <Icon name="arrow" className="twc-arrow" /></Link>
+            <ButtonLink to="/events/host">I’m interested in hosting <Icon name="arrow" className="twc-arrow" /></ButtonLink>
           </div>
           <div className="twc-panel twc-panel--short twc-c-ev-mint">
             <span className="twc-eyebrow text-sb-ink!">Know someone?</span>
             <h2>Bring a <i>guest</i></h2>
             <p className="copy">Members can invite a friend to her first Coffee Connection or Happy Hour, free with an RSVP. After that she can join, or buy a ticket to an event that’s open to guests.</p>
-            <Link to="/membership" className="twc-btn self-start">See membership <Icon name="arrow" className="twc-arrow" /></Link>
+            <ButtonLink to="/membership" className="self-start">See membership <Icon name="arrow" className="twc-arrow" /></ButtonLink>
           </div>
         </section>
 

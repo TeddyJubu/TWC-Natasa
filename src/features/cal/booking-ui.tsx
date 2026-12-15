@@ -2,14 +2,16 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { cn, MultiSelectControl, SelectControl } from "@/index";
+import { cn } from "@/index";
 import { Refusal } from "@/app/refusal";
 import { calSlotsQuery, invalidateCal, manageBooking, sendBooking } from "./queries";
 import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
 import { useVisitorLocale } from "./locale";
-import { ArrowButton, Chip, ConfirmDialog, FilterPill } from "@/ui";
-import { AddToCalendar, ErrorBanner, FormField, StatusBadge } from "./ui";
+import {
+  ArrowButton, Button, Checkbox, Chip, Choices, ConfirmDialog, Field, FieldError, FilterPill, FormAlert, Input, Loading, MultiSelect, Notice, Select, Textarea,
+} from "@/ui";
+import { AddToCalendar, ErrorBanner, StatusBadge } from "./ui";
 
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
@@ -44,9 +46,9 @@ export function EventTypeList({ types, business }: { types: PublicEventType[]; b
 export function TimezoneSelect({ value, onChange }: { value: string; onChange: (timeZone: string) => void }) {
   const zones = React.useMemo(() => timeZones(value), [value]);
   return (
-    <FormField label="Time zone">
-      {(p) => <SelectControl {...p} className="twc-input" value={value} onValueChange={onChange}>{zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}</SelectControl>}
-    </FormField>
+    <Field label="Time zone">
+      <Select value={value} onValueChange={onChange}>{zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}</Select>
+    </Field>
   );
 }
 
@@ -141,7 +143,7 @@ function SlotChooser({ eventTypeId, timeZone, onTimeZone, slot, onSlot, bookingU
       <div className="flex flex-col gap-3">
         <h2 ref={times} className="font-display text-[26px] font-extrabold leading-none [font-stretch:75%] max-md:scroll-mb-40">{day ? formatDay({ iso: `${day}T12:00:00Z`, timeZone: "UTC", locale: "en-US" }) : "Times"}</h2>
         {query.isError ? <ErrorBanner message="We couldn’t load the open times." onRetry={() => query.refetch()} />
-          : query.isPending ? <p role="status" className="text-sb-muted">Loading times…</p>
+          : query.isPending ? <Loading>Loading times…</Loading>
           : !available.size ? <p className="text-sb-muted">No open times this month. Try the next one.</p>
           : <SlotPicker slots={day ? days[day] ?? [] : []} timeZone={timeZone} selected={slot} onSelect={onSlot} />}
       </div>
@@ -150,8 +152,6 @@ function SlotChooser({ eventTypeId, timeZone, onTimeZone, slot, onSlot, bookingU
 }
 
 type Answer = string | string[] | boolean;
-/** A choice's whole line is its target: 44px tall on a phone. */
-const CHECK = "twc-check max-sm:py-[11px]";
 
 /** Keeps the words as typed, so a comma survives until the next address; the form holds the parsed list. */
 function MultiEmailInput({ emails, onEmails, draft, onDraft, ...input }: Omit<React.ComponentProps<"input">, "value" | "onChange"> & {
@@ -159,8 +159,8 @@ function MultiEmailInput({ emails, onEmails, draft, onDraft, ...input }: Omit<Re
 }) {
   const [text, setText] = React.useState(draft ?? emails.join(", "));
   return (
-    <input
-      {...input} type="text" inputMode="email" className="twc-input" value={text}
+    <Input
+      {...input} type="text" inputMode="email" value={text}
       onChange={(e) => { setText(e.target.value); onDraft?.(e.target.value); onEmails(e.target.value.split(",").map((v) => v.trim()).filter(Boolean)); }}
     />
   );
@@ -174,52 +174,41 @@ function CustomField({ field, value, error, onChange, draft, onDraft }: {
   const list = Array.isArray(value) ? value : [];
   const { label, required, placeholder, options, type } = field;
   const placeholderProp = placeholder ? { placeholder } : {};
+  // The form puts focus on the first answer it marked, so no error here is read out twice.
+  const star = required && <span aria-hidden> *</span>;
   if (type === "boolean") {
-    return (
-      <div className={cn("flex flex-col gap-1 max-sm:-mt-2 max-sm:gap-0", !error && "max-sm:-mb-2")}>
-        <label className={CHECK}><input type="checkbox" checked={value === true} aria-invalid={error ? true : undefined} onChange={(e) => onChange(e.target.checked)} /><span>{label}{required && <span aria-hidden> *</span>}</span></label>
-        {error && <p className="twc-error">{error}</p>}
-      </div>
-    );
+    return <Checkbox label={<>{label}{star}</>} checked={value === true} error={error} announce={false} onChange={(e) => onChange(e.target.checked)} />;
   }
   if (type === "radio" || type === "checkbox") {
-    const toggle = (option: string, on: boolean) => onChange(on ? [...list, option] : list.filter((v) => v !== option));
+    // The form checks "required" itself (it may say more than the browser would), so the group is told only its error.
     return (
-      <fieldset className={cn("flex flex-col gap-2 max-sm:gap-0", !error && "max-sm:-mb-2")}>
-        <legend className="twc-label mb-1">{label}{required && <span aria-hidden> *</span>}</legend>
-        {options.map((o) => (
-          <label key={o} className={CHECK}>
-            {type === "radio"
-              ? <input type="radio" name={field.slug} checked={text === o} aria-invalid={error ? true : undefined} onChange={() => onChange(o)} />
-              : <input type="checkbox" checked={list.includes(o)} aria-invalid={error ? true : undefined} onChange={(e) => toggle(o, e.target.checked)} />}
-            <span>{o}</span>
-          </label>
-        ))}
-        {error && <p className="twc-error">{error}</p>}
-      </fieldset>
+      <Choices
+        name={field.slug} type={type} look="rows" legend={<>{label}{star}</>} options={options} error={error} announce={false}
+        value={type === "radio" ? (text ? [text] : []) : list} onValueChange={(next) => onChange(type === "radio" ? next[0] ?? "" : next)}
+      />
     );
   }
   return (
-    <FormField label={label} required={required} error={error} hint={type === "multiemail" ? "Separate emails with commas." : undefined}>
+    <Field label={label} required={required} error={error} announce={false} hint={type === "multiemail" ? "Separate emails with commas." : undefined}>
       {(p) => {
-        if (type === "textarea") return <textarea {...p} {...placeholderProp} className="twc-input" maxLength={2000} value={text} onChange={(e) => onChange(e.target.value)} />;
+        if (type === "textarea") return <Textarea {...p} {...placeholderProp} maxLength={2000} value={text} onChange={(e) => onChange(e.target.value)} />;
         if (type === "select") {
-          return <SelectControl {...p} className="twc-input" value={text} onValueChange={onChange}><option value="">Choose…</option>{options.map((o) => <option key={o} value={o}>{o}</option>)}</SelectControl>;
+          return <Select {...p} value={text} onValueChange={onChange}><option value="">Choose…</option>{options.map((o) => <option key={o} value={o}>{o}</option>)}</Select>;
         }
         if (type === "multiselect") {
           return (
-            <MultiSelectControl {...p} className="twc-input" value={list} onValueChange={onChange}>
+            <MultiSelect {...p} value={list} onValueChange={onChange}>
               {options.map((o) => <option key={o} value={o}>{o}</option>)}
-            </MultiSelectControl>
+            </MultiSelect>
           );
         }
         if (type === "multiemail") {
           return <MultiEmailInput {...p} {...placeholderProp} emails={list} onEmails={onChange} draft={draft} onDraft={onDraft} />;
         }
         const inputType = ({ email: "email", phone: "tel", url: "url", number: "number" } as Record<string, string>)[type] ?? "text";
-        return <input {...p} {...placeholderProp} type={inputType} maxLength={inputType === "number" ? undefined : 2000} className="twc-input" value={text} onChange={(e) => onChange(e.target.value)} />;
+        return <Input {...p} {...placeholderProp} type={inputType} maxLength={inputType === "number" ? undefined : 2000} value={text} onChange={(e) => onChange(e.target.value)} />;
       }}
-    </FormField>
+    </Field>
   );
 }
 
@@ -229,15 +218,15 @@ function GuestFields({ guests, onChange, error }: { guests: string[]; onChange: 
       <legend className="twc-label mb-1 max-sm:mb-2">Guests</legend>
       {guests.map((g, i) => (
         <div key={i} className="flex gap-2">
-          <input
-            type="email" aria-label={`Guest ${i + 1} email`} className="twc-input" value={g} maxLength={254} aria-invalid={error ? true : undefined}
+          <Input
+            type="email" aria-label={`Guest ${i + 1} email`} value={g} maxLength={254} aria-invalid={error ? true : undefined}
             onChange={(e) => onChange(guests.map((v, j) => (j === i ? e.target.value : v)))}
           />
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" aria-label={`Remove guest ${i + 1}`} onClick={() => onChange(guests.filter((_, j) => j !== i))}>Remove</button>
+          <Button variant="outline" size="caps" aria-label={`Remove guest ${i + 1}`} onClick={() => onChange(guests.filter((_, j) => j !== i))}>Remove</Button>
         </div>
       ))}
-      {guests.length < MAX_GUESTS && <button type="button" className="twc-btn twc-btn--outline twc-btn--sm w-fit" onClick={() => onChange([...guests, ""])}>Add a guest</button>}
-      {error && <p className="twc-error">{error}</p>}
+      {guests.length < MAX_GUESTS && <Button variant="outline" size="caps" className="w-fit" onClick={() => onChange([...guests, ""])}>Add a guest</Button>}
+      <FieldError announce={false}>{error}</FieldError>
     </fieldset>
   );
 }
@@ -335,23 +324,25 @@ export function BookingForm({ type, start, timeZone, business, state, onBooked, 
   };
   return (
     <form method="post" ref={form} noValidate aria-label="Your details" className="flex flex-col gap-5" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <FormField label="Your name" required error={errors.name}>
-        {(p) => <input {...p} className="twc-input" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />}
-      </FormField>
-      <FormField label="Email" required error={errors.email}>
-        {(p) => <input {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />}
-      </FormField>
+      <Field label="Your name" required error={errors.name} announce={false}>
+        <Input autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="Email" required error={errors.email} announce={false}>
+        <Input type="email" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
+      </Field>
       {type.fields.map((f) => (
         <CustomField key={f.slug} field={f} value={answers[f.slug]} error={errors[f.slug]} onChange={(value) => setAnswers((a) => ({ ...a, [f.slug]: value }))}
           draft={drafts[f.slug]} onDraft={(text) => setDraft(f.slug, text)}
         />
       ))}
-      <FormField label="Notes" error={errors.notes}>
-        {(p) => <textarea {...p} className="twc-input" maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />}
-      </FormField>
+      <Field label="Notes" error={errors.notes} announce={false}>
+        <Textarea maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </Field>
       {type.guestsAllowed && <GuestFields guests={guests} onChange={setGuests} error={errors.guests} />}
-      <p role="status" aria-live="polite" className={problem ? "twc-error" : "sr-only"}>{busy ? "Booking…" : problem}</p>
-      <button type="submit" className="twc-btn w-fit" disabled={busy || booked}>{busy ? "Booking…" : booked ? "Booked" : "Confirm booking"}</button>
+      {problem && <FormAlert>{problem}</FormAlert>}
+      <p role="status" aria-live="polite" className="sr-only">{busy ? "Booking…" : ""}</p>
+      {/* Booked, it stays shut with its check while the page moves on to the booking's own. */}
+      <Button type="submit" className="w-fit" busy={busy} busyLabel="Booking…" done={booked} disabled={booked}>{booked ? "Booked" : "Confirm booking"}</Button>
     </form>
   );
 }
@@ -369,15 +360,15 @@ export function BookingFlow({ type, business }: { type: PublicEventType; busines
   const form = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { if (slot) form.current?.scrollIntoView?.({ block: "nearest" }); }, [slot]);
   // The form she sent goes away with the taken time, and the notice saying why is above the month.
-  const notice = React.useRef<HTMLParagraphElement>(null);
+  const notice = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { if (taken) notice.current?.scrollIntoView?.({ block: "nearest" }); }, [taken]);
   return (
     <div className="flex flex-col gap-8">
       <BookingSummary title={type.title} lengthInMinutes={type.lengthInMinutes} start={slot} timeZone={timeZone ?? "UTC"} />
-      {taken && <p ref={notice} role="alert" className="twc-notice twc-notice--danger scroll-mt-5">That time was just taken. Please pick another.</p>}
+      {taken && <Notice ref={notice} tone="danger" className="scroll-mt-5">That time was just taken. Please pick another.</Notice>}
       {timeZone ? (
         <SlotChooser eventTypeId={type.id} timeZone={timeZone} onTimeZone={setTimeZone} slot={slot} onSlot={(s) => { setSlot(s); if (s) setTaken(false); }} business={business} />
-      ) : <p role="status" className="text-sb-muted">Loading times…</p>}
+      ) : <Loading>Loading times…</Loading>}
       {slot && timeZone && (
         <div ref={form} className="max-w-140 scroll-mt-5">
           <h2 className="twc-h3 mb-4">Your details</h2>
@@ -457,37 +448,38 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
         {booking.hostName && <div className="flex gap-2 max-sm:contents"><dt className="font-medium">With</dt><dd>{booking.hostName}</dd></div>}
         {booking.location && <div className="flex gap-2 max-sm:contents"><dt className="font-medium">Where</dt><dd className="min-w-0 break-words">{booking.location}</dd></div>}
       </dl>
-      <p role="status" aria-live="polite" className={done ? "twc-notice twc-notice--mint" : "sr-only"}>{done}</p>
-      {problem && !confirmCancel && <p role="alert" className="twc-notice twc-notice--danger">{problem}</p>}
+      {/* Always on the page, so what changed is read out as it lands. */}
+      <Notice tone="ok" aria-live="polite" className={done ? undefined : "sr-only"}>{done}</Notice>
+      {problem && !confirmCancel && <Notice tone="danger">{problem}</Notice>}
       {cancelled ? <p>This booking has been cancelled.</p> : ended ? <p>This appointment has passed.</p> : (
         <>
           <div className={PILLS}>
-            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" aria-expanded={panel === "reschedule"} onClick={() => setPanel(panel === "reschedule" ? "none" : "reschedule")}>Reschedule</button>
-            {booking.guestsAllowed && <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" aria-expanded={panel === "guests"} onClick={() => setPanel(panel === "guests" ? "none" : "guests")}>Add guests</button>}
-            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => { setProblem(""); setConfirmCancel(true); }}>Cancel booking</button>
+            <Button variant={panel === "reschedule" ? "primary" : "outline"} size="caps" aria-expanded={panel === "reschedule"} onClick={() => setPanel(panel === "reschedule" ? "none" : "reschedule")}>Reschedule</Button>
+            {booking.guestsAllowed && <Button variant={panel === "guests" ? "primary" : "outline"} size="caps" aria-expanded={panel === "guests"} onClick={() => setPanel(panel === "guests" ? "none" : "guests")}>Add guests</Button>}
+            <Button variant="outline" size="caps" onClick={() => { setProblem(""); setConfirmCancel(true); }}>Cancel booking</Button>
           </div>
           {panel === "reschedule" && (
             <section aria-label="Reschedule" className="flex flex-col gap-4">
               <SlotChooser eventTypeId={booking.eventTypeId} timeZone={timeZone} onTimeZone={setTimeZone} slot={slot} onSlot={setSlot} bookingUid={booking.uid} business={business} />
-              <button
-                ref={move} type="button" className="twc-btn w-fit scroll-mb-5" disabled={!slot || busy}
+              <Button
+                ref={move} className="w-fit scroll-mb-5" busy={busy} busyLabel="Moving…" disabled={!slot && !busy}
                 onClick={() => void run({ action: "reschedule", start: slot }, ({ uid, seatUid }) => void navigate({
                   to: "/booking/$uid", params: { uid }, search: { ...(seatUid ? { seat: seatUid } : {}), moved: 1, ...(business ? { business } : {}) }, replace: true,
                 }).then(() => { setPanel("none"); setSlot(null); setDone("Your booking has moved."); }))}
-              >{busy ? "Moving…" : "Move my booking"}</button>
+              >Move my booking</Button>
             </section>
           )}
           {panel === "guests" && (
             <section aria-label="Add guests" className="flex max-w-140 flex-col gap-4">
               <GuestFields guests={guests} onChange={setGuests} />
-              <button
-                type="button" className="twc-btn w-fit" disabled={busy}
+              <Button
+                className="w-fit" busy={busy} busyLabel="Adding…"
                 onClick={() => {
                   const emails = guests.map((g) => g.trim().toLowerCase()).filter(Boolean);
                   if (!emails.length || emails.some((g) => !isEmail(g))) { setDone(""); return setProblem("Please enter valid guest emails."); }
                   return void run({ action: "guests", guests: emails }, () => { setGuests([""]); setPanel("none"); setDone("Your guests have been added."); onChanged(); });
                 }}
-              >{busy ? "Adding…" : "Add guests"}</button>
+              >Add guests</Button>
             </section>
           )}
         </>
@@ -498,9 +490,9 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
         onClose={() => { setProblem(""); setConfirmCancel(false); }}
         onConfirm={() => void run({ action: "cancel", reason }, () => { setConfirmCancel(false); setDone("Your booking is cancelled."); onChanged(); })}
       >
-        <FormField label="Reason (optional)">
-          {(p) => <textarea {...p} className="twc-input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />}
-        </FormField>
+        <Field label="Reason" optional>
+          <Textarea maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
       </ConfirmDialog>
     </div>
   );

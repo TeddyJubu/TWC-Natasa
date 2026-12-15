@@ -1,9 +1,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CopyButton } from "@/ui";
-import { cn } from "@/index";
-import { fieldClass, mainButton, secondaryButton } from "@/app/layout/app-classes";
-import { InlineError } from "@/app/layout/app-ui";
+import { Button, ButtonAnchor, CopyButton, Field, FormAlert, Input, LoadError } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { errorMessage } from "@/features/account/helpers";
 import { calendarFeedQuery, subscribeLinks, useMintCalendarFeed, useTurnOffCalendarFeed } from "./queries";
@@ -20,7 +17,6 @@ export function CalendarFeed({ userId }: { userId: string }) {
   const mint = useMintCalendarFeed(userId);
   const off = useTurnOffCalendarFeed(userId);
   const inputId = React.useId();
-  const busy = mint.isPending || off.isPending;
   const url = mint.data?.url;
   const on = state.data?.on === true;
 
@@ -39,20 +35,21 @@ export function CalendarFeed({ userId }: { userId: string }) {
         Public and members-only events, kept up to date as your app refreshes. <strong>Anyone with this link can see members’ events</strong>,
         so keep it to yourself. Google may take up to a day to show a change; Apple and Outlook usually check more often.
       </p>
-      {state.isError && <InlineError message="We couldn’t check your calendar link." onRetry={() => state.refetch()} />}
-      {(mint.isError || off.isError) && <p role="alert" className="text-sm text-danger">{errorMessage(mint.error ?? off.error)}</p>}
+      {state.isError && <LoadError message="We couldn’t check your calendar link." onRetry={() => state.refetch()} />}
+      {(mint.isError || off.isError) && <FormAlert>{errorMessage(mint.error ?? off.error)}</FormAlert>}
       {url ? (
         <div className="flex flex-col gap-3">
-          <label htmlFor={inputId} className="air-lbl mb-0">Your private link — shown once, so add it now</label>
-          <div className="flex gap-2">
-            <input id={inputId} readOnly value={url} className={cn(fieldClass, "min-w-0 flex-1")} onFocus={(e) => e.currentTarget.select()} />
-            <CopyButton key={url} value={url}>Copy</CopyButton>
-          </div>
+          <Field id={inputId} label="Your private link — shown once, so add it now">
+            {(p) => (
+              <div className="flex gap-2">
+                <Input {...p} locked value={url} className="min-w-0 flex-1" onFocus={(e) => e.currentTarget.select()} />
+                <CopyButton key={url} value={url}>Copy</CopyButton>
+              </div>
+            )}
+          </Field>
           <div className="flex flex-wrap gap-3">
-            <a className={mainButton} href={subscribeLinks(url).google} target="_blank" rel="noopener noreferrer">
-              Google Calendar<span className="sr-only"> (opens in a new tab)</span>
-            </a>
-            <a className={secondaryButton} href={subscribeLinks(url).webcal}>Apple or Outlook</a>
+            <ButtonAnchor href={subscribeLinks(url).google} newTab>Google Calendar</ButtonAnchor>
+            <ButtonAnchor variant="outline" size="compact" href={subscribeLinks(url).webcal}>Apple or Outlook</ButtonAnchor>
           </div>
         </div>
       ) : on ? (
@@ -63,13 +60,13 @@ export function CalendarFeed({ userId }: { userId: string }) {
       {state.isSuccess && (
         <div className="flex flex-wrap gap-3">
           {!on && !url ? (
-            <button type="button" className={mainButton} disabled={busy} aria-busy={mint.isPending || undefined} onClick={() => void renew()}>
+            <Button busy={mint.isPending} busyLabel="Making your link…" disabled={off.isPending} onClick={() => void renew()}>
               Subscribe to the members’ calendar
-            </button>
+            </Button>
           ) : (
             <>
-              <button type="button" className={secondaryButton} disabled={busy} aria-busy={mint.isPending || undefined} onClick={() => void renew()}>Get a new link</button>
-              <button type="button" className={secondaryButton} disabled={busy} aria-busy={off.isPending || undefined} onClick={() => void turnOff()}>Turn off</button>
+              <Button variant="outline" size="compact" busy={mint.isPending} busyLabel="Making a new link…" disabled={off.isPending} onClick={() => void renew()}>Get a new link</Button>
+              <Button variant="outline" size="compact" busy={off.isPending} busyLabel="Turning off…" disabled={mint.isPending} onClick={() => void turnOff()}>Turn off</Button>
             </>
           )}
         </div>

@@ -4,8 +4,8 @@
 // the page with it unsent asks first.
 import * as React from "react";
 import { cn } from "@/index";
-import { Button, Dialog, DialogClose, DialogPresence } from "@/ui";
-import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { Button, Dialog, DialogClose, DialogPresence, Field, FormAlert, Input, TextButton, Textarea } from "@/ui";
+import { ring } from "@/app/layout/app-classes";
 import { Chip } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -86,9 +86,12 @@ function MonthCell({ m, onAsk, onWithdrawn }: { m: ZoomMonth; onAsk: () => void;
       {m.mine && <Mine mine={m.mine} month={name} onWithdrawn={onWithdrawn} />}
       {!confirmed && !m.mine && <p className={cn("text-[13px]/[1.5] max-sm:text-pretty text-app-muted", bare && "max-sm:hidden")}>{m.waiting ? "Someone has asked to host. You can ask too: the club chooses." : "No host yet."}</p>}
       {ask && (
-        <button type="button" onClick={onAsk} aria-haspopup="dialog" className={cn(confirmed || m.waiting ? secondaryButton : primaryButton, "mt-auto self-start", bare && "max-sm:my-0 max-sm:shrink-0 max-sm:self-center")}>
+        <Button
+          size="compact" variant={confirmed || m.waiting ? "outline" : "primary"} onClick={onAsk} aria-haspopup="dialog"
+          className={cn("mt-auto self-start", bare && "max-sm:my-0 max-sm:shrink-0 max-sm:self-center")}
+        >
           {confirmed ? "Ask to host another" : m.mine ? "Ask again" : "Ask to host"}<span className="sr-only"> in {name}</span>
-        </button>
+        </Button>
       )}
     </li>
   );
@@ -110,13 +113,13 @@ function Mine({ mine, month, onWithdrawn }: { mine: MyZoom; month: string; onWit
           <p className="text-[13px] text-app-muted">{dayName(mine.date, mine.time) ?? "No day in mind"}. We’ll email you the club’s answer.</p>
         </div>
       )}
-      <button
-        type="button" className={cn("air-link max-sm:-mb-2", ring)} disabled={withdraw.isPending}
+      <TextButton
+        className="text-[13.5px] max-sm:-mb-2" disabled={withdraw.isPending} aria-busy={withdraw.isPending || undefined}
         onClick={() => void askConfirm(question, confirmed ? "Step down" : "Withdraw", true).then((yes) => { if (yes) withdraw.mutate({ id: mine.id }, { onSuccess: onWithdrawn }); })}
       >
-        {confirmed ? "I can’t host after all" : "Withdraw my request"}<span className="sr-only"> for {month}</span>
-      </button>
-      {withdraw.isError && <p role="alert" className="text-sm text-danger">{errorMessage(withdraw.error)}</p>}
+        {withdraw.isPending ? (confirmed ? "Stepping down…" : "Withdrawing…") : confirmed ? "I can’t host after all" : "Withdraw my request"}<span className="sr-only"> for {month}</span>
+      </TextButton>
+      {withdraw.isError && <FormAlert>{errorMessage(withdraw.error)}</FormAlert>}
     </div>
   );
 }
@@ -184,25 +187,20 @@ function AskDialog({ month, draft, onDraft, onClose, onSent }: {
         </>
       )}
     >
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-topic`} className="air-lbl">What’s it about?</label>
-        <input id={`${id}-topic`} value={draft.topic} maxLength={TOPIC_MAX} required className={fieldClass} onChange={(e) => set({ topic: e.currentTarget.value })} />
-      </div>
+      <Field id={`${id}-topic`} label="What’s it about?">
+        <Input value={draft.topic} maxLength={TOPIC_MAX} required onChange={(e) => set({ topic: e.currentTarget.value })} />
+      </Field>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="grid min-w-0 gap-1.5">
-          <label htmlFor={`${id}-date`} className="air-lbl">A day you’d like (optional)</label>
-          <input id={`${id}-date`} type="date" value={draft.date} {...monthSpan(month)} required={draft.time !== ""} className={fieldClass} {...dayField} onChange={(e) => set({ date: e.currentTarget.value })} />
-        </div>
-        <div className="grid min-w-0 gap-1.5">
-          <label htmlFor={`${id}-time`} className="air-lbl">New York time (optional)</label>
-          <input id={`${id}-time`} type="time" value={draft.time} className={fieldClass} onChange={(e) => set({ time: e.currentTarget.value })} />
-        </div>
+        <Field id={`${id}-date`} label="A day you’d like (optional)" className="min-w-0">
+          <Input type="date" value={draft.date} {...monthSpan(month)} required={draft.time !== ""} {...dayField} onChange={(e) => set({ date: e.currentTarget.value })} />
+        </Field>
+        <Field id={`${id}-time`} label="New York time (optional)" className="min-w-0">
+          <Input type="time" value={draft.time} onChange={(e) => set({ time: e.currentTarget.value })} />
+        </Field>
       </div>
-      <div className="grid gap-1.5">
-        <label htmlFor={`${id}-note`} className="air-lbl">A note to the club (optional)</label>
-        <textarea id={`${id}-note`} value={draft.note} maxLength={NOTE_MAX} rows={3} aria-describedby={`${id}-hint`} className={fieldClass} onChange={(e) => set({ note: e.currentTarget.value })} />
-        <p id={`${id}-hint`} className="text-xs text-app-muted">Only the club reads this. {[...draft.note].length} of {NOTE_MAX} characters.</p>
-      </div>
+      <Field id={`${id}-note`} label="A note to the club (optional)" hint="Only the club reads this." count={[...draft.note].length} max={NOTE_MAX}>
+        <Textarea value={draft.note} maxLength={NOTE_MAX} rows={3} onChange={(e) => set({ note: e.currentTarget.value })} />
+      </Field>
     </Dialog>
   );
 }

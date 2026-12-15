@@ -2,12 +2,11 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { cn, SelectControl } from "@/index";
+import { cn } from "@/index";
 import { postApi } from "@/app/api";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
-import { dangerButton, fieldClass, linkClass, primaryButton, mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { linkClass, ring } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, Toggle, type ChipTone } from "@/app/layout/app-ui";
-import { Icon } from "@/app/layout/icons";
 import { useNarrow } from "@/app/layout/narrow";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { matchCategory, nextWeekly, rsvpCsv, rsvpTotals, STATUS_LABEL, useAdminBusiness } from "./admin-state";
@@ -21,8 +20,9 @@ import {
   checkEvent, checkEventType, checkRsvp, EVENT_ACCESS, EVENT_ACCESS_LABEL, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
   type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventAccess, type EventAccessKind, type EventMode, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
 } from "./types";
-import { ConfirmDialog, type FilterOption, FilterPills, Pager, QueryGate, Table, useToast } from "@/ui";
-import { FormField } from "./ui";
+import {
+  Button, ButtonLink, ConfirmDialog, CopyButton, Field, FileButton, type FilterOption, FilterPills, FormAlert, Input, Pager, QueryGate, Select, Table, Textarea, useToast,
+} from "@/ui";
 
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
@@ -51,6 +51,11 @@ function useFirstInvalid() {
   return { form, refused: () => setRefusals((n) => n + 1) };
 }
 
+/** Something waiting on the admin, in the pending colour: a draft to publish, a spot to fill, a change to look at. */
+function PendingNote({ alert, className, children }: { alert?: boolean; className?: string; children: React.ReactNode }) {
+  return <div role={alert ? "alert" : "status"} className={cn("twc-pending-note", className)}>{children}</div>;
+}
+
 /** A date on two lines that never break inside: the day over its times, or the start over the end when it runs past midnight. */
 function When({ start, end, timeZone }: { start: string; end: string; timeZone: string }) {
   const text = formatRange(start, end, timeZone, "en-US");
@@ -63,27 +68,21 @@ export function BusinessSwitcher({ value, onChange }: { value?: string; onChange
   const names = useQuery({ ...adminBusinessesQuery, retry: false });
   if (!names.data || names.data.length < 2) return null;
   return (
-    <FormField label="Business" className="max-w-70">
-      {(p) => (
-        <SelectControl {...p} className={fieldClass} value={value ?? names.data[0]} onValueChange={onChange}>
-          {names.data.map((n) => <option key={n} value={n}>{n}</option>)}
-        </SelectControl>
-      )}
-    </FormField>
+    <Field label="Business" className="max-w-70">
+      <Select value={value ?? names.data[0]} onValueChange={onChange}>
+        {names.data.map((n) => <option key={n} value={n}>{n}</option>)}
+      </Select>
+    </Field>
   );
 }
 
+/** Copies the event's public address, and says "Copied" on itself; its width never changes. */
 export function PublicLinkCopy({ slug, title }: { slug: string; title?: string }) {
-  const { toast, toastNode } = useToast();
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(`${window.location.origin}/events/${encodeURIComponent(slug)}`);
-      toast("Link copied", { done: true });
-    } catch {
-      toast("Couldn’t copy. The link is on the event’s public page.");
-    }
-  };
-  return <><button type="button" className={cn(secondaryButton, "whitespace-nowrap")} aria-label={title ? `Copy link to ${title}` : undefined} onClick={() => void copy()}>Copy link</button>{toastNode}</>;
+  return (
+    <CopyButton className="whitespace-nowrap" value={() => `${window.location.origin}/events/${encodeURIComponent(slug)}`} failed="Couldn’t copy. The link is on the event’s public page.">
+      Copy link{title && <span className="sr-only"> to {title}</span>}
+    </CopyButton>
+  );
 }
 
 const VISIBILITY_LABEL: Record<EventVisibility, string> = { draft: "Draft", link: "Link only", members: "Members only", public: "Public" };
@@ -134,7 +133,7 @@ export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[];
       ),
       actions: (
         <>
-          <Link to="/admin/events/$uid" params={{ uid: e.uid }} className={cn(secondaryButton, "whitespace-nowrap")} aria-label={`Open ${e.title}`}>Open</Link>
+          <ButtonLink variant="outline" size="compact" to="/admin/events/$uid" params={{ uid: e.uid }} className="whitespace-nowrap" aria-label={`Open ${e.title}`}>Open</ButtonLink>
           <PublicLinkCopy slug={e.slug} title={e.title} />
         </>
       ),
@@ -189,7 +188,7 @@ export function GatheringsPanel() {
   return (
     <Card
       id="events" title="Events" subtitle="Everything on the calendar"
-      action={<Link to="/admin/events/new" className={cn(primaryButton, "shrink-0")}>New event</Link>}
+      action={<ButtonLink size="compact" to="/admin/events/new" className="shrink-0">New event</ButtonLink>}
     >
       <div className="flex flex-wrap items-end justify-between gap-4 px-4 py-3">
         <FilterPills label="Which events" size="sm" value={tab} onChange={pick} options={[{ value: "upcoming", label: "Upcoming" }, { value: "past", label: "Past" }]} />
@@ -368,73 +367,67 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     return save.mutate(checked.value);
   };
   const text = (key: "title" | "slug" | "coverImageUrl" | "address" | "joinDetails" | "rsvpUrl" | "lumaId" | "memberPrice" | "guestPrice", label: string, hint?: string, required?: boolean) => (
-    <FormField label={label} hint={hint} error={errors[key]} required={required}>
-      {(p) => <input {...p} className={fieldClass} value={d[key]} onChange={(e) => set(key, e.target.value)} />}
-    </FormField>
+    <Field announce={false} label={label} hint={hint} error={errors[key]} required={required}>
+      <Input value={d[key]} onChange={(e) => set(key, e.target.value)} />
+    </Field>
   );
   return (
     <form ref={invalid.form} noValidate aria-label={event ? `Edit ${event.title}` : template ? `Copy of ${template.title}` : "New event"} className={cn("flex flex-col gap-5 py-4 max-sm:pb-0", clearOfBar)} onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {template && !event && <p className="text-sm">A copy of <strong>{template.title}</strong>, a week on. Check the date, then create it; its RSVPs and waitlist stay with the original.</p>}
       {text("title", "Title", undefined, true)}
       {text("slug", "Web address", d.slug ? `/events/${slugify(d.slug)}` : template && !event ? "Made from the title and date when left blank." : "Made from the title when left blank.")}
-      <FormField label="Description" hint="Plain text. Line breaks are kept." error={errors.description}>
-        {(p) => <textarea {...p} className={fieldClass} maxLength={10_000} value={d.description} onChange={(e) => set("description", e.target.value)} />}
-      </FormField>
+      <Field announce={false} label="Description" hint="Plain text. Line breaks are kept." error={errors.description}>
+        <Textarea maxLength={10_000} value={d.description} onChange={(e) => set("description", e.target.value)} />
+      </Field>
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        <FormField label="Starts" required error={errors.startTime}>
-          {(p) => <input {...p} type="datetime-local" className={fieldClass} value={d.start} onChange={(e) => set("start", e.target.value)} />}
-        </FormField>
-        <FormField label="Ends" required error={errors.endTime}>
-          {(p) => <input {...p} type="datetime-local" className={fieldClass} value={d.end} onChange={(e) => set("end", e.target.value)} />}
-        </FormField>
+        <Field announce={false} label="Starts" required error={errors.startTime}>
+          <Input type="datetime-local" value={d.start} onChange={(e) => set("start", e.target.value)} />
+        </Field>
+        <Field announce={false} label="Ends" required error={errors.endTime}>
+          <Input type="datetime-local" value={d.end} onChange={(e) => set("end", e.target.value)} />
+        </Field>
       </div>
-      <FormField label="Time zone" hint="The times above are read in this zone." error={errors.timeZone}>
-        {(p) => <SelectControl {...p} className={fieldClass} value={d.timeZone} onValueChange={(zone) => set("timeZone", zone)}>{zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}</SelectControl>}
-      </FormField>
-      <FormField label="How people come" error={errors.mode}>
-        {(p) => (
-          <SelectControl {...p} className={fieldClass} value={d.mode} onValueChange={(mode) => set("mode", mode as EventMode)}>
+      <Field announce={false} label="Time zone" hint="The times above are read in this zone." error={errors.timeZone}>
+        <Select value={d.timeZone} onValueChange={(zone) => set("timeZone", zone)}>{zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}</Select>
+      </Field>
+      <Field announce={false} label="How people come" error={errors.mode}>
+        <Select value={d.mode} onValueChange={(mode) => set("mode", mode as EventMode)}>
             <option value="in_person">In person</option>
             <option value="online">Online</option>
             <option value="hybrid">In person and online</option>
-          </SelectControl>
-        )}
-      </FormField>
+          </Select>
+      </Field>
       {base && !base.placeKept && base.location && (
         <p className="text-sm">Filled in from its old location, “{base.location}”. Check these before you save: what you save here is what visitors are shown.</p>
       )}
       {d.mode !== "online" && text("address", "Address", "Shown to everyone, with a map link.", d.mode === "hybrid")}
       {d.mode !== "in_person" && text("joinDetails", "Joining details", "The call’s link or dial-in. Only members, admins and guests who RSVP Going or Maybe get it.")}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        <FormField label="Category" hint={known.length ? "Pick one in use, or type a new one." : undefined} error={errors.category}>
+        <Field announce={false} label="Category" hint={known.length ? "Pick one in use, or type a new one." : undefined} error={errors.category}>
           {(p) => (
             <>
-              <input {...p} list={listId} autoComplete="off" className={fieldClass} value={d.category} onChange={(e) => set("category", e.target.value)} />
+              <Input {...p} list={listId} autoComplete="off" value={d.category} onChange={(e) => set("category", e.target.value)} />
               <datalist id={listId}>{known.map((c) => <option key={c} value={c} />)}</datalist>
             </>
           )}
-        </FormField>
-        <FormField label="Capacity" hint="Blank means unlimited." error={errors.capacity}>
-          {(p) => <input {...p} type="number" min={1} className={fieldClass} value={d.capacity} onChange={(e) => set("capacity", e.target.value)} />}
-        </FormField>
+        </Field>
+        <Field announce={false} label="Capacity" hint="Blank means unlimited." error={errors.capacity}>
+          <Input type="number" min={1} value={d.capacity} onChange={(e) => set("capacity", e.target.value)} />
+        </Field>
       </div>
       {text("coverImageUrl", "Cover image address", "An https:// image link, or upload one below.")}
       <CoverUpload onUploaded={(url) => set("coverImageUrl", url)} />
-      <FormField label="Who can see it" hint={VISIBILITY_HINT[d.visibility]} error={errors.visibility}>
-        {(p) => (
-          <SelectControl {...p} className={fieldClass} value={d.visibility} onValueChange={(v) => set("visibility", v as EventVisibility)}>
+      <Field announce={false} label="Who can see it" hint={VISIBILITY_HINT[d.visibility]} error={errors.visibility}>
+        <Select value={d.visibility} onValueChange={(v) => set("visibility", v as EventVisibility)}>
             {EVENT_VISIBILITIES.map((v) => <option key={v} value={v}>{VISIBILITY_LABEL[v]}</option>)}
-          </SelectControl>
-        )}
-      </FormField>
-      <FormField label="Who it’s for" hint={ACCESS_HINT[d.access]} error={errors.access}>
-        {(p) => (
-          <SelectControl {...p} className={fieldClass} value={d.access} onValueChange={(v) => set("access", v as EventAccessKind | "")}>
+          </Select>
+      </Field>
+      <Field announce={false} label="Who it’s for" hint={ACCESS_HINT[d.access]} error={errors.access}>
+        <Select value={d.access} onValueChange={(v) => set("access", v as EventAccessKind | "")}>
             <option value="">Not said</option>
             {EVENT_ACCESS.map((k) => <option key={k} value={k}>{EVENT_ACCESS_LABEL[k]}</option>)}
-          </SelectControl>
-        )}
-      </FormField>
+          </Select>
+      </Field>
       {d.access === "ticketed" && (
         <>
           {text("memberPrice", "Member price", "Such as 30 or $12.50, or as it should read. Leave it blank and no member price is shown.")}
@@ -443,23 +436,21 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
           <Toggle label="Sell tickets online" description="Members and guests buy a ticket here with a card, and buying it is their RSVP. Each price must be an amount. Until card payments are switched on, the page still says “Tickets open soon”." checked={d.online} onCheckedChange={(on) => { set("online", on); if (on) set("atDoor", false); }} />
         </>
       )}
-      <FormField label="Where people RSVP" hint={d.rsvpPlace === "site" ? "On the event’s page here." : `The event’s page links there. If the time or place changes, change it on ${RSVP_PLACE_NAME[d.rsvpPlace]} too.`}>
-        {(p) => (
-          <SelectControl {...p} className={fieldClass} value={d.rsvpPlace} onValueChange={(v) => set("rsvpPlace", v as RsvpPlace | "site")}>
+      <Field label="Where people RSVP" hint={d.rsvpPlace === "site" ? "On the event’s page here." : `The event’s page links there. If the time or place changes, change it on ${RSVP_PLACE_NAME[d.rsvpPlace]} too.`}>
+        <Select value={d.rsvpPlace} onValueChange={(v) => set("rsvpPlace", v as RsvpPlace | "site")}>
             <option value="site">On this site</option>
             {RSVP_PLACES.map((place) => <option key={place} value={place}>{RSVP_PLACE_NAME[place]}</option>)}
-          </SelectControl>
-        )}
-      </FormField>
+          </Select>
+      </Field>
       {d.rsvpPlace !== "site" && (
         <>
           {text("rsvpUrl", `${RSVP_PLACE_NAME[d.rsvpPlace]} RSVP link`, "The event’s https:// link.", true)}
           {d.rsvpPlace === "luma" && text("lumaId", "Luma embed code", "Optional. Paste Luma’s embed code or event ID (evt-…) and people can answer without leaving the page.")}
           {d.visibility === "members" && <p className="text-sm">Anyone with the {RSVP_PLACE_NAME[d.rsvpPlace]} link can open it there: it doesn’t know who is a member.</p>}
           {event && !event.rsvp && event.goingCount + event.maybeCount + (event.waiting ?? 0) > 0 && (
-            <p role="status" className="border border-ink bg-app-pending px-3 py-2 text-sm text-ink">
+            <PendingNote className="text-sm">
               {event.goingCount} going, {event.maybeCount} maybe and {event.waiting ?? 0} on the waitlist already answered here. Nothing is moved or deleted, and they aren’t told: ask them to RSVP on {RSVP_PLACE_NAME[d.rsvpPlace]}.
-            </p>
+            </PendingNote>
           )}
         </>
       )}
@@ -468,13 +459,13 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
           stops it right above. `bg-`: a Card's rows take the side padding off a form's direct children without one. */}
       <div className="flex flex-col items-start gap-5 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-5 max-sm:gap-3 max-sm:border-t max-sm:border-ink max-sm:bg-sb-ground max-sm:px-5 max-sm:py-4">
         {moved && (
-          <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
+          <PendingNote alert className="w-full">
             <p className="text-sm"><strong>This event changed since you opened it.</strong> What you typed is still here, and saving it would undo that change. Copy anything you want to keep, then load the latest.</p>
-            <button type="button" className={secondaryButton} onClick={loadLatest}>Load the latest</button>
-          </div>
+            <Button variant="outline" size="compact" onClick={loadLatest}>Load the latest</Button>
+          </PendingNote>
         )}
-        {save.isError && !moved && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
-        <button type="submit" className={mainButton} disabled={save.isPending || moved}>{save.isPending ? "Saving…" : event ? "Save changes" : d.visibility === "draft" ? "Save draft" : "Create and publish"}</button>
+        {save.isError && !moved && <FormAlert className="w-full">{messageOf(save.error)}</FormAlert>}
+        <Button type="submit" busy={save.isPending} busyLabel="Saving…" disabled={moved}>{event ? "Save changes" : d.visibility === "draft" ? "Save draft" : "Create and publish"}</Button>
       </div>
       {toastNode}
     </form>
@@ -508,20 +499,16 @@ function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
     }
     return undefined;
   };
-  // The native input stays (hidden to the eye, not to a keyboard or a screen reader) inside the outline pill that opens it.
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <label className={cn(secondaryButton, "cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-app-accent has-[:disabled]:cursor-default has-[:disabled]:opacity-50")}>
-          <Icon name="image" className="size-3.75" />Upload a cover
-          <input id={id} type="file" accept={COVER_TYPES.join(",")} aria-describedby={`${id}-hint`} disabled={state.busy} className="sr-only" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
-        </label>
+        <FileButton id={id} label="Upload a cover" busy={state.busy} busyLabel="Uploading…" accept={COVER_TYPES.join(",")} aria-describedby={`${id}-hint`} onFiles={([file]) => void pick(file)} />
         {state.name && <span className="min-w-0 text-sm font-medium break-all">{state.name}</span>}
       </div>
       <p id={`${id}-hint`} role="status" className="twc-hint">
         {state.busy ? "Uploading…" : state.name ? "Uploaded. Save to use it." : "JPG, PNG or WebP. It’s stored on this site."}
       </p>
-      {state.error && <p role="alert" className="text-sm text-danger">{state.error}</p>}
+      {state.error && <FormAlert>{state.error}</FormAlert>}
     </div>
   );
 }
@@ -536,14 +523,14 @@ export function PublishBar({ event, business }: { event: AdminCalEvent; business
   });
   if (event.visibility !== "draft" || event.status === "CANCELLED") return null;
   return (
-    <div role="status" className="flex flex-wrap items-center justify-between gap-3 border border-ink bg-app-pending px-4 py-3 text-ink">
+    <PendingNote>
       <p className="text-sm"><strong>Not published.</strong> It isn’t on the calendar or in search, and only admins can open it.</p>
       <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
-        <button type="button" className={secondaryButton} disabled={publish.isPending} onClick={() => publish.mutate("members")}>Publish to members only</button>
-        <button type="button" className={mainButton} disabled={publish.isPending} onClick={() => publish.mutate("public")}>{publish.isPending ? "Publishing…" : "Publish"}</button>
+        <Button variant="outline" size="compact" busy={publish.isPending && publish.variables === "members"} busyLabel="Publishing…" disabled={publish.isPending && publish.variables !== "members"} onClick={() => publish.mutate("members")}>Publish to members only</Button>
+        <Button busy={publish.isPending && publish.variables === "public"} busyLabel="Publishing…" disabled={publish.isPending && publish.variables !== "public"} onClick={() => publish.mutate("public")}>Publish</Button>
       </div>
-      {publish.isError && <p role="alert" className="w-full text-sm text-danger">{messageOf(publish.error)}</p>}
-    </div>
+      {publish.isError && <FormAlert className="w-full">{messageOf(publish.error)}</FormAlert>}
+    </PendingNote>
   );
 }
 
@@ -568,7 +555,7 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
   const emails = !ended && !nobody;
   return (
     <>
-      {!gone && <button type="button" className={cn(dangerButton, "air-btn--sm max-sm:bg-transparent max-sm:text-danger")} onClick={() => setOpen(true)}>Cancel event</button>}
+      {!gone && <Button variant="danger" size="compact" className="max-sm:bg-transparent max-sm:text-danger" onClick={() => setOpen(true)}>Cancel event</Button>}
       <ConfirmDialog
         form open={open} title={`Cancel ${event.title}?`} confirmLabel={emails ? "Cancel and email" : "Cancel event"} cancelLabel="Keep it" danger busy={cancel.isPending}
         onClose={() => setOpen(false)} onConfirm={() => cancel.mutate()} error={cancel.isError && messageOf(cancel.error)}
@@ -577,9 +564,9 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
         {event.rsvp && <p>Guests on {RSVP_PLACE_NAME[event.rsvp.place]} must be told there.</p>}
         {event.access?.online && <p>Every ticket paid online is refunded in full, and its email says so.</p>}
         {emails && (
-          <FormField label="A note for them (optional)" hint="Everyone going, maybe or on the waitlist gets an email saying it’s cancelled, with this note.">
-            {(p) => <textarea {...p} className={fieldClass} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}
-          </FormField>
+          <Field label="A note for them (optional)" hint="Everyone going, maybe or on the waitlist gets an email saying it’s cancelled, with this note.">
+            <Textarea maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+          </Field>
         )}
       </ConfirmDialog>
       {toastNode}
@@ -610,16 +597,16 @@ export function AddRsvpDialog({ event, business }: { event: AdminCalEvent; busin
   };
   return (
     <>
-      <button type="button" className={primaryButton} onClick={() => setOpen(true)}>Add an RSVP</button>
+      <Button size="compact" onClick={() => setOpen(true)}>Add an RSVP</Button>
       <ConfirmDialog form open={open} title="Add an RSVP" confirmLabel="Add RSVP" cancelLabel="Close" busy={add.isPending} error={add.isError && messageOf(add.error)} onClose={() => setOpen(false)} onConfirm={submit}>
         <p className="text-sm">An email that already answered is updated.</p>
-        <FormField label="Name" required error={errors.name}>{(p) => <input {...p} className={fieldClass} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />}</FormField>
-        <FormField label="Email" required error={errors.email}>{(p) => <input {...p} type="email" className={fieldClass} value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} />}</FormField>
-        <FormField label="Answer">
-          {(p) => <SelectControl {...p} className={fieldClass} value={v.status} onValueChange={(status) => setV({ ...v, status: status as RsvpStatus })}>{RSVP_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}</SelectControl>}
-        </FormField>
-        <FormField label="Guests" error={errors.plusOnes}>{(p) => <input {...p} type="number" min={0} max={MAX_PLUS_ONES} className={fieldClass} value={v.plusOnes} onChange={(e) => setV({ ...v, plusOnes: e.target.value })} />}</FormField>
-        <FormField label="Note" error={errors.note}>{(p) => <textarea {...p} className={fieldClass} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} />}</FormField>
+        <Field label="Name" required error={errors.name}><Input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>
+        <Field label="Email" required error={errors.email}><Input type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} /></Field>
+        <Field label="Answer">
+          <Select value={v.status} onValueChange={(status) => setV({ ...v, status: status as RsvpStatus })}>{RSVP_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}</Select>
+        </Field>
+        <Field label="Guests" error={errors.plusOnes}><Input type="number" min={0} max={MAX_PLUS_ONES} value={v.plusOnes} onChange={(e) => setV({ ...v, plusOnes: e.target.value })} /></Field>
+        <Field label="Note" error={errors.note}><Textarea value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} /></Field>
       </ConfirmDialog>
     </>
   );
@@ -648,15 +635,13 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
       {event.rsvp && <p className="px-4 pt-3 text-sm">People RSVP on {RSVP_PLACE_NAME[event.rsvp.place]}. This list is who answered here before.</p>}
       {/* Stacked, nothing to filter or download is no row of controls. */}
       {(!narrow || rows.length > 0) && <div className="flex flex-wrap items-end justify-between gap-3 px-4 py-3">
-        <FormField label="Show" className="max-w-50">
-          {(p) => (
-            <SelectControl {...p} className={fieldClass} value={filter} onValueChange={(next) => setFilter(next as RsvpStatus | "ALL")}>
+        <Field label="Show" className="max-w-50">
+          <Select value={filter} onValueChange={(next) => setFilter(next as RsvpStatus | "ALL")}>
               <option value="ALL">Everyone ({rows.length})</option>
               {RSVP_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-            </SelectControl>
-          )}
-        </FormField>
-        <button type="button" className={secondaryButton} disabled={!shown.length} onClick={download}>Download CSV</button>
+            </Select>
+        </Field>
+        <Button variant="outline" size="compact" disabled={!shown.length} onClick={download}>Download CSV</Button>
       </div>}
       <QueryGate query={rsvps} what="RSVPs" problem={messageOf(rsvps.error)}>{!shown.length ? <Nothing narrow={narrow}>No RSVPs here yet.</Nothing>
         : narrow ? (
@@ -707,11 +692,11 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
   return (
     <Card title="Waitlist" subtitle={rows.length ? `${rows.length} waiting, first come first` : "Nobody is waiting"}>
       {rows.length > 0 && spotForWaitlist({ ...event, waiting: rows.length }) && (
-        <p role="status" className="mx-4 mt-3 max-sm:mx-0 border border-ink bg-app-pending px-3 py-2 text-sm text-ink">
+        <PendingNote className="mx-4 mt-3 text-sm max-sm:mx-0">
           {event.spotsLeft === 1 ? "A spot is open." : `${event.spotsLeft} spots are open.`} Add the first in line as going, then let her know.
-        </p>
+        </PendingNote>
       )}
-      {add.isError && <p role="alert" className="px-4 pt-3 text-sm text-danger">{messageOf(add.error)}</p>}
+      {add.isError && <FormAlert className="mx-4 mt-3">{messageOf(add.error)}</FormAlert>}
       <QueryGate query={list} what="the waitlist" problem={messageOf(list.error)}>{!rows.length ? <Nothing narrow={narrow}>When the event is full, people can join the waitlist from its page.</Nothing>
         : (
           <ol role="list" className="flex flex-col">
@@ -726,9 +711,12 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
                   <span className="text-sm text-app-muted max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-3">{new Date(r.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</span>
                 </span>
                 {!event.rsvp && (
-                  <button type="button" className={secondaryButton} disabled={add.isPending} onClick={() => add.mutate({ name: r.name, email: r.email })}>
+                  <Button
+                    variant="outline" size="compact" busy={add.isPending && add.variables?.email === r.email} busyLabel="Adding…"
+                    disabled={add.isPending && add.variables?.email !== r.email} onClick={() => add.mutate({ name: r.name, email: r.email })}
+                  >
                     Add as going<span className="sr-only">: {r.name}</span>
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}
@@ -817,18 +805,18 @@ export function EventTypeEditor({ type, business, onDone }: { type?: EditableEve
   };
   return (
     <form ref={invalid.form} tabIndex={-1} noValidate aria-label={type ? `Edit ${type.title}` : "New appointment type"} className="flex flex-col gap-4 border-t border-app-rule py-4 outline-none" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <FormField label="Title" required error={errors.title}>{(p) => <input {...p} className={fieldClass} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} />}</FormField>
-      <FormField label="Web address" hint={`/book/${slugify(v.slug || v.title) || "…"}`} error={errors.slug}>{(p) => <input {...p} className={fieldClass} value={v.slug} onChange={(e) => setV({ ...v, slug: e.target.value })} />}</FormField>
-      <FormField label="Description">{(p) => <textarea {...p} className={fieldClass} maxLength={2000} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} />}</FormField>
+      <Field announce={false} label="Title" required error={errors.title}><Input value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} /></Field>
+      <Field announce={false} label="Web address" hint={`/book/${slugify(v.slug || v.title) || "…"}`} error={errors.slug}><Input value={v.slug} onChange={(e) => setV({ ...v, slug: e.target.value })} /></Field>
+      <Field label="Description"><Textarea maxLength={2000} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} /></Field>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField label="Length (minutes)" required error={errors.lengthInMinutes}>{(p) => <input {...p} type="number" min={5} max={720} className={fieldClass} value={v.lengthInMinutes} onChange={(e) => setV({ ...v, lengthInMinutes: e.target.value })} />}</FormField>
-        <FormField label="Seats per time" hint="Blank for one-to-one." error={errors.seatsPerSlot}>{(p) => <input {...p} type="number" min={1} className={fieldClass} value={v.seatsPerSlot} onChange={(e) => setV({ ...v, seatsPerSlot: e.target.value })} />}</FormField>
+        <Field announce={false} label="Length (minutes)" required error={errors.lengthInMinutes}><Input type="number" min={5} max={720} value={v.lengthInMinutes} onChange={(e) => setV({ ...v, lengthInMinutes: e.target.value })} /></Field>
+        <Field announce={false} label="Seats per time" hint="Blank for one-to-one." error={errors.seatsPerSlot}><Input type="number" min={1} value={v.seatsPerSlot} onChange={(e) => setV({ ...v, seatsPerSlot: e.target.value })} /></Field>
       </div>
       {v.seatsPerSlot && <Toggle label="Show seats left" description="Visitors see how many seats remain." checked={v.showAvailabilityCount} onCheckedChange={(on) => setV({ ...v, showAvailabilityCount: on })} />}
-      {save.isError && <p role="alert" className="twc-error">{messageOf(save.error)}</p>}
+      {save.isError && <FormAlert>{messageOf(save.error)}</FormAlert>}
       <div className="flex gap-2">
-        <button type="submit" className={primaryButton} disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</button>
-        <button type="button" className={secondaryButton} onClick={onDone}>Close</button>
+        <Button type="submit" size="compact" busy={save.isPending} busyLabel="Saving…">Save</Button>
+        <Button variant="outline" size="compact" onClick={onDone}>Close</Button>
       </div>
     </form>
   );
@@ -841,7 +829,7 @@ function EventTypesCard({ business }: { business?: string }) {
   const types = useQuery({ ...adminCalEventTypesQuery(business), retry: false });
   const [editing, setEditing] = React.useState<EditableEventType | "new" | null>(null);
   return (
-    <Card title="Appointment types" subtitle={"What people can book at\u00a0/book"} action={<button type="button" className={primaryButton} onClick={() => setEditing("new")}>New type</button>}>
+    <Card title="Appointment types" subtitle={"What people can book at\u00a0/book"} action={<Button size="compact" onClick={() => setEditing("new")}>New type</Button>}>
       <QueryGate query={types} what="appointment types" problem={messageOf(types.error)}>{(list) => !list.length ? <div className="p-4"><EmptySlot icon="calendar">No appointment types yet.</EmptySlot></div>
         : (
           <ul>
@@ -850,7 +838,7 @@ function EventTypesCard({ business }: { business?: string }) {
                 <span className="min-w-0"><span className="font-display text-lg">{t.title}</span> <span className="text-sm wrap-anywhere text-app-muted max-lg:block">/book/{t.slug} · {t.lengthInMinutes} min{t.seatsPerSlot ? ` · ${t.seatsPerSlot} seats` : ""}</span></span>
                 <span className="flex items-center gap-2 max-lg:flex-col max-lg:items-start max-lg:gap-3">
                   {(unbookable(t) || t.hidden) && <span className="flex flex-wrap gap-2">{unbookable(t) && <Chip tone="no">Required number field can’t be booked</Chip>}{t.hidden && <Chip>Hidden</Chip>}</span>}
-                  <button type="button" className={secondaryButton} aria-label={`Edit ${t.title}`} onClick={() => setEditing(t)}>Edit</button>
+                  <Button variant="outline" size="compact" aria-label={`Edit ${t.title}`} onClick={() => setEditing(t)}>Edit</Button>
                 </span>
               </li>
             ))}

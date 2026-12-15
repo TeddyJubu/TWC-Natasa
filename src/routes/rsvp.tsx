@@ -1,11 +1,12 @@
 import * as React from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Refusal } from "@/app/refusal";
 import { EventDateTime } from "@/features/cal/events-ui";
 import { changeGuestRsvp, keepChangedRsvp, readGuestRsvp } from "@/features/cal/queries";
 import { RsvpStatusSelector, WhereToJoin } from "@/features/cal/rsvp";
 import type { GuestRsvpView, RsvpStatus } from "@/features/cal/types";
+import { Button, Loading, Notice, TextLink } from "@/ui";
 
 // A guest's own link to her RSVP (task E-15b; owner's answer to question 10), emailed with each answer she gives, its
 // token in the fragment so it reaches no log. It shows her answer and, while she is coming, how to join; a change uses
@@ -91,8 +92,8 @@ function GuestRsvpPage() {
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
         <span className="twc-eyebrow">Your RSVP</span>
         <h1 className="twc-h2">{view ? view.event.title : "Your RSVP"}</h1>
-        {state.at === "checking" && <p role="status">Opening your link…</p>}
-        {state.at === "gone" && <p role="alert" className="twc-notice twc-notice--danger">{state.message}</p>}
+        {state.at === "checking" && <Loading>Opening your link…</Loading>}
+        {state.at === "gone" && <Notice tone="danger">{state.message}</Notice>}
         {view && <EventDateTime event={view.event} />}
         {state.at === "open" && (
           <>
@@ -103,10 +104,8 @@ function GuestRsvpPage() {
             {state.view.event.status === "CANCELLED" ? <p>This event has been cancelled.</p> : (
               <form method="post" noValidate className="flex flex-col gap-4" aria-label="Change your RSVP" onSubmit={(e) => void change(e)}>
                 <RsvpStatusSelector value={status} onChange={(s) => { setStatus(s); setProblem(null); }} disabled={busy} />
-                {problem && <p role="alert" className="twc-notice twc-notice--danger">{problem}</p>}
-                <button type="submit" className="twc-btn w-fit" disabled={busy || status === state.view.rsvp?.status}>
-                  {busy ? "Sending…" : "Change my RSVP"}
-                </button>
+                {problem && <Notice tone="danger">{problem}</Notice>}
+                <Button type="submit" className="w-fit" busy={busy} busyLabel="Sending…" disabled={!busy && status === state.view.rsvp?.status}>Change my RSVP</Button>
                 <p className="text-sm">This link changes your answer once; we’ll email you a new one with the change.</p>
               </form>
             )}
@@ -119,9 +118,9 @@ function GuestRsvpPage() {
           </div>
         )}
         {view && !view.membersOnly && (
-          <Link to="/events/$slug" params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-link twc-hit w-fit">
+          <TextLink look="quiet" to="/events/$slug" params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-hit w-fit">
             See the event
-          </Link>
+          </TextLink>
         )}
       </main>
       <AppFooter />
