@@ -1,0 +1,15 @@
+/* TextLink, TextAnchor, TextButton and FileButton's `tool` look (src/ui/link.tsx): a link that stands alone in a row of the
+   signed-in tools, cobalt words at 13.5px (ink on a colour field, where `.air` turns the accent ink). `.air-link` is its
+   old name, still worn by pages' own markup until each moves over; `.twc-hit` (twc.css) makes it 44px to a finger. */
+.air-link {
+  border-radius: 2px; color: var(--color-app-accent); font-size: 13.5px; font-weight: 600;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px;
+  transition: color var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-fast) var(--ui-ease);
+}
+@media (hover: hover) { .air-link:hover:not(:disabled, [aria-disabled="true"]) { text-decoration-thickness: 2px; } }
+/* Pressed: the line thickens and the words go ink for the instant the finger is down, so a tap is seen. */
+.air-link:active:not(:disabled, [aria-disabled="true"]) { color: var(--color-sb-ink); text-decoration-thickness: 2px; transition-duration: var(--ui-dur-press); }
+.air-link:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+.air-link:is(:disabled, [aria-disabled="true"]), label.air-link:has(:disabled) { opacity: var(--ui-disabled); cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) { .air-link { transition: none; } }
+@media (forced-colors: active) { .air-link { color: LinkText; } }
