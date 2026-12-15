@@ -75,5 +75,5 @@ export function FilterPills<T extends string | number | undefined>({ label, labe
   const mark = <span aria-hidden className="ui-slide" />;
   return name
     ? <fieldset ref={row} className={cls}><legend className="sr-only">{label}</legend>{inner}{mark}</fieldset>
-    : <div ref={row} role="group" aria-label={label} aria-labelledby={labelledBy} onKeyDown={moveAlong} className={cls}>{inner}{mark}</div>;
+    : <div ref={row} role="group" aria-label={label} aria-labelledby={labelledBy} onKeyDown={(e) => moveAlong(e, look === "list")} className={cls}>{inner}{mark}</div>;
 }

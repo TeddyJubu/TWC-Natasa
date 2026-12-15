@@ -51,12 +51,13 @@ export function useSlide(ref: React.RefObject<HTMLElement | null>, name?: string
 }
 
 /** Left and Right (Up and Down too in a column), Home and End move between a row's choices; Tab still stops at each. */
-export function moveAlong(e: React.KeyboardEvent<HTMLElement>) {
+/** Arrow keys between a row's choices: ←/→ on a row, ↑/↓ only on a list that runs down, so a row never takes the page's scroll keys. */
+export function moveAlong(e: React.KeyboardEvent<HTMLElement>, down = false) {
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const all = [...e.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]")];
   const at = all.indexOf(e.target as HTMLElement);
   if (at < 0) return;
-  const to = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[e.key];
+  const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: all.length - 1, ...(down && { ArrowDown: at + 1, ArrowUp: at - 1 }) }[e.key];
   if (to === undefined) return;
   e.preventDefault();
   all[(to + all.length) % all.length]!.focus();
