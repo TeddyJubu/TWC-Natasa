@@ -314,7 +314,8 @@ describe("/ (home) structure", () => {
     // As the event page's RSVP panel answers: tickets on sale are bought, not yet on sale is no RSVP and no waitlist.
     const ticketed = (more: object) => ({ kind: "ticketed" as const, memberPrice: "$20", guestPrice: "$30", ...more });
     expect(card({ title: "Supper", access: ticketed({ online: true }) }).go).toBe("Tickets");
-    expect(card({ title: "Supper", access: ticketed({}), capacity: 4, spotsLeft: 0 })).toMatchObject({ go: "Details", note: null });
+    expect(card({ title: "Supper", access: ticketed({ online: true }), capacity: 20, spotsLeft: 0 })).toMatchObject({ go: "Details", note: "Sold out" });
+    expect(card({ title: "Supper", access: ticketed({}), capacity: 4, spotsLeft: 0 })).toMatchObject({ go: "Details", note: "Sold out" });
     expect(card({ title: "Supper", access: ticketed({ atDoor: true }), capacity: 4, spotsLeft: 0 })).toMatchObject({ go: "Waitlist", note: "Full: see the waitlist" });
     expect(card({ title: "Supper", access: ticketed({ online: true }), status: "CANCELLED" })).toMatchObject({ go: "Details", note: "Cancelled" });
   });

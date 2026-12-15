@@ -91,7 +91,8 @@ export function hoursOf(e: Pick<CalEvent, "startTime" | "endTime" | "timeZone">)
  *  a ticketed event not yet on sale (and not paid at the door) takes no RSVP and has no waitlist, so it says Details. */
 function goOf(e: CalEvent): { go: string; ticketed: boolean } {
   if (e.status === "CANCELLED") return { go: "Details", ticketed: false };
-  if (ticketsOnSale(e.access)) return { go: "Tickets", ticketed: true };
+  // Sold out: checkout refuses a new ticket, so the card doesn't offer one.
+  if (ticketsOnSale(e.access)) return { go: isFull(e) ? "Details" : "Tickets", ticketed: true };
   if (ticketsSoon(e.access)) return { go: "Details", ticketed: true };
   return { go: isFull(e) ? "Waitlist" : "RSVP", ticketed: false };
 }
@@ -101,7 +102,7 @@ export function programCard(e: CalEvent): ProgramCard {
   const month = new Intl.DateTimeFormat("en-US", { timeZone: e.timeZone, month: "short" }).format(new Date(e.startTime));
   return {
     ...r, day: `${r.date} ${month}`, short: con === "all" ? "All" : con?.short, hours: hoursOf(e), go,
-    // A ticketed event's page has no waitlist, so the card doesn't send her to one.
-    note: ticketed && r.note !== "Cancelled" ? null : r.note,
+    // A ticketed event's page has no waitlist, so the card doesn't send her to one: a full one is simply sold out.
+    note: ticketed && r.note !== "Cancelled" ? (isFull(e) ? "Sold out" : null) : r.note,
   };
 }
