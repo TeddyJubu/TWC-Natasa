@@ -12,6 +12,7 @@ let world: World;
 let admin: Page;
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
+test.afterEach(async () => { await admin?.setViewportSize({ width: 1280, height: 900 }); });
 test.beforeAll(async ({ browser }) => {
   world = await startWorld();
   world.sql("insert into user_roles (user_id, role) values (?, 'admin') on conflict do nothing", world.member(3).id);
@@ -39,7 +40,11 @@ const go = async (page: Page, path: string) => {
   expect(answer?.status(), path).toBe(200);
 };
 /** Her row group on All members (her row, and her Details and Notes across the table under it), found by the page's own search. */
+// The members card shows its table only when it has room for the seven columns (936px: a window over about 1340px);
+// narrower, the same members are stacked rows. These flows read the table's cells, so they open it on a wide window.
+const WIDE = { width: 1440, height: 900 };
 async function memberRow(name: string) {
+  await admin.setViewportSize(WIDE);
   await go(admin, "/admin/members");
   await admin.getByRole("searchbox", { name: "Search all members" }).fill(name);
   const row = admin.getByRole("table", { name: "Every member profile" }).getByRole("rowgroup").filter({ has: admin.getByRole("rowheader", { name, exact: true }) });
