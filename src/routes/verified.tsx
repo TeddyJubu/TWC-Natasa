@@ -1,11 +1,11 @@
 import * as React from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ConstellationLogo, cn } from "@/index";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
-import { AuthFrame, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
+import { AuthFrame, authCard, authEyebrow, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
-import { FormAlert, Notice } from "@/ui";
+import { Button, ButtonLink, Field, FormAlert, Input, Notice, TextLink } from "@/ui";
 import { viewerQuery } from "@/features/members/queries";
 
 const CONFIRMED_TITLE = "Email Confirmed — The Women’s Collective";
@@ -61,10 +61,10 @@ function Confirmed() {
           ? "Your email is verified. Your account shows where your application stands."
           : viewer.isSuccess ? "Your email is verified. Open your account to finish your profile — it stays private until you choose to show it." : "Your email is verified."}
       </p>
-      <Link to="/account" className="twc-btn mt-1 w-full">{declined ? "Go to my account" : "Open my account"} <Icon name="arrow" className="twc-arrow" /></Link>
+      <ButtonLink to="/account" className="mt-1 w-full">{declined ? "Go to my account" : "Open my account"} <Icon name="arrow" className="twc-arrow" /></ButtonLink>
       {declined
-        ? <Link to="/contact" className={slink}>Have a question? Contact us</Link>
-        : <Link to="/join" className={slink}>Haven’t applied yet? Start your application</Link>}
+        ? <TextLink to="/contact" className="twc-hit text-sm">Have a question? Contact us</TextLink>
+        : <TextLink to="/join" className="twc-hit text-sm">Haven’t applied yet? Start your application</TextLink>}
     </div>
   );
 }
@@ -90,17 +90,16 @@ function Resend() {
       <h1 className={authH}>This link has run its course.</h1>
       <p className="twc-lede">Confirmation links only work once and expire after a while. Pop in your email and we’ll send a fresh one.</p>
       <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
-        <div className="twc-field">
-          <label htmlFor="email">Email</label>
-          <input id="email" name="email" type="email" required autoComplete="email" className="twc-input" aria-describedby={failed ? "resend-error" : undefined} />
-        </div>
+        <Field id="email" label="Email">
+          <Input name="email" type="email" required autoComplete="email" aria-describedby={failed ? "resend-error" : undefined} />
+        </Field>
         {failed && <FormAlert id="resend-error">{failed}</FormAlert>}
         {sent && <Notice tone="ok" className="text-[15px]">{RESENT}</Notice>}
-        <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 w-full">
+        <Button type="submit" busy={busy} busyLabel="Sending…" className="mt-1 w-full">
           Send a new link <Icon name="arrow" className="twc-arrow" />
-        </button>
+        </Button>
       </form>
-      <p className="text-center"><Link to="/auth" className={slink}>Already confirmed? Log in</Link></p>
+      <p className="text-center text-sm"><TextLink to="/auth" className="twc-hit">Already confirmed? Log in</TextLink></p>
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { errorMessage } from "@/features/account/helpers";
 import { EventDateTime, EventLocation } from "@/features/cal/events-ui";
 import { INVALID_INVITE } from "@/features/guest-invites/guest-invites";
 import { guestInviteQuery, useAcceptGuestInvite } from "@/features/guest-invites/queries";
+import { Button, Checkbox, FormAlert, Loading } from "@/ui";
 
 // A guest's invitation (task SYE-70), from the email a member's Bring a guest sent, its token in the fragment so it
 // reaches no log. It shows who invited her to what, and the guest waiver; accepting it (an unticked box first) records
@@ -35,9 +36,9 @@ function GuestInvitePage() {
       <AppNav />
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
         <span className="twc-eyebrow">Your invitation</span>
-        {token === null ? <p role="status">Opening your invitation…</p>
+        {token === null ? <Loading>Opening your invitation…</Loading>
           : token ? <Invitation key={token} token={token} />
-          : <p role="alert" className="twc-notice twc-notice--danger">This link isn’t complete. Open the link in your invitation email.</p>}
+          : <FormAlert>This link isn’t complete. Open the link in your invitation email.</FormAlert>}
       </main>
       <AppFooter />
     </AppPage>
@@ -49,15 +50,15 @@ function Invitation({ token }: { token: string }) {
   const accept = useAcceptGuestInvite(token);
   const [agreed, setAgreed] = React.useState(false);
   const [tried, setTried] = React.useState(false);
-  const ids = { waiver: React.useId(), check: React.useId(), error: React.useId() };
+  const waiverId = React.useId();
   const view = invite.data;
   // The waiver changed under her: the box goes back to unticked for the words she now has to read.
   React.useEffect(() => { setAgreed(false); setTried(false); }, [view?.waiver]);
   // The form and its button are gone once she has accepted: focus goes to the answer as it is drawn.
   const going = React.useRef<HTMLHeadingElement>(null);
   React.useEffect(() => { if (accept.isSuccess) going.current?.focus(); }, [accept.isSuccess]);
-  if (invite.isPending) return <p role="status">Opening your invitation…</p>;
-  if (invite.isError && !view) return <p role="alert" className="twc-notice twc-notice--danger">{errorMessage(invite.error)}</p>;
+  if (invite.isPending) return <Loading>Opening your invitation…</Loading>;
+  if (invite.isError && !view) return <FormAlert>{errorMessage(invite.error)}</FormAlert>;
   if (accept.isSuccess) {
     return (
       <div role="status" className="flex flex-col gap-3">
@@ -66,7 +67,7 @@ function Invitation({ token }: { token: string }) {
       </div>
     );
   }
-  if (!view) return <p role="alert" className="twc-notice twc-notice--danger">{INVALID_INVITE}</p>;
+  if (!view) return <FormAlert>{INVALID_INVITE}</FormAlert>;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -83,19 +84,15 @@ function Invitation({ token }: { token: string }) {
         {view.event.location && <EventLocation location={view.event.location} />}
       </div>
       <form method="post" noValidate className="flex flex-col gap-4" aria-label="Accept your invitation" onSubmit={submit}>
-        <h2 id={ids.waiver} className="twc-label">Guest waiver</h2>
-        <div role="document" aria-labelledby={ids.waiver} tabIndex={0}
+        <h2 id={waiverId} className="twc-label">Guest waiver</h2>
+        <div role="document" aria-labelledby={waiverId} tabIndex={0}
           className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap border-[1.5px] border-sb-ink bg-sb-paper p-4 text-[15px]/[1.55]">
           {view.waiver}
         </div>
-        <label className="twc-check">
-          <input id={ids.check} type="checkbox" checked={agreed} aria-invalid={missing} aria-describedby={missing ? ids.error : undefined}
-            onChange={(e) => { setAgreed(e.target.checked); accept.reset(); }} />
-          <span>I have read the guest waiver and accept it.</span>
-        </label>
-        {missing && <p id={ids.error} role="alert" className="twc-error">Please tick the box to accept the waiver.</p>}
-        {accept.isError && <p role="alert" className="twc-notice twc-notice--danger">{errorMessage(accept.error)}</p>}
-        <button type="submit" className="twc-btn w-fit" disabled={accept.isPending}>{accept.isPending ? "Sending…" : "Accept and RSVP"}</button>
+        <Checkbox checked={agreed} onChange={(e) => { setAgreed(e.target.checked); accept.reset(); }}
+          label="I have read the guest waiver and accept it." error={missing ? "Please tick the box to accept the waiver." : undefined} />
+        {accept.isError && <FormAlert>{errorMessage(accept.error)}</FormAlert>}
+        <Button type="submit" busy={accept.isPending} busyLabel="Sending…" className="w-fit">Accept and RSVP</Button>
       </form>
     </>
   );

@@ -20,6 +20,10 @@ const SIZE: Record<ButtonSize, string> = { md: "", caps: "twc-btn--sm", compact:
 export const buttonClass = ({ variant = "primary", size = "md" }: ButtonLook = {}, className?: string) =>
   cn("twc-btn", VARIANT[variant], SIZE[size], className);
 
-/** `inline` sits in a sentence, cobalt and underlined; `quiet` takes the text's colour and underlines under the pointer. */
-export type TextLook = "inline" | "quiet";
-export const textLinkClass = (look: TextLook = "inline", className?: string) => cn(look === "inline" ? "twc-inlink" : "twc-link", className);
+/**
+ * `inline` sits in a sentence, cobalt and underlined; `quiet` takes the text's colour and underlines under the pointer;
+ * `tool` stands alone in a row of the signed-in tools ("Change request", "Add another"), cobalt at 13.5px, 44px to a finger.
+ */
+export type TextLook = "inline" | "quiet" | "tool";
+const TEXT: Record<TextLook, string> = { inline: "twc-inlink", quiet: "twc-link", tool: "air-link twc-hit" };
+export const textLinkClass = (look: TextLook = "inline", className?: string) => cn(TEXT[look], className);

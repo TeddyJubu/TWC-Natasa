@@ -51,6 +51,8 @@ function renderWelcome(own: OwnLexicon, { avatar, events = [] }: { avatar?: stri
   return renderWithQueries(<YoureIn userId="u1" profile={profile} avatar={avatar} />, [[NEXT, { events, total: events.length, categories: [], host: null }]]);
 }
 const panel = () => screen.getByRole("region", { name: "You’re in" });
+/** "Prompt 2 of 5", whole: the number rolls in its own span as it changes. */
+const promptLine = (n: number) => (_: string, el: Element | null) => el?.tagName === "P" && el.textContent === `Prompt ${n} of 5`;
 const field = (id: PromptId) => screen.getByLabelText(`★ ${PROMPTS[id].label}`);
 
 afterEach(() => { cleanup(); confirm.askConfirm.mockClear(); });
@@ -59,16 +61,16 @@ describe("the welcome on /account (Tiers §7 step 8, Lexicon §4 and §10)", () 
   it("leads through the cover and the four ★ prompts, saving each through the Lexicon's save, and its star shows", async () => {
     renderWelcome(ownWith());
     expect(REQUIRED_PROMPTS).toEqual(["live_now", "what_i_do", "looking_for", "spot"]);
-    expect(await within(panel()).findByText("Prompt 1 of 5")).toBeTruthy();
+    expect(await within(panel()).findByText(promptLine(1))).toBeTruthy();
     expect(within(panel()).getByText(/Your profile star · 0 of 5 points/)).toBeTruthy();
     expect(within(panel()).getByText(/Headshot/).textContent).toMatch(/not yet/);
     fireEvent.click(within(panel()).getByRole("button", { name: "Next" }));
-    expect(within(panel()).getByText("Prompt 2 of 5")).toBeTruthy();
+    expect(within(panel()).getByText(promptLine(2))).toBeTruthy();
     const save = within(panel()).getByRole("button", { name: "Save and continue" }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     fireEvent.change(field("live_now"), { target: { value: "Astoria" } });
     fireEvent.click(save);
-    await waitFor(() => expect(within(panel()).getByText("Prompt 3 of 5")).toBeTruthy());
+    await waitFor(() => expect(within(panel()).getByText(promptLine(3))).toBeTruthy());
     expect(lex.saved).toEqual([{ answers: { live_now: { kind: "place", place: "Astoria" } } }]);
     expect(field("what_i_do")).toBeTruthy();
     expect(within(panel()).queryByText(/show on my card/i)).toBeNull();
@@ -76,9 +78,9 @@ describe("the welcome on /account (Tiers §7 step 8, Lexicon §4 and §10)", () 
 
   it("opens at the first step not done, and Skip moves on without saving", async () => {
     renderWelcome(ownWith({ live_now: { kind: "place", place: "Astoria" } }), { avatar: "me.jpg" });
-    expect(await within(panel()).findByText("Prompt 3 of 5")).toBeTruthy();
+    expect(await within(panel()).findByText(promptLine(3))).toBeTruthy();
     fireEvent.click(within(panel()).getByRole("button", { name: "Skip for now" }));
-    expect(within(panel()).getByText("Prompt 4 of 5")).toBeTruthy();
+    expect(within(panel()).getByText(promptLine(4))).toBeTruthy();
     expect(field("looking_for")).toBeTruthy();
     expect(lex.saved).toEqual([]);
   });
@@ -101,14 +103,14 @@ describe("the welcome on /account (Tiers §7 step 8, Lexicon §4 and §10)", () 
 
   it("drops the events line when nothing is coming up, and keeps the visibility steps", async () => {
     renderWelcome(ownWith());
-    await within(panel()).findByText("Prompt 1 of 5");
+    await within(panel()).findByText(promptLine(1));
     expect(within(panel()).queryByRole("heading", { name: /next two events/i })).toBeNull();
     expect(within(panel()).getByRole("link", { name: /open visibility/i }).getAttribute("href")).toBe("#visibility");
   });
 
   it("Got it hides it for this account for good, and asks first when an answer isn't saved", async () => {
     renderWelcome(ownWith({}, 0), { avatar: "me.jpg" });
-    expect(await within(panel()).findByText("Prompt 2 of 5")).toBeTruthy();
+    expect(await within(panel()).findByText(promptLine(2))).toBeTruthy();
     fireEvent.change(field("live_now"), { target: { value: "Astoria" } });
     fireEvent.click(within(panel()).getByRole("button", { name: "Got it" }));
     await waitFor(() => expect(confirm.askConfirm).toHaveBeenCalledTimes(1));
@@ -125,12 +127,12 @@ describe("the welcome on /account (Tiers §7 step 8, Lexicon §4 and §10)", () 
 
   it("a failed save says so and keeps her answer on the same prompt", async () => {
     renderWelcome(ownWith(), { avatar: "me.jpg" });
-    expect(await within(panel()).findByText("Prompt 2 of 5")).toBeTruthy();
+    expect(await within(panel()).findByText(promptLine(2))).toBeTruthy();
     lex.fail = true;
     fireEvent.change(field("live_now"), { target: { value: "Astoria" } });
     fireEvent.click(within(panel()).getByRole("button", { name: "Save and continue" }));
     expect(await within(panel()).findByRole("alert")).toBeTruthy();
-    expect(within(panel()).getByText("Prompt 2 of 5")).toBeTruthy();
+    expect(within(panel()).getByText(promptLine(2))).toBeTruthy();
     expect((field("live_now") as HTMLInputElement).value).toBe("Astoria");
   });
 });

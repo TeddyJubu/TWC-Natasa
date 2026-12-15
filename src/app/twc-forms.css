@@ -14,7 +14,7 @@
   .twc-fhead > .twc-fmono { margin-top: var(--twc-space-18); }
   .twc-fhead__side { max-width: none; }
   .twc-fbody { padding-top: 0; padding-bottom: var(--twc-space-60); }
-  .twc-fhead, .twc-fdone, .twc-form [data-question] > :is(label, legend) { text-wrap: pretty; } /* no last line of one word */
+  .twc-fhead, .twc-form [data-question] > :is(label, legend) { text-wrap: pretty; } /* no last line of one word */
 }
 /* Canvas .two-col: the form, then a 340px side panel; one column below 1100px */
 .twc-ftwo { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--twc-space-40); align-items: start; }
@@ -40,11 +40,6 @@
   .twc-phd--join .twc-fhead__side { max-width: none; text-wrap: balance; }
   .twc-fbody .twc-lede, .twc-next p { text-wrap: pretty; }
 }
-
-/* A sent form's confirmation: a colour field, left-aligned like the canvas */
-.twc-fdone { display: flex; flex-direction: column; align-items: flex-start; gap: var(--twc-space-16); padding: var(--twc-space-40) var(--twc-space-30); color: var(--color-sb-ink); outline: none; }
-.twc-fdone > p, .twc-fdone > ul { margin: 0; max-width: 52ch; }
-@media (max-width: 600px) { .twc-fdone { padding: var(--twc-space-24) var(--twc-space-18); } }
 
 /* /join/thanks: what happens next, numbered rows on hairlines (mono index, then the step) */
 .twc-next { margin: 0; padding: 0; list-style: none; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }

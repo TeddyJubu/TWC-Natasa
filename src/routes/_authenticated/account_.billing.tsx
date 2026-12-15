@@ -5,7 +5,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
-import { InlineError } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { AirShell } from "@/features/account/AirShell";
 import { errorMessage } from "@/features/account/helpers";
@@ -13,7 +12,7 @@ import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { billingQuery } from "@/features/billing/queries";
 import { useBillingAction } from "@/features/billing/mutations";
 import type { BillingView } from "@/features/billing/billing-view";
-import { BackLink } from "@/ui";
+import { BackLink, Button, ButtonAnchor, FormAlert, QueryGate } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/account_/billing")({
   head: () => ({ meta: [{ title: "Billing — The Women’s Collective" }, { name: "robots", content: "noindex" }] }),
@@ -74,28 +73,28 @@ function BillingPage() {
             </div>
           </section>
           <section className="air-sec flex max-w-[62ch] flex-col gap-6" aria-live="polite">
-            {billing.isPending && <p role="status">Loading your billing…</p>}
-            {billing.isError && <InlineError message={errorMessage(billing.error)} onRetry={() => billing.refetch()} />}
-            {b && !b.enabled && <p>Membership payments aren’t open yet. Nothing is charged.</p>}
-            {b?.enabled && (
-              <>
-                <dl className="air-rule">
-                  <div className="air-mrow"><dt className="air-lbl">Standing</dt><dd>{standing(b)}</dd></div>
-                  <div className="air-mrow"><dt className="air-lbl">Tier</dt><dd>{TIER[b.tier]}</dd></div>
-                  {b.price && <div className="air-mrow"><dt className="air-lbl">Price</dt><dd>{b.price}</dd></div>}
-                  {b.nextChargeAt && <div className="air-mrow"><dt className="air-lbl">Next charge</dt><dd>{day(b.nextChargeAt)}</dd></div>}
-                </dl>
-                {failed && <p role="alert" className="text-sm text-danger">{errorMessage(failed)}</p>}
-                <div className="flex flex-wrap gap-3">
-                  {b.payLink && <a className="twc-btn" href={b.payLink}>Finish your payment details</a>}
-                  {b.upgrade && <button type="button" className="twc-btn" disabled={busy} onClick={() => void upgrade()}>Move to Business, {b.upgrade.price}</button>}
-                  {b.portal && <button type="button" className="twc-btn twc-btn--outline" disabled={busy} onClick={() => act.portal.mutate()}>{act.portal.isPending ? "Opening Stripe…" : "Card and invoices"}</button>}
-                  {b.endsAt && <button type="button" className="twc-btn twc-btn--outline" disabled={busy} onClick={() => act.keep.mutate()}>Keep my membership</button>}
-                  {b.cancelFrom && <button type="button" className="twc-btn twc-btn--outline" disabled={busy} onClick={() => void cancel()}>Cancel membership</button>}
-                </div>
-                {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : ", the end of what you’ve paid for"}.</p>}
-              </>
-            )}
+            <QueryGate query={billing} what="your billing" problem={billing.isError ? errorMessage(billing.error) : undefined}>
+              {(b) => !b.enabled ? <p>Membership payments aren’t open yet. Nothing is charged.</p> : (
+                <>
+                  <dl className="air-rule">
+                    <div className="air-mrow"><dt className="air-lbl">Standing</dt><dd>{standing(b)}</dd></div>
+                    <div className="air-mrow"><dt className="air-lbl">Tier</dt><dd>{TIER[b.tier]}</dd></div>
+                    {b.price && <div className="air-mrow"><dt className="air-lbl">Price</dt><dd>{b.price}</dd></div>}
+                    {b.nextChargeAt && <div className="air-mrow"><dt className="air-lbl">Next charge</dt><dd>{day(b.nextChargeAt)}</dd></div>}
+                  </dl>
+                  {failed && <FormAlert>{errorMessage(failed)}</FormAlert>}
+                  {/* The one pressed turns until its answer is in; the others wait. */}
+                  <div className="flex flex-wrap gap-3">
+                    {b.payLink && <ButtonAnchor href={b.payLink}>Finish your payment details</ButtonAnchor>}
+                    {b.upgrade && <Button disabled={busy && !act.upgrade.isPending} busy={act.upgrade.isPending} onClick={() => void upgrade()}>Move to Business, {b.upgrade.price}</Button>}
+                    {b.portal && <Button variant="outline" disabled={busy && !act.portal.isPending} busy={act.portal.isPending} busyLabel="Opening Stripe…" onClick={() => act.portal.mutate()}>Card and invoices</Button>}
+                    {b.endsAt && <Button variant="outline" disabled={busy && !act.keep.isPending} busy={act.keep.isPending} onClick={() => act.keep.mutate()}>Keep my membership</Button>}
+                    {b.cancelFrom && <Button variant="outline" disabled={busy && !act.cancel.isPending} busy={act.cancel.isPending} onClick={() => void cancel()}>Cancel membership</Button>}
+                  </div>
+                  {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : ", the end of what you’ve paid for"}.</p>}
+                </>
+              )}
+            </QueryGate>
             <BackLink to="/account">Back to your account</BackLink>
           </section>
         </main>

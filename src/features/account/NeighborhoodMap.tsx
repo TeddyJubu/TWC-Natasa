@@ -5,8 +5,7 @@ import * as React from "react";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { cn } from "@/index";
-import { ring } from "@/app/layout/app-classes";
-import { Icon } from "@/app/layout/icons";
+import { Icon, IconButton } from "@/ui";
 
 /** OpenFreeMap: free, no key, OpenStreetMap data. Its one origin is in the CSP's connect-src. */
 const MAP_STYLE = "https://tiles.openfreemap.org/styles/positron";
@@ -69,20 +68,20 @@ export function NeighborhoodMap({ center, label, children }: {
         <>
           <div className="air-map-ctrls">
             <div>
-              <button type="button" aria-label="Zoom in" onClick={() => map.current?.zoomIn({ animate: animate() })} className={ring}><Icon name="plus" className="size-4" /></button>
-              <button type="button" aria-label="Zoom out" onClick={() => map.current?.zoomOut({ animate: animate() })} className={ring}><Icon name="minus" className="size-4" /></button>
+              <IconButton label="Zoom in" onClick={() => map.current?.zoomIn({ animate: animate() })}><Icon name="plus" className="size-4" /></IconButton>
+              <IconButton label="Zoom out" onClick={() => map.current?.zoomOut({ animate: animate() })}><Icon name="minus" className="size-4" /></IconButton>
             </div>
             <div>
-              <button type="button" aria-label={`Center on ${label}`} onClick={() => map.current?.easeTo({ center, zoom: ZOOM, animate: animate() })} className={ring}><Icon name="locate" className="size-4" /></button>
+              <IconButton label={`Center on ${label}`} onClick={() => map.current?.easeTo({ center, zoom: ZOOM, animate: animate() })}><Icon name="locate" className="size-4" /></IconButton>
             </div>
             {document.fullscreenEnabled && (
               <div>
-                <button
-                  type="button" aria-label={full ? "Exit full screen" : "Full screen map"} aria-pressed={full} className={ring}
+                <IconButton
+                  label={full ? "Exit full screen" : "Full screen map"} aria-pressed={full}
                   onClick={() => void (full ? document.exitFullscreen() : box.current?.requestFullscreen())}
                 >
                   <Icon name={full ? "minimize" : "maximize"} className="size-4" />
-                </button>
+                </IconButton>
               </div>
             )}
           </div>

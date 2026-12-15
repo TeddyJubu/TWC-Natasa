@@ -1,15 +1,14 @@
 import * as React from "react";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { cn } from "@/index";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { getAuthClient } from "@/app/auth-client";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
-import { AuthFrame, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
+import { AuthFrame, authCard, authEyebrow, authH } from "@/app/auth-ui";
 import { prefillEmail, readHandoffEmail, readHandoffName } from "@/features/applications/handoff";
 import { googleOn } from "@/app/google-sign-in";
 import { SecondFactorStep } from "@/features/auth/SecondFactor";
 import { signInNext } from "@/app/same-site-path";
-import { FormAlert, Notice } from "@/ui";
+import { Button, Field, FormAlert, Input, Notice, PasswordField, TextButton, TextLink } from "@/ui";
 import { previewOn } from "@/app/site-preview";
 import { Tab, TabList, TabPanels, Tabs } from "@/ui";
 
@@ -265,16 +264,13 @@ function AuthPage() {
   const copy = COPY[mode];
   const showTabs = mode !== "forgot";
   const errorId = error ? "auth-error" : undefined;
-  const field = (id: keyof FieldErrors, label: string, input: React.InputHTMLAttributes<HTMLInputElement>, extra?: React.ReactNode, hint?: string) => {
+  // Each field's own complaint sits under it and the first takes the focus, so no line is announced twice.
+  const field = (id: keyof FieldErrors, label: string, control: React.ReactElement<React.ComponentProps<"input">>, extra?: React.ReactNode, hint?: string) => {
     const own = fieldErrors[id];
     return (
-      <div className="twc-field">
-        {extra ? <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><label htmlFor={id} className="twc-label">{label}</label>{extra}</div> : <label htmlFor={id}>{label}</label>}
-        <input id={id} name={id} required className="twc-input" aria-invalid={own || (error && error !== UNREACHABLE_TEXT) ? true : undefined}
-          aria-describedby={[own && `${id}-error`, hint && `${id}-hint`, errorId].filter(Boolean).join(" ") || undefined} {...input} />
-        {hint && <span id={`${id}-hint`} className="twc-hint">{hint}</span>}
-        {own && <p id={`${id}-error`} className="twc-error">{own}</p>}
-      </div>
+      <Field id={id} label={label} aside={extra} hint={hint} error={own} announce={false}>
+        {React.cloneElement(control, { name: id, required: true, "aria-invalid": own || (error && error !== UNREACHABLE_TEXT) ? true : undefined, "aria-describedby": errorId })}
+      </Field>
     );
   };
 
@@ -317,10 +313,10 @@ function AuthPage() {
           {/* Off unless the build turns it on and the server has GOOGLE_CLIENT_ID/SECRET: a dead button is worse than none. */}
           {showTabs && import.meta.env.VITE_GOOGLE_AUTH === "true" && googleOn() && (
             <>
-              <button type="button" onClick={google} className="twc-btn twc-btn--outline w-full">
+              <Button variant="outline" onClick={google} className="w-full">
                 <svg aria-hidden viewBox="0 0 24 24" className="size-[18px]"><path fill="currentColor" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3ZM12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Zm-5.6-8c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2L6.4 14ZM12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 6 12 6Z" /></svg>
                 Continue with Google
-              </button>
+              </Button>
               <div className="flex items-center gap-3 text-[13px] text-sb-muted"><span className="h-px flex-1 bg-sb-ink/25" />or with email<span className="h-px flex-1 bg-sb-ink/25" /></div>
             </>
           )}
@@ -328,12 +324,12 @@ function AuthPage() {
           <form method="post" onSubmit={submit} noValidate className="twc-form flex flex-col gap-[18px]">
             {!signedUp && (
               <>
-                {mode === "signup" && field("name", "Full name", { autoComplete: "name", maxLength: 120 })}
-                {field("email", "Email", { type: "email", autoComplete: "email" })}
+                {mode === "signup" && field("name", "Full name", <Input autoComplete="name" maxLength={120} />)}
+                {field("email", "Email", <Input type="email" autoComplete="email" />)}
                 {mode !== "forgot" && field(
                   "password", "Password",
-                  { type: "password", minLength: 8, autoComplete: mode === "signup" ? "new-password" : "current-password" },
-                  mode === "signin" ? <button type="button" onClick={() => switchTo("forgot")} className={cn(slink, forgotLink)}>Forgot password?</button> : undefined,
+                  <PasswordField minLength={8} autoComplete={mode === "signup" ? "new-password" : "current-password"} />,
+                  mode === "signin" ? <TextButton onClick={() => switchTo("forgot")} className={forgotLink}>Forgot password?</TextButton> : undefined,
                   mode === "signup" ? "At least 8 characters." : undefined,
                 )}
               </>
@@ -346,17 +342,18 @@ function AuthPage() {
             )}
             {signedUp ? (
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3 max-sm:flex-col max-sm:items-stretch">
-                <button type="button" onClick={() => void resend()} disabled={busy} aria-busy={busy || undefined} className="twc-btn twc-btn--outline">Send the link again</button>
-                <button type="button" onClick={() => switchTo("signup")} className={cn(slink, "max-sm:self-center")}>Use a different email</button>
+                <Button variant="outline" onClick={() => void resend()} busy={busy} busyLabel="Sending…">Send the link again</Button>
+                <TextButton onClick={() => switchTo("signup")} className="text-sm max-sm:self-center">Use a different email</TextButton>
               </div>
             ) : (
-              <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 sm:self-start">{copy.submit}</button>
+              <Button type="submit" busy={busy} className="mt-1 sm:self-start">{copy.submit}</Button>
             )}
           </form>
 
+          {/* Each is 44px of real height: grown only by twc-hit, the two 20px lines 8px apart would overlap their reach */}
           <p className="flex flex-col items-center gap-2 text-center text-sm">
-            {mode === "forgot" && <button type="button" onClick={() => switchTo("signin")} className={slink}>Back to log in</button>}
-            <Link to="/join" className={slink}>Not a member yet? Apply</Link>
+            {mode === "forgot" && <TextButton onClick={() => switchTo("signin")} className="inline-flex min-h-11 items-center">Back to log in</TextButton>}
+            <TextLink to="/join" className="inline-flex min-h-11 items-center">Not a member yet? Apply</TextLink>
           </p>
         </div>
         </TabPanels>

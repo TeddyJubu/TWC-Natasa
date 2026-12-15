@@ -45,4 +45,4 @@ it("leaves the visitor's saved application alone: it neither loads it nor writes
   fireEvent.input(name, { target: { value: "Demo Visitor" } });
   expect(specimen.queryByRole("button", { name: /clear saved answers/i })).toBeNull();
   expect(localStorage.getItem("twc-join-draft")).toBe(saved);
-}, 20_000);
+}, 45_000); // the whole showcase page again, and role queries by name across all of it: ~12 s alone, more under the full suite

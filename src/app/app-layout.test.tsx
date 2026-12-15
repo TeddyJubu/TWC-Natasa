@@ -300,7 +300,7 @@ describe("bare chrome", () => {
     // whose /join the PIN leaves open.
     const src = readFileSync(resolve(process.cwd(), "src/app/layout/AppLayout.tsx"), "utf8");
     const site = src.slice(src.indexOf("function SiteNav"), src.indexOf("// The canvas's \"The Collective\" column"));
-    expect(site.match(/plain\s*\?\s*(?:\(\s*)?<(?:a|NavAnchor) /g)).toHaveLength(4); // home, the links, Account, Log in
+    expect(site.match(/plain\s*\?\s*(?:\(\s*)?<(?:a|NavAnchor|ButtonAnchor) /g)).toHaveLength(4); // home, the links, Account, Log in
     expect(site).toContain("enabled: !plain");
     expect(src).toContain("return <SiteNav plain={bare && previewOn()} />;");
   });

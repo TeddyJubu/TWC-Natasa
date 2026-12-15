@@ -27,6 +27,9 @@ const opened = (role: "dialog" | "alertdialog") => waitFor(() => {
   return found;
 });
 
+// "Prompt n of 5" spans an element, since the number rolls when it changes (`Changing`): read the whole line.
+const promptLine = (n: number) => (_: string, el: Element | null) => el?.tagName === "P" && el.textContent === `Prompt ${n} of 5`;
+
 it("shows each new member feature in its states, from seeded data, and sends nothing", async () => {
   renderWithQueries(<Page />);
   const access = section("Who it’s for");
@@ -57,9 +60,9 @@ it("shows each new member feature in its states, from seeded data, and sends not
 
   // The welcome walks on: Next leaves the cover for the first ★ prompt.
   const welcome = section("Welcome prompts");
-  expect(welcome.getByText("Prompt 1 of 5")).toBeTruthy();
+  expect(welcome.getByText(promptLine(1))).toBeTruthy();
   fireEvent.click(welcome.getByRole("button", { name: "Next" }));
-  await waitFor(() => expect(welcome.getByText("Prompt 2 of 5")).toBeTruthy());
+  await waitFor(() => expect(welcome.getByText(promptLine(2))).toBeTruthy());
 
   // Its own note's Delete asks first, in the page's one confirm dialog.
   fireEvent.click(guestbook.getByRole("button", { name: "Delete my note" }));
