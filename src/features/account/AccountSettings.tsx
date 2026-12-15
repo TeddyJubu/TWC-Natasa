@@ -141,19 +141,20 @@ export function PasswordForm({ first, busy, error, onSubmit, onCancel }: {
   first?: React.Ref<HTMLInputElement>; busy: boolean; error: string | null; onSubmit: (e: React.FormEvent<HTMLFormElement>) => void; onCancel: () => void;
 }) {
   const headingId = React.useId();
+  const errorId = `${headingId}-error`;
   return (
     <form onSubmit={onSubmit} aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
-      <h3 id={headingId} className="air-lbl mb-0">Change your password</h3>
-      <Field label="Current password" id="settings-current-password">
+      <h3 id={headingId} className="air-lbl mb-1 font-semibold text-ink">Change your password</h3>
+      <Field label="Current password">
         <PasswordField
           ref={first} name="currentPassword" required autoComplete="current-password"
-          aria-invalid={error ? true : undefined} aria-describedby={error ? "settings-password-error" : undefined}
+          aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined}
         />
       </Field>
-      <Field label="New password" id="settings-new-password" hint="At least 8 characters. Changing it signs you out on your other devices.">
+      <Field label="New password" hint="At least 8 characters. Changing it signs you out on your other devices.">
         <PasswordField name="newPassword" required minLength={8} maxLength={128} autoComplete="new-password" />
       </Field>
-      {error && <FormAlert id="settings-password-error">{error}</FormAlert>}
+      {error && <FormAlert id={errorId}>{error}</FormAlert>}
       <div className="flex flex-wrap gap-3">
         <Button type="submit" size="compact" busy={busy} busyLabel="Changing…">Change password</Button>
         <Button variant="outline" size="compact" onClick={onCancel}>Cancel</Button>
