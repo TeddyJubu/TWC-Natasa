@@ -59,7 +59,7 @@ describe("tap targets on phones (390px)", () => {
     ["../ui/button.css", ".twc-btn--compact", "min-height"], // /account's small pills (36px), the zoomed map's way back (31px before)
     ["../ui/input.css", ".twc-input--sm", "min-height"], // /directory's search and constellation select, a picked photo's description (40px)
     ["twc-app.css", "button.air-link", "min-height"], // "Add another", "Discard changes" (20px)
-    ["twc-app.css", ".air-mode", "min-height"], // Notifications' email choices (21px, TWCN-21 MEM-5)
+    ["../ui/input.css", ".twc-input--sm", "min-height"], // Notifications' email choices (21px, TWCN-21 MEM-5), every compact field
     ["twc-app.css", ".air-bell-head button", "min-height"], // the bell's Mark all read (20px)
     ["../ui/file.css", ".ui-file--quiet", "min-height"], // the composer's Photo (19px before)
     ["../ui/act.css", ".ui-act", "min-height"], // a post's Like and Comment
@@ -86,10 +86,10 @@ describe("tap targets on phones (390px)", () => {
     // Square cells 44px tall are 44px wide too unless told otherwise: wider than a 320px phone's seventh, they covered the next day.
     expect(value("twc-public.css", ".twc-daypick button", "width", true)).toBe("100%");
   });
-  it("Notifications' email choices and Add business logo carry the classes that make them 44px", () => {
+  it("Notifications' email choices and Add business logo are the library's pieces that are 44px on phones", () => {
     const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
-    expect(src("features/notifications/NotificationPrefs.tsx")).toMatch(/<SelectControl aria-labelledby=\{id\} className="air-mode"/);
-    expect(src("features/account/ProfileCards.tsx")).toMatch(/<label className="air-link min-w-11 /);
+    expect(src("features/notifications/NotificationPrefs.tsx")).toMatch(/<Select compact aria-labelledby=\{id\}/);
+    expect(src("features/account/ProfileCards.tsx")).toMatch(/<FileButton\s+link="tool" [^>]*className="min-w-11 /); // label.air-link, 44px tall
   });
   it("every text field is 16px on phones, so iOS Safari doesn't zoom into it (TWCN-21, MEM-6)", () => {
     expect(value("../ui/input.css", ".twc-input", "font-size", true)).toBe("16px");
@@ -228,22 +228,22 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
   it.each([
     ["features/cal/events-ui.tsx", /className="twc-link twc-hit min-w-0 break-words"/], // the event's map link (69×20)
     ["routes/index.tsx", /<Link to="\/directory" className="twc-hit">Open the directory/], // the home page's member strip (134×17)
-    ["features/account/AccountSettings.tsx", /"air-link twc-hit"[^>]*>Need to change it\? Contact us/], // 185×20
-    ["features/account/ProfileCards.tsx", /"twc-link twc-hit">Payments and membership/], // 181×21
+    ["features/account/AccountSettings.tsx", /<TextLink look="tool"[^>]*>Need to change it\? Contact us/], // 185×20; `tool` carries .twc-hit
+    ["features/account/ProfileCards.tsx", /<TextLink look="quiet" className="twc-hit"[^>]*>Payments and membership/], // 181×21
     ["features/cal/admin-ui.tsx", /className=\{cn\("twc-hit font-display text-lg[^"]*", ring\)\}>\{e\.title\}<\/Link>/], // the events list's titles (84×24, ADM-11)
   ])("%s carries .twc-hit", (file, pattern) => {
     expect(src(file)).toMatch(pattern);
   });
   it("two stacked .twc-hit links sit 24px apart, so a tap never lands on the other: the venue and the call, the two billing links", () => {
     expect(src("features/cal/events-ui.tsx")).toMatch(/<span className=\{event\.location \? "mt-4" : undefined\}><EventLocation location=\{event\.joinDetails\} join map \/><\/span>/); // flex gap-2 + mt-4
-    expect(src("features/account/ProfileCards.tsx")).toMatch(/<dd className="flex flex-wrap gap-x-4 gap-y-6">\s*\{billing\.payLink && <a className="twc-link twc-hit"/);
+    expect(src("features/account/ProfileCards.tsx")).toMatch(/<dd className="flex flex-wrap gap-x-4 gap-y-6">\s*\{billing\.payLink && <TextAnchor look="quiet" className="twc-hit"/);
   });
   it("the Lexicon editor's Show on my card and its choices are 44px tall on phones, Clear and Add 44px wide", () => {
     const lexicon = src("features/account/LexiconSection.tsx");
     expect(value("../ui/choice.css", ".air-pick", "min-height", true)).toBe("44px"); // at 640px too, as every phone rule
-    expect(lexicon).toMatch(/<label className="air-pick [^"]*">\s*<input type="checkbox"/);
-    expect(lexicon).toMatch(/<label key=\{c\} className="air-pick /);
-    expect(lexicon).toMatch(/"air-link min-w-11 justify-center", ring\)\} onClick=\{\(\) => onChange\(undefined\)\}>Clear</);
+    expect(lexicon).toMatch(/<Checkbox compact checked=\{picked\}/); // compact is .air-pick
+    expect(lexicon).toMatch(/<Radio key=\{c\} compact /);
+    expect(lexicon).toMatch(/<TextButton look="tool" className="min-w-11 justify-center[^"]*" onClick=\{\(\) => onChange\(undefined\)\}>Clear</);
     expect(value("../ui/section.css", ".ui-add.twc-hit::after", "inset", false)).toBe("min(0px, calc(50% - 22px))");
   });
 });

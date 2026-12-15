@@ -1,10 +1,7 @@
 import * as React from "react";
-import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "@/index";
-import { getAuthClient } from "@/app/auth-client";
-import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { Letter } from "@/app/layout/app-ui";
+import { useAccountAuth } from "./account-auth";
+import { Button, DoneNote, Field, FormAlert, Notice, PasswordField, Section, TextLink } from "@/ui";
 import { DeleteAccount } from "./DeleteAccount";
 import { useSignOut } from "@/app/layout/sign-out";
 import { TwoStepSettings } from "@/features/auth/SecondFactor";
@@ -20,12 +17,12 @@ export function AccountSettings({ email }: { email?: string }) {
   const secondFactor = useQuery(viewerQuery).data?.secondFactor;
   const { signOut, error: signOutError } = useSignOut();
   return (
-    <Letter id="settings" title="Account settings" subtitle="How you sign in, and your account">
+    <Section id="settings" title="Account settings" subtitle="How you sign in, and your account">
       {/* An admin whose session can't open admin pages yet is sent here from them: this says why (ADM-2). */}
       {(secondFactor === "set-up" || secondFactor === "sign-in-again") && (
-        <p className="mb-4 bg-air-tint px-4 py-3 text-sm text-ink">
+        <Notice icon="shield-check" className="mb-4">
           {secondFactor === "set-up" ? "Admin pages need two-step sign-in. Set it up below." : "Admin pages need a sign-in with your authenticator code. Sign in again below."}
-        </p>
+        </Notice>
       )}
       <div className="air-rule">
         {email && (
@@ -33,19 +30,19 @@ export function AccountSettings({ email }: { email?: string }) {
             <span className="air-lbl">Email</span>
             <span className="flex min-w-0 flex-col items-end gap-1 text-right">
               <span className="break-all">{email}</span>
-              <Link to="/contact" className={cn("air-link twc-hit", ring)}>Need to change it? Contact us</Link>
+              <TextLink look="tool" to="/contact">Need to change it? Contact us</TextLink>
             </span>
           </div>
         )}
         <div className="air-mrow">
           <span className="air-lbl">Notifications</span>
-          <Link to="/account/notifications" className={cn("air-link twc-hit", ring)}>Choose what we email you</Link>
+          <TextLink look="tool" to="/account/notifications">Choose what we email you</TextLink>
         </div>
         <ChangePassword />
         {secondFactor && <TwoStepSettings state={secondFactor} email={email} onSignOut={() => void signOut()} signOutError={signOutError} />}
         <DeleteAccount />
       </div>
-    </Letter>
+    </Section>
   );
 }
 
@@ -64,13 +61,13 @@ const GENERIC = "We couldn’t change your password right now. Please try again 
  * and signs her other devices out). A Google-only account has no password, so it says so instead.
  */
 function ChangePassword() {
+  const getAuthClient = useAccountAuth();
   // Until listAccounts answers, assume a password account: the button is harmless, the server refuses otherwise.
   const [hasPassword, setHasPassword] = React.useState(true);
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [done, setDone] = React.useState(false);
-  const headingId = React.useId();
   const opener = React.useRef<HTMLButtonElement>(null);
   const first = React.useRef<HTMLInputElement>(null);
   const opened = React.useRef(false);
@@ -81,7 +78,7 @@ function ChangePassword() {
       .then((auth) => auth.listAccounts())
       .then(({ data }) => { if (active && data) setHasPassword(data.some((a) => a.providerId === "credential")); }, () => {});
     return () => { active = false; };
-  }, []);
+  }, [getAuthClient]);
 
   // The button and the form swap places, so keyboard focus follows: into the first field, and back on Cancel or done.
   React.useEffect(() => {
@@ -123,41 +120,44 @@ function ChangePassword() {
   return (
     <>
       {open ? (
-        <form onSubmit={submit} aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
-          <h3 id={headingId} className="air-lbl mb-0">Change your password</h3>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="settings-current-password" className="air-lbl mb-0">Current password</label>
-            <input
-              ref={first} id="settings-current-password" name="currentPassword" type="password" required autoComplete="current-password"
-              aria-invalid={error ? true : undefined} aria-describedby={error ? "settings-password-error" : undefined} className={fieldClass}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="settings-new-password" className="air-lbl mb-0">New password</label>
-            <input
-              id="settings-new-password" name="newPassword" type="password" required minLength={8} maxLength={128} autoComplete="new-password"
-              aria-describedby="settings-new-password-hint" className={fieldClass}
-            />
-            <p id="settings-new-password-hint" className="text-[13px]/[1.5] text-app-muted">
-              At least 8 characters. Changing it signs you out on your other devices.
-            </p>
-          </div>
-          {error && <p id="settings-password-error" role="alert" className="text-sm text-danger">{error}</p>}
-          <div className="flex flex-wrap gap-3">
-            <button type="submit" disabled={busy} aria-busy={busy || undefined} className={primaryButton}>Change password</button>
-            <button type="button" onClick={() => { setOpen(false); setError(null); }} className={secondaryButton}>Cancel</button>
-          </div>
-        </form>
+        <PasswordForm first={first} busy={busy} error={error} onSubmit={submit} onCancel={() => { setOpen(false); setError(null); }} />
       ) : (
         <div className="air-mrow">
           <span className="air-lbl">Password</span>
-          <button ref={opener} type="button" onClick={() => { setDone(false); setOpen(true); }} className={secondaryButton}>Change password</button>
+          <Button ref={opener} variant="outline" size="compact" onClick={() => { setDone(false); setOpen(true); }}>Change password</Button>
         </div>
       )}
-      {/* Mounted before it speaks, so it is announced; the page's save bar holds the page's one role="status". */}
-      <p aria-live="polite" className={cn("text-[13px] font-medium text-ink", done ? "pb-3" : "sr-only")}>
-        {done ? "Password changed. Your other devices are signed out." : ""}
-      </p>
+      {/* On the page before it speaks, so it is announced; it takes no room until then. */}
+      <DoneNote show={done} className="pb-3">Password changed. Your other devices are signed out.</DoneNote>
     </>
+  );
+}
+
+/**
+ * The form "Change password" opens in its row: her current password, a new one, and what went wrong, over the buttons.
+ * `first` takes focus as it opens. Drawn alone by the workbench (src/showcase/library/account-settings.tsx).
+ */
+export function PasswordForm({ first, busy, error, onSubmit, onCancel }: {
+  first?: React.Ref<HTMLInputElement>; busy: boolean; error: string | null; onSubmit: (e: React.FormEvent<HTMLFormElement>) => void; onCancel: () => void;
+}) {
+  const headingId = React.useId();
+  return (
+    <form onSubmit={onSubmit} aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
+      <h3 id={headingId} className="air-lbl mb-0">Change your password</h3>
+      <Field label="Current password" id="settings-current-password">
+        <PasswordField
+          ref={first} name="currentPassword" required autoComplete="current-password"
+          aria-invalid={error ? true : undefined} aria-describedby={error ? "settings-password-error" : undefined}
+        />
+      </Field>
+      <Field label="New password" id="settings-new-password" hint="At least 8 characters. Changing it signs you out on your other devices.">
+        <PasswordField name="newPassword" required minLength={8} maxLength={128} autoComplete="new-password" />
+      </Field>
+      {error && <FormAlert id="settings-password-error">{error}</FormAlert>}
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" size="compact" busy={busy} busyLabel="Changing…">Change password</Button>
+        <Button variant="outline" size="compact" onClick={onCancel}>Cancel</Button>
+      </div>
+    </form>
   );
 }

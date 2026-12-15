@@ -4,11 +4,7 @@
 // else reads of it is the server's to decide (lexicon.server.ts).
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { cn, SelectControl } from "@/index";
-import { Button, SaveBar } from "@/ui";
-import { EmptySlot, InlineError, Letter } from "@/app/layout/app-ui";
-import { fieldClass, ring } from "@/app/layout/app-classes";
-import { LineField } from "@/app/layout/LineField";
+import { Button, Checkbox, Counter, Disclosure, Empty, Input, LineField, QueryGate, Radio, SaveBar, Section, Select, Textarea, TextButton } from "@/ui";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import type { Profile } from "@/features/members/queries";
@@ -22,7 +18,6 @@ import { isHelpPrompt } from "@/features/lexicon-ai/help";
 import { helperStateQuery } from "@/features/lexicon-ai/queries";
 import { errorMessage } from "./helpers";
 import { filled, lexiconChanges, rebaseDraft, type Draft } from "./lexicon-draft";
-import { Disclosure } from "@/ui";
 
 const FORM = "account-lexicon";
 const fid = (key: string) => `lexicon-${key}`;
@@ -46,11 +41,11 @@ const STAR_LABELS: Record<StarPoint, string> = {
 export function LexiconSection({ userId, profile, avatar }: { userId: string; profile: Profile; avatar?: string }) {
   const state = useQuery(ownLexiconQuery(userId));
   return (
-    <Letter id="lexicon" rule title="Your lexicon" subtitle="Your page in the Collective’s friendship book. Only members see it, and only tabs you let them.">
-      {state.data ? <LexiconForm userId={userId} saved={state.data} profile={profile} avatar={avatar} />
-        : state.isError ? <InlineError message={errorMessage(state.error)} onRetry={() => state.refetch()} />
-        : <p className="text-sm text-app-muted">Loading your lexicon…</p>}
-    </Letter>
+    <Section id="lexicon" rule title="Your lexicon" subtitle="Your page in the Collective’s friendship book. Only members see it, and only tabs you let them.">
+      <QueryGate query={state} what="your lexicon" problem={state.isError ? errorMessage(state.error) : undefined}>
+        {(saved) => <LexiconForm userId={userId} saved={saved} profile={profile} avatar={avatar} />}
+      </QueryGate>
+    </Section>
   );
 }
 
@@ -152,12 +147,12 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
             <div className="flex flex-wrap items-end justify-end gap-3">
               <div className="air-ask grid gap-1 max-sm:w-full">
                 <label htmlFor={fid(`vis-${tab.id}`)} className="air-lbl">Who sees {tab.label}</label>
-                <SelectControl
-                  id={fid(`vis-${tab.id}`)} value={draft.visibility[tab.id]} className={fieldClass}
+                <Select
+                  id={fid(`vis-${tab.id}`)} value={draft.visibility[tab.id]}
                   onValueChange={(v) => { setDone(false); setDraft((d) => ({ ...d, visibility: { ...d.visibility, [tab.id]: v as Visibility } })); }}
                 >
                   {VISIBILITIES.map((v) => <option key={v} value={v}>{seenBy(v)}</option>)}
-                </SelectControl>
+                </Select>
               </div>
             </div>
             {tab.id === "articles" && (
@@ -167,7 +162,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
             )}
             {tab.id === "month"
               ? <p className="text-sm text-app-muted">The events you’re going to, from your RSVPs.</p>
-              : !answered && <EmptySlot icon={null}>{EMPTY_TAB[tab.id]}</EmptySlot>}
+              : !answered && <Empty icon={null}>{EMPTY_TAB[tab.id]}</Empty>}
             {ids.map(prompt)}
           </fieldset>
           </Disclosure>
@@ -238,7 +233,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
     const field = { id: fid(key), value: text, maxLength: opts.max ?? LIMITS.short, placeholder: opts.placeholder, "aria-label": opts.label };
     // Words wrap onto the next line instead of being cut; a link and a date stay one line.
     return opts.type
-      ? <input {...field} type={opts.type} className={fieldClass} onChange={(e) => set(e.currentTarget.value)} />
+      ? <Input {...field} type={opts.type} onChange={(e) => set(e.currentTarget.value)} />
       : <LineField {...field} onValue={set} />;
   };
   let body: React.ReactNode;
@@ -258,7 +253,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
             {input(`${id}-${i}-country`, pl.country ?? "", (s) => set(v.places.map((x, j) => (j === i ? { ...x, country: s } : x))), { placeholder: "Country (optional)", label: `${p.label}: country ${i + 1}` })}
           </div>
         ))}
-        {v.places.length < LIMITS.places && <button type="button" className={cn("air-link justify-self-start", ring)} onClick={() => set([...v.places, { place: "" }])}>Add another place</button>}
+        {v.places.length < LIMITS.places && <TextButton look="tool" className="justify-self-start" onClick={() => set([...v.places, { place: "" }])}>Add another place</TextButton>}
       </div>;
       break;
     }
@@ -272,15 +267,15 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
     case "line": body = input(id, v.text, (s) => onChange({ ...v, text: s }), { max: LIMITS.line }); break;
     case "story":
       body = <>
-        <textarea id={fid(id)} value={v.text} maxLength={LIMITS.story} rows={4} aria-describedby={fid(`${id}-count`)} className={fieldClass} onChange={(e) => onChange({ ...v, text: e.currentTarget.value })} />
-        <p id={fid(`${id}-count`)} className="mt-1 text-right text-xs text-app-muted tabular-nums">{v.text.length} of {LIMITS.story} characters</p>
+        <Textarea id={fid(id)} value={v.text} maxLength={LIMITS.story} rows={4} aria-describedby={fid(`${id}-count`)} onChange={(e) => onChange({ ...v, text: e.currentTarget.value })} />
+        <Counter id={fid(`${id}-count`)} count={v.text.length} max={LIMITS.story} className="justify-self-end" />
       </>;
       break;
     case "list": {
       const set = (items: string[]) => onChange({ kind: "list", items });
       body = <div className="grid gap-2">
         {v.items.map((item, i) => <React.Fragment key={i}>{input(i === 0 ? id : `${id}-${i}`, item, (s) => set(v.items.map((x, j) => (j === i ? s : x))), { max: LIMITS.item, label: i ? `${p.label}: ${i + 1}` : undefined })}</React.Fragment>)}
-        {v.items.length < LIMITS.items && <button type="button" className={cn("air-link justify-self-start", ring)} onClick={() => set([...v.items, ""])}>Add another</button>}
+        {v.items.length < LIMITS.items && <TextButton look="tool" className="justify-self-start" onClick={() => set([...v.items, ""])}>Add another</TextButton>}
       </div>;
       break;
     }
@@ -296,11 +291,9 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
     case "choice":
       body = <div role="radiogroup" aria-labelledby={fid(`${id}-label`)} className="flex flex-wrap gap-4 text-sm max-sm:gap-x-3 max-sm:gap-y-0">
         {(Object.keys(CHOICES) as Choice[]).map((c) => (
-          <label key={c} className="air-pick flex items-center gap-2">
-            <input type="radio" className="air-tick" name={fid(id)} checked={value?.kind === "choice" && value.choice === c} onChange={() => onChange({ kind: "choice", choice: c })} />{CHOICES[c]}
-          </label>
+          <Radio key={c} compact name={fid(id)} label={CHOICES[c]} checked={value?.kind === "choice" && value.choice === c} onChange={() => onChange({ kind: "choice", choice: c })} />
         ))}
-        {value && <button type="button" className={cn("max-sm:justify-start", "air-link min-w-11 justify-center", ring)} onClick={() => onChange(undefined)}>Clear</button>}
+        {value && <TextButton look="tool" className="min-w-11 justify-center max-sm:justify-start" onClick={() => onChange(undefined)}>Clear</TextButton>}
       </div>;
       break;
   }
@@ -312,10 +305,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
         : <label htmlFor={fid(id)} className="air-lbl">{label}</label>}
       {body}
       {onPick && (answered || picked) && id !== "looking_for" && v.kind !== "link" && (
-        <label className="air-pick flex items-center gap-2 text-xs text-app-muted">
-          <input type="checkbox" className="air-tick" checked={picked} disabled={!picked && !canPick} onChange={onPick} />
-          Show on my card{!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}
-        </label>
+        <Checkbox compact checked={picked} disabled={!picked && !canPick} onChange={onPick} label={`Show on my card${!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}`} />
       )}
     </div>
   );

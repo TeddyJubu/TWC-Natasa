@@ -4,10 +4,8 @@
 // server says the helper is on for her (`helperStateQuery`).
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
-import { cn } from "@/index";
 import { postApi } from "@/app/api";
-import { fieldClass, ring } from "@/app/layout/app-classes";
-import { Button, Dialog, DialogClose, DialogPresence } from "@/ui";
+import { Button, Dialog, DialogClose, DialogPresence, Field, FormAlert, Textarea, TextButton } from "@/ui";
 import { asSentence, HELP_FIELDS, NOTES_MAX, type Draft, type HelpPrompt } from "./help";
 const leftLine = (left: number | null) => (left === null ? "" : left === 1 ? "1 draft left today." : `${left} drafts left today.`);
 
@@ -22,9 +20,9 @@ export function HelpMeWrite({ prompt, current, left, onUse }: {
   const [open, setOpen] = React.useState(false);
   return (
     <>
-      <button type="button" className={cn("air-link justify-self-start text-sm", ring)} onClick={() => setOpen(true)}>
+      <TextButton look="tool" className="justify-self-start" onClick={() => setOpen(true)}>
         Help me write it<span className="sr-only">: {HELP_FIELDS[prompt].label}</span>
-      </button>
+      </TextButton>
       <DialogPresence when={open}>
         {() => <HelpDialog prompt={prompt} current={current} left={left} onUse={(t) => { onUse(t); setOpen(false); }} onClose={() => setOpen(false)} />}
       </DialogPresence>
@@ -32,6 +30,7 @@ export function HelpMeWrite({ prompt, current, left, onUse }: {
   );
 }
 
+/** Its dialog, drawn alone by the workbench (src/showcase/library/account-help.tsx). */
 function HelpDialog({ prompt, current, left, onUse, onClose }: {
   prompt: HelpPrompt; current: string; left: number | null; onUse: (text: string) => void; onClose: () => void;
 }) {
@@ -42,7 +41,6 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
     onSuccess: (d) => setDraft(d.draft),
   });
   const remaining = write.data ? write.data.left : left;
-  const ids = { notes: React.useId(), count: React.useId(), draft: React.useId(), draftCount: React.useId() };
   const { max, oneLine } = HELP_FIELDS[prompt];
   return (
     // Rendered outside the editor's form, which its button sits in: a form may not hold another. In the shell's ground, so
@@ -58,15 +56,10 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
       )}
     >
       <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); if (!write.isPending && notes.trim()) write.mutate(); }}>
-        <div className="grid gap-1.5">
-          <label htmlFor={ids.notes} className="air-lbl">Your notes</label>
-          <textarea
-            id={ids.notes} value={notes} maxLength={NOTES_MAX} rows={3} aria-describedby={ids.count} className={fieldClass} disabled={write.isPending}
-            onChange={(e) => setNotes(e.currentTarget.value)}
-          />
-          <p id={ids.count} className="text-right text-xs text-app-muted tabular-nums">{[...notes].length} of {NOTES_MAX} characters</p>
-        </div>
-        {write.isError && <p role="alert" className="text-sm text-danger">{(write.error as Error).message || "We couldn’t write a draft. Please try again."}</p>}
+        <Field label="Your notes" count={[...notes].length} max={NOTES_MAX}>
+          <Textarea value={notes} maxLength={NOTES_MAX} rows={3} disabled={write.isPending} onChange={(e) => setNotes(e.currentTarget.value)} />
+        </Field>
+        {write.isError && <FormAlert>{(write.error as Error).message || "We couldn’t write a draft. Please try again."}</FormAlert>}
         <div className="flex flex-wrap items-center justify-end gap-2.5">
           {remaining !== null && <p role="status" className="mr-auto text-xs text-app-muted">{leftLine(remaining)}</p>}
           <Button type="submit" size="compact" variant={draft === null ? "primary" : "outline"} busy={write.isPending} busyLabel="Writing…" disabled={!notes.trim() || remaining === 0}>
@@ -75,14 +68,9 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
         </div>
       </form>
       {draft !== null && (
-        <div className="grid gap-1.5 border-t border-app-rule pt-4">
-          <label htmlFor={ids.draft} className="air-lbl">Your draft</label>
-          <textarea
-            id={ids.draft} value={draft} maxLength={max} rows={oneLine ? 2 : 6} aria-describedby={ids.draftCount} className={fieldClass}
-            onChange={(e) => setDraft(e.currentTarget.value)}
-          />
-          <p id={ids.draftCount} className="text-right text-xs text-app-muted tabular-nums">{[...draft].length} of {max} characters</p>
-        </div>
+        <Field label="Your draft" count={[...draft].length} max={max} className="border-t border-app-rule pt-4">
+          <Textarea value={draft} maxLength={max} rows={oneLine ? 2 : 6} onChange={(e) => setDraft(e.currentTarget.value)} />
+        </Field>
       )}
     </Dialog>
   );

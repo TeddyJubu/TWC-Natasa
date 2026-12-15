@@ -1,9 +1,6 @@
 import * as React from "react";
-import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "@/index";
-import { mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { Icon } from "@/app/layout/icons";
+import { Button, ButtonAnchor, ButtonLink, Changing, FormAlert, Icon, TextAnchor, TextLink } from "@/ui";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { askConfirm } from "@/app/layout/confirm";
 import { calEventsQuery } from "@/features/cal/queries";
@@ -67,9 +64,9 @@ export function YoureIn({ userId, profile, avatar }: { userId: string; profile: 
           <h2 id={headingId}>You’re in</h2>
           <p className="air-sub">Welcome to The Women’s Collective. Your card is a private draft until you choose to show it.</p>
         </div>
-        <button type="button" onClick={() => void dismiss()} className={cn(secondaryButton, "shrink-0")}>
+        <Button variant="outline" size="compact" className="shrink-0" onClick={() => void dismiss()}>
           Got it
-        </button>
+        </Button>
       </header>
       <Prompts userId={userId} cover={cover} onDirty={setUnsaved} />
       <NextEvents />
@@ -87,18 +84,18 @@ export function YoureIn({ userId, profile, avatar }: { userId: string; profile: 
           <span className="air-lbl w-8 shrink-0 pt-0.5" aria-hidden>03</span>
           <p>
             When you’re ready to appear, open{" "}
-            <a href="#visibility" className={cn("air-link", ring)}>Visibility</a>
+            <TextAnchor look="tool" href="#visibility">Visibility</TextAnchor>
             {" "}and turn on the member directory, so other members can find you.
           </p>
         </li>
       </ol>
       <div className="flex flex-wrap gap-3 pt-2 pb-6">
-        <a href="#visibility" className={mainButton}>
+        <ButtonAnchor href="#visibility">
           Open visibility <Icon name="eye" />
-        </a>
-        <Link to="/directory" className={cn(secondaryButton)}>
+        </ButtonAnchor>
+        <ButtonLink variant="outline" size="compact" to="/directory">
           Browse the directory <Icon name="arrow-right" />
-        </Link>
+        </ButtonLink>
       </div>
     </section>
   );
@@ -146,7 +143,7 @@ function Guide({ userId, saved, cover, onDirty }: { userId: string; saved: OwnLe
       <div className="grid gap-6 border-t border-ink/15 pt-5 pb-6 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
         <p className="text-[14.5px] font-medium">
           ★ All five prompts are done. Change them, or add more, under{" "}
-          <a href="#lexicon" className={cn("air-link", ring)}>Your lexicon</a>.
+          <TextAnchor look="tool" href="#lexicon">Your lexicon</TextAnchor>.
         </p>
         <Star star={saved.star} />
       </div>
@@ -159,22 +156,22 @@ function Guide({ userId, saved, cover, onDirty }: { userId: string; saved: OwnLe
         <p className="air-lbl">
           ★ Your five prompts, under five minutes · {left === 0 ? "all done" : `${STEPS.length - left} of ${STEPS.length} done`}
         </p>
-        <p className="text-sm" aria-live="polite">Prompt {at + 1} of {STEPS.length}</p>
+        <p className="text-sm" aria-live="polite">Prompt <Changing roll>{at + 1}</Changing> of {STEPS.length}</p>
         <fieldset disabled={save.isPending} className="grid gap-4">
           {step === "cover" ? <CoverStep cover={cover} /> : (
             <PromptField key={step} id={step} value={current} onChange={setValue} idPrefix="welcome" />
           )}
         </fieldset>
-        {save.isError && <p role="alert" className="text-sm">{errorMessage(save.error)}</p>}
+        {save.isError && <FormAlert>{errorMessage(save.error)}</FormAlert>}
         <div className="flex flex-wrap gap-3">
           {step !== "cover" && (
-            <button type="submit" className={mainButton} disabled={save.isPending || !filled(current)}>
-              {save.isPending ? "Saving…" : "Save and continue"}
-            </button>
+            <Button type="submit" disabled={!filled(current)} busy={save.isPending} busyLabel="Saving…">
+              Save and continue
+            </Button>
           )}
-          <button type={step === "cover" ? "submit" : "button"} className={secondaryButton} disabled={save.isPending} onClick={step === "cover" ? undefined : () => go(at + 1)}>
+          <Button type={step === "cover" ? "submit" : "button"} variant="outline" size="compact" disabled={save.isPending} onClick={step === "cover" ? undefined : () => go(at + 1)}>
             {step === "cover" ? "Next" : "Skip for now"}
-          </button>
+          </Button>
         </div>
       </form>
       <Star star={saved.star} />
@@ -195,8 +192,8 @@ function CoverStep({ cover }: { cover: Cover }) {
       </ul>
       <p className="text-sm">
         Your portrait is the round one at the top of this page; your name and profession are on your{" "}
-        <a href="#directory-card" className={cn("air-link", ring)}>Directory card</a>, your neighborhood under{" "}
-        <a href="#where" className={cn("air-link", ring)}>Where you belong</a>.
+        <TextAnchor look="tool" href="#directory-card">Directory card</TextAnchor>, your neighborhood under{" "}
+        <TextAnchor look="tool" href="#where">Where you belong</TextAnchor>.
       </p>
     </div>
   );
@@ -216,7 +213,7 @@ function NextEvents() {
       <ul className="grid gap-2 text-[14.5px]">
         {events.map((e) => (
           <li key={e.uid}>
-            <Link to="/events/$slug" params={{ slug: e.slug }} className={cn("air-link font-semibold", ring)}>{e.title}</Link>
+            <TextLink look="tool" to="/events/$slug" params={{ slug: e.slug }}>{e.title}</TextLink>
             <span className="block text-sm text-app-muted">{formatRange(e.startTime, e.endTime, e.timeZone, "en-US")}</span>
           </li>
         ))}

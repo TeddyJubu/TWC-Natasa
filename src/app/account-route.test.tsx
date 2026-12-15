@@ -112,8 +112,8 @@ const button = (name: RegExp | string) => screen.getByRole("button", { name }) a
 const save = () => button(/save changes/i);
 /** The save bar holds no buttons until something changed. */
 const noSave = () => screen.queryByRole("button", { name: /save changes/i }) === null;
-/** The save bar's live region (the page's cards may each hold a loading line's status too while their reads are on the way). */
-const status = () => screen.getAllByRole("status").find((el) => el.parentElement?.querySelector(":scope > .app-savebar"))?.textContent;
+/** The save bar's own words (other parts of the page have theirs: a loading line, a field's counter, "Password changed"). */
+const status = () => within(document.querySelector(".app-savebar")!.parentElement!).getByRole("status").textContent;
 const editDirectoryCard = () => fireEvent.click(button("Edit directory card"));
 
 describe("/account", () => {
