@@ -1,8 +1,8 @@
 // Her Business extras on /account (SYE-78): the messages members sent through her profile's lead form, each marked read
 // or unread and deleted, and her profile stats. A tier without the lead form keeps the messages already sent.
 import { useQuery } from "@tanstack/react-query";
-import { EmptySlot, Letter } from "@/app/layout/app-ui";
-import { Button, FormAlert, TextLink } from "@/ui";
+import { Letter } from "@/app/layout/app-ui";
+import { Button, Empty, FormAlert, TextLink } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { errorMessage } from "@/features/account/helpers";
 import { ownLeadsQuery, useDeleteLead, useMarkLead } from "./queries";
@@ -23,7 +23,7 @@ export function LeadsSection({ userId, approved }: { userId: string; approved: b
         <div className="grid gap-5">
           {own.open && <ProfileStats userId={userId} />}
           {own.leads.length === 0 ? (
-            <EmptySlot icon="users"><p>No messages yet. When a member writes to you from your profile, it waits here, and you get an email.</p></EmptySlot>
+            <Empty icon="users"><p>No messages yet. When a member writes to you from your profile, it waits here, and you get an email.</p></Empty>
           ) : (
             <ul className="grid gap-3">
               {own.leads.map((l) => (
