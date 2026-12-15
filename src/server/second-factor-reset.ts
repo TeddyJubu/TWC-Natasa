@@ -1,4 +1,4 @@
-// Recovery for an account whose authenticator and backup codes are both lost (audit A-23): her second factor is
+// Recovery for an account that can no longer get its emailed code and has no backup code (audit A-23): her second factor is
 // removed and every session of hers ends, so she signs in with her password alone and sets it up again from Account
 // settings. Until then her session is no admin's (guard.ts sessionActor). Run by hand on the server
 // (scripts/reset-second-factor.ts, README "Recovering two-step sign-in"); each reset is one audit_log row.

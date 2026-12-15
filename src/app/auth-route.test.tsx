@@ -607,6 +607,7 @@ describe("/auth's tab title (PUB-3)", () => {
     expect(document.title).toBe("Reset Password — The Women’s Collective");
     fireEvent.click(screen.getByRole("button", { name: /back to log in/i }));
     auth.signIn.email.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
+    auth.$fetch.mockResolvedValue({ data: { status: true }, error: null }); // the code step emails a code as it opens
     fill(/^email/i, "ada@x.test");
     fill(/^password/i, "correct horse");
     submit(/^log in$/i);
@@ -617,22 +618,40 @@ describe("/auth's tab title (PUB-3)", () => {
 
 describe("/auth two-step sign-in (audit A-23)", () => {
   async function toCodeStep() {
-    auth.signIn.email.mockResolvedValue({ data: { twoFactorRedirect: true, twoFactorMethods: ["totp"] }, error: null });
+    auth.signIn.email.mockResolvedValue({ data: { twoFactorRedirect: true, twoFactorMethods: ["otp"] }, error: null });
+    auth.$fetch.mockResolvedValue({ data: { status: true }, error: null });
     renderWithQueries(<Page />);
     fill(/email/i, "ada@x.test");
     fill(/^password/i, "correct horse");
     submit(/^log in$/i);
-    return screen.findByRole("heading", { name: /enter your code/i });
+    const heading = await screen.findByRole("heading", { name: /enter your code/i });
+    // The step emails her a code as it opens, once.
+    await vi.waitFor(() => expect(auth.$fetch).toHaveBeenCalledWith("/two-factor/send-otp", { method: "POST", body: {} }));
+    await screen.findByText(/emailed you a 6-digit code/i);
+    return heading;
   }
 
-  it("after the password, asks for the authenticator code; signed in only once it passes", async () => {
+  it("after the password, emails a code and asks for it; signed in only once it passes", async () => {
     await toCodeStep();
+    expect(auth.$fetch).toHaveBeenCalledTimes(1);
     expect(emitted).toEqual([]);
     auth.$fetch.mockResolvedValue({ data: { token: "t" }, error: null });
     fill(/^code$/i, "123 456");
     submit(/^log in$/i);
     await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
-    expect(auth.$fetch).toHaveBeenCalledWith("/two-factor/verify-totp", { method: "POST", body: { code: "123456" } });
+    expect(auth.$fetch).toHaveBeenCalledWith("/two-factor/verify-otp", { method: "POST", body: { code: "123456" } });
+  });
+
+  it("sends a new code on request, and says when one has run out", async () => {
+    await toCodeStep();
+    fireEvent.click(screen.getByRole("button", { name: /send a new code/i }));
+    expect(await screen.findByText(/sent a new code/i)).toBeTruthy();
+    expect(auth.$fetch).toHaveBeenCalledTimes(2);
+    auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "OTP_HAS_EXPIRED", status: 400 } });
+    fill(/^code$/i, "123456");
+    submit(/^log in$/i);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/run out/);
+    expect(emitted).toEqual([]);
   });
 
   it("says a wrong code plainly, and takes a backup code instead", async () => {

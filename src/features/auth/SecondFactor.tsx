@@ -1,40 +1,61 @@
 import * as React from "react";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
-import { Button, ButtonLink, Field, FormAlert, Input, PasswordField, TextButton, TextAnchor } from "@/ui";
+import { Button, ButtonLink, Field, FormAlert, Input, PasswordField, TextButton } from "@/ui";
 
-// Two-step sign-in (audit A-23): Better Auth's two-factor endpoints, called by path, so the client bundle stays as it
-// is. Admin tools need a session made with the code (src/server/guard.ts sessionActor).
+// Two-step sign-in (audit A-23): a 6-digit code we email at each password sign-in (owner's decision, 2026-12-15: email
+// instead of an authenticator app). Better Auth's two-factor endpoints, called by path, so the client bundle stays as
+// it is. Admin tools need a session made with the code (src/server/guard.ts sessionActor).
 
 type Answer = { data: unknown; error: { code?: string; status?: number } | null };
 const post = (path: string, body: object) =>
   authCall((auth) => auth.$fetch(path, { method: "POST", body }) as Promise<Answer>);
 
-const WRONG_CODE = "That code didn’t work. Check your app and try again.";
-const TOO_MANY = "Too many tries. Wait a minute, then try again.";
+const WRONG_CODE = "That code didn’t work. Check the email and try again.";
+const OLD_CODE = "That code has run out. Send a new one.";
+const TOO_MANY = "Too many tries. Wait a few minutes, then try again.";
 const GENERIC = "That didn’t work right now. Please try again in a minute.";
 
 function said(error: NonNullable<Answer["error"]>): string {
   if (unreachable(error)) return UNREACHABLE_TEXT;
   if (error.status === 429) return TOO_MANY;
   if (error.code === "INVALID_CODE" || error.code === "INVALID_BACKUP_CODE" || error.code === "INVALID_TWO_FACTOR_AUTHENTICATION") return WRONG_CODE;
+  if (error.code === "OTP_HAS_EXPIRED" || error.code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE") return OLD_CODE;
   return GENERIC;
 }
 
-/** /auth, after her password: the code from her authenticator app, or one of her backup codes. */
+/** /auth, after her password: the code we email her (sent as the step opens, again on request), or a saved backup code. */
 export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => void; onRestart: () => void }) {
   const [backup, setBackup] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [expired, setExpired] = React.useState(false);
+  // "sending" until the first code is on its way; "again" once she asked for another; null while another is asked for.
+  const [sent, setSent] = React.useState<"sending" | "sent" | "again" | "failed" | null>("sending");
   const field = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => field.current?.focus(), [backup]);
+
+  const sendCode = React.useCallback(async (again: boolean) => {
+    setSent(again ? null : "sending"); setError(null);
+    const { error } = await post("/two-factor/send-otp", {});
+    if (!error) return setSent(again ? "again" : "sent");
+    setSent("failed");
+    if (error.code === "INVALID_TWO_FACTOR_COOKIE") setExpired(true);
+    else setError(said(error));
+  }, []);
+  // Once per step: StrictMode's second effect run finds it already asked.
+  const asked = React.useRef(false);
+  React.useEffect(() => {
+    if (asked.current) return;
+    asked.current = true;
+    void sendCode(false);
+  }, [sendCode]);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const code = String(new FormData(e.currentTarget).get("code") ?? "").replace(/\s+/g, "");
     setBusy(true); setError(null);
-    const { error } = await post(backup ? "/two-factor/verify-backup-code" : "/two-factor/verify-totp", { code });
+    const { error } = await post(backup ? "/two-factor/verify-backup-code" : "/two-factor/verify-otp", { code });
     setBusy(false);
     if (!error) onSignedIn();
     // The step lasts 10 minutes (Better Auth's two-factor cookie); after that her password is asked again.
@@ -56,30 +77,36 @@ export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => 
   }
   return (
     <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
-      <p className="twc-lede">{backup ? "Enter one of the backup codes you saved. Each works once." : "Enter the 6-digit code from your authenticator app."}</p>
+      <p className="twc-lede" aria-live="polite">
+        {backup ? "Enter one of the backup codes you saved. Each works once."
+          : sent === "sending" ? "Sending a 6-digit code to your email…"
+          : sent === "again" ? "We’ve sent a new code. Use the newest one; it works for 10 minutes."
+          : sent === "failed" ? "We couldn’t send your code just now."
+          : "We’ve emailed you a 6-digit code. Enter it here; it works for 10 minutes."}
+      </p>
       {/* A server out of reach says nothing about the code, so the field isn't marked wrong. */}
       <Field id="code" label={backup ? "Backup code" : "Code"} error={error !== UNREACHABLE_TEXT ? error : undefined}>
-        <Input ref={field} name="code" key={backup ? "backup" : "totp"} required autoComplete="one-time-code"
+        <Input ref={field} name="code" key={backup ? "backup" : "email"} required autoComplete="one-time-code"
           {...(backup ? {} : { inputMode: "numeric" as const, pattern: "[0-9 ]{6,7}" })} />
       </Field>
       {error === UNREACHABLE_TEXT && <FormAlert>{error}</FormAlert>}
       <Button type="submit" busy={busy} className="mt-1 w-full">Log in</Button>
+      {!backup && (
+        <TextButton onClick={() => void sendCode(true)} disabled={sent === null || sent === "sending"} className="self-center text-sm">
+          Send a new code
+        </TextButton>
+      )}
       <TextButton onClick={() => { setBackup(!backup); setError(null); }} className="self-center text-sm">
-        {backup ? "Use my authenticator app" : "Use a backup code instead"}
+        {backup ? "Use the emailed code" : "Use a backup code instead"}
       </TextButton>
     </form>
   );
 }
 
-/** The key the authenticator app needs, in groups of four, from the otpauth:// address. */
-const keyOf = (uri: string) => (new URL(uri).searchParams.get("secret") ?? "").replace(/(.{4})(?=.)/g, "$1 ");
-
-type Setup = { uri: string; codes: string[] };
-
 /**
- * Account settings' "Two-step sign-in" row, for an account with the admin role. "set-up": her password, then the key
- * for her authenticator app and her backup codes, then a code to turn it on (that session becomes an admin's).
- * "sign-in-again": this session didn't pass it (or is past 12 hours), so admin tools wait for a sign-in with the code.
+ * Account settings' "Two-step sign-in" row, for an account with the admin role. "set-up": her password, then a code
+ * we email her, to turn it on (that session becomes an admin's). "sign-in-again": this session didn't pass it (or is
+ * past 12 hours), so admin tools wait for a sign-in with the code.
  */
 export function TwoStepSettings({ state, email, onSignOut, signOutError }: { state: "on" | "set-up" | "sign-in-again"; email?: string; onSignOut: () => void; signOutError?: string | null }) {
   const [step, setStep] = React.useState<"idle" | "password" | "code" | "done">("idle");
@@ -97,38 +124,55 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
     });
     return () => { active = false; };
   }, [state]);
-  const [setup, setSetup] = React.useState<Setup | null>(null);
+  // Kept for "Send a new code", which asks with it again.
+  const password = React.useRef("");
   const [busy, setBusy] = React.useState(false);
+  const [resent, setResent] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const headingId = React.useId();
   const first = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => { if (step === "password" || step === "code") first.current?.focus(); }, [step]);
 
+  /** Emails her a code, with her password: the server sends one only for it. */
+  async function sendCode(): Promise<string | null> {
+    const { error } = await post("/two-factor/send-otp", { password: password.current });
+    if (!error) return null;
+    return error.code === "INVALID_PASSWORD" ? "That password didn’t match. Try again." : said(error);
+  }
+
   async function start(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const password = String(new FormData(e.currentTarget).get("password") ?? "");
+    password.current = String(new FormData(e.currentTarget).get("password") ?? "");
     setBusy(true); setError(null);
-    const { data, error } = await post("/two-factor/enable", { password });
+    const failed = await sendCode();
     setBusy(false);
-    if (error) {
-      setError(error.code === "INVALID_PASSWORD" ? "That password didn’t match. Try again." : said(error));
+    if (failed) {
+      setError(failed);
       return first.current?.focus(); // the button was disabled while it asked, so focus goes back to the field (ADM-6)
     }
-    const { totpURI, backupCodes } = data as { totpURI: string; backupCodes: string[] };
-    setSetup({ uri: totpURI, codes: backupCodes });
     setStep("code");
+  }
+
+  async function resend() {
+    setBusy(true); setError(null); setResent(false);
+    const failed = await sendCode();
+    setBusy(false);
+    if (failed) setError(failed);
+    else setResent(true);
+    first.current?.focus();
   }
 
   async function confirm(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const code = String(new FormData(e.currentTarget).get("code") ?? "").replace(/\s+/g, "");
     setBusy(true); setError(null);
-    const { error } = await post("/two-factor/verify-totp", { code });
+    const { error } = await post("/two-factor/verify-otp", { code });
     setBusy(false);
     if (error) {
       setError(said(error));
       return first.current?.focus();
     }
+    password.current = "";
     setStep("done");
     emitAuthEvent("SIGNED_IN"); // her session was replaced by one made with the code: every page asks again
   }
@@ -138,7 +182,7 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
       <div className="air-mrow">
         <span className="air-lbl">Two-step sign-in</span>
         <span className="flex min-w-0 flex-col items-end gap-2 text-right">
-          <span className="text-[13px]/[1.5] text-app-muted">Admin tools need a sign-in with your authenticator code, and last 12 hours.</span>
+          <span className="text-[13px]/[1.5] text-app-muted">Admin tools need a sign-in with your password and the code we email you, and last 12 hours.</span>
           <Button variant="outline" size="compact" onClick={onSignOut}>Sign out and sign in again</Button>
           {signOutError && <span role="alert" className="text-sm text-danger">{signOutError}</span>}
         </span>
@@ -183,7 +227,7 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
       <div className="air-mrow">
         <span className="air-lbl">Two-step sign-in</span>
         <span className="flex min-w-0 flex-col items-end gap-2 text-right">
-          <span className="text-[13px]/[1.5] text-app-muted">Admin tools need it: an authenticator app asks for a code at each sign-in.</span>
+          <span className="text-[13px]/[1.5] text-app-muted">Admin tools need it: after your password, we email you a code at each sign-in.</span>
           {hasPassword && <Button variant="outline" size="compact" onClick={() => setStep("password")}>Set up</Button>}
         </span>
       </div>
@@ -203,29 +247,24 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
           </div>
         </form>
       )}
-      {step === "code" && setup && (
+      {step === "code" && (
         <form method="post" onSubmit={confirm} className="flex flex-col gap-3">
-          <p className="text-[13px]/[1.5]">
-            In your authenticator app (Google Authenticator, 1Password, Authy…), add an account with this key, or{" "}
-            <TextAnchor href={setup.uri}>open it in the app</TextAnchor> on this device:
+          <p aria-live="polite" className="text-[13px]/[1.5]">
+            {resent ? "We’ve sent a new code. Use the newest one." : <>We’ve emailed a 6-digit code to {email ?? "your address"}. It works for 10 minutes.</>}
           </p>
-          <p className="break-all font-mono text-[15px] tracking-wide" aria-label="Key">{keyOf(setup.uri)}</p>
-          <p className="text-[13px]/[1.5]">Save these backup codes somewhere safe. Each signs you in once if you lose your phone:</p>
-          <ul className="grid grid-cols-2 gap-1 font-mono text-[14px]" aria-label="Backup codes">
-            {setup.codes.map((c) => <li key={c}>{c}</li>)}
-          </ul>
-          <Field id="two-step-code" label="The 6-digit code your app shows" error={error}>
+          <Field id="two-step-code" label="The 6-digit code from the email" error={error}>
             <Input ref={first} name="code" required inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" />
           </Field>
           <div className="flex flex-wrap gap-3">
             <Button type="submit" size="compact" busy={busy}>Turn on</Button>
+            <Button variant="outline" size="compact" onClick={() => void resend()} disabled={busy}>Send a new code</Button>
           </div>
         </form>
       )}
       {step === "done" && (
         <div className="flex flex-col items-start gap-3">
           <p aria-live="polite" className="text-[13px] font-medium text-ink">
-            Two-step sign-in is on. Your app will ask for a code each time you sign in; keep your backup codes safe.
+            Two-step sign-in is on. Each time you sign in with your password, we’ll email you a code.
           </p>
           {/* Only an admin account has this row, and /admin is likely what sent her here (ADM-15). */}
           <ButtonLink to="/admin" size="compact">Go to admin</ButtonLink>

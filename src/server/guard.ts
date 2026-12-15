@@ -80,7 +80,7 @@ export function requireMember(db: DB, actor: Actor): SignedIn {
 export function requireAdmin(db: DB, actor: Actor): SignedIn {
   const me = requireSession(actor);
   if (me.unprovenAdmin && hasAdminRole(db, me.id)) {
-    throw new AccessError("Sign in again with your authenticator code to use admin tools.", 403, "SECOND_FACTOR_REQUIRED");
+    throw new AccessError("Sign in again with your password and the emailed code to use admin tools.", 403, "SECOND_FACTOR_REQUIRED");
   }
   if (!isAdmin(db, me)) throw new AccessError("Admins only.");
   return me;

@@ -1,9 +1,8 @@
 /**
- * When an admin has lost both her authenticator app and her backup codes (audit A-23): removes her second factor and
+ * When an admin can no longer get her emailed sign-in codes and has no backup code (audit A-23): removes her second factor and
  * signs her out everywhere, so she can sign in with her password and set two-step sign-in up again from Account
  * settings. Her password is unchanged; if she has lost that too, she resets it from /auth first. Each reset is
- * recorded in audit_log. Confirm it is her (in person or by phone) before running it: anyone who has her password and
- * gets this run can then put in their own authenticator.
+ * recorded in audit_log. Confirm it is her (in person or by phone) before running it.
  *
  * A dry run unless `--apply`: it prints what would change and writes nothing. Runs on Node (`node:sqlite`).
  *

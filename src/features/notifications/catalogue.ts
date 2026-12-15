@@ -75,6 +75,7 @@ export const DEFAULTS: Record<Group, GroupDefaults> = {
 export const KINDS = {
   "account.confirm_email": { group: "security", direct: true },
   "account.reset_password": { group: "security", direct: true },
+  "account.sign_in_code": { group: "security", direct: true },
   "application.received": { group: "decisions" },
   "decision.welcome": { group: "decisions", bell: "You’re in. Welcome to the Collective.", link: "/account" },
   "decision.decline": { group: "decisions", bell: "There’s news about your application.", link: "/account" },

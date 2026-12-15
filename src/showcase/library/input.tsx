@@ -13,7 +13,7 @@ function Search({ start = "", busy, compact }: { start?: string; busy?: boolean;
 function Code({ start = "", error }: { start?: string; error?: string }) {
   const [value, setValue] = React.useState(start);
   const [wrong, setWrong] = React.useState(error);
-  return <Field label="Six-digit code" hint="From your authenticator app." error={wrong} announce={false}><CodeInput value={value} onValue={(next) => { setValue(next); setWrong(undefined); }} /></Field>;
+  return <Field label="Six-digit code" hint="From the email we sent you." error={wrong} announce={false}><CodeInput value={value} onValue={(next) => { setValue(next); setWrong(undefined); }} /></Field>;
 }
 /** A field with suggestions: they come as she types, or with the down arrow, and the field shows no marker of its own. */
 function Suggest() {

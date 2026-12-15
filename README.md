@@ -231,19 +231,22 @@ sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip
 
 ### Two-step sign-in for admins
 
-Admin tools need a second factor (audit A-23): an authenticator app's code, or a backup code, at each sign-in, and an
-admin's sign-in lasts 12 hours. On her first sign-in after the deploy that brought it, an admin signs in as before
+Admin tools need a second factor (audit A-23): a 6-digit code emailed to her at each password sign-in (owner's
+decision, 2026-12-15: email instead of an authenticator app), and an admin's sign-in lasts 12 hours. Each code works
+once, for 10 minutes and 5 tries; an account gets at most 5 codes in 15 minutes. Backup codes saved while the club used
+authenticator apps still work once each. On her first sign-in after the deploy that brought it, an admin signs in as before
 (email and password, or Google) and is taken from any admin page to Account settings on `/account`. Setting it up
 asks for her password, so an admin who has only ever used Google first presses **Email me a link** there: the reset
 email gives a Google-only account its password, and she signs in with it. Then
-**Two-step sign-in → Set up** asks for her password, shows a key to add to an authenticator app (Google Authenticator,
-1Password, Authy…) and ten backup codes to save, then asks for the app's 6-digit code. From then on `/auth` asks for
-the code after her password. A Google sign-in never opens admin tools.
+**Two-step sign-in → Set up** asks for her password, emails her a code and asks for it; that turns it on, and that
+session is an admin's at once. From then on `/auth` emails her a code after her password and asks for it. A Google
+sign-in never opens admin tools. Since the code goes to the same mailbox as a password reset, that mailbox is what
+guards admin tools: keep it on its own strong password and two-step sign-in.
 
 #### Recovering two-step sign-in
 
-If an admin has lost both her authenticator app and her backup codes, confirm it is her (in person or by phone; anyone
-with her password and this reset could put in their own authenticator), then on the VPS:
+If an admin can no longer get her emailed codes (and has no backup code), confirm it is her (in person or by phone),
+then on the VPS:
 
 ```sh
 cd /opt/twc-natasa-releases/current

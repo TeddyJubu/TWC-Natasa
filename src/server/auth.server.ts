@@ -9,10 +9,10 @@ import { afterAccountDelete, beforeAccountDeleteEverywhere, hasPassword } from "
 import { getDb, type DB } from "./db";
 import { appUrl } from "./email";
 import { notifyNow } from "./notify";
-import { resetText, verificationText } from "./auth-texts";
+import { resetText, signInCodeText, verificationText } from "./auth-texts";
 import { clearFailures, release, reserve } from "./ceilings";
-import { assertStillProven, beforeVerification, confirming } from "./confirm-email";
-import { sessionProof } from "./guard";
+import { assertStillProven, beforeVerification, confirming, credentialHash } from "./confirm-email";
+import { rateLimit } from "./request";
 import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { startIfNewlyApproved, statusOf } from "@/features/automations/engine.server";
@@ -61,8 +61,16 @@ const signInEmail = (body: unknown) => {
   return typeof email === "string" ? email.slice(0, 320) : "";
 };
 
-/** The endpoints that make a session by passing a second factor: at sign-in, and on turning it on (verify-totp). */
-const SECOND_FACTOR_PATHS = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
+/**
+ * The endpoints that make a session by passing a second factor: the emailed code at sign-in and on turning it on
+ * (verify-otp), and a backup code saved while the club used authenticator apps (verify-backup-code).
+ */
+const SECOND_FACTOR_PATHS = new Set(["/two-factor/verify-otp", "/two-factor/verify-backup-code"]);
+/** The plugin's endpoints anyone may call; every other one (the authenticator's, turning it off, new backup codes) is refused. */
+const OPEN_TWO_FACTOR_PATHS = new Set([...SECOND_FACTOR_PATHS, "/two-factor/send-otp"]);
+/** How long an emailed code works, in minutes, and how many a single account is sent at most per window. */
+export const SIGN_IN_CODE_MINUTES = 10;
+const CODES_PER_ACCOUNT = { max: 5, windowMs: 15 * 60_000 };
 
 export function createAuth(db: DB) {
   const base = appUrl();
@@ -72,6 +80,8 @@ export function createAuth(db: DB) {
   const context = (): Promise<Late> => auth.$context;
   // A reset that confirmed her address, by request, so the after-hook can sign her in on its answer.
   const confirmedByReset = new WeakMap<Request, string>();
+  // Per account, on top of the per-address limit (rateLimit below): a code past it is not sent (and logged).
+  const codesSent = rateLimit(CODES_PER_ACCOUNT.max, CODES_PER_ACCOUNT.windowMs);
   const auth = betterAuth({
     // Better Auth shares the app's one connection, so it must never hold a transaction across an `await` (it would
     // across a password hash): another request's write would join it and be rolled back with a failed sign-up.
@@ -98,6 +108,8 @@ export function createAuth(db: DB) {
       customRules: {
         "/sign-in/email": { window: 600, max: 20 }, "/sign-up/email": { window: 600, max: 10 },
         "/delete-user": { window: 600, max: 5 }, "/change-password": { window: 600, max: 5 },
+        // Each emailed sign-in code is a mail: 5 per address per 10 minutes.
+        "/two-factor/send-otp": { window: 600, max: 5 },
       },
     },
     emailAndPassword: {
@@ -132,10 +144,24 @@ export function createAuth(db: DB) {
         await beforeVerification(db, (hash, typed) => password.verify({ hash, password: typed }), user);
       },
     },
-    // A second factor (audit A-23): TOTP from an authenticator app, with backup codes. Required for admin tools
-    // (guard.ts); any account may turn it on. The plugin asks for it on password sign-ins only, so a session is marked
-    // by how it was made (databaseHooks), and a Google sign-in is never an admin's.
-    plugins: [twoFactor({ issuer: "The Women’s Collective" })],
+    // A second factor (audit A-23): a 6-digit code emailed at each password sign-in (owner's decision, 2026-12-15:
+    // email instead of an authenticator app). Required for admin tools (guard.ts); any account may turn it on. The
+    // plugin asks for it on password sign-ins only, so a session is marked by how it was made (databaseHooks), and a
+    // Google sign-in is never an admin's. Codes are stored hashed, work for SIGN_IN_CODE_MINUTES and 5 tries; backup
+    // codes saved before the change still work once each.
+    plugins: [twoFactor({
+      issuer: "The Women’s Collective",
+      totpOptions: { disable: true },
+      otpOptions: {
+        storeOTP: "hashed",
+        period: SIGN_IN_CODE_MINUTES,
+        allowedAttempts: 5,
+        sendOTP: async ({ user, otp }) => {
+          if (!codesSent(user.id)) return console.warn(`two-step sign-in: code not sent, over the limit (user ${user.id})`);
+          await notifyNow({ kind: "account.sign_in_code", to: user.email, subject: "Your sign-in code", text: signInCodeText(otp, SIGN_IN_CODE_MINUTES) });
+        },
+      },
+    })],
     session: { additionalFields: { secondFactor: { type: "boolean", required: false, defaultValue: false, input: false } } },
     socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret } } : {},
     // No change-email (Better Auth's `changeEmail` stays off): an address is how the club links her applications, an
@@ -184,17 +210,34 @@ export function createAuth(db: DB) {
           const token = (ctx.query as { token?: unknown } | undefined)?.token;
           throw ctx.redirect(confirmPage(typeof token === "string" ? token : ""));
         }
-        // Of the plugin's endpoints only signing in with a code and turning it on are open: reading the authenticator's
-        // key, new backup codes or turning it off would let a session that holds her password, but not her phone, take
-        // it over, so losing both goes through the club (scripts/reset-second-factor.ts). Turning it on, once it is on,
-        // needs a session that passed it within the admin limit.
-        if (ctx.path.startsWith("/two-factor/") && !SECOND_FACTOR_PATHS.has(ctx.path)) {
-          if (ctx.path !== "/two-factor/enable") {
+        // Of the plugin's endpoints only sending and checking an emailed code, and a saved backup code, are open:
+        // turning it off or minting backup codes would let a session that holds her password take it over, so losing
+        // her mailbox goes through the club (scripts/reset-second-factor.ts).
+        if (ctx.path.startsWith("/two-factor/")) {
+          if (!OPEN_TWO_FACTOR_PATHS.has(ctx.path)) {
             throw new APIError("FORBIDDEN", { code: "TWO_FACTOR_MANAGED", message: "Ask the club to reset two-step sign-in." });
           }
-          const session = await getSessionFromCtx(ctx);
-          if (session?.user && (session.user as { twoFactorEnabled?: unknown }).twoFactorEnabled && sessionProof(session.session as { secondFactor?: unknown; createdAt: Date }) !== "proven") {
-            throw new APIError("FORBIDDEN", { code: "SECOND_FACTOR_REQUIRED", message: "Sign in again with your authenticator code to change two-step sign-in." });
+          // A code asked for or checked with a session is her turning it on from Account settings (without one it is
+          // a sign-in, after her password). Only while it is off, and the code is sent only for her password, so a
+          // Google session can't turn it on by itself and become an admin's: the password proves the person, the code
+          // her mailbox. The plugin ties the code to the session that asked for it, so checking it asks nothing more.
+          const session = ctx.path === "/two-factor/verify-backup-code" ? null : await getSessionFromCtx(ctx);
+          if (session) {
+            if ((session.user as { twoFactorEnabled?: unknown }).twoFactorEnabled) {
+              throw new APIError("FORBIDDEN", { code: "ALREADY_ON", message: "Two-step sign-in is already on." });
+            }
+            if (ctx.path === "/two-factor/send-otp") {
+              const typed = (ctx.body as { password?: unknown } | null)?.password;
+              const hash = credentialHash(db, session.user.id);
+              const wrong = new APIError("BAD_REQUEST", { code: "INVALID_PASSWORD", message: "That password didn’t match." });
+              if (typeof typed !== "string" || !typed || !hash) throw wrong;
+              // The same ceiling as signing in, so this is no faster password oracle.
+              if (!reserve(db, "sign-in", session.user.email)) {
+                throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account. Please wait 15 minutes." });
+              }
+              if (!(await (await context()).password.verify({ hash, password: typed }))) throw wrong;
+              release(db, "sign-in", session.user.email);
+            }
           }
         }
         if (ctx.path !== "/delete-user") return;

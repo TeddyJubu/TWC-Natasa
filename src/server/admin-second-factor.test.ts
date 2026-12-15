@@ -1,7 +1,7 @@
 // A second factor for admin accounts (audit A-23, task S-13): an admin's session is an admin's only when it was made
 // by passing her second factor, and only for ADMIN_SESSION_MS (guard.ts sessionActor).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHmac } from "node:crypto";
+import { symmetricEncrypt } from "better-auth/crypto";
 import { openDb, type DB } from "./db";
 import { viewer } from "@/features/auth/viewer.server";
 
@@ -34,16 +34,11 @@ function call(path: string, body: object, cookie = "") {
   }));
 }
 
-/** RFC 6238 with the authenticator app's defaults (SHA-1, 6 digits, 30 s), from the otpauth:// URI she scans. */
-function totp(uri: string, now = Date.now()): string {
-  const secret = new URL(uri).searchParams.get("secret")!.replace(/=+$/, "");
-  const bits = [...secret].map((ch) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(ch).toString(2).padStart(5, "0")).join("");
-  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(now / 30_000)));
-  const hash = createHmac("sha1", key).update(counter).digest();
-  const at = hash[hash.length - 1] & 15;
-  return String((hash.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+/** The code in the newest sign-in code email to this address. */
+function codeFor(email: string): string {
+  const mail = sent.filter((m) => m.to === email && m.subject === "Your sign-in code").at(-1);
+  expect(mail, "a sign-in code email").toBeTruthy();
+  return mail!.text.match(/^(\d{6})$/m)![1];
 }
 
 /** The actor a request with this cookie stands for, as context.server.ts makes it. */
@@ -61,14 +56,21 @@ async function admin(email = "ada@x.test") {
   return { id, signIn: async () => cookieOf(await call("/sign-in/email", { email, password: "correct horse" })) };
 }
 
-/** Turns her second factor on from this session; returns the URI, the backup codes and the new session's cookie. */
-async function enroll(cookie: string) {
-  const enabled = await call("/two-factor/enable", { password: "correct horse" }, cookie);
-  expect(enabled.status).toBe(200);
-  const { totpURI, backupCodes } = (await enabled.json()) as { totpURI: string; backupCodes: string[] };
-  const verified = await call("/two-factor/verify-totp", { code: totp(totpURI) }, cookie);
+/** Turns her second factor on from this session (her password, then the emailed code); returns the new session's cookie. */
+async function enroll(cookie: string, email = "ada@x.test") {
+  const asked = await call("/two-factor/send-otp", { password: "correct horse" }, cookie);
+  expect(asked.status).toBe(200);
+  const verified = await call("/two-factor/verify-otp", { code: codeFor(email) }, cookie);
   expect(verified.status).toBe(200);
-  return { totpURI, backupCodes, cookie: cookieOf(verified) };
+  return { cookie: cookieOf(verified) };
+}
+
+/** A password sign-in once it is on: no session yet, only the pending step's cookie. */
+async function pendingSignIn(email = "ada@x.test") {
+  const res = await call("/sign-in/email", { email, password: "correct horse" });
+  expect(await res.json()).toMatchObject({ twoFactorRedirect: true, twoFactorMethods: ["otp"] });
+  expect(res.headers.getSetCookie().join("; ")).not.toMatch(/session_token=[^;]/);
+  return cookieOf(res);
 }
 
 beforeEach(() => {
@@ -92,7 +94,7 @@ describe("admin second factor (audit A-23)", () => {
     expect(viewer({ db, actor })).toMatchObject({ signedIn: true, admin: false, secondFactor: "set-up" });
   });
 
-  it("turning it on with her password and a code makes that session an admin's", async () => {
+  it("turning it on with her password and the emailed code makes that session an admin's", async () => {
     const ada = await admin();
     const { cookie } = await enroll(await ada.signIn());
     const actor = await actorOf(cookie);
@@ -109,27 +111,63 @@ describe("admin second factor (audit A-23)", () => {
     expect(actor).toEqual({ id: ada.id, email: "ada@x.test" });
   });
 
-  it("once it is on, a password sign-in makes no session until the code; a backup code works once", async () => {
+  it("once it is on, a password sign-in makes no session until the emailed code, which works once", async () => {
     const ada = await admin();
-    const { backupCodes } = await enroll(await ada.signIn());
-    const first = await call("/sign-in/email", { email: "ada@x.test", password: "correct horse" });
-    expect(await first.json()).toMatchObject({ twoFactorRedirect: true });
-    expect(first.headers.getSetCookie().join("; ")).not.toMatch(/session_token=[^;]/);
-    const pending = cookieOf(first);
+    await enroll(await ada.signIn());
+    const pending = await pendingSignIn();
     expect(await actorOf(pending)).toBeNull();
-    const passed = await call("/two-factor/verify-backup-code", { code: backupCodes[0] }, pending);
+    expect((await call("/two-factor/send-otp", {}, pending)).status).toBe(200);
+    const code = codeFor("ada@x.test");
+    expect(sent.at(-1)!.text).toContain("works for 10 minutes");
+    expect((await call("/two-factor/verify-otp", { code: code === "000000" ? "111111" : "000000" }, pending)).status).toBe(401);
+    const passed = await call("/two-factor/verify-otp", { code }, pending);
     expect(passed.status).toBe(200);
     const actor = await actorOf(cookieOf(passed));
     expect(requireAdmin(db, actor)).toEqual({ id: ada.id, email: "ada@x.test" });
-    const again = cookieOf(await call("/sign-in/email", { email: "ada@x.test", password: "correct horse" }));
-    expect((await call("/two-factor/verify-backup-code", { code: backupCodes[0] }, again)).status).toBe(401);
+    const again = await pendingSignIn();
+    expect((await call("/two-factor/verify-otp", { code }, again)).status).toBe(400);
+  });
+
+  it("a code isn't sent past 5 an account in 15 minutes, from any address", async () => {
+    const ada = await admin();
+    await enroll(await ada.signIn());
+    const before = sent.length;
+    for (let i = 0; i < 6; i++) expect((await call("/two-factor/send-otp", {}, await pendingSignIn())).status).toBe(200);
+    // One went at enrolment, so 4 more of these 6 are sent.
+    expect(sent.length - before).toBe(4);
+  });
+
+  it("a backup code saved under the authenticator app still signs her in, once", async () => {
+    const ada = await admin();
+    await enroll(await ada.signIn());
+    const codes = ["aaaaa-11111", "bbbbb-22222"];
+    const stored = await symmetricEncrypt({ key: "test-secret-test-secret-test-secret", data: JSON.stringify(codes) });
+    db.prepare("insert into twoFactor (id, secret, backupCodes, userId) values ('t1', 's', ?, ?)").run(stored, ada.id);
+    const passed = await call("/two-factor/verify-backup-code", { code: codes[0] }, await pendingSignIn());
+    expect(passed.status).toBe(200);
+    expect(requireAdmin(db, await actorOf(cookieOf(passed)))).toEqual({ id: ada.id, email: "ada@x.test" });
+    expect((await call("/two-factor/verify-backup-code", { code: codes[0] }, await pendingSignIn())).status).toBe(401);
+  });
+
+  it("turning it on needs her password: a session without it (a Google sign-in) gets no code and no admin", async () => {
+    const ada = await admin();
+    const cookie = await ada.signIn();
+    for (const body of [{}, { password: "wrong horse" }]) {
+      const res = await call("/two-factor/send-otp", body, cookie);
+      expect([res.status, ((await res.json()) as { code?: string }).code]).toEqual([400, "INVALID_PASSWORD"]);
+    }
+    expect(sent.some((m) => m.subject === "Your sign-in code")).toBe(false);
+    // No code was asked for with the password, so there is none to check.
+    expect((await call("/two-factor/verify-otp", { code: "123456" }, cookie)).status).toBe(400);
+    expect(await actorOf(cookie)).toMatchObject({ unprovenAdmin: "second-factor" });
+    expect(db.prepare(`select twoFactorEnabled from "user" where id = ?`).get(ada.id)).toEqual({ twoFactorEnabled: 0 });
   });
 
   const refusal = async (path: string, cookie: string) => {
     const res = await call(path, { password: "correct horse" }, cookie);
     return [path, res.status, ((await res.json()) as { code?: string }).code];
   };
-  const MANAGED = ["/two-factor/get-totp-uri", "/two-factor/disable", "/two-factor/generate-backup-codes"];
+  const MANAGED = ["/two-factor/enable", "/two-factor/verify-totp", "/two-factor/get-totp-uri", "/two-factor/disable", "/two-factor/generate-backup-codes"];
 
   it("a session from before she turned it on stays no admin's, and can't read or change her second factor", async () => {
     const ada = await admin();
@@ -139,18 +177,18 @@ describe("admin second factor (audit A-23)", () => {
     expect(actor).toMatchObject({ unprovenAdmin: "second-factor" });
     expect(viewer({ db, actor })).toMatchObject({ admin: false, secondFactor: "sign-in-again" });
     for (const path of MANAGED) expect(await refusal(path, older)).toEqual([path, 403, "TWO_FACTOR_MANAGED"]);
-    expect(await refusal("/two-factor/enable", older)).toEqual(["/two-factor/enable", 403, "SECOND_FACTOR_REQUIRED"]);
+    expect(await refusal("/two-factor/send-otp", older)).toEqual(["/two-factor/send-otp", 403, "ALREADY_ON"]);
     expect(db.prepare(`select twoFactorEnabled from "user" where id = ?`).get(ada.id)).toEqual({ twoFactorEnabled: 1 });
   });
 
-  it("even a session that passed it can't read the key, mint backup codes or turn it off; past 12 hours it can't turn it on again", async () => {
+  it("even a session that passed it can't turn it off, mint backup codes or ask for codes; past 12 hours it is no admin's", async () => {
     const ada = await admin();
     const { cookie } = await enroll(await ada.signIn());
     for (const path of MANAGED) expect(await refusal(path, cookie)).toEqual([path, 403, "TWO_FACTOR_MANAGED"]);
+    expect(await refusal("/two-factor/send-otp", cookie)).toEqual(["/two-factor/send-otp", 403, "ALREADY_ON"]);
     db.prepare("update session set createdAt = ? where userId = ?").run(new Date(Date.now() - ADMIN_SESSION_MS - 60_000).toISOString(), ada.id);
-    expect(await refusal("/two-factor/enable", cookie)).toEqual(["/two-factor/enable", 403, "SECOND_FACTOR_REQUIRED"]);
     expect(await actorOf(cookie)).toMatchObject({ unprovenAdmin: "expired" });
-    expect(db.prepare("select count(*) as n from twoFactor where userId = ?").get(ada.id)).toEqual({ n: 1 });
+    expect(db.prepare(`select twoFactorEnabled from "user" where id = ?`).get(ada.id)).toEqual({ twoFactorEnabled: 1 });
   });
 
   it("one factor per account (0038's unique index)", async () => {
