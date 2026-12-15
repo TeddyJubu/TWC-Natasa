@@ -7,7 +7,7 @@ import type { ButtonVariant } from "./button-class";
 
 /** A chevron that turns over, or a + that turns to ×, while its <details> is open or its button says `aria-expanded`. */
 export function DisclosureMark({ look = "chevron", className }: { look?: "chevron" | "plus"; className?: string }) {
-  return look === "plus" ? <span aria-hidden className={cn("ui-open ui-open--plus", className)} /> : <Icon name="chevron-down" className={cn("ui-open", className)} />;
+  return look === "plus" ? <span aria-hidden className={cn("ui-disc ui-disc--plus", className)} /> : <Icon name="chevron-down" className={cn("ui-disc", className)} />;
 }
 
 /**
@@ -34,7 +34,7 @@ export function Disclosure({ look = "tray", label, lead, className, summaryClass
   return (
     <details {...rest} className={cn("group ui-details", `ui-details--${look}`, className)}>
       <summary className={summaryClassName}>
-        {(look === "tray" || look === "fold") && <><DisclosureMark className="ui-open--quarter" />{label}</>}
+        {(look === "tray" || look === "fold") && <><DisclosureMark className="ui-disc--quarter" />{label}</>}
         {look === "row" && <>{label}<DisclosureMark /></>}
         {look === "faq" && <>{lead}<span className="ui-details__q">{label}</span><span className="ui-details__ring"><DisclosureMark look="plus" /></span></>}
         {look === "line" && <span>{typeof label === "string" ? <>{label.slice(0, last)}<span className="whitespace-nowrap">{label.slice(last)}<DisclosureMark look="plus" /></span></> : label}</span>}

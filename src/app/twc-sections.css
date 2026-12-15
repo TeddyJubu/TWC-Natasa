@@ -214,7 +214,7 @@
 @media (max-width: 600px) {
   .twc-arch-row { grid-template-columns: 1fr; border-bottom: 0; } /* stacked, only the last would stand on the shelf */
   .twc-arch summary { position: relative; padding-inline: 26px; text-wrap: balance; }
-  .twc-arch .ui-open { position: absolute; top: 50%; right: 4px; margin: -5px 0 0; } /* one column of +, not trailing each wrapped line */
+  .twc-arch .ui-disc { position: absolute; top: 50%; right: 4px; margin: -5px 0 0; } /* one column of +, not trailing each wrapped line */
 }
 }
 

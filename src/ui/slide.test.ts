@@ -26,3 +26,13 @@ describe("arrow keys between choices", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Calendar" }));
   });
 });
+
+describe("a row's disclosure mark", () => {
+  it("has its own class, never OpenRow's, so it can't take the row's width", async () => {
+    const { Disclosure } = await import("@/ui");
+    const { container } = render(React.createElement(Disclosure, { look: "row", label: "Ada", children: "Answers" }));
+    const mark = container.querySelector("summary svg")!;
+    expect(mark.classList.contains("ui-disc")).toBe(true);
+    expect(mark.classList.contains("ui-open")).toBe(false);
+  });
+});
