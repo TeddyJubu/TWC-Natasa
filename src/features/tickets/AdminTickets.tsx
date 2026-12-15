@@ -67,7 +67,7 @@ export function TicketsCard({ uid }: { uid: string }) {
   if (list.isPending || (list.data && !list.data.length)) return null;
   return (
     <Card title="Tickets" subtitle="Paid online. Her own Can’t go frees her seat without a refund.">
-      {list.isError ? <InlineError message={messageOf(list.error)} onRetry={() => void list.refetch()} /> : (
+      {list.isError ? <InlineError message={messageOf(list.error)} onRetry={() => list.refetch()} /> : (
         <ul role="list" className="flex flex-col">
           {list.data.map((t) => <TicketRow key={t.id} t={t} uid={uid} />)}
         </ul>

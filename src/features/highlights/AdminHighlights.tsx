@@ -36,7 +36,7 @@ export function HighlightsPanel() {
   }
   return (
     <Card id="highlights" title="Monday Highlights" subtitle="Pick who is highlighted each Monday. The site records the pick only: it sends nothing and shows nothing.">
-      {data.isError ? <InlineError message={errorMessage(data.error)} onRetry={() => void data.refetch()} />
+      {data.isError ? <InlineError message={errorMessage(data.error)} onRetry={() => data.refetch()} />
         : !h ? <p className={meta}>Loading Monday Highlights…</p>
         : (
           <>

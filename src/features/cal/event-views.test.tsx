@@ -125,11 +125,9 @@ describe("the event page's head", () => {
 });
 
 describe("loading", () => {
-  it("is rows, like the list that arrives, not a grid of cards", () => {
-    render(<EventsSkeleton />);
-    const skeleton = screen.getByRole("status", { name: "Loading events" });
-    expect(skeleton.className).toContain("flex-col");
-    expect(skeleton.className).not.toContain("grid");
-    expect(skeleton.children).toHaveLength(3);
+  it("is rows, like the list that arrives, not a grid of cards, and says so after a moment", async () => {
+    const { container } = render(<EventsSkeleton />);
+    expect(container.querySelectorAll(".ui-skel__strip")).toHaveLength(3);
+    expect((await screen.findByText("Loading events")).getAttribute("role")).toBe("status");
   });
 });

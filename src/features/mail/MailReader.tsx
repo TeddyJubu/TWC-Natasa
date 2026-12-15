@@ -4,8 +4,8 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
-import { cn, initials } from "@/index";
-import { Menu, MenuItem, MenuPanel, MenuTrigger } from "@/ui";
+import { cn } from "@/index";
+import { Avatar, Menu, MenuItem, MenuPanel, MenuTrigger } from "@/ui";
 import { fieldClass, linkClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
 import { Icon, type IconName } from "@/app/layout/icons";
@@ -40,7 +40,7 @@ export function MailReader({ id, row, draftFor, onForward, onClose }: {
   }, [thread.data, qc]);
   if (thread.data === undefined) {
     return thread.isError
-      ? <InlineError message={errorWords(thread.error)} onRetry={() => void thread.refetch()} />
+      ? <InlineError message={errorWords(thread.error)} onRetry={() => thread.refetch()} />
       : <p role="status" className="px-5 py-6 text-sm text-app-muted">Opening the conversation…</p>;
   }
   return <Conversation key={thread.data.threadId} id={id} messages={thread.data.messages} subject={thread.data.subject} link={thread.data.link}
@@ -99,7 +99,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
       </div>
       {act.isError && <p role="alert" className="border-b border-air-rule px-5 py-2.5 text-sm text-danger">{errorWords(act.error)}</p>}
       <header className="flex items-start gap-3 border-b border-air-rule px-5 py-4 max-lg:border-t max-lg:px-0">
-        <span aria-hidden className="air-avatar max-md:hidden">{initials(toThem ? person(latest.to).name : head.name)}</span>
+        <Avatar size="md" name={toThem ? person(latest.to).name : head.name} className="max-md:hidden" />
         <div className="min-w-0 flex-1">
           <h2 className="font-display text-[24px]/[1.15] wrap-break-word text-ink">{subject}</h2>
           {toThem
@@ -144,7 +144,7 @@ function Message({ message: m, boxed }: { message: MailDetail; boxed?: boolean }
   return (
     <section aria-label={`${from.name}, ${m.at ? postedAt(m.at) : ""}`} className={cn("flex flex-col gap-3", boxed && "border border-air-line bg-air-sky p-4")}>
       <div className="flex items-start gap-3">
-        <span aria-hidden className="air-avatar">{initials(from.name)}</span>
+        <Avatar size="md" name={from.name} />
         <div className="min-w-0 flex-1">
           <p className="flex items-baseline justify-between gap-2">
             <span className="min-w-0 truncate text-sm font-semibold text-ink">{from.name}</span>

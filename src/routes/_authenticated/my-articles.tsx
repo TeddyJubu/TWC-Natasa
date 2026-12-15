@@ -62,9 +62,9 @@ function MyArticlesPage() {
           </section>
           <section className="air-sec flex flex-col gap-8">
             {viewer.isPending || (member && mine.isPending) ? <p role="status">Loading…</p>
-              : viewer.isError ? <InlineError message="We couldn’t check your membership right now." onRetry={() => void viewer.refetch()} />
+              : viewer.isError ? <InlineError message="We couldn’t check your membership right now." onRetry={() => viewer.refetch()} />
               : !member ? <p>Articles are for members. They open once you’re welcomed in.</p>
-              : mine.isError ? <InlineError message="We couldn’t load your articles right now." onRetry={() => void mine.refetch()} />
+              : mine.isError ? <InlineError message="We couldn’t load your articles right now." onRetry={() => mine.refetch()} />
               : edit && edit !== "new" && !editing ? <p>That article isn’t there. <Link to="/my-articles" className="twc-inlink">Back to my articles</Link></p>
               : edit ? <Editor key={edit} article={editing ?? undefined} onDone={() => open()} onClose={() => open()} />
               : (

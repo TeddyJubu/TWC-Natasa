@@ -101,7 +101,7 @@ function AddMembers({ automation }: { automation: Automation }) {
         </div>
       </form>
       {search.length >= 2 && (
-        found.isError ? <InlineError message="We couldn’t search the members right now." onRetry={() => void found.refetch()} />
+        found.isError ? <InlineError message="We couldn’t search the members right now." onRetry={() => found.refetch()} />
           : found.data === undefined ? <p role="status" className={cn(pad, meta, "py-3")}>Searching…</p>
           : found.data.length === 0 ? <p role="status" className={cn(pad, meta, "py-3")}>No approved member matches “{search}”.</p>
           : (
@@ -148,7 +148,7 @@ export function RunsTab({ automation, neighborhoods }: { automation: Automation;
       <Card title="Runs" subtitle={runs.data ? `${runs.data.total === 1 ? "1 run" : `${runs.data.total} runs`}, newest first.` : "Each member on her way through, newest first."}>
         {runs.data === undefined
           ? runs.isError
-            ? <InlineError message="We couldn’t load the runs right now." onRetry={() => void runs.refetch()} />
+            ? <InlineError message="We couldn’t load the runs right now." onRetry={() => runs.refetch()} />
             : <p role="status" className={cn(pad, meta, "py-4")}>Loading runs…</p>
           : runs.data.runs.length === 0
             ? <p className={cn(pad, "py-6 text-[15px] text-app-muted")}>

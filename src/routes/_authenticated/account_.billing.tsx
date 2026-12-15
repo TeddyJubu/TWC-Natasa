@@ -74,7 +74,7 @@ function BillingPage() {
           </section>
           <section className="air-sec flex max-w-[62ch] flex-col gap-6" aria-live="polite">
             {billing.isPending && <p role="status">Loading your billing…</p>}
-            {billing.isError && <InlineError message={errorMessage(billing.error)} onRetry={() => void billing.refetch()} />}
+            {billing.isError && <InlineError message={errorMessage(billing.error)} onRetry={() => billing.refetch()} />}
             {b && !b.enabled && <p>Membership payments aren’t open yet. Nothing is charged.</p>}
             {b?.enabled && (
               <>

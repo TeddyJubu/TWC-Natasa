@@ -11,29 +11,29 @@ import { linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/ap
 import { LineField } from "@/app/layout/LineField";
 import { Icon } from "@/app/layout/icons";
 import { errorMessage } from "@/features/account/helpers";
-import { MiniStamp } from "@/features/feed/FeedPost";
 import { ProfileLinks } from "@/features/feed/profile-links";
 import { tabLabel } from "@/features/lexicon/prompts";
 import { lockedWording } from "@/features/membership/plans";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { useAnswerWeekly, useRemoveWeeklyAnswer, useSetWeeklyEmail, weeklyEmailQuery, weeklyQuestionQuery } from "./queries";
 import { WEEKLY_LIMITS, weekLabel, type WeeklyAnswerView, type WeeklyQuestion } from "./weekly";
+import { Avatar, Flag } from "@/ui";
 
 /** The feed's item: nothing until an admin has set this week's question; a failed read says so, with Try again. */
 export function WeeklyFeedItem() {
   const query = useQuery(weeklyQuestionQuery);
-  if (query.isError && !query.data) return <InlineError message="We couldn’t load this week’s question." onRetry={() => void query.refetch()} />;
+  if (query.isError && !query.data) return <InlineError message="We couldn’t load this week’s question." onRetry={() => query.refetch()} />;
   const q = query.data;
   if (!q) return null;
   return (
     <article className="air-entry" aria-labelledby="weekly-q">
       <header className="air-entry-h">
-        <span aria-hidden className="air-ms"><Icon name="circle-help" /></span>
+        <Avatar name=""><Icon name="circle-help" /></Avatar>
         <div className="air-entry-who">
           <p className="air-entry-name">The weekly question</p>
           <p className="air-entry-meta">{weekLabel(q.week)}</p>
         </div>
-        <span className="twc-flag">This week</span>
+        <Flag>This week</Flag>
       </header>
       <Answer q={q} headingId="weekly-q" heading="h2" />
       <Answers q={q} />
@@ -49,7 +49,7 @@ export function WeeklySection({ lexicon = true, locked }: { lexicon?: boolean; l
   return (
     <Letter id="weekly" title="This week’s question" subtitle="A new one every Monday. Your answer shows on your profile and in the feed.">
       {q.data ? <Answer q={q.data} headingId="weekly-q-account" heading="h3" lexicon={lexicon} />
-        : q.isError ? <InlineError message="We couldn’t load this week’s question." onRetry={() => void q.refetch()} />
+        : q.isError ? <InlineError message="We couldn’t load this week’s question." onRetry={() => q.refetch()} />
         : q.isPending ? <p className="text-sm text-app-muted">Loading this week’s question…</p>
         : <p className="text-sm text-app-muted">No question this week. A new one comes on Mondays.</p>}
       <MondayEmail />
@@ -61,7 +61,7 @@ export function WeeklySection({ lexicon = true, locked }: { lexicon?: boolean; l
 export function MondayEmail() {
   const setting = useQuery(weeklyEmailQuery);
   const change = useSetWeeklyEmail();
-  if (setting.isError && !setting.data) return <div className="mt-4"><InlineError message="We couldn’t load your Monday email setting." onRetry={() => void setting.refetch()} /></div>;
+  if (setting.isError && !setting.data) return <div className="mt-4"><InlineError message="We couldn’t load your Monday email setting." onRetry={() => setting.refetch()} /></div>;
   if (!setting.data?.offered) return null;
   const on = change.isPending ? change.variables : setting.data.on;
   return (
@@ -147,7 +147,7 @@ function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
   }
   return (
     <li className="flex items-start gap-3">
-      <MiniStamp name={a.name} image={a.image} />
+      <Avatar name={a.name} src={a.image} />
       <div className="min-w-0 flex-1">
         {links ? <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link> : <span className="air-entry-name">{a.name}</span>}
         {a.neighborhood && <span className="air-entry-meta air-answer-meta"><span className="air-sep"> · </span>{a.neighborhood}</span>}

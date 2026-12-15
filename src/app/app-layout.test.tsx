@@ -105,8 +105,9 @@ describe("showcase pages keep the toolbar and stay out of search", () => {
   for (const [path, route] of Object.entries(showcase)) {
     it(`${path} renders the dark-theme toggle`, () => {
       const Page = component(route);
-      renderWithQueries(<Page />, seed);
-      expect(screen.getByRole("button", { name: "Toggle dark theme" })).toBeTruthy();
+      const { container } = renderWithQueries(<Page />, seed);
+      // By its attribute: a role or label query names everything on /components, seconds on a busy machine.
+      expect(container.querySelector('button[aria-label="Toggle dark theme"]')).toBeTruthy();
     });
 
     it(`${path} is noindex`, () => {

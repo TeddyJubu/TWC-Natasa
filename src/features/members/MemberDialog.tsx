@@ -1,6 +1,6 @@
 import * as React from "react";
 import { safeHref, type MemberProfile } from "@/index";
-import { Dialog, TextAnchor } from "@/ui";
+import { Dialog, Img, TextAnchor } from "@/ui";
 
 const label = "text-xs font-medium uppercase text-sb-muted";
 
@@ -26,7 +26,7 @@ export function MemberDialog({ member: current, onClose }: { member: MemberProfi
           {member.neighborhood && <p className={label}>{member.neighborhood}</p>}
         </div>
       )}
-      {member.logo && <img src={member.logo} alt={`${member.business || member.name} logo`} className="h-16 w-auto max-w-[12rem] object-contain" />}
+      {member.logo && <Img src={member.logo} alt={`${member.business || member.name} logo`} className="h-16 w-auto max-w-[12rem] object-contain" />}
       {bio && <p className="text-base leading-relaxed text-sb-muted">{bio}</p>}
       {lookingFor && (
         <div className="border-t border-air-rule pt-5">

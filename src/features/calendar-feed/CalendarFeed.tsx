@@ -39,7 +39,7 @@ export function CalendarFeed({ userId }: { userId: string }) {
         Public and members-only events, kept up to date as your app refreshes. <strong>Anyone with this link can see members’ events</strong>,
         so keep it to yourself. Google may take up to a day to show a change; Apple and Outlook usually check more often.
       </p>
-      {state.isError && <InlineError message="We couldn’t check your calendar link." onRetry={() => void state.refetch()} />}
+      {state.isError && <InlineError message="We couldn’t check your calendar link." onRetry={() => state.refetch()} />}
       {(mint.isError || off.isError) && <p role="alert" className="text-sm text-danger">{errorMessage(mint.error ?? off.error)}</p>}
       {url ? (
         <div className="flex flex-col gap-3">

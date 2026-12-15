@@ -5,7 +5,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
-import { Popover, PopoverPanel, PopoverTrigger } from "@/ui";
+import { Count, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -34,7 +34,7 @@ export function NotificationBell({ className }: { className?: string }) {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className={cn("air-bell", ring, className)}>
         <Icon name="bell" className="size-5" />
-        {unread > 0 && <span aria-hidden className="air-bell-count">{unread > 99 ? "99+" : unread}</span>}
+        <Count value={unread} size="sm" className="air-bell-count" />
       </PopoverTrigger>
       <PopoverPanel className="air-bell-panel">
         <div className="air-bell-head">

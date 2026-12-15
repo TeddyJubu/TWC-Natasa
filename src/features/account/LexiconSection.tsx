@@ -6,7 +6,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { cn, SelectControl } from "@/index";
 import { Button, SaveBar } from "@/ui";
-import { InlineError, Letter } from "@/app/layout/app-ui";
+import { EmptySlot, InlineError, Letter } from "@/app/layout/app-ui";
 import { fieldClass, ring } from "@/app/layout/app-classes";
 import { LineField } from "@/app/layout/LineField";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
@@ -43,12 +43,12 @@ const STAR_LABELS: Record<StarPoint, string> = {
   favorites: "Favorites: 3 answers", looking: "Looking for",
 };
 
-export function LexiconSection({ userId, profile, avatar, no }: { userId: string; profile: Profile; avatar?: string; no: number }) {
+export function LexiconSection({ userId, profile, avatar }: { userId: string; profile: Profile; avatar?: string }) {
   const state = useQuery(ownLexiconQuery(userId));
   return (
-    <Letter id="lexicon" no={no} rule title="Your lexicon" subtitle="Your page in the Collective’s friendship book. Only members see it, and only tabs you let them.">
+    <Letter id="lexicon" rule title="Your lexicon" subtitle="Your page in the Collective’s friendship book. Only members see it, and only tabs you let them.">
       {state.data ? <LexiconForm userId={userId} saved={state.data} profile={profile} avatar={avatar} />
-        : state.isError ? <InlineError message={errorMessage(state.error)} onRetry={() => void state.refetch()} />
+        : state.isError ? <InlineError message={errorMessage(state.error)} onRetry={() => state.refetch()} />
         : <p className="text-sm text-app-muted">Loading your lexicon…</p>}
     </Letter>
   );
@@ -169,7 +169,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
             )}
             {tab.id === "month"
               ? <p className="text-sm text-app-muted">The events you’re going to, from your RSVPs.</p>
-              : !answered && <p className="air-empty text-sm">{EMPTY_TAB[tab.id]}</p>}
+              : !answered && <EmptySlot icon={null}>{EMPTY_TAB[tab.id]}</EmptySlot>}
             {ids.map(prompt)}
           </fieldset>
           </details>

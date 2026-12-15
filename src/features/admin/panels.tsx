@@ -5,10 +5,10 @@ import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { cn, constellationLogoSrcSet, initials, SelectControl } from "@/index";
-import { Button, CopyButton, DialogPresence, DoneNote, SaveBar } from "@/ui";
+import { cn, constellationLogoSrcSet, SelectControl } from "@/index";
+import { Avatar, Button, CopyButton, DialogPresence, DoneNote, QueryGate, SaveBar, Stat, Table } from "@/ui";
 import { dangerButton, fieldClass, growField, linkClass, primaryButton, ring, rowDanger, secondaryButton } from "@/app/layout/app-classes";
-import { Card, Chip, InlineError, MailTo, Toggle, type ChipTone } from "@/app/layout/app-ui";
+import { Card, Chip, EmptySlot, InlineError, MailTo, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { GrowText } from "@/app/layout/GrowText";
 import { Icon } from "@/app/layout/icons";
 import { useNarrow } from "@/app/layout/narrow";
@@ -87,27 +87,11 @@ const textButton = cn("text-[13px] text-app-muted underline max-sm:min-h-11 max-
 
 // ---------- Shared states ----------
 
-/** Loading or failed-before-any-data state; the rows once data is in. A failed refresh keeps the data and shows the error above it. */
 type Loadable = { data: unknown; isError: boolean; refetch: () => unknown };
-
-function QueryGate({ query, what, children }: { query: Loadable; what: string; children: React.ReactNode }) {
-  const retry = () => void query.refetch();
-  if (query.data === undefined) {
-    return query.isError
-      ? <InlineError message={`We couldn’t load ${what} right now.`} onRetry={retry} />
-      : <p role="status" className={cn(pad, "py-4 text-sm text-app-muted")}>Loading {what}…</p>;
-  }
-  return (
-    <>
-      {query.isError && <InlineError message={`We couldn’t load the latest ${what} right now.`} onRetry={retry} />}
-      {children}
-    </>
-  );
-}
 
 /** Names come from the members list; say so (with Retry) when it fails, rather than guessing. */
 function NamesError({ members }: { members: Loadable }) {
-  return members.isError ? <InlineError message="We couldn’t load member names right now." onRetry={() => void members.refetch()} /> : null;
+  return members.isError ? <InlineError message="We couldn’t load member names right now." onRetry={() => members.refetch()} /> : null;
 }
 
 function MutationError({ mutation }: { mutation: { isError: boolean; error: unknown } }) {
@@ -188,7 +172,7 @@ function DecisionMails({ name, welcome, decline, resendable = true }: PersonMail
 
 /** Without the delivery states a row would look as if no email was ever queued: say they didn't load instead. */
 function MailsError({ query }: { query: { isError: boolean; refetch: () => unknown } }) {
-  return query.isError ? <InlineError message="We couldn’t load the decision emails’ delivery states right now." onRetry={() => void query.refetch()} /> : null;
+  return query.isError ? <InlineError message="We couldn’t load the decision emails’ delivery states right now." onRetry={() => query.refetch()} /> : null;
 }
 
 /** A person's welcome and decline mails from the topics they were written under (welcome by application, decline by application or member). */
@@ -202,19 +186,19 @@ function mailsFor(mails: Record<string, MailState> | undefined, name: string, ap
 /** Waiting on an admin (pending, requested) in sun; approved/confirmed in mint; an open form in blue gel, an always-on one in green gel; declined in danger. */
 /** Not a status on file (it stays `pending`): the chip an application closed as a duplicate wears instead. */
 const CLOSED_AS_DUPLICATE = "closed_as_duplicate";
-const STATUS_TONE: Record<string, ChipTone> = { pending: "pending", requested: "pending", approved: "ok", confirmed: "ok", open: "gel", always_on: "gel-green", declined: "no" };
+const STATUS_TONE: Record<string, ChipTone> = { pending: "pending", requested: "pending", approved: "ok", confirmed: "ok", open: "open", always_on: "always", declined: "no" };
 function StatusChip({ status }: { status: string }) {
   return <Chip tone={STATUS_TONE[status] ?? "muted"}>{humanizeKey(status)}</Chip>;
 }
 
 /** A form's status (open, always on, closed, no page): one pill shape for all of them (ADM-18). */
-const FORM_TONE: Record<string, ChipTone> = { open: "gel", always_on: "gel-green" };
+const FORM_TONE: Record<string, ChipTone> = { open: "open", always_on: "always" };
 function FormStatusChip({ status }: { status: string }) {
-  return <Chip tone={FORM_TONE[status] ?? "gel-off"}>{humanizeKey(status)}</Chip>;
+  return <Chip look="tag" tone={FORM_TONE[status]}>{humanizeKey(status)}</Chip>;
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <p className={cn(pad, "py-4 text-[15px] text-app-muted")}>{children}</p>;
+  return <div className="py-4"><EmptySlot icon={null}>{children}</EmptySlot></div>;
 }
 
 /**
@@ -563,7 +547,7 @@ export function InboxPanel({ query = "" }: { query?: string }) {
     : "Messages, partnership inquiries and event requests";
   return (
     <Card id="inbox" title="Inbox" subtitle={subtitle}>
-      <QueryGate query={inbox} what="messages">
+      <QueryGate query={inbox} what="messages" rows={4}>
         <div className={cn(pad, "py-4")}>
           <FilterSelect id="inbox-status" label="View" value={status} options={INBOX_FILTER}
             onChange={(v) => setStatus(v === "archived" ? "archived" : "new")} />
@@ -651,15 +635,15 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
     <Card id="applications" title="Applications" action={<CsvButton kind="applications" />}
       subtitle={apps.data ? `${shownOf(list.length, all.length)}${pending} pending${duplicates ? ` · ${duplicates} possible ${duplicates === 1 ? "duplicate" : "duplicates"}` : ""} · ${all.length} in total` : "Who has asked to join"}>
       {decisions.outcome}
-      <QueryGate query={apps} what="applications">
+      <QueryGate query={apps} what="applications" rows={4}>
         <div className={cn(pad, filterRow)}>
           <FilterSelect id="applications-status" label="Status" value={status} options={APPLICATION_FILTER} onChange={setStatus} />
           <FilterSelect id="applications-constellation" label="Constellation" value={con} options={constellationOptions(all.map(conFor))} onChange={setCon} />
           <FilterSelect id="applications-plan" label="Plan" value={plan} options={planOptions(all)} onChange={setPlan} />
         </div>
         <NamesError members={members} />
-        {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => void notes.refetch()} />}
-        {logged.isError && <InlineError message="We couldn’t load logged actions right now." onRetry={() => void logged.refetch()} />}
+        {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => notes.refetch()} />}
+        {logged.isError && <InlineError message="We couldn’t load logged actions right now." onRetry={() => logged.refetch()} />}
         <MailsError query={mails} />
         {list.length === 0
           ? <Empty>{all.length ? "No applications match." : "No applications yet."}</Empty>
@@ -780,10 +764,6 @@ function AnswerList({ entries }: { entries: AnswerEntry[] }) {
 
 // ---------- Members ----------
 
-const cell = "py-4 pr-5 first:pl-5 last:pr-5 sm:first:pl-7 sm:last:pr-7";
-/** Table header cells: the kit's eyebrow. */
-const headCell = cn(cell, "twc-eyebrow py-3.5 whitespace-nowrap");
-
 const NOT_SIGNED_UP = "not_signed_up";
 const MEMBER_FILTER: Option[] = [...STATUS_FILTER, { value: NOT_SIGNED_UP, label: "Not signed up yet" }];
 
@@ -837,7 +817,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
     <Card id="members" title="All members" action={<CsvButton kind="members" />}
       subtitle={members.data ? `${shownOf(list.length, all.length)}${members.data.length} profiles${waiting.length ? ` · ${waiting.length} not signed up yet` : ""} · approve or decline directly` : "Every member profile"}>
       {decisions.outcome}
-      <QueryGate query={members} what="members">
+      <QueryGate query={members} what="members" rows={6}>
         <div className={cn(pad, filterRow)}>
           <FilterSelect id="members-status" label="Status" value={status} options={MEMBER_FILTER} onChange={setStatus} />
           <FilterSelect id="members-constellation" label="Constellation" value={con} onChange={setCon}
@@ -845,31 +825,21 @@ export function MembersPanel({ query = "" }: { query?: string }) {
           <FilterSelect id="members-hood" label="Neighborhood" value={hood} onChange={setHood}
             options={[{ value: "", label: "Any neighborhood" }, ...hoods.map((n) => ({ value: n, label: n })), { value: NO_HOOD, label: "No neighborhood" }]} />
         </div>
-        {imported.isError && <InlineError message="We couldn’t load members who haven’t signed up yet." onRetry={() => void imported.refetch()} />}
-        {links.isError && <InlineError message="We couldn’t load review links right now." onRetry={() => void links.refetch()} />}
-        {spotlightLinks.isError && <InlineError message="We couldn’t load Spotlight links right now." onRetry={() => void spotlightLinks.refetch()} />}
-        {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => void notes.refetch()} />}
-        {logged.isError && <InlineError message="We couldn’t load logged actions right now." onRetry={() => void logged.refetch()} />}
+        {imported.isError && <InlineError message="We couldn’t load members who haven’t signed up yet." onRetry={() => imported.refetch()} />}
+        {links.isError && <InlineError message="We couldn’t load review links right now." onRetry={() => links.refetch()} />}
+        {spotlightLinks.isError && <InlineError message="We couldn’t load Spotlight links right now." onRetry={() => spotlightLinks.refetch()} />}
+        {notes.isError && <InlineError message="We couldn’t load notes right now." onRetry={() => notes.refetch()} />}
+        {logged.isError && <InlineError message="We couldn’t load logged actions right now." onRetry={() => logged.refetch()} />}
         <MailsError query={mails} />
-        {apps.isError && <InlineError message="We couldn’t load applications right now." onRetry={() => void apps.refetch()} />}
-        {reviews.isError && <InlineError message="We couldn’t load member reviews right now." onRetry={() => void reviews.refetch()} />}
+        {apps.isError && <InlineError message="We couldn’t load applications right now." onRetry={() => apps.refetch()} />}
+        {reviews.isError && <InlineError message="We couldn’t load member reviews right now." onRetry={() => reviews.refetch()} />}
         <KeptState.Provider value={kept}>
         {list.length === 0 ? <Empty>{all.length ? "No members match." : "No member profiles yet."}</Empty> : narrow ? (
           <ul role="list" aria-label="Members">{rows}</ul>
         ) : (
-          // `relative` contains the sr-only (absolute) caption and header, or they escape the scroll clip and widen the page.
-          <div role="region" aria-label="Members" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent">
-            <table className="w-full text-left text-[15px]">
-              <caption className="sr-only">Every member profile</caption>
-              <thead>
-                <tr className="border-b border-app-rule">
-                  {["Name", "Status", "Neighborhood", "Listed", "Catalogue", "Email"].map((h) => <th key={h} scope="col" className={headCell}>{h}</th>)}
-                  <th scope="col" className={headCell}><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              {rows}
-            </table>
-          </div>
+          <Table label="Members" caption="Every member profile" columns={["Name", "Status", "Neighborhood", "Listed", "Catalogue", "Email", { head: "Actions", hidden: true }]}>
+            {rows}
+          </Table>
         )}
         </KeptState.Provider>
         {page.more}
@@ -909,17 +879,17 @@ function MemberEntry({ narrow, name, status, neighborhood, listed, catalogue, em
     );
   }
   return (
-    <tbody className="border-b border-app-rule last:border-0">
-      <tr className="align-top">
-        <th scope="row" className={cn(cell, "min-w-40 font-medium text-ink")}>{name}</th>
-        <td className={cell}>{status}</td>
-        <td className={cell}>{neighborhood ?? "—"}</td>
-        <td className={cell}>{listed ? "Yes" : "No"}</td>
-        <td className={cn(cell, "twc-index whitespace-nowrap")}>{catalogueText(catalogue)}</td>
-        <td className={cn(cell, "min-w-44 break-all")}>{email}</td>
-        <td className={cell}>{actions}</td>
+    <tbody>
+      <tr>
+        <th scope="row" className="min-w-40">{name}</th>
+        <td>{status}</td>
+        <td>{neighborhood ?? "—"}</td>
+        <td>{listed ? "Yes" : "No"}</td>
+        <td className="twc-index whitespace-nowrap">{catalogueText(catalogue)}</td>
+        <td className="min-w-44 break-all">{email}</td>
+        <td>{actions}</td>
       </tr>
-      {disclosures && <tr><td colSpan={7} className={cn(pad, "pb-4")}>{disclosures}</td></tr>}
+      {disclosures && <tr data-more><td colSpan={7}>{disclosures}</td></tr>}
     </tbody>
   );
 }
@@ -1133,7 +1103,7 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
   const cohortId = React.useId();
   const s = standings.data?.[id];
   const [cohort, setCohort] = React.useState<string | null>(null);
-  if (!s) return standings.isError ? <InlineError message="We couldn’t load her billing standing right now." onRetry={() => void standings.refetch()} /> : null;
+  if (!s) return standings.isError ? <InlineError message="We couldn’t load her billing standing right now." onRetry={() => standings.refetch()} /> : null;
   const picked = cohort ?? s.cohort ?? "";
   const change = (c: StandingChange) => { save.reset(); save.mutate(c, { onSuccess: () => setCohort(null) }); };
   if (!s.confirmed) {
@@ -1295,25 +1265,16 @@ function Registered2026Card({ query = "" }: { query?: string }) {
             </li>
           ))}</ul>
         ) : (
-          <div role="region" aria-label="Registered by 2026" tabIndex={0} className="relative overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent">
-            <table className="w-full min-w-[44rem] text-left text-[15px]">
-              <caption className="sr-only">Approved members who registered before 1 January 2027</caption>
-              <thead>
-                <tr className="border-b border-app-rule">
-                  {["Name", "Registered", "Cohort"].map((h) => <th key={h} scope="col" className={headCell}>{h}</th>)}
-                  <th scope="col" className={headCell}><span className="sr-only">Actions</span></th>
-                </tr>
-              </thead>
-              <tbody>{rows.map((r) => (
-                <tr key={r.id} className="border-b border-app-rule last:border-b-0">
-                  <th scope="row" className={cn(cell, "font-medium")}>{r.name || "Unnamed member"}</th>
-                  <td className={cell}>{registeredText(r)}</td>
-                  <td className={cell}>{r.cohort ? COHORT_LABELS[r.cohort] : "None"}</td>
-                  <td className={cell}>{addButton(r)}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
+          <Table label="Registered by 2026" caption="Approved members who registered before 1 January 2027" minWidth="44rem" columns={["Name", "Registered", "Cohort", { head: "Actions", hidden: true }]}>
+            <tbody>{rows.map((r) => (
+              <tr key={r.id}>
+                <th scope="row">{r.name || "Unnamed member"}</th>
+                <td>{registeredText(r)}</td>
+                <td>{r.cohort ? COHORT_LABELS[r.cohort] : "None"}</td>
+                <td>{addButton(r)}</td>
+              </tr>
+            ))}</tbody>
+          </Table>
         )}
         {narrow && page.more}
       </QueryGate>
@@ -1372,7 +1333,7 @@ export function NewsletterPanel({ query = "" }: { query?: string }) {
   const list = all.filter((s) => matchesSearch(query, [s.email, s.full_name, s.source]));
   return (
     <Card id="newsletter" title="Newsletter" subtitle={subs.data ? `${shownOf(list.length, all.length)}${all.length} sign-ups · website and imported Beehiiv list` : "Newsletter sign-ups"}>
-      <QueryGate query={subs} what="newsletter subscribers">
+      <QueryGate query={subs} what="newsletter subscribers" rows={4}>
         {list.length === 0
           ? <Empty>{all.length ? "No subscribers match." : "No newsletter sign-ups yet."}</Empty>
           : list.map((s) => (
@@ -1414,7 +1375,7 @@ export function ActivityPanel({ query = "" }: { query?: string }) {
   const count = `${list.length}${more ? "+" : ""} recorded ${list.length === 1 && !more ? "action" : "actions"}`;
   return (
     <Card id="activity" title="Admin activity" subtitle={activity.data ? (search ? `${list.length}${more ? "+" : ""} matching` : count) : "Everything admins and the site have recorded"}>
-      <QueryGate query={activity} what="admin activity">
+      <QueryGate query={activity} what="admin activity" rows={5}>
         {list.length === 0 ? <Empty>{search ? "No recorded action matches." : "Nothing recorded yet."}</Empty> : (
           <ol className="flex flex-col">
             {list.map((a) => (
@@ -1503,7 +1464,7 @@ export function MemberReviewsPanel() {
   const list = reviews.data ?? [];
   return (
     <Card id="reviews" title="Member reviews" subtitle={reviews.data ? `${list.length} waiting · answers from personal review links` : "Answers from personal review links"}>
-      <QueryGate query={reviews} what="member reviews">
+      <QueryGate query={reviews} what="member reviews" rows={3}>
         {list.length === 0 ? <Empty>Nothing waiting.</Empty> : list.map((r) => <ReviewRow key={r.id} review={r} />)}
       </QueryGate>
     </Card>
@@ -1547,7 +1508,7 @@ export function SpotlightPanel() {
   const list = spotlights.data ?? [];
   return (
     <Card id="spotlight" title="Spotlight answers" subtitle={spotlights.data ? `${list.length} answers · from personal Spotlight links and the old sheet` : "Answers from personal Spotlight links"}>
-      <QueryGate query={spotlights} what="Spotlight answers">
+      <QueryGate query={spotlights} what="Spotlight answers" rows={3}>
         {list.length === 0 ? <Empty>No Spotlight answers yet.</Empty> : list.map((s) => <SpotlightRow key={s.id} spotlight={s} />)}
       </QueryGate>
     </Card>
@@ -2115,9 +2076,7 @@ function AnswersCard({ form: f }: { form: AdminForm }) {
                 <li key={r.id}>
                   <details className="group">
                     <summary className={cn("flex min-h-16 cursor-pointer list-none items-center gap-3.5 py-3 transition-colors duration-150 hover:bg-app-sunken sm:px-7 [&::-webkit-details-marker]:hidden", ring)}>
-                      <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-app-sunken font-display text-sm text-ink group-hover:bg-app">
-                        {title === NO_NAME ? "–" : initials(title)}
-                      </span>
+                      <Avatar tone="stone" name={title}>{title === NO_NAME ? "–" : undefined}</Avatar>
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate text-[15px] font-medium text-ink">{title}</span>
                         {rest && <span className="truncate text-[13px] text-app-muted group-open:hidden">{rest}</span>}
@@ -2613,10 +2572,7 @@ function OverviewTile({ section, tile }: { section: AdminSection; tile: TileData
           </h3>
           {tile.waiting && <Chip tone="pending">{tile.waiting}</Chip>}
         </div>
-        <p className="flex items-baseline gap-2">
-          <span className="font-display text-[56px]/[0.9] text-ink tabular-nums">{tile.figure ?? "–"}</span>
-          <span className="twc-eyebrow">{tile.unit}</span>
-        </p>
+        <Stat value={tile.figure} label={tile.unit} />
       </Ticket>
     </article>
   );

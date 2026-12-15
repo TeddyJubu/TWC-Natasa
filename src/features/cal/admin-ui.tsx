@@ -6,7 +6,7 @@ import { cn, SelectControl } from "@/index";
 import { postApi } from "@/app/api";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { dangerButton, fieldClass, linkClass, primaryButton, mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { Card, Chip, EmptySlot, InlineError, Toggle, type ChipTone } from "@/app/layout/app-ui";
+import { Card, Chip, EmptySlot, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { Icon } from "@/app/layout/icons";
 import { useNarrow } from "@/app/layout/narrow";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
@@ -21,13 +21,12 @@ import {
   checkEvent, checkEventType, checkRsvp, EVENT_ACCESS, EVENT_ACCESS_LABEL, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
   type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventAccess, type EventAccessKind, type EventMode, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
 } from "./types";
-import { ConfirmDialog, useToast } from "@/ui";
+import { ConfirmDialog, QueryGate, Table, useToast } from "@/ui";
 import { FormField } from "./ui";
 
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
 
-const region = "overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent";
 // Long words (a link in a note, an address) break instead of pushing the row past the page, which would clip them.
 const stackedRow = "flex flex-col items-start gap-2.5 border-b border-app-rule px-4 py-4 wrap-anywhere last:border-0 *:max-w-full";
 
@@ -160,31 +159,22 @@ export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[];
     );
   }
   return (
-    <div role="region" aria-label={caption} tabIndex={0} className={region}>
-      <table className="w-full min-w-[44rem] text-left text-[15px]">
-        <caption className="sr-only">{caption}</caption>
-        <thead>
-          <tr className="border-b border-app-rule">
-            {["Event", "When", "Status", "RSVPs"].map((h) => <th key={h} scope="col" className="twc-eyebrow px-3 py-3.5 whitespace-nowrap first:pl-4">{h}</th>)}
-            <th scope="col" className="py-2.5 pr-4 pl-3"><span className="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {events.map((e) => {
-            const c = cells(e);
-            return (
-              <tr key={e.uid} className="border-b border-app-rule align-middle last:border-0">
-                <th scope="row" className="py-3 pr-3 pl-4 font-normal">{c.name}</th>
-                <td className="px-3 py-3 text-sm">{c.when}</td>
-                <td className="px-3 py-3">{c.status}</td>
-                <td className="px-3 py-3">{c.counts}</td>
-                <td className="py-3 pr-4 pl-3"><div className="flex gap-2">{c.actions}</div></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <Table label={caption} minWidth="44rem" columns={["Event", "When", "Status", "RSVPs", { head: "Actions", hidden: true }]}>
+      <tbody>
+        {events.map((e) => {
+          const c = cells(e);
+          return (
+            <tr key={e.uid}>
+              <th scope="row">{c.name}</th>
+              <td className="text-sm">{c.when}</td>
+              <td>{c.status}</td>
+              <td>{c.counts}</td>
+              <td><div className="flex gap-2">{c.actions}</div></td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </Table>
   );
 }
 
@@ -207,10 +197,10 @@ export function GatheringsPanel() {
         </div>
         <BusinessSwitcher value={business} onChange={(b) => { setBusiness(b); setSkip(0); }} />
       </div>
-      {events.isError ? <InlineError message={messageOf(events.error)} onRetry={() => void events.refetch()} />
-        : events.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading events…</p>
-        : !events.data.events.length ? <div className="p-4"><EmptySlot icon="calendar-days">{tab === "upcoming" ? "Nothing on the calendar yet. Add the first event." : "No past events yet."}</EmptySlot></div>
-        : <AdminEventsTable events={events.data.events} caption={tab === "upcoming" ? "Upcoming events" : "Past events"} />}
+      <QueryGate query={events} what="events" problem={messageOf(events.error)}>{({ events: list }) => !list.length
+        ? <div className="p-4"><EmptySlot icon="calendar-days">{tab === "upcoming" ? "Nothing on the calendar yet. Add the first event." : "No past events yet."}</EmptySlot></div>
+        : <AdminEventsTable events={list} caption={tab === "upcoming" ? "Upcoming events" : "Past events"} />}
+      </QueryGate>
       {total > 25 && (
         <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
           <button type="button" className={secondaryButton} disabled={skip === 0} onClick={() => setSkip(Math.max(skip - 25, 0))}>Newer page</button>
@@ -672,9 +662,7 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
         </FormField>
         <button type="button" className={secondaryButton} disabled={!shown.length} onClick={download}>Download CSV</button>
       </div>}
-      {rsvps.isError ? <InlineError message={messageOf(rsvps.error)} onRetry={() => void rsvps.refetch()} />
-        : rsvps.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading RSVPs…</p>
-        : !shown.length ? <Nothing narrow={narrow}>No RSVPs here yet.</Nothing>
+      <QueryGate query={rsvps} what="RSVPs" problem={messageOf(rsvps.error)}>{!shown.length ? <Nothing narrow={narrow}>No RSVPs here yet.</Nothing>
         : narrow ? (
           <ul role="list" aria-label="RSVP list">
             {shown.map((r) => (
@@ -687,24 +675,21 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
             ))}
           </ul>
         ) : (
-          <div role="region" aria-label="RSVP list" tabIndex={0} className={region}>
-            <table className="w-full min-w-[36rem] text-left text-[15px]">
-              <caption className="sr-only">RSVPs for {event.title}</caption>
-              <thead><tr className="border-b border-app-rule">{["Name", "Email", "Answer", "Guests", "Note"].map((h) => <th key={h} scope="col" className="twc-eyebrow px-4 py-3.5 whitespace-nowrap">{h}</th>)}</tr></thead>
-              <tbody>
-                {shown.map((r) => (
-                  <tr key={r.uid} className="border-b border-app-rule last:border-0">
-                    <th scope="row" className="px-4 py-2.5 font-medium">{r.name}</th>
-                    <td className="px-4 py-2.5"><a className={linkClass} href={`mailto:${encodeURIComponent(r.email)}`}>{r.email}</a></td>
-                    <td className="px-4 py-2.5"><Chip tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Chip></td>
-                    <td className="px-4 py-2.5 tabular-nums">{r.plusOnes}</td>
-                    <td className="max-w-70 px-4 py-2.5 text-sm break-words whitespace-pre-line">{r.note}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table label="RSVP list" caption={`RSVPs for ${event.title}`} minWidth="36rem" columns={["Name", "Email", "Answer", { head: "Guests", num: true }, "Note"]}>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.uid}>
+                  <th scope="row">{r.name}</th>
+                  <td><a className={linkClass} href={`mailto:${encodeURIComponent(r.email)}`}>{r.email}</a></td>
+                  <td><Chip tone={STATUS_TONE[r.status]}>{STATUS_LABEL[r.status]}</Chip></td>
+                  <td data-num>{r.plusOnes}</td>
+                  <td className="max-w-70 text-sm break-words whitespace-pre-line">{r.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
         )}
+      </QueryGate>
     </Card>
   );
 }
@@ -731,9 +716,7 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
         </p>
       )}
       {add.isError && <p role="alert" className="px-4 pt-3 text-sm text-danger">{messageOf(add.error)}</p>}
-      {list.isError ? <InlineError message={messageOf(list.error)} onRetry={() => void list.refetch()} />
-        : list.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading the waitlist…</p>
-        : !rows.length ? <Nothing narrow={narrow}>When the event is full, people can join the waitlist from its page.</Nothing>
+      <QueryGate query={list} what="the waitlist" problem={messageOf(list.error)}>{!rows.length ? <Nothing narrow={narrow}>When the event is full, people can join the waitlist from its page.</Nothing>
         : (
           <ol role="list" className="flex flex-col">
             {rows.map((r, i) => (
@@ -755,6 +738,7 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
             ))}
           </ol>
         )}
+      </QueryGate>
     </Card>
   );
 }
@@ -784,31 +768,26 @@ export function AdminBookingsTable({ business }: { business?: string }) {
       <div role="group" aria-label="Which bookings" className="flex flex-wrap gap-2 px-4 py-3 max-sm:grid max-sm:grid-cols-2">
         {BOOKING_TABS.map((t) => <button key={t.id} type="button" aria-pressed={status === t.id} className="air-filter justify-center" onClick={() => { setStatus(t.id); setSkip(0); }}>{t.label}</button>)}
       </div>
-      {bookings.isError ? <InlineError message={messageOf(bookings.error)} onRetry={() => void bookings.refetch()} />
-        : bookings.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading bookings…</p>
-        : !bookings.data.bookings.length ? <div className="p-4"><EmptySlot icon="calendar">Nothing here.</EmptySlot></div>
-        : narrow ? <ul role="list" aria-label="Bookings">{bookings.data.bookings.map((b) => { const c = cells(b); return <li key={b.uid} className={stackedRow}><div className="min-w-0">{c.name}</div><p className="text-sm">{c.when}</p><div className="flex min-w-0 flex-col gap-1.5 text-sm">{c.who}</div><div>{c.status}</div></li>; })}</ul>
+      <QueryGate query={bookings} what="bookings" problem={messageOf(bookings.error)}>{({ bookings: list }) => !list.length ? <div className="p-4"><EmptySlot icon="calendar">Nothing here.</EmptySlot></div>
+        : narrow ? <ul role="list" aria-label="Bookings">{list.map((b) => { const c = cells(b); return <li key={b.uid} className={stackedRow}><div className="min-w-0">{c.name}</div><p className="text-sm">{c.when}</p><div className="flex min-w-0 flex-col gap-1.5 text-sm">{c.who}</div><div>{c.status}</div></li>; })}</ul>
         : (
-          <div role="region" aria-label="Bookings" tabIndex={0} className={region}>
-            <table className="w-full min-w-[38rem] text-left text-[15px]">
-              <caption className="sr-only">Bookings</caption>
-              <thead><tr className="border-b border-app-rule">{["Appointment", "When", "Who", "Status"].map((h) => <th key={h} scope="col" className="twc-eyebrow px-4 py-3.5 whitespace-nowrap">{h}</th>)}</tr></thead>
-              <tbody>
-                {bookings.data.bookings.map((b) => {
-                  const c = cells(b);
-                  return (
-                    <tr key={b.uid} className="border-b border-app-rule align-top last:border-0">
-                      <th scope="row" className="px-4 py-3 font-normal">{c.name}</th>
-                      <td className="px-4 py-3 text-sm">{c.when}</td>
-                      <td className="px-4 py-3 text-sm">{c.who}</td>
-                      <td className="px-4 py-3">{c.status}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <Table label="Bookings" minWidth="38rem" columns={["Appointment", "When", "Who", "Status"]}>
+            <tbody>
+              {list.map((b) => {
+                const c = cells(b);
+                return (
+                  <tr key={b.uid}>
+                    <th scope="row">{c.name}</th>
+                    <td className="text-sm">{c.when}</td>
+                    <td className="text-sm">{c.who}</td>
+                    <td>{c.status}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
         )}
+      </QueryGate>
       {(skip > 0 || bookings.data?.hasMore) && (
         <div className="flex justify-between gap-3 px-4 py-3">
           <button type="button" className={secondaryButton} disabled={skip === 0} onClick={() => setSkip(Math.max(skip - 25, 0))}>Previous</button>
@@ -872,12 +851,10 @@ function EventTypesCard({ business }: { business?: string }) {
   const [editing, setEditing] = React.useState<EditableEventType | "new" | null>(null);
   return (
     <Card title="Appointment types" subtitle={"What people can book at\u00a0/book"} action={<button type="button" className={primaryButton} onClick={() => setEditing("new")}>New type</button>}>
-      {types.isError ? <InlineError message={messageOf(types.error)} onRetry={() => void types.refetch()} />
-        : types.isPending ? <p role="status" className="p-4 text-sm text-app-muted">Loading…</p>
-        : !types.data.length ? <div className="p-4"><EmptySlot icon="calendar">No appointment types yet.</EmptySlot></div>
+      <QueryGate query={types} what="appointment types" problem={messageOf(types.error)}>{(list) => !list.length ? <div className="p-4"><EmptySlot icon="calendar">No appointment types yet.</EmptySlot></div>
         : (
           <ul>
-            {types.data.map((t) => (
+            {list.map((t) => (
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-3 last:border-0 max-lg:flex-col max-lg:items-start">
                 <span className="min-w-0"><span className="font-display text-lg">{t.title}</span> <span className="text-sm wrap-anywhere text-app-muted max-lg:block">/book/{t.slug} · {t.lengthInMinutes} min{t.seatsPerSlot ? ` · ${t.seatsPerSlot} seats` : ""}</span></span>
                 <span className="flex items-center gap-2 max-lg:flex-col max-lg:items-start max-lg:gap-3">
@@ -888,6 +865,7 @@ function EventTypesCard({ business }: { business?: string }) {
             ))}
           </ul>
         )}
+      </QueryGate>
       {editing && <EventTypeEditor key={editing === "new" ? "new" : editing.id} type={editing === "new" ? undefined : editing} business={business} onDone={() => setEditing(null)} />}
     </Card>
   );

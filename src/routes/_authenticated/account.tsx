@@ -94,7 +94,7 @@ function AccountPage() {
           userId={user.id} email={user.email} profile={profile} avatar={avatar} logoUrl={profileState.data?.logoUrl} hoodList={hoodList}
           applied={profileState.data?.hasApplication === true}
         >
-          {profileState.isError && <InlineError message="We couldn’t refresh your profile. What you see may be out of date." onRetry={() => void profileState.refetch()} />}
+          {profileState.isError && <InlineError message="We couldn’t refresh your profile. What you see may be out of date." onRetry={() => profileState.refetch()} />}
         </ProfileEditorPage>
       </AirShell>
     </AppPage>
@@ -177,12 +177,12 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} applied={applied} />
         <div className="air-grid">
           {admin && (
-            <Letter id="calendar-feed" no={1} title="Members’ calendar" subtitle="Our events in your own calendar app">
+            <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
               <CalendarFeed userId={userId} />
             </Letter>
           )}
           {admin && <WeeklySection lexicon={false} />}
-          <AccountSettings email={email} no={admin ? 2 : 1} />
+          <AccountSettings email={email} />
         </div>
       </main>
     );
@@ -200,18 +200,18 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <DirectoryCard editor={editor} userId={userId} logoPath={profile.business_logo_url} logoUrl={logoUrl} hoodList={hoodList} />
         <WordsCard editor={editor} userId={userId} />
         <MembershipCard profile={profile} applied={applied} />
-        <LexiconSection userId={userId} profile={profile} avatar={avatar} no={6} />
+        <LexiconSection userId={userId} profile={profile} avatar={avatar} />
         <WeeklySection locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
         <MarketSection userId={userId} locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
         <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
         <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
-        <Letter id="calendar-feed" no={9} title="Members’ calendar" subtitle="Our events in your own calendar app">
+        <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
           {approved || admin ? <CalendarFeed userId={userId} /> : <Locked applied={applied} declined={false} />}
         </Letter>
         <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
-        <GuestbookSection userId={userId} approved={approved} applied={applied} no={11} />
-        <AccountSettings email={email} no={12} />
-        <LeadsSection userId={userId} approved={approved} no={13} />
+        <GuestbookSection userId={userId} approved={approved} applied={applied} />
+        <AccountSettings email={email} />
+        <LeadsSection userId={userId} approved={approved} />
         <SaveActions
           formId={PROFILE_FORM} dirty={dirty} pending={save.isPending} saved={saved} error={save.isError ? errorMessage(save.error) : null}
           onSubmit={submit} onPreview={preview}

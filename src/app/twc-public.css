@@ -262,21 +262,6 @@
   .twc-hband, .twc-person__ph { transition: none; }
   .twc-person:hover .twc-person__ph { translate: none; }
 }
-/* ---- /membership: the Tiers spec's tables and fact lists (ink rules, mono column heads). On a phone a row stacks: its
-   name, then each tier's answer beside the tier's name, so all of them compare without a sideways scroll ---- */
-.twc-ptable { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 1.45; }
-.twc-ptable th, .twc-ptable td { border-top: var(--twc-border-hairline) solid var(--color-sb-ink); padding: var(--twc-space-10) var(--twc-space-16) var(--twc-space-10) 0; text-align: left; vertical-align: top; }
-.twc-ptable thead th { font-family: var(--font-mono); font-size: 12px; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; }
-.twc-ptable tbody th { font-weight: 600; width: 26%; }
-@media (max-width: 720px) {
-  .twc-ptable { position: relative; }
-  .twc-ptable, .twc-ptable tbody { display: block; }
-  .twc-ptable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* each line names its column instead */
-  .twc-ptable tbody tr { display: grid; gap: var(--twc-space-8); padding: 14px 0 var(--twc-space-16); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
-  .twc-ptable tbody :is(th, td) { width: auto; padding: 0; border: 0; }
-  .twc-ptable tbody th { font-size: 17px; line-height: 1.3; }
-  .twc-ptable td { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--twc-space-10); align-items: baseline; text-wrap: pretty; }
-  .twc-ptable td::before { content: attr(data-col); content: attr(data-col) / ""; color: var(--color-sb-muted); font: 400 12px/1 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; }
-}
+/* ---- /membership: its fact lists (its tables are FactsTable, src/ui/table.css) ---- */
 .twc-pfacts { display: grid; gap: var(--twc-space-10); max-width: 75ch; padding-left: 1.2em; list-style: disc; font-size: 16px; line-height: 1.5; }
 }

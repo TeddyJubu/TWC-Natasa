@@ -11,7 +11,7 @@ import { ProfileStats } from "./ProfileStats";
 
 const when = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
-export function LeadsSection({ userId, approved, no }: { userId: string; approved: boolean; no: number }) {
+export function LeadsSection({ userId, approved }: { userId: string; approved: boolean }) {
   const state = useQuery({ ...ownLeadsQuery(userId), enabled: approved });
   const mark = useMarkLead(userId);
   const remove = useDeleteLead(userId);
@@ -19,7 +19,7 @@ export function LeadsSection({ userId, approved, no }: { userId: string; approve
   // Only a Business member's, or one who still has messages from when she was: nothing for anyone else, locked or not.
   if (!own || (!own.open && own.leads.length === 0)) return null;
   return (
-    <Letter id="leads" no={no} title="Messages and profile stats" subtitle="What members send through the lead form on your profile, and how often they visit it.">
+    <Letter id="leads" title="Messages and profile stats" subtitle="What members send through the lead form on your profile, and how often they visit it.">
       {(
         <div className="grid gap-5">
           {own.open && <ProfileStats userId={userId} />}

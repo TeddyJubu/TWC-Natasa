@@ -2,31 +2,29 @@
 // component sits right on the public scrapbook pages and the internal airmail ones.
 import * as React from "react";
 import { cn } from "@/index";
+import { Chip, type ChipTone } from "@/ui";
+export { LoadError as ErrorBanner } from "@/ui";
 import { useVisitorLocale } from "./locale";
 import { buildIcs, formatDay, formatRange, formatTime, googleCalendarUrl, zoneLabel } from "./time";
 import { RSVP_PLACE_NAME, slugify, type OutsideRsvp } from "./types";
 
 export type StatusKind = "cancelled" | "ended" | "full" | "hidden" | "scheduled" | "accepted" | "pending" | "rejected";
-const STATUS: Record<StatusKind, { label: string; className: string }> = {
-  cancelled: { label: "Cancelled", className: "bg-sb-ink text-sb-paper" },
-  ended: { label: "Ended", className: "twc-chip--ring" },
-  full: { label: "Full", className: "bg-sb-butter text-sb-ink" },
-  hidden: { label: "Unlisted", className: "twc-chip--ring" },
-  scheduled: { label: "Scheduled", className: "twc-chip--ring" },
-  accepted: { label: "Confirmed", className: "bg-sb-ink text-sb-paper" },
-  pending: { label: "Awaiting confirmation", className: "bg-sb-butter text-sb-ink" },
-  rejected: { label: "Declined", className: "twc-chip--ring" },
+const STATUS: Record<StatusKind, { label: string; tone: ChipTone }> = {
+  cancelled: { label: "Cancelled", tone: "ok" },
+  ended: { label: "Ended", tone: "outline" },
+  full: { label: "Full", tone: "pending" },
+  hidden: { label: "Unlisted", tone: "outline" },
+  scheduled: { label: "Scheduled", tone: "outline" },
+  accepted: { label: "Confirmed", tone: "ok" },
+  pending: { label: "Awaiting confirmation", tone: "pending" },
+  rejected: { label: "Declined", tone: "outline" },
 };
 
-export function StatusBadge({ kind, label, className }: { kind: StatusKind; label?: string; className?: string }) {
-  return <span className={cn("twc-chip", STATUS[kind].className, className)}>{label ?? STATUS[kind].label}</span>;
-}
+export const StatusBadge = ({ kind, label, className }: { kind: StatusKind; label?: string; className?: string }) =>
+  <Chip look="tag" tone={STATUS[kind].tone} className={className}>{label ?? STATUS[kind].label}</Chip>;
 export const CancelledBadge = () => <StatusBadge kind="cancelled" />;
 export const EndedBadge = () => <StatusBadge kind="ended" />;
-
-export function CategoryChip({ category, className }: { category: string; className?: string }) {
-  return <span className={cn("twc-chip twc-chip--ring", className)}>{category}</span>;
-}
+export const CategoryChip = ({ category, className }: { category: string; className?: string }) => <Chip look="tag" tone="outline" className={className}>{category}</Chip>;
 
 /** The way to an event's RSVP on Partiful or Luma: always a new tab, and the other side isn't told which page it was. */
 export function OutsideRsvpLink({ rsvp, title, label, className }: { rsvp: OutsideRsvp; title: string; label?: string; className?: string }) {
@@ -49,16 +47,6 @@ export function DateTimeText({ iso, end, timeZone, mode = "range", className }: 
   const [day, ...time] = text.split(" · ");
   // On a phone the time moves down whole, never "6:00" over "PM".
   return <time dateTime={iso} className={className}>{day}{time.length > 0 && <> · <span className="max-sm:inline-block">{time.join(" · ")}</span></>}</time>;
-}
-
-/** A read that failed, with the one retry wording every page uses ("Try again", as `InlineError` in the signed-in kit). */
-export function ErrorBanner({ message, onRetry, className }: { message: string; onRetry?: () => void; className?: string }) {
-  return (
-    <div role="alert" className={cn("flex flex-wrap items-center gap-4 border-t border-sb-ink bg-sb-cream px-4 py-3 text-sb-ink", className)}>
-      <p className="min-w-0 flex-1">{message}</p>
-      {onRetry && <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={onRetry}>Try again</button>}
-    </div>
-  );
 }
 
 /** An .ics download, built in the browser, plus a Google Calendar link. */

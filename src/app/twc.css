@@ -65,27 +65,9 @@ html { scroll-padding-top: var(--twc-header-h); }
 .twc-inlink { color: var(--color-sb-blue-ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; font-weight: 600; }
 .twc-inlink:hover { color: var(--color-sb-ink); }
 
-/* Tag (canvas .tag): a small outline pill. --ring is the same pill. */
-.twc-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: var(--twc-radius-pill); background: var(--color-sb-paper); color: var(--color-sb-ink); box-shadow: inset 0 0 0 1px var(--color-sb-ink); font: 500 12px/18px var(--font-sans); letter-spacing: 0; text-transform: none; }
-.twc-chip--ring { background: transparent; }
-.twc-chip svg { width: 14px; height: 14px; }
-/* Flag (canvas .twc-flag): a dashed mono label */
-.twc-flag { display: inline-block; padding: 3px 7px; border: 1px dashed var(--color-sb-muted); border-radius: var(--twc-radius-flag); color: var(--color-sb-muted); font: 500 10px/1.4 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; }
 .twc-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
 
-/* Eyebrow (canvas .eyebrow) */
-.twc-eyebrow { font: 600 12px/16px var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; color: var(--color-sb-muted); }
-.twc-index { font: 500 11px/1.55 var(--font-plex); letter-spacing: 0.08em; color: var(--color-sb-muted); }
 
-/* Headings: sentence case in Instrument Serif, on the canvas's fluid scale (.d1/.d2/.d3/.s3) */
-.twc-display { font: 400 clamp(3rem, 7.4vw, 6.4rem)/0.92 var(--font-serif); letter-spacing: -0.025em; margin: 0; }
-.twc-h2 { font: 400 clamp(2.4rem, 5vw, 4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; margin: 0; }
-.twc-h3 { font: 400 clamp(1.8rem, 3vw, 2.75rem)/1 var(--font-serif); letter-spacing: 0; margin: 0; }
-.twc-s3 { font: 400 26px/1.05 var(--font-serif); margin: 0; }
-.twc-display i, .twc-h2 i, .twc-h3 i, .twc-s3 i { font-style: italic; }
-.twc-lede { font: 400 17px/1.45 var(--font-sans); color: var(--color-sb-muted); max-width: 52ch; margin: 0; }
-/* Phones: no headline or intro leaves one word on its last line */
-@media (max-width: 640px) { .twc-display, .twc-h2, .twc-h3, .twc-s3 { text-wrap: balance; } .twc-lede { text-wrap: pretty; } }
 
 /* FAQ item: native <details name> accordion */
 .twc-faq { border-bottom: 1px solid rgb(17 17 17 / 0.15); border-radius: 6px; transition: background-color 0.5s, border-color 0.5s; interpolate-size: allow-keywords; }
@@ -129,14 +111,6 @@ textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; re
 .twc-choice:has(input:disabled):active { scale: 1; }
 /* Phones: a long choice wraps inside its pill, never leaving one word on its second line. */
 @media (max-width: 640px) { .twc-choice { text-wrap: pretty; } }
-/* Boxed notice ("One more thing", success, error) */
-.twc-notice { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; border-radius: var(--twc-radius-flag); background: var(--color-sb-cream); }
-.twc-notice--mint { background: var(--color-sb-lime); }
-.twc-notice--danger { background: var(--color-sb-paper); box-shadow: inset 0 0 0 1.5px var(--color-sb-wine); }
-.twc-notice__title { font: 700 18px/1.3 var(--font-display); }
-/* Card (canvas .twc-card): white with the canvas's big corners and a hairline */
-.twc-card { box-sizing: border-box; min-width: 0; padding: var(--twc-space-30) var(--twc-space-30) var(--twc-space-28); background: var(--color-sb-paper); border-radius: var(--twc-radius-card); box-shadow: inset 0 0 0 1px var(--color-sb-ink); }
-@media (max-width: 720px) { .twc-card { padding: 24px 20px; border-radius: var(--twc-radius-image); } }
 
 /* Site header (canvas .twc-header, Programme): the club lockup left, the links right, sticky on every width (owner's
    decision, 2026-12-13: the nav is always there). The menu items are set in Instrument Serif; the Join pill is the
@@ -244,18 +218,6 @@ textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; re
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' seed='3' stitchTiles='stitch' result='t'/%3E%3CfeColorMatrix in='t' type='matrix' values='0 0 0 0 .3  0 0 0 0 .25  0 0 0 0 .18  0 0 -1.4 0 .76' result='tooth'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.03' numOctaves='3' seed='9' stitchTiles='stitch' result='m'/%3E%3CfeColorMatrix in='m' type='matrix' values='0 0 0 0 .3  0 0 0 0 .25  0 0 0 0 .18  0 0 -.7 0 .38' result='mottle'/%3E%3CfeMerge%3E%3CfeMergeNode in='mottle'/%3E%3CfeMergeNode in='tooth'/%3E%3C/feMerge%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url%28%23f%29' opacity='.25'/%3E%3C/svg%3E") !important;
   background-size: 300px 300px !important; background-repeat: repeat !important; /* !important as in the canvas: a later `background` shorthand must not drop it */
 }
-/* Film photos (canvas .photo.film): a grain that flickers for 4.5 s then rests (motion stops within 5 s), and a warm
-   light leak on hover or in an open band. */
-.twc-film { position: relative; overflow: hidden; isolation: isolate; background: var(--color-sb-cream); }
-.twc-film > img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.02); transition: transform 1.4s cubic-bezier(.2, .7, .2, 1); }
-.twc-film::after { content: ""; position: absolute; inset: -60%; z-index: 2; pointer-events: none; opacity: 0.1; mix-blend-mode: overlay;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  animation: twc-grain 0.9s steps(5) 5; }
-.twc-film::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0; mix-blend-mode: screen; transition: opacity 0.9s ease;
-  background: radial-gradient(120% 70% at 105% -5%, rgba(234, 90, 44, .85), rgba(248, 222, 110, .35) 35%, transparent 62%); }
-.twc-film:hover::before, [open] .twc-film::before { opacity: 0.55; }
-.twc-film:hover > img, a:hover .twc-film > img { transform: scale(1.08); }
-@keyframes twc-grain { 0% { transform: translate(0, 0); } 20% { transform: translate(-6%, 4%); } 40% { transform: translate(5%, -7%); } 60% { transform: translate(-3%, 8%); } 80% { transform: translate(7%, 2%); } 100% { transform: translate(0, 0); } }
 
 }
 
@@ -263,8 +225,6 @@ textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; re
 @media (prefers-reduced-motion: reduce) {
   .twc-faq, .twc-faq__toggle, .twc-link, .twc-choice { transition: none; }
   .twc-faq::details-content { transition: none; }
-  .twc-film::after { animation: none; }
-  .twc-film > img, .twc-film::before { transition: none; }
 }
 
 /* The design-system MemberCard/MemberDialog set their index line in `font-mono`; on the site that is Plex Mono. */
@@ -272,5 +232,3 @@ textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; re
 
 
 /* The root's pending line (PendingLine.tsx): a still ink rule across the top while a page's loaders run; no motion. */
-.twc-pending { position: fixed; inset: 0 0 auto; z-index: 100; height: 3px; pointer-events: none; }
-.twc-pending[data-shown] { background: var(--color-sb-ink); }

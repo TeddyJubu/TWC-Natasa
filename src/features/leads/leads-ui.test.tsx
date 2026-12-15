@@ -76,12 +76,12 @@ describe("ProfileStats", () => {
 describe("LeadsSection", () => {
   it("is nothing for a member without the lead form and no messages, or before approval", async () => {
     own = { open: false, leads: [] };
-    const { container } = renderWithQueries(<LeadsSection userId="u1" approved no={13} />);
+    const { container } = renderWithQueries(<LeadsSection userId="u1" approved />);
     await settle();
     expect(container.textContent).toBe("");
     cleanup();
     own = { open: true, leads: [] };
-    const second = renderWithQueries(<LeadsSection userId="u1" approved={false} no={13} />);
+    const second = renderWithQueries(<LeadsSection userId="u1" approved={false} />);
     await settle();
     expect(second.container.textContent).toBe("");
   });
@@ -89,7 +89,7 @@ describe("LeadsSection", () => {
   it("lists her messages as plain text, marks them read and deletes them", async () => {
     stats = { open: true, weeks: [] };
     own = { open: true, leads: [{ id: 7, from: { name: "Rosa Reader", slug: "rosa-reader-12" }, message: "<b>Hello</b>", at: Date.parse("2027-03-10T17:00:00Z"), read: false }] };
-    renderWithQueries(<LeadsSection userId="u1" approved no={13} />);
+    renderWithQueries(<LeadsSection userId="u1" approved />);
     expect(await screen.findByText("<b>Hello</b>")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Rosa Reader" }).getAttribute("href")).toContain("rosa-reader-12");
     expect(screen.getByText(/New/)).toBeTruthy();
