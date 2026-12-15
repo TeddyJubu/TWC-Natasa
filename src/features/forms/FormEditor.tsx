@@ -3,14 +3,11 @@
 // form-draft.ts and never shown; the link, open/closed and the closed message live on the Settings tab, and a save
 // sends only the sheet's own words, so it can never undo them. Writes go through saveAdminForm → saveForm / checkQuestions.
 import * as React from "react";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
-import { cn, SelectControl } from "@/index";
-import { Button, SaveBar } from "@/ui";
+import { cn } from "@/index";
+import { Button, GrowText, Icon, IconButton, SaveBar, Select, Toggle } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
-import { GrowText } from "@/app/layout/GrowText";
-import { Icon } from "@/app/layout/icons";
 import type { QuestionType } from "./schema";
 import { blankQuestion, NEEDS_CHOICES, sameQuestions, type DraftQuestion, type QuestionsDraft } from "./form-draft";
 import { SHEET_CHANGED } from "./patch";
@@ -30,22 +27,10 @@ const CHOICE_NOTE: Partial<Record<QuestionType, string>> = {
 
 /** Words edited in place: no box until you point at them (a dashed rule) or type in them (the focus ring). */
 const ghost = cn("w-full rounded-sm border-b border-dashed border-transparent bg-transparent text-ink placeholder:text-app-muted/85 hover:border-app-muted/60 focus:border-transparent disabled:opacity-60", ring);
-/** 44px on phones, as every control there (DESIGN.md, tap targets). */
-const iconButton = cn("grid size-9 max-sm:size-11 shrink-0 place-items-center rounded-full text-app-muted transition-colors duration-150 hover:bg-ink/10 hover:text-ink disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-app-muted", ring);
+/** The library's plain icon button, 44px on phones as every control there (DESIGN.md, tap targets). */
+const iconButton = "max-sm:m-0 max-sm:size-11";
 /** Its 22px corners are a pill's on one line and stay clear of the words when a long choice wraps. */
 const pill = "inline-flex min-h-11 items-center rounded-[22px] bg-app text-[15px]/[1.3] font-medium text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)]";
-
-/** A compact on/off switch for inside a question (the card-row `Toggle` is for settings rows). */
-function CompactSwitch({ label, ...control }: { label: string } & Omit<React.ComponentProps<typeof Switch>, "children" | "className">) {
-  return (
-    <label className="air-pick flex cursor-pointer items-center gap-2.5 text-[13px] text-ink has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
-      <Switch {...control} className="relative h-5.5 w-9.5 shrink-0 cursor-[inherit] rounded-full bg-ink/30 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-app-accent data-checked:bg-ink motion-reduce:transition-none">
-        <SwitchThumb className="absolute top-0.75 left-0.75 size-4 rounded-full bg-app transition-transform duration-300 ease-snap data-checked:translate-x-4 motion-reduce:transition-none" />
-      </Switch>
-      {label}
-    </label>
-  );
-}
 
 /**
  * `changed`: the stored words moved on while this draft was open; Save gives way to `onLoadLatest`, which drops the
@@ -136,9 +121,9 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
                         <GrowText oneLine id={qid("label")} aria-label="Question" required maxLength={300} value={q.label} disabled={busy} placeholder="Type your question"
                           onKeyDown={noEnter} onText={(label) => patch(q.uid, { label })} className={cn(ghost, "min-w-0 flex-1 py-1 text-[17px]/[1.4] font-medium max-sm:min-h-11 max-sm:py-2.5")} />
                         <div className="flex shrink-0 items-center max-sm:absolute max-sm:top-1 max-sm:right-0">
-                          <button type="button" className={iconButton} disabled={busy || index === 0} aria-label={`Move question ${n} up`} onClick={() => move(index, -1)}><Icon name="arrow-up" className="size-4" /></button>
-                          <button type="button" className={iconButton} disabled={busy || index === qs.length - 1} aria-label={`Move question ${n} down`} onClick={() => move(index, 1)}><Icon name="arrow-down" className="size-4" /></button>
-                          <button type="button" className={iconButton} disabled={busy || qs.length <= 1} aria-label={`Remove question ${n}`} onClick={() => remove(q, n)}><Icon name="trash" className="size-4" /></button>
+                          <IconButton look="plain" label={`Move question ${n} up`} className={iconButton} disabled={busy || index === 0} onClick={() => move(index, -1)}><Icon name="arrow-up" className="size-4" /></IconButton>
+                          <IconButton look="plain" label={`Move question ${n} down`} className={iconButton} disabled={busy || index === qs.length - 1} onClick={() => move(index, 1)}><Icon name="arrow-down" className="size-4" /></IconButton>
+                          <IconButton look="plain" label={`Remove question ${n}`} className={iconButton} disabled={busy || qs.length <= 1} onClick={() => { void remove(q, n); }}><Icon name="trash" className="size-4" /></IconButton>
                         </div>
                       </div>
                       <GrowText oneLine aria-label="Help text (optional)" maxLength={500} value={q.help} disabled={busy} placeholder="Add a note (optional)"
@@ -154,9 +139,9 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
                                     cols={Math.max(c.label.length, c.label ? 2 : 6)} placeholder="Choice"
                                     onText={(label) => setChoice(q, i, label)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addChoice(q); } }}
                                     className="min-w-[2ch] bg-transparent outline-none placeholder:text-app-muted/85 max-sm:py-3 sm:max-w-[40ch]" />
-                                  <button type="button" disabled={busy || q.choices.length <= 1} aria-label={`Remove choice ${i + 1} of question ${n}`}
+                                  <IconButton look="plain" label={`Remove choice ${i + 1} of question ${n}`} disabled={busy || q.choices.length <= 1}
                                     onClick={() => patch(q.uid, { choices: q.choices.filter((_, j) => j !== i) })}
-                                    className={cn(iconButton, "size-8 max-sm:size-11")}><Icon name="x" className="size-3.5" /></button>
+                                    className={cn(iconButton, "size-8")}><Icon name="x" className="size-3.5" /></IconButton>
                                 </span>
                               ))}
                               <button type="button" disabled={busy || q.choices.length >= 40} onClick={() => addChoice(q)}
@@ -174,14 +159,13 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
                       <div className="flex items-center gap-x-6 gap-y-2 pt-0.5 max-sm:items-end max-sm:gap-x-4 sm:flex-wrap">
                         <div className="flex items-center gap-2 text-[13px] text-app-muted max-sm:min-w-0 max-sm:flex-1 max-sm:flex-col max-sm:items-stretch max-sm:gap-1">
                           <label htmlFor={id(`${q.uid}-type`)}>Answer type</label>
-                          <SelectControl id={id(`${q.uid}-type`)} value={q.type} disabled={busy} onValueChange={(next) => setType(q, next as QuestionType)}
-                            className={cn("min-h-11 cursor-pointer rounded-full bg-app py-1 pr-2 pl-3 text-[13px] text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] disabled:opacity-60", ring)}>
+                          <Select compact id={id(`${q.uid}-type`)} value={q.type} disabled={busy} onValueChange={(next) => setType(q, next as QuestionType)} className="w-auto shrink-0 whitespace-nowrap">
                             {TYPE_GROUPS.map(([group, types]) => (
                               <optgroup key={group} label={group}>{types.map(([t, label]) => <option key={t} value={t}>{label}</option>)}</optgroup>
                             ))}
-                          </SelectControl>
+                          </Select>
                         </div>
-                        <CompactSwitch label="Required" checked={q.required} disabled={busy} onCheckedChange={(required) => { patch(q.uid, { required }); }} />
+                        <Toggle compact label="Required" checked={q.required} disabled={busy} onCheckedChange={(required) => { patch(q.uid, { required }); }} />
                       </div>
                     </div>
                   </div>

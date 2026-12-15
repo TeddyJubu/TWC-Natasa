@@ -1,9 +1,8 @@
 // An event's tickets sold online, on its admin page (SYE-79, slice T3), with Refund ticket. Checked again by requireAdmin.
 import * as React from "react";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { cn, SelectControl } from "@/index";
-import { fieldClass, secondaryButton } from "@/app/layout/app-classes";
-import { Card, Chip, InlineError, MailTo, type ChipTone } from "@/app/layout/app-ui";
+import { Button, FormAlert, LoadError, Select } from "@/ui";
+import { Card, Chip, MailTo, type ChipTone } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { formatCents } from "@/features/cal/types";
 import { adminRefundTicketFn, adminTicketsFn } from "./fns";
@@ -47,16 +46,16 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
       </span>
       {(t.status === "paid" || t.status === "seated") && (
         <span className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap">
-          <SelectControl className={cn(fieldClass, "min-w-0 sm:w-auto")} aria-label={`Why refund ${who}’s ticket`} value={why} onValueChange={(v) => setWhy(v as AdminRefundWhy | "")}>
+          <Select compact className="min-w-0 sm:w-auto" aria-label={`Why refund ${who}’s ticket`} value={why} onValueChange={(v) => setWhy(v as AdminRefundWhy | "")}>
             <option value="">Why refund it?</option>
             {(Object.keys(WHY_LABEL) as AdminRefundWhy[]).map((w) => <option key={w} value={w}>{WHY_LABEL[w]}</option>)}
-          </SelectControl>
-          <button type="button" className={secondaryButton} disabled={!why || refund.isPending} onClick={() => void ask()}>
+          </Select>
+          <Button variant="outline" size="compact" busy={refund.isPending} busyLabel="Refunding…" disabled={!why} onClick={() => void ask()}>
             Refund ticket<span className="sr-only">: {who}</span>
-          </button>
+          </Button>
         </span>
       )}
-      {refund.isError && <p role="alert" className="w-full text-sm text-danger">{messageOf(refund.error)}</p>}
+      {refund.isError && <FormAlert className="w-full">{messageOf(refund.error)}</FormAlert>}
     </li>
   );
 }
@@ -67,7 +66,7 @@ export function TicketsCard({ uid }: { uid: string }) {
   if (list.isPending || (list.data && !list.data.length)) return null;
   return (
     <Card title="Tickets" subtitle="Paid online. Her own Can’t go frees her seat without a refund.">
-      {list.isError ? <InlineError message={messageOf(list.error)} onRetry={() => list.refetch()} /> : (
+      {list.isError ? <LoadError message={messageOf(list.error)} onRetry={() => list.refetch()} /> : (
         <ul role="list" className="flex flex-col">
           {list.data.map((t) => <TicketRow key={t.id} t={t} uid={uid} />)}
         </ul>

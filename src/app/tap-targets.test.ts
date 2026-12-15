@@ -257,25 +257,29 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
 });
 
 describe("admin on a phone (SYE-96)", () => {
-  const panels = () => readFileSync(`${process.cwd()}/src/features/admin/panels.tsx`, "utf8");
+  const admin = (file: string) => readFileSync(`${process.cwd()}/src/features/admin/${file}`, "utf8");
   it("People Details: Founding member, Ambassador and the awarded badges are 44px-tall labels on phones", () => {
-    expect(panels()).toMatch(/<label className="air-pick [^"]*"><input type="checkbox" checked=\{member\.founding\}/);
-    expect(panels()).toMatch(/<label className="air-pick [^"]*"><input type="checkbox" checked=\{member\.ambassador\}/);
-    expect(panels()).toMatch(/<label key=\{badge\} className="air-pick /);
+    // The library's compact checkbox is the `.air-pick` label, 44px tall on phones.
+    expect(value("../ui/choice.css", ".air-pick", "min-height", true)).toBe("44px");
+    const members = admin("MembersPanel.tsx");
+    expect(members).toMatch(/<Checkbox compact label="Founding member" checked=\{member\.founding\}/);
+    expect(members).toMatch(/<Checkbox compact label="Ambassador" checked=\{member\.ambassador\}/);
+    expect(members).toMatch(/<Checkbox key=\{badge\} compact /);
   });
-  it("a form card's Duplicate and Delete are 44px on phones; from sm, 32px with hit areas that meet in their 6px gap, never past the card", () => {
-    const src = panels();
-    expect(src.match(/relative z-10 grid size-8 max-sm:size-11 [^"]*after:absolute after:-inset-x-\[3px\] after:-inset-y-1\.5 after:content-\[''\] max-sm:after:inset-0/g)).toHaveLength(2);
-    expect(src).toMatch(/<div className="flex min-w-0 flex-wrap items-center gap-1\.5 [^"]*max-sm:gap-0">\s*<FormStatusChip status=\{status\} \/>/); // 3px + 3px; on phones a row of its own
+  it("a form card's Duplicate and Delete are 44px on phones, at the card's edge, and the library's 36px plain icon button from sm", () => {
+    const src = admin("FormsListPanel.tsx");
+    expect(src.match(/<IconButton look="plain" [^>]*className="relative z-10 max-sm:m-0 max-sm:size-11"/g)).toHaveLength(2);
+    expect(value("../ui/button.css", ".air-icon-btn--sm", "width", false)).toBe("36px");
+    expect(src).toMatch(/<div className="flex min-w-0 flex-wrap items-center gap-1\.5 [^"]*max-sm:gap-0">\s*<FormStatusChip status=\{status\} \/>/); // on phones a row of its own
   });
   it("a form card's title row wraps, so its status and actions drop under a long title in a narrow card instead of overflowing it", () => {
-    expect(panels()).toMatch(/<div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">\s*<h3 id=\{headingId\}/);
+    expect(admin("FormsListPanel.tsx")).toMatch(/<div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">\s*<h3 id=\{headingId\}/);
   });
   it("the form editor's Back to forms and its public links are 44px tall; Answers go to takes .twc-hit", () => {
-    const src = panels();
+    const src = admin("FormPage.tsx");
     expect(src).toMatch(/<BackLink to="\/admin\/forms">Back to forms</);
-    expect(src).toMatch(/<a className=\{cn\(linkClass, "inline-flex min-h-11 items-center gap-1\.5"\)\} href=\{href\} target="_blank"/);
-    expect(src).toMatch(/cn\(linkClass, "twc-hit [^"]*"\)\} href=\{info\.answers\[1\]\}/);
+    expect(src).toMatch(/<TextAnchor href=\{href\} newTab className="inline-flex min-h-11 items-center gap-1\.5">/);
+    expect(src).toMatch(/<TextAnchor className="twc-hit [^"]*" href=\{info\.answers\[1\]\}/);
   });
   it("an area's page tabs (Inbox · Mail, Forms · Questions…) are 44px tall and at least 44px wide (Mail was 31px, TWCN-21)", () => {
     expect(value("../ui/tabs.css", ".ui-tab", "min-height", false)).toBe("44px");
@@ -283,13 +287,16 @@ describe("admin on a phone (SYE-96)", () => {
   });
   it("a question's Required switch and Answer type picker are 44px tall", () => {
     const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
-    expect(editor).toMatch(/function CompactSwitch[\s\S]*?<label className="air-pick /);
-    expect(editor).toMatch(/id=\{id\(`\$\{q\.uid\}-type`\)\}[\s\S]{0,200}className=\{cn\("min-h-11 /);
+    expect(editor).toMatch(/<Toggle compact label="Required" /);
+    expect(value("../ui/toggle.css", ".ui-toggle--sm", "min-height", true)).toBe("44px");
+    expect(editor).toMatch(/<Select compact id=\{id\(`\$\{q\.uid\}-type`\)\}/);
+    expect(value("../ui/input.css", ".twc-input--sm", "min-height", true)).toBe("44px");
   });
   it("the question editor's move, delete and remove-choice buttons are 44px and its notes and choices 16px on phones", () => {
     const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
-    expect(editor).toMatch(/const iconButton = cn\("grid size-9 max-sm:size-11 /);
-    expect(editor).toMatch(/className=\{cn\(iconButton, "size-8 max-sm:size-11"\)\}/);
+    expect(editor).toMatch(/const iconButton = "max-sm:m-0 max-sm:size-11";/);
+    expect(editor.match(/<IconButton look="plain" /g)).toHaveLength(4);
+    expect(editor.match(/className=\{(?:iconButton|cn\(iconButton, "size-8"\))\}/g)).toHaveLength(4);
     expect(editor).toMatch(/aria-label="Help text \(optional\)"[\s\S]{0,300}max-sm:min-h-11 [^"]*max-sm:text-base/);
     expect(editor).toMatch(/cn\(pill, "max-w-full [^"]*max-sm:text-base/);
   });
@@ -300,7 +307,7 @@ describe("admin on a phone (SYE-96)", () => {
     expect(of(".air-formbar[data-floats]")?.bottom).toBe("12px"); // Eve is in the menu bar there
   });
   it("a custom form's Change in Settings is 44px tall", () => {
-    expect(panels()).toMatch(/className=\{cn\(linkClass, "inline-flex min-h-11 items-center"\)\} onClick=\{\(\) => select\("settings"\)\}>Change in Settings</);
+    expect(admin("FormPage.tsx")).toMatch(/<TextButton className="inline-flex min-h-11 items-center" onClick=\{\(\) => select\("settings"\)\}>Change in Settings</);
   });
 });
 

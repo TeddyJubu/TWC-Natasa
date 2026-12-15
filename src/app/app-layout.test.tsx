@@ -108,7 +108,7 @@ describe("showcase pages keep the toolbar and stay out of search", () => {
       const { container } = renderWithQueries(<Page />, seed);
       // By its attribute: a role or label query names everything on /components, seconds on a busy machine.
       expect(container.querySelector('button[aria-label="Toggle dark theme"]')).toBeTruthy();
-    });
+    }, 15_000); // /components draws every specimen, whole admin panels among them: seconds, more on a loaded machine.
 
     it(`${path} is noindex`, () => {
       expect(meta(route)).toContainEqual({ name: "robots", content: "noindex" });

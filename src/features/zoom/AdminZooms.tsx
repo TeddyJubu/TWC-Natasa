@@ -2,10 +2,9 @@
 // the day it settled on (or none yet), declines it, or changes or takes back a confirmed one; the member is emailed
 // each time. Confirming adds nothing to the events calendar: the link to Events' new-event page is there for that.
 import * as React from "react";
-import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { fieldClass, linkClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
-import { Card, Chip, InlineError, MailTo } from "@/app/layout/app-ui";
+import { Button, Field, FormAlert, Input, LoadError, Loading, TextLink } from "@/ui";
+import { Card, Chip, MailTo } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { errorMessage } from "@/features/account/helpers";
 import { useDayField } from "./day-field";
@@ -27,11 +26,11 @@ export function ZoomHostsPanel() {
     ["Past and declined", list.filter((z) => z.status === "declined" || (z.status === "confirmed" && z.past))],
   ] : [];
   return (
-    <Card id="zoom" title="Zoom hosts" subtitle={<>Confirming doesn’t add an event. <Link to="/admin/events/new" className={linkClass}>Add the event in Events</Link> when you’re ready.</>}>
-      {query.isError && <InlineError message={list ? "We couldn’t load the latest Zoom requests right now." : "We couldn’t load Zoom requests right now."} onRetry={() => query.refetch()} />}
-      {refused && !list?.some((z) => z.id === refused.id) && <p role="alert" className="pt-4 text-sm text-danger">{refused.message}</p>}
-      {!list ? (query.isError ? null : <p role="status" className="py-4 text-sm text-app-muted">Loading Zoom requests…</p>)
-        : list.length === 0 ? <p className="py-4 text-[15px] text-app-muted">No one has asked to host a Zoom yet. Members ask on <Link to="/zoom" className={linkClass}>the Zoom calendar</Link>.</p>
+    <Card id="zoom" title="Zoom hosts" subtitle={<>Confirming doesn’t add an event. <TextLink to="/admin/events/new">Add the event in Events</TextLink> when you’re ready.</>}>
+      {query.isError && <LoadError message={list ? "We couldn’t load the latest Zoom requests right now." : "We couldn’t load Zoom requests right now."} onRetry={() => query.refetch()} />}
+      {refused && !list?.some((z) => z.id === refused.id) && <FormAlert className="mt-4">{refused.message}</FormAlert>}
+      {!list ? (query.isError ? null : <Loading className="py-4">Loading Zoom requests…</Loading>)
+        : list.length === 0 ? <p className="py-4 text-[15px] text-app-muted">No one has asked to host a Zoom yet. Members ask on <TextLink to="/zoom">the Zoom calendar</TextLink>.</p>
         : groups.filter(([, rows]) => rows.length > 0).map(([title, rows]) => (
           <section key={title} aria-label={title}>
             <h3 className="pt-5 font-display text-lg text-ink">{title}</h3>
@@ -79,33 +78,30 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
         </div>
         <Chip tone={confirmed ? "ok" : z.status === "requested" ? "pending" : "no"}>{z.status}</Chip>
       </div>
-      {refused && <p role="alert" className="text-sm text-danger">{refused}</p>}
+      {refused && <FormAlert>{refused}</FormAlert>}
       {canConfirm && z.status !== "declined" && (
         <div className="flex flex-wrap items-end gap-3">
-          <div className="grid gap-1.5 max-sm:flex-1">
-            <label htmlFor={`${id}-date`} className="air-lbl">Day (optional)</label>
-            <input
-              id={`${id}-date`} type="date" value={date} {...monthSpan(z.month)} className={fieldClass}
-              {...dayField} onChange={(e) => setDay({ date: e.currentTarget.value, time })}
-            />
-          </div>
-          <div className="grid gap-1.5 max-sm:flex-1">
-            <label htmlFor={`${id}-time`} className="air-lbl">New York time (optional)</label>
-            <input id={`${id}-time`} type="time" value={time} className={fieldClass} onChange={(e) => setDay({ date, time: e.currentTarget.value })} />
-          </div>
+          <Field id={`${id}-date`} label="Day (optional)" className="max-sm:flex-1">
+            <Input type="date" value={date} {...monthSpan(z.month)} {...dayField} onChange={(e) => setDay({ date: e.currentTarget.value, time })} />
+          </Field>
+          <Field id={`${id}-time`} label="New York time (optional)" className="max-sm:flex-1">
+            <Input type="time" value={time} onChange={(e) => setDay({ date, time: e.currentTarget.value })} />
+          </Field>
         </div>
       )}
       {!(z.past && confirmed) && (
         <div className="flex flex-wrap gap-2.5">
           {canConfirm && (!confirmed || moved) && (
-            <button type="button" className={z.status === "declined" ? secondaryButton : primaryButton} disabled={decide.isPending} aria-label={`${confirmed ? "Save the day of" : "Confirm"} ${z.name}’s ${month} Zoom`} onClick={() => void answer("confirmed")}>
+            <Button variant={z.status === "declined" ? "outline" : "primary"} size="compact" busy={decide.isPending && decide.variables?.id === z.id && decide.variables.status === "confirmed"} disabled={decide.isPending}
+              aria-label={`${confirmed ? "Save the day of" : "Confirm"} ${z.name}’s ${month} Zoom`} onClick={() => void answer("confirmed")}>
               {confirmed ? "Save the day" : "Confirm"}
-            </button>
+            </Button>
           )}
           {z.status !== "declined" && (
-            <button type="button" className={secondaryButton} disabled={decide.isPending} aria-label={`${confirmed ? "Take back" : "Decline"} ${z.name}’s ${month} Zoom`} onClick={() => void answer("declined")}>
+            <Button variant="outline" size="compact" busy={decide.isPending && decide.variables?.id === z.id && decide.variables.status === "declined"} disabled={decide.isPending}
+              aria-label={`${confirmed ? "Take back" : "Decline"} ${z.name}’s ${month} Zoom`} onClick={() => void answer("declined")}>
               {confirmed ? "Take back" : "Decline"}
-            </button>
+            </Button>
           )}
         </div>
       )}

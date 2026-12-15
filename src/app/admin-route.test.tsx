@@ -433,7 +433,7 @@ describe("/admin", () => {
       expect(within(inbox).getByText(/1 waiting/)).toBeTruthy();
       expect(within(inbox).getByRole("article", { name: "Rosa Diaz" })).toBeTruthy();
       expect(within(inbox).queryByRole("article", { name: "Ana Ruiz" })).toBeNull();
-      chooseValue(within(inbox).getByLabelText("View"), "archived");
+      fireEvent.click(within(within(inbox).getByLabelText("View")).getByRole("button", { name: /^Archived/ }));
       expect(within(inbox).getByText(/1 archived/)).toBeTruthy();
       expect(within(inbox).queryByRole("article", { name: "Rosa Diaz" })).toBeNull();
       const ana = within(inbox).getByRole("article", { name: "Ana Ruiz" });
@@ -451,14 +451,14 @@ describe("/admin", () => {
 
     it("deletes a message, new or archived, only after the admin confirms (audit A-28, M-9d)", async () => {
       renderAdmin({ inbox: [msg("m1"), msg("m2", { name: "Ana Ruiz", email: "ana@x.test", status: "archived" })] });
-      chooseValue(within(card("Inbox")).getByLabelText("View"), "archived");
+      fireEvent.click(within(within(card("Inbox")).getByLabelText("View")).getByRole("button", { name: /^Archived/ }));
       fake.results = [null, [msg("m1")], { inbox: 0, applications: 0, reviews: 0, bookings: 0, mail: false }];
       fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Ana Ruiz" }));
       await waitFor(() => expect(fake.calls).toEqual([["removeMessageFn", { id: "m2", confirm: true }], ["adminInboxFn"], ["adminCountsFn"]]));
       expect(confirm).toHaveBeenLastCalledWith("Delete the message from Ana Ruiz for good? It can’t be restored.");
       await waitFor(() => expect(within(card("Inbox")).getByText("Nothing archived.")).toBeTruthy());
       fake.reset();
-      chooseValue(within(card("Inbox")).getByLabelText("View"), "new");
+      fireEvent.click(within(within(card("Inbox")).getByLabelText("View")).getByRole("button", { name: /^Needs attention/ }));
       confirm.mockReturnValueOnce(false);
       fireEvent.click(within(card("Inbox")).getByRole("button", { name: "Delete the message from Rosa Diaz" }));
       await settle();
@@ -762,7 +762,7 @@ describe("/admin", () => {
       const picker = () => within(details()).getByLabelText("Neighborhood for Rosa Diaz");
       expect(picker().textContent).toContain("Astoria");
       // At 390 the row's column is narrow: the picker wraps Save under it instead of shrinking to 38px.
-      expect(picker().className).toMatch(/\bmin-w-40\b/);
+      expect(picker().closest(".twc-field")?.className).toMatch(/\bmin-w-40\b/);
       // Another admin (or the assistant) moves her to Sunnyside; the list is read again.
       act(() => { queryClient.setQueryData(["admin", "members"], [members[0], member("u1", "Rosa Diaz", { email: "rosa@x.test", neighborhood: "Sunnyside" })]); });
       await waitFor(() => expect(picker().textContent).toContain("Sunnyside"));
@@ -1149,11 +1149,9 @@ describe("/admin", () => {
     it("keeps Decline the quiet button, even alone after an approval", () => {
       renderAdmin({ applications: [application("a1", "Pia Pending"), application("a2", "Lu Smith", { status: "approved" })] });
       const [pending, approved] = within(card("Applications")).getAllByRole("article");
-      expect(within(pending).getByRole("button", { name: /^approve/i }).className).toContain("air-btn--navy");
+      expect(within(pending).getByRole("button", { name: /^approve/i }).className).not.toContain("twc-btn--outline");
       for (const row of [pending, approved]) {
-        const decline = within(row).getByRole("button", { name: /^decline/i });
-        expect(decline.className).toContain("air-btn--line");
-        expect(decline.className).not.toContain("air-btn--navy");
+        expect(within(row).getByRole("button", { name: /^decline/i }).className).toContain("twc-btn--outline");
       }
     });
 

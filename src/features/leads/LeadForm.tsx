@@ -4,8 +4,7 @@
 // it also records the page's view for a Business member's profile stats (never on a hover's preload, which mounts nothing).
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { InlineError } from "@/app/layout/app-ui";
-import { fieldClass, primaryButton } from "@/app/layout/app-classes";
+import { Button, Field, FormAlert, LoadError, Textarea } from "@/ui";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage } from "@/features/account/helpers";
 import { LEAD_MAX } from "./types";
@@ -26,11 +25,12 @@ export function LeadForm({ slug, heading: H = "h3" }: { slug: string; heading?: 
   const length = [...message].length;
   React.useEffect(() => { void recordView(slug); }, [slug]);
 
-  if (state.isError) return <InlineError message="We couldn’t load the message form." onRetry={() => state.refetch()} />;
+  if (state.isError) return <LoadError message="We couldn’t load the message form." onRetry={() => state.refetch()} />;
   if (!form) return null;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (send.isPending) return;
     send.mutate(message, { onSuccess: () => { setMessage(""); setSent(true); land(() => again.current); } });
   };
 
@@ -40,18 +40,17 @@ export function LeadForm({ slug, heading: H = "h3" }: { slug: string; heading?: 
       {sent ? (
         <div className="grid gap-2">
           <p role="status">Sent. {form.to} will find your message on her account page; she gets no email address of yours.</p>
-          <div><button ref={again} type="button" className={primaryButton} onClick={() => { setSent(false); send.reset(); land(() => field.current); }}>Write another</button></div>
+          <div><Button ref={again} onClick={() => { setSent(false); send.reset(); land(() => field.current); }}>Write another</Button></div>
         </div>
       ) : (
         <form onSubmit={submit} className="grid gap-2">
-          <label htmlFor={`${id}-message`} className="air-lbl">Your message to {form.to}</label>
-          <textarea ref={field} id={`${id}-message`} className={fieldClass} rows={4} value={message} onChange={(e) => setMessage(e.target.value)} aria-describedby={`${id}-help`} />
-          <p id={`${id}-help`} className="text-sm text-app-muted">
-            Sent as {form.from}. {length} of {LEAD_MAX} characters, plain text. Neither of you sees the other’s email address.
-          </p>
-          {send.isError && <p role="alert" className="text-sm text-danger">{errorMessage(send.error)}</p>}
+          <Field id={`${id}-message`} label={`Your message to ${form.to}`} count={length} max={LEAD_MAX}
+            hint={`Sent as ${form.from}. Plain text. Neither of you sees the other’s email address.`}>
+            <Textarea ref={field} rows={4} value={message} onChange={(e) => setMessage(e.target.value)} />
+          </Field>
+          {send.isError && <FormAlert>{errorMessage(send.error)}</FormAlert>}
           <div>
-            <button type="submit" className={primaryButton} disabled={send.isPending || !message.trim() || length > LEAD_MAX}>Send message</button>
+            <Button type="submit" busy={send.isPending} busyLabel="Sending…" disabled={!message.trim() || length > LEAD_MAX}>Send message</Button>
           </div>
         </form>
       )}
