@@ -55,6 +55,18 @@ describe("approvalEmail", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("a welcome Cloudflare refuses for its address (10205) fails at once; the admin reads refused, and Send it again queues it anew", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: false, errors: [{ code: 10205 }] }), { status: 400 }));
+    const id = addApp("approved");
+    expect(await approvalEmail(as(ADMIN), id)).toEqual({ queued: true });
+    await runOutbox(db, { now: () => Date.now() + 1000, production: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(decisionMails(as(ADMIN))[`welcome:${id}`]!.state).toBe("refused");
+    expect(await approvalEmail(as(ADMIN), id)).toEqual({ queued: true });
+    expect(decisionMails(as(ADMIN))[`welcome:${id}`]!.state).toBe("waiting");
+  });
+
   it("sends one plain-text welcome email linking to Create account at APP_URL/auth, with no address in it", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true, result: {} })));
     const id = addApp("approved");

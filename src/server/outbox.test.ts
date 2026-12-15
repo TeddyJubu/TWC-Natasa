@@ -103,6 +103,17 @@ describe("the worker", () => {
     expect(send).toHaveBeenCalledTimes(MAX_ATTEMPTS);
   });
 
+  it("fails a mail refused for its address (suppressed) at once, with its audit row, and never tries it again", async () => {
+    const db = openDb(":memory:");
+    const id = enqueueEmail(db, mail(), T0);
+    const { send } = provider({ sent: false, reason: "suppressed" });
+    await run(db, send, T0);
+    expect(row(db, id)).toMatchObject({ status: "failed", attempts: 1, claimed_at: null, last_error: "suppressed" });
+    expect(audit(db)).toEqual([{ kind: "outbox.failed", subject_id: String(id), detail: JSON.stringify({ attempts: 1, code: "suppressed" }) }]);
+    await run(db, send, T0 + 10 * 86_400_000);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("takes a provider that throws as a failed send, to retry", async () => {
     const db = openDb(":memory:");
     const id = enqueueEmail(db, mail(), T0);
@@ -375,6 +386,17 @@ describe("outboxHealth, the deep check's reading", () => {
     db.prepare("update outbox set status = 'failed', last_error = 'send-failed', updated_at = ? where id = ?").run(T0, id);
     expect(outboxHealth(db, T0 + 86_400_000 - 1)).toBe("stuck");
     expect(outboxHealth(db, T0 + 86_400_000)).toBe("ok");
+  });
+
+  it("a mail refused for its address (suppressed) is about that address, not the mail system: it never makes the check fail", async () => {
+    const db = openDb(":memory:");
+    enqueueEmail(db, mail(), T0);
+    await run(db, provider({ sent: false, reason: "suppressed" }).send, T0);
+    expect(outboxHealth(db, T0 + STUCK_MS)).toBe("ok");
+    // Another mail that fails for good still does.
+    const other = enqueueEmail(db, mail("b@x.test"), T0);
+    db.prepare("update outbox set status = 'failed', last_error = 'send-failed', updated_at = ? where id = ?").run(T0, other);
+    expect(outboxHealth(db, T0 + STUCK_MS)).toBe("stuck");
   });
 
   it("a capped row is a decision, not a failure", async () => {

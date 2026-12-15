@@ -127,14 +127,18 @@ export function DecisionOutcome({ name, decision, error, onDismiss }: { name: st
 
 /** A person's decision emails, read from the outbox (task M-7b): each welcome and decline email's delivery state. */
 
-const MAIL_WORDS: Record<MailState["state"], string> = { waiting: "waiting to send", sent: "sent", failed: "failed, so this person hasn’t been told" };
+const MAIL_WORDS: Record<MailState["state"], string> = {
+  waiting: "waiting to send", sent: "sent", failed: "failed, so this person hasn’t been told",
+  refused: "not sent: this address bounced before, so the mail service won’t send to it. Check the address with this person",
+};
+const unsent = (state: MailState["state"]) => state === "failed" || state === "refused";
 
 /** One line per decision email, with Send it again on a welcome that failed (audit A-12). */
 export function DecisionMails({ name, welcome, decline, resendable = true }: PersonMails) {
   const resend = useResendWelcome();
   if (!welcome && !decline) return null;
   const line = (label: string, mail: MailState) => (
-    <p role={mail.state === "failed" ? "alert" : undefined} className={cn("text-sm", mail.state === "failed" ? "text-danger" : meta)}>
+    <p role={unsent(mail.state) ? "alert" : undefined} className={cn("text-sm", unsent(mail.state) ? "text-danger" : meta)}>
       {label}: {MAIL_WORDS[mail.state]}{mail.state === "waiting" ? "" : ` · ${formatDate(mail.at)}`}
     </p>
   );
@@ -143,7 +147,7 @@ export function DecisionMails({ name, welcome, decline, resendable = true }: Per
       {welcome && (
         <div className="flex flex-wrap items-center gap-2.5">
           {line("Welcome email", welcome.mail)}
-          {welcome.mail.state === "failed" && resendable && (
+          {unsent(welcome.mail.state) && resendable && (
             <Button variant="outline" size="compact" busy={resend.isPending} busyLabel="Sending…" aria-label={`Send the welcome email to ${name} again`}
               onClick={() => resend.mutate(welcome.applicationId)}>
               Send it again

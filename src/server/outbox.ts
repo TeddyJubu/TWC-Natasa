@@ -215,7 +215,8 @@ function settle(db: DB, row: Row, result: EmailResult, at: number, production: b
       db.prepare(`update outbox set status = 'sent', claimed_at = null, last_error = null, updated_at = ? ${mine}`).run(at, row.id, row.claimed_at);
       return;
     }
-    if (row.attempts >= MAX_ATTEMPTS) {
+    // Refused for its address: no retry can deliver it, so it fails now, as `suppressed` (migration 0078).
+    if (row.attempts >= MAX_ATTEMPTS || row.kind === "email" && result.reason === "suppressed") {
       const done = db.prepare(`update outbox set status = 'failed', claimed_at = null, last_error = ?, updated_at = ? ${mine}`).run(result.reason, at, row.id, row.claimed_at);
       if (!done.changes) return;
       logAudit(db, { actor: null, kind: "outbox.failed", subject: { type: "outbox", id: String(row.id) }, detail: { attempts: row.attempts, code: result.reason } });
@@ -254,10 +255,14 @@ export async function runOutbox(db: DB, { send = sendEmail, subscribe = sendSubs
   }
 }
 
-/** The deep check's reading: `stuck` when a row has waited unsent past STUCK_MS, or one failed for good within a day. */
+/**
+ * The deep check's reading: `stuck` when a row has waited unsent past STUCK_MS, or one failed for good within a day.
+ * A mail refused for its address (`suppressed`) is about that address, not the mail system: the admin sees it on her
+ * row, and it never makes the check fail.
+ */
 export function outboxHealth(db: DB, now = Date.now()): "ok" | "stuck" {
   const late = db.prepare(`select 1 from outbox where status in ('pending', 'sending', 'queued', 'posting', 'erase_queued', 'erasing') and created_at <= ? limit 1`).get(now - STUCK_MS);
-  const failed = db.prepare("select 1 from outbox where status = 'failed' and updated_at > ? limit 1").get(now - DAY_MS);
+  const failed = db.prepare("select 1 from outbox where status = 'failed' and last_error is not 'suppressed' and updated_at > ? limit 1").get(now - DAY_MS);
   return late || failed ? "stuck" : "ok";
 }
 
