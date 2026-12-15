@@ -2,7 +2,7 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
-import { BackLink, Changing, Chip, Empty, FilterPills, Img, ShowMore, Skeleton, useToast } from "@/ui";
+import { BackLink, Button, Changing, Chip, Empty, Field, FilterPills, Img, SearchField, ShowMore, Skeleton, useToast } from "@/ui";
 import { constellationName, eventField, placeName } from "@/app/canvas/program";
 import { Icon, JoinButton } from "@/app/layout/twc";
 import { isEnded, isFull, kindClass, locationKind, mapSearchUrl, spotsLeft, type GatheringsView } from "./event-state";
@@ -61,7 +61,7 @@ export function CategoryFilter({ categories, value, onChange }: { categories: st
  * its own write coming back as `value` never replaces what has been typed since, and only a change from elsewhere (Back,
  * a link, a cleared filter) does.
  */
-export function EventsSearch({ value, onChange }: { value?: string; onChange: (q?: string) => void }) {
+export function EventsSearch({ value, onChange, busy = false }: { value?: string; onChange: (q?: string) => void; /** Its results are on the way. */ busy?: boolean }) {
   const [text, setText] = React.useState(value ?? "");
   const latest = React.useRef(onChange);
   const sent = React.useRef(value ?? "");
@@ -82,13 +82,9 @@ export function EventsSearch({ value, onChange }: { value?: string; onChange: (q
     return () => clearTimeout(timer);
   }, [text]);
   return (
-    <div className="twc-field max-w-90 flex-1">
-      <label htmlFor="gatherings-search">Search</label>
-      <input
-        id="gatherings-search" type="search" className="twc-input" value={text} maxLength={100}
-        placeholder="Title, place or category" onChange={(e) => setText(e.target.value)}
-      />
-    </div>
+    <Field label="Search" className="max-w-90 flex-1">
+      {(p) => <SearchField {...p} value={text} maxLength={100} placeholder="Title, place or category" busy={busy && text.trim() !== ""} onValue={setText} />}
+    </Field>
   );
 }
 
@@ -349,7 +345,7 @@ export function ShareButton({ title, path }: { title: string; path: string }) {
   };
   return (
     <>
-      <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => void share()}>Share</button>
+      <Button variant="outline" size="caps" onClick={() => void share()}>Share</Button>
       {toastNode}
     </>
   );

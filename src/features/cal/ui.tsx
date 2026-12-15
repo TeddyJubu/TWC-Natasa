@@ -1,8 +1,7 @@
 // The Cal pages' shared pieces. They use the `sb-*` tokens and `twc-*` classes, which `.air` re-points, so the same
 // component sits right on the public scrapbook pages and the internal airmail ones.
-import * as React from "react";
 import { cn } from "@/index";
-import { Chip, type ChipTone } from "@/ui";
+import { Button, ButtonAnchor, Chip, type ChipTone } from "@/ui";
 export { LoadError as ErrorBanner } from "@/ui";
 import { useVisitorLocale } from "./locale";
 import { buildIcs, formatDay, formatRange, formatTime, googleCalendarUrl, zoneLabel } from "./time";
@@ -61,29 +60,8 @@ export function AddToCalendar({ entry, className }: { entry: Parameters<typeof b
   };
   return (
     <div className={cn("flex flex-wrap gap-2", className)}>
-      <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={download}>Add to calendar (.ics)</button>
-      <a className="twc-btn twc-btn--outline twc-btn--sm" href={googleCalendarUrl(entry)} target="_blank" rel="noopener noreferrer">
-        Google Calendar<span className="sr-only"> (opens in a new tab)</span>
-      </a>
-    </div>
-  );
-}
-
-/** A label, its control, a hint and an error wired together with aria-describedby and aria-invalid. */
-export function FormField({ label, hint, error, required, className, children }: {
-  label: string; hint?: React.ReactNode; error?: string; required?: boolean; className?: string;
-  children: (props: { id: string; "aria-describedby"?: string; "aria-invalid"?: true; required?: boolean }) => React.ReactNode;
-}) {
-  const id = React.useId();
-  const hintId = hint ? `${id}-hint` : undefined;
-  const errorId = error ? `${id}-error` : undefined;
-  const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
-  return (
-    <div className={cn("twc-field", className)}>
-      <label htmlFor={id}>{label}{required && <span aria-hidden> *</span>}</label>
-      {children({ id, "aria-describedby": describedBy, ...(error ? { "aria-invalid": true as const } : {}), ...(required ? { required } : {}) })}
-      {hint && <p id={hintId} className="text-sm text-sb-muted">{hint}</p>}
-      {error && <p id={errorId} className="twc-error">{error}</p>}
+      <Button variant="outline" size="caps" onClick={download}>Add to calendar (.ics)</Button>
+      <ButtonAnchor variant="outline" size="caps" href={googleCalendarUrl(entry)} newTab>Google Calendar</ButtonAnchor>
     </div>
   );
 }

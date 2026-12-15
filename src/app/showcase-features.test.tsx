@@ -2,7 +2,7 @@
 // /components shows the member features that shipped with the Lexicon (SYE-80) from seeded demo data: each reads only
 // what the showcase seeded and sends nothing, so a click there never reaches the server.
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
 const calls = vi.hoisted(() => [] as string[]);
@@ -13,12 +13,9 @@ vi.mock("@/features/articles/fns", () => spy(["myArticlesFn", "articleFn", "memb
 vi.mock("@/features/introductions/fns", () => spy(["introductionChoicesFn", "introduceFn"]));
 vi.mock("@/features/lexicon/fns", () => spy(["lexiconDirectoryFn", "lexiconProfileFn", "meTooFn", "ownLexiconFn", "saveLexiconFn", "setMemberTierFn"]));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useBlocker: () => ({ status: "idle" }) }));
-// These checks read the older sections, never the library's admin panels, which add thousands of elements that every
-// label and role lookup would walk.
-vi.mock("@/showcase/library", async (orig) => {
-  const real = await orig<typeof import("@/showcase/library")>();
-  return { ...real, library: real.library.filter((e) => e.group !== "Admin") };
-});
+// These checks read the older sections under the library, never its specimens: each wave adds thousands of elements
+// that every label and role lookup would walk, so the page is drawn here without them (each has its own test).
+vi.mock("@/showcase/library", async (orig) => ({ ...(await orig<typeof import("@/showcase/library")>()), library: [] }));
 vi.mock("@/index", async (orig) => ({ ...(await orig<object>()), CurvedGallery: () => <div data-testid="gallery" /> }));
 
 import { Route } from "@/routes/components";
@@ -26,12 +23,6 @@ import { Route } from "@/routes/components";
 const Page = Route.options.component as React.ComponentType;
 afterEach(() => { cleanup(); localStorage.clear(); calls.length = 0; });
 const section = (name: string) => within(document.getElementById(name)!);
-/** The newest open dialog, by its role attribute: a role query reads the whole page, seconds on one this size. */
-const opened = (role: "dialog" | "alertdialog") => waitFor(() => {
-  const found = [...document.querySelectorAll<HTMLElement>(`[role="${role}"]`)].at(-1);
-  if (!found) throw new Error(`No ${role} is open.`);
-  return found;
-});
 
 // "Prompt n of 5" spans an element, since the number rolls when it changes (`Changing`): read the whole line.
 const promptLine = (n: number) => (_: string, el: Element | null) => el?.tagName === "P" && el.textContent === `Prompt ${n} of 5`;
@@ -72,14 +63,14 @@ it("shows each new member feature in its states, from seeded data, and sends not
 
   // Its own note's Delete asks first, in the page's one confirm dialog.
   fireEvent.click(guestbook.getByRole("button", { name: "Delete my note" }));
-  const ask = await opened("alertdialog");
+  const ask = await screen.findByRole("alertdialog");
   expect(within(ask).getByText("Delete your note?")).toBeTruthy();
   fireEvent.click(within(ask).getByRole("button", { name: /Cancel|Keep/ }));
 
   fireEvent.click(section("Introduce me").getByRole("button", { name: "Introduce me" }));
-  const intro = await opened("dialog");
-  expect(within(intro).getByText(/Marisol Vega/)).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+  expect(within(screen.getByRole("dialog")).getByText(/Marisol Vega/)).toBeTruthy();
 
   await new Promise((r) => setTimeout(r, 50));
   expect(calls).toEqual([]);
-}, 30_000);
+});

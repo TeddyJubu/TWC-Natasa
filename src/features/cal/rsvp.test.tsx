@@ -54,7 +54,7 @@ describe("RsvpPanel", () => {
     expect(name.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toMatch(/add your name/);
     expect(screen.getByLabelText(/Email/).getAttribute("aria-invalid")).toBe("true");
-    expect(statusText()).toMatch(/fix the highlighted/);
+    expect(screen.getByRole("alert").textContent).toMatch(/fix the highlighted/);
     expect(posts).toEqual([]);
   });
 

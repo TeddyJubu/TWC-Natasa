@@ -7,7 +7,7 @@ import { businessParam } from "@/features/cal/event-state";
 import { calEventTypeQuery } from "@/features/cal/queries";
 import type { PublicEventType } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
-import { BackLink } from "@/ui";
+import { BackLink, Loading } from "@/ui";
 
 type Search = { business?: string };
 
@@ -54,7 +54,7 @@ function BookTypePage() {
         <div className="twc-sec">
           {type ? <BookingFlow type={type} business={business} />
             : query.isError || loaded === null ? <ErrorBanner message="We couldn’t load this appointment right now." onRetry={() => query.refetch()} />
-            : <p role="status" className="text-sb-muted">Loading…</p>}
+            : <Loading>Loading the appointment…</Loading>}
         </div>
       </main>
       <AppFooter />

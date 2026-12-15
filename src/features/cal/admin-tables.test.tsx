@@ -182,8 +182,8 @@ describe("the cover upload", () => {
     expect(input.type).toBe("file");
     expect(input.className).toBe("sr-only");
     const pill = input.closest("label")!;
-    expect(pill.className).toContain("air-btn--line");
-    expect(pill.className).toContain("has-[:focus-visible]:outline-2");
+    expect(pill.className).toContain("twc-btn--outline");
+    expect(pill.className).toContain("ui-file"); // the library's file pill: it rings while its input has the keyboard
     expect(screen.getByText("JPG, PNG or WebP. It’s stored on this site.").id).toBe(input.getAttribute("aria-describedby"));
     fireEvent.change(input, { target: { files: [new File(["x"], "supper.jpg", { type: "image/jpeg" })] } });
     await waitFor(() => expect(document.getElementById(input.getAttribute("aria-describedby")!)!.textContent).toBe("Uploaded. Save to use it."));

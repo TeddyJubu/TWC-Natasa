@@ -215,7 +215,8 @@ describe("/events", () => {
     loaderData = { next: page([event("e1", "Supper club")]), page: page([]) };
     renderPage();
     expect(screen.getByText("Nothing matches that.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    // The empty list's own button (the search box's ✕, also "Clear search", empties only the box).
+    fireEvent.click(screen.getByText("Clear search", { selector: "button" }));
     expect(lastSearch()).toEqual({});
   });
 

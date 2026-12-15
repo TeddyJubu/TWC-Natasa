@@ -3,12 +3,11 @@
 // a signed-in buyer buys as herself.
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { Refusal } from "@/app/refusal";
 import { invalidateCal } from "@/features/cal/queries";
 import { formatCents, isEmail, type CalEvent } from "@/features/cal/types";
 import { openCheckout, readTicket, TICKET_POLL_FOR_MS, TICKET_POLL_MS, type TicketState } from "./client";
-import { FormField } from "@/features/cal/ui";
+import { Button, Changing, Field, Input, Notice, TextAnchor, TextLink } from "@/ui";
 import { POLICY } from "@/features/billing/plans";
 
 /**
@@ -57,32 +56,33 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
   if (!signedIn && guestPrice === undefined) {
     return (
       <p className="text-sm">
-        Tickets to this event are for members. Member? <Link to="/auth" search={{ next: `/events/${event.slug}` }} className="twc-link">Log in</Link> to buy yours.
+        Tickets to this event are for members. Member? <TextLink look="quiet" to="/auth" search={{ next: `/events/${event.slug}` }}>Log in</TextLink> to buy yours.
       </p>
     );
   }
+  // A refusal is announced, and shakes once, as it arrives.
   const notice = problem && (
-    <div className="twc-notice twc-notice--danger flex flex-col items-start gap-3">
+    <Notice tone="danger" className="items-start gap-3">
       <p>{problem.message}</p>
       {(problem.code === "NETWORK" || problem.code === "UNAVAILABLE" || problem.status >= 500) && (
-        <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void buy()}>Try again</button>
+        <Button variant="outline" size="caps" busy={busy} busyLabel="Trying…" onClick={() => void buy()}>Try again</Button>
       )}
-    </div>
+    </Notice>
   );
   // Her own Can't go frees her seat with no refund (the owner's default 4); the admins can refund one in their list.
   const noRefund = (
     <p className="text-sm">
-      Tickets aren’t refunded when you can’t go; write to <a className="twc-link" href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</a> if something came up.
+      Tickets aren’t refunded when you can’t go; write to <TextAnchor look="quiet" href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</TextAnchor> if something came up.
     </p>
   );
-  const status = <p role="status" aria-live="polite" className="sr-only">{busy ? "Opening the payment page" : problem?.message ?? ""}</p>;
+  const status = <p role="status" aria-live="polite" className="sr-only">{busy ? "Opening the payment page" : ""}</p>;
   if (signedIn) {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-sm">You pay by card on Stripe’s page, and the ticket is your RSVP. Members of a paid tier pay the member price.</p>
         {noRefund}
         {notice}
-        <button type="button" className="twc-btn w-fit" disabled={busy} onClick={() => void buy()}>{busy ? "Opening…" : "Get tickets"}</button>
+        <Button className="w-fit" busy={busy} busyLabel="Opening…" onClick={() => void buy()}>Get tickets</Button>
         {status}
       </div>
     );
@@ -90,17 +90,17 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
   return (
     <form method="post" ref={form} noValidate className="flex flex-col gap-5" aria-label={`Get tickets to ${event.title}`} onSubmit={(e) => { e.preventDefault(); void buy(); }}>
       <p className="text-sm">
-        A guest ticket is {formatCents(guestPrice!)}, paid by card on Stripe’s page; it is your RSVP. Member? <Link to="/auth" search={{ next: `/events/${event.slug}` }} className="twc-link">Log in</Link> for yours.
+        A guest ticket is {formatCents(guestPrice!)}, paid by card on Stripe’s page; it is your RSVP. Member? <TextLink look="quiet" to="/auth" search={{ next: `/events/${event.slug}` }}>Log in</TextLink> for yours.
       </p>
-      <FormField label="Name" required error={errors.name}>
-        {(p) => <input {...p} className="twc-input" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />}
-      </FormField>
-      <FormField label="Email" required error={errors.email} hint="Your ticket and receipt go here. Only the host sees it.">
-        {(p) => <input {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />}
-      </FormField>
+      <Field label="Name" required error={errors.name} announce={false}>
+        <Input autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="Email" required error={errors.email} announce={false} hint="Your ticket and receipt go here. Only the host sees it.">
+        <Input type="email" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
+      </Field>
       {noRefund}
       {notice}
-      <button type="submit" className="twc-btn w-fit" disabled={busy}>{busy ? "Opening…" : `Get a ticket, ${formatCents(guestPrice!)}`}</button>
+      <Button type="submit" className="w-fit" busy={busy} busyLabel="Opening…">{`Get a ticket, ${formatCents(guestPrice!)}`}</Button>
       {status}
     </form>
   );
@@ -134,8 +134,8 @@ export function TicketReturn({ ticket, now = () => Date.now() }: { ticket: strin
     : late ? "Payment received. Saving your seat is taking longer than usual; we’ll email you as soon as it’s done."
     : SAID[state];
   return (
-    <div role="status" aria-live="polite" className={state === "refunding" || state === "refunded" || state === "unknown" ? "twc-notice twc-notice--danger" : "twc-notice"}>
-      <p>{text}</p>
-    </div>
+    <Notice role="status" aria-live="polite" tone={state === "refunding" || state === "refunded" || state === "unknown" ? "danger" : state === "confirmed" ? "ok" : "info"}>
+      <p><Changing>{text}</Changing></p>
+    </Notice>
   );
 }

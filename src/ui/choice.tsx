@@ -52,6 +52,8 @@ export interface ChoicesProps {
   type?: "checkbox" | "radio";
   /** `pills` for a word or two each; `rows`, one to a line, for sentences or answers with a description. */
   look?: "pills" | "rows";
+  /** Pills only: on a phone they share the line in equal parts, so none drops to a line of its own ("Going · Maybe · Can’t go"). */
+  fills?: boolean;
   hint?: React.ReactNode;
   optional?: boolean;
   /** At least one must be checked before the form can submit. */
@@ -69,7 +71,7 @@ export interface ChoicesProps {
 }
 
 /** A group of checkboxes or radios in a fieldset its question names. */
-export function Choices({ name, legend, options, type = "checkbox", look = "pills", hint, optional, required, disabled, defaultValue, value: held, onValueChange, error, announce = true, className, ...rest }: ChoicesProps & { [data: `data-${string}`]: string | undefined }) {
+export function Choices({ name, legend, options, type = "checkbox", look = "pills", fills, hint, optional, required, disabled, defaultValue, value: held, onValueChange, error, announce = true, className, ...rest }: ChoicesProps & { [data: `data-${string}`]: string | undefined }) {
   const group = React.useRef<HTMLFieldSetElement>(null);
   const [invalid, setInvalid] = React.useState(false);
   const errorId = React.useId();
@@ -92,7 +94,7 @@ export function Choices({ name, legend, options, type = "checkbox", look = "pill
   return (
     <fieldset ref={group} {...rest} disabled={disabled} data-required={required || undefined} aria-describedby={message ? errorId : undefined} className={cn("ui-choices min-w-0", className)}>
       <legend className="twc-label">{legend}{optional && <Optional />}{hint && <Aside>{hint}</Aside>}</legend>
-      <div className={look === "rows" ? "ui-choices__rows" : "ui-choices__pills"}>
+      <div className={look === "rows" ? "ui-choices__rows" : cn("ui-choices__pills", fills && "ui-choices__pills--fills")}>
         {options.map((option, i) => {
           const { value, label, description, disabled: off } = typeof option === "string" ? { value: option, label: option, description: undefined, disabled: undefined } : option;
           return (

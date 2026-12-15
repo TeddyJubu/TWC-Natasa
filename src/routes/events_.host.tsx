@@ -1,6 +1,7 @@
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon } from "@/app/layout/twc";
+import { ButtonLink } from "@/ui";
 import { EventRequestForm } from "@/features/contact/EventRequestForm";
 
 const TITLE = "Host an event — The Women’s Collective";
@@ -39,7 +40,7 @@ function HostEventPage() {
             <aside aria-labelledby="other-title" className="twc-fieldc twc-c-band-butter">
               <h2 id="other-title">Have an idea?</h2>
               <p>A panel topic, a workshop you’d love to attend, a walk or a supper club. Tell us what you’d like to see, or what you’d like to lead.</p>
-              <Link to="/events/propose" className="twc-btn mt-2 self-start">Propose an event <Icon name="arrow" className="twc-arrow" /></Link>
+              <ButtonLink to="/events/propose" className="mt-2 self-start">Propose an event <Icon name="arrow" className="twc-arrow" /></ButtonLink>
             </aside>
           </div>
         </div>

@@ -18,6 +18,7 @@ import { gatheringsLd } from "@/features/events/structured-data";
 import { BringAGuest } from "@/features/guest-invites/BringAGuest";
 import { viewerQuery } from "@/features/members/queries";
 import { siteUrl } from "@/app/site-url";
+import { Button } from "@/ui";
 
 type Search = { business?: string; ticket?: string };
 const SITE = "The Women’s Collective";
@@ -171,7 +172,7 @@ function EarlyRsvp({ event, business, visitor }: { event: CalEventDetail; busine
   };
   return (
     <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 lg:hidden">
-      <button type="button" className="twc-btn" onClick={go}>{ticketsOnSale(event.access) && !business ? "Get tickets" : ticketsSoon(event.access) ? "See prices" : visitor && event.access?.kind === "members" ? "Join to attend" : isFull(event) ? "Join the waitlist" : visitor && event.access?.kind === "guests" ? "Come as a guest" : "RSVP"}</button>
+      <Button onClick={go}>{ticketsOnSale(event.access) && !business ? "Get tickets" : ticketsSoon(event.access) ? "See prices" : visitor && event.access?.kind === "members" ? "Join to attend" : isFull(event) ? "Join the waitlist" : visitor && event.access?.kind === "guests" ? "Come as a guest" : "RSVP"}</Button>
       {left !== null && <span className="text-sm">{left === 1 ? "1 spot left" : `${left} spots left`}</span>}
     </div>
   );

@@ -4,15 +4,13 @@
 // page's one dialog. Members and admins read the real directory (`lexiconDirectoryQuery`); anyone else signed in
 // sees only a notice (owner's decision, 2026-12-01: members only, behind the preview's PIN too).
 import * as React from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { cn, SelectControl } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
-import { EmptySlot, InlineError } from "@/app/layout/app-ui";
-import { fieldClass, ring, secondaryButton } from "@/app/layout/app-classes";
 import { AirShell } from "@/features/account/AirShell";
 import { matchesSearch } from "@/features/admin/format";
-import { CONSTELLATIONS, conName, type ConId } from "@/features/directory/constellations";
+import { conName, type ConId } from "@/features/directory/constellations";
+import { DirectoryFilters } from "@/features/directory/DirectoryFilters";
 import { DirectoryMap } from "@/features/directory/DirectoryMap";
 import { CardDialog } from "@/features/directory/directory-people";
 import { CardDeck, LexiconCard } from "@/features/directory/LexiconCard";
@@ -22,7 +20,7 @@ import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
-import { FilterPills, Pager } from "@/ui";
+import { Button, Empty, LoadError, Notice, Pager, Skeleton, TextLink } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/directory")({
   head: () => ({
@@ -57,7 +55,6 @@ function DirectoryPage() {
   const [query, setQuery] = React.useState("");
   const [page, setPage] = React.useState(0);
   const [openKey, setOpenKey] = React.useState<string | null>(null);
-  const conId = React.useId();
 
   const inCon = all.filter((p) => con === "all" || p.constellation === con);
   const count = (name: string) => inCon.filter((p) => p.neighborhood === name).length;
@@ -94,53 +91,32 @@ function DirectoryPage() {
           <section className="air-sec">
             {outsider && (
               locked ? (
-                <p className="twc-notice mb-8 text-sm"><LockedWording text={locked} /></p>
+                <Notice icon="lock" className="mb-8 text-sm"><p><LockedWording text={locked} /></p></Notice>
               ) : viewer.data.declined ? (
-                <div className="twc-notice mb-8 text-sm">
+                <Notice className="mb-8 text-sm">
                   <p>The directory is for members, and your application wasn’t approved.</p>
-                  <Link to="/contact" className={cn("air-link self-start max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", ring)}>Have a question? Contact us</Link>
-                </div>
+                  <TextLink to="/contact" className="twc-hit self-start">Have a question? Contact us</TextLink>
+                </Notice>
               ) : (
-                <p className="twc-notice mb-8 text-sm">The directory is for members. It unlocks once you’re welcomed in.</p>
+                <Notice icon="lock" className="mb-8 text-sm"><p>The directory is for members. It unlocks once you’re welcomed in.</p></Notice>
               )
             )}
             {failed ? (
-              <InlineError message="We couldn’t load the member directory right now." onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
+              <LoadError message="We couldn’t load the member directory right now." onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
             ) : loading ? (
-              <p role="status" className="text-sm text-app-muted">Loading members…</p>
+              <Skeleton shape="card" count={6} label="Loading members…" className="dir-skel" />
             ) : outsider ? null : (
               <div className="dir-cols">
                 <div className="min-w-0">
-                  <div className="dir-bar">
-                    <label className="dir-search">
-                      <span className="sr-only">Search members</span>
-                      <input type="search" value={query} onChange={(e) => filter(() => setQuery(e.target.value))} placeholder="Name, business or neighborhood" className={fieldClass} autoComplete="off" spellCheck={false} />
-                    </label>
-                    <div className="dir-hood">
-                      <label htmlFor={conId} className="dir-hood-l">Constellation</label>
-                      <SelectControl id={conId} value={con} onValueChange={(next) => chooseCon(next as ConId | "all")} className={cn("dir-select", ring)}>
-                        <option value="all">All five constellations</option>
-                        {CONSTELLATIONS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </SelectControl>
-                    </div>
-                    <FilterPills label="Filter by neighborhood" size="xs" scrolls className="basis-full" value={hood} onChange={(name) => filter(() => setHood(name))}
-                      options={["All", ...hoods].map((name) => ({ value: name, label: name, count: name === "All" ? inCon.length : count(name) }))} />
-                  </div>
-
-                  {/* Announced, so a search or filter says what it found (the grid itself changes silently). */}
-                  <div className="dir-count">
-                    <p aria-live="polite">{shown.length < all.length ? `${shown.length} of ${all.length} match` : `${all.length} ${all.length === 1 ? "member" : "members"}`}</p>
-                    {/* Below 901px the map follows the people instead of standing beside them. */}
-                    <a href="#directory-map" className={cn("dir-tomap", ring)}>Map <span aria-hidden>↓</span></a>
-                  </div>
+                  <DirectoryFilters
+                    query={query} onQuery={(next) => filter(() => setQuery(next))} con={con} onCon={chooseCon} hood={hood} onHood={(name) => filter(() => setHood(name))}
+                    hoods={hoods.map((name) => ({ name, count: count(name) }))} inCon={inCon.length} shown={shown.length} total={all.length}
+                  />
                   {sheet.length === 0 ? (
-                    <EmptySlot>
-                      <p className="air-empty-title">{all.length === 0 ? "No one is listed yet." : "No members match yet."}</p>
-                      <p>{all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, business or neighborhood."}</p>
-                      {all.length > 0 && (
-                        <button type="button" onClick={() => filter(() => { setCon("all"); setHood("All"); setQuery(""); })} className={cn(secondaryButton, "mt-3")}>Show everyone</button>
-                      )}
-                    </EmptySlot>
+                    <Empty title={all.length === 0 ? "No one is listed yet." : "No members match yet."}
+                      action={all.length > 0 && <Button variant="outline" size="compact" onClick={() => filter(() => { setCon("all"); setHood("All"); setQuery(""); })}>Show everyone</Button>}>
+                      {all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, business or neighborhood."}
+                    </Empty>
                   ) : (
                     <CardDeck key={page} label={`Members, page ${page + 1}`}>
                       {sheet.map((p) => <LexiconCard key={p.key} card={p} headingLevel={2} badges={badgesOf(badges, p.key)} />)}
