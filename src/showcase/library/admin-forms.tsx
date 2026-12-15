@@ -6,11 +6,23 @@ import { adminForms, adminSeeds } from "@/showcase/admin-fixtures";
 import { Seeded } from "@/showcase/Seeded";
 import { NothingLeaves } from "@/showcase/events-kit";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
+import { Button } from "@/ui";
 
 /** A custom form's page, its tabs kept here as the route keeps them in the address. */
 function CustomForm() {
   const [tab, setTab] = React.useState<FormTab>("answers");
   return <CustomFormPanel id="f-salon" tab={tab} onTab={setTab} />;
+}
+
+/** Opened from its button, as a card's Duplicate opens it: mounting it moves the focus to its Name, so the workbench
+ *  never draws it on load, and Cancel or Escape closes it and gives the focus back. */
+function CopyForm() {
+  const [open, setOpen] = React.useState(false);
+  const opener = React.useRef<HTMLButtonElement>(null);
+  const close = () => { setOpen(false); requestAnimationFrame(() => opener.current?.focus()); };
+  return open
+    ? <NewFormPanel from={adminForms[0]!} onClose={close} />
+    : <Button ref={opener} variant="outline" size="compact" onClick={() => setOpen(true)}>Duplicate “{adminForms[0]!.name}”</Button>;
 }
 
 const entry: Entry = {
@@ -28,7 +40,7 @@ const entry: Entry = {
         </State>
       </Stage>
       <Stage title="NewFormPanel, from a copy" on="app" className="block">
-        <NewFormPanel from={adminForms[0]!} onClose={() => {}} />
+        <State name="Duplicate pressed"><CopyForm /></State>
       </Stage>
       <Stage title="A built-in form: Contact" on="app" className="block"><BuiltInFormPanel kind="contact" /></Stage>
       <Stage title="A custom form: Answers, Questions, Settings" on="app" className="block"><CustomForm /></Stage>

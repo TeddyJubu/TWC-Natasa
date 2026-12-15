@@ -57,9 +57,9 @@ export function FormCard({ id, title, status, where, note, stub, onDuplicate, on
 }
 
 /** The dashed tile at the end of your forms that opens New form. */
-export function NewFormTile({ open, onClick, ref }: { open: boolean; onClick: () => void; ref?: React.Ref<HTMLButtonElement> }) {
+export function NewFormTile({ open, controls, onClick, ref }: { open: boolean; /** The New form panel's id. */ controls: string; onClick: () => void; ref?: React.Ref<HTMLButtonElement> }) {
   return (
-    <button ref={ref} type="button" aria-expanded={open} aria-controls="forms-new" onClick={onClick}
+    <button ref={ref} type="button" aria-expanded={open} aria-controls={controls} onClick={onClick}
       className="group flex min-h-40 rounded-[1px] text-ink outline-offset-2 focus-visible:outline-2 focus-visible:outline-app-accent">
       <span className="flex flex-1 flex-col items-center justify-center gap-3 border-[1.5px] border-dashed border-ink p-5 transition-colors duration-(--ui-dur-fast) group-hover:bg-air-sky group-active:bg-air-sky group-aria-expanded:border-solid group-aria-expanded:bg-air-sky motion-reduce:transition-none">
         <span aria-hidden className="grid size-11 place-items-center rounded-full bg-ink text-app transition-[scale,rotate] duration-(--ui-dur) ease-snap group-hover:scale-105 group-active:scale-95 group-aria-expanded:rotate-45 motion-reduce:transition-none"><Icon name="plus" className="size-5" /></span>
@@ -81,6 +81,7 @@ export function FormsListPanel() {
   const [adding, setAdding] = React.useState<boolean | FormSource>(false);
   const remove = useDeleteAdminForm();
   const tile = React.useRef<HTMLButtonElement>(null);
+  const panelId = React.useId();
   const confirmDelete = async (f: AdminForm) => {
     const answers = f.total === 0 ? "" : ` Its ${f.total === 1 ? "answer goes" : `${f.total} answers go`} with it; download the CSV first if you want to keep them.`;
     if (await askConfirm(`Delete “${f.name}” for good?${answers} Its /f/${f.slug} link will stop working.`, "Delete form", true)) { remove.mutate(f.id); tile.current?.focus(); }
@@ -105,10 +106,10 @@ export function FormsListPanel() {
                 onDuplicate={() => setAdding(f)} onDelete={() => confirmDelete(f)} deleting={remove.isPending}
                 stub={<><span className="font-display text-lg/none text-ink tabular-nums">{f.total}</span> {f.total === 1 ? "answer" : "answers"}{f.newest_at ? ` · newest ${formatDate(f.newest_at)}` : ""}</>} />
             ))}
-            <NewFormTile ref={tile} open={adding === true} onClick={() => (adding ? close() : setAdding(true))} />
+            <NewFormTile ref={tile} open={adding === true} controls={panelId} onClick={() => (adding ? close() : setAdding(true))} />
           </div>
           <MutationError mutation={remove} />
-          {adding && <NewFormPanel key={adding === true ? "new" : adding.name} from={adding === true ? undefined : adding} onClose={close} />}
+          {adding && <NewFormPanel id={panelId} key={adding === true ? "new" : adding.name} from={adding === true ? undefined : adding} onClose={close} />}
         </QueryGate>
       </section>
       <section aria-labelledby="forms-built-in" className="flex flex-col gap-4">
@@ -141,7 +142,8 @@ export type FormSource = Pick<AdminForm, "name" | "intro" | "thanks" | "question
  * Name and web address only; the form is made closed with name + email questions, then opens on its Questions tab.
  * With `from`, it is a copy of that form: its words, questions and settings, but closed, unscheduled and with no answers.
  */
-export function NewFormPanel({ from, onClose }: { from?: FormSource; onClose: () => void }) {
+export function NewFormPanel({ id, from, onClose }: { /** For the button that opens it (`aria-controls`). */ id?: string; from?: FormSource; onClose: () => void }) {
+  const fieldId = React.useId();
   const save = useCreateAdminForm();
   const navigate = useNavigate();
   const [name, setName] = React.useState(from ? `${from.name} (copy)`.slice(0, 80) : "");
@@ -163,15 +165,15 @@ export function NewFormPanel({ from, onClose }: { from?: FormSource; onClose: ()
     );
   };
   return (
-    <form id="forms-new" aria-label={from ? `Duplicate ${from.name}` : "New form"} onSubmit={submit} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
+    <form id={id} aria-label={from ? `Duplicate ${from.name}` : "New form"} onSubmit={submit} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
       className="flex animate-[ui-save-in_var(--ui-dur)_var(--ui-ease)] flex-col gap-5 rounded-md bg-app p-5 shadow-[inset_0_0_0_1px_var(--color-app-line)] motion-reduce:animate-none sm:p-7">
       <h3 className="font-display text-[26px]/[1.2] text-ink">{from ? `Duplicate “${from.name}”` : "New form"}</h3>
       <div className="grid gap-5 md:grid-cols-2">
-        <Field id="form-new-name" label="Name">
+        <Field id={`${fieldId}-name`} label="Name">
           <Input ref={first} required maxLength={80} value={name} disabled={save.isPending} placeholder="Supper club RSVP"
             onChange={(e) => setName(e.currentTarget.value)} />
         </Field>
-        <Field id="form-new-slug" label="Web address" hint={`The form’s link: /f/${address || "…"}`}>
+        <Field id={`${fieldId}-slug`} label="Web address" hint={`The form’s link: /f/${address || "…"}`}>
           <Input required maxLength={40} pattern="[a-z0-9]+(-[a-z0-9]+)*" value={address} disabled={save.isPending}
             onChange={(e) => setSlug(e.currentTarget.value)} />
         </Field>

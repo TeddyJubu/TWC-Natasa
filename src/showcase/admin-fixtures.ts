@@ -113,6 +113,15 @@ export const adminActivity: ActivityPage = {
   ],
   more: true,
 };
+/** Show older activity asks for two pages at once (the count is cumulative): the same three, then older ones, and no more. */
+export const adminActivityTwoPages: ActivityPage = {
+  entries: [
+    ...adminActivity.entries,
+    { key: "a4", at: "2026-12-08T17:40:00Z", actor: "Ada Example", text: "Set Dana Okafor’s neighborhood to Astoria" },
+    { key: "a5", at: "2026-12-06T09:15:00Z", actor: "Ada Example", text: "Declined Sam Reyes’s application, with the email" },
+  ],
+  more: false,
+};
 
 const standing = (over: Partial<BillingStanding> = {}): BillingStanding => ({
   tierSource: "payment", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false,
@@ -220,6 +229,7 @@ export const adminSeeds: Seed[] = [
   [["admin", "spotlight-links"], {}],
   [["admin", "newsletter"], adminNewsletter],
   [["admin", "actions", "activity", { query: "", pages: 1 }], adminActivity],
+  [["admin", "actions", "activity", { query: "", pages: 2 }], adminActivityTwoPages],
   [["admin", "standings"], adminStandings],
   [["admin", "registered-2026"], adminRegistered2026],
   [["admin", "forms-state"], formsState],
