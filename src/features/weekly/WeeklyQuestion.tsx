@@ -41,7 +41,8 @@ export function WeeklyFeedItem() {
 /** /account's card: the question and her answer, or a line saying a new one comes on Mondays. `lexicon`: the page carries Your lexicon, where she sets who sees it. */
 export function WeeklySection({ lexicon = true, locked }: { lexicon?: boolean; locked?: React.ReactNode }) {
   // Before she is welcomed in, the card holds the page's locked slot (its nav link still lands here) and reads nothing.
-  const q = useQuery({ ...weeklyQuestionQuery, enabled: !locked });
+  // Only ever turns the read off: unlocked, the client's own default stands (the workbench's is off, so a demo never reads).
+  const q = useQuery({ ...weeklyQuestionQuery, ...(locked ? { enabled: false } : {}) });
   if (locked) return <Section id="weekly" title="This week’s question" subtitle="A new one every Monday, for members.">{locked}</Section>;
   return (
     <Section id="weekly" title="This week’s question" subtitle="A new one every Monday. Your answer shows on your profile and in the feed.">
