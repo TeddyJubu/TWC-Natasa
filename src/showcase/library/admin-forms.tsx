@@ -4,6 +4,7 @@ import { BuiltInFormPanel, CustomFormPanel } from "@/features/admin/FormPage";
 import type { FormTab } from "@/features/admin/format";
 import { adminForms, adminSeeds } from "@/showcase/admin-fixtures";
 import { Seeded } from "@/showcase/Seeded";
+import { NothingLeaves } from "@/showcase/events-kit";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 /** A custom form's page, its tabs kept here as the route keeps them in the address. */
@@ -16,7 +17,7 @@ const entry: Entry = {
   id: "admin-forms", name: "Forms, FormCard, a form’s page", group: "Admin", source: "src/features/admin/FormsListPanel.tsx",
   use: "/admin/forms and /admin/forms/<id>: the built-in and custom forms as cards, a new one started, and one form’s answers, questions and settings.",
   render: () => (
-    <Seeded data={adminSeeds}>
+    <NothingLeaves><Seeded data={adminSeeds}>
       <Stage title="The list" on="app" className="block"><FormsListPanel /></Stage>
       <Stage title="FormCard" on="app">
         <State name="custom, open" className="w-72">
@@ -31,7 +32,7 @@ const entry: Entry = {
       </Stage>
       <Stage title="A built-in form: Contact" on="app" className="block"><BuiltInFormPanel kind="contact" /></Stage>
       <Stage title="A custom form: Answers, Questions, Settings" on="app" className="block"><CustomForm /></Stage>
-    </Seeded>
+    </Seeded></NothingLeaves>
   ),
 };
 export default entry;

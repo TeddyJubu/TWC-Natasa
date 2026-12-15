@@ -1,6 +1,7 @@
 import * as React from "react";
 import { AppShell, AreaTabs, TopBar } from "@/app/layout/AppShell";
 import { Seeded } from "@/showcase/Seeded";
+import { NothingLeaves } from "@/showcase/events-kit";
 import { SideLink, SideNav } from "@/ui";
 import { adminCountsQuery } from "@/features/admin/queries";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
@@ -31,11 +32,11 @@ const entry: Entry = {
     <>
       <Stage title="SideNav, SideLink" on="app"><State name="press a row"><Rows /></State></Stage>
       <Stage title="The frame, on Applications" on="app" className="block p-0 sm:p-0">
-        <Seeded data={[[adminCountsQuery.queryKey, counts]]}>
+        <NothingLeaves><Seeded data={[[adminCountsQuery.queryKey, counts]]}>
           <AppShell page="/admin/applications" who={{ name: "Ada Example" }}>
             <TopBar title="Applications" /><div className="px-5 pt-5 sm:px-8"><AreaTabs page="/admin/applications" /><p className="py-10">The page.</p></div>
           </AppShell>
-        </Seeded>
+        </Seeded></NothingLeaves>
       </Stage>
     </>
   ),

@@ -5,6 +5,7 @@ import { WeeklyQuestionPanel } from "@/features/weekly/AdminWeekly";
 import { ZoomHostsPanel } from "@/features/zoom/AdminZooms";
 import type { AdminTicket } from "@/features/tickets/tickets.server";
 import { adminSeeds } from "@/showcase/admin-fixtures";
+import { NothingLeaves } from "@/showcase/events-kit";
 import { Seeded, type Seed } from "@/showcase/Seeded";
 import { Stage, type Entry } from "@/showcase/library-kit";
 
@@ -19,13 +20,13 @@ const entry: Entry = {
   id: "admin-tools", name: "Highlights, weekly question, Zoom hosts, guest waiver, tickets", group: "Admin", source: "src/features/highlights/AdminHighlights.tsx",
   use: "The smaller admin cards: the week’s highlighted member, the weekly question, Zoom host requests, the guest waiver and an event’s paid tickets.",
   render: () => (
-    <Seeded data={seeds}>
+    <NothingLeaves><Seeded data={seeds}>
       <Stage title="Highlights" on="app" className="block"><HighlightsPanel /></Stage>
       <Stage title="Weekly question" on="app" className="block"><WeeklyQuestionPanel /></Stage>
       <Stage title="Zoom hosts" on="app" className="block"><ZoomHostsPanel /></Stage>
       <Stage title="Guest waiver" on="app" className="block"><GuestWaiverPanel /></Stage>
       <Stage title="An event’s tickets" on="app" className="block"><TicketsCard uid="u-salon" /></Stage>
-    </Seeded>
+    </Seeded></NothingLeaves>
   ),
 };
 export default entry;

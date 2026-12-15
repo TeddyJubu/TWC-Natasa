@@ -3,6 +3,7 @@ import { ApplicationsPanel } from "@/features/admin/ApplicationsPanel";
 import { DeclineDialog } from "@/features/admin/DeclineDialog";
 import { adminSeeds } from "@/showcase/admin-fixtures";
 import { Seeded } from "@/showcase/Seeded";
+import { NothingLeaves } from "@/showcase/events-kit";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 import { Button } from "@/ui";
 
@@ -26,10 +27,10 @@ const entry: Entry = {
   id: "admin-applications", name: "Applications, DeclineDialog", group: "Admin", source: "src/features/admin/ApplicationsPanel.tsx",
   use: "/admin/applications: each application with its answers, notes and logged calls, approved or declined from its row.",
   render: () => (
-    <Seeded data={adminSeeds}>
+    <NothingLeaves><Seeded data={adminSeeds}>
       <Stage title="The panel" on="app" className="block"><ApplicationsPanel /></Stage>
       <Stage title="DeclineDialog" on="app"><State name="press Decline"><Decline /></State></Stage>
-    </Seeded>
+    </Seeded></NothingLeaves>
   ),
 };
 export default entry;
