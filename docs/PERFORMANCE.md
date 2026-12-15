@@ -44,12 +44,12 @@ Cloudflare sends them, not as the server does.
 
 ### Browser (Browserbase, us-east-1; medians of 5 cold loads per page and profile)
 
-Means over the seven pages. A page that reported no FCP in a run is left out of that mean.
+Means over the seven pages. FCP and LCP are averaged over the pages that recorded one in both builds: 5 of 7 on desktop and 4 of 7 on a phone (`compare` prints these as `matched.*`). The others never painted in the old build.
 
 | | Desktop before | Desktop after | | Phone before | Phone after | |
 |---|---:|---:|---:|---:|---:|---:|
-| FCP (ms) | 375 | 236 | −37% | 859 | 550 | −36% |
-| LCP (ms) | 411 | 236 | −43% | 921 | 550 | −40% |
+| FCP (ms) | 375 | 231 | −38% | 859 | 547 | −36% |
+| LCP (ms) | 411 | 231 | −44% | 921 | 547 | −41% |
 | CLS | 0 | 0 | | 0.032 | 0.008 | −76% |
 | TBT (ms) | 0 | 0 | | 114 | 106 | −8% |
 | Load event (ms) | 312 | 274 | −12% | 815 | 771 | −5% |

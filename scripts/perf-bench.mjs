@@ -361,11 +361,28 @@ function flatten(obj, prefix = "", into = {}) {
 
 function compare(a, b) {
   const [x, y] = [a, b].map((f) => JSON.parse(readFileSync(f, "utf8")));
+  const row = (k, a, b, note = "") => {
+    const change = a === 0 ? (b === 0 ? 0 : Infinity) : ((b - a) / a) * 100;
+    return `${k.padEnd(44)} ${String(a).padStart(10)} → ${String(b).padEnd(10)} ${Number.isFinite(change) ? (change > 0 ? "+" : "") + change.toFixed(1) + "%" : "n/a"}${note}`;
+  };
+  // Each run's own summary averages the pages that had a value in that run (a page with no paint has no FCP, LCP or
+  // TBT), so two summaries can average different pages. The headline here is the mean over the pages that have the
+  // metric in both runs, with how many they are; a metric no page has in both is left out.
+  const skip = x.mode === "browser" ? (k) => k.startsWith("summary.") : () => false;
   const fx = flatten(x), fy = flatten(y);
-  const rows = Object.keys(fx).filter((k) => k in fy).map((k) => {
-    const change = fx[k] === 0 ? (fy[k] === 0 ? 0 : Infinity) : ((fy[k] - fx[k]) / fx[k]) * 100;
-    return `${k.padEnd(44)} ${String(fx[k]).padStart(10)} → ${String(fy[k]).padEnd(10)} ${Number.isFinite(change) ? (change > 0 ? "+" : "") + change.toFixed(1) + "%" : "n/a"}`;
-  });
+  const rows = Object.keys(fx).filter((k) => k in fy && !skip(k)).map((k) => row(k, fx[k], fy[k]));
+  if (x.mode === "browser" && y.mode === "browser") {
+    const pages = Object.keys(x.pages).filter((p) => p in y.pages);
+    for (const profile of Object.keys(PROFILES)) {
+      const metrics = Object.keys(x.pages[pages[0]]?.[profile] ?? {});
+      for (const m of metrics) {
+        const both = pages.filter((p) => Number.isFinite(x.pages[p][profile]?.[m]) && Number.isFinite(y.pages[p][profile]?.[m]));
+        if (!both.length) continue;
+        const mean = (f) => round(both.reduce((s, p) => s + f.pages[p][profile][m], 0) / both.length, m === "cls" ? 4 : 1);
+        rows.push(row(`matched.${profile}.${m}`, mean(x), mean(y), both.length < pages.length ? `  (${both.length} of ${pages.length} pages)` : ""));
+      }
+    }
+  }
   console.log(`${x.meta.commit} → ${y.meta.commit}\n` + rows.join("\n"));
 }
 
