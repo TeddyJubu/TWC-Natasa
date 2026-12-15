@@ -11,6 +11,7 @@
 // of cards, which open the same card (owner's answer to question 26, audit A-49).
 import * as React from "react";
 import { cn } from "@/index";
+import { Button, Icon } from "@/ui";
 import { CONSTELLATIONS, conName, type ConId } from "./constellations";
 import GEO from "./map-geo.json";
 
@@ -220,7 +221,7 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
             <path d="M0 -14L6 6L0 2L-6 6Z" /><text y="18">N</text>
           </g>
         </svg>
-        {zoomed && <button type="button" className="dmap-all" onClick={() => onCon("all")}>← All five constellations</button>}
+        {zoomed && <Button variant="outline" size="compact" className="dmap-all" onClick={() => onCon("all")}><Icon name="arrow-left" />All five constellations</Button>}
       </div>
       <figcaption>
         <div className="dmap-lgd">

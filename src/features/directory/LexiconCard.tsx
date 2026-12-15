@@ -6,7 +6,6 @@
 // screen reader nor Tab reaches it. Only what the payload carries is drawn: an empty field is dropped.
 import * as React from "react";
 import { flushSync } from "react-dom";
-import { Link } from "@tanstack/react-router";
 import { cn, initials } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
 import { conName } from "./constellations";
@@ -16,7 +15,7 @@ import { BadgeStickers } from "@/features/badges/BadgeStickers";
 import { PROMPTS } from "@/features/lexicon/prompts";
 import { tierHas } from "@/features/membership/plans";
 import type { BadgeId } from "@/features/badges/rules";
-import { Photo } from "@/ui";
+import { ButtonLink, Img, Photo } from "@/ui";
 
 
 export type CardVersion = "member" | "visitor";
@@ -152,9 +151,9 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           {card.currently && <p className="lex-currently"><span>Currently:</span> {card.currently}</p>}
           {noBack ? (
             <div className="lex-acts lex-basic-acts">
-              <Link to="/members/$slug" params={{ slug: card.slug }} className="twc-btn twc-btn--sm twc-btn--outline">
+              <ButtonLink to="/members/$slug" params={{ slug: card.slug }} variant="outline" size="caps">
                 Learn more<span className="sr-only"> about {card.name}</span>
-              </Link>
+              </ButtonLink>
             </div>
           ) : (
           <button
@@ -209,12 +208,12 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
                 </p>
               )}
               <div className="lex-acts">
-                <Link to="/members/$slug" params={{ slug: card.slug }} className="twc-btn twc-btn--sm">
+                <ButtonLink to="/members/$slug" params={{ slug: card.slug }} size="caps">
                   Learn more<span className="sr-only"> about {card.name}</span>
-                </Link>
-                <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm twc-btn--outline">
+                </ButtonLink>
+                <ButtonLink to={SAY_HI_HREF} variant="outline" size="caps">
                   Say hi<span className="sr-only"> to {card.name}</span>
-                </Link>
+                </ButtonLink>
               </div>
             </>
           )}
@@ -227,7 +226,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
 /** Her uploaded business logo, small beside her work line, when she has one. */
 export function BusinessLogo({ card }: { card: Pick<Card, "logo" | "business" | "name"> }) {
   if (!card.logo) return null;
-  return <img className="lex-logo" src={card.logo} alt={`${card.business || card.name} logo`} loading="lazy" decoding="async" />;
+  return <Img className="lex-logo" src={card.logo} alt={`${card.business || card.name} logo`} loading="lazy" decoding="async" />;
 }
 
 /** The empty seat (§2): a dashed card that asks for her constellation's ambassador. */
@@ -241,7 +240,7 @@ export function EmptySeatCard({ con, headingLevel = 3, className }: { con?: ConI
         <H className="lex-name">Your name here</H>
         <p className="lex-work">Ambassador wanted</p>
         <p className="lex-seat-copy">Two or three women who live here lead each constellation.</p>
-        <Link to="/contact" className="twc-btn twc-btn--sm lex-seat-btn">Apply<span className="sr-only"> to lead {con ? conName(con) : "this constellation"}</span></Link>
+        <ButtonLink to="/contact" size="caps" className="lex-seat-btn">Apply<span className="sr-only"> to lead {con ? conName(con) : "this constellation"}</span></ButtonLink>
       </div>
     </article>
   );

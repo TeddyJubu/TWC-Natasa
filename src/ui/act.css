@@ -1,0 +1,38 @@
+/* ActButton (src/ui/act.tsx): the canvas's .tw-like row under a post. Muted words on the page, ink under the pointer;
+   pressed, the word underlines and the heart fills tomato. Pressing it on pops the icon and throws six dots, once. */
+@layer components {
+.ui-act {
+  position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: var(--ui-control-h); padding: 0 2px;
+  border-radius: 2px; color: var(--color-sb-muted); font-size: 13px; font-weight: 500; cursor: pointer;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: color var(--ui-dur-fast) var(--ui-ease);
+}
+.ui-act > svg { flex: none; width: 18px; height: 18px; transition: scale var(--ui-dur) var(--ui-spring), color var(--ui-dur-fast) var(--ui-ease), fill var(--ui-dur-fast) var(--ui-ease); }
+@media (hover: hover) { .ui-act:hover:not(:disabled, [aria-busy="true"]) { color: var(--color-sb-ink); } }
+.ui-act:active:not(:disabled, [aria-busy="true"]) > svg { scale: 0.86; transition-duration: var(--ui-dur-press); }
+.ui-act:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ui-act:disabled { opacity: var(--ui-disabled); cursor: not-allowed; }
+.ui-act[aria-busy="true"] { cursor: progress; }
+.ui-act[aria-pressed="true"] { color: var(--color-sb-ink); font-weight: 600; }
+.ui-act[aria-pressed="true"] > span:first-of-type { text-decoration: underline; text-underline-offset: 4px; }
+.ui-act[aria-pressed="true"] > svg { color: var(--color-sb-tomato); fill: currentColor; }
+.ui-act[data-popping] > svg { animation: ui-act-pop 320ms var(--ui-ease); }
+.ui-act__dots { position: absolute; left: 11px; top: 50%; width: 0; height: 0; pointer-events: none; color: var(--color-sb-tomato); }
+.ui-act__dots i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0; animation: ui-act-burst 520ms ease-out forwards; }
+.ui-act__dots i:nth-child(1) { --px: 0; --py: -18px; } .ui-act__dots i:nth-child(2) { --px: 16px; --py: -9px; }
+.ui-act__dots i:nth-child(3) { --px: 16px; --py: 9px; } .ui-act__dots i:nth-child(4) { --px: 0; --py: 18px; }
+.ui-act__dots i:nth-child(5) { --px: -16px; --py: 9px; } .ui-act__dots i:nth-child(6) { --px: -16px; --py: -9px; }
+@keyframes ui-act-pop { 0% { scale: 1; } 30% { scale: 0.78; } 70% { scale: 1.12; } 100% { scale: 1; } }
+@keyframes ui-act-burst {
+  0% { opacity: 0; translate: 0 0; scale: 0.4; }
+  20% { opacity: 1; translate: calc(var(--px) * 0.25) calc(var(--py) * 0.25); scale: 1; }
+  100% { opacity: 0; translate: var(--px) var(--py); scale: 0.6; }
+}
+@media (forced-colors: active) { .ui-act[aria-pressed="true"] > svg { color: Highlight; } }
+@media (prefers-reduced-motion: reduce) {
+  .ui-act, .ui-act > svg { transition: none; }
+  .ui-act:active:not(:disabled) > svg { scale: none; }
+  .ui-act[data-popping] > svg { animation: none; }
+  .ui-act__dots { display: none; }
+}
+}

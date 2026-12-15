@@ -64,6 +64,14 @@
 .air-icon-btn:disabled { opacity: var(--ui-disabled); cursor: not-allowed; }
 .air-icon-btn--sm { width: var(--ui-control-h-sm); height: var(--ui-control-h-sm); box-shadow: none; color: var(--color-sb-muted); }
 @media (hover: hover) { .air-icon-btn--sm:hover:not(:disabled) { color: var(--color-sb-ink); } }
+/* `--solid`: an ink disc with a paper icon (a reply's Send); `--corner`: a small one on a picture's corner, reaching 44px. */
+.air-icon-btn--solid, .air-icon-btn--corner { box-shadow: none; background: var(--ui-fill); color: var(--color-sb-paper); }
+@media (hover: hover) { :is(.air-icon-btn--solid, .air-icon-btn--corner):hover:not(:disabled) { background: var(--ui-fill-hover); } }
+.air-icon-btn--solid svg { width: 16px; height: 16px; }
+.air-icon-btn--corner { width: 28px; height: 28px; }
+.air-icon-btn--corner svg { width: 14px; height: 14px; }
+.air-icon-btn--corner::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
+.air-icon-btn--corner:focus-visible { outline-color: var(--color-sb-paper); box-shadow: 0 0 0 4px var(--ui-focus); }
 
 @media (prefers-reduced-motion: reduce) {
   .twc-btn, .air-btn, .twc-btn .twc-arrow, .air-icon-btn, .air-icon-btn svg { transition: none; }

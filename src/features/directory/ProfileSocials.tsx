@@ -2,6 +2,7 @@
 // stored in her lexicon (Instagram, LinkedIn), each opening in a new tab. None set, nothing drawn. Her latest posts
 // from those networks are not read: the club holds no Instagram or LinkedIn connection.
 import { safeHref } from "@/index";
+import { ButtonAnchor } from "@/ui";
 import type { LexiconProfile } from "./lexicon-shape";
 
 export function ProfileSocials({ profile, name }: { profile: Pick<LexiconProfile, "website" | "socials">; name: string }) {
@@ -17,9 +18,9 @@ export function ProfileSocials({ profile, name }: { profile: Pick<LexiconProfile
     <ul aria-label={`${name}’s links`} className="mb-6 flex flex-wrap gap-2.5">
       {links.map((l) => (
         <li key={l.label}>
-          <a href={l.href} target="_blank" rel="noopener noreferrer" className="twc-btn twc-btn--sm twc-btn--outline">
-            {l.label} <span aria-hidden>↗</span><span className="sr-only"> (opens in a new tab)</span>
-          </a>
+          <ButtonAnchor href={l.href} newTab variant="outline" size="caps">
+            {l.label} <span aria-hidden>↗</span>
+          </ButtonAnchor>
         </li>
       ))}
     </ul>

@@ -6,6 +6,11 @@
 .ui-file:has(input:focus-visible) { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
 .ui-file:has(input:disabled):not([aria-busy="true"]) { opacity: var(--ui-disabled); cursor: not-allowed; pointer-events: none; }
 .ui-file[aria-busy="true"] { cursor: progress; }
+/* Quiet: its icon and a word in the text's colour, underlined under the pointer; a 44px row to a finger. */
+.ui-file--quiet { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ui-control-h); border-radius: 2px; font-weight: 500; }
+.ui-file--quiet > svg { flex: none; transition: translate var(--ui-dur) var(--ui-spring); }
+@media (hover: hover) { .ui-file--quiet:hover > svg { translate: 0 -1px; } }
+.ui-file--quiet:has(input:focus-visible) { outline-offset: 2px; }
 
 /* ---- A place to drop one: dashed, until a file is over it ---- */
 .ui-drop {
@@ -61,7 +66,8 @@
 @media (min-width: 1024px) { .air-phead-av { width: 110px; height: 110px; font-size: 44px; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ui-drop, .ui-drop__mark, .ui-filerow__bar, .air-phead-av, .air-phead-av img, .air-photo-btn { transition: none; }
+  .ui-drop, .ui-drop__mark, .ui-filerow__bar, .air-phead-av, .air-phead-av img, .air-photo-btn, .ui-file--quiet > svg { transition: none; }
+  .ui-file--quiet:hover > svg { translate: none !important; }
   .ui-drop[data-over] .ui-drop__edge rect, .ui-drop[data-refused], .ui-filerow, .ui-filerow__bar[data-unknown], .ui-photo__veil { animation: none; }
   .ui-drop[data-over] .ui-drop__mark { translate: none; }
   .air-phead-av:active:not(:has(:disabled)), .air-phead-av:hover .air-photo-btn { scale: none !important; }
