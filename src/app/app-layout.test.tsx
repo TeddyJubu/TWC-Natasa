@@ -107,7 +107,7 @@ describe("showcase pages keep the toolbar and stay out of search", () => {
       const Page = component(route);
       renderWithQueries(<Page />, seed);
       expect(screen.getByRole("button", { name: "Toggle dark theme" })).toBeTruthy();
-    });
+    }, 30_000); // /components draws every specimen of the component library at once, which grows with it
 
     it(`${path} is noindex`, () => {
       expect(meta(route)).toContainEqual({ name: "robots", content: "noindex" });

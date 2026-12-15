@@ -3,7 +3,7 @@
 .ui-switch {
   --sw-w: 44px; --sw-h: 26px; --sw-thumb: 20px; --sw-pad: 3px;
   position: relative; flex: none; width: var(--sw-w); height: var(--sw-h); border-radius: 999px; background: color-mix(in srgb, var(--color-sb-ink) 50%, transparent); /* 3:1 on paper, ground and stone */
-  cursor: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 0 0 var(--ui-border) var(--field-edge, transparent); cursor: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
   transition: background-color var(--ui-dur-fast) var(--ui-ease), outline-offset var(--ui-dur-fast) var(--ui-ease);
 }
 .ui-switch--sm { --sw-w: 38px; --sw-h: 22px; --sw-thumb: 16px; }
@@ -22,8 +22,8 @@
 .ui-toggle:has(:disabled) { cursor: not-allowed; opacity: 0.6; }
 .ui-toggle:has([aria-busy="true"]) { cursor: progress; }
 .ui-toggle__words { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
-.ui-toggle__label { font: 500 16px/1.5 var(--font-sans); color: var(--color-sb-ink); }
-.ui-toggle__more { font: 400 13px/1.5 var(--font-sans); color: var(--color-sb-muted); }
+.ui-toggle__label { font: 500 16px/1.5 var(--font-sans); color: var(--field-ink, var(--color-sb-ink)); }
+.ui-toggle__more { font: 400 13px/1.5 var(--font-sans); color: var(--field-muted, var(--color-sb-muted)); }
 .ui-toggle--row > .ui-switch { margin-top: 2px; }
 @media (hover: hover) {
   .ui-switch:is(:hover, .ui-toggle:hover *):not([data-checked], :disabled, [aria-busy="true"]) { background: color-mix(in srgb, var(--color-sb-ink) 62%, transparent); }

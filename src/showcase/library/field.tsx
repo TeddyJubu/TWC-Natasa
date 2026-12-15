@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Button, Field, Input, Textarea, TextButton } from "@/ui";
+import { Button, Checkbox, Choices, Field, Input, Select, Textarea, TextButton, Toggle } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 /** Press it: the error opens under the field, and goes as she types. */
@@ -7,7 +7,7 @@ function ErrorDemo() {
   const [value, setValue] = React.useState("");
   const [error, setError] = React.useState("");
   return (
-    <form noValidate className="flex w-80 max-w-full flex-col gap-4" onSubmit={(e) => { e.preventDefault(); setError(value.includes("@") ? "" : "Enter an email address, like name@example.com."); }}>
+    <form method="post" noValidate className="flex w-80 max-w-full flex-col gap-4" onSubmit={(e) => { e.preventDefault(); setError(value.includes("@") ? "" : "Enter an email address, like name@example.com."); }}>
       <Field label="Email" hint="We only write about your application." error={error}>
         <Input type="email" value={value} onChange={(e) => { setValue(e.target.value); setError(""); }} placeholder="name@example.com" />
       </Field>
@@ -46,6 +46,15 @@ const entry: Entry = {
         <State name="near the limit" className="max-w-full"><CounterDemo start={"I run a small studio in Greenpoint and host a dinner every month."} max={70} /></State>
         <State name="full" className="max-w-full"><CounterDemo start={"I run a small studio in Greenpoint and host dinner"} max={50} /></State>
       </Stage>
+      {(["ink", "cobalt"] as const).map((on) => (
+        <Stage key={on} title={`On ${on}`} on={on} className={on === "ink" ? "twc-c-ink" : "twc-arch--cobalt"}>
+          <State name="field" className={box}><Field label="Email" hint="Once a week." optional className="w-full"><Input placeholder="name@example.com" /></Field></State>
+          <State name="error" className={box}><Field label="Email" error="Add your email." announce={false} className="w-full"><Input /></Field></State>
+          <State name="select" className={box}><Field label="Area" className="w-full"><Select defaultValue=""><option value="">Choose one</option><option value="queens">Queens</option></Select></Field></State>
+          <State name="pills" className={box}><Choices legend="When suits you?" name={`${on}-when`} type="radio" defaultValue="evenings" options={[{ value: "mornings", label: "Mornings" }, { value: "evenings", label: "Evenings" }]} /></State>
+          <State name="a tick and a switch" className={box}><Checkbox defaultChecked label="Send me the letter" description="You can stop any time." /><Toggle compact label="On my card" defaultChecked /></State>
+        </Stage>
+      ))}
     </>
   ),
 };

@@ -1,7 +1,7 @@
 // The component library's form pieces (src/ui/) for the forms whose wording the team edits: each passes its text through
 // `useCopy` and takes its error from the form's `FieldErrors`, which a summary has already announced.
 import * as React from "react";
-import { Checkbox, Choices as ChoicesBase, Field as FieldBase, FormSection, Input, Select, Textarea, type ChoicesProps as ChoicesBaseProps } from "@/ui";
+import { Checkbox, Choices as ChoicesBase, Field as FieldBase, FormSection, Textarea, type ChoicesProps as ChoicesBaseProps } from "@/ui";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { FieldErrors, checkErrorKey } from "./form-state";
 import { LIMITS } from "./schema";
