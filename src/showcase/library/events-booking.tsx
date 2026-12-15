@@ -35,13 +35,20 @@ function Zone() {
   return <div className="w-[340px] max-w-full"><TimezoneSelect value={zone} onChange={setZone} /></div>;
 }
 
+/** Open times for whatever month a picker asks (rescheduling asks from today): a few days a week, in its own zone. */
+const openTimes = (key: readonly unknown[]) => {
+  if (key[0] !== "cal" || key[1] !== "slots") return undefined;
+  const zone = (key[2] as { timeZone?: string }).timeZone ?? ZONE;
+  return Object.fromEntries([1, 2, 4, 8, 9, 11, 15, 16, 18, 22, 23, 25].map((n) => [dayKey(at(n, 12), zone), [slot(n, 9), slot(n, 11), slot(n, 14, 30)]]));
+};
+
 const Form = () => <BookingForm type={APPOINTMENT} start={at(3, 11)} timeZone={ZONE} onBooked={() => {}} onSlotTaken={() => {}} />;
 
 const entry: Entry = {
   id: "events-booking", name: "Booking steps", group: "Events", source: "src/features/cal/booking-ui.tsx",
   use: "/book and a booking’s own page: choose an appointment, a day and a time, give your details, then change or cancel it.",
   render: () => (
-    <SeededEvents>
+    <SeededEvents answer={openTimes}>
       <Stage title="Choose an appointment" className="block">
         <State name="the list"><EventTypeList types={APPOINTMENTS} /></State>
       </Stage>

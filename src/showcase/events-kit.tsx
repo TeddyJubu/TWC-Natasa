@@ -11,18 +11,31 @@ import { SPECIMEN_SENDS_NOTHING, type Seed } from "@/showcase/Seeded";
  * place before any child's effect runs.
  */
 export function NothingLeaves({ children }: { children: React.ReactNode }) {
-  React.useLayoutEffect(() => {
-    const real = window.fetch;
+  React.useLayoutEffect(holdFetch, []);
+  return <>{children}</>;
+}
+
+// One guard for every specimen on the page: the first to mount puts it in front of the browser's own fetch and the last
+// to go takes it away, so specimens unmounting in any order never leave a guard (or an old one) behind.
+let holders = 0;
+let browserFetch: typeof window.fetch | null = null;
+function holdFetch() {
+  if (holders++ === 0) {
+    const real = (browserFetch = window.fetch);
     window.fetch = (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input), window.location.href);
-      if (url.origin === window.location.origin && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/_serverFn"))) {
+      // Only on the workbench itself: a link off it (the toolbar's Join form) starts the next page's loader while the
+      // specimens are still drawn, and that read is the real page's.
+      const onWorkbench = window.location.pathname === "/components";
+      if (onWorkbench && url.origin === window.location.origin && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/_serverFn"))) {
         return Promise.reject(new TypeError(SPECIMEN_SENDS_NOTHING));
       }
       return real(input, init);
     };
-    return () => { window.fetch = real; };
-  }, []);
-  return <>{children}</>;
+  }
+  return () => {
+    if (--holders === 0 && browserFetch) { window.fetch = browserFetch; browserFetch = null; }
+  };
 }
 
 /** Sends the form inside once, as a press of its submit button would: for a specimen's "checked and refused" state. */
@@ -46,7 +59,12 @@ export function Submitted({ children }: { children: React.ReactNode }) {
  * Like `Seeded`, plus reads that have already failed (`failed`), so a specimen can show a component's own error state.
  * Nothing fetches: queries are off, and a mutation fails before it calls the server.
  */
-export function SeededEvents({ data = [], failed = [], children }: { data?: readonly Seed[]; failed?: readonly (readonly unknown[])[]; children: React.ReactNode }) {
+export function SeededEvents({ data = [], failed = [], answer, children }: {
+  data?: readonly Seed[]; failed?: readonly (readonly unknown[])[];
+  /** Fills a read whose key can't be known ahead (one with today's date in it) from fixtures as it first appears. */
+  answer?: (key: readonly unknown[]) => unknown;
+  children: React.ReactNode;
+}) {
   const [client] = React.useState(() => {
     const qc = new QueryClient({
       defaultOptions: { queries: { enabled: false, staleTime: Infinity, gcTime: Infinity, retry: false, refetchOnWindowFocus: false } },
@@ -56,6 +74,14 @@ export function SeededEvents({ data = [], failed = [], children }: { data?: read
     for (const key of failed) {
       qc.getQueryCache().build(qc, { queryKey: key }).setState({
         status: "error", fetchStatus: "idle", error: new Error("We couldn’t load this right now."), errorUpdatedAt: Date.now(), errorUpdateCount: 1,
+      });
+    }
+    if (answer) {
+      qc.getQueryCache().subscribe((event) => {
+        if (event.type !== "added" || event.query.state.data !== undefined) return;
+        const value = answer(event.query.queryKey);
+        // After the render that asked: setting data while a component renders would update another mid-render.
+        if (value !== undefined) queueMicrotask(() => qc.setQueryData(event.query.queryKey, value));
       });
     }
     return qc;

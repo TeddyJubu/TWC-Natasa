@@ -82,7 +82,7 @@ export function EventsSearch({ value, onChange, busy = false }: { value?: string
     return () => clearTimeout(timer);
   }, [text]);
   return (
-    <Field id="gatherings-search" label="Search" className="max-w-90 flex-1">
+    <Field label="Search" className="max-w-90 flex-1">
       {(p) => <SearchField {...p} value={text} maxLength={100} placeholder="Title, place or category" busy={busy && text.trim() !== ""} onValue={setText} />}
     </Field>
   );
