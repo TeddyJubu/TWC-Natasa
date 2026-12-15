@@ -21,7 +21,7 @@ import {
   checkEvent, checkEventType, checkRsvp, EVENT_ACCESS, EVENT_ACCESS_LABEL, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
   type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventAccess, type EventAccessKind, type EventMode, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
 } from "./types";
-import { ConfirmDialog, QueryGate, Table, useToast } from "@/ui";
+import { ConfirmDialog, type FilterOption, FilterPills, Pager, QueryGate, Table, useToast } from "@/ui";
 import { FormField } from "./ui";
 
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
@@ -192,9 +192,7 @@ export function GatheringsPanel() {
       action={<Link to="/admin/events/new" className={cn(primaryButton, "shrink-0")}>New event</Link>}
     >
       <div className="flex flex-wrap items-end justify-between gap-4 px-4 py-3">
-        <div role="group" aria-label="Which events" className="flex gap-2">
-          {(["upcoming", "past"] as const).map((t) => <button key={t} type="button" aria-pressed={tab === t} className="air-filter" onClick={() => pick(t)}>{t === "upcoming" ? "Upcoming" : "Past"}</button>)}
-        </div>
+        <FilterPills label="Which events" size="sm" value={tab} onChange={pick} options={[{ value: "upcoming", label: "Upcoming" }, { value: "past", label: "Past" }]} />
         <BusinessSwitcher value={business} onChange={(b) => { setBusiness(b); setSkip(0); }} />
       </div>
       <QueryGate query={events} what="events" problem={messageOf(events.error)}>{({ events: list }) => !list.length
@@ -202,11 +200,9 @@ export function GatheringsPanel() {
         : <AdminEventsTable events={list} caption={tab === "upcoming" ? "Upcoming events" : "Past events"} />}
       </QueryGate>
       {total > 25 && (
-        <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
-          <button type="button" className={secondaryButton} disabled={skip === 0} onClick={() => setSkip(Math.max(skip - 25, 0))}>Newer page</button>
-          <span>{skip + 1}–{Math.min(skip + 25, total)} of {total}</span>
-          <button type="button" className={secondaryButton} disabled={skip + 25 >= total} onClick={() => setSkip(skip + 25)}>Next page</button>
-        </div>
+        <Pager label="Events pages" prev="Newer page" next="Next page" atStart={skip === 0} atEnd={skip + 25 >= total} onPrev={() => setSkip(Math.max(skip - 25, 0))} onNext={() => setSkip(skip + 25)} className="px-4 py-3 text-sm">
+          {skip + 1}–{Math.min(skip + 25, total)} of {total}
+        </Pager>
       )}
     </Card>
   );
@@ -743,8 +739,8 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
   );
 }
 
-const BOOKING_TABS: { id: BookingStatusFilter; label: string }[] = [
-  { id: "upcoming", label: "Upcoming" }, { id: "unconfirmed", label: "Unconfirmed" }, { id: "past", label: "Past" }, { id: "cancelled", label: "Cancelled" },
+const BOOKING_TABS: FilterOption<BookingStatusFilter>[] = [
+  { value: "upcoming", label: "Upcoming" }, { value: "unconfirmed", label: "Unconfirmed" }, { value: "past", label: "Past" }, { value: "cancelled", label: "Cancelled" },
 ];
 
 export function AdminBookingsTable({ business }: { business?: string }) {
@@ -765,9 +761,7 @@ export function AdminBookingsTable({ business }: { business?: string }) {
   });
   return (
     <Card title="Bookings" subtitle="Who has booked an appointment">
-      <div role="group" aria-label="Which bookings" className="flex flex-wrap gap-2 px-4 py-3 max-sm:grid max-sm:grid-cols-2">
-        {BOOKING_TABS.map((t) => <button key={t.id} type="button" aria-pressed={status === t.id} className="air-filter justify-center" onClick={() => { setStatus(t.id); setSkip(0); }}>{t.label}</button>)}
-      </div>
+      <div className="px-4 py-3"><FilterPills label="Which bookings" size="sm" fills value={status} onChange={(next) => { setStatus(next); setSkip(0); }} options={BOOKING_TABS} /></div>
       <QueryGate query={bookings} what="bookings" problem={messageOf(bookings.error)}>{({ bookings: list }) => !list.length ? <div className="p-4"><EmptySlot icon="calendar">Nothing here.</EmptySlot></div>
         : narrow ? <ul role="list" aria-label="Bookings">{list.map((b) => { const c = cells(b); return <li key={b.uid} className={stackedRow}><div className="min-w-0">{c.name}</div><p className="text-sm">{c.when}</p><div className="flex min-w-0 flex-col gap-1.5 text-sm">{c.who}</div><div>{c.status}</div></li>; })}</ul>
         : (
@@ -789,10 +783,7 @@ export function AdminBookingsTable({ business }: { business?: string }) {
         )}
       </QueryGate>
       {(skip > 0 || bookings.data?.hasMore) && (
-        <div className="flex justify-between gap-3 px-4 py-3">
-          <button type="button" className={secondaryButton} disabled={skip === 0} onClick={() => setSkip(Math.max(skip - 25, 0))}>Previous</button>
-          <button type="button" className={secondaryButton} disabled={!bookings.data?.hasMore} onClick={() => setSkip(skip + 25)}>Next</button>
-        </div>
+        <Pager label="Bookings pages" prev="Previous" next="Next" atStart={skip === 0} atEnd={!bookings.data?.hasMore} onPrev={() => setSkip(Math.max(skip - 25, 0))} onNext={() => setSkip(skip + 25)} className="px-4 py-3" />
       )}
     </Card>
   );

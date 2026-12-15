@@ -7,6 +7,7 @@ import { ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcS
 import { viewerQuery } from "@/features/members/queries";
 import { previewOn } from "@/app/site-preview";
 import { INSTAGRAM } from "@/app/social";
+import { NavAnchor, NavLink, SkipLink } from "@/ui";
 import { JOIN_CLASS, JoinButton } from "./twc";
 
 /**
@@ -18,12 +19,7 @@ import { JOIN_CLASS, JoinButton } from "./twc";
 export function AppPage({ children, className, trail = true }: { children: React.ReactNode; className?: string; trail?: boolean }) {
   return (
     <div className={cn("twc-page min-h-screen overflow-x-clip", className)}>
-      <a
-        href="#main"
-        className="sr-only z-50 rounded-full bg-sb-ink px-5 py-3 text-sb-paper focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:outline-none focus:ring-2 focus:ring-sb-blue-ink focus:ring-offset-2"
-      >
-        Skip to content
-      </a>
+      <SkipLink />
       {children}
       {trail && <ImageTrail />}
     </div>
@@ -159,10 +155,13 @@ function SiteNav({ plain }: { plain: boolean }) {
   const member = viewer?.member === true || viewer?.admin === true;
   const ref = React.useRef<HTMLElement>(null);
   const compact = useCompactHeader(ref);
+  // Once it has shrunk, growing back is a change to show; the header a page opens with is simply there (twc.css).
+  const [moved, setMoved] = React.useState(false);
+  if (compact && !moved) setMoved(true);
   const nav = React.useRef<HTMLElement>(null);
   useCurrentLinkInView(nav, `${member} ${signedIn}`);
   return (
-    <header ref={ref} className={cn("twc-header", compact && "twc-header--compact")}>
+    <header ref={ref} className={cn("twc-header", compact && "twc-header--compact", moved && "twc-header--moved")}>
       {plain
         ? <a href="/" className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></a>
         : <Link to="/" activeOptions={{ exact: true }} className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></Link>}
@@ -170,11 +169,11 @@ function SiteNav({ plain }: { plain: boolean }) {
       <nav ref={nav} aria-label="Main" className="twc-nav" onFocus={(e) => { if (e.target.matches(":focus-visible")) showInRow(e.currentTarget, e.target); }}>
         {NAV.filter((l) => !l.members || member).map((l) => {
           const className = l.wide ? "twc-nav__wide" : undefined;
-          return plain ? <a key={l.to} href={l.to} className={className}>{l.label}</a> : <Link key={l.to} to={l.to} className={className}>{l.label}</Link>;
+          return plain ? <NavAnchor key={l.to} href={l.to} className={className}>{l.label}</NavAnchor> : <NavLink key={l.to} to={l.to} className={className}>{l.label}</NavLink>;
         })}
         {signedIn
           ? (plain ? <a href="/account" className={cn(JOIN_CLASS, "twc-btn--sm")}>Account</a> : <Link to="/account" className={cn(JOIN_CLASS, "twc-btn--sm")}>Account</Link>)
-          : <>{plain ? <a href="/auth">Log in</a> : <Link to="/auth">Log in</Link>}<JoinButton className="twc-btn--sm">Join the Collective</JoinButton></>}
+          : <>{plain ? <NavAnchor href="/auth">Log in</NavAnchor> : <NavLink to="/auth">Log in</NavLink>}<JoinButton className="twc-btn--sm">Join the Collective</JoinButton></>}
       </nav>
     </header>
   );

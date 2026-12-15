@@ -1,13 +1,13 @@
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
-import { Icon } from "@/app/layout/twc";
 import { BookingFlow } from "@/features/cal/booking-ui";
 import { businessParam } from "@/features/cal/event-state";
 import { calEventTypeQuery } from "@/features/cal/queries";
 import type { PublicEventType } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
+import { BackLink } from "@/ui";
 
 type Search = { business?: string };
 
@@ -41,8 +41,8 @@ function BookTypePage() {
     <AppPage>
       <AppNav />
       <main id="main" tabIndex={-1} className="outline-none">
-        <div className="px-(--twc-gut) py-5">
-          <Link to="/book" className="twc-link twc-hit inline-flex w-fit items-center gap-1.5 font-plex text-xs uppercase tracking-[0.08em]"><Icon name="arrowLeft" className="size-3.5" /> Everything to book</Link>
+        <div className="px-(--twc-gut) py-1.5">
+          <BackLink to="/book" look="caps">Everything to book</BackLink>
         </div>
         <section className="twc-phd">
           <div className="min-w-0">

@@ -5,7 +5,6 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { safeHref } from "@/index";
 import { Popover, PopoverPanel, PopoverTrigger } from "@/ui";
 import { conName } from "./constellations";
@@ -14,6 +13,7 @@ import type { BadgeId } from "@/features/badges/rules";
 import { meTooLine, SAY_HI_HREF, youBothLine } from "./lexicon-text";
 import { ProfileStar } from "./ProfileStar";
 import type { AnswerView, LexiconCard, LexiconProfile as Profile, MonthEvent, ProfileTab, PromptId, TabId } from "./lexicon-shape";
+import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@/ui";
 
 export type { MonthEvent };
 
@@ -99,9 +99,6 @@ function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo:
   );
 }
 
-/** A tab partly past the row's edge slides into view when chosen. */
-const slideIn = (e: React.MouseEvent<HTMLElement>) => e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "center" });
-
 function Empty({ tab, own, name }: { tab: ProfileTab; own: boolean; name: string }) {
   if (own) {
     return (
@@ -150,6 +147,9 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction,
   const both = youBoth ? youBothLine(youBoth) : "";
   const promotion = card.tier === "business" ? card.back.promotion : undefined;
   const nameId = React.useId();
+  const [tab, setTab] = React.useState<string>();
+  const pages = [...tabs, ...extraTabs].map((t) => t.id as string);
+  const open = tab && pages.includes(tab) ? tab : pages[0] ?? "";
   const eyebrow = [card.constellation && conName(card.constellation), since && `Member since ${since}`].filter(Boolean).join(" · ");
 
   return (
@@ -207,19 +207,20 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction,
       )}
 
       {(tabs.length > 0 || extraTabs.length > 0) && (
-        <Tabs defaultValue={tabs[0]?.id ?? extraTabs[0]!.id} className="lex-book">
-          <TabsList aria-label={own ? "Your pages" : `${name}’s pages`} className="lex-tabs">
-            {tabs.map((t) => <TabsTab key={t.id} value={t.id} className="lex-ntab" onClick={slideIn}>{t.label}</TabsTab>)}
-            {extraTabs.map((t) => <TabsTab key={t.id} value={t.id} className="lex-ntab" onClick={slideIn}>{t.label}</TabsTab>)}
-          </TabsList>
+        <Tabs value={open} onChange={setTab} className="lex-book">
+          <TabList label={own ? "Your pages" : `${name}’s pages`} look="book">
+            {[...tabs, ...extraTabs].map((t) => <Tab key={t.id} value={t.id}>{t.label}</Tab>)}
+          </TabList>
+          <TabPanels on={open}>
           {tabs.map((t) => (
-            <TabsPanel key={t.id} value={t.id} className="lex-sheet lex-page">
+            <TabPanel key={t.id} value={t.id} className="lex-sheet lex-page">
               {t.id === "month" ? <Month state={month} tab={t} own={own} name={name} /> : t.answers.length === 0 ? <Empty tab={t} own={own} name={name} /> : (
                 <dl className="lex-qa">{t.answers.map((a) => <Answer key={a.prompt} a={a} slug={card.slug} loadMeToo={loadMeToo} />)}</dl>
               )}
-            </TabsPanel>
+            </TabPanel>
           ))}
-          {extraTabs.map((t) => <TabsPanel key={t.id} value={t.id} keepMounted className="lex-sheet lex-page">{t.body}</TabsPanel>)}
+          {extraTabs.map((t) => <TabPanel key={t.id} value={t.id} keepMounted className="lex-sheet lex-page">{t.body}</TabPanel>)}
+          </TabPanels>
         </Tabs>
       )}
     </div>

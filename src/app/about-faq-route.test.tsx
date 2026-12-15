@@ -108,7 +108,7 @@ describe("/faq", () => {
 
   it("is one native accordion with the first question open, numbered across the page", () => {
     const { container } = show(Faq);
-    const items = [...container.querySelectorAll<HTMLDetailsElement>("details.twc-faq")];
+    const items = [...container.querySelectorAll<HTMLDetailsElement>("details.ui-details--faq")];
     expect(items.length).toBeGreaterThan(5);
     expect(items.every((d) => d.getAttribute("name") === "faq")).toBe(true);
     expect(items.map((d) => d.open)).toEqual(items.map((_, i) => i === 0));
@@ -142,8 +142,8 @@ describe("/faq", () => {
     expect(script.type).toBe("application/ld+json");
     const ld = JSON.parse(script.children) as { "@type": string; mainEntity: { name: string; acceptedAnswer: { text: string } }[] };
     expect(ld["@type"]).toBe("FAQPage");
-    const rendered = [...container.querySelectorAll<HTMLDetailsElement>("details.twc-faq")].map((d) => ({
-      name: d.querySelector(".twc-faq__q")?.textContent,
+    const rendered = [...container.querySelectorAll<HTMLDetailsElement>("details.ui-details--faq")].map((d) => ({
+      name: d.querySelector(".ui-details__q")?.textContent,
       text: d.querySelector(".twc-faq__a")?.textContent,
     }));
     expect(ld.mainEntity.map((q) => ({ name: q.name, text: q.acceptedAnswer.text }))).toEqual(rendered);

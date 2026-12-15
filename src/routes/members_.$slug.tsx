@@ -26,6 +26,7 @@ import { LeadForm } from "@/features/leads/LeadForm";
 import { tierHas } from "@/features/membership/plans";
 import { profileWeeklyQuery } from "@/features/weekly/queries";
 import { mondayOf } from "@/features/weekly/weekly";
+import { Breadcrumb } from "@/ui";
 
 /**
  * /members/:slug ("rosa-diaz-12"): her Lexicon page (Nataša's spec §3), members-only (owner decision, 2026-11-24). The
@@ -102,12 +103,7 @@ function MemberPage() {
     <AppPage trail={false}>
       <AirShell page="/members" admin={viewer?.admin === true} name={own?.profile.full_name || me?.name || me?.email || ""} avatar={own?.avatarUrl} catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}>
       <main id="main" tabIndex={-1} className="outline-none">
-        <nav aria-label="Breadcrumb" className="px-(--twc-gut) py-2 font-plex text-xs uppercase leading-4 tracking-[0.08em] text-sb-muted">
-          <ol className="flex flex-wrap items-center gap-1.5">
-            <li><Link to="/directory" className="twc-link inline-flex min-h-11 items-center text-sb-blue-ink">Directory</Link></li>
-            <li aria-current="page"><span aria-hidden>/ </span>{card.name}</li>
-          </ol>
-        </nav>
+        <Breadcrumb className="px-(--twc-gut) py-2" trail={[<Link key="directory" to="/directory">Directory</Link>]} here={card.name} />
 
         <div className="px-(--twc-gut) pb-16 pt-6">
           <div className="mx-auto max-w-[1100px]">

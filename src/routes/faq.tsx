@@ -1,6 +1,7 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
+import { Disclosure } from "@/ui";
 
 type Answer = { q: string; a: string; link?: { text: string; to: "/contact" | "/membership"; after: string } };
 type Group = { id: string; title: string; items: Answer[] };
@@ -120,17 +121,12 @@ function FaqPage() {
                   <h2 id={`${g.id}-h`} className="twc-eyebrow text-sb-ink">{g.title}</h2>
                   <div>
                     {g.items.map((item, i) => (
-                      <details key={item.q} name="faq" open={gi === 0 && i === 0} className="twc-faq">
-                        <summary>
-                          <span className="twc-index">{no(starts[gi] + i)}</span>
-                          <span className="twc-faq__q">{item.q}</span>
-                          <span className="twc-faq__toggle"><Icon name="plus" /></span>
-                        </summary>
+                      <Disclosure key={item.q} look="faq" name="faq" open={gi === 0 && i === 0} lead={<span className="twc-index">{no(starts[gi] + i)}</span>} label={item.q}>
                         <p className="twc-faq__a">
                           {item.a}
                           {item.link && <><Link to={item.link.to} className="twc-inlink">{item.link.text}</Link>{item.link.after}</>}
                         </p>
-                      </details>
+                      </Disclosure>
                     ))}
                   </div>
                 </section>

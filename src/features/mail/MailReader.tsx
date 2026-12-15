@@ -5,7 +5,7 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { cn } from "@/index";
-import { Avatar, Menu, MenuItem, MenuPanel, MenuTrigger } from "@/ui";
+import { Avatar, DisclosureMark, Menu, MenuItem, MenuPanel, MenuTrigger } from "@/ui";
 import { fieldClass, linkClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
 import { Icon, type IconName } from "@/app/layout/icons";
@@ -119,7 +119,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
         {earlier.length > 0 && (
           <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded((open) => !open)}
             className={cn("inline-flex min-h-11 items-center gap-2 self-start rounded-full pr-3 text-sm font-semibold text-app-muted hover:text-ink lg:min-h-8", ring)}>
-            <Icon name="chevron-down" className={cn("size-4 transition-transform duration-150 motion-reduce:transition-none", unfolded && "rotate-180")} />
+            <DisclosureMark />
             {earlier.length} earlier {earlier.length === 1 ? "message" : "messages"}
           </button>
         )}

@@ -210,22 +210,6 @@
 
   /* Notebook tabs: index tabs on top of the page, the chosen one joined to it. */
   .lex-book { margin-top: 44px; }
-  .lex-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 8px 10px 4px; margin-bottom: -5px; scrollbar-width: none; } /* 4px under the page: room for the lowered tabs, or the row scrolls down by it and the open one parts from its page */
-  .lex-tabs::-webkit-scrollbar { display: none; }
-  /* Narrower than the tabs, the row runs out to the screen's edges and fades there, so a cut tab reads as more to slide to. */
-  @media (max-width: 1099px) {
-    .lex-tabs { margin-inline: calc(var(--twc-gut, 20px) * -1); padding-inline: calc(var(--twc-gut, 20px) + 10px) calc(var(--twc-gut, 20px) * 2); scroll-padding-inline: calc(var(--twc-gut, 20px) * 2);
-      overscroll-behavior-x: contain; mask-image: linear-gradient(to right, transparent, #000 var(--twc-gut, 20px), #000 calc(100% - var(--twc-gut, 20px) * 2), transparent); }
-  }
-  .lex-ntab { position: relative; flex: none; min-height: 44px; padding: 12px 18px 10px; border-radius: 10px 10px 0 0; background: var(--color-sb-cream); color: var(--color-sb-ink);
-    box-shadow: inset 0 0 0 1px rgb(21 20 20 / 0.14); font: 600 11.5px/1.2 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; translate: 0 4px;
-    transition: translate 0.2s var(--twc-ease), background-color 0.2s var(--twc-ease); }
-  .lex-ntab:hover { translate: 0 0; }
-  /* All nine of her pages fit in one row on a wide notebook; narrower, the row scrolls. */
-  @media (min-width: 1100px) { .lex-ntab { padding-inline: 14px; } }
-  .lex-ntab[aria-selected="true"], .lex-ntab[data-selected] { z-index: 2; translate: 0 0; background: var(--color-sb-paper); box-shadow: inset 1px 1px 0 rgb(21 20 20 / 0.14), inset -1px 0 0 rgb(21 20 20 / 0.14); }
-  .lex-ntab[aria-selected="true"]::after, .lex-ntab[data-selected]::after { content: ""; position: absolute; left: 10px; right: 10px; top: 4px; height: 4px; border-radius: 2px; background: var(--con); }
-  .lex-ntab:focus-visible { outline: 2px solid var(--color-sb-blue-ink); outline-offset: -4px; }
   .lex-page { --lex-margin: 16px; padding: 34px 20px 38px 30px; border-top-left-radius: 0; }
   /* Notebook rules down the page, faint, with the margin line, always left of the writing. */
   .lex-page::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; border-radius: inherit;
@@ -263,5 +247,4 @@
   .lex-month strong { display: block; font: 600 16px/1.3 var(--font-sans); }
   .lex-month span { font-size: 13.5px; color: var(--color-sb-muted); }
 
-  @media (prefers-reduced-motion: reduce) { .lex-ntab { transition: none; } }
 }

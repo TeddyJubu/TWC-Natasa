@@ -447,7 +447,7 @@ describe("the Runs tab", () => {
   it("pages through runs 25 at a time", async () => {
     renderBuilder(automation({ graph: READY, status: "on" }), { runs: [run()], total: 30 }, "runs");
     server.answer.automationRunsFn = (data) => ((data as { page: number }).page === 2 ? { runs: [run({ id: "r9", member: "Page Two" })], total: 30 } : { runs: [run()], total: 30 });
-    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    expect(screen.getByRole("navigation", { name: "Runs pages" }).textContent).toContain("Page 1 of 2");
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
     expect(await screen.findByText("Page Two")).toBeTruthy();
     expect(server.calls.find(([n]) => n === "automationRunsFn")![1]).toEqual({ id: "a1", page: 2 });

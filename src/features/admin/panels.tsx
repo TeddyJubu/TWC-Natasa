@@ -1,12 +1,11 @@
 // The /admin cards (sidebar anchors). Data and rules live in ./queries, ./mutations and ./format; these only render.
 import * as React from "react";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, SelectControl } from "@/index";
-import { Avatar, Button, CopyButton, DialogPresence, DoneNote, QueryGate, SaveBar, Stat, Table } from "@/ui";
+import { Avatar, BackLink, Button, CopyButton, DialogPresence, Disclosure, DisclosureMark, DoneNote, FilterPills, QueryGate, SaveBar, Stat, Tab, Table, TabList, TabPanel, TabPanels, Tabs } from "@/ui";
 import { dangerButton, fieldClass, growField, linkClass, primaryButton, ring, rowDanger, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, InlineError, MailTo, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { GrowText } from "@/app/layout/GrowText";
@@ -272,19 +271,6 @@ function Item({ headingId, title, status, details, children }: {
       </div>
       {children}
     </article>
-  );
-}
-
-/** A sunken show/hide panel (native <details>): Message, Answers, Notes, Details. */
-function Disclosure({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <details className="group rounded-md bg-app-sunken">
-      <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-3.5 text-sm font-medium text-ink [&::-webkit-details-marker]:hidden", ring)}>
-        <Icon name="chevron-down" className="size-3.25 -rotate-90 text-app-muted transition-transform group-open:rotate-0 motion-reduce:transition-none" />
-        {label}
-      </summary>
-      {children}
-    </details>
   );
 }
 
@@ -1309,13 +1295,9 @@ function PastReviews({ name, reviews }: { name: string; reviews: PastReview[] | 
         <ul className="flex flex-col gap-2">
           {reviews.map((r) => (
             <li key={r.id}>
-              <details className="group rounded-md bg-app-sunken">
-                <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-3.5 text-sm font-medium text-ink [&::-webkit-details-marker]:hidden", ring)}>
-                  <Icon name="chevron-down" className="size-3.25 -rotate-90 text-app-muted transition-transform group-open:rotate-0 motion-reduce:transition-none" />
-                  {`Sent ${formatDate(r.created_at)} · ${r.status === "done" ? `Handled${r.handled_at ? ` ${formatDate(r.handled_at)}` : ""}` : "Waiting"}`}
-                </summary>
+              <Disclosure label={`Sent ${formatDate(r.created_at)} · ${r.status === "done" ? `Handled${r.handled_at ? ` ${formatDate(r.handled_at)}` : ""}` : "Waiting"}`}>
                 <AnswerList entries={reviewEntries(r.answers)} />
-              </details>
+              </Disclosure>
             </li>
           ))}
         </ul>
@@ -1482,13 +1464,7 @@ function ReviewRow({ review: r }: { review: AdminReview }) {
       headingId={`review-${r.id}`} title={name} status={String(r.answers.membership ?? "review")}
       details={<p className={cn(meta, "break-words")}>{email && <><MailTo email={email} /> · </>}Sent {formatDate(r.created_at)}</p>}
     >
-      <details className="group rounded-md bg-app-sunken">
-        <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-3.5 text-sm font-medium text-ink [&::-webkit-details-marker]:hidden", ring)}>
-          <Icon name="chevron-down" className="size-3.25 -rotate-90 text-app-muted transition-transform group-open:rotate-0 motion-reduce:transition-none" />
-          Answers ({entries.length})
-        </summary>
-        <AnswerList entries={entries} />
-      </details>
+      <Disclosure label={`Answers (${entries.length})`}><AnswerList entries={entries} /></Disclosure>
       <MutationError mutation={done} />
       <div>
         <button type="button" className={secondaryButton} aria-label={`Mark the review from ${name} as handled`} disabled={done.isPending}
@@ -1523,13 +1499,7 @@ function SpotlightRow({ spotlight: s }: { spotlight: AdminSpotlight }) {
       headingId={`spotlight-${s.id}`} title={s.full_name} status={s.imported ? "imported" : "sent"}
       details={<p className={cn(meta, "break-words")}>{s.email && <><MailTo email={s.email} /> · </>}{about && `${about} · `}{s.imported ? "Added" : "Sent"} {formatDate(s.created_at)}</p>}
     >
-      <details className="group rounded-md bg-app-sunken">
-        <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-3.5 text-sm font-medium text-ink [&::-webkit-details-marker]:hidden", ring)}>
-          <Icon name="chevron-down" className="size-3.25 -rotate-90 text-app-muted transition-transform group-open:rotate-0 motion-reduce:transition-none" />
-          Answers ({entries.length})
-        </summary>
-        <AnswerList entries={entries} />
-      </details>
+      <Disclosure label={`Answers (${entries.length})`}><AnswerList entries={entries} /></Disclosure>
     </Item>
   );
 }
@@ -1797,11 +1767,7 @@ function NewFormPanel({ from, onClose }: { from?: FormSource; onClose: () => voi
 
 /** An edit page's way back to the list. */
 export function BackToForms() {
-  return (
-    <Link to="/admin/forms" className={cn("inline-flex min-h-11 w-fit items-center gap-1.5 rounded-sm text-sm text-app-muted underline-offset-4 hover:text-ink hover:underline", ring)}>
-      <Icon name="arrow-left" className="size-4" />Back to forms
-    </Link>
-  );
+  return <BackLink to="/admin/forms">Back to forms</BackLink>;
 }
 
 function NotFound() {
@@ -1867,11 +1833,7 @@ function AreasCard() {
   return (
     <Card id="areas" title="Areas" subtitle="One shared form. Plain /join asks people to choose an area first; each link below skips that step and asks about its own area. Applicants type their neighborhood.">
       <div className={cn(pad, "flex flex-col gap-3 py-4")}>
-        <div role="group" aria-label="Area" className="flex flex-wrap gap-2">
-          {[{ id: "all", name: "All" }, ...AREAS].map((a) => (
-            <button key={a.id} type="button" aria-pressed={picked === a.id} onClick={() => setPicked(a.id)} className={cn("air-filter", ring)}>{a.name}</button>
-          ))}
-        </div>
+        <FilterPills label="Area" size="sm" value={picked} onChange={setPicked} options={[{ value: "all", label: "All" }, ...AREAS.map((a) => ({ value: a.id, label: a.name }))]} />
         <p className={meta}>{picked === "all" ? "Everything else on this form is shared by every area." : "What people see when they open this area’s link."}</p>
       </div>
       {shown.map((a) => (
@@ -1928,15 +1890,15 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
         const changed = inGroup.filter((f) => draft[f.text].trim() && draft[f.text] !== f.text).length;
         const headingId = `wording-${form}-group-${gi}`;
         return (
-          <details key={group} open={gi === 0} className="group border-b border-app-rule">
-            <summary className={cn("flex min-h-14 cursor-pointer list-none items-center gap-3 sm:px-7 [&::-webkit-details-marker]:hidden", ring)}>
-              <Icon name="chevron-down" className="size-3.5 -rotate-90 text-app-muted transition-transform group-open:rotate-0 motion-reduce:transition-none" />
+          <Disclosure key={group} look="fold" open={gi === 0} className="border-b border-app-rule" summaryClassName="min-h-14 sm:px-7" label={(
+            <>
               <h3 id={headingId} className="text-base font-medium text-ink">{group}</h3>
               <span className="ml-auto flex items-center gap-3">
                 {changed > 0 && <Chip tone="pending">{changed} changed</Chip>}
                 <span className={cn(meta, "max-sm:hidden")}>{inGroup.length} {inGroup.length === 1 ? "text" : "texts"}</span>
               </span>
-            </summary>
+            </>
+          )}>
             <section aria-labelledby={headingId} className="flex flex-col gap-4 pb-6 sm:px-7">
               {inGroup.map((f) => {
                 const id = `wording-${form}-field-${fields.indexOf(f)}`;
@@ -1953,7 +1915,7 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
                 );
               })}
             </section>
-          </details>
+          </Disclosure>
         );
       })}
       <SaveBar
@@ -1969,19 +1931,6 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
 }
 
 const TAB_LABEL: Record<FormTab, string> = { answers: "Answers", questions: "Questions", settings: "Settings" };
-
-function FormTabs({ current }: { current: FormTab }) {
-  return (
-    <TabsList aria-label="Form" className="flex w-fit max-sm:w-full gap-1 rounded-full bg-app p-1 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
-      {FORM_TABS.map((tab) => (
-        <TabsTab key={tab} value={tab} id={`form-tab-${tab}`}
-          className={cn("min-h-11 rounded-full px-4.5 max-sm:flex-1 max-sm:px-2 text-[15px] transition-colors duration-150", tab === current ? "bg-ink text-app" : "text-ink hover:bg-app-sunken", ring)}>
-          {TAB_LABEL[tab]}
-        </TabsTab>
-      ))}
-    </TabsList>
-  );
-}
 
 /** One of your own /f/… forms: Answers, Questions and Settings tabs. `tab` comes from the URL (`?tab=`). */
 export function CustomFormPanel({ id, tab, onTab }: { id: string; tab: FormTab; onTab: (tab: FormTab) => void }) {
@@ -2002,7 +1951,7 @@ function FormWorkspace({ form: f, tab, onTab }: { form: AdminForm; tab: FormTab;
   const status = f.state;
   // Every panel stays mounted (just hidden), so unsaved questions survive a look at the answers.
   const panel = (name: FormTab, children: React.ReactNode) => (
-    <TabsPanel value={name} keepMounted id={`form-panel-${name}`} className="flex flex-col gap-6">{children}</TabsPanel>
+    <TabPanel value={name} keepMounted id={`form-panel-${name}`} className="flex flex-col gap-6">{children}</TabPanel>
   );
   return (
     <>
@@ -2021,11 +1970,15 @@ function FormWorkspace({ form: f, tab, onTab }: { form: AdminForm; tab: FormTab;
         </div>
         <LinkRow href={formPath(f.slug)} />
       </Ticket>
-      <Tabs value={current} onValueChange={(next) => { if (next) select(next as FormTab); }} className="contents">
-        <FormTabs current={current} />
-        {panel("answers", <AnswersCard form={f} />)}
-        {panel("questions", <QuestionsSheet form={f} />)}
-        {panel("settings", <SettingsCards form={f} />)}
+      <Tabs value={current} onChange={select} className="contents">
+        <TabList label="Form">
+          {FORM_TABS.map((name) => <Tab key={name} value={name} id={`form-tab-${name}`}>{TAB_LABEL[name]}</Tab>)}
+        </TabList>
+        <TabPanels on={current}>
+          {panel("answers", <AnswersCard form={f} />)}
+          {panel("questions", <QuestionsSheet form={f} />)}
+          {panel("settings", <SettingsCards form={f} />)}
+        </TabPanels>
       </Tabs>
     </>
   );
@@ -2074,21 +2027,21 @@ function AnswersCard({ form: f }: { form: AdminForm }) {
               const rest = r.entries.map(entryText).filter((text) => text && text !== title).join(" · ");
               return (
                 <li key={r.id}>
-                  <details className="group">
-                    <summary className={cn("flex min-h-16 cursor-pointer list-none items-center gap-3.5 py-3 transition-colors duration-150 hover:bg-app-sunken sm:px-7 [&::-webkit-details-marker]:hidden", ring)}>
+                  <Disclosure look="row" summaryClassName="min-h-16 py-3 sm:px-7" label={(
+                    <>
                       <Avatar tone="stone" name={title}>{title === NO_NAME ? "–" : undefined}</Avatar>
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="truncate text-[15px] font-medium text-ink">{title}</span>
                         {rest && <span className="truncate text-[13px] text-app-muted group-open:hidden">{rest}</span>}
                       </span>
                       <span className="twc-index shrink-0 max-sm:hidden">{formatDate(r.created_at)}</span>
-                      <Icon name="chevron-down" className="size-3.5 shrink-0 text-app-muted transition-transform group-open:rotate-180 motion-reduce:transition-none" />
-                    </summary>
+                    </>
+                  )}>
                     <div className="pb-4 max-sm:*:px-0 sm:pr-4 sm:pl-18">
                       <p className="twc-index pb-2 sm:hidden">{formatDate(r.created_at)}</p>
                       <AnswerList entries={r.entries} />
                     </div>
-                  </details>
+                  </Disclosure>
                 </li>
               );
             })}
@@ -2278,7 +2231,7 @@ function FoldButton({ label, open, controls, onClick }: { label: string; open: b
   return (
     <button type="button" aria-label={label} aria-expanded={open} aria-controls={controls} onClick={onClick}
       className={cn("-mr-3 grid size-11 shrink-0 place-items-center after:absolute after:inset-0 sm:hidden", ring)}>
-      <Icon name="chevron-down" className={cn("size-4 transition-transform motion-reduce:transition-none", open && "rotate-180")} />
+      <DisclosureMark />
     </button>
   );
 }

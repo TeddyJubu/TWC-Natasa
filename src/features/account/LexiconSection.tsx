@@ -11,7 +11,6 @@ import { fieldClass, ring } from "@/app/layout/app-classes";
 import { LineField } from "@/app/layout/LineField";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useFocusLanding } from "@/app/layout/focus-landing";
-import { Icon } from "@/app/layout/icons";
 import type { Profile } from "@/features/members/queries";
 import { ownLexiconQuery, useSaveLexicon } from "@/features/lexicon/queries";
 import {
@@ -23,6 +22,7 @@ import { isHelpPrompt } from "@/features/lexicon-ai/help";
 import { helperStateQuery } from "@/features/lexicon-ai/queries";
 import { errorMessage } from "./helpers";
 import { filled, lexiconChanges, rebaseDraft, type Draft } from "./lexicon-draft";
+import { Disclosure } from "@/ui";
 
 const FORM = "account-lexicon";
 const fid = (key: string) => `lexicon-${key}`;
@@ -140,15 +140,13 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
         const hasSaved = ids.some((id) => filled(saved.answers[id]));
         return (
           // Each tab folds away so the page stays short; one with answers starts open.
-          <details key={tab.id} open={hasSaved || undefined} className="air-fold group border-t border-ink/15 pt-5">
-            <summary className={cn("flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-sm [&::-webkit-details-marker]:hidden", ring)}>
-              <Icon name="chevron-down" className="size-4 -rotate-90 transition-transform group-open:rotate-0 motion-reduce:transition-none" />
-              {/* A long name and who sees it share the line while they fit; on a narrow phone the second drops under the first. */}
-              <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
-                <h3 className="font-serif text-2xl">{tab.label}</h3>
-                <span className="text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>
-              </span>
-            </summary>
+          <Disclosure key={tab.id} look="fold" open={hasSaved || undefined} className="air-fold border-t border-ink/15 pt-5" label={(
+            // A long name and who sees it share the line while they fit; on a narrow phone the second drops under the first.
+            <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+              <h3 className="font-serif text-2xl">{tab.label}</h3>
+              <span className="text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>
+            </span>
+          )}>
           <fieldset className="mt-4 grid gap-4">
             <legend className="sr-only">{tab.label}</legend>
             <div className="flex flex-wrap items-end justify-end gap-3">
@@ -172,7 +170,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
               : !answered && <EmptySlot icon={null}>{EMPTY_TAB[tab.id]}</EmptySlot>}
             {ids.map(prompt)}
           </fieldset>
-          </details>
+          </Disclosure>
         );
       })}
       </div>

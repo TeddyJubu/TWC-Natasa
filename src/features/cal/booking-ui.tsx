@@ -8,7 +8,7 @@ import { calSlotsQuery, invalidateCal, manageBooking, sendBooking } from "./quer
 import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
 import { useVisitorLocale } from "./locale";
-import { Chip, ConfirmDialog } from "@/ui";
+import { ArrowButton, Chip, ConfirmDialog, FilterPill } from "@/ui";
 import { AddToCalendar, ErrorBanner, FormField, StatusBadge } from "./ui";
 
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
@@ -62,8 +62,8 @@ export function DatePicker({ month, minMonth, selected, available, onMonth, onSe
       <div className="flex items-center justify-between gap-2">
         <h2 aria-live="polite" className="font-display text-[26px] font-extrabold leading-none [font-stretch:75%]">{title}</h2>
         <div className="flex gap-2">
-          <button type="button" aria-label="Previous month" disabled={month <= minMonth} className="twc-btn twc-btn--outline twc-btn--sm max-md:min-w-11" onClick={() => onMonth(shiftMonth(month, -1))}>‹</button>
-          <button type="button" aria-label="Next month" className="twc-btn twc-btn--outline twc-btn--sm max-md:min-w-11" onClick={() => onMonth(shiftMonth(month, 1))}>›</button>
+          <ArrowButton dir="prev" label="Previous month" end={month <= minMonth} onClick={() => onMonth(shiftMonth(month, -1))} />
+          <ArrowButton dir="next" label="Next month" onClick={() => onMonth(shiftMonth(month, 1))} />
         </div>
       </div>
       <div className="twc-daypick grid-cols-7">
@@ -95,13 +95,10 @@ export function SlotPicker({ slots, timeZone, selected, onSelect, locale: locale
     <ul aria-label="Available times" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       {slots.map((s) => (
         <li key={s.start}>
-          <button
-            type="button" aria-pressed={selected === s.start} onClick={() => onSelect(s.start)}
-            className={cn("twc-choice twc-choice--filter w-full justify-center", s.seatsRemaining !== null && "max-sm:flex-col max-sm:gap-0 max-sm:py-0")}
-          >
+          <FilterPill pressed={selected === s.start} onClick={() => onSelect(s.start)} className={cn("w-full", s.seatsRemaining !== null && "max-sm:flex-col max-sm:gap-0 max-sm:py-0")}>
             {formatTime({ iso: s.start, timeZone, locale })}
             {s.seatsRemaining !== null && <span className="text-xs"><span className="max-sm:hidden">· </span>{s.seatsRemaining} left</span>}
-          </button>
+          </FilterPill>
         </li>
       ))}
     </ul>

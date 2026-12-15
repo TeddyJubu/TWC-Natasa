@@ -8,6 +8,7 @@ import { errorMessage } from "@/features/account/helpers";
 import { AVATAR_TYPES } from "@/features/members/mutations";
 import { FEED_KINDS, KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, type FeedKind } from "./kinds";
 import { photoProblem, preparePhoto, useCreatePost, type DraftPhoto } from "./mutations";
+import { FilterPills } from "@/ui";
 
 type Picked = DraftPhoto & { url: string };
 
@@ -95,15 +96,7 @@ export function Composer({ name }: { name: string }) {
           <input type="file" multiple accept={AVATAR_TYPES.join(",")} onChange={pick} disabled={photos.length >= MAX_PHOTOS} className="sr-only" />
           <Icon name="image" className="size-4" />Photo<span className="sr-only">s (up to {MAX_PHOTOS})</span>
         </label>
-        <fieldset className="air-kinds">
-          <legend className="sr-only">What kind of post</legend>
-          {FEED_KINDS.map((k) => (
-            <label key={k} className="air-kind">
-              <input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k)} className="sr-only" />
-              {KINDS[k].label}
-            </label>
-          ))}
-        </fieldset>
+        <FilterPills label="What kind of post" look="words" name="kind" className="air-kinds" value={kind} onChange={setKind} options={FEED_KINDS.map((k) => ({ value: k, label: KINDS[k].label }))} />
         <button type="submit" disabled={empty || preparing > 0 || create.isPending} className={cn(primaryButton, "ml-auto")}>
           {create.isPending ? "Posting…" : "Post"}
         </button>
