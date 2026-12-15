@@ -2,7 +2,7 @@
 // /components shows the member features that shipped with the Lexicon (SYE-80) from seeded demo data: each reads only
 // what the showcase seeded and sends nothing, so a click there never reaches the server.
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
 const calls = vi.hoisted(() => [] as string[]);
@@ -20,6 +20,12 @@ import { Route } from "@/routes/components";
 const Page = Route.options.component as React.ComponentType;
 afterEach(() => { cleanup(); localStorage.clear(); calls.length = 0; });
 const section = (name: string) => within(document.getElementById(name)!);
+/** The newest open dialog, by its role attribute: a role query reads the whole page, seconds on one this size. */
+const opened = (role: "dialog" | "alertdialog") => waitFor(() => {
+  const found = [...document.querySelectorAll<HTMLElement>(`[role="${role}"]`)].at(-1);
+  if (!found) throw new Error(`No ${role} is open.`);
+  return found;
+});
 
 it("shows each new member feature in its states, from seeded data, and sends nothing", async () => {
   renderWithQueries(<Page />);
@@ -57,13 +63,13 @@ it("shows each new member feature in its states, from seeded data, and sends not
 
   // Its own note's Delete asks first, in the page's one confirm dialog.
   fireEvent.click(guestbook.getByRole("button", { name: "Delete my note" }));
-  const ask = await screen.findByRole("alertdialog");
+  const ask = await opened("alertdialog");
   expect(within(ask).getByText("Delete your note?")).toBeTruthy();
   fireEvent.click(within(ask).getByRole("button", { name: /Cancel|Keep/ }));
 
   fireEvent.click(section("Introduce me").getByRole("button", { name: "Introduce me" }));
-  await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
-  expect(within(screen.getByRole("dialog")).getByText(/Marisol Vega/)).toBeTruthy();
+  const intro = await opened("dialog");
+  expect(within(intro).getByText(/Marisol Vega/)).toBeTruthy();
 
   await new Promise((r) => setTimeout(r, 50));
   expect(calls).toEqual([]);
