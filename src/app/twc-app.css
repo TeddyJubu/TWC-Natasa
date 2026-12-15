@@ -24,9 +24,6 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 .app-savebar { transition: opacity var(--twc-tabs-dur) var(--twc-ease), translate var(--twc-tabs-dur) var(--twc-ease), visibility var(--twc-tabs-dur); }
 .app-savebar[inert] { visibility: hidden; opacity: 0; translate: 0 12px; }
 
-/* A form's status pill: lime while open, mint for an always-on built-in form; ink text and edge on both. */
-.twc-gel { border-radius: var(--twc-radius-pill); background: var(--color-app-gel); color: var(--color-app-gel-ink); box-shadow: inset 0 0 0 1px var(--color-sb-ink); }
-.twc-gel--green { background: var(--color-app-gel-green); color: var(--color-app-gel-green-ink); }
 
 /* Click feedback on an app-shell button (sparkles.ts): the canvas like-burst's dots, a few px out, then gone. */
 .twc-spark {
@@ -53,13 +50,12 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
   --bl-app-rule: var(--bl-air-rule); --color-app-rule: var(--bl-air-rule);
   --bl-danger: var(--bl-air-red); --color-danger: var(--bl-air-red);
   --color-sb-ink: var(--bl-air-navy); --color-sb-paper: var(--bl-air-paper); --color-sb-muted: var(--bl-air-muted);
-  counter-reset: air-letter;
   position: relative; color: var(--bl-air-navy); font: 400 15px/1.45 var(--font-sans); font-variant-numeric: tabular-nums;
   background: var(--color-sb-ground);
 }
 .air ::selection { background: var(--color-sb-lime); color: var(--bl-air-navy); }
 /* Colour fields keep ink text, so muted copy and links on one turn ink too (muted and cobalt miss AA on some). */
-.air [class*="twc-c-"]:not(.twc-c-ink), .air [class*="pass--"] { --bl-app-muted: var(--bl-air-navy); --color-app-muted: var(--bl-air-navy); --bl-air-muted: var(--bl-air-navy); --bl-app-accent: var(--bl-air-navy); --color-app-accent: var(--bl-air-navy); }
+.air [class*="twc-c-"]:not(.twc-c-ink), .air [class*="pass--"] { --color-sb-muted: var(--bl-air-navy); --bl-app-muted: var(--bl-air-navy); --color-app-muted: var(--bl-air-navy); --bl-air-muted: var(--bl-air-navy); --bl-app-accent: var(--bl-air-navy); --color-app-accent: var(--bl-air-navy); }
 .air-wrap { max-width: 1200px; margin-inline: auto; padding: 0 16px 40px; }
 /* The canvas's page frame: a head (`twc-phd`) then sections (`.sec`), each under a full-width hairline ink rule. */
 .air-sec { border-top: 1px solid var(--bl-air-navy); padding: var(--twc-space-40) var(--twc-gut) var(--twc-space-60); }
@@ -79,12 +75,6 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 .air-two { display: grid; gap: var(--twc-space-40); align-items: start; }
 @media (min-width: 1101px) { .air-two { grid-template-columns: minmax(0, 1fr) 340px; } }
 .air-side { display: grid; gap: var(--twc-space-28); min-width: 0; }
-.air-blk { border-top: 1px solid var(--bl-air-navy); padding-top: 14px; min-width: 0; }
-.air-blk h2, .air-blk h3 { font: 400 24px/1.05 var(--font-serif); margin-bottom: 8px; }
-.air-blk p { font-size: 14px; }
-.air-blk ul { list-style: none; margin: 0; padding: 0; }
-.air-blk li { border-bottom: 1px solid var(--bl-air-line); padding: 7px 0; font-size: 14px; }
-.air-lbl { display: block; margin-bottom: 6px; font: 500 10.5px/1.25 var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; color: var(--bl-air-muted); }
 .air-link { border-radius: 2px; color: var(--color-app-accent); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .air-link:hover { text-decoration-thickness: 2px; }
 .air-link:disabled { opacity: 0.5; }
@@ -145,34 +135,16 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 
 /* Buttons are the component library's: src/ui/button.css. */
 
-/* ---- Sections (Letter / Card): a hairline ink rule over each, a mono index, a heavy condensed title ---- */
+/* Sections, their rows, chips, avatars, empty places, date blocks and headings are the component library's too (src/ui/). */
 .air-grid { display: grid; gap: 40px; margin-top: 32px; }
-.air-card { position: relative; min-width: 0; padding-top: 14px; border-top: 1px solid var(--bl-air-navy); scroll-margin-top: 16px; counter-increment: air-letter; }
-.air-ch { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
-/* The canvas's .blk has no index: the counter still runs (admin rows read it), but nothing shows it. */
-.air-no { display: none; }
-.air-no:empty::before { content: counter(air-letter, decimal-leading-zero); }
-.air-card h2 { font: 400 24px/1.05 var(--font-serif); letter-spacing: -0.01em; }
-.air-sub { margin-top: 6px; max-width: 60ch; font-size: 14px; line-height: 1.45; color: var(--bl-air-muted); }
-@media not all and (min-width: 64rem) { .air-sub { text-wrap: pretty; } }
-.air-rule { border-top: 1px solid var(--bl-air-navy); }
-.air-rows > :is(ol, ul) { display: contents; }
-.air-rows > :not(ol, ul), .air-rows > :is(ol, ul) > li { border-bottom: 1px solid var(--bl-air-line); }
-.air-rows > :last-child, .air-rows > :is(ol, ul):last-child > li:last-child { border-bottom: 0; }
-.air-rows > .twc-notice { margin-block: 12px; border-bottom: 0; }
 .air-panel { background: var(--color-sb-ground); }
 .air-title { font: 400 clamp(36px, 4.4vw, 56px)/0.95 var(--font-serif); letter-spacing: -0.025em; }
-.air .twc-eyebrow, .air .twc-index { font-family: var(--font-plex); font-weight: 500; color: var(--bl-air-muted); }
-.air .twc-eyebrow { font-size: 10.5px; letter-spacing: 0.1em; }
-.air .twc-index { font-size: 12px; letter-spacing: 0.04em; }
-/* Archivo's display face is heavy and condensed wherever the kit sets it (titles, big numbers, initials). */
 
 /* ---- /account: the profile head (canvas .cover + .phead): two colour fields, her round portrait over their edge ---- */
 .air-cover { display: grid; grid-template-columns: 1fr 1fr; height: 120px; }
 .air-cover > span:first-child { background: var(--pass, var(--color-sb-band-butter)); }
 .air-cover > span:last-child { background: var(--color-sb-cream); }
 .air-phead { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 24px; margin-top: -56px; padding: 0 8px; scroll-margin-top: 16px; }
-/* Sits over the portrait's edge, whole: the circle itself clips nothing. */
 /* Portrait and the card button share the row over the cover's edge; her name runs full width under them. */
 .air-phead-txt { flex: 1 1 220px; min-width: 0; padding-bottom: 6px; }
 .air-phead-txt h1 { font: 400 clamp(2.4rem, 5vw, 4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
@@ -187,12 +159,8 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 
 /* Directory card: label/value cells on hairlines, three across from lg */
 .air-form { display: grid; border-top: 1px solid var(--bl-air-navy); }
-.air-cell { min-width: 0; padding: 12px 0 13px; border-bottom: 1px solid var(--bl-air-line); }
 .air-cell--wide { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .air-cell--wide .air-lbl { margin: 0; }
-.air-val { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.air-val--empty { color: var(--bl-air-muted); font-weight: 500; }
-.air-val svg { width: 16px; height: 16px; opacity: 0.8; }
 .air-logo { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1px var(--bl-air-navy); }
 .air-logo img { width: 36px; height: 36px; border-radius: 50%; object-fit: contain; }
 
@@ -207,7 +175,6 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 .air-catno dd { font: 400 64px/0.95 var(--font-serif); letter-spacing: -0.02em; }
 .air-mrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 12px 0; border-top: 1px solid var(--bl-air-line); font-size: 14.5px; font-weight: 600; }
 .air-mrow .air-lbl { margin: 0; }
-.air-chip { display: inline-flex; align-items: center; height: 22px; margin-left: 6px; padding: 0 9px; border-radius: var(--twc-radius-pill); background: var(--bl-air-navy); color: var(--bl-air-paper); font: 500 10.5px var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; vertical-align: 2px; }
 
 /* The admin column stays clear of the floating Eve button (eve-dock.css: fixed at the right edge, 1rem in): from lg it
    gives up the button's width, so no row control passes under it while the page scrolls. On a wide screen the column's
@@ -236,11 +203,6 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 /* Dated rows (headshot session, events): a stone date block and the details, under a hairline each */
 .air-tickets { display: grid; border-top: 1px solid var(--bl-air-navy); }
 .air-ticket { display: grid; grid-template-columns: 72px 1fr; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--bl-air-line); }
-.air-t-date { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; align-self: start; aspect-ratio: 1; background: var(--color-sb-cream); text-transform: uppercase; }
-.air-t-date--red { background: var(--color-sb-lime); }
-.air-t-date--muted { background: var(--color-sb-grey); }
-.air-t-date small { font: 500 9.5px var(--font-plex); letter-spacing: 0.1em; }
-.air-t-date b { font: 400 34px/0.85 var(--font-serif); letter-spacing: -0.02em; }
 .air-t-body { min-width: 0; }
 .air-t-body :is(h3, h4) { font: 400 24px/1.05 var(--font-serif); letter-spacing: -0.01em; }
 .air-t-body p { margin-top: 4px; font-size: 13.5px; line-height: 1.5; color: var(--bl-air-muted); }
@@ -248,12 +210,6 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 .air-t-body .air-meta svg { width: 14px; height: 14px; margin-top: 2px; }
 .air-t-row { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 12px; }
 
-/* Empty and locked states: the canvas's dashed lock (.dir-lock), as a box */
-.air-empty { display: flex; align-items: center; gap: 16px; padding: 18px; border: 1.5px dashed var(--bl-air-navy); }
-.air-empty-stamp { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%; background: var(--bl-air-tint); }
-.air-empty-stamp svg { width: 18px; height: 18px; }
-.air-empty p { font-size: 14px; line-height: 1.5; color: var(--bl-air-muted); }
-.air-empty .air-empty-title { font: 400 22px/1.1 var(--font-serif); color: var(--bl-air-navy); }
 
 /* The save bar: white over a hairline ink edge, the canvas's hard shadow, while there is something to say */
 .air-savebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding: 12px 14px; background: var(--bl-air-paper); box-shadow: var(--bl-air-shadow-menu); }
@@ -318,10 +274,8 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
   .air-to { padding-top: 0; padding-left: 28px; border-top: 0; border-left: 1px solid var(--bl-air-line); }
   .air-tickets { column-gap: 32px; }
   .air-ticket { grid-template-columns: 88px 1fr; gap: 20px; }
-  .air-t-date b { font-size: 42px; }
   .air-t-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
   .air-t-row p { margin-top: 0; }
-  .air-empty { gap: 20px; padding: 22px; }
   .air-where { grid-template-columns: minmax(0, 1fr) 330px; gap: 40px; }
   .air-where--nomap { grid-template-columns: minmax(0, 1fr); }
   .air-map { height: 520px; }
@@ -340,20 +294,6 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 /* The selected member: a lime colour field (ink text), her facts on hairlines (canvas .field-c). */
 .air-dir-hint { display: flex; gap: 10px; margin-top: 16px; font-size: 13px; line-height: 1.5; color: var(--bl-air-muted); }
 .air-sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 14px; }
-/* A person (canvas .person.dcard): portrait 4:5 (or initials on lime), a number badge, name, work, where. */
-.air-slot { position: relative; display: flex; flex-direction: column; min-width: 0; text-align: left; }
-.air-slot-ph { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 5; overflow: hidden; background: var(--color-sb-lime); }
-.air-slot-ph img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; transition: transform 0.5s var(--twc-ease); }
-.air-slot:hover .air-slot-ph img { transform: scale(1.04); }
-.air-slot-ph > span:not(.air-slot-top) { font: 400 56px/1 var(--font-serif); }
-.air-slot-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; gap: 6px; }
-.air-slot-top b { padding: 5px 9px 4px; border-radius: var(--twc-radius-pill); background: var(--bl-air-paper); box-shadow: inset 0 0 0 1px var(--bl-air-navy); font: 500 10.5px/1 var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; }
-.air-slot-foot { display: block; margin-top: 12px; }
-.air-slot-foot strong { display: block; font: 400 24px/1.05 var(--font-serif); letter-spacing: -0.01em; overflow-wrap: anywhere; }
-.air-slot-foot small { display: block; margin-top: 4px; font-size: 13px; color: var(--bl-air-muted); }
-/* Selected: an ink frame round the portrait, and its badge filled. */
-.air-slot.is-out .air-slot-ph { box-shadow: inset 0 0 0 4px var(--bl-air-navy); }
-.air-slot.is-out .air-slot-top b { background: var(--bl-air-navy); color: var(--bl-air-paper); }
 @media (min-width: 640px) { .air-sheet { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; } }
 @media (min-width: 640px) { .air-sheet--strip { grid-template-columns: repeat(4, minmax(0, 190px)); } }
 @media (min-width: 1280px) { .air-sheet:not(.air-sheet--strip, .air-sheet--pair) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
@@ -371,14 +311,6 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 .air-feed-end { display: flex; align-items: center; gap: 16px; margin-top: 32px; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bl-air-muted); }
 .air-feed-end::before, .air-feed-end::after { content: ""; flex: 1; border-top: 1px solid var(--bl-air-line); }
 
-/* A member's avatar (canvas .av): round, portrait or initials on lime. */
-.air-ms { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; overflow: hidden; border-radius: 50%; background: var(--color-sb-lime); }
-.air-ms svg { width: 20px; height: 20px; }
-.air-ms i { font: 400 16px/1 var(--font-serif); font-style: normal; }
-.air-ms img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
-.air-ms--s { width: 30px; height: 30px; } .air-ms--s i { font-size: 12px; }
-.air-ms--l { width: 46px; height: 46px; }
-.air-ms--xl { width: 64px; height: 64px; } .air-ms--xl i { font-size: 24px; }
 
 /* A post: under a hairline ink rule, no box. */
 .air-entry { position: relative; padding: 18px 0 20px; border-top: 1px solid var(--bl-air-navy); }
@@ -468,25 +400,16 @@ a.air-entry-name:hover { text-decoration: underline; }
 .air-feed-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding-top: 10px; border-top: 1px solid var(--bl-air-navy); }
 .air-feed-h h2 { font: 400 24px/1 var(--font-serif); letter-spacing: -0.01em; }
 .air-sheet--pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; max-width: 320px; }
-.air-sheet--pair .air-slot-foot strong { font-size: 18px; }
+.air-sheet--pair .ui-stamp__foot strong { font-size: 18px; }
 /* The side column's lists: Coming up as the canvas's evList (a big serif day, a serif title, time and place), and
    neighbors to meet as rows with a round avatar. */
 .air-evlist li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--bl-air-navy); }
 .air-evlist li:first-child { border-top: 1px solid var(--bl-air-navy); }
 .air-evlist b { font: 400 30px/1 var(--font-serif); }
 .air-evlist-n { font: 400 20px/1.05 var(--font-serif); }
-.air-blk .air-evlist-m { margin-top: 2px; font-size: 12px; color: var(--bl-air-muted); }
-.air-blk .air-evlist li { font-size: 14px; }
-.air-who-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border-radius: 2px; }
-.air-who-row b { display: block; font: 400 18px/1.1 var(--font-serif); }
-.air-who-row small { display: block; font-size: 12px; color: var(--bl-air-muted); }
-.air-who-row:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.air-card .air-evlist-m { margin-top: 2px; font-size: 12px; color: var(--bl-air-muted); }
+.air-evlist li { font-size: 14px; }
 .air-feed-why { margin-top: 14px; font-size: 13px; line-height: 1.5; color: var(--bl-air-muted); }
-.air-feed-events li { display: flex; align-items: flex-start; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--bl-air-line); font-size: 14px; line-height: 1.3; }
-.air-feed-date { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; width: 48px; height: 52px; background: var(--color-sb-cream); line-height: 1; }
-.air-feed-date b { font: 400 26px/0.9 var(--font-serif); }
-.air-feed-date small { margin-top: 4px; font: 500 9px var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; }
-.air-feed-date.is-going { background: var(--color-sb-lime); }
 
 
 /* ---- The member card ("View directory card"): the canvas's profile dialog (.dprof): her colour, a 1.5px ink edge and a
@@ -501,9 +424,8 @@ a.air-entry-name:hover { text-decoration: underline; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-savebar, .air-filter, .air-kind, .air-act, .air-menu a, .air-bell, .air-bell-panel a, .air-me-btn, .air-me-chev, .air-slot-ph img { transition: none; }
+  .app-savebar, .air-filter, .air-kind, .air-act, .air-menu a, .air-bell, .air-bell-panel a, .air-me-btn, .air-me-chev, .air-phead-av img { transition: none; }
   .air-filter:active { scale: none; }
-  .air-slot:hover .air-slot-ph img { transform: none; }
   .air-map-pulse { animation: none; opacity: 0.6; }
   .air-act.is-popping svg, .air-like-dots i { animation: none; }
   .air-like-dots { display: none; }
@@ -623,7 +545,7 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-entry { padding: 18px 0 8px; }
   .air-entry:not(:has(> .air-entry-act)) { padding-bottom: 20px; } /* the weekly question: no 44px row to end on */
   .air-entry-h { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 0; }
-  .air-entry-h > .air-ms { grid-row: 1 / span 2; margin-right: 12px; }
+  .air-entry-h > .ui-avatar { grid-row: 1 / span 2; margin-right: 12px; }
   .air-entry-h > .twc-flag { margin-left: 12px; }
   .air-entry-who { display: contents; }
   .air-entry-who > .air-entry-name { justify-self: start; overflow-wrap: anywhere; }

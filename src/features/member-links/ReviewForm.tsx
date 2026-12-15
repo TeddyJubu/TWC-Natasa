@@ -22,7 +22,7 @@ export function ReviewForm({ token, prefill, send = sendReview }: {
   const [failure, setFailure] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [done, setDone] = React.useState(false);
-  const alert = React.useRef<HTMLElement>(null);
+  const alert = React.useRef<HTMLDivElement>(null);
   const thanks = React.useRef<HTMLDivElement>(null);
   const shown = useFormErrors();
 
@@ -110,7 +110,7 @@ export function ReviewForm({ token, prefill, send = sendReview }: {
           </p>
           <ErrorSummary ref={shown.summary} errors={shown.errors} />
           {failure && (
-            <Notice ref={alert} tabIndex={-1} role="alert" tone="danger" title="One more thing" className="outline-none">
+            <Notice titleAs="h3" ref={alert} tabIndex={-1} role="alert" tone="danger" title="One more thing" className="outline-none">
               <p>{failure}</p>
             </Notice>
           )}

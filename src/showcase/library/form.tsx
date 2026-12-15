@@ -36,14 +36,12 @@ function ActionsDemo() {
 
 const entry: Entry = {
   id: "form", name: "Form pieces", group: "Forms", source: "src/ui/form.tsx",
-  use: "What a form says besides its questions: a notice, the answers to fix, how far she is, its numbered sections and its last row.",
+  use: "What a form says besides its questions: its refusal (FormAlert, or a Notice with a title), the answers to fix, how far she is, its numbered sections and its last row.",
   render: () => (
     <>
       {(["public", "app"] as const).map((on) => (
-        <Stage key={on} title={`Notice, ${on} pages`} on={on}>
-          <State name="plain" className="w-80 max-w-full"><Notice title="Privacy and membership" className="w-full"><p>Only the team reads your application.</p></Notice></State>
-          <State name="mint" className="w-80 max-w-full"><Notice tone="mint" role="status" title="Check your inbox" className="w-full"><p>We sent a link to confirm your email.</p></Notice></State>
-          <State name="danger" className="w-80 max-w-full"><Notice tone="danger" role="alert" title="We couldn’t send that yet" className="w-full"><p>Check your connection, then try again.</p></Notice></State>
+        <Stage key={on} title={`A form refused, ${on} pages`} on={on}>
+          <State name="a refusal: Notice, it shakes" className="w-80 max-w-full"><Notice tone="danger" titleAs="h3" title="We couldn’t send that yet" className="w-full"><p>Check your connection, then try again.</p></Notice></State>
           <State name="FormAlert" className="w-80 max-w-full"><FormAlert className="w-full">That email and password don’t match.</FormAlert></State>
         </Stage>
       ))}

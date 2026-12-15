@@ -1,0 +1,33 @@
+/* Loading, Skeleton, PendingLine (src/ui/loading.tsx) */
+@layer components {
+.ui-loading { box-sizing: content-box; min-height: 1.45em; margin: 0; font-size: 14px; line-height: 1.45; color: var(--color-sb-muted); }
+.ui-loading > span { display: inline-flex; align-items: center; gap: 8px; animation: ui-arrive var(--ui-dur) var(--ui-ease); }
+
+/* Skeletons take their room at once and show after the same wait as the words (LOADING_DELAY_MS): a quick answer never
+   flashes them. They breathe three times, then rest. */
+.ui-skel { animation: ui-arrive var(--ui-dur) var(--ui-ease) 300ms backwards; }
+.ui-skel > div { --skel: var(--color-sb-stone-shelf); animation: ui-breathe 1.5s ease-in-out 300ms 3; }
+.ui-skel i { display: block; border-radius: 2px; background: var(--skel); }
+/* A line of a list: a face, a name, a line under it */
+.ui-skel__row { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; align-content: center; min-height: 72px; border-bottom: 1px solid var(--color-sb-stone-rule); }
+.ui-skel__row:last-child { border-bottom: 0; }
+.ui-skel__row > i:first-child { grid-row: 1 / span 2; width: 40px; height: 40px; border-radius: 50%; }
+.ui-skel__row > i:nth-child(2) { width: min(220px, 55%); height: 14px; margin-top: 4px; }
+.ui-skel__row > i:nth-child(3) { width: min(380px, 85%); height: 10px; margin-top: 8px; }
+.ui-skel__row:nth-child(odd) > i:nth-child(2) { width: min(170px, 45%); }
+.ui-skel__row:nth-child(odd) > i:nth-child(3) { width: min(300px, 70%); }
+/* A directory card: the portrait, her name, the line under it */
+.ui-skel__card > i:first-child { aspect-ratio: 4 / 5; border-radius: 0; }
+.ui-skel__card > i:nth-child(2) { width: 70%; height: 20px; margin-top: 14px; }
+.ui-skel__card > i:nth-child(3) { width: 50%; height: 11px; margin-top: 9px; }
+/* An event's strip */
+.ui-skel__strip { height: 112px; background: var(--color-sb-stone-shelf); }
+.ui-skel__strip + .ui-skel__strip { margin-top: 12px; }
+@keyframes ui-breathe { 50% { opacity: 0.5; } }
+
+/* The root's line: an ink rule across the top, with no motion of its own. */
+.twc-pending { position: fixed; inset: 0 0 auto; z-index: 100; height: 3px; pointer-events: none; }
+.twc-pending[data-shown] { background: var(--color-sb-ink); }
+@media (prefers-reduced-motion: reduce) { .ui-skel > div { animation: none; } }
+@media (forced-colors: active) { .ui-skel i, .ui-skel__strip { border: 1px solid GrayText; } }
+}

@@ -5,7 +5,7 @@ import { ConstellationLogo, cn } from "@/index";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { AuthFrame, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
-import { FormAlert } from "@/ui";
+import { FormAlert, Notice } from "@/ui";
 import { viewerQuery } from "@/features/members/queries";
 
 const CONFIRMED_TITLE = "Email Confirmed — The Women’s Collective";
@@ -95,7 +95,7 @@ function Resend() {
           <input id="email" name="email" type="email" required autoComplete="email" className="twc-input" aria-describedby={failed ? "resend-error" : undefined} />
         </div>
         {failed && <FormAlert id="resend-error">{failed}</FormAlert>}
-        {sent && <p role="status" className="twc-notice twc-notice--mint text-[15px]">{RESENT}</p>}
+        {sent && <Notice tone="ok" className="text-[15px]">{RESENT}</Notice>}
         <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 w-full">
           Send a new link <Icon name="arrow" className="twc-arrow" />
         </button>

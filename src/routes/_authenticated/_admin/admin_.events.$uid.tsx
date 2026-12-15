@@ -28,7 +28,7 @@ function EditGathering() {
           <TopBar title={event?.title ?? "Event"} heading />
           <div className="flex max-w-250 flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
             <Link to="/admin/$section" params={{ section: "events" }} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Back to events</Link>
-            {query.isError ? <div className="air-rows"><InlineError message={(query.error as Error).message || "The calendar isn’t responding."} onRetry={() => void query.refetch()} /></div>
+            {query.isError ? <div className="air-rows"><InlineError message={(query.error as Error).message || "The calendar isn’t responding."} onRetry={() => query.refetch()} /></div>
               : !event ? <p role="status" className="text-sm text-app-muted">Loading…</p>
               : (
                 <>

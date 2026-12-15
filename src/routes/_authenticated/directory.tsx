@@ -108,7 +108,7 @@ function DirectoryPage() {
               )
             )}
             {failed ? (
-              <InlineError message="We couldn’t load the member directory right now." onRetry={() => void (viewer.isError ? viewer.refetch() : list.refetch())} />
+              <InlineError message="We couldn’t load the member directory right now." onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
             ) : loading ? (
               <p role="status" className="text-sm text-app-muted">Loading members…</p>
             ) : outsider ? null : (

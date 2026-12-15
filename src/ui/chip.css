@@ -1,0 +1,42 @@
+/* Chip, Flag, Count, Stat (src/ui/chip.tsx) and the fade of words that change (src/ui/change.tsx). */
+@layer components {
+/* Chip (canvas .tag and .dbadge): a 24px pill with an ink hairline */
+.twc-chip { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-height: 24px; padding: 3px 10px; border-radius: var(--ui-radius-control); background: var(--color-sb-paper); color: var(--color-sb-ink); box-shadow: inset 0 0 0 1px var(--color-sb-ink); font: 500 12px/18px var(--font-sans); letter-spacing: 0; text-transform: none;
+  transition: background-color var(--ui-dur) var(--ui-ease), color var(--ui-dur) var(--ui-ease), box-shadow var(--ui-dur) var(--ui-ease); }
+.twc-chip svg { flex: none; width: 14px; height: 14px; }
+.twc-chip--caps { flex-shrink: 0; padding-block: 0; font-size: 10.5px; line-height: 1; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.twc-chip--ring { background: transparent; }
+.twc-chip--pending { background: var(--color-sb-butter); }
+.air .twc-chip--pending { background: var(--color-app-pending); }
+.twc-chip--ok { background: var(--color-sb-ink); color: var(--color-sb-paper); }
+.twc-chip--no { background: var(--color-sb-wine); color: #fff; box-shadow: inset 0 0 0 1px var(--color-sb-wine); }
+.twc-chip--open { background: var(--color-app-gel); color: var(--color-app-gel-ink); }
+.twc-chip--always { background: var(--color-app-gel-green); color: var(--color-app-gel-green-ink); }
+
+/* Flag (canvas .twc-flag): a dashed mono label */
+.twc-flag { display: inline-block; padding: 3px 7px; border: 1px dashed var(--color-sb-muted); border-radius: var(--twc-radius-flag); color: var(--color-sb-muted); font: 500 10px/1.4 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; }
+
+/* Count: it lands when the first one arrives, and its number rolls when more do */
+.ui-count { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; min-width: 24px; height: 20px; padding: 0 6px; overflow: hidden; border-radius: var(--ui-radius-control); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 600 12px/20px var(--font-sans); font-variant-numeric: tabular-nums; animation: ui-mark-in var(--ui-dur) var(--ui-spring); }
+.ui-count--inline { font-variant-numeric: tabular-nums; text-decoration: inherit; }
+.ui-count--inline > .ui-changing { text-decoration: inherit; }
+.ui-count--sm { min-width: 18px; height: 18px; padding: 0 4px; font-size: 11px; line-height: 18px; }
+.ui-count--pending { background: var(--color-app-pending); color: var(--color-sb-ink); box-shadow: inset 0 0 0 1px var(--color-sb-ink); }
+
+/* Stat: a big number on one line with what it counts */
+.ui-stat { display: flex; align-items: baseline; gap: 8px; margin: 0; }
+.ui-stat__n { font: 400 56px/0.9 var(--font-serif); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--color-sb-ink); }
+
+.ui-changing { display: inline-flex; align-items: center; gap: inherit; animation: ui-arrive var(--ui-dur) var(--ui-ease); }
+.ui-changing[data-roll] { display: inline-block; animation-name: ui-roll; }
+.ui-changing[data-roll="up"] { --ui-roll-from: 45%; }
+.ui-changing[data-roll="down"] { --ui-roll-from: -45%; }
+@keyframes ui-arrive { from { opacity: 0; } }
+@keyframes ui-roll { from { opacity: 0; translate: 0 var(--ui-roll-from); } }
+@media (prefers-reduced-motion: reduce) {
+  .twc-chip { transition: none; }
+  .ui-count { animation: none; }
+  .ui-changing[data-roll] { animation-name: ui-arrive; }
+}
+@media (forced-colors: active) { .twc-chip, .ui-count { border: 1px solid; } }
+}

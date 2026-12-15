@@ -1,43 +1,22 @@
-// What a form says besides its questions: notices, the answers to fix, how far she is, its sections and its last row.
+// What a form says besides its questions: its one-line failure, the answers to fix, how far she is, its sections and its last row.
 // Look and motion: form.css.
 import * as React from "react";
 import { cn } from "@/index";
-
-/**
- * A boxed notice. `mint` is good news, `danger` a refusal. One that answers what she just did is given its `role`
- * ("status", or "alert" for a refusal), so it is announced, and it moves as it arrives.
- */
-export function Notice({ title, heading: Heading = "h3", eyebrow, tone, className, children, ...props }: Omit<React.ComponentProps<"aside">, "title"> & {
-  title?: React.ReactNode; heading?: "h2" | "h3" | "p"; eyebrow?: string; tone?: "mint" | "danger";
-}) {
-  return (
-    <aside className={cn("twc-notice", tone && `twc-notice--${tone}`, className)} {...props}>
-      {eyebrow && <span className="twc-eyebrow text-sb-ink">{eyebrow}</span>}
-      {title && <Heading className="twc-notice__title">{title}</Heading>}
-      <div className="ui-notice__body">{children}</div>
-    </aside>
-  );
-}
+import { Changing } from "./change";
+import { Count } from "./chip";
+import { Notice } from "./notice";
 
 /** A form's one-line failure, announced, its words in wine: "That email and password don’t match." */
-export function FormAlert({ className, ...props }: React.ComponentProps<"p">) {
-  return <p role="alert" {...props} className={cn("twc-notice twc-notice--danger ui-notice--words", className)} />;
-}
-
-/** True once `value` has changed, so a thing that marks its changes keeps still as the page opens. */
-const useMoved = (value: number) => { const [start] = React.useState(value); return value !== start || undefined; };
-
-/** A number that ticks when it changes. */
-export function Count({ children }: { children: number }) {
-  return <span key={children} data-moved={useMoved(children)} className="ui-count">{children}</span>;
+export function FormAlert({ className, ...props }: Omit<React.ComponentProps<typeof Notice>, "tone" | "title" | "icon" | "action" | "onDismiss">) {
+  return <Notice {...props} tone="danger" className={cn("ui-notice--words", className)} />;
 }
 
 export type SummaryError = { key: string; question: React.ReactNode; message: React.ReactNode; /** The control to go to. */ targetId?: string };
 /** Every answer to fix, each a link to its field. The form moves focus here as it is refused (`ref`); `onGo` moves to a field. */
-export function ErrorSummary({ errors, onGo, ref, id, className }: { errors: SummaryError[]; onGo: (targetId: string) => void; ref?: React.Ref<HTMLElement>; id?: string; className?: string }) {
+export function ErrorSummary({ errors, onGo, ref, id, className }: { errors: SummaryError[]; onGo: (targetId: string) => void; ref?: React.Ref<HTMLDivElement>; id?: string; className?: string }) {
   if (!errors.length) return null;
   return (
-    <Notice ref={ref} id={id} tabIndex={-1} role="alert" tone="danger" title={<>Please fix <Count>{errors.length}</Count> {errors.length === 1 ? "answer" : "answers"} before sending</>} className={className ?? "scroll-mt-28 outline-none"}>
+    <Notice ref={ref} id={id} tabIndex={-1} role="alert" tone="danger" titleAs="h3" title={<>Please fix <Count inline value={errors.length} /> {errors.length === 1 ? "answer" : "answers"} before sending</>} className={className ?? "scroll-mt-28 outline-none"}>
       <ul className="ui-summary">
         {errors.map(({ key, question, message, targetId }) => (
           <li key={key}>
@@ -64,7 +43,6 @@ export function StepProgress({ steps, step, label, count, fix }: {
   fix?: { count: number; href: string; onClick: () => void };
 }) {
   const name = steps[step - 1];
-  const moved = useMoved(step);
   return (
     <div className="twc-fprogress">
       {/* One line on phones whatever the section, so the sticky bar never changes height under her: the section's name goes
@@ -72,7 +50,7 @@ export function StepProgress({ steps, step, label, count, fix }: {
       <div className="flex min-h-6 items-center justify-between gap-x-4 gap-y-1 sm:flex-wrap">
         <p aria-hidden className="twc-fmono flex min-w-0 gap-4">
           <span className="whitespace-nowrap">Step {String(step).padStart(2, "0")} of {steps.length}</span>
-          <span className="truncate text-sb-muted max-[374px]:hidden"><span key={step} data-moved={moved} className="ui-steps__name">{name}</span></span>
+          <span className="truncate text-sb-muted max-[374px]:hidden"><Changing value={step}>{name}</Changing></span>
         </p>
         <span className="sr-only" aria-live="polite">{`Step ${step} of ${steps.length}: ${name}`}</span>
         <div className="flex shrink-0 items-center gap-4">
@@ -80,7 +58,7 @@ export function StepProgress({ steps, step, label, count, fix }: {
           {count && <p className={cn("twc-fmono whitespace-nowrap", fix && "max-sm:hidden")}>{count}</p>}
           {fix && (
             <a href={fix.href} onClick={(event) => { event.preventDefault(); fix.onClick(); }} className="twc-hit text-[13px] font-medium text-sb-danger underline underline-offset-2">
-              <Count>{fix.count}</Count> to fix
+              <Count inline value={fix.count} /> to fix
             </a>
           )}
         </div>

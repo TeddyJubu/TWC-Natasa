@@ -10,7 +10,7 @@ import { prefillEmail, readHandoffEmail, readHandoffName } from "@/features/appl
 import { googleOn } from "@/app/google-sign-in";
 import { SecondFactorStep } from "@/features/auth/SecondFactor";
 import { signInNext } from "@/app/same-site-path";
-import { FormAlert } from "@/ui";
+import { FormAlert, Notice } from "@/ui";
 import { previewOn } from "@/app/site-preview";
 
 type Mode = "signin" | "signup" | "forgot";
@@ -343,10 +343,9 @@ function AuthPage() {
             )}
             {error && <FormAlert ref={errorRef} id="auth-error" tabIndex={-1} className="outline-none">{error}</FormAlert>}
             {notice && (
-              <div ref={noticeRef} tabIndex={-1} role="status" className="twc-notice twc-notice--mint scroll-mt-6 outline-none">
-                <h2 className="twc-notice__title">{notice.title}</h2>
+              <Notice ref={noticeRef} tabIndex={-1} tone="ok" titleAs="h2" title={notice.title} className="scroll-mt-6 outline-none">
                 <p className="text-[15px]">{notice.text}</p>
-              </div>
+              </Notice>
             )}
             {signedUp ? (
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3 max-sm:flex-col max-sm:items-stretch">

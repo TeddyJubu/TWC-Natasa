@@ -13,7 +13,7 @@ import { ownGuestbookQuery, useDecideGuestbookNote, useSetGuestbookVisibility, t
 
 const when = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
-export function GuestbookSection({ userId, approved, applied, no }: { userId: string; approved: boolean; applied: boolean; no: number }) {
+export function GuestbookSection({ userId, approved, applied }: { userId: string; approved: boolean; applied: boolean }) {
   const state = useQuery({ ...ownGuestbookQuery(userId), enabled: approved });
   const decide = useDecideGuestbookNote(userId);
   const visibility = useSetGuestbookVisibility(userId);
@@ -45,10 +45,10 @@ export function GuestbookSection({ userId, approved, applied, no }: { userId: st
   );
 
   return (
-    <Letter id="guestbook" no={no} title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
+    <Letter id="guestbook" title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
       {!approved && <Locked applied={applied} declined={false} />}
       {approved && state.isPending && <p className="text-sm text-app-muted">Loading your Guestbook…</p>}
-      {approved && state.isError && <InlineError message="We couldn’t load your Guestbook." onRetry={() => void state.refetch()} />}
+      {approved && state.isError && <InlineError message="We couldn’t load your Guestbook." onRetry={() => state.refetch()} />}
       {own && !own.open && <p className="text-sm text-app-muted"><LockedWording text={lockedWording("member", "guestbook")} /></p>}
       {own && own.open && (
         <div className="grid gap-5">

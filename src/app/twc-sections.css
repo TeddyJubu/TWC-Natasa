@@ -134,7 +134,6 @@
 .twc-cards > :nth-child(3) { margin-top: 120px; }
 .twc-cards .twc-card { box-shadow: none; overflow: hidden; }
 .twc-card__title { margin: 0; font: 400 clamp(46px, 4.4vw, 66px)/0.86 var(--font-serif); letter-spacing: -0.03em; text-transform: uppercase; }
-.twc-card--dark { background: var(--color-sb-ink); color: var(--color-sb-paper); }
 @media (max-width: 1100px) { .twc-cards { grid-template-columns: 1fr; } .twc-cards > * { margin-top: 0 !important; } }
 
 /* ---- Panel pair (canvas .twc-duo / .twc-panel) ---- */

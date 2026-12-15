@@ -67,7 +67,7 @@ function JoinPay() {
     <StatusPage bare script="step 5 of 5" title="Save your card." intro={`Your plan: ${planName(plan) ?? plan}. Nothing is charged now. Your first payment is taken only when you’re approved, and never before 1 January 2027.`}>
       <form method="post" noValidate onSubmit={(e) => void onSubmit(e)} className="flex w-full max-w-[62ch] flex-col gap-6">
         {quote?.changed && (
-          <Notice title="Please confirm your new price.">
+          <Notice titleAs="h3" title="Please confirm your new price.">
             <p>{quote.changed}</p>
             <p>We haven’t charged you, and your card stays saved. Choose how to pay and save your card again to go on at the new price.</p>
           </Notice>
@@ -78,7 +78,7 @@ function JoinPay() {
             return offer ? { ...o, label: `${o.value === "month" ? "Monthly" : "Yearly"}, ${offer}${/ \(a \d+-month minimum\)$/.exec(o.label)?.[0] ?? ""}` } : o;
           })} />
         <p className="twc-fmono">Founding members’ rates are applied for you. You enter your card on Stripe’s secure page, and can change it later.</p>
-        {failure && <Notice tone="danger" role="alert" title="We couldn’t open the payment page."><p>{failure}</p></Notice>}
+        {failure && <Notice titleAs="h3" tone="danger" role="alert" title="We couldn’t open the payment page."><p>{failure}</p></Notice>}
         <button type="submit" className="twc-btn self-start" disabled={sending}>
           {sending ? "Opening Stripe…" : "Save my card on Stripe"} <Icon name="arrow" className="twc-arrow" />
         </button>

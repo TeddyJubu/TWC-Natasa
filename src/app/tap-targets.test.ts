@@ -154,7 +154,7 @@ describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
   it.each([
     ["app/layout/StatusPages.tsx", /className="twc-inlink twc-hit">\{l\.label\}/], // the 404's Events, Join, Log in (20px)
     ["ui/form.tsx", /<a href=\{`#\$\{targetId\}`\} className="twc-hit"/], // the summary's links to each field (16px)
-    ["ui/form.tsx", /className="twc-hit text-\[13px\][^"]*"\s*>\s*<Count>\{fix\.count\}<\/Count> to fix/], // 45×19
+    ["ui/form.tsx", /className="twc-hit text-\[13px\][^"]*"\s*>\s*<Count inline value=\{fix\.count\} \/> to fix/], // 45×19
     ["features/auth/SecondFactor.tsx", /className="inline-flex min-h-11 items-center[^"]*">\s*\{backup \? "Use my authenticator app" : "Use a backup code instead"\}/], // 169×20 (ADM-11)
   ])("%s carries a 44px target", (file, pattern) => {
     expect(src(file)).toMatch(pattern);
@@ -244,7 +244,7 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
     expect(lexicon).toMatch(/<label className="air-pick [^"]*">\s*<input type="checkbox"/);
     expect(lexicon).toMatch(/<label key=\{c\} className="air-pick /);
     expect(lexicon).toMatch(/"air-link min-w-11 justify-center", ring\)\} onClick=\{\(\) => onChange\(undefined\)\}>Clear</);
-    expect(src("app/layout/app-ui.tsx")).toMatch(/onClick=\{add\.onClick\} className=\{cn\(className, "min-w-11 /);
+    expect(value("../ui/section.css", ".ui-add.twc-hit::after", "inset", false)).toBe("min(0px, calc(50% - 22px))");
   });
 });
 

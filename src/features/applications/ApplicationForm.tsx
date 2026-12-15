@@ -265,11 +265,11 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
   }, [cleared]);
 
   // The message sits at the end of a long form, so move focus to it whenever a new one appears.
-  const alert = React.useRef<HTMLElement>(null);
+  const alert = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (failure) alert.current?.focus();
   }, [failure]);
-  const summary = React.useRef<HTMLElement>(null);
+  const summary = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (attempt) summary.current?.focus();
   }, [attempt]);
@@ -369,7 +369,7 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
             <legend className="twc-label mb-4">Community guidelines</legend>
             <div className="flex flex-col gap-4">{GUIDELINES.map((guideline) => <Check key={guideline} name="guidelines" value={guideline} label={guideline} required />)}</div>
           </fieldset>
-          <Notice title="Privacy and membership">
+          <Notice titleAs="h3" title="Privacy and membership">
             <p>We use submitted information to review applications, communicate with applicants, and manage community programs and events.</p>
             <p>Private information is not intentionally published. Information you choose to share in member groups or at events may be visible to other participants. The collective may moderate spaces and decline or remove participation when needed to protect the community.</p>
           </Notice>
@@ -385,7 +385,7 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
           <Check name="final-confirmation" className="bg-sb-cream p-[18px]" label="By submitting, I confirm that I have read, understood, and agreed to the permissions, statements, and community guidelines in this application." required />
           <ErrorSummary ref={summary} id="application-errors" errors={errors} className="scroll-mt-44 outline-none" />
           {failure && (
-            <Notice ref={alert} tabIndex={-1} role="alert" tone="danger" title={failure.kind === "send" ? "We couldn’t send that yet" : failure.kind === "refused" ? "We couldn’t send that" : "One more thing"} className="scroll-mt-28 outline-none">
+            <Notice titleAs="h3" ref={alert} tabIndex={-1} role="alert" tone="danger" title={failure.kind === "send" ? "We couldn’t send that yet" : failure.kind === "refused" ? "We couldn’t send that" : "One more thing"} className="scroll-mt-28 outline-none">
               <p>{failure.message}</p>
               {/* A second submit button: Retry re-reads and re-validates the form as it is now. */}
               {failure.kind === "send" && <button type="submit" {...pending} className={`twc-btn twc-btn--sm self-start ${pending.className}`}>Retry</button>}

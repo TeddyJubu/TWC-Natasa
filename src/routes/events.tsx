@@ -136,7 +136,7 @@ function GatheringsPage() {
   const pending = calendarView ? grid.isPending : list.isPending;
   // The loader's failure draws the error at once (the server's HTML too, whatever the query's own state there) until a read brings the page its data.
   const error = !!loaded?.failed || (calendarView ? grid.isError : list.isError);
-  const retry = () => void (calendarView ? grid.refetch() : list.refetch());
+  const retry = () => (calendarView ? grid.refetch() : list.refetch()); // its promise, so Try again stays busy until the read settles
   const searching = !!(search.category || search.q);
   // The past is Cal's and the events kept from before it, which need no Cal: they show while it is down (the club's only, not another business's).
   const pastTab = !calendarView && tab === "past";
@@ -224,7 +224,7 @@ function GatheringsPage() {
                 <LoadMore shown={events.length} total={first?.total ?? 0} busy={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} />
               </>
             )}
-          {list.isFetchNextPageError && <ErrorBanner message="We couldn’t load more events." onRetry={() => void list.fetchNextPage()} />}
+          {list.isFetchNextPageError && <ErrorBanner message="We couldn’t load more events." onRetry={() => list.fetchNextPage()} />}
         </section>
 
         {feed && (
