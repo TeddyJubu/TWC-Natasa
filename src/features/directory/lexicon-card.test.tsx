@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { EmptySeatCard, LexiconCard } from "./LexiconCard";
+import { forgetPointer } from "./pointer-track";
 import { LexiconProfile } from "./LexiconProfile";
 import { meTooLine, youBothLine } from "./lexicon-text";
 import type { LexiconCard as Card } from "./lexicon-shape";
@@ -18,7 +19,12 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 if (!("PointerEvent" in window)) {
   class PointerEvent extends MouseEvent {
     pointerType: string;
-    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerType = init.pointerType ?? ""; }
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerType = init.pointerType ?? "";
+      // jsdom's MouseEvent has no movement either: an enter without history reads it.
+      for (const k of ["movementX", "movementY"] as const) Object.defineProperty(this, k, { value: init[k] ?? 0 });
+    }
   }
   Object.assign(window, { PointerEvent });
 }
@@ -208,6 +214,25 @@ describe("LexiconCard back and turning over", () => {
     fireEvent.pointerMove(card, { pointerType: "mouse", clientX: 40, clientY: 40 }); // the same crossing's move
     act(() => { vi.advanceTimersByTime(500); });
     expect(card.hasAttribute("data-flipped")).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("on a fresh page, the first crossing onto a card turns it; a card drawn under the resting pointer waits", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
+    forgetPointer(); // no move seen yet
+    const crossed = cardOf(lexMember);
+    fireEvent.pointerEnter(crossed, { pointerType: "mouse", clientX: 40, clientY: 40, movementX: 6, movementY: 0 });
+    fireEvent.pointerMove(crossed, { pointerType: "mouse", clientX: 40, clientY: 40, movementX: 6, movementY: 0 });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(crossed.hasAttribute("data-flipped")).toBe(true);
+    cleanup();
+
+    forgetPointer();
+    const drawn = cardOf(lexMember);
+    fireEvent.pointerEnter(drawn, { pointerType: "mouse", clientX: 40, clientY: 40 }); // a boundary event: no movement
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(drawn.hasAttribute("data-flipped")).toBe(false);
     vi.unstubAllGlobals();
   });
 

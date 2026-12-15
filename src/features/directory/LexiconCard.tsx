@@ -16,6 +16,7 @@ import { PROMPTS } from "@/features/lexicon/prompts";
 import { tierHas } from "@/features/membership/plans";
 import type { BadgeId } from "@/features/badges/rules";
 import { ButtonLink, Img, Photo } from "@/ui";
+import { enteredMoving } from "./pointer-track";
 
 
 export type CardVersion = "member" | "visitor";
@@ -83,15 +84,6 @@ export function FullStar() {
 }
 
 const hoverQuery = "(hover: hover) and (pointer: fine)";
-/** Where the mouse last moved on the page (one listener for every card), so an enter can tell a pointer that crossed
- *  into a card from one the card came to (drawn or scrolled under it). Null until the mouse first moves. */
-let lastPointer: { x: number; y: number } | null = null;
-let tracking = false;
-function trackPointer() {
-  if (tracking) return;
-  tracking = true;
-  document.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") lastPointer = { x: e.clientX, y: e.clientY }; }, { capture: true, passive: true });
-}
 
 /** One member's card, front and back. */
 export function LexiconCard({ card, version = "member", lead = false, headingLevel = 3, badges, className }: LexiconCardProps) {
@@ -104,7 +96,6 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
   // spot. That card turns only once the pointer moves on it, so it never spins by itself; one the pointer crosses into
   // turns on the enter.
   const enteredAt = React.useRef<{ x: number; y: number } | null>(null);
-  React.useEffect(trackPointer, []);
   const H = headingLevel === 2 ? "h2" : "h3";
   // The gold ribbon and the promotion line come with Business benefits, Nonprofit included (§2, Tiers §1).
   const business = tierHas(card.tier, "goldRibbon");
@@ -149,9 +140,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
       onPointerEnter={noBack ? undefined : (e) => {
         enteredAt.current = null;
         if (e.pointerType !== "mouse") return;
-        // The enter comes before the move that carried the pointer in, so `lastPointer` is still where it was before.
-        const was = lastPointer;
-        if (was && (was.x !== e.clientX || was.y !== e.clientY)) hover(true)(e);
+        if (enteredMoving(e)) hover(true)(e);
         else enteredAt.current = { x: e.clientX, y: e.clientY };
       }}
       onPointerMove={noBack ? undefined : (e) => {
