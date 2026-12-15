@@ -1,8 +1,9 @@
 // The canvas program's facts for a real event (docs/design-canvas/, EVENTS + EV_FIELD). Cal stores no
 // constellation, so it is read from what the admin wrote, and an event that doesn't say gets no tag.
 import { queensOptions } from "@/features/applications/schema";
-import { byEventDay, isFull, placeText } from "@/features/cal/event-state";
-import type { CalEvent, EventMode } from "@/features/cal/types";
+import { isFull, placeText } from "@/features/cal/event-state";
+import { ticketsOnSale, ticketsSoon, type CalEvent, type EventMode } from "@/features/cal/types";
+import { dayKey } from "@/features/cal/time";
 import { CONSTELLATIONS } from "./constellations";
 
 const PLACES = CONSTELLATIONS.map((c) => {
@@ -65,14 +66,43 @@ export function programRow(e: CalEvent): ProgramRow {
   };
 }
 
-export type ProgramDay = { key: string; events: CalEvent[] };
+/** A program card's facts (canvas `evCards`): its date as the card stacks it, its constellation's short name, its hours,
+ *  and the foot's one word. Every card opens the event's own page, where the RSVP is. */
+export type ProgramCard = ProgramRow & { day: string; short?: string; hours: string; go: string };
 
-/** The events on a calendar page: Sunday-first weeks, only those with an event, each event on its day in its own zone.
- *  `wide` marks the weekdays with an event anywhere; the others are drawn as slivers. */
-export function programWeeks(events: CalEvent[]): { wide: boolean[]; weeks: ProgramDay[][] } {
-  const byDay = byEventDay(events);
-  const wide = [0, 1, 2, 3, 4, 5, 6].map((d) => [...byDay.keys()].some((key) => new Date(key).getUTCDay() === d));
-  const shift = (key: string, days: number) => new Date(Date.parse(key) + days * 86_400_000).toISOString().slice(0, 10);
-  const sundays = [...new Set([...byDay.keys()].map((key) => shift(key, -new Date(key).getUTCDay())))].sort();
-  return { wide, weeks: sundays.map((sunday) => wide.map((_, d) => ({ key: shift(sunday, d), events: byDay.get(shift(sunday, d)) ?? [] }))) };
+const clock = (iso: string, timeZone: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(iso)).replace(/\s?([AP]M)$/, (_, m: string) => ` ${m.toLowerCase()}`);
+
+/** "7:00–9:00 pm", "10:00 am–1:00 pm", the start alone when it has no later end, and the end's day when it ends on
+ *  another one in its own zone ("9:00 am–Sun 15 Dec, 5:00 pm"), as the event page's `formatRange` does. */
+export function hoursOf(e: Pick<CalEvent, "startTime" | "endTime" | "timeZone">): string {
+  const from = clock(e.startTime, e.timeZone);
+  if (!(Date.parse(e.endTime) > Date.parse(e.startTime))) return from;
+  const to = clock(e.endTime, e.timeZone);
+  if (dayKey(e.startTime, e.timeZone) !== dayKey(e.endTime, e.timeZone)) {
+    const day = new Intl.DateTimeFormat("en-GB", { timeZone: e.timeZone, weekday: "short", day: "numeric", month: "short" }).format(new Date(e.endTime)).replace(",", "");
+    return `${from}–${day}, ${to}`;
+  }
+  const [fromTime, fromHalf] = from.split(" ");
+  return fromHalf === to.split(" ")[1] ? `${fromTime}–${to}` : `${from}–${to}`;
+}
+
+/** The foot's word, as the event page's RSVP panel answers (`rsvp.tsx`): tickets sold on the site are bought there;
+ *  a ticketed event not yet on sale (and not paid at the door) takes no RSVP and has no waitlist, so it says Details. */
+function goOf(e: CalEvent): { go: string; ticketed: boolean } {
+  if (e.status === "CANCELLED") return { go: "Details", ticketed: false };
+  // Sold out: checkout refuses a new ticket, so the card doesn't offer one.
+  if (ticketsOnSale(e.access)) return { go: isFull(e) ? "Details" : "Tickets", ticketed: true };
+  if (ticketsSoon(e.access)) return { go: "Details", ticketed: true };
+  return { go: isFull(e) ? "Waitlist" : "RSVP", ticketed: false };
+}
+
+export function programCard(e: CalEvent): ProgramCard {
+  const r = programRow(e), con = constellationOf(e), { go, ticketed } = goOf(e);
+  const month = new Intl.DateTimeFormat("en-US", { timeZone: e.timeZone, month: "short" }).format(new Date(e.startTime));
+  return {
+    ...r, day: `${r.date} ${month}`, short: con === "all" ? "All" : con?.short, hours: hoursOf(e), go,
+    // A ticketed event's page has no waitlist, so the card doesn't send her to one: a full one is simply sold out.
+    note: ticketed && r.note !== "Cancelled" ? (isFull(e) ? "Sold out" : null) : r.note,
+  };
 }
