@@ -26,7 +26,7 @@ const TIERS: Tier[] = [
       ["Basic profile: name, photo, business", <>Your card shows your name, your photo and your business; <Link to="/account">your account</Link> is where you set them.</>],
       ["One free Coffee Connection or happy hour, by member invite", <>A member invites you to your first one, free with an RSVP, and you pay only for your drinks; see <Link to="/events">what’s coming up</Link>.</>],
       ["Workshops and panels at guest price", <>Pay the guest price for <Link to="/events">any panel or workshop</Link> that’s open to guests.</>],
-      [`Headshot at 67 West, ${usd(PRICE.headshot)}`, <>Your portrait, professionally done at 67 West St, Greenpoint: <Link to="/account" hash="headshot">ask for a session</Link> in your account.</>],
+      [`Headshot at 67 West, ${usd(PRICE.headshot)}`, <>Your portrait, professionally done at 67 West St, Greenpoint: <Link to="/contact">ask us</Link> for a session.</>],
     ] },
   { n: "Member", field: "twc-arch--blush", k: "Belong", p: usd(PRICE.member.year),
     s: "per year", cta: "Become a Member", plan: "member",

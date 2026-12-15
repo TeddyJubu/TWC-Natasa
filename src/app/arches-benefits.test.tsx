@@ -22,7 +22,7 @@ const LINES: Record<string, [line: string, links: [words: string, href: string][
     ["Basic profile: name, photo, business", [["your account", "/account"]]],
     ["One free Coffee Connection or happy hour, by member invite", [["what’s coming up", "/events"]]],
     ["Workshops and panels at guest price", [["any panel or workshop", "/events"]]],
-    ["Headshot at 67 West, $20", [["ask for a session", "/account#headshot"]]],
+    ["Headshot at 67 West, $20", [["ask us", "/contact"]]], // a newsletter-only Guest has no approved account to book from
   ],
   Member: [
     ["Full profile and card in the directory", [["Fill in your profile", "/account"]]],
