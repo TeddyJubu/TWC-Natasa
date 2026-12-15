@@ -3,12 +3,10 @@
 // next Compose, or the next Forward of that message, as replies are kept. The outcome is said in words, and a sent
 // message is never offered again.
 import * as React from "react";
-import { cn, SelectControl } from "@/index";
-import { fieldClass } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { postedAt } from "@/features/feed/format";
-import { Button, Dialog, DialogClose, Icon } from "@/ui";
+import { Button, Dialog, DialogClose, Field, Icon, Input, Notice, Select, Textarea } from "@/ui";
 import { addressParts, badAddresses, notAddresses } from "./addresses";
 import { person } from "./people";
 import { senderName } from "./senders";
@@ -18,7 +16,10 @@ import { useComposeMail, useForwardMail } from "./queries";
 import { errorWords, forwardWords, sentWords } from "./words";
 
 type Field = keyof ComposeDraft;
-const label = "text-[13px] font-semibold text-ink";
+/** What a send said, and whether it went out whole (every address reached, the Sent copy in place). */
+type Outcome = { text: string; whole: boolean };
+const outcomeOf = (words: (r: never) => string) => (r: { copied: boolean; missed?: string[] }): Outcome =>
+  ({ text: words(r as never), whole: r.copied && !r.missed?.length });
 
 /** The fields' own errors, in the order they are on screen: the first one gets the focus. */
 function check(draft: ComposeDraft, forward: boolean): Partial<Record<Field, string>> {
@@ -42,7 +43,7 @@ export function ComposeDialog({ what, senders, kept, onDirty, onClose }: {
   const [draft, setDraft] = React.useState<ComposeDraft>(kept ?? EMPTY_DRAFT);
   const from = senders.includes(draft.from) ? draft.from : (senders[0] ?? "");
   const [wrong, setWrong] = React.useState<Partial<Record<Field, string>>>({});
-  const [done, setDone] = React.useState<string | null>(null);
+  const [done, setDone] = React.useState<Outcome | null>(null);
   const asking = React.useRef(false);
   const compose = useComposeMail();
   const pass = useForwardMail();
@@ -74,15 +75,13 @@ export function ComposeDialog({ what, senders, kept, onDirty, onClose }: {
     if (first) { document.getElementById(`mail-compose-${first}`)?.focus(); return; }
     const copies = draft.cc.trim() ? { cc: draft.cc.trim() } : {};
     const sent = what.kind === "forward"
-      ? pass.mutateAsync({ id: what.id, to: draft.to.trim(), ...copies, text: draft.text }).then(forwardWords)
-      : compose.mutateAsync({ ...(from && from !== senders[0] ? { from } : {}), to: draft.to.trim(), ...copies, subject: draft.subject, text: draft.text }).then(sentWords);
+      ? pass.mutateAsync({ id: what.id, to: draft.to.trim(), ...copies, text: draft.text }).then(outcomeOf(forwardWords))
+      : compose.mutateAsync({ ...(from && from !== senders[0] ? { from } : {}), to: draft.to.trim(), ...copies, subject: draft.subject, text: draft.text }).then(outcomeOf(sentWords));
     sent.then(setDone, () => undefined);
   };
-  const field = (id: Field) => ({
-    id: `mail-compose-${id}`, value: draft[id], onChange: set(id), className: fieldClass,
-    "aria-invalid": wrong[id] ? true : undefined, "aria-describedby": wrong[id] ? `mail-compose-${id}-error` : undefined,
-  });
-  const fieldError = (id: Field) => wrong[id] && <p id={`mail-compose-${id}-error`} className="text-[13px] text-danger">{wrong[id]}</p>;
+  // Each field's error is said by the field itself as the focus lands on the first one: no second announcement.
+  const box = (id: Field) => ({ id: `mail-compose-${id}`, error: wrong[id], announce: false });
+  const value = (id: Field) => ({ value: draft[id], onChange: set(id) });
   const title = forward ? `Forward “${what.subject}”` : "New message";
   return (
     <Dialog
@@ -101,44 +100,39 @@ export function ComposeDialog({ what, senders, kept, onDirty, onClose }: {
           </>
         )}
     >
-      {done ? <p role="status" className="text-[15px] text-ink">{done}</p> : (
+      {done ? <Notice tone={done.whole ? "ok" : "info"} icon={done.whole ? "check" : "circle-alert"} role="status">{done.text}</Notice> : (
         <>
           {!forward && senders.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <span id="mail-compose-from-label" className={label}>From</span>
-              {senders.length > 1
-                ? (
-                  <SelectControl id="mail-compose-from" aria-labelledby="mail-compose-from-label" aria-describedby="mail-compose-from-name" className={cn(fieldClass, "[&>span]:min-w-0 [&>span]:truncate")} value={from}
-                    icon={(a) => <ClubMark address={a} />} onValueChange={(next) => setDraft((d) => ({ ...d, from: next }))}>
+            senders.length > 1
+              ? (
+                <Field id="mail-compose-from" label="From" hint={`It goes out as “${senderName(from)}”.`}>
+                  <Select value={from} icon={(a) => <ClubMark address={a} />} onValueChange={(next) => setDraft((d) => ({ ...d, from: next }))}>
                     {senders.map((a) => <option key={a} value={a}>{a}</option>)}
-                  </SelectControl>
-                )
-                : <p className="flex items-center gap-2 text-[15px] text-ink"><ClubMark address={from} />{from}</p>}
-              <p id="mail-compose-from-name" className="text-[13px] text-air-muted">It goes out as “{senderName(from)}”.</p>
-            </div>
+                  </Select>
+                </Field>
+              )
+              : (
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-[13px] font-semibold text-ink">From</p>
+                  <p className="flex items-center gap-2 text-[15px] text-ink"><ClubMark address={from} />{from}</p>
+                  <p className="twc-hint">It goes out as “{senderName(from)}”.</p>
+                </div>
+              )
           )}
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="mail-compose-to" className={label}>To</label>
-            <input {...field("to")} autoComplete="off" inputMode="email" required placeholder="name@example.com, another@example.com" className={cn(fieldClass, "text-ellipsis")} />
-            {fieldError("to")}
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="mail-compose-cc" className={label}>Cc</label>
-            <input {...field("cc")} autoComplete="off" inputMode="email" />
-            {fieldError("cc")}
-          </div>
+          <Field {...box("to")} label="To">
+            <Input {...value("to")} autoComplete="off" inputMode="email" required placeholder="name@example.com, another@example.com" className="text-ellipsis" />
+          </Field>
+          <Field {...box("cc")} label="Cc">
+            <Input {...value("cc")} autoComplete="off" inputMode="email" />
+          </Field>
           {!forward && (
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="mail-compose-subject" className={label}>Subject</label>
-              <input {...field("subject")} maxLength={300} required />
-              {fieldError("subject")}
-            </div>
+            <Field {...box("subject")} label="Subject">
+              <Input {...value("subject")} maxLength={300} required />
+            </Field>
           )}
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="mail-compose-text" className={label}>{forward ? "Your note (optional)" : "Message"}</label>
-            <textarea {...field("text")} rows={8} maxLength={10_000} required={!forward} className={cn(fieldClass, "min-h-40")} />
-            {fieldError("text")}
-          </div>
+          <Field {...box("text")} label={forward ? "Your note (optional)" : "Message"}>
+            <Textarea {...value("text")} rows={8} maxLength={10_000} required={!forward} className="min-h-40" />
+          </Field>
         </>
       )}
     </Dialog>
