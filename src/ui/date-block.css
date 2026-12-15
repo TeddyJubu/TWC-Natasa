@@ -1,0 +1,9 @@
+/* DateBlock (src/ui/date-block.tsx): as wide as its column, 72px at least, the day in proportion */
+@layer components {
+.ui-date { container-type: inline-size; display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; align-self: start; gap: 3px; width: 100%; min-width: 72px; aspect-ratio: 1; background: var(--color-sb-cream); color: var(--color-sb-ink); text-transform: uppercase; transition: background-color var(--ui-dur) var(--ui-ease); }
+.ui-date--lime { background: var(--color-sb-lime); }
+.ui-date--grey { background: var(--color-sb-grey); }
+.ui-date small { font: 500 9.5px var(--font-plex); letter-spacing: 0.1em; }
+.ui-date b { font: 400 47.5cqi/0.85 var(--font-serif); letter-spacing: -0.02em; }
+@media (prefers-reduced-motion: reduce) { .ui-date { transition: none; } }
+}

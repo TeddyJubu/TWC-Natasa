@@ -4,6 +4,7 @@ import { Arches } from "@/app/canvas/Arches";
 import { Letter } from "@/app/canvas/Letter";
 import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
 import { EVENTS, FOUNDING, INCLUDES, PAYMENT } from "@/features/membership/tiers-spec";
+import { FactsTable } from "@/ui";
 
 const TITLE = "Membership — The Women’s Collective";
 const DESCRIPTION = `Guest is free. Member is ${usd(PRICE.member.month)} a month for your own constellation, Business ${usd(PRICE.business.month)} a month for every constellation, plus a Nonprofit rate. Paid membership starts ${PAID_FROM}.`;
@@ -29,19 +30,6 @@ const JOIN_STEPS = [
   { field: "twc-c-sky", title: "Welcome", text: "Every application is read by a person. We reply by email; once you’re approved, your member card, events and the members’ directory open to you." },
 ];
 
-/** On a phone each row stacks: its name, then one line per tier, labelled by `data-col` (.twc-ptable). The explicit roles
- *  keep it a table for screen readers there, since `display` other than a table's drops them in some browsers. */
-function Table({ labelledBy, head, rows }: { labelledBy: string; head: string[]; rows: string[][] }) {
-  return (
-    <table role="table" aria-labelledby={labelledBy} className="twc-ptable">
-      <thead role="rowgroup"><tr role="row">{head.map((h) => <th key={h} role="columnheader" scope="col">{h}</th>)}</tr></thead>
-      <tbody role="rowgroup">{rows.map(([first, ...rest]) => (
-        <tr key={first} role="row"><th role="rowheader" scope="row">{first}</th>{rest.map((c, i) => <td key={head[i + 1]} role="cell" data-col={head[i + 1]}>{c}</td>)}</tr>
-      ))}</tbody>
-    </table>
-  );
-}
-
 function Facts({ id, title, items }: { id: string; title: string; items: string[] }) {
   return (
     <section aria-labelledby={id} className="twc-sec twc-sec--tight">
@@ -64,12 +52,12 @@ function MembershipPage() {
         </section>
         <section className="twc-sec twc-sec--tight">
           <h2 id="includes-title" className="twc-h3 mb-5">What each tier includes</h2>
-          <Table labelledBy="includes-title" head={["What she gets", "Guest", "Member", "Business"]} rows={INCLUDES} />
+          <FactsTable labelledBy="includes-title" head={["What she gets", "Guest", "Member", "Business"]} rows={INCLUDES} />
           <p className="mt-4 text-[15px] text-sb-muted">Nonprofit: {usd(PRICE.nonprofit.year)} a year, with proof of status; gets Business benefits.</p>
         </section>
         <section className="twc-sec twc-sec--tight">
           <h2 id="events-title" className="twc-h3 mb-5">Events: included or ticketed</h2>
-          <Table labelledBy="events-title" head={["Event", "Members", "Guests"]} rows={EVENTS} />
+          <FactsTable labelledBy="events-title" head={["Event", "Members", "Guests"]} rows={EVENTS} />
         </section>
         <Facts id="founding-title" title="Founding members and upgrades" items={FOUNDING} />
         <Facts id="payment-title" title="Payment rules" items={PAYMENT} />

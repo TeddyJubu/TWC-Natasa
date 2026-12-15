@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } from "@ui-sdk/react/drawer";
 import { Menu, MenuContent, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
-import { cn, initials, SelectControl } from "@/index";
+import { cn, SelectControl } from "@/index";
 import { linkClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
@@ -26,7 +26,7 @@ import { draftKey, hasWords, type ComposeDraft, type ComposeWhat, type Source } 
 import { useBelowXl, useFitToScreen, useNarrow } from "./narrow";
 import { shortAddress } from "./senders";
 import { ClubMark } from "./ClubMark";
-import { BackButton, Count, Tab, TabList, TabPanel, Tabs } from "@/ui";
+import { Avatar, BackButton, Changing, Tab, TabList, TabPanel, Tabs } from "@/ui";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const when = (iso: string) => (iso ? postedAt(iso) : "");
@@ -109,14 +109,14 @@ export function MailPanel() {
       {outcome && <p role="status" className="text-sm text-ink">{outcome}</p>}
       {data === undefined
         ? overview.isError
-          ? <InlineError message={errorWords(overview.error)} onRetry={() => void overview.refetch()} />
+          ? <InlineError message={errorWords(overview.error)} onRetry={() => overview.refetch()} />
           : <p role="status" className="py-4 text-sm text-app-muted">Loading mail…</p>
         : !data.connected
           ? <Connect overview={data} />
           : (
             <>
               <Connection overview={data} />
-              {overview.isError && <InlineError message={errorWords(overview.error)} onRetry={() => void overview.refetch()} />}
+              {overview.isError && <InlineError message={errorWords(overview.error)} onRetry={() => overview.refetch()} />}
               <MailApp overview={data} state={state} />
             </>
           )}
@@ -293,7 +293,7 @@ function BoxButton({ box, count, here, onPick }: { box: (typeof BOXES)[number]; 
       <span className="flex-1 truncate group-data-[collapsed]/nav:sr-only">{box.label}</span>
       {unread > 0 && (
         <span className="text-xs font-semibold text-ink tabular-nums group-data-[collapsed]/nav:sr-only">
-          <span aria-hidden><Count value={unread} /></span><span className="sr-only">, {unread} unread</span>
+          <span aria-hidden><Changing value={unread} roll>{unread}</Changing></span><span className="sr-only">, {unread} unread</span>
         </span>
       )}
     </button>
@@ -340,7 +340,7 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
         <h2 className="min-w-0 flex-1 truncate font-display text-[26px]/[1.1] text-ink">{title}</h2>
         <TabList label="Show" size="compact">
           <Tab value="all">All</Tab>
-          <Tab value="unread" label={unread > 0 ? `Unread (${unread})` : undefined}>Unread{unread > 0 && <>{" ("}<Count value={unread} />)</>}</Tab>
+          <Tab value="unread" label={unread > 0 ? `Unread (${unread})` : undefined}>Unread{unread > 0 && <>{" ("}<Changing value={unread} roll>{unread}</Changing>)</>}</Tab>
         </TabList>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b border-air-rule px-4 py-3 max-lg:px-0">
@@ -453,7 +453,7 @@ function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar
     )}>
       <button type="button" data-row={m.id} tabIndex={tabbable ? 0 : -1} aria-current={selected ? "true" : undefined} onFocus={onFocus} onClick={onOpen}
         className={cn("flex w-full items-start gap-3 py-3 pr-12 pl-4 text-left max-lg:pr-9 max-lg:pl-0", ring, "focus-visible:-outline-offset-2")}>
-        <span aria-hidden className="air-avatar">{initials(face)}</span>
+        <Avatar size="md" name={face} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">
             <span className={cn("min-w-0 flex-1 truncate text-sm text-ink", m.unread ? "font-semibold" : "font-normal")}>

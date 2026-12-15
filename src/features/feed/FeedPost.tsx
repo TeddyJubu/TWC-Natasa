@@ -3,7 +3,8 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { askConfirm } from "@/app/layout/confirm";
-import { cn, initials } from "@/index";
+import { cn } from "@/index";
+import { Avatar, Flag } from "@/ui";
 import { fieldClass, ring } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { errorMessage } from "@/features/account/helpers";
@@ -15,15 +16,6 @@ import type { FeedAuthor, FeedPost as Post, FeedReply } from "./queries";
 
 /** Replies shown before "Show all". */
 const FOLDED = 2;
-
-/** A member's round avatar (the canvas's .av): her portrait, or initials on lime, never a stand-in photo. Decorative: her name is beside it. */
-export function MiniStamp({ name, image, size }: { name: string; image?: string; size?: "s" | "l" | "xl" }) {
-  return (
-    <span aria-hidden className={cn("air-ms", size && `air-ms--${size}`)}>
-      {image ? <img src={image} alt="" loading="lazy" /> : <i>{initials(name)}</i>}
-    </span>
-  );
-}
 
 /** Her name, linked to her member page when she has one and the reader may open it. */
 function Name({ author }: { author: FeedAuthor }) {
@@ -72,7 +64,7 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
   return (
     <article ref={self} tabIndex={-1} className={cn("air-entry", ring)} aria-label={`${kind.label} from ${post.author.name}`}>
       <header className="air-entry-h">
-        <MiniStamp name={post.author.name} image={post.author.image} />
+        <Avatar name={post.author.name} src={post.author.image} />
         <div className="air-entry-who">
           <Name author={post.author} />
           <p className="air-entry-meta">
@@ -81,7 +73,7 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
             <span className="air-entry-when">{post.author.neighborhood && `${post.author.neighborhood} · `}<When iso={post.createdAt} /></span>
           </p>
         </div>
-        <span className="twc-flag">{kind.label}</span>
+        <Flag>{kind.label}</Flag>
         {post.canDelete && (
           <button type="button" onClick={deletePost} disabled={remove.isPending} aria-label="Delete this post" className={cn("air-icon-btn air-icon-btn--sm", ring)}>
             <Icon name="trash" className="size-4" />
@@ -160,7 +152,7 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
         <ul aria-label={`Replies to ${post.author.name}`} className="grid gap-2">
           {shown.map((r) => (
             <li key={r.id} className="air-reply">
-              <MiniStamp name={r.author.name} image={r.author.image} size="s" />
+              <Avatar name={r.author.name} src={r.author.image} size="sm" />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px]"><Name author={r.author} /><span className="air-entry-meta air-reply-meta">{r.author.neighborhood && `${r.author.neighborhood} · `}<When iso={r.createdAt} /></span></p>
                 <p className="air-reply-b">{r.body}</p>

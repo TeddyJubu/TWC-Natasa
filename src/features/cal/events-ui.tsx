@@ -9,7 +9,7 @@ import { ACCESS_TAG, RSVP_PLACE_NAME, type CalEvent, type EventMode } from "./ty
 import { CancelledBadge, CategoryChip, DateTimeText, EndedBadge, StatusBadge } from "./ui";
 import { linkIn } from "./link-in";
 import { useToast } from "./use-toast";
-import { BackLink, Count, FilterPills, ShowMore } from "@/ui";
+import { BackLink, Changing, Chip, Empty, FilterPills, Img, ShowMore, Skeleton } from "@/ui";
 
 export function EventStatus({ event }: { event: CalEvent }) {
   if (event.status === "CANCELLED") return <CancelledBadge />;
@@ -93,21 +93,9 @@ export function EventsSearch({ value, onChange }: { value?: string; onChange: (q
   );
 }
 
-/**
- * The cover from our own origin (`coverSrc`). One that failed shows `fallback`, including a failure before hydration,
- * when React wasn't there yet to hear the error event.
- */
-export function CoverImage({ event, className, fallback = null }: { event: Pick<CalEvent, "coverSrc">; className?: string; fallback?: React.ReactNode }) {
-  const src = event.coverSrc;
-  const [failed, setFailed] = React.useState<string | null>(null);
-  if (!src || failed === src) return <>{fallback}</>;
-  return (
-    <img
-      src={src} alt="" loading="lazy" className={cn("object-cover", className)} onError={() => setFailed(src)}
-      ref={(img) => { if (img?.complete && !img.naturalWidth) setFailed(src); }}
-    />
-  );
-}
+/** The cover from our own origin (`coverSrc`), or `fallback` when there is none or it doesn't come. */
+export const CoverImage = ({ event, className, fallback }: { event: Pick<CalEvent, "coverSrc">; className?: string; fallback?: React.ReactNode }) =>
+  <Img src={event.coverSrc} alt="" loading="lazy" className={cn("object-cover", className)} fallback={fallback} />;
 
 const eventLink = (event: CalEvent, business?: string) => ({
   to: "/events/$slug" as const, params: { slug: event.slug }, ...(business ? { search: { business } } : {}),
@@ -116,7 +104,7 @@ const eventLink = (event: CalEvent, business?: string) => ({
 export function SpotsLeft({ event }: { event: CalEvent }) {
   const left = spotsLeft(event);
   if (left === null) return null;
-  return <span className="twc-chip twc-chip--ring">{left === 1 ? "1 spot left" : `${left} spots left`}</span>;
+  return <Chip look="tag" tone="outline">{left === 1 ? "1 spot left" : `${left} spots left`}</Chip>;
 }
 
 /**
@@ -141,11 +129,11 @@ export function EventList({ events, business, going }: { events: CalEvent[]; bus
             </h3>
             {(e.category || e.access || e.status === "CANCELLED" || isEnded(e) || isFull(e) || spotsLeft(e) !== null || elsewhere || going?.has(e.uid)) && (
               <div className="twc-ev__tags">
-                {going?.has(e.uid) && <span className="twc-chip bg-sb-ink text-sb-paper">You’re going</span>}
+                {going?.has(e.uid) && <Chip look="tag" tone="ok">You’re going</Chip>}
                 {e.category && <CategoryChip category={e.category} />}
-                {e.access && <span className="twc-chip twc-chip--ring">{ACCESS_TAG[e.access.kind]}</span>}
+                {e.access && <Chip look="tag" tone="outline">{ACCESS_TAG[e.access.kind]}</Chip>}
                 <EventStatus event={e} />
-                {elsewhere && <span className="twc-chip twc-chip--ring">{`RSVP on ${RSVP_PLACE_NAME[elsewhere.place]}`}</span>}
+                {elsewhere && <Chip look="tag" tone="outline">{`RSVP on ${RSVP_PLACE_NAME[elsewhere.place]}`}</Chip>}
                 <SpotsLeft event={e} />
               </div>
             )}
@@ -159,28 +147,15 @@ export function EventList({ events, business, going }: { events: CalEvent[]; bus
   );
 }
 
-export function EmptyState({ title, children }: { title: string; children?: React.ReactNode }) {
-  return (
-    <div className="flex flex-col items-start gap-2 border-t border-sb-ink bg-sb-cream px-6 py-8">
-      <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">{title}</p>
-      {children && <div className="text-sb-ink">{children}</div>}
-    </div>
-  );
-}
+export const EmptyState = ({ title, children }: { title: string; children?: React.ReactNode }) => <Empty icon="calendar-days" title={title}>{children}</Empty>;
 
-/** Rows, like the list that arrives: three stone strips the height of a programme row. */
-export function EventsSkeleton() {
-  return (
-    <div role="status" aria-label="Loading events" className="flex flex-col gap-3">
-      {[0, 1, 2].map((i) => <div key={i} className="h-28 bg-sb-cream motion-safe:animate-pulse" />)}
-    </div>
-  );
-}
+/** Three strips the height of a programme row, where the list arrives. */
+export const EventsSkeleton = () => <Skeleton shape="strip" label="Loading events" />;
 
 export function LoadMore({ onClick, busy, shown, total }: { onClick: () => void; busy: boolean; shown: number; total: number }) {
   if (shown >= total) return null;
   return (
-    <ShowMore className="pt-4" busy={busy} onClick={onClick} note={<>Showing <Count value={shown} /> of {total}</>} />
+    <ShowMore className="pt-4" busy={busy} onClick={onClick} note={<>Showing <Changing value={shown} roll>{shown}</Changing> of {total}</>} />
   );
 }
 
@@ -200,7 +175,7 @@ export function EventsWidget({ events }: { events: CalEvent[] }) {
               {e.title}<span className="sr-only"> (opens in a new tab)</span>
             </a>
             <EventStatus event={e} />
-            {e.access && <span className="twc-chip twc-chip--ring">{ACCESS_TAG[e.access.kind]}</span>}
+            {e.access && <Chip look="tag" tone="outline">{ACCESS_TAG[e.access.kind]}</Chip>}
             <EventDateTime event={e} />
             {where && <EventLocation location={where} />}
           </li>
@@ -229,7 +204,7 @@ export function EventHero({ event, membersOnly, children }: { event: CalEvent; m
           <div className="mb-4 flex flex-wrap items-center gap-2 max-sm:empty:hidden">
             {event.category && <CategoryChip category={event.category} />}
             <EventStatus event={event} />
-            {membersOnly && <span className="twc-chip">Members only</span>}
+            {membersOnly && <Chip look="tag">Members only</Chip>}
           </div>
           <h1 className={cn(event.title.length > LONG_TITLE ? "twc-h2" : "twc-display", "break-words")}>{event.title}</h1>
           <div className="mt-5 flex flex-col gap-2 text-[17px]">

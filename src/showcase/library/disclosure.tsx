@@ -1,11 +1,11 @@
 import * as React from "react";
-import { Count, Disclosure, DisclosureMark, ShowMore } from "@/ui";
+import { Changing, Disclosure, DisclosureMark, ShowMore } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 function More() {
   const [shown, set] = React.useState(12);
   const [busy, setBusy] = React.useState(false);
-  return <ShowMore busy={busy} note={<>Showing <Count value={shown} /> of 48</>} onClick={() => { setBusy(true); setTimeout(() => { set((n) => n + 12); setBusy(false); }, 1200); }} />;
+  return <ShowMore busy={busy} note={<>Showing <Changing value={shown} roll>{shown}</Changing> of 48</>} onClick={() => { setBusy(true); setTimeout(() => { set((n) => n + 12); setBusy(false); }, 1200); }} />;
 }
 function Fold() {
   const [open, set] = React.useState(false);

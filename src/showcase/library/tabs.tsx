@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Count, Tab, TabLink, TabLinks, TabList, TabPanel, TabPanels, Tabs, type TabLook } from "@/ui";
+import { Changing, Tab, TabLink, TabLinks, TabList, TabPanel, TabPanels, Tabs, type TabLook } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 const WORDS = {
@@ -39,7 +39,7 @@ function Unread() {
   const [tab, setTab] = React.useState("all");
   return (
     <Tabs value={tab} onChange={setTab} className="flex items-center gap-3">
-      <TabList label="Show" size="compact"><Tab value="all">All</Tab><Tab value="unread">Unread (<Count value={n} />)</Tab></TabList>
+      <TabList label="Show" size="compact"><Tab value="all">All</Tab><Tab value="unread">Unread (<Changing value={n} roll>{n}</Changing>)</Tab></TabList>
       <button type="button" className="twc-link twc-hit text-sm" onClick={() => setN(n + 1)}>One more arrives</button>
     </Tabs>
   );

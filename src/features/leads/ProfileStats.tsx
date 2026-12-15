@@ -3,14 +3,15 @@
 // her own stats from the session and renders nothing on a tier without them.
 import { useQuery } from "@tanstack/react-query";
 import { InlineError } from "@/app/layout/app-ui";
+import { Loading, Table } from "@/ui";
 import { profileStatsQuery } from "./queries";
 
 const week = (monday: string) => new Date(`${monday}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 export function ProfileStats({ userId }: { userId: string }) {
   const state = useQuery(profileStatsQuery(userId));
-  if (state.isPending) return <p className="text-sm text-app-muted">Loading your profile stats…</p>;
-  if (state.isError) return <InlineError message="We couldn’t load your profile stats." onRetry={() => void state.refetch()} />;
+  if (state.isPending) return <Loading>Loading your profile stats…</Loading>;
+  if (state.isError) return <InlineError message="We couldn’t load your profile stats." onRetry={() => state.refetch()} />;
   const stats = state.data;
   if (!stats.open) return null;
   const total = stats.weeks.reduce((n, w) => ({ views: n.views + w.views, leads: n.leads + w.leads }), { views: 0, leads: 0 });
@@ -20,21 +21,12 @@ export function ProfileStats({ userId }: { userId: string }) {
       <p className="text-sm">
         <b>{total.views}</b> {total.views === 1 ? "view" : "views"} by members · <b>{total.leads}</b> {total.leads === 1 ? "message" : "messages"}
       </p>
-      <table className="w-full max-w-md text-sm">
-        <caption className="sr-only">Views of your profile by members, and messages, by week</caption>
-        <thead>
-          <tr className="text-left text-app-muted"><th scope="col" className="py-1 font-normal">Week of</th><th scope="col" className="py-1 text-right font-normal">Views</th><th scope="col" className="py-1 text-right font-normal">Messages</th></tr>
-        </thead>
+      <Table dense label="Your profile by week" caption="Views of your profile by members, and messages, by week" className="max-w-md"
+        columns={["Week of", { head: "Views", num: true }, { head: "Messages", num: true }]}>
         <tbody>
-          {stats.weeks.map((w) => (
-            <tr key={w.week} className="border-t border-ink/10">
-              <th scope="row" className="py-1 text-left font-normal">{week(w.week)}</th>
-              <td className="py-1 text-right tabular-nums">{w.views}</td>
-              <td className="py-1 text-right tabular-nums">{w.leads}</td>
-            </tr>
-          ))}
+          {stats.weeks.map((w) => <tr key={w.week}><th scope="row">{week(w.week)}</th><td data-num>{w.views}</td><td data-num>{w.leads}</td></tr>)}
         </tbody>
-      </table>
+      </Table>
       <p className="text-xs text-app-muted">A member’s visit counts once a day; your own, an admin’s and a guest’s never do. Nobody’s name is kept.</p>
     </section>
   );

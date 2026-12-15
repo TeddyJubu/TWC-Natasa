@@ -1,0 +1,37 @@
+/* Avatar, Portrait, Stamp (src/ui/avatar.tsx) */
+@layer components {
+/* The face covers its initials, so nothing moves when it comes or fails. */
+.ui-avatar, .ui-portrait { position: relative; display: grid; flex: none; place-items: center; overflow: hidden; background: var(--color-sb-lime); color: var(--color-sb-ink); text-transform: none; }
+:is(.ui-avatar, .ui-portrait) > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; background: inherit; }
+/* Once the face is in, the mat behind it turns stone, so no lime shows round its edge. */
+:is(.ui-avatar, .ui-portrait):has(> img:is([data-photo="there"], [data-photo="arrived"])) { background: var(--color-sb-stone-shelf); transition: background-color 0s var(--ui-dur-slow); }
+.ui-avatar--stone, .ui-portrait--stone { background: var(--color-sb-cream); color: var(--color-sb-muted); }
+
+.ui-avatar { width: var(--avatar); height: var(--avatar); border-radius: 50%; font: 400 calc(var(--avatar) * 0.4)/1 var(--font-serif); letter-spacing: 0; }
+.ui-avatar--sm { --avatar: 30px; }
+.ui-avatar--md { --avatar: 36px; }
+.ui-avatar--lg { --avatar: 40px; }
+.ui-avatar--xl { --avatar: 46px; }
+.ui-avatar--2xl { --avatar: 64px; }
+.ui-avatar svg { width: 50%; height: 50%; }
+
+.ui-portrait { width: 100%; aspect-ratio: 4 / 5; font: 400 56px/1 var(--font-serif); }
+.ui-portrait > b { position: absolute; z-index: 1; top: 10px; left: 10px; padding: 5px 9px 4px; border-radius: var(--ui-radius-control); background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px var(--color-sb-ink); font: 500 10.5px/1 var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Stamp: the directory card, a button */
+.ui-stamp { position: relative; align-self: start; display: flex; flex-direction: column; min-width: 0; text-align: left; cursor: pointer; border-radius: 2px; touch-action: manipulation; transition: scale var(--ui-dur) var(--ui-spring); }
+.ui-stamp .ui-portrait > img { transition: scale var(--ui-dur-slow) var(--ui-ease); }
+.ui-stamp__foot { display: block; margin-top: 12px; }
+.ui-stamp__foot strong { display: block; font: 400 24px/1.05 var(--font-serif); letter-spacing: -0.01em; overflow-wrap: anywhere; text-decoration: underline transparent; text-decoration-thickness: 1px; text-underline-offset: 4px; transition: text-decoration-color var(--ui-dur-fast) var(--ui-ease); }
+.ui-stamp__foot small { display: block; margin-top: 4px; font-size: 13px; color: var(--color-sb-muted); }
+@media (hover: hover) {
+  .ui-stamp:hover .ui-portrait > img { scale: 1.04; }
+  .ui-stamp:hover strong { text-decoration-color: currentColor; }
+}
+.ui-stamp:active { scale: 0.985; transition-duration: var(--ui-dur-press); }
+.ui-stamp:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .ui-stamp, .ui-stamp .ui-portrait > img, .ui-stamp__foot strong { transition: none; }
+  .ui-stamp:active, .ui-stamp:hover .ui-portrait > img { scale: none; }
+}
+}

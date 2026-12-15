@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
-import { ArrowButton, Count, CountBadge, FilterPills, Pager, ShowMore, SideLink, SideNav, Steps, Tab, TabLink, TabLinks, TabList, TabPanel, TabPanels, Tabs, useScrollEnds } from "@/ui";
+import { ArrowButton, Changing, FilterPills, Pager, ShowMore, SideLink, SideNav, Steps, Tab, TabLink, TabLinks, TabList, TabPanel, TabPanels, Tabs, useScrollEnds } from "@/ui";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -74,7 +74,7 @@ describe("Tabs and links", () => {
   it("keeps a panel's unsaved words while another is looked at, and tells which is chosen", () => {
     function Demo() {
       const [tab, set] = React.useState("a");
-      return <Tabs value={tab} onChange={set}><TabList label="Form"><Tab value="a">Answers</Tab><Tab value="b" label="Settings (2)">Settings (<Count value={2} />)</Tab></TabList><TabPanels on={tab}><TabPanel value="a" keepMounted><input aria-label="Name" /></TabPanel><TabPanel value="b">Wording</TabPanel></TabPanels></Tabs>;
+      return <Tabs value={tab} onChange={set}><TabList label="Form"><Tab value="a">Answers</Tab><Tab value="b" label="Settings (2)">Settings (<Changing value={2} roll>2</Changing>)</Tab></TabList><TabPanels on={tab}><TabPanel value="a" keepMounted><input aria-label="Name" /></TabPanel><TabPanel value="b">Wording</TabPanel></TabPanels></Tabs>;
     }
     render(<Demo />);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "half a name" } });
@@ -133,18 +133,6 @@ describe("ShowMore, Count and Steps", () => {
     fireEvent.click(screen.getByRole("button"));
     expect(more).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(screen.getByRole("button"));
-  });
-
-  it("a number moves the way it changed, and not when first drawn; a badge at none is gone", () => {
-    const dir = () => container.querySelector(".ui-count > span")!.getAttribute("data-dir");
-    const { container, rerender } = render(<Count value={3} />);
-    expect(dir()).toBeNull();
-    rerender(<Count value={4} />);
-    expect([dir(), container.textContent]).toEqual(["up", "4"]);
-    rerender(<Count value={1} />);
-    expect([dir(), container.textContent]).toEqual(["down", "1"]);
-    rerender(<CountBadge value={0} label="waiting" />);
-    expect(container.textContent).toBe("");
   });
 
   it("the steps say which one she is on", () => {

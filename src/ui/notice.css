@@ -1,0 +1,34 @@
+/* Notice, LoadError (src/ui/notice.tsx) */
+@layer components {
+.twc-notice { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; border-radius: var(--twc-radius-flag); background: var(--color-sb-cream); color: var(--color-sb-ink); }
+.twc-notice--mint { background: var(--color-sb-lime); }
+.twc-notice--danger { background: var(--color-sb-paper); box-shadow: inset 0 0 0 1.5px var(--color-sb-wine); }
+.twc-notice__title { font: 700 18px/1.3 var(--font-display); }
+.app-ground .twc-notice__title { font: 400 20px/1.1 var(--font-serif); letter-spacing: -0.01em; }
+.air .twc-notice { border-radius: 0; } /* the signed-in pages' sheets are square */
+.air-rows > .twc-notice { margin-block: 12px; border-bottom: 0; }
+
+/* With an icon, an action or a close: they sit beside the words, the action under them where there is no room */
+.twc-notice--row { flex-flow: row wrap; align-items: center; gap: 12px 14px; padding-block: 14px; }
+.twc-notice__icon { width: 20px; height: 20px; }
+.twc-notice--danger > .twc-notice__icon, .ui-load-error > .twc-notice__icon { color: var(--color-sb-danger); }
+.twc-notice__body { display: flex; flex: 1 1 12rem; flex-direction: column; gap: 4px; min-width: 0; }
+.twc-notice__x { margin: -8px -10px -8px 0; }
+.twc-notice__x svg { width: 16px; height: 16px; }
+.ui-load-error { font-size: 14px; }
+.ui-load-error > .twc-btn { min-width: 108px; } /* "Trying…" takes the room of "Try again", so the words never rewrap */
+/* Phones: the close stays in the corner and the action goes under the words, in line with them */
+@media (max-width: 640px) {
+  .twc-notice--row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px 0; align-items: start; }
+  .twc-notice--row > * { grid-area: 2 / 2; justify-self: start; }
+  .twc-notice--row > .twc-notice__icon { grid-area: 1 / 1; margin-right: 12px; }
+  .twc-notice--row > .twc-notice__body { grid-area: 1 / 2; justify-self: stretch; }
+  .twc-notice--row > .twc-notice__x { grid-area: 1 / 3; margin: -11px -14px -11px 0; }
+}
+
+/* One that answers something she did eases in from where it comes from; a plain one is part of the page. */
+.twc-notice:is([role="alert"], [role="status"], .ui-load-error) { animation: ui-notice-in var(--ui-dur) var(--ui-ease); }
+@keyframes ui-notice-in { from { opacity: 0; translate: 0 -6px; } }
+@media (prefers-reduced-motion: reduce) { .twc-notice:is([role="alert"], [role="status"], .ui-load-error) { animation-name: ui-arrive; } }
+@media (forced-colors: active) { .twc-notice { border: 1px solid; } }
+}

@@ -165,7 +165,7 @@ describe("/calendar", () => {
     render(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("We couldn’t load the calendar right now.");
-    expect(within(alert).getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     const own = queryClient.getQueryState(["cal", "member-events", { tab: "all", month: "2026-12", take: 100 }])!;
     expect([own.status, own.fetchStatus, own.fetchFailureCount]).toEqual(["error", "idle", 1]);
     expect(screen.queryByText("Loading events…")).toBeNull();

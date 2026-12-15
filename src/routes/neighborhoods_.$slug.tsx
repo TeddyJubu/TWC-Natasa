@@ -22,7 +22,7 @@ import { areaOfPlace } from "@/features/applications/schema";
 import { breadcrumbLd, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
 import { siteUrl } from "@/app/site-url";
 import { tierHas } from "@/features/membership/plans";
-import { BackLink } from "@/ui";
+import { BackLink, Chip } from "@/ui";
 
 export const Route = createFileRoute("/neighborhoods_/$slug")({
   // Unknown or inactive slugs are a real 404. No member data: her neighbors are members-only, loaded in the browser.
@@ -110,7 +110,7 @@ function Hero({ hood }: { hood: Neighborhood }) {
           cardOnColor && tone.text === "paper" ? "text-sb-paper" : "text-sb-ink",
         )}
       >
-        <span className="twc-chip self-start">{area ? area.name : "Neighborhood"}</span>
+        <Chip look="tag" className="self-start">{area ? area.name : "Neighborhood"}</Chip>
         <h1 id="hood-title">{hood.name}</h1>
         <p className="max-w-[44ch] text-[17px] max-sm:text-pretty">One corner of our constellation{area ? ` in ${area.name}` : ""}, with its own color and its own people.</p>
       </div>

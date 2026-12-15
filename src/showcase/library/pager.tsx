@@ -1,11 +1,11 @@
 import * as React from "react";
-import { ArrowButton, BackButton, BackLink, Breadcrumb, Count, Pager } from "@/ui";
+import { ArrowButton, BackButton, BackLink, Breadcrumb, Changing, Pager } from "@/ui";
 import { Link } from "@tanstack/react-router";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 function Demo({ words }: { words?: boolean }) {
   const [page, set] = React.useState(1);
-  return <Pager label="Demo pages" {...(words && { prev: "Newer", next: "Older" })} atStart={page === 1} atEnd={page === 3} onPrev={() => set(page - 1)} onNext={() => set(page + 1)}>Page <Count value={page} /> of 3</Pager>;
+  return <Pager label="Demo pages" {...(words && { prev: "Newer", next: "Older" })} atStart={page === 1} atEnd={page === 3} onPrev={() => set(page - 1)} onNext={() => set(page + 1)}>Page <Changing value={page} roll>{page}</Changing> of 3</Pager>;
 }
 
 const entry: Entry = {

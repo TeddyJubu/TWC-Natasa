@@ -56,7 +56,7 @@ function ZoomPage() {
                 </div>
               ) : <p className="twc-notice text-sm">The Zoom calendar is for members. It unlocks once you’re welcomed in.</p>
             ) : viewer.isError || (months.isError && !months.data) ? (
-                <InlineError message="We couldn’t load the Zoom calendar right now." onRetry={() => void (viewer.isError ? viewer.refetch() : months.refetch())} />
+                <InlineError message="We couldn’t load the Zoom calendar right now." onRetry={() => (viewer.isError ? viewer.refetch() : months.refetch())} />
               ) : !months.data ? <p role="status" className="text-sm text-app-muted">Loading the Zoom calendar…</p>
               : Array.isArray(months.data) ? <ZoomCalendar months={months.data} /> : (
                 <>

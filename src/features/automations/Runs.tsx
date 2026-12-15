@@ -11,7 +11,7 @@ import { errorMessage } from "@/features/account/helpers";
 import { nodeById, nodeName, type Choice } from "./edit";
 import { automationRunsQuery, memberChoicesQuery, useEnrollMembers, useStopRun } from "./queries";
 import type { Automation, AutomationRun, RunStatus } from "./types";
-import { Count, Pager } from "@/ui";
+import { Changing, Pager } from "@/ui";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const pad = "px-5 sm:px-7";
@@ -102,7 +102,7 @@ function AddMembers({ automation }: { automation: Automation }) {
         </div>
       </form>
       {search.length >= 2 && (
-        found.isError ? <InlineError message="We couldn’t search the members right now." onRetry={() => void found.refetch()} />
+        found.isError ? <InlineError message="We couldn’t search the members right now." onRetry={() => found.refetch()} />
           : found.data === undefined ? <p role="status" className={cn(pad, meta, "py-3")}>Searching…</p>
           : found.data.length === 0 ? <p role="status" className={cn(pad, meta, "py-3")}>No approved member matches “{search}”.</p>
           : (
@@ -149,7 +149,7 @@ export function RunsTab({ automation, neighborhoods }: { automation: Automation;
       <Card title="Runs" subtitle={runs.data ? `${runs.data.total === 1 ? "1 run" : `${runs.data.total} runs`}, newest first.` : "Each member on her way through, newest first."}>
         {runs.data === undefined
           ? runs.isError
-            ? <InlineError message="We couldn’t load the runs right now." onRetry={() => void runs.refetch()} />
+            ? <InlineError message="We couldn’t load the runs right now." onRetry={() => runs.refetch()} />
             : <p role="status" className={cn(pad, meta, "py-4")}>Loading runs…</p>
           : runs.data.runs.length === 0
             ? <p className={cn(pad, "py-6 text-[15px] text-app-muted")}>
@@ -165,7 +165,7 @@ export function RunsTab({ automation, neighborhoods }: { automation: Automation;
         {stop.isError && <p role="alert" className={cn(pad, "py-3 text-sm text-danger")}>{errorMessage(stop.error)}</p>}
         {runs.data && pages > 1 && (
           <Pager label="Runs pages" prev="Newer" next="Older" atStart={page <= 1} atEnd={page >= pages} onPrev={() => setPage((p) => p - 1)} onNext={() => setPage((p) => p + 1)} className={cn(pad, "py-4")}>
-            <p className={meta}>Page <Count value={page} /> of {pages}</p>
+            <p className={meta}>Page <Changing value={page} roll>{page}</Changing> of {pages}</p>
           </Pager>
         )}
       </Card>

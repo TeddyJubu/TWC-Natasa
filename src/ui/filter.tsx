@@ -2,7 +2,7 @@
 // mark that slides to the chosen one: slide.ts.
 import * as React from "react";
 import { cn } from "@/index";
-import { Count } from "./count";
+import { Changing } from "./change";
 import { moveAlong, useSlide } from "./slide";
 
 /** `md` 44px on white, for the public pages; `sm` 36px and `xs` 32px in the signed-in tools. All are 44px on a phone. */
@@ -17,7 +17,7 @@ export type FilterPillProps = Omit<React.ComponentProps<"button">, "aria-pressed
 export function FilterPill({ pressed, size = "md", count, className, type = "button", children, ...rest }: FilterPillProps) {
   return (
     <button {...rest} type={type} aria-pressed={pressed} className={cn("ui-pill", size !== "md" && `ui-pill--${size}`, className)}>
-      {children}{count !== undefined && <span className="ui-pill__n"><Count value={count} /></span>}
+      {children}{count !== undefined && <span className="ui-pill__n"><Changing value={count} roll>{count}</Changing></span>}
     </button>
   );
 }

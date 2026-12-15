@@ -16,6 +16,7 @@ import { BadgeStickers } from "@/features/badges/BadgeStickers";
 import { PROMPTS } from "@/features/lexicon/prompts";
 import { tierHas } from "@/features/membership/plans";
 import type { BadgeId } from "@/features/badges/rules";
+import { Photo } from "@/ui";
 
 
 export type CardVersion = "member" | "visitor";
@@ -51,13 +52,10 @@ function Tab({ con, number, ambassador }: { con?: ConId; number: number; ambassa
 export function Polaroid({ card, sizes = "260px", eager = false, className }: { card: Pick<Card, "name" | "image" | "imageAlt" | "catalogueNumber">; sizes?: string; eager?: boolean; className?: string }) {
   return (
     <figure className={cn("lex-polaroid", className)} data-tilt={tiltOf(card.catalogueNumber)}>
-      {card.image ? (
-        <div className="twc-film lex-photo">
-          <img src={card.image} alt={card.imageAlt ?? ""} sizes={sizes} loading={eager ? "eager" : "lazy"} decoding="async" />
-        </div>
-      ) : (
-        <div className="lex-photo lex-mat" aria-hidden><span>{initials(card.name)}</span></div>
-      )}
+      <Photo
+        src={card.image} alt={card.imageAlt ?? ""} sizes={sizes} loading={eager ? "eager" : "lazy"} decoding="async" className="lex-photo"
+        fallback={<div className="lex-photo lex-mat" aria-hidden><span>{initials(card.name)}</span></div>}
+      />
     </figure>
   );
 }

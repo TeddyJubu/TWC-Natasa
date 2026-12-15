@@ -1,4 +1,4 @@
-/* The sliding mark (src/ui/slide.ts) and the number that turns (src/ui/count.tsx). */
+/* The sliding mark (src/ui/slide.ts). */
 @layer components {
 /* A row that holds a mark: the mark lies behind the words, inside the row's own layer. */
 .ui-slides { position: relative; isolation: isolate; }
@@ -6,18 +6,7 @@
 [data-slide] > .ui-slide { display: block; }
 [data-slide="go"] > .ui-slide { transition: translate var(--ui-dur) var(--ui-ease), width var(--ui-dur) var(--ui-ease), height var(--ui-dur) var(--ui-ease); }
 
-.ui-count { display: inline-flex; font-variant-numeric: tabular-nums; }
-.ui-count > [data-dir="up"] { animation: ui-count-up var(--ui-dur) var(--ui-ease); }
-.ui-count > [data-dir="down"] { animation: ui-count-down var(--ui-dur) var(--ui-ease); }
-@keyframes ui-count-up { from { opacity: 0; translate: 0 0.6em; } }
-@keyframes ui-count-down { from { opacity: 0; translate: 0 -0.6em; } }
-.ui-badge-n { display: inline-grid; place-items: center; min-width: 24px; height: 20px; padding: 0 6px; border-radius: var(--ui-radius-control); background: var(--color-app-pending); box-shadow: inset 0 0 0 1px var(--color-sb-ink); color: var(--color-sb-ink); font: 600 12px/20px var(--font-sans); animation: ui-mark-in var(--ui-dur) var(--ui-spring); }
-
 @media (prefers-reduced-motion: reduce) {
   [data-slide="go"] > .ui-slide { transition: none; }
-  /* The number still shows it changed: it fades, without moving. */
-  .ui-count > [data-dir] { animation-name: ui-count-fade; }
-  .ui-badge-n { animation-name: ui-count-fade; }
 }
-@keyframes ui-count-fade { from { opacity: 0; } }
 }

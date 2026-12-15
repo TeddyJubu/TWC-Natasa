@@ -12,14 +12,14 @@ import { LineField } from "@/app/layout/LineField";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Icon } from "@/app/layout/icons";
 import { dayParts, errorMessage } from "./helpers";
-import { Field, Letter, TicketDate } from "@/app/layout/app-ui";
+import { FactCell, Letter, TicketDate } from "@/app/layout/app-ui";
 import { Locked } from "./shared";
 
 /** What the member sees for each headshot booking status (the database allows only these three). */
-const BOOKING_COPY: Record<string, { title: string; body: string; tone: "navy" | "red" | "muted" }> = {
-  requested: { title: "Request received", body: "We’ll confirm it here once it’s scheduled.", tone: "navy" },
-  confirmed: { title: "Session confirmed", body: "See you then. Changing it sends it back for confirmation.", tone: "red" },
-  declined: { title: "We couldn’t fit this one in", body: "Please choose another date.", tone: "muted" },
+const BOOKING_COPY: Record<string, { title: string; body: string; tone?: "lime" | "grey" }> = {
+  requested: { title: "Request received", body: "We’ll confirm it here once it’s scheduled." },
+  confirmed: { title: "Session confirmed", body: "See you then. Changing it sends it back for confirmation.", tone: "lime" },
+  declined: { title: "We couldn’t fit this one in", body: "Please choose another date.", tone: "grey" },
 };
 const bookingCopy = (status: string) => BOOKING_COPY[status] ?? BOOKING_COPY.requested;
 const longDate = (iso: string) => new Date(iso + "T12:00").toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
@@ -31,7 +31,7 @@ const STANDING_ID = "headshot-standing";
 /** Her headshot session: the current request's status, or the request rows (values until an Add opens them). */
 export function HeadshotBooking({ userId, approved, applied, declined }: { userId: string; approved: boolean; applied: boolean; declined: boolean }) {
   return (
-    <Letter id="headshot" no={7} title="Headshot session" subtitle="Your portrait, professionally done">
+    <Letter id="headshot" title="Headshot session" subtitle="Your portrait, professionally done">
       {approved ? <Booking userId={userId} /> : <Locked applied={applied} declined={declined} />}
     </Letter>
   );
@@ -78,7 +78,7 @@ function Booking({ userId }: { userId: string }) {
     book.mutate(request, { onSuccess: () => { setChanging(false); setEditing(false); land(() => document.getElementById(STANDING_ID)); } });
   }
 
-  if (bookingState.isError) return <InlineError message="We couldn’t load your headshot request." onRetry={() => void bookingState.refetch()} />;
+  if (bookingState.isError) return <InlineError message="We couldn’t load your headshot request." onRetry={() => bookingState.refetch()} />;
 
   if (booking) {
     const copy = bookingCopy(booking.status);
@@ -109,29 +109,29 @@ function Booking({ userId }: { userId: string }) {
     <form onSubmit={submit} className="flex flex-col gap-4">
       {confirming && <p role="status" className="text-sm text-ink">Your payment is being confirmed. Your request appears here in a moment.</p>}
       <dl className="air-form">
-      <Field
+      <FactCell
         label="Preferred date" htmlFor={editing ? DATE_ID : undefined} icon="calendar" empty={!editing && !request.preferred_date}
         add={editing ? undefined : { field: "preferred date", onClick: () => open(DATE_ID) }}
       >
         {editing
           ? <input id={DATE_ID} type="date" required min={localDateISO()} value={request.preferred_date} className={fieldClass} onChange={(e) => setRequest({ ...request, preferred_date: e.currentTarget.value })} />
           : request.preferred_date ? longDate(request.preferred_date) : "Choose a date"}
-      </Field>
-      <Field label="Time of day" htmlFor={editing ? "headshot-time" : undefined} icon="sun">
+      </FactCell>
+      <FactCell label="Time of day" htmlFor={editing ? "headshot-time" : undefined} icon="sun">
         {editing ? (
           <SelectControl id="headshot-time" value={request.preferred_time} className={fieldClass} onValueChange={(preferred_time) => setRequest({ ...request, preferred_time })}>
             <option>Morning</option><option>Afternoon</option><option>Evening</option>
           </SelectControl>
         ) : request.preferred_time}
-      </Field>
-      <Field
+      </FactCell>
+      <FactCell
         label="Notes" htmlFor={editing ? NOTES_ID : undefined} icon="notebook-pen" empty={!editing && !request.notes}
         add={editing ? undefined : { field: "notes", onClick: () => open(NOTES_ID) }}
       >
         {editing
           ? <LineField id={NOTES_ID} maxLength={300} placeholder="Bringing products, a team…" value={request.notes} onValue={(notes) => setRequest({ ...request, notes })} />
           : request.notes || "Bringing products, a team…"}
-      </Field>
+      </FactCell>
       </dl>
       <div className="flex flex-wrap items-center gap-4 sm:justify-end">
         {failed && <p role="alert" className="mr-auto text-sm text-danger">{errorMessage(failed)}</p>}

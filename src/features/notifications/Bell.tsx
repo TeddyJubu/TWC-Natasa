@@ -9,6 +9,7 @@ import { cn } from "@/index";
 import { ring } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { useFocusLanding } from "@/app/layout/focus-landing";
+import { Count } from "@/ui";
 import { bellQuery, useMarkBellRead } from "./queries";
 
 const when = (at: number) => new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(at);
@@ -34,7 +35,7 @@ export function NotificationBell({ className }: { className?: string }) {
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className={cn("air-bell", ring, className)}>
         <Icon name="bell" className="size-5" />
-        {unread > 0 && <span aria-hidden className="air-bell-count">{unread > 99 ? "99+" : unread}</span>}
+        <Count value={unread} size="sm" className="air-bell-count" />
       </PopoverTrigger>
       <PopoverContent side="bottom" align="end" sideOffset={8} className="air-bell-panel">
         <div className="air-bell-head">

@@ -10,6 +10,7 @@ import { ring, secondaryButton } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
 import { Icon } from "@/app/layout/icons";
 import { dayParts, errorMessage } from "./helpers";
+import { Flag } from "@/ui";
 
 const NY = "America/New_York";
 const shortMonthYear = (iso: string | null) =>
@@ -75,7 +76,7 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
           {(profile.specialty.trim() || work) && <p className="air-role">{[profile.specialty.trim(), work].filter(Boolean).join(" · ")}</p>}
         </div>
         <div className="air-phead-tags">
-          <span className="twc-flag">{approved ? "Verified member" : declined ? "Application not approved" : applied ? "Application under review" : "No application yet"}</span>
+          <Flag>{approved ? "Verified member" : declined ? "Application not approved" : applied ? "Application under review" : "No application yet"}</Flag>
           {/* A declined account has no card to show anyone, so nothing to preview. */}
           {!declined && (
             <button type="button" onClick={onPreview} className={secondaryButton}>

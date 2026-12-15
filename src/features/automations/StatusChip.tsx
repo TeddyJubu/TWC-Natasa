@@ -3,12 +3,12 @@
 import { Chip, type ChipTone } from "@/app/layout/app-ui";
 import type { AutomationStatus, AutomationSummary } from "./types";
 
-const TONE: Record<AutomationStatus, ChipTone> = { draft: "pending", on: "gel", off: "gel-off" };
+const TONE: Record<AutomationStatus, ChipTone> = { draft: "pending", on: "open", off: "muted" };
 const WORD: Record<AutomationStatus, string> = { draft: "Draft", on: "On", off: "Off" };
 
 /** Draft (butter: waiting on you), On (lime) or Off (the closed pill). */
 export function StatusChip({ status }: { status: AutomationStatus }) {
-  return <Chip tone={TONE[status]}>{WORD[status]}</Chip>;
+  return <Chip look="tag" tone={TONE[status]}>{WORD[status]}</Chip>;
 }
 
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;

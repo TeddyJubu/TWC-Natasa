@@ -4,8 +4,8 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } from "@ui-sdk/react/drawer";
-import { LOCKUP, cn, initials } from "@/index";
-import { SideLink, SideNav, TabLink, TabLinks } from "@/ui";
+import { LOCKUP, cn } from "@/index";
+import { Avatar, SideLink, SideNav, TabLink, TabLinks } from "@/ui";
 import { Icon } from "./icons";
 import { useBelowLg } from "./narrow";
 import { useMailOn, useWaitingCounts } from "@/features/admin/waiting";
@@ -40,9 +40,7 @@ function WhoLinks({ who, bare }: { who: Who; bare?: boolean }) {
       <Link to="/account" aria-label={`${who.name}, your account`} className={cn(
         "flex min-h-11 items-center rounded-full text-sm font-semibold text-ink underline-offset-4 hover:underline", bare ? "w-11 shrink-0 justify-center" : "min-w-0 gap-2.5", ring,
       )}>
-        {who.avatar
-          ? <span className="air-avatar"><img src={who.avatar} alt="" /></span>
-          : <span aria-hidden className="air-avatar">{initials(who.name)}</span>}
+        <Avatar size="md" name={who.name} src={who.avatar} />
         {!bare && <span className="truncate">{who.name}</span>}
       </Link>
     </>
