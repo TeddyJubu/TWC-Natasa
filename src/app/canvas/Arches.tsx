@@ -13,7 +13,7 @@ import { cn } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
 import { freeUntilLine } from "@/features/membership/free-until";
 import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
-import { Disclosure, FilterPills } from "@/ui";
+import { ButtonAnchor, Disclosure, FilterPills } from "@/ui";
 
 /** A benefit's line, and the sentence it opens onto. */
 type Benefit = [line: string, sentence: React.ReactNode];
@@ -85,8 +85,8 @@ export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
             <p className="twc-arch__per">{t.s[i]}</p>
             <ul>{t.f.map(([line, sentence]) => <li key={line}><Disclosure look="line" label={line}><p>{sentence}</p></Disclosure></li>)}</ul>
             {t.plan
-              ? <JoinButton plan={t.plan} className={t.feat ? "twc-btn--on-cobalt" : "twc-btn--outline"}>{t.cta}</JoinButton>
-              : <a href="#letter" className="twc-btn twc-btn--outline">{t.cta}</a>}
+              ? <JoinButton plan={t.plan} variant={t.feat ? "on-cobalt" : "outline"}>{t.cta}</JoinButton>
+              : <ButtonAnchor href="#letter" variant="outline">{t.cta}</ButtonAnchor>}
           </div>
         ))}
       </div>

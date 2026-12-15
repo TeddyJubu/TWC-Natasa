@@ -1,12 +1,12 @@
 import type * as React from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import aboutGathering from "@/assets/photography/site/about-gathering.webp";
 import { aboutGatheringSizes, aboutGatheringSrcSet } from "@/app/responsive-images";
 import natasaFounder from "@/assets/photography/home/natasa-founder.webp";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
-import { Chip } from "@/ui";
+import { ButtonAnchor, ButtonLink, Chip, Img } from "@/ui";
 
 const TITLE = "About — The Women’s Collective";
 const DESCRIPTION = "The Women’s Collective brings women across Brooklyn, Queens and Manhattan together to meet, share knowledge, support one another’s work, and build real relationships close to home.";
@@ -54,7 +54,7 @@ function AboutPage() {
             <p className="mt-6"><Chip look="tag" tone="outline"><Icon name="pin" />Brooklyn, Queens and Manhattan, New York</Chip></p>
           </div>
           <figure className="twc-phd__media">
-            <img src={aboutGathering} srcSet={aboutGatheringSrcSet} sizes={aboutGatheringSizes} alt="A group of women laughing together outdoors on a sunny day" width={1280} height={1600} fetchPriority="high" className="twc-hardphoto aspect-[4/5]" />
+            <Img src={aboutGathering} srcSet={aboutGatheringSrcSet} sizes={aboutGatheringSizes} alt="A group of women laughing together outdoors on a sunny day" width={1280} height={1600} fetchPriority="high" className="twc-hardphoto aspect-[4/5]" />
           </figure>
         </section>
 
@@ -101,15 +101,15 @@ function AboutPage() {
         <section aria-labelledby="founder-title" className="twc-sec">
           <div className="twc-split items-center">
             <figure className="m-0 max-w-[420px]">
-              <img src={natasaFounder} alt="Portrait of Nataša Tuohy, founder of The Women’s Collective" width={800} height={800} loading="lazy" className="twc-hardphoto aspect-[4/5] w-full" />
+              <Img src={natasaFounder} alt="Portrait of Nataša Tuohy, founder of The Women’s Collective" width={800} height={800} loading="lazy" className="twc-hardphoto aspect-[4/5] w-full" />
             </figure>
             <div className="flex min-w-0 flex-col items-start gap-4.5">
               <p className="twc-eyebrow">Founder</p>
               <h2 id="founder-title" className="twc-display">Meet Nataša <em className="font-normal italic [font-stretch:100%]">(hi!)</em></h2>
               <p className="twc-measure text-[17px] leading-[1.6]">Nataša is a New York–based architectural and interior designer whose work brings European sensibility together with New York pragmatism. Educated at the University of Florence, she founded her Greenpoint studio around thoughtful spaces, trusted collaboration, and enduring relationships.</p>
-              <a className="twc-btn twc-btn--outline mt-1.5" href="https://natasatuohy.com/about/" target="_blank" rel="noreferrer">
-                Visit Nataša’s studio <Icon name="arrowUp" className="twc-arrow" /><span className="sr-only"> (opens in a new tab)</span>
-              </a>
+              <ButtonAnchor variant="outline" className="mt-1.5" href="https://natasatuohy.com/about/" newTab>
+                Visit Nataša’s studio <Icon name="arrowUp" className="twc-arrow" />
+              </ButtonAnchor>
             </div>
           </div>
         </section>
@@ -124,7 +124,7 @@ function AboutPage() {
                 {hoods.map((n) => <span key={n.slug} title={n.name} className="twc-dot size-5 bg-(--hood) shadow-[inset_0_0_0_1px_var(--color-sb-ink)]" style={{ "--hood": n.color } as React.CSSProperties} />)}
               </div>
             </div>
-            <Link to="/constellations" className="twc-btn twc-btn--outline justify-self-start">Explore the constellations <Icon name="arrow" className="twc-arrow" /></Link>
+            <ButtonLink to="/constellations" variant="outline" className="justify-self-start">Explore the constellations <Icon name="arrow" className="twc-arrow" /></ButtonLink>
           </div>
         </section>
 

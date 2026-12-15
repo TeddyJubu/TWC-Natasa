@@ -336,7 +336,7 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     expect(forms).toMatch(/\.twc-fieldc \{[^}]*color: var\(--color-sb-ink\);/);
     expect(forms).toMatch(/\.twc-fieldc \.twc-inlink \{ color: var\(--color-sb-ink\); \}/);
     expect(readFileSync(`${process.cwd()}/src/ui/choice.css`, "utf8")).toMatch(/\.twc-farea \{[^}]*color: var\(--color-sb-ink\);/);
-    expect(forms).toMatch(/\.twc-fdone \{[^}]*color: var\(--color-sb-ink\);/);
+    expect(readFileSync(`${process.cwd()}/src/ui/sent.css`, "utf8")).toMatch(/\.twc-fdone \{[^}]*color: var\(--color-sb-ink\);/);
   });
 });
 

@@ -1,8 +1,9 @@
 import * as React from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { StatusPage } from "@/app/layout/StatusPages";
 import { Icon } from "@/app/layout/twc";
 import { handoffState, readHandoffEmail, readHandoffName, readPayLinkEmailed } from "@/features/applications/handoff";
+import { ButtonLink } from "@/ui";
 
 /** /join/thanks: where a sent application lands. `join_` keeps it off /join's page; the PIN leaves it open (pin-open.ts). */
 export const Route = createFileRoute("/join_/thanks")({
@@ -53,9 +54,9 @@ function JoinThanks() {
             <li key={step}><span className="twc-index" aria-hidden>{String(i + 1).padStart(2, "0")}</span><p>{step}</p></li>
           ))}
         </ol>
-        <Link to="/auth" search={{ mode: "signup" }} state={handoffState(email, name)} className="twc-btn self-start">
+        <ButtonLink to="/auth" search={{ mode: "signup" }} state={handoffState(email, name)} className="self-start">
           Create your login <Icon name="arrow" className="twc-arrow" />
-        </Link>
+        </ButtonLink>
       </section>
     </StatusPage>
   );

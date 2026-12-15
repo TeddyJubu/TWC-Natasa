@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
-import { Disclosure } from "@/ui";
+import { ButtonLink, Disclosure } from "@/ui";
 
 type Answer = { q: string; a: string; link?: { text: string; to: "/contact" | "/membership"; after: string } };
 type Group = { id: string; title: string; items: Answer[] };
@@ -140,7 +140,7 @@ function FaqPage() {
           <h2>Still wondering?</h2>
           <p className="copy">A real person reads every note.</p>
           <div className="twc-panel__acts">
-            <Link to="/contact" className="twc-btn">Contact us <Icon name="arrow" className="twc-arrow" /></Link>
+            <ButtonLink to="/contact">Contact us <Icon name="arrow" className="twc-arrow" /></ButtonLink>
             <JoinButton />
           </div>
         </section>
