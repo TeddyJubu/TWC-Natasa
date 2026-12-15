@@ -1,7 +1,7 @@
 /* Tabs, TabLinks (src/ui/tabs.tsx). One sliding mark per row: a fill behind a pill, a line under a link. */
 @property --tabs-more { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @layer components {
-.ui-tab { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: var(--ui-control-h); border-radius: var(--ui-radius-control); color: var(--color-sb-ink); text-align: center; white-space: nowrap; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+.ui-tab { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: var(--ui-control-h); border-radius: var(--ui-radius-control); color: var(--color-sb-ink); text-align: center; white-space: nowrap; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
   transition: color var(--ui-dur-fast) var(--ui-ease), background-color var(--ui-dur-fast) var(--ui-ease); }
 .ui-tab:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 .ui-tab[aria-selected="true"] { cursor: default; }
@@ -11,7 +11,9 @@
 /* ---- One ring, the chosen one filled ---- */
 .ui-tabs--pill { display: flex; width: fit-content; max-width: 100%; gap: 4px; padding: 4px; border-radius: var(--ui-radius-control); background: var(--color-sb-paper); box-shadow: inset 0 0 0 var(--ui-border) var(--color-sb-ink); font-size: 15px; }
 .ui-tabs--pill > .ui-tab { padding: 0 18px; }
-.ui-tabs--pill > .ui-tab:focus-visible { outline-color: currentColor; outline-offset: -5px; } /* inside, clear of the row's own ring */
+.ui-tabs--pill > .ui-tab:focus-visible { outline-offset: -5px; } /* inside, clear of the row's own ring */
+/* The chosen one is ink, and the ring is inside it: paper, as on every dark ground. */
+.ui-tabs--pill > .ui-tab[aria-selected="true"] { --ui-focus: var(--color-sb-paper); }
 .ui-tabs--pill > .ui-slide, .ui-tabs--outline > .ui-slide { border-radius: var(--ui-radius-control); background: var(--ui-fill); }
 .ui-tabs--pill > .ui-tab[aria-selected="true"] { color: var(--color-sb-paper); }
 @media (hover: hover) { :is(.ui-tabs--pill, .ui-tabs--outline) > .ui-tab:hover:not([aria-selected="true"]) { background: var(--ui-tint); } }
@@ -68,7 +70,7 @@
 @media (hover: hover) { .ui-tabs--book > .ui-tab:hover { translate: 0 1px; } }
 @media (min-width: 1100px) { .ui-tabs--book > .ui-tab { padding-inline: 14px; } } /* all nine of her pages in one row */
 .ui-tabs--book > .ui-tab[aria-selected="true"] { z-index: 2; translate: 0 0; background: var(--color-sb-paper); box-shadow: inset 1px 1px 0 rgb(21 20 20 / 0.14), inset -1px 0 0 rgb(21 20 20 / 0.14); }
-.ui-tabs--book > .ui-tab:focus-visible { outline-color: var(--color-sb-blue-ink); outline-offset: -4px; }
+.ui-tabs--book > .ui-tab:focus-visible { outline-offset: -4px; }
 /* Her constellation's colour along the top of the open one, sliding from tab to tab. */
 .ui-tabs--book > .ui-slide { z-index: 3; top: 4px; left: 10px; width: calc(var(--slide-w) - 20px); height: 4px; border-radius: 2px; background: var(--con, var(--color-sb-ink)); }
 /* Narrower than the tabs, the row runs out to the screen's edges and fades there, so a cut tab reads as more to slide to. */

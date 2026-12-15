@@ -11,7 +11,7 @@
 .ui-menu-row:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -3px; }
 .ui-menu-row[data-disabled] { color: color-mix(in srgb, var(--color-sb-ink) 50%, transparent); cursor: not-allowed; } /* not opacity: the arrow keys stop on it, and its ring stays whole */
 .ui-menu-row[aria-current] { background: var(--ui-fill); color: var(--color-sb-paper); font-weight: 600; }
-.ui-menu-row[aria-current]:focus-visible { outline-color: var(--color-sb-paper); }
+.ui-menu-row[aria-current] { --ui-focus: var(--color-sb-paper); } /* ink: its ring is paper */
 .ui-menu .ui-menu-row + .ui-menu-row, li + li > .ui-menu-row { border-top: 1px solid color-mix(in srgb, var(--color-sb-ink) 16%, transparent); }
 .ui-menu__check { display: grid; flex: none; place-items: center; width: 16px; height: 16px; }
 @media (min-width: 1024px) { .ui-menu .ui-menu-row { min-height: 40px; } }
