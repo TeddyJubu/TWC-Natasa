@@ -2,7 +2,8 @@
 // shared check's, beside its field and in one summary; then POST /api/review. On success a confirmation replaces the form; the link is used up on the server.
 import * as React from "react";
 import { Icon } from "@/app/layout/twc";
-import { Check, Choices, Field, Input, Notice, Optional, Section } from "@/features/applications/twc-fields";
+import { Check, Choices, Field, Input, Notice, Section } from "@/features/applications/twc-fields";
+import { Button, Field as PlainField, FormSent, Honeypot, Textarea } from "@/ui";
 import { ErrorSummary } from "@/features/applications/error-summary";
 import { useFormErrors } from "@/features/applications/form-errors";
 import { FieldErrors } from "@/features/applications/form-state";
@@ -23,16 +24,11 @@ export function ReviewForm({ token, prefill, send = sendReview }: {
   const [busy, setBusy] = React.useState(false);
   const [done, setDone] = React.useState(false);
   const alert = React.useRef<HTMLDivElement>(null);
-  const thanks = React.useRef<HTMLDivElement>(null);
   const shown = useFormErrors();
 
   React.useEffect(() => {
     if (failure) alert.current?.focus();
   }, [failure]);
-  // The form (and its focused button) is gone: move focus to the confirmation so it is announced.
-  React.useEffect(() => {
-    if (done) thanks.current?.focus();
-  }, [done]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -56,20 +52,18 @@ export function ReviewForm({ token, prefill, send = sendReview }: {
 
   if (done) {
     return (
-      <div ref={thanks} tabIndex={-1} role="status" className="twc-fdone twc-c-lime">
-        <p className="twc-fmono">{t("Response received")}</p>
-        <h2 className="twc-h3">{t("Thank you — your response is saved.")}</h2>
+      // The form (and its focused button) is gone: FormSent takes the focus so it is announced.
+      <FormSent kicker={t("Response received")} title={t("Thank you — your response is saved.")}>
         <p className="text-[17px]">{t("Your choices have been recorded. A person will review them before anything changes.")}</p>
-        <ul className="list-disc pl-5 text-[15px]">
+        <ul>
           <li>Nothing is published automatically.</li>
           <li>If you asked for a correction or removal, it will be handled by a person who will contact you.</li>
           <li>This link is now closed and cannot be used again.</li>
         </ul>
-      </div>
+      </FormSent>
     );
   }
 
-  const pending = { "aria-disabled": busy || undefined, className: "aria-disabled:cursor-progress" };
   return (
     <FieldErrors.Provider value={shown.byField}>
     {/* noValidate: the browser would stop at the first problem; the summary lists them all. */}
@@ -100,14 +94,10 @@ export function ReviewForm({ token, prefill, send = sendReview }: {
             <legend className="sr-only">Corrections and removal requests</legend>
             {CORRECTIONS.map((c) => <Check key={c.value} name="correction_requests" value={c.value} label={c.label} />)}
           </fieldset>
-          <div className="twc-field">
-            <label htmlFor="correction_request">{t("Anything we should correct, or details about your request")}<Optional /></label>
-            <textarea id="correction_request" name="other_note" className="twc-input" rows={4} maxLength={LIMITS.note} />
-          </div>
-          {/* Honeypot: off-screen and out of the tab order and accessibility tree; people never fill it, bots do. */}
-          <p aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
-            <label>If you can see this, leave it empty <input name="honeypot" type="text" tabIndex={-1} autoComplete="off" defaultValue="" /></label>
-          </p>
+          <PlainField id="correction_request" label={t("Anything we should correct, or details about your request")} optional>
+            <Textarea name="other_note" rows={4} maxLength={LIMITS.note} />
+          </PlainField>
+          <Honeypot />
           <ErrorSummary ref={shown.summary} errors={shown.errors} />
           {failure && (
             <Notice titleAs="h3" ref={alert} tabIndex={-1} role="alert" tone="danger" title="One more thing" className="outline-none">
@@ -115,7 +105,7 @@ export function ReviewForm({ token, prefill, send = sendReview }: {
             </Notice>
           )}
           <div>
-            <button type="submit" {...pending} className={`twc-btn ${pending.className}`}>{t("Submit my review")} <Icon name="arrow" className="twc-arrow" /></button>
+            <Button type="submit" busy={busy}>{t("Submit my review")} <Icon name="arrow" className="twc-arrow" /></Button>
           </div>
         </Section>
       </div>

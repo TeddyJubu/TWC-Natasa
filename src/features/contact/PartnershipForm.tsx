@@ -1,7 +1,8 @@
 // The /partnerships inquiry form: inline errors from the shared check, then POST /api/partnerships; on success
 // a confirmation replaces the form. Same shape as ContactForm.
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/app/layout/twc";
+import { Button, Checkbox, Choices, Field, FormSent, Honeypot, Input, Notice, Textarea } from "@/ui";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { sendPartnership } from "./partnership-mutation";
 import { checkPartnership, INTERESTS, PARTNERSHIP_LIMITS as L, type Interest, type PartnershipErrors, type PartnershipField, type PartnershipInput } from "./partnership";
@@ -20,10 +21,6 @@ export function PartnershipForm({ interest, onInterest, send = sendPartnership }
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  const thanks = useRef<HTMLHeadingElement>(null);
-
-  // Once the thank-you is drawn: the form it replaces is much taller, so without this she is left below it.
-  useEffect(() => { if (sentTo) thanks.current?.focus(); }, [sentTo]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -48,84 +45,45 @@ export function PartnershipForm({ interest, onInterest, send = sendPartnership }
     }
   }
 
+  // FormSent takes the focus as it is drawn: the form it replaces is much taller, so without that she is left below it.
   if (sentTo) {
     return (
-      <div role="status" className="twc-fdone twc-c-lime">
-        <p className="twc-fmono">{t("Inquiry received")}</p>
-        <h3 ref={thanks} tabIndex={-1} className="twc-h3 text-[32px] outline-none sm:text-[40px]">{t("Thanks for writing.")}</h3>
+      <FormSent titleAs="h3" kicker={t("Inquiry received")} title={t("Thanks for writing.")}>
         <p className="text-[17px] [overflow-wrap:anywhere]">We’ll be in touch at {sentTo}.</p>
-      </div>
+      </FormSent>
     );
   }
 
-  const describe = (f: PartnershipField) => (errors[f] ? `p-${f}-error` : undefined);
-  const error = (f: PartnershipField) => errors[f] && <p id={`p-${f}-error`} className="twc-error">{errors[f]}</p>;
-  const invalid = (f: PartnershipField) => (errors[f] ? true : undefined);
-
+  // The first wrong answer takes the focus, so its line isn't announced a second time.
   return (
     <form method="post" ref={form} onSubmit={submit} noValidate aria-label="Partnership inquiry"
       onChange={(e) => { const { name } = e.target as unknown as HTMLInputElement; setErrors((now) => ({ ...now, [name]: undefined })); }}
       className="twc-form flex flex-col gap-6">
-      {/* Honeypot: off-screen, out of the tab order and hidden from screen readers; people leave it empty. */}
-      <div aria-hidden className="pointer-events-none absolute -left-[9999px] size-px overflow-hidden">
-        <label htmlFor="p-honeypot">Leave this field empty</label>
-        <input id="p-honeypot" name="honeypot" type="text" tabIndex={-1} autoComplete="off" />
-      </div>
+      <Honeypot id="p-honeypot" />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-5">
-        <div className="twc-field">
-          <label htmlFor="p-name">{t("Your name")}</label>
-          <input className="twc-input" id="p-name" name="name" type="text" autoComplete="name" required maxLength={L.name}
-            aria-invalid={invalid("name")} aria-describedby={describe("name")} />
-          {error("name")}
-        </div>
-        <div className="twc-field">
-          <label htmlFor="p-email">{t("Email")}</label>
-          <input className="twc-input" id="p-email" name="email" type="email" autoComplete="email" required maxLength={L.email}
-            aria-invalid={invalid("email")} aria-describedby={describe("email")} />
-          {error("email")}
-        </div>
+        <Field id="p-name" label={t("Your name")} error={errors.name} announce={false}>
+          <Input name="name" type="text" autoComplete="name" required maxLength={L.name} />
+        </Field>
+        <Field id="p-email" label={t("Email")} error={errors.email} announce={false}>
+          <Input name="email" type="email" autoComplete="email" required maxLength={L.email} />
+        </Field>
       </div>
-      <div className="twc-field">
-        <label htmlFor="p-business">{t("Business")} <span className="ml-1 text-[13px] font-normal normal-case tracking-normal text-sb-muted">Optional</span></label>
-        <input className="twc-input" id="p-business" name="business" type="text" autoComplete="organization" maxLength={L.business}
-          aria-invalid={invalid("business")} aria-describedby={describe("business")} />
-        {error("business")}
-      </div>
-      <fieldset className="twc-field m-0 border-0 p-0" aria-describedby={describe("interest")}>
-        <legend className="twc-label mb-2.5">{t("I’m interested in")}</legend>
-        <div className="flex flex-wrap gap-2">
-          {INTERESTS.map((i) => (
-            <label key={i} className="twc-choice">
-              <input type="radio" name="interest" value={i} checked={interest === i} onChange={() => onInterest(i)}
-                aria-invalid={invalid("interest")} />{i}
-            </label>
-          ))}
-        </div>
-        {error("interest")}
-      </fieldset>
-      <div className="twc-field">
-        <label htmlFor="p-message">{t("What did you have in mind?")}</label>
-        <textarea className="twc-input" id="p-message" name="message" rows={6} required maxLength={L.message}
-          aria-invalid={invalid("message")} aria-describedby={["p-message-hint", describe("message")].filter(Boolean).join(" ")} />
-        <p id="p-message-hint" className="twc-hint">{t("A couple of sentences is plenty. Include your neighborhood if it’s relevant.")}</p>
-        {error("message")}
-      </div>
-      <div className="flex min-w-0 flex-col gap-2">
-        <label className="twc-check" htmlFor="p-consent">
-          <input id="p-consent" name="consent" type="checkbox" required aria-invalid={invalid("consent")} aria-describedby={describe("consent")} />
-          <span>I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list.</span>
-        </label>
-        {error("consent")}
-      </div>
-      {failure && (
-        <div role="alert" className="twc-notice twc-notice--danger">
-          <p className="twc-notice__title">Your inquiry didn’t send.</p>
-          <p className="text-[15px]">{failure}</p>
-        </div>
-      )}
-      <button type="submit" className="twc-btn self-start" disabled={sending}>
-        {sending ? "Sending…" : t("Send inquiry")} <Icon name="arrow" className="twc-arrow" />
-      </button>
+      <Field id="p-business" label={t("Business")} optional error={errors.business} announce={false}>
+        <Input name="business" type="text" autoComplete="organization" maxLength={L.business} />
+      </Field>
+      <Choices name="interest" type="radio" legend={t("I’m interested in")} options={[...INTERESTS]}
+        value={interest ? [interest] : []} onValueChange={([chosen]) => chosen && onInterest(chosen as Interest)}
+        error={errors.interest} announce={false} />
+      <Field id="p-message" label={t("What did you have in mind?")} hint={t("A couple of sentences is plenty. Include your neighborhood if it’s relevant.")}
+        error={errors.message} announce={false}>
+        <Textarea name="message" rows={6} required maxLength={L.message} />
+      </Field>
+      <Checkbox id="p-consent" name="consent" required error={errors.consent} announce={false}
+        label="I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list." />
+      {failure && <Notice tone="danger" title="Your inquiry didn’t send."><p className="text-[15px]">{failure}</p></Notice>}
+      <Button type="submit" busy={sending} busyLabel="Sending…" className="self-start">
+        {t("Send inquiry")} <Icon name="arrow" className="twc-arrow" />
+      </Button>
     </form>
   );
 }

@@ -4,6 +4,7 @@
 import * as React from "react";
 import { Icon } from "@/app/layout/twc";
 import { Choices, Field, Input, LongAnswer, Notice, Select } from "@/features/applications/twc-fields";
+import { Button, Honeypot } from "@/ui";
 import { ErrorSummary } from "@/features/applications/error-summary";
 import { useFormErrors } from "@/features/applications/form-errors";
 import { FieldErrors } from "@/features/applications/form-state";
@@ -76,10 +77,7 @@ export function CustomForm({ form, onSent, send = sendFormAnswers }: {
     {/* noValidate: the browser would stop at the first problem; the summary lists them all. */}
     <form method="post" className="twc-form flex max-w-[760px] flex-col gap-[22px]" noValidate onSubmit={submit} onChange={shown.onEdit} aria-busy={busy}>
       {form.questions.map((q) => <QuestionField key={q.key} q={q} />)}
-      {/* Honeypot: off-screen and out of the tab order and accessibility tree; people never fill it, bots do. */}
-      <p aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
-        <label>If you can see this, leave it empty <input name="honeypot" type="text" tabIndex={-1} autoComplete="off" defaultValue="" /></label>
-      </p>
+      <Honeypot />
       <ErrorSummary ref={shown.summary} errors={shown.errors} />
       {failure && (
         <Notice titleAs="h3" ref={alert} tabIndex={-1} role="alert" tone="danger" title="One more thing" className="outline-none">
@@ -87,7 +85,7 @@ export function CustomForm({ form, onSent, send = sendFormAnswers }: {
         </Notice>
       )}
       <div>
-        <button type="submit" aria-disabled={busy || undefined} className="twc-btn aria-disabled:cursor-progress">Send <Icon name="arrow" className="twc-arrow" /></button>
+        <Button type="submit" busy={busy}>Send <Icon name="arrow" className="twc-arrow" /></Button>
       </div>
     </form>
     </FieldErrors.Provider>

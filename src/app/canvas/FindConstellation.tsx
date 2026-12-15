@@ -2,12 +2,12 @@
 // "Join <Constellation>" button that opens the join flow with that constellation chosen, or, for a zip none of the five
 // covers yet, says so and offers the letter. The answer comes from zip-constellation.ts, in the page: no request.
 import { useId, useState, type FormEvent } from "react";
-import { Link } from "@tanstack/react-router";
 import { constellationOfZip, type ZipAnswer } from "@/features/directory/zip-constellation";
 import type { ConId } from "@/features/directory/constellations";
 import { FIND } from "./find-areas";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
-import { JOIN_CLASS } from "@/app/layout/twc";
+import { JoinButton } from "@/app/layout/twc";
+import { Button, Field, Input } from "@/ui";
 import { CONSTELLATIONS } from "./constellations";
 import type { PlanId } from "@/features/membership/plans";
 
@@ -29,12 +29,10 @@ export function FindConstellation({ H = "h2", plan, className = "" }: { H?: "h2"
     <section className={`twc-find ${className}`.trim()} aria-labelledby={`${uid}-title`}>
       <H id={`${uid}-title`} className="twc-h3">Find your <i>constellation</i></H>
       <form method="post" className="twc-find__form" role="search" aria-labelledby={`${uid}-title`} onSubmit={submit} noValidate>
-        <div className="twc-field">
-          <label htmlFor={`${uid}-zip`}>Your zip code</label>
-          <input id={`${uid}-zip`} name="zip" className="twc-input" inputMode="numeric" autoComplete="postal-code"
-            aria-invalid={invalid || undefined} aria-describedby={invalid ? `${uid}-answer` : undefined} />
-        </div>
-        <button type="submit" className="twc-btn">Find</button>
+        <Field id={`${uid}-zip`} label="Your zip code">
+          <Input name="zip" inputMode="numeric" autoComplete="postal-code" aria-invalid={invalid || undefined} aria-describedby={invalid ? `${uid}-answer` : undefined} />
+        </Field>
+        <Button type="submit">Find</Button>
       </form>
       {/* Always mounted, so each answer is announced when it changes; what she can do next sits outside it, so a form is
           never inside a live region. */}
@@ -68,5 +66,5 @@ function Next({ answer, plan }: { answer: ZipAnswer; plan?: PlanId }) {
   if (answer.kind === "invalid") return null;
   if (answer.kind === "outside") return <NewsletterSignup className="twc-find__letter" />;
   const c = named(answer);
-  return <Link to="/join" search={{ area: FIND[answer.con].area, ...(plan && { plan }) }} className={`${JOIN_CLASS} self-start`}>Join {c.name}</Link>;
+  return <JoinButton area={FIND[answer.con].area} plan={plan} arrow={false} className="self-start">Join {c.name}</JoinButton>;
 }

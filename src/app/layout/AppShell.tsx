@@ -4,13 +4,13 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { LOCKUP, cn } from "@/index";
-import { Avatar, Drawer, IconButton, SideLink, SideNav, TabLink, TabLinks } from "@/ui";
+import { Avatar, Button, Drawer, IconButton, FormAlert, Img, SideLink, SideNav, TabLink, TabLinks } from "@/ui";
 import { Icon } from "./icons";
 import { useBelowLg } from "./narrow";
 import { useMailOn, useWaitingCounts } from "@/features/admin/waiting";
 import { EveBarButton } from "@/features/eve/EveLauncher";
 import { ADMIN_AREAS, areaOf, sectionItem, type ShellPage } from "./shell-nav";
-import { ring, secondaryButton } from "./app-classes";
+import { ring } from "./app-classes";
 import { AppFooter } from "./AppLayout";
 import { useSignOut } from "./sign-out";
 import { useButtonSparkles } from "./sparkles";
@@ -21,7 +21,7 @@ import { NotificationBell } from "@/features/notifications/Bell";
 function Brand({ className, small }: { className?: string; small?: boolean }) {
   return (
     <Link to="/" aria-label="The Women’s Collective home" className={cn("air-brand", !small && "self-start px-1.5", ring, className)}>
-      <img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" className={cn("w-auto", small ? "h-13" : "h-[61px]")} />
+      <Img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" className={cn("w-auto", small ? "h-13" : "h-[61px]")} />
     </Link>
   );
 }
@@ -65,9 +65,9 @@ function ShellNav({ page, onSignOut, onNavigate }: { page: ShellPage; onSignOut:
         <ul className="border-t border-ink">
           <li><SideLink to="/admin/$section" params={{ section: "activity" }} icon={sectionItem("activity").icon} label={sectionItem("activity").label} current={page === "/admin/activity"} onClick={onNavigate} /></li>
         </ul>
-        <button type="button" onClick={onSignOut} className={cn(secondaryButton, "w-full")}>
+        <Button variant="outline" size="compact" onClick={onSignOut} className="w-full">
           <Icon name="log-out" className="size-4.5" />Sign out
-        </button>
+        </Button>
       </div>
     </SideNav>
   );
@@ -144,7 +144,7 @@ export function AppShell({ page, who, children }: { page: ShellPage; who?: Who; 
             <ShellNav page={page} onSignOut={signOut} />
           </aside>
           <div className="air-eve-clear min-w-0 flex-1">
-            {error && <p role="alert" className="mx-5 mt-4 px-4 py-3 text-sm text-danger shadow-[inset_0_0_0_1.5px_currentColor] sm:mx-8">{error}</p>}
+            {error && <FormAlert className="mx-5 mt-4 sm:mx-8">{error}</FormAlert>}
             {children}
           </div>
         </div>
