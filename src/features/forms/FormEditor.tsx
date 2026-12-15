@@ -144,6 +144,7 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
                                     className={cn(iconButton, "size-8")}><Icon name="x" className="size-3.5" /></IconButton>
                                 </span>
                               ))}
+                              {/* eslint-disable-next-line no-restricted-syntax -- the dashed Add a choice row on the form's sheet */}
                               <button type="button" disabled={busy || q.choices.length >= 40} onClick={() => addChoice(q)}
                                 className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-full border-[1.5px] border-dashed border-app-muted/60 px-4 text-[15px]/[1.3] font-medium text-app-muted transition-colors duration-150 hover:border-ink hover:text-ink disabled:opacity-50", ring)}>
                                 <Icon name="plus" className="size-3.5" />Add choice
@@ -175,6 +176,7 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
           })}
         </ol>
 
+        {/* eslint-disable-next-line no-restricted-syntax -- the dashed Add a question row on the form's sheet */}
         <button type="button" disabled={busy || qs.length >= 80} onClick={add}
           className={cn("flex min-h-14 w-full items-center justify-center gap-2 border-[1.5px] border-dashed border-ink text-[15px] font-medium text-ink transition-colors duration-150 hover:border-ink hover:bg-app-sunken disabled:opacity-50", ring)}>
           <Icon name="plus" className="size-4" />Add question

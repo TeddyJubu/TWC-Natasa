@@ -98,6 +98,7 @@ function AccountMenu({ page, admin, declined, active, name, avatar, flag, onSign
           <li><Link to="/account/notifications" aria-current={page === "/account/notifications" ? "page" : undefined} onClick={close} className={menuRowClass()}><Icon name="mail" className="size-4" />Notifications</Link></li>
           {/* UX only: /admin's guard and every admin server function check again. */}
           {admin && <li><Link to="/admin" onClick={close} className={menuRowClass()}><Icon name="shield-check" className="size-4" />Admin</Link></li>}
+          {/* eslint-disable-next-line no-restricted-syntax -- the account menu's own row, drawn by the library's menuRowClass */}
           <li><button type="button" onClick={() => { close(); onSignOut(); }} className={menuRowClass()}><Icon name="log-out" className="size-4" />Sign out</button></li>
         </ul>
       </nav>

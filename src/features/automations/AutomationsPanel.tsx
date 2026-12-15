@@ -126,6 +126,7 @@ export function AutomationsPanel({ query = "" }: { query?: string }) {
         {shown.map((a) => (
           <AutomationCard key={a.id} a={a} busy={remove.isPending || duplicate.isPending} working={working(a)} onDuplicate={() => copy(a)} onDelete={() => void confirmDelete(a)} />
         ))}
+        {/* eslint-disable-next-line no-restricted-syntax -- the dashed New automation tile, a card of the grid */}
         <button ref={tile} type="button" aria-expanded={adding} aria-controls="automations-new" onClick={() => (adding ? close() : setAdding(true))}
           className={cn("group flex min-h-40 text-ink max-sm:min-h-0", ring)}>
           <span className="flex flex-1 flex-col items-center justify-center gap-3 border-[1.5px] border-dashed border-ink p-5 transition-colors max-sm:flex-row max-sm:justify-start max-sm:gap-4 max-sm:py-4 duration-150 group-hover:bg-air-sky group-aria-expanded:bg-air-sky motion-reduce:transition-none">

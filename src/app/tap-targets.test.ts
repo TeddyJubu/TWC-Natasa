@@ -145,9 +145,13 @@ describe("the member header on phones", () => {
 
 describe("the Lexicon cover's actions", () => {
   it("style only the Share and Introduce me buttons themselves, never the buttons in their dialogs", () => {
-    const cover = rules(read("twc-lexicon.css")).flatMap((r) => r.selectors).filter((s) => s.includes(".lex-cover-acts") && s.includes(".air-btn"));
+    const cover = rules(read("twc-lexicon.css")).flatMap((r) => r.selectors).filter((s) => s.includes(".lex-cover-acts") && s.includes(".twc-btn"));
     expect(cover.length).toBeGreaterThan(0);
-    for (const s of cover) expect(s).toMatch(/^\.lex-cover-acts > \.air-btn/);
+    for (const s of cover) expect(s).toMatch(/^\.lex-cover-acts > \.twc-btn--compact/);
+    // The rule reaches them only while each opens from the library's compact button (an old class left it unused once).
+    for (const file of ["features/coffee/BookCoffeeButton.tsx", "features/introductions/IntroduceButton.tsx", "app/share/ProfileShare.tsx"]) {
+      expect(readFileSync(`${process.cwd()}/src/${file}`, "utf8"), file).toMatch(/<Button variant="outline" size="compact" className=\{className\}/);
+    }
   });
 });
 

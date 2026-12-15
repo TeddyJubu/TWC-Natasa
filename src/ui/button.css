@@ -1,7 +1,6 @@
-/* Button, ButtonLink, ButtonAnchor, IconButton, TextLink, TextButton (src/ui/button.tsx, src/ui/link.tsx).
-   `air-btn*` are the signed-in pages' old names for the same pill: they stay until their last `className` is gone. */
+/* Button, ButtonLink, ButtonAnchor, IconButton, TextLink, TextButton (src/ui/button.tsx, src/ui/link.tsx). */
 @layer components {
-.twc-btn, .air-btn {
+.twc-btn {
   --btn-bg: var(--ui-fill); --btn-fg: var(--color-sb-paper); --btn-line: var(--btn-bg);
   --btn-bg-hover: var(--ui-fill-hover); --btn-fg-hover: var(--btn-fg); --btn-line-hover: var(--btn-bg-hover);
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -14,24 +13,24 @@
     border-color var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur) var(--ui-spring);
 }
 /* One line wherever it fits; the narrowest phones may wrap a long label rather than overflow. */
-@media (min-width: 400px) { .twc-btn, .air-btn { white-space: nowrap; } }
+@media (min-width: 400px) { .twc-btn { white-space: nowrap; } }
 /* Only where a pointer hovers: on a phone the last button tapped would stay lit. */
 @media (hover: hover) {
-  :is(.twc-btn, .air-btn):hover:not(:disabled, [aria-disabled="true"]) { background: var(--btn-bg-hover); color: var(--btn-fg-hover); border-color: var(--btn-line-hover); }
+  .twc-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--btn-bg-hover); color: var(--btn-fg-hover); border-color: var(--btn-line-hover); }
   .twc-btn:hover:not(:disabled, [aria-disabled="true"]) .twc-arrow { translate: var(--ui-nudge) 0; }
 }
-:is(.twc-btn, .air-btn):active:not(:disabled, [aria-disabled="true"]) { scale: var(--ui-press); transition-duration: var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-press); transition-timing-function: var(--ui-ease); }
-:is(.twc-btn, .air-btn):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
-:is(.twc-btn, .air-btn):is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { opacity: var(--ui-disabled); cursor: not-allowed; }
-:is(.twc-btn, .air-btn)[aria-busy="true"] { cursor: progress; }
+.twc-btn:active:not(:disabled, [aria-disabled="true"]) { scale: var(--ui-press); transition-duration: var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-press); transition-timing-function: var(--ui-ease); }
+.twc-btn:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+.twc-btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { opacity: var(--ui-disabled); cursor: not-allowed; }
+.twc-btn[aria-busy="true"] { cursor: progress; }
 .twc-btn .twc-arrow { transition: translate var(--ui-dur) var(--ui-ease); }
 
 /* Variants */
-.twc-btn--outline, .air-btn--line { --btn-bg: transparent; --btn-fg: var(--color-sb-ink); --btn-line: currentColor; --btn-bg-hover: var(--ui-fill); --btn-fg-hover: var(--color-sb-paper); --btn-line-hover: var(--ui-fill); }
+.twc-btn--outline { --btn-bg: transparent; --btn-fg: var(--color-sb-ink); --btn-line: currentColor; --btn-bg-hover: var(--ui-fill); --btn-fg-hover: var(--color-sb-paper); --btn-line-hover: var(--ui-fill); }
 .twc-btn--blue { --btn-bg: var(--color-sb-cobalt); --btn-bg-hover: color-mix(in srgb, var(--color-sb-cobalt) 86%, black); }
 .twc-btn--paper { --btn-bg: var(--color-sb-paper); --btn-fg: var(--color-sb-ink); --btn-bg-hover: var(--ui-tint); --ui-focus: var(--color-sb-paper); } /* for ink fields, so its ring is paper too */
 .twc-btn--on-cobalt { --btn-bg: var(--color-sb-paper); --btn-fg: var(--color-sb-cobalt); --btn-bg-hover: var(--ui-tint); --ui-focus: var(--color-sb-paper); } /* its ring sits on the cobalt arch, where ink is 2.1:1 */
-.twc-btn--danger, .air-btn--wine { --btn-bg: var(--color-sb-wine); --btn-fg: #fff; --btn-bg-hover: color-mix(in srgb, var(--color-sb-wine) 86%, black); }
+.twc-btn--danger { --btn-bg: var(--color-sb-wine); --btn-fg: #fff; --btn-bg-hover: color-mix(in srgb, var(--color-sb-wine) 86%, black); }
 /* `outline-quiet` and `danger-quiet`, one per row of a long list: on a phone, words still 44px tall, underlined, with no
    pill (cobalt, or wine for danger); from 641px the pill. A confirm it opens keeps its pill. */
 @media (max-width: 640px) {
@@ -41,9 +40,9 @@
 
 /* Sizes: `--sm` is the canvas's small pill in tracked capitals (still 44px tall), `--compact` the signed-in tools' 36px one */
 .twc-btn--sm { padding: 7px 14px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
-.twc-btn--compact, .air-btn--sm { min-height: var(--ui-control-h-sm); padding: 6px 14.5px; font-size: 13px; line-height: 1.2; }
-.twc-btn--compact svg, .air-btn svg { width: 15px; height: 15px; }
-@media (max-width: 640px) { .twc-btn--compact, .air-btn--sm { min-height: var(--ui-control-h); } }
+.twc-btn--compact { min-height: var(--ui-control-h-sm); padding: 6px 14.5px; font-size: 13px; line-height: 1.2; }
+.twc-btn--compact svg { width: 15px; height: 15px; }
+@media (max-width: 640px) { .twc-btn--compact { min-height: var(--ui-control-h); } }
 .app-ground .twc-btn { font-family: var(--font-sans); letter-spacing: 0; text-transform: none; }
 .app-ground .twc-btn--sm { font-size: 14px; }
 
@@ -84,8 +83,8 @@
 .air-icon-btn--corner:focus-visible { outline-color: var(--color-sb-paper); box-shadow: 0 0 0 4px var(--ui-focus); }
 
 @media (prefers-reduced-motion: reduce) {
-  .twc-btn, .air-btn, .twc-btn .twc-arrow, .air-icon-btn, .air-icon-btn svg { transition: none; }
-  :is(.twc-btn, .air-btn):active:not(:disabled, [aria-disabled="true"]), .air-icon-btn:active:not(:disabled) { scale: none; }
+  .twc-btn, .twc-btn .twc-arrow, .air-icon-btn, .air-icon-btn svg { transition: none; }
+  .twc-btn:active:not(:disabled, [aria-disabled="true"]), .air-icon-btn:active:not(:disabled) { scale: none; }
   .twc-btn:hover .twc-arrow, .air-icon-btn[data-lean]:hover svg { translate: none !important; rotate: none !important; }
   .ui-spin, .ui-mark, .ui-tick { animation: none; }
 }

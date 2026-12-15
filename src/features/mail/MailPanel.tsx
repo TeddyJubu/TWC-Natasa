@@ -276,6 +276,7 @@ function MailboxNav({ overview, state, onPicked }: { overview: MailOverview; sta
 function BoxButton({ box, count, here, onPick }: { box: (typeof BOXES)[number]; count: MailBoxCount | undefined; here: boolean; onPick: () => void }) {
   const unread = count?.unread ?? 0;
   return (
+    // eslint-disable-next-line no-restricted-syntax -- a mailbox in the mail's folder list
     <button type="button" onClick={onPick} aria-current={here ? "true" : undefined} title={box.label}
       className={cn(
         "relative flex min-h-11 w-full items-center gap-3 pr-3 pl-4 text-left text-sm/[1.3] transition-colors duration-150 motion-reduce:transition-none lg:min-h-9",
@@ -426,6 +427,7 @@ function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar
       "relative border-b border-air-rule before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-ink",
       selected ? "bg-air-tint before:opacity-100" : "before:opacity-0 hover:bg-air-sky",
     )}>
+      {/* eslint-disable-next-line no-restricted-syntax -- a message's row in the mail list, moved through with the arrow keys */}
       <button type="button" data-row={m.id} tabIndex={tabbable ? 0 : -1} aria-current={selected ? "true" : undefined} onFocus={onFocus} onClick={onOpen}
         className={cn("flex w-full items-start gap-3 py-3 pr-12 pl-4 text-left max-lg:pr-9 max-lg:pl-0", ring, "focus-visible:-outline-offset-2")}>
         <Avatar size="md" name={face} />

@@ -57,6 +57,7 @@ const foldBody = (open: boolean) => cn("flex flex-col gap-5", !open && "max-sm:h
 /** Phones only: opens and closes a neighborhood's fields. The whole head is its tap target. */
 function FoldButton({ label, open, controls, onClick }: { label: string; open: boolean; controls: string; onClick: () => void }) {
   return (
+    // eslint-disable-next-line no-restricted-syntax -- the neighborhood row's fold, its whole head
     <button type="button" aria-label={label} aria-expanded={open} aria-controls={controls} onClick={onClick}
       className="-mr-3 grid size-11 shrink-0 place-items-center rounded-full outline-none after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent sm:hidden">
       <DisclosureMark />

@@ -59,6 +59,7 @@ export function FormCard({ id, title, status, where, note, stub, onDuplicate, on
 /** The dashed tile at the end of your forms that opens New form. */
 export function NewFormTile({ open, controls, onClick, ref }: { open: boolean; /** The New form panel's id. */ controls: string; onClick: () => void; ref?: React.Ref<HTMLButtonElement> }) {
   return (
+    // eslint-disable-next-line no-restricted-syntax -- the dashed New form tile, a card of the forms grid
     <button ref={ref} type="button" aria-expanded={open} aria-controls={controls} onClick={onClick}
       className="group flex min-h-40 rounded-[1px] text-ink outline-offset-2 focus-visible:outline-2 focus-visible:outline-app-accent">
       <span className="flex flex-1 flex-col items-center justify-center gap-3 border-[1.5px] border-dashed border-ink p-5 transition-colors duration-(--ui-dur-fast) group-hover:bg-air-sky group-active:bg-air-sky group-aria-expanded:border-solid group-aria-expanded:bg-air-sky motion-reduce:transition-none">

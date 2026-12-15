@@ -74,6 +74,7 @@ export function DatePicker({ month, minMonth, selected, available, onMonth, onSe
           const open = day.startsWith(month) && available.has(day);
           if (!day.startsWith(month)) return <span key={day} aria-hidden className="bg-sb-cream!" />;
           return (
+            // eslint-disable-next-line no-restricted-syntax -- a day of the booking month's grid
             <button
               key={day} type="button" disabled={!open} aria-pressed={selected === day}
               aria-label={`${new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(utc(day))}${open ? "" : ", no times"}`}

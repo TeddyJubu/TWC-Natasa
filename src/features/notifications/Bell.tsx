@@ -5,7 +5,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
-import { Count, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
+import { Count, Popover, PopoverPanel, PopoverTrigger, TextButton } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -40,12 +40,12 @@ export function NotificationBell({ className }: { className?: string }) {
         <div className="air-bell-head">
           <h2 ref={heading} tabIndex={-1} className={cn("text-sm font-semibold", ring)}>Notifications</h2>
           {unread > 0 && (
-            <button
-              type="button" disabled={mark.isPending} className={cn("twc-link text-sm", ring)}
+            <TextButton
+              look="quiet" disabled={mark.isPending} className={cn("text-sm", ring)}
               onClick={() => mark.mutate({ all: true }, { onSuccess: () => land(() => heading.current) })}
             >
               Mark all read
-            </button>
+            </TextButton>
           )}
         </div>
         {bell.isError && !bell.data ? <p role="alert" className="air-bell-note">We couldn’t load your notifications.</p>

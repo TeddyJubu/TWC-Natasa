@@ -156,6 +156,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
               </ButtonLink>
             </div>
           ) : (
+          // eslint-disable-next-line no-restricted-syntax -- the card's face, which turns it over
           <button
             ref={frontTurn}
             type="button"
@@ -174,6 +175,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); turn(false); } }}
         >
           <Tab con={card.constellation} number={card.catalogueNumber} ambassador={card.ambassador} />
+          {/* eslint-disable-next-line no-restricted-syntax -- the card's back, which turns it again */}
           <button ref={backTurn} type="button" className="lex-turnback" aria-label={`Turn ${name}’s card back`} onClick={() => turn(false)}>
             <span aria-hidden>↺</span>
           </button>

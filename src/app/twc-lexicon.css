@@ -170,11 +170,11 @@
   .lex-cover .lex-currently { margin: 2px 0 0; font-size: 27px; }
   .lex-bio { max-width: 58ch; margin: 4px 0 0; font: 400 16px/1.6 var(--font-sans); white-space: pre-line; }
   .lex-cover-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
-  /* Share and Introduce me are other features' own buttons: on the cover they take the outline pill beside Say hi, in
+  /* Book a coffee, Introduce me and Share are other features' own compact buttons: on the cover they take the pill beside Say hi, in
      the member shell's button type (twc-app.css sets every twc-btn under .app-ground in 14px sentence case). Only the
      triggers themselves (`>`): their dialogs render in place, and a descendant rule would turn the dialogs' ink buttons
      ink on ink. */
-  .lex-cover-acts > .air-btn { min-height: 44px; padding: 7px 14px; font-size: 14px; }
+  .lex-cover-acts > .twc-btn--compact { min-height: 44px; padding: 7px 14px; font-size: 14px; }
   /* A phone: two to a row, filling it, a last one alone the whole width. */
   @media (max-width: 639px) {
     .lex-cover-acts { align-self: stretch; }

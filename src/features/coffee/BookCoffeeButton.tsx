@@ -3,9 +3,8 @@
 // name, profile and address to reply to (the dialog says so first). Who may ask whom is the server's to decide.
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
-import { fieldClass } from "@/app/layout/app-classes";
 import { useFocusLanding } from "@/app/layout/focus-landing";
-import { Button, Dialog, DialogClose, DialogPresence } from "@/ui";
+import { Button, Dialog, DialogClose, DialogPresence, Textarea } from "@/ui";
 import { bookCoffeeFn } from "./fns";
 
 const NOTE_MAX = 280;
@@ -53,8 +52,8 @@ function CoffeeDialog({ member, onClose }: { member: { name: string; catalogueNu
         : (
           <div className="grid gap-1.5">
             <label htmlFor={ids.note} className="air-lbl">A line for {name} (optional)</label>
-            <textarea
-              id={ids.note} value={note} maxLength={NOTE_MAX} rows={3} aria-describedby={ids.count} className={fieldClass} disabled={send.isPending}
+            <Textarea
+              id={ids.note} value={note} maxLength={NOTE_MAX} rows={3} aria-describedby={ids.count} disabled={send.isPending}
               onChange={(e) => { send.reset(); setNote(e.currentTarget.value); }}
             />
             <p id={ids.count} className="text-right text-xs text-app-muted tabular-nums">{[...note].length} of {NOTE_MAX} characters</p>

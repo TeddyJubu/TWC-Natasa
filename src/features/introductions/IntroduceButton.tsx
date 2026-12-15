@@ -3,10 +3,8 @@
 // address) and logs the referral. Who may introduce whom is the server's to decide (introductions.server.ts).
 import * as React from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { SelectControl } from "@/index";
-import { fieldClass } from "@/app/layout/app-classes";
 import { useFocusLanding } from "@/app/layout/focus-landing";
-import { Button, Dialog, DialogClose, DialogPresence } from "@/ui";
+import { Button, Dialog, DialogClose, DialogPresence, Select, Textarea } from "@/ui";
 import { introduceFn, introductionChoicesFn } from "./fns";
 
 const NOTE_MAX = 280;
@@ -73,15 +71,15 @@ function IntroduceDialog({ member, onClose }: { member: { name: string; catalogu
         <>
           <div className="grid gap-1.5">
             <label htmlFor={ids.to} className="air-lbl">Introduce her to</label>
-            <SelectControl id={ids.to} value={to} onValueChange={setTo} required className={fieldClass} disabled={!others.data}>
+            <Select id={ids.to} value={to} onValueChange={setTo} required disabled={!others.data}>
               <option value="">{others.isError ? "We couldn’t load the directory" : others.data ? "Choose a member" : "Loading…"}</option>
               {pick.map((m) => <option key={m.catalogueNumber} value={String(m.catalogueNumber)}>{[m.name, m.business].filter(Boolean).join(" · ")}</option>)}
-            </SelectControl>
+            </Select>
           </div>
           <div className="grid gap-1.5">
             <label htmlFor={ids.note} className="air-lbl">Why they should meet (optional)</label>
-            <textarea
-              id={ids.note} value={note} maxLength={NOTE_MAX} rows={3} aria-describedby={ids.count} className={fieldClass}
+            <Textarea
+              id={ids.note} value={note} maxLength={NOTE_MAX} rows={3} aria-describedby={ids.count}
               onChange={(e) => setNote(e.currentTarget.value)}
             />
             <p id={ids.count} className="text-right text-xs text-app-muted tabular-nums">{[...note].length} of {NOTE_MAX} characters</p>

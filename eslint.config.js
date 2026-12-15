@@ -13,6 +13,24 @@ const overlaysFromUi = {
   message: "Use Dialog, ConfirmDialog, Drawer, Popover or Menu from '@/ui' (docs/agents/components.md): one look and one way to open and close.",
 };
 
+const rawControls = [
+  {
+    selector: "JSXOpeningElement[name.name=/^(button|textarea|select)$/]",
+    message: "Take the control from @/ui (Button, IconButton, TextButton, Textarea, SelectControl, …): docs/agents/components.md. A purpose-built one keeps an eslint-disable-next-line with its reason.",
+  },
+  {
+    selector: "JSXOpeningElement[name.name='input']:not(:has(JSXAttribute[name.name='type'][value.value='hidden']))",
+    message: "Take the field from @/ui (Input, LineField, Checkbox, Choices, FileButton, …): docs/agents/components.md.",
+  },
+];
+// A feature's component is also drawn on the workbench inside Seeded, whose client keeps every read off by default; an
+// `enabled: <condition>` turns it back on there and reads the real server. Only ever add `enabled: false`.
+const onlyOffReads = {
+  selector: "CallExpression[callee.name=/^(useQuery|useInfiniteQuery|useSuspenseQuery|queryOptions|infiniteQueryOptions)$/] > ObjectExpression > Property[key.name='enabled']:not([value.value=false])",
+  message: "A feature's read may only switch itself off: `...(cond ? {} : { enabled: false })`, never `enabled: cond`, or its specimen reads the server (docs/agents/components.md).",
+};
+const noRawControlsIgnores = ["src/ui/**", "src/design-system/**", "src/features/eve/genui/**", "src/showcase/**", "src/test/**", "src/**/*.test.{ts,tsx}"];
+
 export default tseslint.config(
   {
     // Generated files are never hand-edited, so they aren't linted: TanStack Router's routeTree.gen.ts.
@@ -106,6 +124,11 @@ export default tseslint.config(
     ignores: ["src/design-system/**", "src/index.ts"],
     rules: { "no-restricted-imports": ["error", { patterns: [designSystemBarrel, overlaysFromUi] }] },
   },
+  // Controls come from the component library (docs/agents/components.md): no raw <button>, <input>, <textarea> or <select>
+  // outside it. A purpose-built control the library has no piece for (a mail list's row, an automation's card) keeps an
+  // `eslint-disable-next-line no-restricted-syntax -- <why>`. In src/features a read may also only switch itself off.
+  { files: ["src/**/*.tsx"], ignores: noRawControlsIgnores, rules: { "no-restricted-syntax": ["error", ...rawControls] } },
+  { files: ["src/features/**/*.{ts,tsx}"], ignores: noRawControlsIgnores, rules: { "no-restricted-syntax": ["error", ...rawControls, onlyOffReads] } },
   // The library itself draws them, and confirm.ts opens the shell's one ConfirmHost from anywhere.
   {
     files: ["src/ui/**/*.{ts,tsx}", "src/app/layout/confirm.ts"],
