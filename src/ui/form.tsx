@@ -117,7 +117,8 @@ export function FormActions({ status, note, className, children }: { status?: st
   return (
     <div className={cn("ui-actions", className)}>
       {children}
-      <p role="status" className="ui-actions__status empty:hidden">{status && <span key={status}>{status}</span>}</p>
+      {/* Always in the page (hidden while empty, not removed), so a reader hears "Saved." when it comes. */}
+      <p role="status" className={cn("ui-actions__status", !status && "sr-only")}>{status && <span key={status}>{status}</span>}</p>
       {note && <p className="ui-actions__note">{note}</p>}
     </div>
   );

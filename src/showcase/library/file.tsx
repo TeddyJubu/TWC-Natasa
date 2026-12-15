@@ -15,8 +15,9 @@ function DropDemo() {
   }, [file, done]);
   return (
     <div className="w-96 max-w-full">
-      <FileDrop accept="image/*" hint="JPG, PNG or WebP, up to 5 MB" error={error} onFiles={([next]) => {
-        if (!next!.type.startsWith("image/")) return setError("That isn’t a photo. Use a JPG, PNG or WebP.");
+      <FileDrop accept="image/jpeg,image/png,image/webp" hint="JPG, PNG or WebP, up to 5 MB" error={error} onFiles={([next]) => {
+        if (!next || !["image/jpeg", "image/png", "image/webp"].includes(next.type)) return setError("That isn’t a photo. Use a JPG, PNG or WebP.");
+        if (next.size > 5_000_000) return setError("That photo is over 5 MB.");
         setError(""); setFile(next); setDone(0);
       }} />
       {file && <FileRow name={file.name} bytes={file.size} state={done < 1 ? "uploading" : "done"} progress={done} onRemove={() => setFile(undefined)} />}
