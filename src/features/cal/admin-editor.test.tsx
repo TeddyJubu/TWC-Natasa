@@ -395,7 +395,7 @@ describe("the review's fixes (TWCN-21, ADM)", () => {
   it("with nobody going, maybe or waiting, cancelling promises no email and asks for no note (ADM-8); its button is wine (ADM-21)", () => {
     renderWithQueries(<CancelEventDialog event={{ ...upcoming, goingCount: 0, maybeCount: 0, waiting: 0 }} />);
     const open = screen.getByRole("button", { name: "Cancel event" });
-    expect(open.className).toMatch(/air-btn--wine/);
+    expect(open.className).toMatch(/twc-btn--danger/);
     fireEvent.click(open);
     expect(screen.queryByRole("button", { name: "Cancel and email" })).toBeNull();
     expect(screen.queryByLabelText(/A note for them/)).toBeNull();

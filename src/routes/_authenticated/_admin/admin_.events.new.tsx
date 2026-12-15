@@ -6,7 +6,7 @@ import { Card, InlineError } from "@/app/layout/app-ui";
 import { useAdminBusiness } from "@/features/cal/admin-state";
 import { EventEditorForm } from "@/features/cal/admin-ui";
 import { adminCalEventQuery } from "@/features/cal/queries";
-import { BackLink } from "@/ui";
+import { BackLink, Loading } from "@/ui";
 
 /** `?from=<uid>` makes the new event a copy of that one (Duplicate on an event's page). */
 type Search = { from?: string };
@@ -32,7 +32,7 @@ function NewGathering() {
             <BackLink to="/admin/$section" params={{ section: "events" }}>Back to events</BackLink>
             {!from ? <Card title="Details"><EventEditorForm business={business} /></Card>
               : source.isError ? <div className="air-rows"><InlineError message={(source.error as Error).message || "The calendar isn’t responding."} onRetry={() => source.refetch()} /></div>
-              : !source.data ? <p role="status" className="text-sm text-app-muted">Loading…</p>
+              : !source.data ? <Loading>Loading the event…</Loading>
               : <Card title="Details"><EventEditorForm key={source.data.uid} template={source.data} business={business} /></Card>}
           </div>
         </main>
