@@ -40,6 +40,7 @@ export function ComposeDialog({ what, senders, kept, onDirty, onClose }: {
   what: ComposeWhat; senders: readonly string[]; kept?: ComposeDraft; onDirty?: (dirty: boolean) => void; onClose: (keep: ComposeDraft | null) => void;
 }) {
   const forward = what.kind === "forward";
+  const fromId = React.useId(); // its own, so two compose windows on one page (the workbench) each name their select
   const [draft, setDraft] = React.useState<ComposeDraft>(kept ?? EMPTY_DRAFT);
   const from = senders.includes(draft.from) ? draft.from : (senders[0] ?? "");
   const [wrong, setWrong] = React.useState<Partial<Record<Field, string>>>({});
@@ -105,7 +106,7 @@ export function ComposeDialog({ what, senders, kept, onDirty, onClose }: {
           {!forward && senders.length > 0 && (
             senders.length > 1
               ? (
-                <Field id="mail-compose-from" label="From" hint={`It goes out as “${senderName(from)}”.`}>
+                <Field id={fromId} label="From" hint={`It goes out as “${senderName(from)}”.`}>
                   <Select value={from} icon={(a) => <ClubMark address={a} />} onValueChange={(next) => setDraft((d) => ({ ...d, from: next }))}>
                     {senders.map((a) => <option key={a} value={a}>{a}</option>)}
                   </Select>
