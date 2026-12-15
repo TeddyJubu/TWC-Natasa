@@ -11,7 +11,7 @@ import { ProfileStats } from "./ProfileStats";
 const when = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
 export function LeadsSection({ userId, approved }: { userId: string; approved: boolean }) {
-  const state = useQuery({ ...ownLeadsQuery(userId), enabled: approved });
+  const state = useQuery({ ...ownLeadsQuery(userId), ...(approved ? {} : { enabled: false }) });
   const mark = useMarkLead(userId);
   const remove = useDeleteLead(userId);
   const own = approved ? state.data : undefined;

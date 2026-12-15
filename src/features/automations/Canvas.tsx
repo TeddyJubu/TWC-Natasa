@@ -64,6 +64,7 @@ function NodeCard({ node, label, neighborhoods, selected, bad, dragging, target,
   }, [node.x, node.y]);
   const ports = portsOf(node.kind);
   return (
+    // eslint-disable-next-line no-restricted-syntax -- a step's card on the automation canvas, dragged and joined
     <button ref={ref} type="button" data-node={node.id} aria-label={label} aria-pressed={selected}
       className={cn("aut-node", `aut-node--${node.kind}`, selected && "is-selected", bad && "is-bad", dragging && "is-dragging", target && "is-target", ring)}
       onFocus={onSelect} onClick={onSelect} onKeyDown={onKey} onPointerDown={onDragStart}>

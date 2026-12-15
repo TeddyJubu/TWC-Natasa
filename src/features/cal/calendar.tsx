@@ -55,6 +55,7 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
       </div>
       {/* Phones have no room for titles: any day with events opens its list, and the whole cell is the tap target. */}
       {events.length > 0 && (
+        // eslint-disable-next-line no-restricted-syntax -- the month cell's +more, the whole cell to a finger
         <button
           type="button" tabIndex={active ? 0 : -1} onClick={() => onMore(day)}
           className={cn("twc-cal__more after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-sb-ink sm:after:hidden", hidden <= 0 && "sm:hidden")}

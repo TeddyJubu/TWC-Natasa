@@ -26,7 +26,7 @@ export const automationRunsQuery = (id: string, page: number) =>
 
 /** Approved members whose name matches `q` (2+ letters), for adding to a manual automation. */
 export const memberChoicesQuery = (q: string) =>
-  queryOptions({ queryKey: ["admin", "automation-members", q], queryFn: () => memberChoicesFn({ data: { q } }) as Promise<MemberChoice[]>, enabled: q.trim().length >= 2 });
+  queryOptions({ queryKey: ["admin", "automation-members", q], queryFn: () => memberChoicesFn({ data: { q } }) as Promise<MemberChoice[]>, ...(q.trim().length >= 2 ? {} : { enabled: false }) });
 
 /** The id a create or a duplicate answers, whether as `{ id }` or the id itself. */
 export const idOf = (answer: unknown): string => (typeof answer === "string" ? answer : String((answer as { id?: unknown } | null)?.id ?? ""));
