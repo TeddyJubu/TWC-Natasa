@@ -47,7 +47,7 @@
   cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
   transition: background-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-press) linear, border-color var(--ui-dur-fast) var(--ui-ease), outline-offset var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur) var(--ui-spring);
 }
-.twc-choice::before { content: ""; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; background: var(--ui-fill); opacity: 0; scale: 0.8 0.5; transition: opacity var(--ui-dur-press) var(--ui-ease), scale var(--ui-dur-press) var(--ui-ease), background-color var(--ui-dur-fast) var(--ui-ease); }
+.twc-choice::before { content: ""; position: absolute; inset: var(--field-fill-inset, -1px); z-index: -1; border-radius: inherit; background: var(--ui-fill); opacity: 0; scale: 0.8 0.5; transition: opacity var(--ui-dur-press) var(--ui-ease), scale var(--ui-dur-press) var(--ui-ease), background-color var(--ui-dur-fast) var(--ui-ease); }
 .twc-choice:is(:has(input:checked), [aria-pressed="true"]) { border-color: var(--field-edge, var(--color-sb-ink)); color: var(--color-sb-paper); }
 .twc-choice:is(:has(input:checked), [aria-pressed="true"])::before { opacity: 1; scale: 1; transition-duration: var(--ui-dur-press), var(--ui-dur), var(--ui-dur-fast); }
 @media (hover: hover) {
