@@ -1,4 +1,5 @@
 // Her Guestbook on /account: who may read it, the notes waiting on her decision, and those she approved or declined.
+import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Empty, Field, FormAlert, QueryGate, Section, Select } from "@/ui";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -12,12 +13,14 @@ import { ownGuestbookQuery, useDecideGuestbookNote, useSetGuestbookVisibility, t
 const when = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
 export function GuestbookSection({ userId, approved, applied }: { userId: string; approved: boolean; applied: boolean }) {
-  const state = useQuery({ ...ownGuestbookQuery(userId), enabled: approved });
+  // Only ever turns the read off: approved, the client's own default stands (the workbench's is off, so a demo never reads).
+  const state = useQuery({ ...ownGuestbookQuery(userId), ...(approved ? {} : { enabled: false }) });
+  const visId = React.useId();
   const decide = useDecideGuestbookNote(userId);
   const visibility = useSetGuestbookVisibility(userId);
   // A decided note moves to its new list: focus follows it there, to its first button (MEM-1).
   const land = useFocusLanding();
-  const landing = (id: number) => document.querySelector<HTMLElement>(`#guestbook li[data-note="${id}"] button`) ?? document.getElementById("guestbook-visibility");
+  const landing = (id: number) => document.querySelector<HTMLElement>(`#guestbook li[data-note="${id}"] button`) ?? document.getElementById(visId);
 
   const list = (title: string, notes: GuestbookNote[], actions: { label: string; decision: GuestbookDecision; main?: boolean }[]) => notes.length > 0 && (
     <div className="grid gap-3">
@@ -51,7 +54,7 @@ export function GuestbookSection({ userId, approved, applied }: { userId: string
         <QueryGate query={state} what="your Guestbook">
           {(book) => !book.open ? <p className="text-sm text-app-muted"><LockedWording text={lockedWording("member", "guestbook")} /></p> : (
             <div className="grid gap-5">
-              <Field id="guestbook-visibility" label="Who sees your Guestbook" className="max-w-xs">
+              <Field id={visId} label="Who sees your Guestbook" className="max-w-xs">
                 <Select compact value={book.visibility} disabled={visibility.isPending} onValueChange={(v) => visibility.mutate(v as Visibility)}>
                   {VISIBILITIES.map((v) => <option key={v} value={v}>{v === "everyone" ? "Everyone (members, for now)" : VISIBILITY_LABELS[v]}</option>)}
                 </Select>

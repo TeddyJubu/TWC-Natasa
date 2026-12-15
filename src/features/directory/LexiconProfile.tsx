@@ -75,7 +75,7 @@ function Answer({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo
 function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo: LexiconProfileProps["loadMeToo"] }) {
   const [open, setOpen] = React.useState(false);
   const { count, you } = a.meToo!;
-  const list = useQuery({ queryKey: ["lexicon", "me-too", slug, a.prompt], queryFn: () => loadMeToo(a.prompt), enabled: open && count > 0 });
+  const list = useQuery({ queryKey: ["lexicon", "me-too", slug, a.prompt], queryFn: () => loadMeToo(a.prompt), ...(open && count > 0 ? {} : { enabled: false }) }); // only ever off, so the workbench never reads
   const words = you ? (count > 0 ? `You too, and ${count} more` : "You too") : meTooLine(a.prompt, count);
   // Every favorite carries Me too (§5.2); with nobody yet it is a quiet line, not a button with nothing behind it.
   if (count === 0 && !you) return <p className="lex-metoo" data-none><span aria-hidden>✦</span> Me too · No one else yet</p>;

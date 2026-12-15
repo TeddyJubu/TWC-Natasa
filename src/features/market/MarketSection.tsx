@@ -23,7 +23,8 @@ const endLabel = (d: string) =>
 
 /** `locked`: before she is welcomed in, the card holds the page's locked slot and reads nothing. */
 export function MarketSection({ userId, locked }: { userId: string; locked?: React.ReactNode }) {
-  const own = useQuery({ ...ownMarketQuery(userId), enabled: !locked });
+  // Only ever turns the read off, so the workbench's reads (off) stay off.
+  const own = useQuery({ ...ownMarketQuery(userId), ...(locked ? { enabled: false } : {}) });
   const subtitle = "Things to sell, swap or give away, and offers just for members. It shows as My market on your profile.";
   if (locked) return <Section id="market" title="Your market" subtitle={subtitle}>{locked}</Section>;
   return (
