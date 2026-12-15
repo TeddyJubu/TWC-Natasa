@@ -2,12 +2,15 @@
 // seeded (e2e/demo-world.ts): every pointer gesture of the canvas made with the mouse as a person makes it (press, move in
 // steps, release) — a step dragged in from the palette, a card moved, arrows drawn from a way out to a card, an arrow
 // chosen and removed, the background panned — then Save, switching on, and a member's approval starting a run whose
-// first email reaches the outbox. A keyboard-only pass builds a join without the pointer. Every page fails on a console
+// first email reaches the outbox. A keyboard-only pass builds a join without the pointer, and a phone pass draws one with
+// real touches (sent through the browser's own input, so its scrolling and pinching answer them). Every page fails on a console
 // error, an uncaught error, a failed request or a Content Security Policy violation (the cards are placed through the
 // CSSOM, never a style attribute, so a violation there would show here). Each test waits on what the page shows or what
 // the database holds, never on time.
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { startWorld, type World } from "./demo-world";
+import { sendOrigin } from "../scripts/live-check.ts";
+import { APP_ORIGIN } from "../test-built/harness";
+import { PASSWORD, startWorld, type World } from "./demo-world";
 
 /** Where the builder's screenshots go (E2E_SHOTS), when set; none otherwise. */
 const SHOTS = process.env.E2E_SHOTS;
@@ -331,3 +334,172 @@ test("with the keyboard only: a step added with its button, joined through “Th
   await admin.keyboard.press("Control+z");
   expect(await drawnAt(admin, "email-1")).toEqual(before);
 });
+
+// ---------- A phone, by touch ----------
+
+type Touch = (type: "touchStart" | "touchMove" | "touchEnd", ...points: Point[]) => Promise<void>;
+/** Fingers: raw touches through the browser's input, so it scrolls, cancels and clicks as it does for a real one. */
+async function fingers(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  /** A hand's pause after lifting: Chrome drops a tap that comes within a tenth of a second of a drag. */
+  const rest = () => page.waitForTimeout(300);
+  const touch: Touch = async (type, ...points) => { await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map((p, id) => ({ x: p.x, y: p.y, id })) }); };
+  const between = (a: Point, b: Point, t: number) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  return {
+    /** One finger down at `from`, over to `to` in steps, held there until `until` (if any), then up. */
+    async drag(from: Point, to: Point, until?: () => Promise<void>) {
+      await touch("touchStart", from);
+      for (let i = 1; i <= 12; i++) { await touch("touchMove", between(from, to, i / 12)); await page.evaluate(() => new Promise(requestAnimationFrame)); }
+      await until?.();
+      await touch("touchEnd");
+      await rest();
+    },
+    /** Two fingers about `at`, from `gap` apart to `to` apart. */
+    async pinch(at: Point, gap: number, to: number) {
+      const pair = (g: number) => [{ x: at.x - g / 2, y: at.y }, { x: at.x + g / 2, y: at.y }];
+      await touch("touchStart", ...pair(gap));
+      for (let i = 1; i <= 8; i++) { await touch("touchMove", ...pair(gap + ((to - gap) * i) / 8)); await page.evaluate(() => new Promise(requestAnimationFrame)); }
+      await touch("touchEnd");
+      await rest();
+    },
+  };
+}
+
+for (const width of [390, 320]) {
+  test(`with a finger at ${width}px: steps added, swiped past, moved, joined and parted, the canvas zoomed, an email written, saved`, async ({ browser }) => {
+    const context = await browser.newContext({ baseURL: world.server.origin, viewport: { width, height: 740 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: width === 320 ? "reduce" : "no-preference" });
+    await sendOrigin(context, new URL(world.server.origin), APP_ORIGIN);
+    const me = world.member(3);
+    expect((await context.request.post("/api/auth/sign-in/email", { headers: { origin: APP_ORIGIN }, data: { email: me.email, password: PASSWORD } })).ok()).toBe(true);
+    world.sql("update session set secondFactor = 1 where userId = ?", me.id);
+    const page = await context.newPage();
+    const wrong = await watch(page);
+    const finger = await fingers(page);
+    const palette = page.getByRole("group", { name: "Add a step" });
+    const tools = page.getByRole("toolbar", { name: "Canvas tools" });
+    const x = (id: string) => card(page, id).evaluate((c) => [parseFloat(c.style.getPropertyValue("--x")), parseFloat(c.style.getPropertyValue("--y"))]);
+    /** Whole in the window, clear of the sticky menu bar and of the bar Save is in. */
+    const inSight = (target: Locator) => expect.poll(() => target.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const top = document.querySelector("header")!.getBoundingClientRect().bottom;
+      const foot = document.querySelector(".air-formbar[data-floats]")?.getBoundingClientRect().top ?? innerHeight;
+      return r.top >= top - 1 && r.bottom <= foot + 1 && r.left >= 0 && r.right <= innerWidth;
+    })).toBe(true);
+    /** Nothing lies over the middle of it (a bar, a button). */
+    const uncovered = (target: Locator) => expect.poll(() => target.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    })).toBe(true);
+
+    await go(page, "/admin/automations");
+    await page.getByRole("button", { name: "New automation" }).tap();
+    await page.getByLabel("Name").fill(`By finger at ${width}`);
+    await page.getByRole("button", { name: "Create automation" }).tap();
+    await expect(page.getByRole("heading", { level: 1, name: `By finger at ${width}` })).toBeVisible();
+
+    // Each step goes under the one chosen and is joined to it; the canvas brings it into the window.
+    await card(page, "trigger").tap();
+    for (const [tile, id] of [["Send an email", "email-1"], ["Wait", "wait-1"], ["Yes or no", "condition-1"], ["Send an email", "email-2"]] as const) {
+      await palette.getByRole("button", { name: `Add ${tile}` }).tap();
+      await expect(card(page, id)).toHaveAttribute("aria-pressed", "true");
+      await inSight(card(page, id));
+    }
+    await card(page, "condition-1").tap();
+    await palette.getByRole("button", { name: "Add Send an email" }).tap();
+    await expect(wire(page, "condition-1:no")).toHaveCount(1);
+    await expect(page.locator(".aut-viewport [data-node]")).toHaveCount(6);
+    await uncovered(page.getByRole("button", { name: "Save", exact: true }));
+    await inSight(page.locator(".aut-viewport"));
+
+    // A swipe that starts on a card looks around and moves nothing; past the canvas's end it moves the page.
+    const viewport = page.locator(".aut-viewport");
+    const before = await scrollOf(page);
+    const was = await x("email-1");
+    await card(page, "email-1").scrollIntoViewIfNeeded();
+    await inSight(card(page, "email-1"));
+    let from = await centre(card(page, "email-1"));
+    const top = await scrollOf(page);
+    await finger.drag(from, { x: from.x, y: from.y - 120 });
+    await expect.poll(async () => (await scrollOf(page)).y).toBeGreaterThan(top.y + 60);
+    expect(await x("email-1")).toEqual(was);
+    expect(before.y).toBeGreaterThan(0);
+    await card(page, "email-1").tap(); // so the chosen card, the one a finger drags, is not among those swiped past
+    const page0 = await page.evaluate(() => scrollY);
+    for (let swipes = 0; swipes < 8 && (await page.evaluate(() => scrollY)) < page0 + 60; swipes++) {
+      const low = (await viewport.boundingBox())!;
+      await finger.drag({ x: low.x + 8, y: low.y + low.height - 40 }, { x: low.x + 8, y: low.y + low.height - 240 });
+    }
+    expect(await viewport.evaluate((v) => v.scrollHeight - v.clientHeight - v.scrollTop)).toBeLessThan(2);
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(page0 + 60);
+
+    // The chosen card is dragged; held at the canvas's edge, it takes the canvas with it.
+    await tools.getByRole("button", { name: "Fit" }).tap();
+    await viewport.evaluate((v) => v.scrollIntoView({ block: "center" }));
+    await expect.poll(() => viewport.evaluate((v) => { const r = v.getBoundingClientRect(); return [...v.querySelectorAll("[data-node]")].every((c) => { const q = c.getBoundingClientRect(); return q.left >= r.left && q.right <= r.right && q.top >= r.top && q.bottom <= r.bottom; }); })).toBe(true);
+    await card(page, "email-2").tap();
+    const [x0, y0] = await x("email-2");
+    from = await centre(card(page, "email-2"));
+    const edge = (await viewport.boundingBox())!;
+    await finger.drag(from, { x: edge.x + edge.width - 8, y: from.y }, async () => { await expect.poll(async () => (await x("email-2"))[0]!).toBeGreaterThan(x0! + edge.width * 1.5); });
+    expect((await x("email-2"))[1]).toBe(y0);
+    await tools.getByRole("button", { name: "Undo" }).tap();
+    await expect.poll(() => x("email-2")).toEqual([x0, y0]);
+
+    // A dot dragged to a card joins them, let go on the card or on the dot at its top; a tap chooses the arrow.
+    await tools.getByRole("button", { name: "Fit" }).tap();
+    await viewport.evaluate((v) => v.scrollIntoView({ block: "center" }));
+    const dot = await centre(card(page, "email-2").locator('[data-port="next"]'));
+    const aim = (await card(page, "email-3").boundingBox())!;
+    await finger.drag(dot, { x: aim.x + aim.width / 2, y: aim.y - 6 });
+    await expect(wire(page, "email-2:next")).toHaveCount(1);
+    const on = await wireMiddle(page, "trigger:next");
+    await page.touchscreen.tap(on.x, on.y);
+    await expect(wire(page, "trigger:next")).toHaveAttribute("aria-pressed", "true");
+    const remove = page.getByRole("button", { name: /^Remove arrow/ });
+    await inSight(remove);
+    await uncovered(remove);
+    await remove.tap();
+    await expect(wire(page, "trigger:next")).toHaveCount(0);
+    await tools.getByRole("button", { name: "Undo" }).tap();
+    await expect(wire(page, "trigger:next")).toHaveCount(1);
+
+    // Two fingers zoom the canvas, never the page; + and − do it without them.
+    const wide = async () => (await card(page, "trigger").boundingBox())!.width;
+    const small = await wide();
+    await viewport.evaluate((v) => v.scrollIntoView({ block: "center" }));
+    await finger.pinch(await centre(viewport), 80, 200);
+    await expect.poll(wide).toBeGreaterThan(small * 1.8);
+    expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
+    const large = await wide();
+    await tools.getByRole("button", { name: "Zoom out" }).tap();
+    expect(await wide()).toBeLessThan(large);
+
+    // Edit step goes down to the panel; with the keyboard up, the field being written stays in sight; and back.
+    for (const [id, subject] of [["email-1", "Welcome, {{first_name}}"], ["email-2", "Your portrait looks great"], ["email-3", "Add a portrait"]] as const) {
+      await tools.getByRole("button", { name: "Fit" }).tap();
+      await viewport.evaluate((v) => v.scrollIntoView({ block: "center" }));
+      await card(page, id).tap();
+      await page.getByRole("button", { name: "Edit step" }).tap();
+      const panel = page.getByRole("region", { name: "Send an email" });
+      await panel.getByLabel("Subject").tap();
+      await page.setViewportSize({ width, height: 440 });
+      await inSight(panel.getByLabel("Subject"));
+      await panel.getByLabel("Subject").pressSequentially(subject);
+      await inSight(panel.getByLabel("Subject"));
+      await panel.getByLabel("Words").tap();
+      await panel.getByLabel("Words").pressSequentially("Hello.");
+      await page.setViewportSize({ width, height: 740 });
+      await page.getByRole("button", { name: "Back to the canvas" }).tap();
+      await inSight(card(page, id));
+    }
+    await expect(page.getByRole("heading", { name: "No problems" })).toBeVisible();
+    await page.getByRole("button", { name: "Save", exact: true }).tap();
+    await expect(page.getByText("All changes saved.")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const saved = world.sql("select graph from automations where name = ?", `By finger at ${width}`)[0] as { graph: string };
+    expect((JSON.parse(saved.graph) as { nodes: unknown[]; edges: unknown[] }).nodes).toHaveLength(6);
+    expect((JSON.parse(saved.graph) as { nodes: unknown[]; edges: unknown[] }).edges).toHaveLength(6);
+    expect(wrong).toEqual([]);
+    await context.close();
+  });
+}

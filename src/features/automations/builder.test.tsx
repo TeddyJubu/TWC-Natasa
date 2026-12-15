@@ -3,12 +3,15 @@
 // the inspector, the live problems, Save, undo and redo, the On switch, the unsaved guard, the Runs tab and a test send,
 // and that every control can be named by a screen reader. Dragging needs a real layout and is left to the browser; every
 // drag has a keyboard way that is tested here.
+import { readFileSync } from "node:fs";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { Refusal } from "@/app/refusal";
 import { emptyGraph, type Graph } from "./graph";
+import { NODE_H } from "./edit";
+import { TOUCH } from "./touch";
 import type { Automation, AutomationRun, RunsPage } from "./types";
 
 /** The automation server functions, answered per name by `server.answer` (a throw rejects), each call recorded. */
@@ -597,6 +600,130 @@ describe("access", () => {
     expect(outline.className).toContain("sr-only");
     fireEvent.click(screen.getByRole("button", { name: "Outline" }));
     await waitFor(() => expect(outline.className).not.toContain("sr-only"));
+  });
+});
+
+describe("on a phone", () => {
+  const css = readFileSync(`${process.cwd()}/src/app/twc-automations.css`, "utf8");
+  /** A pointer event with its kind and id, which jsdom's may leave out. */
+  class Pointer extends MouseEvent {
+    pointerId: number; pointerType: string;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; this.pointerType = init.pointerType ?? ""; }
+  }
+  beforeEach(() => { vi.stubGlobal("matchMedia", (media: string) => ({ matches: media === TOUCH || media.includes("40rem"), media, addEventListener() {}, removeEventListener() {} })); });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("the stylesheet draws a finger's canvas for the same screens the code does", () => {
+    expect(css).toContain(`@media ${TOUCH} {`);
+  });
+
+  it("the line above the canvas says what is chosen, with its one action: Edit step goes to its settings, and they lead back", async () => {
+    renderBuilder(automation({ graph: READY }));
+    expect(screen.getByText("2 of 40 steps. Tap one to change it.")).toBeTruthy();
+    fireEvent.click(card(/^Send an email/));
+    expect(screen.getByText("Step 2: Send an email")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit step" }));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Send an email" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the canvas" }));
+    await waitFor(() => expect(document.activeElement).toBe(card(/^Send an email/)));
+    fireEvent.click(screen.getByRole("button", { name: /^Arrow from Trigger/ }));
+    expect(screen.getByText("Arrow from step 1 to step 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Remove arrow/ }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull());
+  });
+
+  it("a finger on a card that isn't chosen never moves it; the chosen one follows the finger at the canvas's zoom", async () => {
+    renderBuilder(automation({ graph: READY }));
+    const trigger = card(/^Trigger/);
+    const at = () => [trigger.style.getPropertyValue("--x"), trigger.style.getPropertyValue("--y")];
+    const drag = () => {
+      for (const [type, clientX] of [["pointerdown", 100], ["pointermove", 164], ["pointerup", 164]] as const) {
+        fireEvent(trigger, new Pointer(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: "touch", clientX, clientY: 100 }));
+      }
+    };
+    const was = at();
+    drag();
+    expect(at()).toEqual(was);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(live().textContent).toContain("Zoom 80%.");
+    drag();
+    await waitFor(() => expect(at()).toEqual([`${parseFloat(was[0]!) + 80}px`, was[1]]));
+  });
+
+  const touchOn = (el: Element, ...steps: [type: string, clientX: number, clientY: number][]) => {
+    for (const [type, clientX, clientY] of steps) fireEvent(el, new Pointer(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType: "touch", clientX, clientY }));
+  };
+
+  /** The trigger's way out, with the canvas at its corner, so a pointer's place is the canvas's own. */
+  const dotOfTrigger = () => {
+    const viewport = card(/^Trigger/).closest(".aut-viewport")!;
+    viewport.scrollLeft = viewport.scrollTop = 0;
+    return card(/^Trigger/).parentElement!.querySelector(".aut-port--out")!;
+  };
+
+  it("a tap on a dot joins nothing, however near another card is; a drag from it does", async () => {
+    const loose: Graph = { ...READY, edges: [] };
+    renderBuilder(automation({ graph: loose }));
+    const dot = dotOfTrigger();
+    const email = loose.nodes[1]!;
+    const [x, y] = [email.x + 120, email.y - 10];
+    touchOn(dot, ["pointerdown", x, y], ["pointermove", x + 2, y], ["pointerup", x + 2, y]);
+    expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull();
+    touchOn(dot, ["pointerdown", x, y - 60], ["pointermove", x, y], ["pointerup", x, y]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Arrow from Trigger/ })).toBeTruthy());
+  });
+
+  it("an arrow let go just short of a card joins it, though the card it left is nearer; let go on that card or its dot it joins nothing", async () => {
+    // 30px apart, as close as zooming out brings them.
+    const close: Graph = { nodes: [READY.nodes[0]!, { ...READY.nodes[1]!, y: 80 + NODE_H + 30 }], edges: [] };
+    renderBuilder(automation({ graph: close }));
+    const dot = dotOfTrigger();
+    const foot = 80 + NODE_H;
+    for (const back of [foot - 4, foot + 7]) {
+      touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 240, foot + 20], ["pointermove", 200, back], ["pointerup", 200, back]);
+      expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull();
+    }
+    touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 200, foot + 13], ["pointerup", 200, foot + 13]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Arrow from Trigger/ })).toBeTruthy());
+  });
+
+  it("between a dot and a card almost touching it, the nearer takes the arrow", async () => {
+    const foot = 80 + NODE_H;
+    const touching: Graph = { nodes: [READY.nodes[0]!, { ...READY.nodes[1]!, y: foot + 12 }], edges: [] };
+    renderBuilder(automation({ graph: touching }));
+    const dot = dotOfTrigger();
+    touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 240, foot + 5], ["pointermove", 200, foot + 4], ["pointerup", 200, foot + 4]);
+    expect(screen.queryByRole("button", { name: /^Arrow from/ })).toBeNull();
+    touchOn(dot, ["pointerdown", 200, foot], ["pointermove", 200, foot + 8], ["pointerup", 200, foot + 8]);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Arrow from Trigger/ })).toBeTruthy());
+  });
+
+  it("a card held in a corner of the canvas stays under the finger while both ways scroll", async () => {
+    renderBuilder(automation({ graph: READY }));
+    const trigger = card(/^Trigger/);
+    const viewport = trigger.closest<HTMLElement>(".aut-viewport")!;
+    viewport.getBoundingClientRect = () => new DOMRect(0, 0, 300, 300);
+    viewport.scrollTop = 500;
+    fireEvent.click(trigger);
+    const [left, top] = [viewport.scrollLeft, viewport.scrollTop];
+    const x = parseFloat(trigger.style.getPropertyValue("--x"));
+    touchOn(trigger, ["pointerdown", 150, 10], ["pointermove", 290, 10]);
+    await waitFor(() => expect(viewport.scrollLeft - left).toBeGreaterThanOrEqual(21));
+    expect(viewport.scrollTop).toBeLessThan(top);
+    await waitFor(() => expect(parseFloat(trigger.style.getPropertyValue("--x"))).toBeGreaterThan(x + 140 + 14));
+    touchOn(trigger, ["pointerup", 290, 10]);
+  });
+
+  it("Save is the shared bar at the page's end, floating once there is something to save; what a live save does is said above", async () => {
+    renderBuilder(automation({ graph: READY, status: "on" }));
+    const bar = screen.getByRole("button", { name: "Save" }).closest(".air-formbar")!;
+    expect(bar.nextElementSibling).toBeNull();
+    expect(bar.hasAttribute("data-floats")).toBe(false);
+    expect(screen.getByText(/^It’s on: members already part-way through/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add Wait" }));
+    await waitFor(() => expect(bar.hasAttribute("data-floats")).toBe(true));
+    expect(within(bar as HTMLElement).getByText(/^It’s on, so it can’t be saved with/).textContent).not.toContain("below");
   });
 });
 
