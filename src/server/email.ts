@@ -25,8 +25,9 @@ export type Email = {
   from?: EmailSender;
 };
 /** Fixed codes, never upstream text, so no secret or provider message reaches a browser. */
-/** `missed`: the addresses Cloudflare took the mail for but never delivered to (a permanent bounce, or suppressed), lower case, when any. */
-export type EmailResult = { sent: true; missed?: string[] } | { sent: false; reason: "not-configured" | "send-failed" };
+/** `missed`: the addresses Cloudflare took the mail for but never delivered to (a permanent bounce, or suppressed), lower case, when any.
+ *  `suppressed`: Cloudflare refused it for its address (code 10205: it bounced before, or is on the suppression list), so no retry can deliver it. */
+export type EmailResult = { sent: true; missed?: string[] } | { sent: false; reason: "not-configured" | "send-failed" | "suppressed" };
 
 const env = (name: string) => process.env[name] || undefined;
 
@@ -55,8 +56,11 @@ const code = (value: unknown) => (typeof value === "number" || (typeof value ===
 // address, the subject, the provider's message (it can quote either) or anything from the request.
 function failed(status: number | "none", why: string | undefined): EmailResult {
   console.error(`[email] send failed (status ${status}, code ${why ?? "none"})`);
-  return { sent: false, reason: "send-failed" };
+  return { sent: false, reason: why === SUPPRESSED ? "suppressed" : "send-failed" };
 }
+
+/** Cloudflare's code for a recipient on the suppression list (email.sending.error.email.recipient_suppressed). */
+export const SUPPRESSED = "10205";
 
 /** The header logo of a mail From `from`, as Cloudflare Email Sending takes an inline image: referenced from the HTML by its content id. */
 const logoAttachment = (from?: string) => {

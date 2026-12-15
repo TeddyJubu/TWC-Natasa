@@ -127,6 +127,14 @@ describe("sendEmail", () => {
     expect(await sendEmail(mail)).toEqual({ sent: false, reason: "send-failed" });
   });
 
+  it("reports Cloudflare's refusal of a suppressed recipient (10205) as suppressed: no retry can deliver it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: false, errors: [{ code: 10205, message: "email.sending.error.email.recipient_suppressed" }] }), { status: 400 }));
+    expect(await sendEmail(mail)).toEqual({ sent: false, reason: "suppressed" });
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: false, errors: [{ code: 10202 }] }), { status: 400 }));
+    expect(await sendEmail(mail)).toEqual({ sent: false, reason: "send-failed" });
+  });
+
   describe("a send that fails or hangs", () => {
     const lines = () => vi.mocked(console.error).mock.calls.map((call) => call.join(" "));
     // What fetch does with a server that never answers: nothing, until its signal aborts.

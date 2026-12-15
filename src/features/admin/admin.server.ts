@@ -330,8 +330,9 @@ export async function approvalEmail({ db, actor }: Ctx, applicationId: string): 
   return queueApprovalEmail(db, applicationId);
 }
 
-/** A decision email's delivery state, from its newest outbox row (task M-7b): rows go 30 days after they finish. */
-export type MailState = { state: "waiting" | "sent" | "failed"; at: string };
+/** A decision email's delivery state, from its newest outbox row (task M-7b): rows go 30 days after they finish.
+ *  `refused`: the mail service won't send to the address (it bounced before, or is on the suppression list). */
+export type MailState = { state: "waiting" | "sent" | "failed" | "refused"; at: string };
 
 /**
  * Each welcome (`welcome:<application id>`) and decline (`decline:<kind>:<id>`) email's delivery state, by topic:
@@ -339,11 +340,12 @@ export type MailState = { state: "waiting" | "sent" | "failed"; at: string };
  */
 export function decisionMails({ db, actor }: Ctx): Record<string, MailState> {
   requireAdmin(db, actor);
-  const rows = db.prepare(`select o.topic, o.status, o.updated_at from outbox o
+  const rows = db.prepare(`select o.topic, o.status, o.last_error, o.updated_at from outbox o
     where (o.topic like 'welcome:%' or o.topic like 'decline:%')
-      and o.id = (select max(id) from outbox n where n.topic = o.topic)`).all() as { topic: string; status: string; updated_at: number }[];
-  const state = (status: string): MailState["state"] => (status === "sent" ? "sent" : status === "failed" || status === "capped" ? "failed" : "waiting");
-  return Object.fromEntries(rows.map((r) => [r.topic, { state: state(r.status), at: new Date(r.updated_at).toISOString() }]));
+      and o.id = (select max(id) from outbox n where n.topic = o.topic)`).all() as { topic: string; status: string; last_error: string | null; updated_at: number }[];
+  const state = ({ status, last_error }: { status: string; last_error: string | null }): MailState["state"] =>
+    status === "sent" ? "sent" : status === "failed" && last_error === "suppressed" ? "refused" : status === "failed" || status === "capped" ? "failed" : "waiting";
+  return Object.fromEntries(rows.map((r) => [r.topic, { state: state(r), at: new Date(r.updated_at).toISOString() }]));
 }
 
 export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {

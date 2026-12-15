@@ -152,7 +152,9 @@ an account deletes the rows to her address. The event change and cancel mails ar
 contact, form and newsletter sends move onto it in M-7a, the decision mails in M-7b.
 
 `GET /status/mail` is its deep check for an outside monitor: `200 ok`, or `503 stuck` when a mail has waited unsent
-more than 15 minutes or one failed for good within the last day. It says nothing else, is open past the site PIN, and
+more than 15 minutes or one failed for good within the last day. A mail Cloudflare refuses for its address (code 10205,
+"recipient suppressed": it bounced before) fails at once, is not retried and never counts as stuck (migration 0078):
+it is one address's problem, shown on her row in the admin as "not sent: this address bounced before". It says nothing else, is open past the site PIN, and
 is not the deploy's health check (`/healthz` stays "ok" only, so a mail outage never fails or rolls back a release).
 Server steps (none are needed for the deploy; the monitor is P-10's):
 
