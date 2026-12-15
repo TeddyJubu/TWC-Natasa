@@ -21,13 +21,15 @@
 .ui-dialog:is([data-starting-style], [data-ending-style])::backdrop { opacity: 0; }
 .ui-dialog[data-ending-style]::backdrop { transition-duration: var(--ui-dur-fast, 180ms); transition-timing-function: var(--ui-ease-exit, ease-in-out); }
 
-.ui-dialog__title { flex: none; margin: 0; padding: var(--dialog-pad) var(--dialog-pad) 4px; font: 400 var(--dialog-title)/1.15 var(--font-serif); letter-spacing: -0.01em; overflow-wrap: anywhere; text-wrap: balance; }
+/* A long title (a forwarded subject keeps 500 characters) gives way before the body does: it shrinks to its first line
+   and scrolls on its own, and the body always keeps room for a field. */
+.ui-dialog__title { flex: 0 1 auto; min-height: calc(var(--dialog-pad) + 4px + var(--dialog-title) * 1.15); overflow-y: auto; margin: 0; padding: var(--dialog-pad) var(--dialog-pad) 4px; font: 400 var(--dialog-title)/1.15 var(--font-serif); letter-spacing: -0.01em; overflow-wrap: anywhere; text-wrap: balance; }
 .ui-dialog__title--x { padding-right: calc(var(--dialog-pad) + var(--ui-control-h) + 4px); }
 /* Level with the title's first line */
 .ui-dialog__x { position: absolute; top: calc(var(--dialog-pad) + var(--dialog-title) * 1.15 / 2 - var(--ui-control-h) / 2); right: calc(var(--dialog-pad) - 8px); }
 .ui-dialog__form { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; margin: 0; }
 /* The only part that scrolls (`ui-scroll`, below). Its side padding is the sheet's, so a field's focus ring is never cut off. */
-.ui-dialog__body { --scroll-pad: var(--dialog-pad); padding: 4px var(--dialog-pad) var(--dialog-pad); }
+.ui-dialog__body { --scroll-pad: var(--dialog-pad); min-height: min(7.5rem, 30dvh); padding: 4px var(--dialog-pad) var(--dialog-pad); }
 .ui-dialog__body:has(~ .ui-dialog__foot) { padding-bottom: 8px; }
 .ui-dialog__desc { margin: 0; color: var(--color-sb-muted); overflow-wrap: break-word; }
 .ui-dialog__body > * + * { margin-top: 16px; }
