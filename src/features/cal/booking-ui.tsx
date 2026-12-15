@@ -97,9 +97,10 @@ export function SlotPicker({ slots, timeZone, selected, onSelect, locale: locale
     <ul aria-label="Available times" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       {slots.map((s) => (
         <li key={s.start}>
-          <FilterPill pressed={selected === s.start} onClick={() => onSelect(s.start)} className={cn("w-full", s.seatsRemaining !== null && "max-sm:flex-col max-sm:gap-0 max-sm:py-0")}>
-            {formatTime({ iso: s.start, timeZone, locale })}
-            {s.seatsRemaining !== null && <span className="text-xs"><span className="max-sm:hidden">· </span>{s.seatsRemaining} left</span>}
+          <FilterPill pressed={selected === s.start} onClick={() => onSelect(s.start)} className={cn("w-full", s.seatsRemaining !== null && "flex-col gap-0 py-0 leading-tight")}>
+            {/* The seats left go under the time, never beside it: three to a row, the two would wrap into each other. */}
+            <span className="whitespace-nowrap">{formatTime({ iso: s.start, timeZone, locale })}</span>
+            {s.seatsRemaining !== null && <span className="text-xs whitespace-nowrap"><span className="sr-only">, </span>{s.seatsRemaining} left</span>}
           </FilterPill>
         </li>
       ))}

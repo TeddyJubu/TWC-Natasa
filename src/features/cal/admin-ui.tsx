@@ -53,7 +53,8 @@ function useFirstInvalid() {
 
 /** Something waiting on the admin, in the pending colour: a draft to publish, a spot to fill, a change to look at. */
 function PendingNote({ alert, className, children }: { alert?: boolean; className?: string; children: React.ReactNode }) {
-  return <div role={alert ? "alert" : "status"} className={cn("twc-pending-note", className)}>{children}</div>;
+  // `bg-app-pending` as a class too: a Card's rows keep the side padding of a child that wears its own ground.
+  return <div role={alert ? "alert" : "status"} className={cn("twc-pending-note bg-app-pending", className)}>{children}</div>;
 }
 
 /** A date on two lines that never break inside: the day over its times, or the start over the end when it runs past midnight. */

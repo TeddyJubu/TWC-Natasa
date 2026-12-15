@@ -491,7 +491,7 @@ function MemberRsvp({ event }: { event: CalEvent }) {
               {RSVP_STATUSES.map((s) => (
                 // The answer being saved shows it is working; the other two wait (and Going stays shut on a full event).
                 <Button
-                  key={s} size="caps" variant={status === s ? "primary" : "outline"} aria-pressed={status === s} className="max-sm:px-1"
+                  key={s} variant={status === s ? "primary" : "outline"} aria-pressed={status === s} className="max-sm:px-1"
                   busy={answer.isPending && answer.variables === s} disabled={(busy && !(answer.isPending && answer.variables === s)) || (s === "GOING" && full)}
                   onClick={() => answer.mutate(s)}
                 >
@@ -500,9 +500,9 @@ function MemberRsvp({ event }: { event: CalEvent }) {
               ))}
             </div>
             {full && (waitlisted ? (
-              <Button variant="outline" size="caps" className="w-fit" busy={wait.isPending} busyLabel="Leaving…" disabled={answer.isPending} onClick={() => wait.mutate(false)}>Leave the waitlist</Button>
+              <Button variant="outline" className="w-fit" busy={wait.isPending} busyLabel="Leaving…" disabled={answer.isPending} onClick={() => wait.mutate(false)}>Leave the waitlist</Button>
             ) : (
-              <Button size="caps" className="w-fit" busy={wait.isPending} busyLabel="Joining…" disabled={answer.isPending} onClick={() => wait.mutate(true)}>Join the waitlist</Button>
+              <Button className="w-fit" busy={wait.isPending} busyLabel="Joining…" disabled={answer.isPending} onClick={() => wait.mutate(true)}>Join the waitlist</Button>
             ))}
             {(status === "GOING" || status === "MAYBE") && <AddToCalendar entry={calendarEntry(event)} />}
             {problem && <Notice tone="danger">{problem}</Notice>}
