@@ -29,6 +29,8 @@
 /* One that answers something she did eases in from where it comes from; a plain one is part of the page. */
 .twc-notice:is([role="alert"], [role="status"], .ui-load-error) { animation: ui-notice-in var(--ui-dur) var(--ui-ease); }
 @keyframes ui-notice-in { from { opacity: 0; translate: 0 -6px; } }
+/* A refusal of what she just sent shakes once instead, the canvas's error state (twc-shake: input.css). */
+.twc-notice--danger[role="alert"] { animation: twc-shake 280ms var(--ui-ease); }
 @media (prefers-reduced-motion: reduce) { .twc-notice:is([role="alert"], [role="status"], .ui-load-error) { animation-name: ui-arrive; } }
 @media (forced-colors: active) { .twc-notice { border: 1px solid; } }
 }

@@ -1,0 +1,47 @@
+/* Field, FieldError, Counter (src/ui/field.tsx). One set of rules for both grounds: the signed-in pages change only the
+   three label variables. `.twc-field`, `.twc-label`, `.twc-hint` and `.twc-error` are also worn by the pages' own markup. */
+@layer components {
+:root { --field-label: 600 12px/16px var(--font-sans); --field-label-track: 0.12em; --field-label-ink: var(--color-sb-ink); --field-gap: 8px; }
+.air { --field-label: 500 10.5px/1.25 var(--font-plex); --field-label-track: 0.1em; --field-label-ink: var(--color-sb-muted); }
+/* On the two dark fields everything around a control is paper: its words, the edge of a chosen one, its ring. The controls
+   stay paper with ink text; a chosen pill's fill stops inside its edge, so the paper edge shows. */
+:is(.twc-c-ink, .twc-arch--cobalt) { --ui-focus: var(--color-sb-paper); --field-label-ink: var(--color-sb-paper); --field-ink: var(--color-sb-paper); --field-muted: var(--color-sb-paper); --field-bad: var(--color-sb-paper); --field-edge: var(--color-sb-paper); --field-fill-inset: 0px; }
+
+.twc-field { display: flex; flex-direction: column; gap: var(--field-gap); min-width: 0; }
+/* A field's name is set in capitals; a tick box's label is a sentence, wherever it sits (`:where` adds no weight). */
+.twc-field > label:where(:not(.twc-check)), .twc-label { font: var(--field-label); letter-spacing: var(--field-label-track); text-transform: uppercase; color: var(--field-label-ink); transition: color var(--ui-dur-fast) var(--ui-ease); }
+/* The name answers the field: ink while she is in it (it is muted on the signed-in pages), wine while it needs fixing. */
+.twc-field:focus-within > :is(label:not(.twc-check), .ui-field__head) { --field-label-ink: var(--field-ink, var(--color-sb-ink)); color: var(--field-label-ink); }
+.twc-field:has([aria-invalid="true"]) > :is(label:not(.twc-check), .ui-field__head) { --field-label-ink: var(--field-bad, var(--color-sb-danger)); color: var(--field-label-ink); }
+/* Something beside the name ("Forgot password?"): it wraps under it rather than squeezing it. */
+.ui-field__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; }
+/* A quiet word after the name ("Optional", a hint on a group). */
+.ui-aside { font-family: var(--font-sans); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--field-muted, var(--color-sb-muted)); }
+
+.twc-hint { font: 400 13px/1.45 var(--font-sans); color: var(--field-muted, var(--color-sb-muted)); }
+.ui-field__foot { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+
+/* The counter is quiet until it matters: ink near the limit, wine at it, with one small push as it gets there. */
+.ui-counter { flex: none; margin-left: auto; font: 400 13px/1.45 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--field-muted, var(--color-sb-muted)); transition: color var(--ui-dur-fast) var(--ui-ease); }
+.ui-counter[data-at="near"] { color: var(--field-ink, var(--color-sb-ink)); font-weight: 600; }
+.ui-counter[data-at="full"], .ui-counter[data-at="over"] { color: var(--field-bad, var(--color-sb-danger)); font-weight: 600; animation: ui-counter-full var(--ui-dur) var(--ui-ease); }
+@keyframes ui-counter-full { 40% { translate: -3px 0; } }
+
+/* An error opens its own line, so what is under the field slides instead of jumping; it closes faster than it opened.
+   The line eats its parent's gap (`--line-in`) and the message brings it back as padding, so a closed line takes no room. */
+.twc-error { font: 400 13px/1.45 var(--font-sans); color: var(--field-bad, var(--color-sb-danger)); animation: ui-error-in var(--ui-dur) var(--ui-ease); }
+.ui-line { display: grid; grid-template-rows: minmax(0, 1fr); animation: ui-line-open var(--ui-dur) var(--ui-ease); }
+.twc-field > .ui-line { margin-top: calc(-1 * var(--field-gap)); }
+.ui-line > div { min-height: 0; overflow: clip; }
+.ui-line .twc-error { margin: 0; padding-top: var(--field-gap); }
+.ui-line[data-leaving] { animation: ui-line-close var(--ui-dur-fast) var(--ui-ease) both; }
+.ui-line[data-leaving] .twc-error { animation: ui-error-out var(--ui-dur-press) linear both; }
+@keyframes ui-line-open { from { grid-template-rows: minmax(0, 0fr); } }
+@keyframes ui-line-close { to { grid-template-rows: minmax(0, 0fr); } }
+@keyframes ui-error-in { from { opacity: 0; translate: 0 -4px; } }
+@keyframes ui-error-out { to { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .twc-error, .ui-line, .ui-line[data-leaving], .ui-line[data-leaving] .twc-error, .ui-counter { animation: none; }
+}
+}

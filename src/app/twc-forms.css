@@ -32,16 +32,6 @@
 .twc-fieldc .twc-inlink { color: var(--color-sb-ink); }
 @media (max-width: 600px) { .twc-fieldc { padding: var(--twc-space-24) var(--twc-space-18); } }
 
-/* Four (or three) colour fields edge to edge under a rule (canvas partner page) */
-
-/* /join's area choice: one colour field per area (its constellation band colour) */
-.twc-farea { display: flex; flex-direction: column; justify-content: space-between; gap: var(--twc-space-24); min-height: 220px; padding: var(--twc-space-30); color: var(--color-sb-ink); text-decoration: none; transition: translate var(--twc-learn-dur) var(--twc-ease); }
-.twc-farea:hover { color: var(--color-sb-ink); translate: 0 -4px; }
-.twc-farea:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 3px; }
-.twc-farea__name { font: 800 condensed clamp(40px, 5vw, 64px)/0.9 var(--font-display); letter-spacing: -0.02em; text-transform: uppercase; }
-/* Phones: shorter tiles, so more than one choice fits a screen, and no lone last word */
-@media (max-width: 640px) { .twc-farea { gap: var(--twc-space-10); min-height: 0; padding: var(--twc-space-18); } .twc-farea span { text-wrap: balance; } }
-
 /* /join's head on phones: less run-up before the first choice, and its aside on one line */
 @media (max-width: 640px) {
   .twc-phd--join { row-gap: 10px; padding-top: var(--twc-space-40); }
@@ -76,40 +66,9 @@
 /* A follow-up question under the answer that opened it: a stone panel, square like the canvas */
 .twc-ffollow { display: flex; flex-direction: column; gap: 20px; padding: 20px; background: var(--color-sb-cream); }
 
-/* One numbered section: a rule, then its number, heading and words beside (≥1100px) or above its questions */
-.twc-fsec { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 22px var(--twc-space-40); min-width: 0; margin: 0; padding: var(--twc-space-28) 0 0; border: 0; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); counter-reset: twc-q; }
-.twc-fsec__head { display: flex; flex-direction: column; gap: var(--twc-space-10); min-width: 0; }
-.twc-fsec__title { margin: 0; font: 800 condensed clamp(2rem, 3.4vw, 3rem)/0.95 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
-.twc-fsec__desc { margin: 0; max-width: 40ch; font-size: 15px; color: var(--color-sb-muted); }
-.twc-fsec__body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
-@media (max-width: 1100px) { .twc-fsec { grid-template-columns: minmax(0, 1fr); } }
-
-/* /join's progress: a white bar with an ink rule, flush under the sticky header on every width, full or compact
-   (--twc-header-h, twc.css) */
-.twc-fprogress { position: sticky; top: var(--twc-header-h); z-index: 30; margin-bottom: var(--twc-space-24); padding: 12px 0; background: var(--color-sb-paper); border-bottom: var(--twc-border-hairline) solid var(--color-sb-ink); }
-/* Phones: the bar runs edge to edge like the header above it, its text on the page's gutter */
-@media (max-width: 640px) { .twc-fprogress { margin-inline: calc(-1 * var(--twc-gut)); padding-inline: var(--twc-gut); } }
-/* A field reached with Tab stops clear of the bar, not under it (the page's scroll-padding keeps clear only of the header) */
-.twc-fprogress ~ * :is(input, textarea, select, button, a) { scroll-margin-top: 88px; }
-
-/* Canvas error-state-shake: a field or alert shakes once as it turns wine */
-@keyframes twc-shake {
-  0%, 100% { translate: 0; }
-  28.57% { translate: 6px; }
-  57.14% { translate: -6px; }
-  78.57% { translate: 4px; }
-}
-.twc-form :is(.twc-input[aria-invalid="true"], .twc-notice--danger) { animation: twc-shake 280ms var(--twc-ease); }
-
 /* ---- Sign-in (canvas .login): one 460px column on a stone section ---- */
 .twc-fauth { padding: var(--twc-space-90) var(--twc-gut); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
 .twc-flogin { box-sizing: border-box; width: 100%; max-width: 460px; margin-inline: auto; }
-.twc-flogin .twc-input { background: var(--color-sb-paper); }
 @media (max-width: 600px) { .twc-fauth { padding-block: var(--twc-space-60); } .twc-flogin :is(.twc-lede, .twc-notice) { text-wrap: pretty; } }
 
-@media (prefers-reduced-motion: reduce) {
-  .twc-farea { transition: none; }
-  .twc-farea:hover { translate: none; }
-  .twc-form :is(.twc-input[aria-invalid="true"], .twc-notice--danger) { animation: none; }
-}
 }

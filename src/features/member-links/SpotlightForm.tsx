@@ -22,7 +22,7 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
   const [done, setDone] = React.useState(false);
   // Correcting her neighborhood above keeps the area question below right.
   const [neighborhood, setNeighborhood] = React.useState(prefill.values.neighborhood);
-  const alert = React.useRef<HTMLElement>(null);
+  const alert = React.useRef<HTMLDivElement>(null);
   const thanks = React.useRef<HTMLDivElement>(null);
   const shown = useFormErrors();
 
@@ -103,7 +103,7 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
         <div className="flex flex-col gap-6">
           <ErrorSummary ref={shown.summary} errors={shown.errors} />
           {failure && (
-            <Notice ref={alert} tabIndex={-1} role="alert" tone="danger" title="One more thing" className="outline-none">
+            <Notice titleAs="h3" ref={alert} tabIndex={-1} role="alert" tone="danger" title="One more thing" className="outline-none">
               <p>{failure}</p>
             </Notice>
           )}

@@ -17,7 +17,7 @@ export function focusField(id: string) {
 export function useFormErrors() {
   const [errors, setErrors] = React.useState<FieldError[]>([]);
   const [attempt, setAttempt] = React.useState(0);
-  const summary = React.useRef<HTMLElement>(null);
+  const summary = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (attempt) summary.current?.focus();
   }, [attempt]);
