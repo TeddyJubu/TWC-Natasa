@@ -58,7 +58,7 @@ const NEWSLETTER = {
 
 export function NotificationPrefs() {
   const view = useQuery(notificationsQuery);
-  if (view.isError && !view.data) return <InlineError message={errorMessage(view.error)} onRetry={() => void view.refetch()} />;
+  if (view.isError && !view.data) return <InlineError message={errorMessage(view.error)} onRetry={() => view.refetch()} />;
   if (!view.data) return <p role="status">Loading your notification settings…</p>;
   const v = view.data;
   return (

@@ -2,3 +2,13 @@
    for a spot (`.twc-arch .twc-btn`) still wins there. */
 @import "./tokens.css";
 @import "./button.css";
+@import "./avatar.css";
+@import "./chip.css";
+@import "./date-block.css";
+@import "./empty.css";
+@import "./heading.css";
+@import "./loading.css";
+@import "./notice.css";
+@import "./photo.css";
+@import "./section.css";
+@import "./table.css";

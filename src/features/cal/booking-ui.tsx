@@ -9,6 +9,7 @@ import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, mont
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
 import { useVisitorLocale } from "./locale";
 import { AddToCalendar, ConfirmDialog, ErrorBanner, FormField, StatusBadge } from "./ui";
+import { Chip } from "@/ui";
 
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
@@ -25,8 +26,8 @@ export function EventTypeCard({ type, business }: { type: PublicEventType; busin
       </h2>
       {type.description && <p className="whitespace-pre-line text-sb-muted max-sm:text-pretty">{type.description}</p>}
       <p className="mt-auto flex flex-wrap gap-2 pt-2">
-        <span className="twc-chip twc-chip--ring">{type.lengthInMinutes} min</span>
-        {type.seatsPerSlot !== null && <span className="twc-chip twc-chip--ring">Group · {type.seatsPerSlot} seats</span>}
+        <Chip look="tag" tone="outline">{type.lengthInMinutes} min</Chip>
+        {type.seatsPerSlot !== null && <Chip look="tag" tone="outline">Group · {type.seatsPerSlot} seats</Chip>}
       </p>
       </div>
     </article>
@@ -142,7 +143,7 @@ function SlotChooser({ eventTypeId, timeZone, onTimeZone, slot, onSlot, bookingU
       </div>
       <div className="flex flex-col gap-3">
         <h2 ref={times} className="font-display text-[26px] font-extrabold leading-none [font-stretch:75%] max-md:scroll-mb-40">{day ? formatDay({ iso: `${day}T12:00:00Z`, timeZone: "UTC", locale: "en-US" }) : "Times"}</h2>
-        {query.isError ? <ErrorBanner message="We couldn’t load the open times." onRetry={() => void query.refetch()} />
+        {query.isError ? <ErrorBanner message="We couldn’t load the open times." onRetry={() => query.refetch()} />
           : query.isPending ? <p role="status" className="text-sb-muted">Loading times…</p>
           : !available.size ? <p className="text-sb-muted">No open times this month. Try the next one.</p>
           : <SlotPicker slots={day ? days[day] ?? [] : []} timeZone={timeZone} selected={slot} onSelect={onSlot} />}

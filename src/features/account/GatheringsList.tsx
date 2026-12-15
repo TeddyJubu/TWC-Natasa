@@ -18,7 +18,7 @@ import { Locked } from "./shared";
 /** Upcoming events with her answers; applicants see what unlocks. */
 export function GatheringsList({ userId, approved, applied, declined, hoodList }: { userId: string; approved: boolean; applied: boolean; declined: boolean; hoodList: Neighborhood[] }) {
   return (
-    <Letter id="events" no={8} title="Events" subtitle={declined ? "For members of the collective" : "Save your seat at what’s coming up"}>
+    <Letter id="events" title="Events" subtitle={declined ? "For members of the collective" : "Save your seat at what’s coming up"}>
       {approved ? <Events userId={userId} hoodList={hoodList} /> : <Locked applied={applied} declined={declined} />}
     </Letter>
   );
@@ -52,7 +52,7 @@ function Events({ userId, hoodList }: { userId: string; hoodList: Neighborhood[]
       {(eventsState.isError || plansState.isError) && (
         <InlineError
           message="We couldn’t load upcoming events."
-          onRetry={() => { if (eventsState.isError) void eventsState.refetch(); if (plansState.isError) void plansState.refetch(); }}
+          onRetry={() => Promise.all([eventsState, plansState].filter((s) => s.isError).map((s) => s.refetch()))}
         />
       )}
       {change.isError && <p role="alert" className="pb-3 text-sm text-danger">{errorMessage(change.error)}</p>}

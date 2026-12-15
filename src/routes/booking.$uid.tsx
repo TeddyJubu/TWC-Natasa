@@ -42,7 +42,7 @@ function BookingPage() {
               <p>We couldn’t find this booking. The link may be incomplete, or the booking may have been moved or cancelled.</p>
               <Link to="/book" className="twc-btn twc-btn--outline twc-btn--sm">Book a time</Link>
             </div>
-          ) : query.isError ? <ErrorBanner message="We couldn’t load your booking right now." onRetry={() => void query.refetch()} />
+          ) : query.isError ? <ErrorBanner message="We couldn’t load your booking right now." onRetry={() => query.refetch()} />
             : !query.data ? <p role="status" className="text-sb-muted">Loading your booking…</p>
             : (
               <>

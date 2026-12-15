@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { KIND_LABELS, type MarketItemView } from "./market";
 import { marketTabQuery, useRemoveMarketItem } from "./queries";
+import { Flag } from "@/ui";
 
 const endLabel = (d: string) =>
   new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
@@ -45,7 +46,7 @@ function Item({ item, admin }: { item: MarketItemView; admin: boolean }) {
   return (
     <li className="flex flex-col gap-2 border border-sb-ink bg-sb-paper p-5">
       <p className="flex flex-wrap items-center gap-2">
-        <span className="twc-flag">{KIND_LABELS[item.kind]}</span>
+        <Flag>{KIND_LABELS[item.kind]}</Flag>
         {item.price && <span className="font-plex text-xs uppercase tracking-[0.08em]">{item.price}</span>}
       </p>
       <p className="text-[20px] font-semibold leading-[1.3] break-words">{item.title}</p>

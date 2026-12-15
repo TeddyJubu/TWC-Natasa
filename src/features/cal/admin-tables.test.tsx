@@ -93,7 +93,7 @@ describe("the events list", () => {
     list.mockRejectedValue(new Error("The calendar isn’t responding right now. Please try again in a moment."));
     renderWithQueries(<GatheringsPanel />);
     const alert = await screen.findByRole("alert");
-    expect(alert.querySelector("p")!.textContent).toBe("The calendar isn’t responding right now. Please try again in a moment.");
+    expect(alert.textContent).toBe("The calendar isn’t responding right now. Please try again in a moment.");
   });
 });
 

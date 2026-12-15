@@ -15,6 +15,7 @@ import { LockedWording } from "@/features/membership/LockedWording";
 import { VISIBILITIES, VISIBILITY_LABELS, type Visibility } from "@/features/lexicon/prompts";
 import { KIND_LABELS, MARKET_KINDS, MARKET_LIMITS, type MarketItemInput, type MarketItemView, type MarketKind } from "./market";
 import { ownMarketQuery, useDeleteMarketItem, useSaveMarketItem, useSetMarketVisibility } from "./queries";
+import { Empty } from "@/ui";
 
 const seenBy = (v: Visibility) => (v === "everyone" ? "Everyone (members, for now)" : VISIBILITY_LABELS[v]);
 const EMPTY: MarketItemInput = { kind: "sell", title: "", details: "", price: "", endsOn: "" };
@@ -32,7 +33,7 @@ export function MarketSection({ userId, locked }: { userId: string; locked?: Rea
   return (
     <Letter id="market" rule title="Your market" subtitle={subtitle}>
       {own.data ? <Market userId={userId} items={own.data.items} visibility={own.data.visibility} limit={own.data.limit} offers={own.data.offers} />
-        : own.isError ? <InlineError message={errorMessage(own.error)} onRetry={() => void own.refetch()} />
+        : own.isError ? <InlineError message={errorMessage(own.error)} onRetry={() => own.refetch()} />
         : <p className="pt-5 text-sm text-app-muted">Loading your market…</p>}
     </Letter>
   );
@@ -100,7 +101,7 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
             </li>
           ))}
         </ul>
-      ) : !editing && <p className="air-empty text-sm">Your market is empty. Add something to sell, swap or give away, or an offer for members.</p>}
+      ) : !editing && <Empty icon={null}>Your market is empty. Add something to sell, swap or give away, or an offer for members.</Empty>}
       {remove.isError && <p role="alert" className="text-sm text-danger">{errorMessage(remove.error)}</p>}
       {editing ? <ItemForm userId={userId} start={editing} offers={offers} onDone={() => setEditing(null)} />
         : items.length < limit

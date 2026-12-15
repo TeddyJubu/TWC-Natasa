@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { paragraph, renderWithQueries } from "@/test/dom";
@@ -116,7 +117,8 @@ describe("/feed", () => {
     expect(row.textContent).toContain("Florist · Astoria");
     expect(row.getAttribute("aria-label")).toBeNull();
     expect(row.getAttribute("aria-haspopup")).toBe("dialog");
-    expect(row.className).toMatch(/\bmin-h-11\b/);
+    expect(row.className).toMatch(/\bui-open\b/);
+    expect(readFileSync(`${process.cwd()}/src/ui/section.css`, "utf8")).toMatch(/\.ui-open \{[^}]*min-height: 44px/);
   });
 
   it("links Coming up to the calendar through a 44px target", () => {

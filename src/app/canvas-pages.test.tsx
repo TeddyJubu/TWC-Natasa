@@ -236,7 +236,7 @@ describe("/membership", () => {
       for (const row of within(table).getAllByRole("row").slice(1)) expect([...row.querySelectorAll("td")].map((c) => c.dataset.col)).toEqual(columns);
       for (const el of table.querySelectorAll("thead, tbody, tr, th, td")) expect(el.getAttribute("role")).toBeTruthy();
     }
-    const css = readFileSync(`${process.cwd()}/src/app/twc-public.css`, "utf8");
+    const css = readFileSync(`${process.cwd()}/src/ui/table.css`, "utf8");
     expect(css).toMatch(/\.twc-ptable td::before \{ content: attr\(data-col\);/);
     expect(css).not.toMatch(/\.twc-ptable[^{]*\{[^}]*min-width: \d/); // nothing to scroll sideways
   });

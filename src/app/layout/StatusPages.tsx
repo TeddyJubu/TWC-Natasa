@@ -8,6 +8,7 @@ import { AppFooter, AppNav, AppPage } from "./AppLayout";
 import { signInNext } from "@/app/same-site-path";
 import { previewOn } from "@/app/site-preview";
 import { viewerQuery } from "@/features/members/queries";
+import { Button, ButtonAnchor, Eyebrow, Heading, Lede } from "@/ui";
 import { Icon } from "./twc";
 
 const QUICK = [
@@ -35,9 +36,9 @@ export function StatusPage({ script, title, intro, children, bare: asked }: {
       <main id="main" tabIndex={-1} className="outline-none">
         <section aria-labelledby="status-title" className="twc-status">
           <div className="min-w-0">
-            <p className="twc-eyebrow mb-3.5">{script}</p>
-            <h1 id="status-title" className="twc-display">{title}</h1>
-            <p className="twc-lede mt-4.5">{intro}</p>
+            <Eyebrow className="mb-3.5">{script}</Eyebrow>
+            <Heading level={1} id="status-title">{title}</Heading>
+            <Lede className="mt-4.5">{intro}</Lede>
             {children && <div className="twc-status__acts">{children}</div>}
           </div>
           <ConstellationLogo alt="" sizes="96px" className="twc-phd__mark max-sm:hidden" />
@@ -81,7 +82,7 @@ export function NotFoundPage({ returnTo }: { returnTo?: string }) {
     >
       {/* The same for every address under /events, so it says nothing about any one event. */}
       {underEvents && <p className="basis-full text-sm">If this is a members’ event, <a href={`/auth?next=${encodeURIComponent(href)}`} className="twc-inlink">log in to see it</a>.</p>}
-      <a href="/" className="twc-btn">Back to home <Icon name="arrow" className="twc-arrow" /></a>
+      <ButtonAnchor href="/">Back to home <Icon name="arrow" className="twc-arrow" /></ButtonAnchor>
       <nav aria-label="Try instead" className="flex flex-wrap gap-x-2 text-sm text-sb-muted">
         {quick.map((l, i) => (
           <React.Fragment key={l.to}>
@@ -91,6 +92,22 @@ export function NotFoundPage({ returnTo }: { returnTo?: string }) {
         ))}
       </nav>
     </StatusPage>
+  );
+}
+
+/** The error pages' way on: the button works until the page has been asked for again, then whatever came is drawn. */
+function TryAgain({ onRetry }: { onRetry: () => Promise<unknown> }) {
+  const [trying, setTrying] = React.useState(false);
+  const retry = () => {
+    const done = () => setTrying(false);
+    setTrying(true);
+    void onRetry().then(done, done);
+  };
+  return (
+    <>
+      <Button busy={trying} busyLabel="Trying…" onClick={retry}>Try again <Icon name="arrow" className="twc-arrow" /></Button>
+      <ButtonAnchor variant="outline" href="/">Back to home</ButtonAnchor>
+    </>
   );
 }
 
@@ -106,19 +123,7 @@ export function ErrorPage({ error, reset, bare }: ErrorComponentProps & { bare?:
       intro="Something on our side tripped up. Try again, or head home and pick up from there."
       bare={bare}
     >
-      <>
-        <button
-          type="button"
-          className="twc-btn"
-          onClick={() => {
-            reset();
-            void router.invalidate();
-          }}
-        >
-          Try again <Icon name="arrow" className="twc-arrow" />
-        </button>
-        <a href="/" className="twc-btn twc-btn--outline">Back to home</a>
-      </>
+      <TryAgain onRetry={() => { reset(); return router.invalidate(); }} />
     </StatusPage>
   );
 }
@@ -133,10 +138,7 @@ export function LoadFailedPage() {
       title="That page didn’t load."
       intro="We couldn’t reach the server for this page. Check your connection and try again."
     >
-      <button type="button" className="twc-btn" onClick={() => void router.invalidate()}>
-        Try again <Icon name="arrow" className="twc-arrow" />
-      </button>
-      <a href="/" className="twc-btn twc-btn--outline">Back to home</a>
+      <TryAgain onRetry={() => router.invalidate()} />
     </StatusPage>
   );
 }

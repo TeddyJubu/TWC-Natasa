@@ -15,12 +15,12 @@ import { viewerQuery } from "@/features/members/queries";
  * links her applications, RSVPs and newsletter, so there is no self-serve change), her password, and "Delete my
  * account". A declined account sees this card too: it is about her account, not her membership.
  */
-export function AccountSettings({ email, no }: { email?: string; no: number }) {
+export function AccountSettings({ email }: { email?: string }) {
   // Admin accounts only: two-step sign-in, which admin tools need (audit A-23).
   const secondFactor = useQuery(viewerQuery).data?.secondFactor;
   const { signOut, error: signOutError } = useSignOut();
   return (
-    <Letter id="settings" no={no} title="Account settings" subtitle="How you sign in, and your account">
+    <Letter id="settings" title="Account settings" subtitle="How you sign in, and your account">
       {/* An admin whose session can't open admin pages yet is sent here from them: this says why (ADM-2). */}
       {(secondFactor === "set-up" || secondFactor === "sign-in-again") && (
         <p className="mb-4 bg-air-tint px-4 py-3 text-sm text-ink">

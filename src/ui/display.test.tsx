@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+// The display pieces that decide something: what changes is marked, a picture that fails steps aside, a wait is said
+// once and late, and an error keeps the button she pressed.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Avatar, Chip, Count, Empty, Img, Loading, LOADING_DELAY_MS, LoadError, Notice, Photo, QueryGate, Skeleton, Stat, Table } from "@/ui";
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); });
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+describe("a change she is looking at", () => {
+  it("a chip's words fade only when they change, never as it first shows", () => {
+    const { container, rerender } = render(<Chip tone="pending">Waiting</Chip>);
+    expect(container.querySelector(".ui-changing")).toBeNull();
+    rerender(<Chip tone="ok">Waiting</Chip>);
+    expect(container.querySelector(".ui-changing")).toBeNull();
+    rerender(<Chip tone="ok">Accepted</Chip>);
+    expect(container.querySelector(".ui-changing")?.textContent).toBe("Accepted");
+  });
+  it("a count rolls up as it grows and down as it falls, stops at 99+ and is nothing at 0", () => {
+    const { container, rerender } = render(<Count value={2} />);
+    const roll = () => container.querySelector(".ui-changing")?.getAttribute("data-roll");
+    expect(roll()).toBeUndefined();
+    rerender(<Count value={3} />);
+    expect(roll()).toBe("up");
+    rerender(<Count value={1} />);
+    expect(roll()).toBe("down");
+    rerender(<Count value={240} />);
+    expect(container.textContent).toBe("99+");
+    rerender(<Count value={0} />);
+    expect(container.innerHTML).toBe("");
+  });
+  it("a number not known yet is a dash, and arrives without rolling up from nothing", () => {
+    const { container, rerender } = render(<Stat value={null} label="Members" />);
+    expect(container.textContent).toBe("–Members");
+    rerender(<Stat value={0} label="Members" />);
+    expect(container.textContent).toBe("0Members");
+    expect(container.querySelector(".ui-changing")).toBeNull();
+  });
+});
+
+describe("a picture", () => {
+  it("waits unseen, arrives once loaded, and starts over for another address", () => {
+    const { container, rerender } = render(<Img src="/a.jpg" alt="" />);
+    const at = () => container.querySelector("img")?.getAttribute("data-photo");
+    expect(at()).toBe("waiting");
+    fireEvent.load(container.querySelector("img")!);
+    expect(at()).toBe("arrived");
+    rerender(<Img src="/b.jpg" alt="" />);
+    expect(at()).toBe("waiting");
+  });
+  it("that fails leaves her initials, the fallback, or the film's bare mat", () => {
+    const { container, rerender } = render(<Avatar name="Ada Example" src="/gone.jpg" />);
+    fireEvent.error(container.querySelector("img")!);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toBe("AE");
+    rerender(<Photo src="/gone.jpg" alt="A table" fallback={<b>No photo</b>} />);
+    fireEvent.error(screen.getByAltText("A table"));
+    expect(container.innerHTML).toBe("<b>No photo</b>");
+    rerender(<Photo src={null} alt="" />);
+    expect(container.querySelector(".twc-film")?.childElementCount).toBe(0);
+  });
+});
+
+describe("waiting", () => {
+  it("says nothing for a quick answer, then says it once", async () => {
+    render(<><Loading>Loading members…</Loading><Skeleton count={4} label="Loading posts…" /></>);
+    const said = () => screen.getAllByRole("status").map((s) => s.textContent);
+    await pass(LOADING_DELAY_MS - 1);
+    expect(said()).toEqual(["", ""]);
+    await pass(1);
+    expect(said()).toEqual(["Loading members…", "Loading posts…"]);
+  });
+});
+
+describe("a read that failed", () => {
+  it("answers each press until the read settles, even when it fails again, and alerts the words alone", async () => {
+    let settle = () => {};
+    const onRetry = vi.fn(() => new Promise<void>((_, no) => { settle = () => no(new Error("again")); }));
+    render(<LoadError message="We couldn’t load your feed right now." onRetry={onRetry} />);
+    expect(screen.getByRole("alert").textContent).toBe("We couldn’t load your feed right now.");
+    const button = screen.getByRole("button", { name: "Try again" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(button.textContent).toContain("Trying…");
+    await act(async () => settle());
+    expect(button.textContent).toBe("Try again");
+    fireEvent.click(button);
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+  it("without a way to retry has no button", () => {
+    render(<LoadError message="No." />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("QueryGate", () => {
+  type Read = { data: string[] | undefined; isError: boolean };
+  const gate = (read: Read, rest: { problem?: string; rows?: number } = {}) => (
+    <QueryGate query={{ ...read, refetch: () => new Promise(() => {}) }} what="your neighbors" {...rest}>{(names) => <p>{names.join(", ")}</p>}</QueryGate>
+  );
+  const pending: Read = { data: undefined, isError: false }, failed: Read = { data: undefined, isError: true };
+  it("waits, then shows what came", async () => {
+    const { container, rerender } = render(gate(pending, { rows: 2 }));
+    expect(container.querySelectorAll(".ui-skel__row")).toHaveLength(2);
+    await pass(LOADING_DELAY_MS);
+    expect(screen.getByRole("status").textContent).toBe("Loading your neighbors…");
+    rerender(gate({ data: ["Ada"], isError: false }, { rows: 2 }));
+    expect(container.innerHTML).toBe("<p>Ada</p>");
+  });
+  it("keeps the button she pressed, and the focus, while a failed read is asked again", () => {
+    const { rerender } = render(gate(pending));
+    rerender(gate(failed));
+    expect(screen.getByRole("alert").textContent).toBe("We couldn’t load your neighbors right now.");
+    const button = screen.getByRole("button", { name: "Try again" });
+    button.focus();
+    fireEvent.click(button);
+    rerender(gate(pending)); // the query is pending again
+    expect(document.activeElement).toBe(button);
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(gate({ data: ["Ada"], isError: false }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    rerender(gate(pending)); // a later first read (a reset) is a wait again, not the old error
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("a refresh that fails keeps what is there and says so; a page's own sentence wins", () => {
+    const { container, rerender } = render(gate({ data: ["Ada"], isError: true }));
+    expect(screen.getByRole("alert").textContent).toBe("We couldn’t load the latest your neighbors right now.");
+    expect(container.textContent).toContain("Ada");
+    rerender(gate(failed, { problem: "Members only." }));
+    expect(screen.getByRole("alert").textContent).toBe("Members only.");
+  });
+});
+
+describe("Notice, Empty and Table", () => {
+  it("a notice is announced by its tone, and closes when asked", () => {
+    const close = vi.fn();
+    const { rerender } = render(<Notice tone="ok" onDismiss={close}>Saved.</Notice>);
+    expect(screen.getByRole("status").textContent).toContain("Saved.");
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(close).toHaveBeenCalledTimes(1);
+    rerender(<Notice tone="danger">No.</Notice>);
+    expect(screen.getByRole("alert").textContent).toBe("No.");
+    rerender(<Notice>By the way.</Notice>);
+    expect(screen.queryByRole("status") ?? screen.queryByRole("alert")).toBeNull();
+  });
+  it("an empty place says what to do next", () => {
+    render(<Empty title="Nothing yet" action={<a href="/events">See events</a>}>They show here.</Empty>);
+    expect(screen.getByText("They show here.").tagName).toBe("P");
+    expect(screen.getByRole("link", { name: "See events" })).toBeTruthy();
+  });
+  it("a wide table is a named tab stop that the arrow keys scroll", () => {
+    render(<Table label="Bookings" columns={["Who", { head: "Paid", num: true }, { head: "Actions", hidden: true }]}><tbody><tr><th scope="row">Ada</th><td data-num>$40</td><td /></tr></tbody></Table>);
+    expect(screen.getByRole("region", { name: "Bookings" }).tabIndex).toBe(0);
+    expect(screen.getByRole("table", { name: "Bookings" })).toBeTruthy();
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Who", "Paid", "Actions"]);
+  });
+});
