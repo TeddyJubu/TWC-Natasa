@@ -21,8 +21,15 @@ export const MY_ACCOUNT: NavItem[] = [
   { label: "Guestbook", icon: "message-circle", to: "/account", hash: "guestbook", members: true },
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
 ];
-/** The account menu's items for her: a declined account gets only the cards she is shown. */
-export const accountItems = (declined: boolean) => (declined ? MY_ACCOUNT.filter((i) => !i.members) : MY_ACCOUNT);
+/** /account's cards for an admin (src/features/account/AdminAccount.tsx: her own account, not a member profile). */
+export const ADMIN_ACCOUNT: NavItem[] = [
+  { label: "Profile", icon: "circle-user-round", to: "/account", hash: "profile" },
+  { label: "Members’ calendar", icon: "calendar-days", to: "/account", hash: "calendar-feed" },
+  { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
+];
+/** The account menu's items for her: an admin's are her account's cards, a declined account gets only the cards she is shown. */
+export const accountItems = (declined: boolean, admin = false) =>
+  admin ? ADMIN_ACCOUNT : declined ? MY_ACCOUNT.filter((i) => !i.members) : MY_ACCOUNT;
 
 /** Renamed /account anchors: an old link (in a sent email, a bookmark) still lands on its card. */
 export const LEGACY_ANCHORS: Record<string, string> = { "public-card": "directory-card" };

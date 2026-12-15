@@ -14,6 +14,7 @@ import { AccountHeader } from "@/features/account/AccountHeader";
 import { AccountSettings } from "@/features/account/AccountSettings";
 import { useSettledHash } from "@/features/account/settled-hash";
 import { AirShell } from "@/features/account/AirShell";
+import { AdminAccount } from "@/features/account/AdminAccount";
 import { DirectoryCard, MembershipCard, VisibilityCard, WordsCard } from "@/features/account/ProfileCards";
 import { GatheringsList } from "@/features/account/GatheringsList";
 import { HeadshotBooking } from "@/features/account/HeadshotBooking";
@@ -50,8 +51,12 @@ function AccountPage() {
   const { user } = Route.useRouteContext();
   const { data: hoodList = [] } = useNeighborhoods();
   const profileState = useQuery(profileQuery(user.id));
-  // Only decides whether to show the Admin link; /admin's own guard and the database enforce access.
-  const admin = useQuery(viewerQuery).data?.admin === true;
+  // Only decides what she sees (the Admin link, which page this is); /admin's own guard and the database enforce access.
+  const viewer = useQuery(viewerQuery);
+  const admin = viewer.data?.admin === true;
+  // An account with the admin role (only hers carries `secondFactor`) gets her admin account, not the member profile
+  // (owner's decision, 2026-12-15), before two-step sign-in too: that is where she turns it on.
+  const adminRole = viewer.data?.secondFactor !== undefined;
   const profile = profileState.data?.profile;
   const avatar = profileState.data?.avatarUrl;
   useSettledHash(!!profile);
@@ -59,7 +64,8 @@ function AccountPage() {
   // The not-found screen's own Sign out; the shell has its own.
   const { signOut, error: signOutError } = useSignOut();
 
-  if (profileState.isPending) {
+  // The viewer too, so an admin never sees the member profile flash up first.
+  if (profileState.isPending || viewer.isPending) {
     return <main id="main" tabIndex={-1} className="app-ground air grid min-h-screen place-items-center outline-none"><Loading>Loading your profile…</Loading></main>;
   }
 
@@ -84,6 +90,16 @@ function AccountPage() {
     );
   }
 
+  const refreshFailed = profileState.isError && <LoadError message="We couldn’t refresh your profile. What you see may be out of date." onRetry={() => profileState.refetch()} />;
+
+  if (adminRole) {
+    return (
+      <AppPage trail={false}>
+        <AdminAccount userId={user.id} email={user.email} profile={profile} avatar={avatar} proven={admin}>{refreshFailed}</AdminAccount>
+      </AppPage>
+    );
+  }
+
   return (
     <AppPage trail={false}>
       <AirShell
@@ -94,7 +110,7 @@ function AccountPage() {
           userId={user.id} email={user.email} profile={profile} avatar={avatar} logoUrl={profileState.data?.logoUrl} hoodList={hoodList}
           applied={profileState.data?.hasApplication === true}
         >
-          {profileState.isError && <LoadError message="We couldn’t refresh your profile. What you see may be out of date." onRetry={() => profileState.refetch()} />}
+          {refreshFailed}
         </ProfileEditorPage>
       </AirShell>
     </AppPage>

@@ -1,0 +1,125 @@
+// /account for an account with the admin role (owner's decision, 2026-12-15: an admin has an admin profile, not a
+// member's): the admin frame (AppShell, its sidebar and top bar) with only what is about her own account — her portrait
+// and name, the members' calendar feed, and Account settings (email, notifications, password, two-step sign-in). None
+// of the member cards (directory card, visibility, lexicon, headshot, introductions…): she runs the club from /admin.
+// It chooses what she sees, never what she may do: every read and write is checked again on the server.
+import * as React from "react";
+import { initials } from "@/index";
+import { Button, DoneNote, Field, FormAlert, Input, PhotoPicker, Section } from "@/ui";
+import { AppShell, TopBar } from "@/app/layout/AppShell";
+import { askConfirm } from "@/app/layout/confirm";
+import type { Profile } from "@/features/members/queries";
+import { NAME_MAX } from "@/features/members/profile-name";
+import { useRemovePortrait, useSaveProfile, useUploadAvatar } from "@/features/members/mutations";
+import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
+import { EveLauncher } from "@/features/eve/EveLauncher";
+import { AccountSettings } from "./AccountSettings";
+import { errorMessage } from "./helpers";
+
+const TITLE = "My Account — The Women’s Collective";
+
+/**
+ * `proven`: her session has passed two-step sign-in, so the admin pages open (viewer.admin). Until then her admin pages
+ * send her here, to Account settings, and Eve and the calendar feed (admin- or member-only reads) stay out.
+ */
+export function AdminAccount({ userId, email, profile, avatar, proven, children }: {
+  userId: string; email?: string; profile: Profile; avatar?: string; proven: boolean; children?: React.ReactNode;
+}) {
+  // The route's head names the member profile; this page is hers as an admin.
+  React.useEffect(() => { document.title = TITLE; }, []);
+  return (
+    <AppShell page="/account" who={{ name: profile.full_name || email || "Your account", avatar }} eve={proven}>
+      <main id="main" tabIndex={-1} className="outline-none">
+        <TopBar title="My account" heading />
+        <div className="flex max-w-250 flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
+          {children}
+          <AdminProfile userId={userId} profile={profile} avatar={avatar} />
+          {proven && (
+            <Section id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
+              <CalendarFeed userId={userId} />
+            </Section>
+          )}
+          <AccountSettings email={email} />
+        </div>
+      </main>
+      {proven && <EveLauncher />}
+    </AppShell>
+  );
+}
+
+/** Her portrait (pick to upload, or remove) and her name, which her posts and the admin pages show. */
+function AdminProfile({ userId, profile, avatar }: { userId: string; profile: Profile; avatar?: string }) {
+  const upload = useUploadAvatar(userId);
+  const remove = useRemovePortrait(userId);
+  const picker = React.useRef<HTMLInputElement>(null);
+  const imageError = upload.isError ? upload.error : remove.isError ? remove.error : null;
+  return (
+    <Section id="profile" title="Profile" subtitle="Your portrait and name, as members and the other admins see them">
+      <div className="air-rule">
+        <div className="air-mrow">
+          <span className="air-lbl">Portrait</span>
+          <span className="flex flex-wrap items-center justify-end gap-3">
+            {avatar && (
+              <Button variant="outline" size="compact" disabled={upload.isPending} busy={remove.isPending} busyLabel="Removing…"
+                onClick={() => void askConfirm("Remove your portrait? Your initials show instead until you add another.", "Remove", true).then((yes) => { if (yes) remove.mutate(undefined, { onSuccess: () => picker.current?.focus() }); })}>
+                Remove portrait
+              </Button>
+            )}
+            <PhotoPicker
+              ref={picker} src={avatar} fallback={initials(profile.full_name)} accept="image/jpeg,image/png,image/webp" busy={upload.isPending}
+              label={`${avatar ? "Replace" : "Upload"} your portrait (JPG, PNG or WebP, up to 5 MB)`} onFiles={([file]) => { if (file) upload.mutate(file); }}
+            />
+          </span>
+        </div>
+        {imageError && <FormAlert className="mb-3">{errorMessage(imageError)}</FormAlert>}
+        <NameRow userId={userId} name={profile.full_name} />
+      </div>
+    </Section>
+  );
+}
+
+/** "Change name": a one-field form in its row, as Change password is. */
+function NameRow({ userId, name }: { userId: string; name: string }) {
+  const save = useSaveProfile(userId);
+  const [open, setOpen] = React.useState(false);
+  const [done, setDone] = React.useState(false);
+  const opener = React.useRef<HTMLButtonElement>(null);
+  const field = React.useRef<HTMLInputElement>(null);
+  const opened = React.useRef(false);
+  // The button and the form swap places, so keyboard focus follows: into the field, and back on Cancel or once saved.
+  React.useEffect(() => {
+    if (open) { opened.current = true; field.current?.focus(); } else if (opened.current) opener.current?.focus();
+  }, [open]);
+
+  function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const next = String(new FormData(e.currentTarget).get("full_name") ?? "").trim();
+    if (next === name) { setOpen(false); return; }
+    save.mutate({ full_name: next }, { onSuccess: () => { setDone(true); setOpen(false); } });
+  }
+
+  return (
+    <>
+      {open ? (
+        <form onSubmit={submit} aria-label="Change your name" className="flex flex-col gap-3 border-t border-air-line py-4">
+          <Field label="Full name" error={save.isError ? errorMessage(save.error) : undefined}>
+            <Input ref={field} name="full_name" defaultValue={name} required maxLength={NAME_MAX} autoComplete="name" />
+          </Field>
+          <div className="flex flex-wrap gap-3">
+            <Button type="submit" size="compact" busy={save.isPending} busyLabel="Saving…">Save name</Button>
+            <Button variant="outline" size="compact" onClick={() => { save.reset(); setOpen(false); }}>Cancel</Button>
+          </div>
+        </form>
+      ) : (
+        <div className="air-mrow">
+          <span className="air-lbl">Name</span>
+          <span className="flex min-w-0 flex-wrap items-center justify-end gap-3">
+            <span className="break-words">{name || "No name yet"}</span>
+            <Button ref={opener} variant="outline" size="compact" onClick={() => { setDone(false); setOpen(true); }}>Change name</Button>
+          </span>
+        </div>
+      )}
+      <DoneNote show={done} className="pb-3">Name saved.</DoneNote>
+    </>
+  );
+}

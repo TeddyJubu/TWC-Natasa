@@ -47,7 +47,7 @@ export function AirShell({ page = "/account", admin, declined = false, name, ava
         </Link>
         <nav aria-label="Members" className="air-nav">
           {NAV.filter((l) => l.to !== "/directory" || flag).map((l) => (
-            <NavLink key={l.to} to={l.to} current={l.to === (page === "/zoom" ? "/calendar" : page)}>{l.label}</NavLink>
+            <NavLink key={l.to} to={l.to} current={l.to === (page === "/zoom" ? "/calendar" : page)}>{admin && l.to === "/account" ? "My account" : l.label}</NavLink>
           ))}
         </nav>
         <div className="air-acts">
@@ -84,7 +84,7 @@ function AccountMenu({ page, admin, declined, active, name, avatar, flag, onSign
       <PopoverPanel keepMounted className="air-menu">
       <nav aria-label="My account">
         <ul>
-          {accountItems(declined).map((item) => (
+          {accountItems(declined, admin).map((item) => (
             <li key={item.hash}>
               {page === "/account" ? (
                 <a href={`#${item.hash}`} aria-current={item.hash === active ? "location" : undefined} onClick={close} className={menuRowClass()}>

@@ -1,5 +1,6 @@
 import * as React from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { getAuthClient } from "@/app/auth-client";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
@@ -10,6 +11,7 @@ import { SecondFactorStep } from "@/features/auth/SecondFactor";
 import { signInNext } from "@/app/same-site-path";
 import { Button, Field, FormAlert, Input, Notice, PasswordField, TextButton, TextLink } from "@/ui";
 import { previewOn } from "@/app/site-preview";
+import { viewerQuery } from "@/features/members/queries";
 import { Tab, TabList, TabPanels, Tabs } from "@/ui";
 
 type Mode = "signin" | "signup" | "forgot";
@@ -112,10 +114,14 @@ function AuthPage() {
   // In place of /auth, so Back never reopens it (whose check would send her on again). While the PIN is on, a `next`
   // loads from the server: /auth needs no PIN, and the gate must see the page she goes on to (a page drawn in the browser
   // would skip it). Once SITE_PIN is unset it is drawn in the browser like any link.
-  const goOn = React.useCallback(
-    () => (search.next ? navigate({ href: search.next, replace: true, reloadDocument: previewOn() }) : navigate({ to: "/account", replace: true })),
-    [navigate, search.next],
-  );
+  // With no `next`, an admin whose session opens the admin pages goes to /admin, everyone else to /account (owner's
+  // decision, 2026-12-15); a viewer that can't be read counts as no, and /account is where the second factor is set up.
+  const queryClient = useQueryClient();
+  const goOn = React.useCallback(async () => {
+    if (search.next) return navigate({ href: search.next, replace: true, reloadDocument: previewOn() });
+    const admin = await queryClient.fetchQuery({ ...viewerQuery, staleTime: 0 }).then((v) => v.admin === true, () => false);
+    return navigate({ to: admin ? "/admin" : "/account", replace: true });
+  }, [navigate, queryClient, search.next]);
   const [mode, setModeState] = React.useState<Mode>(search.mode ?? "signin");
   const [busy, setBusy] = React.useState(false);
   // Her password was right and two-step sign-in is on: the code comes next (audit A-23).
