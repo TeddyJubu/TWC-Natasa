@@ -8,6 +8,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { cn } from "@/index";
 import { askConfirm } from "@/app/layout/confirm";
+import { useFormBar } from "@/app/layout/form-bar";
+import { usePhone } from "@/app/layout/narrow";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { Card, InlineError, Toggle } from "@/app/layout/app-ui";
 import { dangerButton, fieldClass, linkClass, mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
@@ -19,10 +21,11 @@ import {
   sameGraph, setConfig, startHistory, undo, AUTOMATION_TABS, type AutomationTab, type Choice, type History, type Point, type StepKind,
 } from "./edit";
 import { automationOptionsQuery, automationQuery, useDeleteAutomation, useDuplicateAutomation, useSaveAutomation, useSetAutomationStatus } from "./queries";
-import { Canvas, type EdgeKey } from "./Canvas";
+import { Canvas, type EdgeKey, type Zoomer } from "./Canvas";
 import { Inspector } from "./Inspector";
 import { RunsTab } from "./Runs";
 import { CountLine, StatusChip } from "./StatusChip";
+import { useTouch } from "./touch";
 import type { Automation } from "./types";
 
 const TAB_LABEL: Record<AutomationTab, string> = { build: "Build", runs: "Runs", settings: "Settings" };
@@ -89,6 +92,17 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   const [current, setCurrent] = React.useState<AutomationTab>(tab);
   const [gone, setGone] = React.useState(false);
   const [said, say] = useAnnouncer();
+  const touch = useTouch();
+  const phone = usePhone();
+  // A keyboard that opens (or a phone that turns) can resize the page, and the canvas above with it: the field being
+  // written in the panel stays in sight.
+  React.useEffect(() => {
+    if (!touch) return;
+    const keep = () => document.activeElement?.closest(".aut-inspector :is(input, textarea)")?.scrollIntoView?.({ block: "nearest" });
+    window.addEventListener("resize", keep);
+    return () => window.removeEventListener("resize", keep);
+  }, [touch]);
+  const zoomer = React.useRef<Zoomer>(null);
   const graph = hist.present;
   const dirty = !gone && (name.trim() !== base.name || !sameGraph(graph, base.graph));
   useUnsavedGuard(dirty, "this automation");
@@ -186,7 +200,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   const isOn = a.status === "on";
   // The server refuses to save a live automation into problems (409 HAS_PROBLEMS): Save waits, and says why.
   const saveBlocked = isOn && dirty && list.length
-    ? `It’s on, so it can’t be saved with ${list.length === 1 ? "a problem" : "problems"}. Fix ${list.length === 1 ? "it" : "them"} below, or switch it off in Settings first.`
+    ? `It’s on, so it can’t be saved with ${list.length === 1 ? "a problem" : "problems"}. Fix ${list.length === 1 ? "it" : "them"}${phone ? "" : " below"}, or switch it off in Settings first.`
     : null;
   const saveNote = `automation-${a.id}-save-note`;
   const reason = dirty ? "Save your changes first." : list.length ? `Fix ${list.length === 1 ? "the problem" : `the ${list.length} problems`} on the Build tab first.` : null;
@@ -210,6 +224,46 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   const panel = (value: AutomationTab, children: React.ReactNode) => (
     <TabsPanel value={value} keepMounted id={`automation-panel-${value}`} className="flex flex-col gap-6">{children}</TabsPanel>
   );
+  const zoomBy = (factor: number) => { if (zoomer.current) say(`Zoom ${Math.round(zoomer.current.by(factor) * 100)}%.`); };
+  /** The chosen arrow's two steps, while it is there. */
+  const arrow = selectedEdge && (() => {
+    const from = nodeById(graph, selectedEdge.from);
+    const to = nodeById(graph, nextOf(graph, selectedEdge.from, selectedEdge.port));
+    return from && to ? { edge: selectedEdge, from, to } : null;
+  })();
+  const removeArrow = arrow && (
+    <button type="button" className={secondaryButton} onClick={() => removeEdge(arrow.edge)}>
+      <Icon name="trash" className="size-4" />Remove arrow<span className="sr-only"> from {nameOf(arrow.from)} to {nameOf(arrow.to)}</span>
+    </button>
+  );
+  /** Touch: on to the step's settings, which sit below the canvas. */
+  const openStep = (id: string) => {
+    const title = document.getElementById(`step-${id}-title`);
+    title?.focus({ preventScroll: true });
+    title?.closest("section")?.scrollIntoView({ block: "start" });
+  };
+  const chosen = touch && (
+    <div className="aut-chosen">
+      {arrow ? <><p>Arrow from step {number.get(arrow.from.id)} to step {number.get(arrow.to.id)}</p>{removeArrow}</>
+        : node ? <><p>Step {number.get(node.id)}: {NODE_LABELS[node.kind]}</p><button type="button" className={secondaryButton} onClick={() => openStep(node.id)}><Icon name="pencil" className="size-4" />Edit step</button></>
+        : <p className="text-app-muted">{graph.nodes.length} of {LIMITS.nodes} steps. Tap one to change it.</p>}
+    </div>
+  );
+  // On a phone, where the page is long, Save is the editors' shared bar (form-bar.ts) at its end: it floats at the
+  // window's foot while there is something to save. What a live save does is then said above the tabs.
+  const bar = useFormBar(dirty || save.isPending || save.isError, save.isSuccess);
+  const saveRow = (
+    <div {...(phone ? bar : {})} className={phone
+      ? "air-formbar flex flex-wrap items-center justify-between gap-3 bg-app p-2.5 shadow-[0_0_0_1.5px_var(--color-ink),6px_6px_0_var(--color-ink)] [&>p]:px-1.5"
+      : "aut-save"}>
+      {save.isError ? <p role="alert" className="text-sm text-danger">{errorMessage(save.error)}</p>
+        : <p id={saveNote} className={meta}>{!dirty ? "All changes saved." : saveBlocked ?? (phone ? "Unsaved changes." : isOn ? `You have unsaved changes. ${LIVE_SAVE}` : "You have unsaved changes.")}</p>}
+      <button type="button" className={mainButton} disabled={!dirty || save.isPending || !name.trim() || !!saveBlocked}
+        aria-describedby={saveBlocked && !save.isError ? saveNote : undefined} onClick={onSave}>
+        {save.isPending ? "Saving…" : "Save"}
+      </button>
+    </div>
+  );
   const nameId = `automation-${a.id}-name`;
   return (
     <>
@@ -217,7 +271,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
         <div className="flex min-w-0 flex-1 flex-col gap-3 p-5 sm:p-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <StatusChip status={a.status} />
-            <p className="text-[15px] text-ink">{STATUS_LINE[a.status]}</p>
+            <p className="text-[15px] text-ink max-sm:min-w-0 max-sm:flex-1 max-sm:basis-44">{STATUS_LINE[a.status]}</p>
             <button type="button" className={cn(linkClass, "inline-flex min-h-11 items-center")} onClick={() => select("settings")}>Change in Settings</button>
           </div>
           <p className="flex items-center gap-2 text-[15px] text-ink">
@@ -225,19 +279,13 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
             <span><span className="sr-only">Starts when: </span>{a.trigger ? TRIGGERS[a.trigger].label : "No trigger yet"}</span>
           </p>
         </div>
-        <div className="flex shrink-0 flex-col justify-center border-t border-ink px-5 py-4 text-[13px] text-app-muted sm:w-64 sm:border-t-0 sm:border-l sm:px-6 sm:py-6">
+        <div className="flex shrink-0 flex-col justify-center border-t border-ink px-5 py-4 text-[13px] text-app-muted max-sm:text-pretty sm:w-64 sm:border-t-0 sm:border-l sm:px-6 sm:py-6">
           <CountLine a={a} />
         </div>
       </section>
 
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        {save.isError ? <p role="alert" className="text-sm text-danger">{errorMessage(save.error)}</p>
-          : <p id={saveNote} className={meta}>{!dirty ? "All changes saved." : saveBlocked ?? (isOn ? `You have unsaved changes. ${LIVE_SAVE}` : "You have unsaved changes.")}</p>}
-        <button type="button" className={mainButton} disabled={!dirty || save.isPending || !name.trim() || !!saveBlocked}
-          aria-describedby={saveBlocked && !save.isError ? saveNote : undefined} onClick={onSave}>
-          {save.isPending ? "Saving…" : "Save"}
-        </button>
-      </div>
+      {phone && isOn && <p className={meta}>{LIVE_SAVE}</p>}
+      {!phone && saveRow}
 
       <Tabs value={current} onValueChange={(next) => { if (next) select(next as AutomationTab); }} className="contents">
         <TabsList aria-label="Automation" className="flex w-fit gap-1 rounded-full bg-app p-1 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
@@ -251,33 +299,29 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
 
         {panel("build", (
           <div className="flex flex-col gap-5" onKeyDown={onKeys}>
-            <div role="toolbar" aria-label="Canvas tools" className="flex flex-wrap items-center gap-2">
+            <div role="toolbar" aria-label="Canvas tools" className="aut-tools">
               <button type="button" className={secondaryButton} disabled={!hist.past.length} onClick={doUndo} aria-keyshortcuts="Control+Z Meta+Z">
-                <Icon name="undo" className="size-4" />Undo
+                <Icon name="undo" className="size-4" /><span>Undo</span>
               </button>
               <button type="button" className={secondaryButton} disabled={!hist.future.length} onClick={doRedo} aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">
-                <Icon name="redo" className="size-4" />Redo
+                <Icon name="redo" className="size-4" /><span>Redo</span>
               </button>
+              {touch && <>
+                <button type="button" className={secondaryButton} aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}><Icon name="minus" className="size-4" /></button>
+                <button type="button" className={secondaryButton} aria-label="Zoom in" onClick={() => zoomBy(1.25)}><Icon name="plus" className="size-4" /></button>
+              </>}
               <button type="button" className={secondaryButton} onClick={() => setFit((n) => n + 1)}>
-                <Icon name="maximize" className="size-4" />Fit
+                <Icon name="maximize" className="size-4" /><span>Fit</span>
               </button>
               <button type="button" className={secondaryButton} aria-expanded={showOutline} aria-controls="automation-outline" onClick={() => setShowOutline((s) => !s)}>
-                <Icon name="notebook-pen" className="size-4" />Outline
+                <Icon name="notebook-pen" className="size-4" /><span>Outline</span>
               </button>
-              {selectedEdge && (() => {
-                const from = nodeById(graph, selectedEdge.from);
-                const to = nodeById(graph, nextOf(graph, selectedEdge.from, selectedEdge.port));
-                return from && to ? (
-                  <button type="button" className={secondaryButton} onClick={() => removeEdge(selectedEdge)}>
-                    <Icon name="trash" className="size-4" />Remove arrow<span className="sr-only"> from {nameOf(from)} to {nameOf(to)}</span>
-                  </button>
-                ) : null;
-              })()}
-              <p className={cn(meta, "ml-auto")}>{graph.nodes.length} of {LIMITS.nodes} steps</p>
+              {!touch && removeArrow}
+              {!touch && <p className={cn(meta, "ml-auto")}>{graph.nodes.length} of {LIMITS.nodes} steps</p>}
             </div>
             <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
               <Canvas graph={graph} order={order} labels={labels} neighborhoods={hoods} bad={bad} selected={selected} selectedEdge={selectedEdge}
-                focus={focus} fit={fit}
+                focus={focus} fit={fit} touch={touch} chosen={chosen} zoomer={zoomer}
                 onSelect={setSelected} onSelectEdge={setSelectedEdge}
                 onMove={(id, to) => apply(moveNode(graph, id, to))}
                 onNudge={(id, dx, dy) => apply(moveBy(graph, id, dx, dy), `move:${id}`)}
@@ -289,7 +333,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
                 }} />
               <Inspector node={node} graph={graph} neighborhoods={neighborhoods} nameOf={stepName}
                 onChange={(id, patch, field) => apply(setConfig(graph, id, patch), `${id}:${field}`)}
-                onJoin={join} onDelete={removeStep} />
+                onJoin={join} onDelete={removeStep} onBack={touch ? focusOn : undefined} />
             </div>
             <section aria-labelledby="automation-problems" className="flex flex-col gap-2 border-t border-ink pt-3.5">
               <h2 id="automation-problems" className="font-display text-[24px]/[1.1] text-ink">{list.length ? `Problems (${list.length})` : "No problems"}</h2>
@@ -303,7 +347,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
                         <li key={`${p.node ?? "graph"}-${i}`} className="flex items-start gap-2 text-[15px] text-ink">
                           <Icon name="octagon-alert" className="mt-1 size-4 text-danger" />
                           {n
-                            ? <button type="button" className={cn(linkClass, "text-left text-[15px]")} onClick={() => { setSelected(n.id); setSelectedEdge(null); focusOn(n.id); }}>
+                            ? <button type="button" className={cn(linkClass, "text-left text-[15px] max-sm:min-h-11")} onClick={() => { setSelected(n.id); setSelectedEdge(null); focusOn(n.id); }}>
                                 {nameOf(n)} (step {number.get(n.id)}): {p.message}
                               </button>
                             : <span>{p.message}</span>}
@@ -353,13 +397,14 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
                     <Icon name="trash" className="size-4" />Delete automation
                   </button>
                 </div>
-                <p className={meta}>A copy is a new draft with the saved steps and none of the runs.</p>
+                <p className={cn(meta, "max-sm:text-pretty")}>A copy is a new draft with the saved steps and none of the runs.</p>
                 {(duplicate.isError || remove.isError) && <p role="alert" className="text-sm text-danger">{errorMessage(duplicate.error ?? remove.error)}</p>}
               </div>
             </Card>
           </>
         ))}
       </Tabs>
+      {phone && saveRow}
     </>
   );
 }

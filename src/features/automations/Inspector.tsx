@@ -193,15 +193,17 @@ export type InspectorProps = {
   onChange: (id: string, patch: Partial<GraphNode["config"]>, field: string) => void;
   onJoin: (from: string, port: Port, to: string) => void;
   onDelete: (id: string) => void;
+  /** Touch: the panel sits below the canvas, so it offers a way back up to the card. */
+  onBack?: (id: string) => void;
 };
 
 /** The chosen step's settings, or a line saying how to choose one. */
-export function Inspector({ node, graph, neighborhoods, nameOf, onChange, onJoin, onDelete }: InspectorProps) {
+export function Inspector({ node, graph, neighborhoods, nameOf, onChange, onJoin, onDelete, onBack }: InspectorProps) {
   if (!node) {
     return (
       <section aria-label="Step settings" className="aut-inspector">
         <p className="font-display text-[22px]/[1.2] text-ink">Step settings</p>
-        <p className={meta}>Choose a card on the canvas (or Tab to it) to change what it does and where it goes next.</p>
+        <p className={meta}>{onBack ? "Tap a card on the canvas to" : "Choose a card on the canvas (or Tab to it) to"} change what it does and where it goes next.</p>
       </section>
     );
   }
@@ -210,7 +212,7 @@ export function Inspector({ node, graph, neighborhoods, nameOf, onChange, onJoin
     <section aria-labelledby={`step-${node.id}-title`} className="aut-inspector">
       <div className="flex items-center gap-2">
         <Icon name={KIND_ICON[node.kind]} className="size-4.5" />
-        <h2 id={`step-${node.id}-title`} className="font-display text-[22px]/[1.2] text-ink">{NODE_LABELS[node.kind]}</h2>
+        <h2 id={`step-${node.id}-title`} tabIndex={-1} className="font-display text-[22px]/[1.2] text-ink outline-none">{NODE_LABELS[node.kind]}</h2>
       </div>
       {node.kind === "trigger" && <TriggerFields node={node} onChange={change} />}
       {node.kind === "email" && <EmailFields node={node} onChange={change} />}
@@ -226,6 +228,11 @@ export function Inspector({ node, graph, neighborhoods, nameOf, onChange, onJoin
             </button>
           </div>
         )}
+      {onBack && (
+        <button type="button" className={cn(secondaryButton, "self-start")} onClick={() => onBack(node.id)}>
+          <Icon name="arrow-up" className="size-4" />Back to the canvas
+        </button>
+      )}
     </section>
   );
 }
