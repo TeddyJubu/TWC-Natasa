@@ -99,10 +99,10 @@ export type Limit = (typeof LIMIT_IDS)[number];
 export const LIMITS: Readonly<Record<Limit, Readonly<Record<Benefits, number>>>> = {
   coffeeRequestsPerDay: { guest: 0, member: 5, business: 5 },
   introductionsPerDay: { guest: 0, member: 5, business: 5 },
-  articlesPerMonth: { guest: 0, member: 1, business: 3 },
+  articlesPerMonth: { guest: 0, member: 1, business: 2 }, // the arches, owner's decision 2026-12-15
   featuredArticlesPerQuarter: { guest: 0, member: 0, business: 1 },
   freeWorkshopTicketsPerYear: { guest: 0, member: 0, business: 4 },
-  headshotRefreshesPerYear: { guest: 0, member: 0, business: 1 },
+  headshotRefreshesPerYear: { guest: 0, member: 1, business: 1 }, // Member: "Professional headshot included" (2026-12-15)
   aiDraftsPerDay: { guest: 0, member: 5, business: 10 },
   aiSummariesPerDay: { guest: 0, member: 10, business: 20 },
 };

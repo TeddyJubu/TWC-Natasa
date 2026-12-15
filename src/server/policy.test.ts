@@ -1227,7 +1227,7 @@ describe("entitlements by tier", () => {
       const b = myEntitlements(as(who));
       expect(b.benefits).toBe("business");
       expect(Object.values(b.features).every((f) => f.allowed)).toBe(true);
-      expect(b.limits).toEqual({ introductionsPerDay: 5, articlesPerMonth: 3, featuredArticlesPerQuarter: 1, freeWorkshopTicketsPerYear: 4, headshotRefreshesPerYear: 1, coffeeRequestsPerDay: 5, aiDraftsPerDay: 10, aiSummariesPerDay: 20 });
+      expect(b.limits).toEqual({ introductionsPerDay: 5, articlesPerMonth: 2, featuredArticlesPerQuarter: 1, freeWorkshopTicketsPerYear: 4, headshotRefreshesPerYear: 1, coffeeRequestsPerDay: 5, aiDraftsPerDay: 10, aiSummariesPerDay: 20 });
     }
     const a = myEntitlements(as(A));
     expect(a.standing).toBe("admin");

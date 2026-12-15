@@ -103,13 +103,13 @@ describe("publishing", () => {
     publishArticle(as(BEA), { id: write(BEA, "Fresh").id });
   });
 
-  it("business publishes three; a guest none; an admin lifts the limit for the month, logged", () => {
-    for (const t of ["1", "2", "3"]) publishArticle(as(BIZ), { id: write(BIZ, t).id });
-    expect(() => publishArticle(as(BIZ), { id: write(BIZ, "4").id })).toThrow(/3 of your 3/);
+  it("business publishes two; a guest none; an admin lifts the limit for the month, logged", () => {
+    for (const t of ["1", "2"]) publishArticle(as(BIZ), { id: write(BIZ, t).id });
+    expect(() => publishArticle(as(BIZ), { id: write(BIZ, "3").id })).toThrow(/2 of your 2/);
     run("update profiles set tier = 'guest' where id = ?", CARA);
     // Nonprofit carries Business's allowance (plans.ts benefitsOf).
     run("update profiles set tier = 'nonprofit' where id = ?", BIZ);
-    expect(allowance(db, as(BIZ).actor!).limit).toBe(3);
+    expect(allowance(db, as(BIZ).actor!).limit).toBe(2);
     run("update profiles set tier = 'business' where id = ?", BIZ);
     expect(() => publishArticle(as(CARA), { id: write(CARA).id })).toThrow(expect.objectContaining({ code: "TIER_LOCKED", status: 403 }));
     expect(() => liftArticleLimit(as(BEA), { memberId: CARA })).toThrow(/admins only/i);

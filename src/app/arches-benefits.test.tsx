@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The membership arches' benefit lines (owner's request, 2026-12-14): each is a native <details> that opens onto one
+// The membership arches' benefit lines (owner's request, 2026-12-14; the lines as the owner's arches word them, 2026-12-15): each is a native <details> that opens onto one
 // sentence, and the key words in it lead to the page where she does that thing. Every link is checked against the app's
 // own route tree, its search against that route's own `validateSearch`, and its #card against the page that draws it.
 import { readFileSync } from "node:fs";
@@ -18,28 +18,37 @@ import { isSignedInPage } from "./security-headers";
 /** Each tier's lines in order, and where the words in each line's sentence lead. */
 const LINES: Record<string, [line: string, links: [words: string, href: string][]][]> = {
   Guest: [
-    ["The newsletter and the public calendar", [["The letter", "#letter"], ["the calendar", "/events"]]],
+    ["Newsletter and public calendar", [["The letter", "#letter"], ["the calendar", "/events"]]],
+    ["Basic profile: name, photo, business", [["your account", "/account"]]],
     ["One free Coffee Connection or happy hour, by member invite", [["what’s coming up", "/events"]]],
-    ["Workshops and panels at the guest price", [["any panel or workshop", "/events"]]],
+    ["Workshops and panels at guest price", [["any panel or workshop", "/events"]]],
+    ["Headshot at 67 West, $20", [["ask us", "/contact"]]], // a newsletter-only Guest has no approved account to book from
   ],
   Member: [
-    ["Coffee Connections, happy hours and meetups in your constellation", [["Every social", "/events"], ["ask to host one", "/events/host"]]],
-    ["Monthly Constellation Zoom", [["ask to host", "/zoom"]]],
-    ["Your constellation’s members-only directory and chat rooms", [["the directory", "/directory"]]],
-    ["Your full profile and card", [["Fill in your profile", "/account"]]],
-    ["Unlimited news feed posts, one article a month", [["the news feed", "/feed"], ["an article", "/my-articles?edit=new"]]],
-    ["Member price on workshops and panels", [["panels and workshops", "/events"], ["panel topic", "/events/propose"]]],
-    ["Bring a guest to a Coffee Connection or happy hour", [["Invite", "/calendar"]]],
+    ["Full profile and card in the directory", [["Fill in your profile", "/account"]]],
+    ["Professional headshot included", [["ask for it", "/account#headshot"]]],
+    ["Your constellation’s directory, chat rooms and feed", [["directory", "/directory"], ["the news feed", "/feed"]]],
+    ["Monthly Constellation Zoom, complimentary", [["ask to host", "/zoom"]]],
+    ["Coffee Connections, happy hours and meetups included", [["Every social", "/events"], ["ask to host one", "/events/host"]]],
+    ["One shareable article a month", [["an article", "/my-articles?edit=new"]]],
+    ["Member spotlight on rotation", [["profile", "/account#lexicon"]]],
+    ["Member price on workshops and panels", [["panels and workshops", "/events"]]],
+    ["Apply to speak, host or pitch an idea", [["panel topic or a workshop", "/events/propose"], ["offer your space", "/events/host"]]],
+    ["Member perks and selling in the Market", [["your market", "/account#market"]]],
+    ["Bring a guest to a Coffee Connection or Happy Hour", [["Invite", "/calendar"]]],
   ],
   Business: [
     ["Everything in Member, in every constellation", [["see what’s on", "/events"]]],
+    ["Citywide directory search and all chat rooms", [["the whole directory", "/directory"]]],
+    ["Gold ribbon, placed first in search, lead form, profile stats", [["your account", "/account#leads"]]],
     ["Quarterly All-Constellation Zoom", [["the members’ calendar", "/calendar"]]],
-    ["Citywide directory search", [["the whole directory", "/directory"]]],
-    ["Gold ribbon, placed first in search, lead form and profile stats", [["your account", "/account#leads"]]],
-    ["A guaranteed yearly spotlight: newsletter, Instagram and a short reel", [["your profile", "/account#lexicon"]]],
-    ["4 free workshop tickets a year", [["ask us", "/contact"]]],
+    ["Two articles a month, plus one newsletter feature each quarter", [["two articles", "/my-articles?edit=new"]]],
+    ["Your yearly spotlight, on the date you choose", [["the contact form", "/contact"], ["your profile", "/account#lexicon"]]],
+    ["Four free workshop tickets a year", [["ask us", "/contact"]]],
     ["One headshot refresh a year", [["Ask for a session", "/account#headshot"]]],
-    ["15% off Collective Services", []], // nowhere on the site to ask for them yet
+    ["Post your own offers, plus 15% off Collective Services", [["your market", "/account#market"]]],
+    ["Priority to speak or host", [["pitches", "/events/propose"], ["offers to host", "/events/host"]]],
+    ["A path to leadership", [["the leadership page", "/leadership"], ["the contact form", "/contact"]]],
   ],
 };
 
@@ -76,8 +85,8 @@ describe("the arches' benefit lines", () => {
     for (const summary of document.querySelectorAll(".twc-arch summary")) expect(summary.querySelectorAll(".ui-disc--plus[aria-hidden]")).toHaveLength(1);
   });
 
-  it("states no price and none of the prototype's claims the site doesn't keep", () => {
-    for (const p of document.querySelectorAll(".twc-arch details p")) expect(p.textContent).not.toMatch(/\$|Google|non-refundable|two articles|headshot included/i);
+  it("states no price in a sentence, and none of the prototype's claims the site doesn't keep", () => {
+    for (const p of document.querySelectorAll(".twc-arch details p")) expect(p.textContent).not.toMatch(/\$|Google|non-refundable/i);
   });
 });
 
@@ -89,7 +98,7 @@ describe("where the words lead", () => {
     const search = Object.fromEntries(searchParams);
     if (Object.keys(search).length) expect((route!.options.validateSearch as (raw: object) => object)(search)).toMatchObject(search);
     if (hash) {
-      const cards = ["account/LexiconSection", "account/HeadshotBooking", "leads/LeadsSection"].map((f) => readFileSync(`src/features/${f}.tsx`, "utf8")).join("\n");
+      const cards = ["account/LexiconSection", "account/HeadshotBooking", "leads/LeadsSection", "market/MarketSection"].map((f) => readFileSync(`src/features/${f}.tsx`, "utf8")).join("\n");
       expect(cards).toMatch(new RegExp(`<(?:Letter|Section) id="${hash.slice(1)}"`));
     }
   });
