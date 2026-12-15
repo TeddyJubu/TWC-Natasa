@@ -29,6 +29,12 @@ const cardOf = (c: Card, props: Partial<React.ComponentProps<typeof LexiconCard>
   return screen.getByRole("article", { name: c.name });
 };
 
+/** A mouse coming onto the card and moving on it, as a person's does. */
+const hoverOver = (card: HTMLElement) => {
+  fireEvent.pointerEnter(card, { pointerType: "mouse", clientX: 10, clientY: 10 });
+  fireEvent.pointerMove(card, { pointerType: "mouse", clientX: 20, clientY: 14 });
+};
+
 describe("LexiconCard front", () => {
   it("draws the tab, polaroid, italic name, work, pill, Currently line and stickers from the payload", () => {
     const card = cardOf(lexMember);
@@ -87,7 +93,7 @@ describe("LexiconCard front", () => {
     expect(within(card).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
     vi.useFakeTimers();
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
-    fireEvent.pointerEnter(card, { pointerType: "mouse" });
+    hoverOver(card);
     act(() => { vi.advanceTimersByTime(500); });
     vi.unstubAllGlobals();
     vi.useRealTimers();
@@ -111,7 +117,7 @@ describe("LexiconCard front", () => {
     expect(faces(card).back).toBeNull();
     expect(within(card).queryByRole("button", { name: /Turn over/ })).toBeNull();
     expect(within(card).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe(`/members/${lexMember.slug}`);
-    fireEvent.pointerEnter(card, { pointerType: "mouse" });
+    hoverOver(card);
     act(() => { vi.advanceTimersByTime(500); });
     expect(card.hasAttribute("data-flipped")).toBe(false);
     vi.unstubAllGlobals();
@@ -166,6 +172,20 @@ describe("LexiconCard back and turning over", () => {
     expect(document.activeElement).toBe(turn);
   });
 
+  it("a card drawn under a resting pointer (the map's dialog) waits for the pointer to move before it turns", () => {
+    vi.useFakeTimers();
+    const card = cardOf(lexMember);
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
+    fireEvent.pointerEnter(card, { pointerType: "mouse", clientX: 40, clientY: 40 });
+    fireEvent.pointerMove(card, { pointerType: "mouse", clientX: 40, clientY: 40 });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(card.hasAttribute("data-flipped")).toBe(false);
+    fireEvent.pointerMove(card, { pointerType: "mouse", clientX: 48, clientY: 42 });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(card.hasAttribute("data-flipped")).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
   it("hover turns it for a fine pointer only, after a short pause; touch is left to the tap", () => {
     vi.useFakeTimers();
     const card = cardOf(lexMember);
@@ -173,7 +193,7 @@ describe("LexiconCard back and turning over", () => {
     fireEvent.pointerEnter(card, { pointerType: "touch" });
     act(() => { vi.advanceTimersByTime(500); });
     expect(card.hasAttribute("data-flipped")).toBe(false);
-    fireEvent.pointerEnter(card, { pointerType: "mouse" });
+    hoverOver(card);
     act(() => { vi.advanceTimersByTime(500); });
     expect(card.hasAttribute("data-flipped")).toBe(true);
     fireEvent.pointerLeave(card, { pointerType: "mouse" });
@@ -188,7 +208,7 @@ describe("LexiconCard back and turning over", () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
     const { front, back } = faces(card);
     within(front).getByRole("button", { name: "Turn over: read Amara’s lexicon" }).focus();
-    fireEvent.pointerEnter(card, { pointerType: "mouse" });
+    hoverOver(card);
     act(() => { vi.advanceTimersByTime(500); });
     expect(document.activeElement).toBe(within(back).getByRole("button", { name: "Turn Amara’s card back" }));
     fireEvent.pointerLeave(card, { pointerType: "mouse" });

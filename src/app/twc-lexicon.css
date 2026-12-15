@@ -113,7 +113,7 @@
   .lex-promo > span, .lex-looking > span:first-child { display: block; font: 600 10px/1.3 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; }
   .lex-looking { margin: 12px 0 0; font: 500 14px/1.35 var(--font-sans); }
   /* "Looking for" in one line (§2), the rest of it on her profile. */
-  .lex-looking-t { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .lex-looking-t { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; } /* two lines, not one cut short beside an empty back */
   .lex-looking > span:first-child { color: var(--color-sb-muted); }
   .lex-back-body { display: flex; flex: 1; flex-direction: column; width: 100%; }
   .lex-back-body[data-sparse] { justify-content: center; padding-bottom: 12px; }

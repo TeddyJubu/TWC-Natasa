@@ -90,6 +90,9 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
   const frontTurn = React.useRef<HTMLButtonElement>(null);
   const backTurn = React.useRef<HTMLButtonElement>(null);
   const hoverTimer = React.useRef<number | undefined>(undefined);
+  // Where the pointer came in. A card drawn under a resting pointer (the map's dialog opening where she clicked) gets an
+  // enter from the browser with no movement; it turns only once the pointer moves on it, so it never spins by itself.
+  const enteredAt = React.useRef<{ x: number; y: number } | null>(null);
   const H = headingLevel === 2 ? "h2" : "h3";
   // The gold ribbon and the promotion line come with Business benefits, Nonprofit included (§2, Tiers §1).
   const business = tierHas(card.tier, "goldRibbon");
@@ -131,8 +134,14 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
       data-con={card.constellation}
       data-flipped={flipped || undefined}
       aria-label={card.name}
-      onPointerEnter={noBack ? undefined : hover(true)}
-      onPointerLeave={noBack ? undefined : hover(false)}
+      onPointerEnter={noBack ? undefined : (e) => { enteredAt.current = e.pointerType === "mouse" ? { x: e.clientX, y: e.clientY } : null; }}
+      onPointerMove={noBack ? undefined : (e) => {
+        const at = enteredAt.current;
+        if (!at || (at.x === e.clientX && at.y === e.clientY)) return;
+        enteredAt.current = null; // armed once per visit
+        hover(true)(e);
+      }}
+      onPointerLeave={noBack ? undefined : (e) => { enteredAt.current = null; hover(false)(e); }}
     >
       <div className="lex-inner">
         <div className="lex-face lex-front" inert={flipped}>
