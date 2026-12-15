@@ -69,7 +69,7 @@ async function startServer({ port, appUrl }) {
     // systemd-run finds the user's manager through these two (no secret in either).
     for (const name of ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]) if (process.env[name]) env[name] = process.env[name];
   }
-  if (await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)) throw new Error(`Something already answers on port ${port}.`);
+  await assertPortFree(port);
   const started = performance.now();
   const child = spawn(cmd, args, { env, stdio: ["ignore", "ignore", "pipe"] });
   let log = "";
@@ -103,6 +103,21 @@ function rssMb(pid) {
 }
 
 /** Every same-origin file a page's HTML links: stylesheets, scripts, preloaded fonts and images, icons. */
+// Refused before anything is started on the port, the public tunnel included, so it never relays another local service.
+async function assertPortFree(port) {
+  if (await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)) throw new Error(`Something already answers on port ${port}.`);
+}
+
+// A page's own path after redirects (/neighborhoods is a 301 to /constellations): views are timed on the page that
+// answers, never on a redirect, and its assets are that page's.
+async function finalPath(base, path) {
+  const response = await fetch(base + path);
+  if (!response.ok) throw new Error(`${path} answered ${response.status}.`);
+  const url = new URL(response.url);
+  if (url.origin !== base) throw new Error(`${path} redirects off the site, to ${url.origin}.`);
+  return url.pathname + url.search;
+}
+
 async function assetsOf(base, path) {
   const html = await (await fetch(base + path)).text();
   const found = new Set();
@@ -120,7 +135,7 @@ async function serverBench() {
     out.bootMs = round(server.bootMs);
     out.idleRssMb = round(rssMb(server.pid));
     const views = [];
-    for (const path of PAGES) views.push({ path, assets: await assetsOf(server.base, path) });
+    for (const asked of PAGES) { const path = await finalPath(server.base, asked); views.push({ path, assets: await assetsOf(server.base, path) }); }
     out.requestsPerColdView = round(views.reduce((n, v) => n + 1 + v.assets.length, 0) / views.length);
     // Plain http rather than fetch, which would decompress: the bytes counted are the bytes sent.
     const agent = new http.Agent({ keepAlive: true, maxSockets: concurrency * 6 });
@@ -148,7 +163,7 @@ async function serverBench() {
         while (performance.now() < until) {
           const v = views[i++ % views.length];
           const page = await get(server.base + v.path).catch(() => null);
-          if (!page || page.status >= 500) { errors++; continue; }
+          if (!page || page.status >= 300) { errors++; continue; }
           html.push(page.ms); all.push(page.ms); bytes += page.bytes;
           if (cold) {
             // A browser fetches a page's files six at a time over HTTP/1.1.
@@ -212,7 +227,17 @@ async function openTunnelOnce(port) {
 const OBSERVE = () => {
   const p = (window.__perf = { lcp: 0, cls: 0, longTasks: [] });
   new PerformanceObserver((l) => { for (const e of l.getEntries()) p.lcp = e.startTime; }).observe({ type: "largest-contentful-paint", buffered: true });
-  new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) p.cls += e.value; }).observe({ type: "layout-shift", buffered: true });
+  // CLS is the largest session window: shifts less than 1 s apart, at most 5 s from the window's first one.
+  let window0 = 0, last = -Infinity, sum = 0;
+  new PerformanceObserver((l) => {
+    for (const e of l.getEntries()) {
+      if (e.hadRecentInput) continue;
+      if (e.startTime - last >= 1000 || e.startTime - window0 >= 5000) { window0 = e.startTime; sum = 0; }
+      last = e.startTime;
+      sum += e.value;
+      p.cls = Math.max(p.cls, sum);
+    }
+  }).observe({ type: "layout-shift", buffered: true });
   new PerformanceObserver((l) => { for (const e of l.getEntries()) p.longTasks.push([e.startTime, e.duration]); }).observe({ type: "longtask", buffered: true });
 };
 
@@ -227,8 +252,15 @@ async function browserBench() {
   const runs = Number(flag("runs", 5));
   const { chromium } = await import("playwright-core");
   const port = Number(flag("port", 18732));
+  await assertPortFree(port);
   const tunnel = await openTunnel(port);
-  const server = await startServer({ port, appUrl: tunnel.url });
+  let server;
+  try {
+    server = await startServer({ port, appUrl: tunnel.url });
+  } catch (error) {
+    tunnel.close();
+    throw error;
+  }
   // The quick tunnel's address takes a moment to resolve everywhere.
   for (let i = 0; i < 60; i++) { if (await fetch(tunnel.url + "/healthz").then((r) => r.ok, () => false)) break; await sleep(1000); }
   const api = (path, body) => fetch(`https://api.browserbase.com/v1/sessions${path}`, { method: "POST", headers: { "X-BB-API-Key": key, "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
@@ -252,8 +284,12 @@ async function browserBench() {
           const page = await context.newPage();
           // A tab opened over CDP starts in the background, where Chrome doesn't paint: no FCP or LCP at all.
           await page.bringToFront();
-          await page.setViewportSize(profile.viewport);
           const cdp = await context.newCDPSession(page);
+          if (profile.mobile) {
+            // A phone, not a narrow desktop: touch and no hover, so pages take their phone paths (no pointer trail).
+            await cdp.send("Emulation.setDeviceMetricsOverride", { ...profile.viewport, deviceScaleFactor: 3, mobile: true });
+            await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+          } else await page.setViewportSize(profile.viewport);
           await cdp.send("Network.enable");
           await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
           await cdp.send("Network.clearBrowserCache");
@@ -265,6 +301,8 @@ async function browserBench() {
           await page.goto(tunnel.url + path, { waitUntil: "load", timeout: 120_000 });
           await page.waitForLoadState("networkidle", { timeout: 30_000 }).catch(() => undefined);
           await sleep(1500);
+          const coarse = await page.evaluate(() => matchMedia("(pointer: coarse)").matches && !matchMedia("(hover: hover)").matches);
+          if (coarse !== Boolean(profile.mobile)) throw new Error(`The ${name} profile reports ${coarse ? "a touch" : "a mouse"} pointer.`);
           const metrics = Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value]));
           const sample = await page.evaluate(() => {
             const nav = performance.getEntriesByType("navigation")[0];
@@ -274,7 +312,8 @@ async function browserBench() {
             const bytes = { doc: nav.transferSize, js: 0, css: 0, font: 0, img: 0, other: 0 };
             for (const r of resources) bytes[kind(r)] += r.transferSize;
             const p = window.__perf;
-            const tbt = p.longTasks.filter(([start]) => fcp == null || start >= fcp).reduce((s, [, d]) => s + Math.max(0, d - 50), 0);
+            // Blocking time after the first contentful paint; none without one (left out of the median, as FCP is).
+            const tbt = fcp == null ? null : p.longTasks.filter(([start]) => start >= fcp).reduce((s, [, d]) => s + Math.max(0, d - 50), 0);
             return {
               ttfb: nav.responseStart, fcp, lcp: p.lcp || null, cls: p.cls, tbt, dcl: nav.domContentLoadedEventEnd, load: nav.loadEventEnd,
               requests: resources.length + 1, kb: Object.values(bytes).reduce((a, b) => a + b, 0) / 1024,

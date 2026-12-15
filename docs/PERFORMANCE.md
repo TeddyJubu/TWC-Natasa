@@ -31,6 +31,12 @@ node scripts/perf-bench.mjs compare before.json after.json
   and bytes by type, DOM size, JS heap, and main-thread script, task and layout time. The tab is brought to the front,
   because a background tab never paints and reports no FCP.
 
+The phone profile emulates a touch phone (`mobile: true`, touch, no hover), so pages take their phone paths, such as
+no pointer trail. CLS is the largest session window: shifts less than 1 s apart, within 5 s. TBT counts long tasks after
+FCP only, and is left out when a load has no FCP. The tables below were measured just before those three changes. Their
+phone runs were a narrow desktop with a mouse, and their CLS summed every shift. Both sides of each comparison were
+measured the same way, so the changes stand; rerun both builds before comparing them with new numbers.
+
 The browser numbers include the tunnel. Cloudflare re-compresses what it relays, so they show transfer sizes as
 Cloudflare sends them, not as the server does.
 
