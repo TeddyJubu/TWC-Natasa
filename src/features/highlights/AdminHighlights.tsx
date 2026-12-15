@@ -4,11 +4,10 @@
 // nothing: where the highlight runs and in what words is decided outside it.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { CopyButton } from "@/ui";
+import { CopyButton, Disclosure, Field, FormAlert, LoadError, Loading, Select, TextButton } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
-import { Card, Chip, InlineError } from "@/app/layout/app-ui";
-import { cn, SelectControl } from "@/index";
-import { fieldClass, linkClass } from "@/app/layout/app-classes";
+import { Card, Chip } from "@/app/layout/app-ui";
+import { cn } from "@/index";
 import { errorMessage } from "@/features/account/helpers";
 import { addWeeks, weekLabel } from "@/features/weekly/weekly";
 import { factsText } from "./highlights";
@@ -36,23 +35,22 @@ export function HighlightsPanel() {
   }
   return (
     <Card id="highlights" title="Monday Highlights" subtitle="Pick who is highlighted each Monday. The site records the pick only: it sends nothing and shows nothing.">
-      {data.isError ? <InlineError message={errorMessage(data.error)} onRetry={() => data.refetch()} />
-        : !h ? <p className={meta}>Loading Monday Highlights…</p>
+      {data.isError ? <LoadError message={errorMessage(data.error)} onRetry={() => data.refetch()} />
+        : !h ? <Loading className="px-3.5 py-3.5">Loading Monday Highlights…</Loading>
         : (
           <>
             <div className="flex flex-wrap items-end gap-4 px-3.5 py-3.5 max-sm:gap-y-1 max-sm:pb-1">
-              <div className="grid gap-1.5">
-                <span id="highlight-week" className="air-lbl">Monday</span>
-                <SelectControl aria-labelledby="highlight-week" value={chosen} onValueChange={setWeek} className={fieldClass}>
+              <Field id="highlight-week" label="Monday">
+                <Select value={chosen} onValueChange={setWeek}>
                   {mondays.map((m) => <option key={m} value={m}>{weekLabel(m)}{m === current ? " (this week)" : ""}</option>)}
-                </SelectControl>
-              </div>
+                </Select>
+              </Field>
               <p className="min-h-11 content-center" aria-live="polite">
                 {pick ? <>Picked: <span className="font-medium">{pick.name}</span></> : <span className={meta}>No one picked yet.</span>}
               </p>
-              {pick && <button type="button" onClick={takeBack} disabled={clear.isPending} className={cn(linkClass, "inline-flex min-h-11 items-center")}>Take back</button>}
+              {pick && <TextButton onClick={() => { void takeBack(); }} disabled={clear.isPending} className="inline-flex min-h-11 items-center">Take back</TextButton>}
             </div>
-            {clear.isError && <p role="alert" className="px-3.5 text-sm">{errorMessage(clear.error)}</p>}
+            {clear.isError && <FormAlert className="mx-3.5">{errorMessage(clear.error)}</FormAlert>}
             {/* One child of the card, so its rule comes after the words, not between them. */}
             <div className="px-3.5 pt-3.5 pb-3">
               <h3 className="font-medium">Who can be picked</h3>
@@ -88,8 +86,7 @@ function CandidateRow({ c, week, picked }: { c: HighlightCandidate; week: string
       </p>
       {/* On phones her facts and the pick share a line; opened, her facts take the whole width. */}
       <div className="flex flex-wrap gap-x-6 sm:contents">
-        <details className="open:basis-full">
-          <summary className={cn(linkClass, "inline-flex min-h-11 cursor-pointer items-center")}>Her facts</summary>
+        <Disclosure look="line" label="Her facts" className="open:basis-full" summaryClassName="inline-flex min-h-11 items-center">
           <dl className="grid gap-1 py-2 text-sm max-sm:gap-2.5">
             {[["Name", c.facts.name], ["Work", [c.facts.role, c.facts.business].filter(Boolean).join(", ")], ["Where", [c.facts.neighborhood, c.facts.constellation].filter(Boolean).join(" · ")],
               ["Website", c.facts.website], ["Currently", c.facts.currently], ["Profile", c.facts.profileUrl]].filter(([, v]) => v).map(([k, v]) => (
@@ -100,15 +97,15 @@ function CandidateRow({ c, week, picked }: { c: HighlightCandidate; week: string
             ))}
           </dl>
           <CopyButton value={text}>Copy her facts</CopyButton>
-        </details>
+        </Disclosure>
         {!picked && (
           <p>
-            <button type="button" onClick={() => pick.mutate({ week, member: c.id })} disabled={pick.isPending} aria-label={`Pick ${c.name} for ${on(week)}`}
-              className={cn(linkClass, "inline-flex min-h-11 items-center")}>Pick for {on(week)}</button>
+            <TextButton onClick={() => pick.mutate({ week, member: c.id })} disabled={pick.isPending} aria-label={`Pick ${c.name} for ${on(week)}`}
+              className="inline-flex min-h-11 items-center">Pick for {on(week)}</TextButton>
           </p>
         )}
       </div>
-      {pick.isError && <p role="alert" className="text-sm">{errorMessage(pick.error)}</p>}
+      {pick.isError && <FormAlert>{errorMessage(pick.error)}</FormAlert>}
     </div>
   );
 }
