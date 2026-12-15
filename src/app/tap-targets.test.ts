@@ -64,8 +64,8 @@ describe("tap targets on phones (390px)", () => {
     ["twc-app.css", ".air-mode", "min-height"], // Notifications' email choices (21px, TWCN-21 MEM-5)
     ["twc-app.css", ".air-bell-head button", "min-height"], // the bell's Mark all read (20px)
     ["twc-app.css", ".air-compose-add", "min-height"], // the composer's Photo (19px)
-    ["twc-app.css", ".air-icon-btn--sm", "width"], // a post's and a reply's trash button (36px)
-    ["twc-app.css", ".air-icon-btn--sm", "height"],
+    ["twc-app.css", ".air-entry .air-icon-btn--sm", "width"], // a post's and a reply's trash button (36px)
+    ["twc-app.css", ".air-entry .air-icon-btn--sm", "height"],
     ["twc-app.css", ".air-compose-photos .twc-input", "min-height"], // a picked photo's description (36px)
     ["twc-app.css", "label.air-link", "min-height"], // the Directory card's Add business logo (20px)
   ])("%s %s has %s 44px", (file, selector, prop) => {
@@ -74,6 +74,12 @@ describe("tap targets on phones (390px)", () => {
   it("the carousels', the months' and a list's arrows are 44px on every width", () => {
     expect(value("../ui/button.css", ".air-icon-btn", "width", false)).toBe("44px");
     expect(value("../ui/button.css", ".air-icon-btn", "height", false)).toBe("44px");
+  });
+  it("a plain icon button is 44px on a phone with no negative margin, so a row of them (mail's toolbar) never overlaps", () => {
+    expect(value("../ui/button.css", ".air-icon-btn--sm", "width", true)).toBe("44px");
+    expect(value("../ui/button.css", ".air-icon-btn--sm", "height", true)).toBe("44px");
+    // The trash's pull into the post's edge belongs to the feed alone: no rule anywhere gives every plain one a margin.
+    for (const file of ["twc-app.css", "../ui/button.css"]) expect(value(file, ".air-icon-btn--sm", "margin", true)).toBeUndefined();
   });
   it("the card dialog's 40px close takes a 44px target (TWCN-21, MEM-5)", () => {
     expect(value("twc-lexicon.css", ".lex-dialog-x", "width", false)).toBe("40px");
