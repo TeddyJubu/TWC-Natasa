@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { AirShell } from "@/features/account/AirShell";
+import { AppShell, TopBar } from "@/app/layout/AppShell";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { NotificationPrefs } from "@/features/notifications/NotificationPrefs";
 import { BackLink } from "@/ui";
@@ -18,6 +19,22 @@ function NotificationsPage() {
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   const name = own?.profile.full_name || user.name || user.email;
+  // An admin's account pages are in the admin frame (AdminAccount.tsx), her notifications too.
+  if (viewer.data?.secondFactor !== undefined) {
+    return (
+      <AppPage trail={false}>
+        <AppShell page="/account" who={{ name, avatar: own?.avatarUrl }} eve={false}>
+          <main id="main" tabIndex={-1} className="outline-none">
+            <TopBar title="Notifications" heading />
+            <div className="flex max-w-[62ch] flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8" aria-live="polite">
+              <NotificationPrefs />
+              <BackLink to="/account">Back to your account</BackLink>
+            </div>
+          </main>
+        </AppShell>
+      </AppPage>
+    );
+  }
   return (
     <AppPage trail={false}>
       <AirShell

@@ -7,6 +7,7 @@ import { setSessionCookie } from "better-auth/cookies";
 import { twoFactor } from "better-auth/plugins";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
 import { afterAccountDelete, beforeAccountDeleteEverywhere, hasPassword } from "./account-delete";
+import { grantListedAdmin } from "./admin-emails";
 import { getDb, type DB } from "./db";
 import { appUrl } from "./email";
 import { notifyNow } from "./notify";
@@ -31,6 +32,15 @@ const confirmPage = (token: string) => `${appUrl()}/confirm-email#token=${encode
 /** Better Auth's own context, for the hooks that need its adapter or password check after it is built. */
 type Late = { internalAdapter: { updateUser(id: string, data: { emailVerified: boolean }): Promise<unknown> }; password: { verify(input: { hash: string; password: string }): Promise<boolean> } };
 
+
+/** An address on ADMIN_EMAILS gets the admin role at sign-in; a failure never fails the sign-in (startup tries again). */
+function grantAtSignIn(db: DB, userId: string): void {
+  try {
+    if (grantListedAdmin(db, userId)) console.info("[admins] an account on ADMIN_EMAILS is now an admin");
+  } catch (error) {
+    console.error("[admins] grant failed at sign-in:", error instanceof Error ? error.name : "error");
+  }
+}
 
 /** A failed claim never fails the sign-in: she is signed in, and the next sign-in or an admin's decision tries again. */
 function claimAtSignIn(db: DB, userId: string): void {
@@ -225,7 +235,12 @@ export function createAuth(db: DB) {
             const secondFactor = SECOND_FACTOR_PATHS.has(endpoint?.path ?? "");
             return { data: { ...session, secondFactor, ...(secondFactor ? { createdAt: new Date() } : {}) } };
           },
-          after: async (session) => claimAtSignIn(db, session.userId),
+          after: async (session) => {
+            // Before the claim: an account on ADMIN_EMAILS (admin-emails.ts) is an admin from this sign-in on, which
+            // this session, made without a second factor, doesn't prove yet (guard.ts asks her to set it up).
+            grantAtSignIn(db, session.userId);
+            claimAtSignIn(db, session.userId);
+          },
         },
       },
     },

@@ -311,7 +311,7 @@ Layout on the VPS:
 /opt/twc-natasa-releases/<sha>   a release: the commit's files, installed and built (the newest two are kept)
 /opt/twc-natasa-releases/current the running release (a link; the service's working directory)
 /etc/twc-natasa/app.env          server env: APP_URL, DATA_DIR, BETTER_AUTH_SECRET, CF_EMAIL_*, EMAIL_FROM, HOST,
-                                 PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, CAL_*, GOOGLE_*, BEEHIIV_*,
+                                 PORT, NODE_ENV, SITE_PIN, ADMIN_ALERT_TO, ADMIN_EMAILS, CAL_*, GOOGLE_*, BEEHIIV_*,
                                  GMAIL_* (when admin Mail is on), EVE_SHARED_SECRET (root:www-data, 640; at launch: docs/LAUNCH.md)
 /var/lib/twc-natasa/data/twc.db  the database (+ -wal/-shm while running); uploads/ beside it
 /etc/twc-natasa/eve.env          Eve's env: EVE_SHARED_SECRET, ANTHROPIC_API_KEY (root:twc-eve, 640)
@@ -1332,13 +1332,22 @@ rule for that path is a Cloudflare change for the owner to make.
 
 At launch (`docs/LAUNCH.md`), add a monitor on `https://thewomenscollective.club/`.
 
-## First admin
+## Admins
 
-Admins can't be created from the app; the first one is added by hand, once:
+Admins come from a list of addresses (owner's decision, 2026-12-15): `ADMIN_EMAILS` in `/etc/twc-natasa/app.env`,
+comma-separated, never in the repo. An account on the list whose email is confirmed becomes an admin when the app
+starts and, for an account made later, at its next sign-in (`src/server/admin-emails.ts`). Only a confirmed address
+counts, so signing up with a listed address grants nothing until that inbox confirms it.
 
-1. Sign up on the site and confirm the email.
-2. On the server: `sqlite3 /var/lib/twc-natasa/data/twc.db "insert into user_roles (user_id, role) select id, 'admin' from \"user\" where email = 'you@example.com';"`
-3. Reload `/account`. An **Admin** link to `/admin` now appears in the account nav.
+1. Add the address: `ADMIN_EMAILS=natasa@example.com, second@example.com`, then `sudo systemctl restart twc-natasa`.
+2. She signs up (or signs in) with that address and confirms it.
+3. Admin pages then ask her to turn on two-step sign-in (Account settings) and sign in again with the emailed code.
+
+An admin signing in lands on `/admin`, and `/account` is her admin account (the admin frame: her portrait and name,
+notifications, the members' calendar feed and Account settings) instead of the member profile. Taking an address off
+the list doesn't take the role away. To remove an admin, first take her address off `ADMIN_EMAILS` and restart (the
+running app keeps the list it started with, and would give the role back at her next sign-in), then delete the role:
+`sqlite3 /var/lib/twc-natasa/data/twc.db "delete from user_roles where role = 'admin' and user_id = (select id from \"user\" where lower(email) = 'her@example.com');"`
 
 ## CI
 

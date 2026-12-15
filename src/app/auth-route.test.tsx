@@ -17,6 +17,15 @@ const emitted = vi.hoisted(() => [] as string[]);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@/app/auth-events", async (orig) => ({ ...(await orig<object>()), emitAuthEvent: (e: string) => emitted.push(e) }));
 const navigate = vi.hoisted(() => vi.fn());
+// Who she is once signed in: an admin whose session passed two-step sign-in opens /admin (owner's decision, 2026-12-15).
+const viewer = vi.hoisted(() => ({ admin: false, fail: false }));
+vi.mock("@/features/auth/fns", () => ({
+  sessionFn: async () => null,
+  viewerFn: async () => {
+    if (viewer.fail) throw new Error("offline");
+    return { signedIn: true, member: !viewer.admin, admin: viewer.admin, declined: false };
+  },
+}));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useNavigate: () => navigate }));
 
 import { Route } from "@/routes/auth";
@@ -26,6 +35,8 @@ const search = vi.spyOn(Route, "useSearch");
 
 beforeEach(() => {
   search.mockReturnValue({});
+  viewer.admin = false;
+  viewer.fail = false;
   auth.getSession.mockResolvedValue({ data: null, error: null });
   emitted.length = 0;
 });
@@ -183,7 +194,25 @@ describe("/auth", () => {
     submit(/^log in$/i);
     await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
     expect(auth.signIn.email).toHaveBeenCalledWith({ email: "a@x.test", password: "rightpass" });
-    expect(navigate).toHaveBeenCalledWith({ to: "/account", replace: true });
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/account", replace: true }));
+  });
+
+  it("opens /admin for an admin whose sign-in opens the admin pages, and /account when who she is can't be read", async () => {
+    auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    viewer.admin = true;
+    renderWithQueries(<Page />);
+    fill(/email/i, "a@x.test");
+    fill(/^password/i, "rightpass");
+    submit(/^log in$/i);
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/admin", replace: true }));
+    cleanup();
+    navigate.mockClear();
+    viewer.fail = true;
+    renderWithQueries(<Page />);
+    fill(/email/i, "a@x.test");
+    fill(/^password/i, "rightpass");
+    submit(/^log in$/i);
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/account", replace: true }));
   });
 
   // Audit A-50: Better Auth's client rejects when the request never gets an answer (offline, or its chunk is gone

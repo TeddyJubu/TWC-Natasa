@@ -82,7 +82,9 @@ test("an admin sets up two-step sign-in, then signs in with her code and reaches
   };
   const page = await visitor(browser);
   await signIn(page);
+  // Before two-step sign-in she lands on her admin account, whose settings say why the admin pages wait.
   await page.waitForURL((u) => u.pathname === "/account");
+  await expect(page.getByRole("heading", { level: 1, name: "My account" })).toBeVisible();
   const settings = page.getByRole("region", { name: "Account settings" });
   await settings.getByRole("button", { name: "Set up" }).click();
   await settings.getByLabel("Your password").fill(PASSWORD);
@@ -98,7 +100,9 @@ test("an admin sets up two-step sign-in, then signs in with her code and reaches
   await expect(again.getByText(/We’ve emailed you a 6-digit code/)).toBeVisible();
   await again.getByLabel("Code", { exact: true }).fill(await codeFor(who.email, sentBefore));
   await again.getByRole("button", { name: "Log in", exact: true }).click();
-  await again.waitForURL((u) => u.pathname === "/account");
+  // Her code proves the session, so signing in opens the admin pages (owner's decision, 2026-12-15).
+  await again.waitForURL((u) => u.pathname === "/admin");
+  await expect(again.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await go(again, "/admin/applications");
   await expect(again.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
   await expect(again.getByRole("region", { name: "Applications" })).toBeVisible();

@@ -4,6 +4,7 @@ import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { authSecret, checkProductionEnv } from "@/server/secret";
 import { getDb } from "@/server/db";
 import { checkDemoBeforeLaunch } from "@/server/demo-seed";
+import { grantListedAdmins } from "@/server/admin-emails";
 import { startOutbox } from "@/server/outbox";
 import { startAutomations } from "@/features/automations/engine.server";
 import { startPush } from "@/server/push";
@@ -32,6 +33,11 @@ export { MAX_BODY, bodyLimit, compressResponse, tooLargeResponse, withBodyLimit,
 authSecret();
 checkProductionEnv();
 checkDemoBeforeLaunch(getDb());
+// The confirmed accounts on ADMIN_EMAILS get the admin role; one made later gets it at her next sign-in (auth.server.ts).
+{
+  const granted = grantListedAdmins(getDb());
+  if (granted) console.info(`[admins] ${granted} account(s) on ADMIN_EMAILS made admins`);
+}
 // The one outbox worker of this process (audit section 4.4): what is due goes out, a restart's unfinished send is taken back.
 startOutbox(getDb());
 // Email automations' worker (admin, /admin/automations): each minute, the due runs of automations that are on take their

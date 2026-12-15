@@ -18,7 +18,7 @@ These live outside the repository. Without each one, the step that needs it can'
 |---|---|---|
 | The age backup key (the copy kept off the server) | `/etc/twc-natasa/backup.key` | decrypting the off-site backup (step 7) |
 | The R2 token for `twc-natasa-backups` (or a new one: README "Backup" → Install, step 3) | `/etc/twc-natasa/offsite.env` | fetching the backup (step 7), the nightly backup |
-| The app's server env: `APP_URL`, `DATA_DIR`, `BETTER_AUTH_SECRET`, `CF_EMAIL_*`, `EMAIL_FROM`, `HOST`, `PORT`, `NODE_ENV`, `SITE_PIN`, `ADMIN_ALERT_TO`, `CAL_*`, `GOOGLE_*`, `BEEHIIV_*`, `EVE_SHARED_SECRET` | `/etc/twc-natasa/app.env` | the app, the alerts |
+| The app's server env: `APP_URL`, `DATA_DIR`, `BETTER_AUTH_SECRET`, `CF_EMAIL_*`, `EMAIL_FROM`, `HOST`, `PORT`, `NODE_ENV`, `SITE_PIN`, `ADMIN_ALERT_TO`, `ADMIN_EMAILS`, `CAL_*`, `GOOGLE_*`, `BEEHIIV_*`, `EVE_SHARED_SECRET` | `/etc/twc-natasa/app.env` | the app, the alerts |
 | Eve's env: `EVE_SHARED_SECRET`, `ANTHROPIC_API_KEY` | `/etc/twc-natasa/eve.env` | Eve |
 | The outside monitor's heartbeat URLs, if it has them (optional: without the file nothing pings) | `/etc/twc-natasa/heartbeats.env` | the deploy's and the backup's heartbeats (README "Alerts") |
 | Cal's secrets | `/opt/cal/.env`, `/opt/cal/.api-key`, `/opt/cal/.owner-login` | Cal |
