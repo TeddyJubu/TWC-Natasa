@@ -24,7 +24,8 @@ export const GROUPS: { name: string; args: string[] }[] = [
   },
   { name: "src/app", args: ["src/app"] },
   { name: "the rest of src", args: ["src", "--ignore-pattern", "src/features/**", "--ignore-pattern", "src/app/**"] },
-  { name: "everything outside src", args: [".", "--ignore-pattern", "src/**"] },
+  { name: "e2e", args: ["e2e"] },
+  { name: "everything outside src and e2e", args: [".", "--ignore-pattern", "src/**", "--ignore-pattern", "e2e/**"] },
 ];
 
 /** Writes the process's peak resident size (kB, as Node reports it on every platform) to LINT_RSS_FILE as it exits. */

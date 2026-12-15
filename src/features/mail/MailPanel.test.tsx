@@ -245,12 +245,31 @@ describe("MailPanel", () => {
     await waitFor(() => expect(fake.calls).toEqual([["openThreadFn", { id: "a" }], ["mailOverviewFn", { view: "inbox", threads: true }]]));
   });
 
+  it("while a change is on its way the pressed button turns and keeps the focus, and the rest of the bar waits", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const article = await openB();
+    let answer!: (value: unknown) => void;
+    fake.results = [new Promise((resolve) => { answer = resolve; }), overview()];
+    const archive = within(article).getByRole("button", { name: "Archive" });
+    archive.focus();
+    fireEvent.click(archive);
+    await waitFor(() => expect(archive.getAttribute("aria-busy")).toBe("true"));
+    expect(document.activeElement).toBe(archive);
+    const trash = within(article).getByRole("button", { name: "Trash" });
+    expect(trash.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(trash);
+    fireEvent.click(archive);
+    answer({ done: true });
+    expect(await within(article).findByRole("button", { name: "Move to inbox" })).toBeTruthy();
+    expect(calls("changeMailFn")).toEqual([["changeMailFn", { id: "b", action: "archive", thread: true }]]);
+  });
+
   it("stars, archives, trashes and restores the whole conversation, and stars from the list", async () => {
     renderWithQueries(<MailPanel />, seed());
     const article = await openB();
     const bar = (name: string) => within(article).getByRole("button", { name });
-    // The bar stays busy until the lists have been asked again; the next click waits for it to be free.
-    const ready = (name: string) => waitFor(() => expect((bar(name) as HTMLButtonElement).disabled).toBe(false));
+    // The bar waits (keeping the focus) until the lists have been asked again; the next click waits for it to be free.
+    const ready = (name: string) => waitFor(() => expect(bar(name).getAttribute("aria-disabled")).toBeNull());
     fake.results = [{ done: true }, overview()];
     fireEvent.click(bar("Star"));
     expect(await within(article).findByRole("button", { name: "Unstar" })).toBeTruthy();
@@ -589,7 +608,7 @@ describe("MailPanel", () => {
 
     const article = await openB(thread([detail("b", { club: NB, replyFrom: NB })]));
     expect(marks(within(article).getByText(NB, { selector: "p > span > span" }).closest("p")!)).toEqual(["nb"]);
-    expect(marks(within(article).getByText(`from`, { exact: false, selector: "label" }))).toEqual(["nb"]);
+    expect(marks(within(article).getByText(`from`, { exact: false, selector: "label > span" }))).toEqual(["nb"]);
 
     fireEvent.click(screen.getByRole("button", { name: "Compose" }));
     const dialog = await screen.findByRole("dialog", { name: "New message" });

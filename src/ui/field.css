@@ -19,7 +19,8 @@
 .ui-aside { font-family: var(--font-sans); font-size: 13px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--field-muted, var(--color-sb-muted)); }
 
 .twc-hint { font: 400 13px/1.45 var(--font-sans); color: var(--field-muted, var(--color-sb-muted)); }
-.ui-field__foot { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+/* A hint too long to share its line with the counter takes the line, and the counter goes under it, still at the end. */
+.ui-field__foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
 
 /* The counter is quiet until it matters: ink near the limit, wine at it, with one small push as it gets there. */
 .ui-counter { flex: none; margin-left: auto; font: 400 13px/1.45 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--field-muted, var(--color-sb-muted)); transition: color var(--ui-dur-fast) var(--ui-ease); }

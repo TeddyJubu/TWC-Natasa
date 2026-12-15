@@ -11,9 +11,15 @@ import { Button } from "./genui/ui/button";
 import { Textarea } from "./genui/ui/textarea";
 import { createEveLLM, NOTE_PREFIX } from "./eve-llm";
 import { useKeepPlace } from "./keep-place";
+import { CopyButton, Input, Loading } from "../../ui";
 import { ProposalCard, type Proposal } from "./ProposalCard";
 import { changeOf } from "./proposal-change";
 import "./eve.css";
+
+/** A passing line under the conversation; `url` is a one-time link, shown only here and only once. */
+export type ChatNotice = { text: string; url?: string; error?: boolean };
+/** A change she can still undo, until `until`. */
+export type ChatUndo = { id: string; label: string; text: string; until: number };
 
 type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean }; undo?: true; note?: string; proposalId?: string };
 
@@ -70,9 +76,9 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   const { proposals, refresh } = useProposals();
   const [draft, setDraft] = React.useState("");
   const [busyId, setBusyId] = React.useState<string | null>(null);
-  const [notice, setNotice] = React.useState<{ text: string; url?: string; error?: boolean } | null>(null);
+  const [notice, setNotice] = React.useState<ChatNotice | null>(null);
   // Changes she can still undo, kept apart from the passing notice so a next message doesn't take Undo away.
-  const [undos, setUndos] = React.useState<{ id: string; label: string; text: string; until: number }[]>([]);
+  const [undos, setUndos] = React.useState<ChatUndo[]>([]);
   // Where focus goes once a decision's answer is drawn (its outcome line, its Undo line or the card Undo made), so a
   // keyboard never falls out of the panel when the pressed button goes away.
   const [focusTo, setFocusTo] = React.useState<string | null>(null);
@@ -173,6 +179,27 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
     setFocusTo(response?.ok && body?.proposalId ? `card-${body.proposalId}` : "notice");
   };
 
+  return (
+    <ChatView
+      messages={messages} isRunning={isRunning} threadError={threadError} proposals={proposals} busyId={busyId} notice={notice} undos={undos}
+      draft={draft} setDraft={setDraft} onSend={send} onStop={() => cancelMessage()} onClose={onClose}
+      onDecide={(proposal, decision) => void decide(proposal, decision)} onUndo={(done) => void undo(done)} logRef={log} inputRef={input}
+    />
+  );
+}
+
+export type ChatViewProps = {
+  messages: Message[]; isRunning: boolean; threadError?: { message: string } | null; proposals: Proposal[]; busyId: string | null;
+  notice: ChatNotice | null; undos: ChatUndo[]; draft: string; setDraft: (draft: string) => void;
+  onSend: (text: string) => void; onStop: () => void; onClose: () => void;
+  onDecide: (proposal: Proposal, decision: "confirm" | "cancel") => void; onUndo: (done: ChatUndo) => void;
+  logRef?: React.Ref<HTMLDivElement>; inputRef?: React.Ref<HTMLTextAreaElement>;
+};
+
+/** The chat as drawn: its head, the conversation with Eve's cards and notices, and the message field. No reads, no writes. */
+export function ChatView({
+  messages, isRunning, threadError, proposals, busyId, notice, undos, draft, setDraft, onSend, onStop, onClose, onDecide, onUndo, logRef, inputRef,
+}: ChatViewProps) {
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
   const last = visible[visible.length - 1];
 
@@ -186,13 +213,13 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
         <Button variant="ghost" size="icon-sm" aria-label="Close Eve" onClick={onClose}><X /></Button>
       </header>
 
-      <div ref={log} role="log" aria-label="Conversation with Eve" aria-live="polite" tabIndex={0} className="eve-log">
+      <div ref={logRef} role="log" aria-label="Conversation with Eve" aria-live="polite" tabIndex={0} className="eve-log">
         {visible.length === 0 && (
           <div className="flex flex-col gap-3">
             <p className="text-sm">Hi, I’m Eve. Ask me anything about the club, or tell me what to change.</p>
             <div className="flex flex-col items-start gap-2">
               {STARTERS.map((starter) => (
-                <Button key={starter} variant="outline" size="sm" className="h-auto whitespace-normal py-1.5 text-left" onClick={() => send(starter)}>{starter}</Button>
+                <Button key={starter} variant="outline" size="sm" className="h-auto whitespace-normal py-1.5 text-left" onClick={() => onSend(starter)}>{starter}</Button>
               ))}
             </div>
           </div>
@@ -205,30 +232,35 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
               : <p key={message.id} className="eve-user">{text}</p>;
           }
           if (!text.trim()) return null;
-          return <div key={message.id} className="eve-answer"><Answer text={text} streaming={isRunning && message === last} onSend={send} /></div>;
+          return <div key={message.id} className="eve-answer"><Answer text={text} streaming={isRunning && message === last} onSend={onSend} /></div>;
         })}
-        {isRunning && <p role="status" className="text-sm text-muted-foreground">Eve is working…</p>}
+        {isRunning && <Loading>Eve is working…</Loading>}
         {proposals.map((proposal) => (
-          <ProposalCard key={proposal.id} proposal={proposal} busy={busyId === proposal.id} onDecide={(decision) => void decide(proposal, decision)} />
+          <ProposalCard key={proposal.id} proposal={proposal} busy={busyId === proposal.id} onDecide={(decision) => onDecide(proposal, decision)} />
         ))}
         {notice && (
           <div role={notice.error ? "alert" : "status"} tabIndex={-1} data-focus="notice" className={notice.error ? "eve-warn" : "eve-notice"}>
             <p>{notice.text}</p>
-            {notice.url && <input readOnly aria-label="One-time link" value={notice.url} onFocus={(e) => e.currentTarget.select()} className="eve-link" />}
+            {notice.url && (
+              <div className="eve-link">
+                <Input compact locked aria-label="One-time link" value={notice.url} onFocus={(e) => e.currentTarget.select()} />
+                <CopyButton value={notice.url}>Copy link</CopyButton>
+              </div>
+            )}
           </div>
         )}
         {undos.filter((u) => u.until > Date.now()).map((u) => (
           <div key={u.id} className="eve-done">
             <p tabIndex={-1} data-focus={`undo-${u.id}`}>{u.text}</p>
-            <Button variant="outline" size="sm" aria-label={`Undo: ${u.label}`} disabled={busyId === u.id} onClick={() => void undo(u)}>Undo</Button>
+            <Button variant="outline" size="sm" aria-label={`Undo: ${u.label}`} disabled={busyId === u.id} onClick={() => onUndo(u)}>Undo</Button>
           </div>
         ))}
         {threadError && <p role="alert" className="eve-warn">{threadError.message}</p>}
       </div>
 
-      <form className="eve-compose" onSubmit={(event) => { event.preventDefault(); send(draft); }}>
+      <form className="eve-compose" onSubmit={(event) => { event.preventDefault(); onSend(draft); }}>
         <Textarea
-          ref={input}
+          ref={inputRef}
           aria-label="Message Eve"
           placeholder="Ask Eve…"
           rows={1}
@@ -239,13 +271,13 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
             // 229: in Safari the Enter that confirms a typed candidate comes after the composition has ended.
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault();
-              send(draft);
+              onSend(draft);
             }
           }}
           className="max-h-32 min-h-10 resize-none text-sm"
         />
         {isRunning
-          ? <Button type="button" size="icon" variant="outline" aria-label="Stop Eve" onClick={() => cancelMessage()}><Square /></Button>
+          ? <Button type="button" size="icon" variant="outline" aria-label="Stop Eve" onClick={onStop}><Square /></Button>
           : <Button type="submit" size="icon" aria-label="Send message" disabled={!draft.trim()}><ArrowUp /></Button>}
       </form>
     </div>

@@ -5,7 +5,7 @@ import { AppPage } from "@/app/layout/AppLayout";
 import { AppShell, TopBar } from "@/app/layout/AppShell";
 import { automationQuery } from "@/features/automations/queries";
 import { isAutomationTab, type AutomationTab } from "@/features/automations/edit";
-import { BackLink } from "@/ui";
+import { BackLink, Loading } from "@/ui";
 
 // The builder and its canvas load only when this page opens, never in the chunk every page loads.
 const AutomationWorkspace = React.lazy(() => import("@/features/automations/AutomationWorkspace"));
@@ -40,7 +40,7 @@ function AutomationPage() {
           <TopBar title={automation.data?.name ?? "Automation"} heading wide />
           <div className="flex flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
             <BackLink to="/admin/$section" params={{ section: "automations" }}>Back to automations</BackLink>
-            <React.Suspense fallback={<p role="status" className="text-sm text-app-muted">Opening the builder…</p>}>
+            <React.Suspense fallback={<Loading>Opening the builder…</Loading>}>
               <AutomationWorkspace id={automationId} tab={tab} onTab={onTab} />
             </React.Suspense>
           </div>

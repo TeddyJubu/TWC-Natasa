@@ -54,19 +54,23 @@
   transition: background-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur) var(--ui-spring); }
 .air-icon-btn svg { transition: translate var(--ui-dur) var(--ui-ease), rotate var(--ui-dur) var(--ui-spring); }
 @media (hover: hover) {
-  .air-icon-btn:hover:not(:disabled) { background: var(--ui-tint); }
+  .air-icon-btn:hover:not(:disabled, [aria-disabled="true"]) { background: var(--ui-tint); }
   .air-icon-btn[data-lean="left"]:hover:not(:disabled) svg { translate: calc(-1 * var(--ui-nudge)) 0; }
   .air-icon-btn[data-lean="right"]:hover:not(:disabled) svg { translate: var(--ui-nudge) 0; }
   .air-icon-btn[data-lean="turn"]:hover:not(:disabled) svg { rotate: 90deg; }
 }
-.air-icon-btn:active:not(:disabled) { scale: 0.92; transition-duration: var(--ui-dur-press); }
+.air-icon-btn:active:not(:disabled, [aria-disabled="true"]) { scale: 0.92; transition-duration: var(--ui-dur-press); }
 .air-icon-btn:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
-.air-icon-btn:disabled { opacity: var(--ui-disabled); cursor: not-allowed; }
+.air-icon-btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { opacity: var(--ui-disabled); cursor: not-allowed; }
+.air-icon-btn[aria-busy="true"] { cursor: progress; }
+.air-icon-btn .ui-spin { width: 1.15rem; height: 1.15rem; }
 .air-icon-btn--sm { width: var(--ui-control-h-sm); height: var(--ui-control-h-sm); box-shadow: none; color: var(--color-sb-muted); }
-@media (hover: hover) { .air-icon-btn--sm:hover:not(:disabled) { color: var(--color-sb-ink); } }
+.air-icon-btn--sm[aria-pressed="true"] { color: var(--color-sb-ink); }
+@media (max-width: 640px) { .air-icon-btn--sm { width: var(--ui-control-h); height: var(--ui-control-h); } }
+@media (hover: hover) { .air-icon-btn--sm:hover:not(:disabled, [aria-disabled="true"]) { color: var(--color-sb-ink); } }
 /* `--solid`: an ink disc with a paper icon (a reply's Send); `--corner`: a small one on a picture's corner, reaching 44px. */
 .air-icon-btn--solid, .air-icon-btn--corner { box-shadow: none; background: var(--ui-fill); color: var(--color-sb-paper); }
-@media (hover: hover) { :is(.air-icon-btn--solid, .air-icon-btn--corner):hover:not(:disabled) { background: var(--ui-fill-hover); } }
+@media (hover: hover) { :is(.air-icon-btn--solid, .air-icon-btn--corner):hover:not(:disabled, [aria-disabled="true"]) { background: var(--ui-fill-hover); } }
 .air-icon-btn--solid svg { width: 16px; height: 16px; }
 .air-icon-btn--corner { width: 28px; height: 28px; }
 .air-icon-btn--corner svg { width: 14px; height: 14px; }

@@ -5,19 +5,20 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { askConfirm } from "@/app/layout/confirm";
-import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { EmptySlot, InlineError } from "@/app/layout/app-ui";
-import { Icon } from "@/app/layout/icons";
+import { ring } from "@/app/layout/app-classes";
+import { Button, Empty, Field, FormAlert, Icon, IconButton, Input, QueryGate, useToast } from "@/ui";
 import { errorMessage } from "@/features/account/helpers";
 import { LIMITS, TRIGGERS } from "./graph";
 import { automationsQuery, useCreateAutomation, useDeleteAutomation, useDuplicateAutomation } from "./queries";
 import type { AutomationSummary } from "./types";
 import { CountLine, StatusChip } from "./StatusChip";
 
-const meta = "text-[13px]/[1.5] text-app-muted";
-
 /** One automation as a card in a 1px ink frame; the whole card opens its builder, the copy and trash buttons sit above that link. */
-function AutomationCard({ a, onDuplicate, onDelete, busy }: { a: AutomationSummary; onDuplicate: () => void; onDelete: () => void; busy: boolean }) {
+function AutomationCard({ a, onDuplicate, onDelete, busy, working }: {
+  a: AutomationSummary; onDuplicate: () => void; onDelete: () => void;
+  /** A copy or a delete is on its way (from any card): the buttons wait. `working`: this card's, and which. */
+  busy: boolean; working?: "duplicate" | "delete";
+}) {
   const headingId = `automation-card-${a.id}`;
   return (
     <article aria-labelledby={headingId}
@@ -29,14 +30,14 @@ function AutomationCard({ a, onDuplicate, onDelete, busy }: { a: AutomationSumma
           </h3>
           <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:w-full">
             <StatusChip status={a.status} />
-            <button type="button" aria-label={`Duplicate ${a.name}`} title="Duplicate" disabled={busy} onClick={onDuplicate}
-              className={cn("relative z-10 grid size-8 place-items-center max-sm:size-11 rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink disabled:opacity-50", ring)}>
+            <IconButton label={`Duplicate ${a.name}`} title="Duplicate" look="plain" busy={working === "duplicate"} aria-disabled={busy || undefined}
+              onClick={busy ? undefined : onDuplicate} className="z-10">
               <Icon name="copy" className="size-4" />
-            </button>
-            <button type="button" aria-label={`Delete ${a.name}`} title="Delete" disabled={busy} onClick={onDelete}
-              className={cn("relative z-10 grid size-8 place-items-center max-sm:size-11 rounded-full text-app-muted transition-colors after:absolute after:-inset-x-[3px] after:-inset-y-1.5 after:content-[''] hover:bg-app-sunken hover:text-ink disabled:opacity-50", ring)}>
+            </IconButton>
+            <IconButton label={`Delete ${a.name}`} title="Delete" look="plain" busy={working === "delete"} aria-disabled={busy || undefined}
+              onClick={busy ? undefined : onDelete} className="z-10">
               <Icon name="trash" className="size-4" />
-            </button>
+            </IconButton>
           </div>
         </div>
         <p className="flex items-center gap-2 text-[15px] text-ink">
@@ -73,16 +74,15 @@ function NewAutomationPanel({ onClose }: { onClose: () => void }) {
     <form method="post" id="automations-new" aria-label="New automation" onSubmit={submit} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
       className="flex flex-col gap-5 rounded-md bg-app p-5 shadow-[inset_0_0_0_1px_var(--color-app-line)] sm:p-7">
       <h3 className="font-display text-[26px]/[1.2] text-ink">New automation</h3>
-      <div className="flex max-w-120 flex-col gap-1.5">
-        <label htmlFor="automation-new-name" className="text-sm font-medium text-ink">Name</label>
-        <input ref={first} id="automation-new-name" required maxLength={LIMITS.name} value={name} disabled={create.isPending} placeholder="Welcome new members"
-          onChange={(e) => setName(e.currentTarget.value)} className={fieldClass} />
-      </div>
-      <p className={meta}>It starts as a draft with only its trigger. Nothing is sent until you draw its emails and switch it on.</p>
-      {create.isError && <p role="alert" className="text-sm text-danger">{errorMessage(create.error)}</p>}
+      <Field id="automation-new-name" label="Name" className="max-w-120"
+        hint="It starts as a draft with only its trigger. Nothing is sent until you draw its emails and switch it on.">
+        <Input ref={first} required maxLength={LIMITS.name} value={name} readOnly={create.isPending} placeholder="Welcome new members"
+          onChange={(e) => setName(e.currentTarget.value)} />
+      </Field>
+      {create.isError && <FormAlert>{errorMessage(create.error)}</FormAlert>}
       <div className="flex flex-wrap gap-2.5">
-        <button type="submit" className={primaryButton} disabled={create.isPending || !name.trim()}>Create automation</button>
-        <button type="button" className={secondaryButton} disabled={create.isPending} onClick={onClose}>Cancel</button>
+        <Button type="submit" size="compact" busy={create.isPending} busyLabel="Creating…" disabled={!name.trim()}>Create automation</Button>
+        <Button variant="outline" size="compact" disabled={create.isPending} onClick={onClose}>Cancel</Button>
       </div>
     </form>
   );
@@ -94,42 +94,37 @@ export function AutomationsPanel({ query = "" }: { query?: string }) {
   const remove = useDeleteAutomation();
   const duplicate = useDuplicateAutomation();
   const [adding, setAdding] = React.useState(false);
-  const [done, setDone] = React.useState("");
+  const { toast, toastNode } = useToast();
   const tile = React.useRef<HTMLButtonElement>(null);
   const close = () => { setAdding(false); tile.current?.focus(); };
   const confirmDelete = async (a: AutomationSummary) => {
     const runs = a.active === 0 ? "" : ` ${a.active === 1 ? "Its 1 active run stops" : `Its ${a.active} active runs stop`}, and emails not yet sent won’t go.`;
     if (!(await askConfirm(`Delete “${a.name}” for good?${runs} Its history goes with it.`, "Delete automation", true))) return;
-    setDone("");
-    remove.mutate(a.id, { onSuccess: () => setDone(`Deleted “${a.name}”.`) });
+    remove.mutate(a.id, { onSuccess: () => toast(`Deleted “${a.name}”.`, { done: true }) });
     tile.current?.focus();
   };
   const copy = (a: AutomationSummary) => {
-    setDone("");
-    duplicate.mutate(a.id, { onSuccess: () => setDone(`Made a copy of “${a.name}” as a draft.`) });
+    duplicate.mutate(a.id, { onSuccess: () => toast(`Made a copy of “${a.name}” as a draft.`, { done: true }) });
   };
   const all = list.data ?? [];
   const words = query.trim().toLowerCase();
   const shown = words ? all.filter((a) => a.name.toLowerCase().includes(words)) : all;
   const failed = remove.isError ? remove.error : duplicate.isError ? duplicate.error : null;
-  if (list.data === undefined) {
-    return list.isError
-      ? <InlineError message="We couldn’t load the automations right now." onRetry={() => list.refetch()} />
-      : <p role="status" className="text-sm text-app-muted">Loading automations…</p>;
-  }
+  const working = (a: AutomationSummary) =>
+    remove.isPending && remove.variables === a.id ? "delete" as const : duplicate.isPending && duplicate.variables === a.id ? "duplicate" as const : undefined;
+  // The first read's failure names "the automations"; a failed refresh keeps the list and says "the latest automations".
   return (
+    <QueryGate query={list} what="automations" problem={list.data === undefined ? "We couldn’t load the automations right now." : undefined}>
     <section aria-label="Automations" className="flex flex-col gap-4">
-      {list.isError && <InlineError message="We couldn’t load the latest automations right now." onRetry={() => list.refetch()} />}
       {all.length === 0 && (
-        <div className="aut-empty"><EmptySlot icon="workflow">
-          <p className="font-display text-[22px]/[1.2] text-ink">No automations yet</p>
-          <p className="max-w-[60ch] text-[15px] text-ink">An automation sends emails on its own: a welcome when a member is approved, a nudge a week later if she has no portrait. Start one with New automation.</p>
-        </EmptySlot></div>
+        <Empty icon="workflow" title="No automations yet">
+          <p className="max-w-[60ch]">An automation sends emails on its own: a welcome when a member is approved, a nudge a week later if she has no portrait. Start one with New automation.</p>
+        </Empty>
       )}
       {words && all.length > 0 && shown.length === 0 && <p className="text-[15px] text-app-muted">No automations match “{query}”.</p>}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((a) => (
-          <AutomationCard key={a.id} a={a} busy={remove.isPending || duplicate.isPending} onDuplicate={() => copy(a)} onDelete={() => void confirmDelete(a)} />
+          <AutomationCard key={a.id} a={a} busy={remove.isPending || duplicate.isPending} working={working(a)} onDuplicate={() => copy(a)} onDelete={() => void confirmDelete(a)} />
         ))}
         <button ref={tile} type="button" aria-expanded={adding} aria-controls="automations-new" onClick={() => (adding ? close() : setAdding(true))}
           className={cn("group flex min-h-40 text-ink max-sm:min-h-0", ring)}>
@@ -139,8 +134,10 @@ export function AutomationsPanel({ query = "" }: { query?: string }) {
           </span>
         </button>
       </div>
-      {failed ? <p role="alert" className="text-sm text-danger">{errorMessage(failed)}</p> : done && <p role="status" className="text-sm text-app-muted">{done}</p>}
+      {failed && <FormAlert>{errorMessage(failed)}</FormAlert>}
       {adding && <NewAutomationPanel onClose={close} />}
+      {toastNode}
     </section>
+    </QueryGate>
   );
 }

@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClientProvider, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { ConstellationLogo, cn } from "@/index";
+import { Button, buttonClass, Loading } from "@/ui";
 import { usePhone } from "@/app/layout/narrow";
 
 const EveChat = React.lazy(() => import("@eve-chat"));
@@ -31,11 +32,11 @@ const PANEL_ID = "eve-panel";
 export function EveBarButton({ className }: { className?: string }) {
   const open = useOpen();
   return (
-    <button type="button" data-eve-bar="" aria-label={open ? "Close Eve" : "Open Eve"} aria-expanded={open} aria-controls={PANEL_ID}
+    <Button variant="paper" data-eve-bar="" aria-label={open ? "Close Eve" : "Open Eve"} aria-expanded={open} aria-controls={PANEL_ID}
       onClick={() => setOpen(!open)} className={cn("eve-bar-btn", className)}>
       <ConstellationLogo variant="ink" alt="" sizes="20px" className="w-5 shrink-0" />
       <span>Eve</span>
-    </button>
+    </Button>
   );
 }
 
@@ -90,22 +91,38 @@ function EveDock() {
   }, [open]);
 
   return (
-    <Collapsible ref={dock} open={open} onOpenChange={setOpen} className="eve-dock">
+    <EveDockView ref={dock} trigger={trigger} open={open} onOpenChange={setOpen} onEscape={close}>
+      {opened && (
+        <React.Suspense fallback={<Loading className="p-4">Opening Eve…</Loading>}>
+          <EveChat open={open} onClose={close} />
+        </React.Suspense>
+      )}
+    </EveDockView>
+  );
+}
+
+/**
+ * The dock as drawn: the panel over the corner button, which says Open or Close. On the admin pages EveDock gives it
+ * its state and the chat; the workbench draws it alone. `air app-ground` give it the signed-in pages' tokens and type,
+ * since it lives in its own root outside the page.
+ */
+export function EveDockView({ open, onOpenChange, onEscape, trigger, ref, className, children }: {
+  open: boolean; onOpenChange: (open: boolean) => void; onEscape: () => void; trigger?: React.Ref<HTMLButtonElement>;
+  ref?: React.Ref<HTMLDivElement>; className?: string; children?: React.ReactNode;
+}) {
+  return (
+    <Collapsible ref={ref} open={open} onOpenChange={onOpenChange} className={cn("eve-dock air app-ground", className)}>
       <CollapsiblePanel
         id={PANEL_ID}
         keepMounted
         role="region"
         aria-label="Eve, your admin assistant"
         className="eve-panel"
-        onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) close(); }}
+        onKeyDown={(event) => { if (event.key === "Escape" && !event.defaultPrevented) onEscape(); }}
       >
-        {opened && (
-          <React.Suspense fallback={<p role="status" className="p-4 text-sm">Opening Eve…</p>}>
-            <EveChat open={open} onClose={close} />
-          </React.Suspense>
-        )}
+        {children}
       </CollapsiblePanel>
-      <CollapsibleTrigger ref={trigger} aria-label={open ? "Close Eve" : "Open Eve"} className="eve-trigger">
+      <CollapsibleTrigger ref={trigger} aria-label={open ? "Close Eve" : "Open Eve"} className={buttonClass({ variant: "paper" }, "eve-trigger")}>
         <ConstellationLogo variant="ink" alt="" sizes="20px" className="w-5 shrink-0" />
         <span>Eve</span>
       </CollapsibleTrigger>
