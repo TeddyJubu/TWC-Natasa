@@ -6,6 +6,12 @@ import { cleanup, fireEvent, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
+// These checks read the older sections, never the library's admin panels, which add thousands of elements that every
+// label and role lookup would walk.
+vi.mock("@/showcase/library", async (orig) => {
+  const real = await orig<typeof import("@/showcase/library")>();
+  return { ...real, library: real.library.filter((e) => e.group !== "Admin") };
+});
 // The WebGL engine can't run in jsdom.
 vi.mock("@/index", async (orig) => ({ ...(await orig<object>()), CurvedGallery: () => <div data-testid="gallery" /> }));
 

@@ -13,6 +13,12 @@ vi.mock("@/features/articles/fns", () => spy(["myArticlesFn", "articleFn", "memb
 vi.mock("@/features/introductions/fns", () => spy(["introductionChoicesFn", "introduceFn"]));
 vi.mock("@/features/lexicon/fns", () => spy(["lexiconDirectoryFn", "lexiconProfileFn", "meTooFn", "ownLexiconFn", "saveLexiconFn", "setMemberTierFn"]));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useBlocker: () => ({ status: "idle" }) }));
+// These checks read the older sections, never the library's admin panels, which add thousands of elements that every
+// label and role lookup would walk.
+vi.mock("@/showcase/library", async (orig) => {
+  const real = await orig<typeof import("@/showcase/library")>();
+  return { ...real, library: real.library.filter((e) => e.group !== "Admin") };
+});
 vi.mock("@/index", async (orig) => ({ ...(await orig<object>()), CurvedGallery: () => <div data-testid="gallery" /> }));
 
 import { Route } from "@/routes/components";
