@@ -7,7 +7,8 @@ import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanst
 import { Button, Checkbox, FieldError, FormAlert } from "@/ui";
 import { errorMessage } from "@/features/account/helpers";
 import type { Group } from "./catalogue";
-import { pushBlocked, pushSupported, currentSubscription, turnOffPush, turnOnPush } from "./push-client";
+import { pushBlocked, pushSupported, currentSubscription } from "./push-client";
+import { PushDriverContext } from "./push-driver";
 import { pushQuery, useRemovePush, useSetPushPref, useSubscribePush, type PushDevice } from "./queries";
 
 type Here = "unsupported" | "blocked" | "off" | "on";
@@ -33,7 +34,7 @@ const hereQuery = (key: string, devices: PushDevice[]) => queryOptions({
 function usePushHere() {
   const view = useQuery(pushQuery);
   const key = view.data?.publicKey ?? null;
-  const here = useQuery({ ...hereQuery(key ?? "", view.data?.devices ?? []), enabled: !!key && !!view.data });
+  const here = useQuery({ ...hereQuery(key ?? "", view.data?.devices ?? []), ...(key && view.data ? {} : { enabled: false }) });
   return { view, key, here: key ? here.data?.here : undefined, endpoint: here.data?.endpoint ?? null };
 }
 
@@ -55,6 +56,7 @@ export function PushBox({ group, describedBy }: { group: Group; describedBy: str
 }
 
 export function PushSettings() {
+  const driver = React.useContext(PushDriverContext);
   const { view, key, here, endpoint } = usePushHere();
   const qc = useQueryClient();
   const subscribe = useSubscribePush();
@@ -73,7 +75,7 @@ export function PushSettings() {
     subscribe.reset();
     setWorking(true);
     try {
-      const made = await turnOnPush(key);
+      const made = await driver.turnOn(key);
       if (made === "denied") {
         setProblem("Your browser didn’t allow notifications for this site.");
         void recheck();
@@ -93,7 +95,7 @@ export function PushSettings() {
     remove.reset();
     setWorking(true);
     try {
-      const gone = (await turnOffPush()) ?? endpoint;
+      const gone = (await driver.turnOff()) ?? endpoint;
       if (gone) remove.mutate({ endpoint: gone });
       else void recheck();
     } catch {
@@ -106,7 +108,7 @@ export function PushSettings() {
   const forget = async (id: number, itsEndpoint: string) => {
     setProblem(null);
     remove.reset();
-    if (itsEndpoint === endpoint && here === "on") await turnOffPush().catch(() => null);
+    if (itsEndpoint === endpoint && here === "on") await driver.turnOff().catch(() => null);
     remove.mutate({ id });
   };
 

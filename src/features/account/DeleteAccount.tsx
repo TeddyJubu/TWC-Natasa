@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getAuthClient } from "@/app/auth-client";
+import { useAccountAuth } from "./account-auth";
 import { emitAuthEvent } from "@/app/auth-events";
 import { Button, Field, FormAlert, PasswordField } from "@/ui";
 import { viewerQuery } from "@/features/members/queries";
@@ -23,6 +23,7 @@ const GENERIC = "We couldn’t delete your account right now. Please try again i
  * outlasts it (audit A-22).
  */
 export function DeleteAccount() {
+  const getAuthClient = useAccountAuth();
   const admin = useQuery(viewerQuery).data?.admin === true;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -48,7 +49,7 @@ export function DeleteAccount() {
       .then((auth) => auth.listAccounts())
       .then(({ data }) => { if (active && data) setHasPassword(data.some((a) => a.providerId === "credential")); }, () => {});
     return () => { active = false; };
-  }, [confirming]);
+  }, [confirming, getAuthClient]);
 
   if (admin) {
     return (

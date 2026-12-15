@@ -22,8 +22,8 @@ export function WhereCard({ editor, userId, hood, approved, avatar, hoodList }: 
   const place = slug ? PLACES[slug] : undefined;
   const borough = areaOfPlace(hood)?.borough;
   // Both share their cards' caches (Gatherings, Introductions); members only, like those cards.
-  const events = useQuery({ ...eventsQuery, enabled: approved && !!hood }).data ?? [];
-  const intros = useQuery({ ...introsQuery(userId, hood), enabled: approved && !!hood }).data;
+  const events = useQuery({ ...eventsQuery, ...(approved && !!hood ? {} : { enabled: false }) }).data ?? [];
+  const intros = useQuery({ ...introsQuery(userId, hood), ...(approved && !!hood ? {} : { enabled: false }) }).data;
   const gathersAt = events.find((e) => e.neighborhood === hood)?.location;
   // Introductions return at most four, so four means "four or more".
   const near = intros?.filter((m) => m.neighborhood === hood).length;

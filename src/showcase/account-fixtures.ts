@@ -10,6 +10,8 @@ import type { NotificationsView, PushView } from "@/features/notifications/types
 import type { OwnLexicon } from "@/features/lexicon/prompts";
 import { welcomeLexicon, welcomeProfile } from "./feature-fixtures";
 import type { Seed } from "./Seeded";
+import type { AccountAuthClient } from "@/features/account/account-auth";
+import type { PushDriver } from "@/features/notifications/push-driver";
 
 /** One profile in each standing: approved and filled in, approved with nothing yet, waiting on a review, declined. */
 export const accountProfiles: Record<"full" | "fresh" | "pending" | "declined", Profile> = {
@@ -139,3 +141,15 @@ export const accountSeeds: Seed[] = [
   [["notifications", "push"], pushOff],
   ...((Object.keys(guestViews) as (keyof typeof guestViews)[]).map((k) => [["guest-invites", "event", `acct-${k}`], guestViews[k]] as const)),
 ];
+
+/** The workbench's stand-in for Better Auth on /account's settings rows: it says this member has a password and
+ *  refuses every change, so a specimen never changes or deletes whoever is signed in to the dev server. */
+export const inertAccountAuth = async (): Promise<AccountAuthClient> => ({
+  listAccounts: async () => ({ data: [{ providerId: "credential" }], error: null }),
+  changePassword: async () => ({ data: null, error: { code: "SPECIMEN", status: 0, message: "The specimen sends nothing." } }),
+  deleteUser: async () => ({ data: null, error: { code: "SPECIMEN", status: 0, message: "The specimen sends nothing." } }),
+}) as unknown as AccountAuthClient;
+
+/** The workbench's stand-in for this browser's push: turning on is refused and turning off touches no real
+ *  subscription, so a specimen never unsubscribes the browser it runs in. */
+export const inertPush: PushDriver = { turnOn: async () => "denied", turnOff: async () => null };

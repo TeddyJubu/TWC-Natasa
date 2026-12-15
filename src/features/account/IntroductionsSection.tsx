@@ -17,7 +17,7 @@ export function IntroductionsSection({
   neighborhood: string | null;
   onOpen: (member: MemberProfile) => void;
 }) {
-  const introsState = useQuery({ ...introsQuery(userId, n), enabled: approved, placeholderData: keepPreviousData });
+  const introsState = useQuery({ ...introsQuery(userId, n), ...(approved ? {} : { enabled: false }), placeholderData: keepPreviousData });
   const intros = introsState.data ?? [];
 
   return (

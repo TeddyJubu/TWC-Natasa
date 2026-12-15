@@ -39,7 +39,7 @@ function MyArticlesPage() {
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   const member = viewer.data?.member === true || viewer.data?.admin === true;
-  const mine = useQuery({ ...myArticlesQuery, enabled: member });
+  const mine = useQuery({ ...myArticlesQuery, ...(member ? {} : { enabled: false }) });
   const name = own?.profile.full_name || user.name || user.email;
   const editing = edit === "new" ? null : mine.data?.articles.find((a) => a.id === edit);
   const open = (id?: string) => void navigate({ to: "/my-articles", search: id ? { edit: id } : {} });

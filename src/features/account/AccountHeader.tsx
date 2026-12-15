@@ -28,10 +28,10 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
   const picker = React.useRef<HTMLInputElement>(null);
   const approved = profile.status === "approved";
   const declined = profile.status === "declined";
-  const booking = useQuery({ ...bookingQuery(userId), enabled: approved }).data;
+  const booking = useQuery({ ...bookingQuery(userId), ...(approved ? {} : { enabled: false }) }).data;
   // Shares the Events card's caches: the next event she is going to.
-  const events = useQuery({ ...eventsQuery, enabled: approved }).data ?? [];
-  const going = new Set((useQuery({ ...plansQuery(userId), enabled: approved }).data ?? []).filter((p) => p.status === "GOING").map((p) => p.eventId));
+  const events = useQuery({ ...eventsQuery, ...(approved ? {} : { enabled: false }) }).data ?? [];
+  const going = new Set((useQuery({ ...plansQuery(userId), ...(approved ? {} : { enabled: false }) }).data ?? []).filter((p) => p.status === "GOING").map((p) => p.eventId));
   const next = events.find((e) => going.has(e.id));
 
   const number = approved && profile.catalogue_number !== null ? formatCatalogueNumber(profile.catalogue_number) : null;

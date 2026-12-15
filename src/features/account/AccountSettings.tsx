@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { getAuthClient } from "@/app/auth-client";
+import { useAccountAuth } from "./account-auth";
 import { Button, DoneNote, Field, FormAlert, Notice, PasswordField, Section, TextLink } from "@/ui";
 import { DeleteAccount } from "./DeleteAccount";
 import { useSignOut } from "@/app/layout/sign-out";
@@ -61,6 +61,7 @@ const GENERIC = "We couldn’t change your password right now. Please try again 
  * and signs her other devices out). A Google-only account has no password, so it says so instead.
  */
 function ChangePassword() {
+  const getAuthClient = useAccountAuth();
   // Until listAccounts answers, assume a password account: the button is harmless, the server refuses otherwise.
   const [hasPassword, setHasPassword] = React.useState(true);
   const [open, setOpen] = React.useState(false);
@@ -77,7 +78,7 @@ function ChangePassword() {
       .then((auth) => auth.listAccounts())
       .then(({ data }) => { if (active && data) setHasPassword(data.some((a) => a.providerId === "credential")); }, () => {});
     return () => { active = false; };
-  }, []);
+  }, [getAuthClient]);
 
   // The button and the form swap places, so keyboard focus follows: into the first field, and back on Cancel or done.
   React.useEffect(() => {

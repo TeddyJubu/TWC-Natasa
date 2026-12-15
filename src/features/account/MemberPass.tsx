@@ -23,8 +23,8 @@ export type PassFacts = {
 export function PassDialog({ open, onClose, facts }: { open: boolean; onClose: () => void; facts: PassFacts }) {
   const slug = facts.catalogue_number === null ? undefined : memberSlug({ name: facts.full_name, catalogueNumber: facts.catalogue_number });
   const hasCard = facts.approved && slug !== undefined;
-  const page = useQuery({ ...lexiconProfileQuery(slug ?? ""), enabled: open && hasCard });
-  const badges = useQuery({ ...memberBadgesQuery, enabled: open && hasCard }).data;
+  const page = useQuery({ ...lexiconProfileQuery(slug ?? ""), ...(open && hasCard ? {} : { enabled: false }) });
+  const badges = useQuery({ ...memberBadgesQuery, ...(open && hasCard ? {} : { enabled: false }) }).data;
   const base = page.data?.card;
   // Her draft name, blank included (the save would leave it blank too).
   const name = facts.full_name.trim() || "Your name";
