@@ -89,6 +89,7 @@
   --bl-air-rule: #d9d9d9; /* hairlines inside a section */
   --bl-air-line: #c8d0da; /* stone rule: row dividers, dashed slots */
   --bl-air-tint: #e7ecf2; /* stone: notices, wide cells, reply threads */
+  --bl-air-pending: #f8de6e; /* band butter: what waits on someone, in the signed-in frame (the pending chip, a pending notice) */
   --bl-air-radius-card: 0px; /* sections and dialogs are square, as on the canvas */
   --bl-air-radius-cell: 0px; /* cells, notices, the map */
   --bl-air-radius-menu: 0px; /* menus */

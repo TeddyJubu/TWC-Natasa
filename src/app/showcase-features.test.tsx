@@ -74,3 +74,23 @@ it("shows each new member feature in its states, from seeded data, and sends not
   await new Promise((r) => setTimeout(r, 50));
   expect(calls).toEqual([]);
 });
+
+it("on a phone the workbench list opens as she searches, folds away from its button with the search kept, and after a jump", () => {
+  renderWithQueries(<Page />);
+  const toggle = screen.getByRole("button", { name: /^Components/ });
+  const list = screen.getByRole("navigation", { name: "Components" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(list.className).toContain("max-md:hidden");
+  fireEvent.change(screen.getByRole("textbox", { name: "Search components" }), { target: { value: "Guestbook" } });
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(list.className).not.toContain("max-md:hidden");
+  fireEvent.click(toggle); // closed, and the search still filters the page
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(list.className).toContain("max-md:hidden");
+  expect(document.getElementById("Guestbook tab")).toBeTruthy();
+  expect(document.getElementById("Who it’s for")).toBeNull();
+  fireEvent.click(toggle);
+  fireEvent.click(within(list).getByRole("link", { name: "Guestbook tab" })); // a jump folds it away
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(document.getElementById("Guestbook tab")!.className).toContain("scroll-mt-24");
+});

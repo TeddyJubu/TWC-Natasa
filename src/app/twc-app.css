@@ -37,6 +37,7 @@
   --bl-app-line: var(--bl-air-line); --color-app-line: var(--bl-air-line);
   --bl-app-rule: var(--bl-air-rule); --color-app-rule: var(--bl-air-rule);
   --bl-danger: var(--bl-air-red); --color-danger: var(--bl-air-red);
+  --bl-app-pending: var(--bl-air-pending); --color-app-pending: var(--bl-air-pending); /* light in both modes, as the frame is, so ink stays on it */
   --color-sb-ink: var(--bl-air-navy); --color-sb-paper: var(--bl-air-paper); --color-sb-muted: var(--bl-air-muted);
   --ui-focus: var(--color-app-accent); /* every ring in the signed-in frames, the library's too */
   position: relative; color: var(--bl-air-navy); font: 400 15px/1.45 var(--font-sans); font-variant-numeric: tabular-nums;

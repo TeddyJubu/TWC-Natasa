@@ -122,7 +122,7 @@ describe("internal tools (the canvas kit: /account, /directory, /feed, /admin)",
     ["air-paper", "air-navy"], ["white", "air-navy"], ["air-navy", "white"], ["air-muted", "white"],
     ["app-accent", "air-paper"], ["app-accent", "air-tint"],
     // A chip waiting on someone, a settled one, and a form's open / always-on pill.
-    ["air-navy", "app-pending"], ["air-navy", "app-ok"], ["app-gel-ink", "app-gel"], ["app-gel-green-ink", "app-gel-green"],
+    ["air-navy", "app-pending"], ["air-navy", "air-pending"], ["air-navy", "app-ok"], ["app-gel-ink", "app-gel"], ["app-gel-green-ink", "app-gel-green"],
   ];
   it.each(pairs)("%s on %s clears AA", (fg, bg) => {
     expect(contrast(t[fg as keyof typeof t], t[bg as keyof typeof t])).toBeGreaterThanOrEqual(AA);

@@ -237,12 +237,14 @@ function Components() {
             panel that scrolls by itself, so a chosen component is on the first screen rather than under ninety links. */}
         <aside className="max-md:sticky max-md:top-0 max-md:z-40 max-md:-mx-6 max-md:border-b max-md:border-line max-md:bg-canvas max-md:px-6 max-md:py-3 md:sticky md:top-8 md:max-h-[calc(100dvh-4rem)] md:self-start md:overflow-y-auto">
           <div className="flex items-center gap-2">
-            <K.Input aria-label="Search components" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} className="h-11 min-w-0 flex-1" />
-            <Button variant="outline" size="compact" className="shrink-0 md:hidden" aria-expanded={listed || q !== ""} aria-controls={listId} onClick={() => setListed((on) => !on)}>
+            <K.Input aria-label="Search components" placeholder="Search…" value={q} className="h-11 min-w-0 flex-1"
+              onChange={(e) => { setQ(e.target.value); if (e.target.value) setListed(true); }} />
+            {/* One state opens the list: typing opens it, and the button closes it again with the search still filtering. */}
+            <Button variant="outline" size="compact" className="shrink-0 md:hidden" aria-expanded={listed} aria-controls={listId} onClick={() => setListed((on) => !on)}>
               Components <DisclosureMark />
             </Button>
           </div>
-          <nav id={listId} aria-label="Components" className={K.cn("mt-4 flex flex-col max-md:max-h-[60dvh] max-md:overflow-y-auto max-md:overscroll-contain", !(listed || q) && "max-md:hidden")}>
+          <nav id={listId} aria-label="Components" className={K.cn("mt-4 flex flex-col max-md:max-h-[60dvh] max-md:overflow-y-auto max-md:overscroll-contain", !listed && "max-md:hidden")}>
             {GROUPS.map((group) => {
               const entries = library.filter((e) => e.group === group && found(e.name));
               return entries.length > 0 && (
@@ -253,14 +255,16 @@ function Components() {
               );
             })}
             {alone ? <a href="/components" className={K.cn(navLink, "mt-4 underline")}>Show everything</a> : <p className="mt-4 px-3 pb-1 text-xs text-ink-muted">Older design system</p>}
-            {older.map((s) => <a key={s.name} href={`#${s.name}`} className={navLink}>{s.name}</a>)}
+            {/* A jump on this page folds the phone list away, so it doesn't cover the part it jumped to. */}
+            {older.map((s) => <a key={s.name} href={`#${s.name}`} className={navLink} onClick={() => setListed(false)}>{s.name}</a>)}
           </nav>
         </aside>
         <div className="flex min-w-0 flex-col gap-16">
           {shown.map((e) => <LibraryEntry key={e.id} entry={e} />)}
           {alone && shown.length === 0 && <p>No component is called “{alone}”.</p>}
+          {/* Phones: clear of the sticky search bar (68px and its rule) on a jump or a visit to its #address. */}
           {older.map((s) => (
-            <section key={s.name} id={s.name} className="motion-scroll-reveal flex scroll-mt-8 flex-col gap-6">
+            <section key={s.name} id={s.name} className="motion-scroll-reveal flex scroll-mt-24 flex-col gap-6 md:scroll-mt-8">
               <K.Heading size="title">{s.name}</K.Heading>
               {s.render()}
             </section>
