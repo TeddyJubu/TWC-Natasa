@@ -6,13 +6,11 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
-import { SaveBar } from "@/ui";
+import { Button, Field, FormAlert, Icon, IconButton, Input, LoadError, Loading, SaveBar, TextButton, Toggle } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { usePhone } from "@/app/layout/narrow";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
-import { Card, InlineError, Toggle } from "@/app/layout/app-ui";
-import { dangerButton, fieldClass, linkClass, mainButton, secondaryButton } from "@/app/layout/app-classes";
-import { Icon } from "@/app/layout/icons";
+import { Card } from "@/app/layout/app-ui";
 import { errorMessage } from "@/features/account/helpers";
 import { LIMITS, NODE_LABELS, TRIGGERS, nextOf, problems as problemsOf, type GraphNode, type Port, type TriggerKind } from "./graph";
 import {
@@ -67,8 +65,8 @@ export default function AutomationWorkspace({ id, tab, onTab }: { id: string; ta
   if (automation.data === undefined) {
     if ((automation.error as { status?: number } | null)?.status === 404) return <NotFound />;
     return automation.isError
-      ? <InlineError message="We couldn’t load this automation right now." onRetry={() => automation.refetch()} />
-      : <p role="status" className="text-sm text-app-muted">Loading the automation…</p>;
+      ? <LoadError message="We couldn’t load this automation right now." onRetry={() => automation.refetch()} />
+      : <Loading>Loading the automation…</Loading>;
   }
   const neighborhoods = options.data?.neighborhoods ?? (options.isError ? null : []);
   return <Editor key={automation.data.id} automation={automation.data} neighborhoods={neighborhoods} tab={tab} onTab={onTab} />;
@@ -232,9 +230,9 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
     return from && to ? { edge: selectedEdge, from, to } : null;
   })();
   const removeArrow = arrow && (
-    <button type="button" className={secondaryButton} onClick={() => removeEdge(arrow.edge)}>
+    <Button variant="outline" size="compact" onClick={() => removeEdge(arrow.edge)}>
       <Icon name="trash" className="size-4" />Remove arrow<span className="sr-only"> from {nameOf(arrow.from)} to {nameOf(arrow.to)}</span>
-    </button>
+    </Button>
   );
   /** Touch: on to the step's settings, which sit below the canvas. */
   const openStep = (id: string) => {
@@ -245,32 +243,30 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   const chosen = touch && (
     <div className="aut-chosen">
       {arrow ? <><p>Arrow from step {number.get(arrow.from.id)} to step {number.get(arrow.to.id)}</p>{removeArrow}</>
-        : node ? <><p>Step {number.get(node.id)}: {NODE_LABELS[node.kind]}</p><button type="button" className={secondaryButton} onClick={() => openStep(node.id)}><Icon name="pencil" className="size-4" />Edit step</button></>
+        : node ? <><p>Step {number.get(node.id)}: {NODE_LABELS[node.kind]}</p><Button variant="outline" size="compact" onClick={() => openStep(node.id)}><Icon name="pencil" className="size-4" />Edit step</Button></>
         : <p className="text-app-muted">{graph.nodes.length} of {LIMITS.nodes} steps. Tap one to change it.</p>}
     </div>
   );
-  // On a phone, where the page is long, Save is the editors' shared bar (`SaveBar`) at its end: it floats at the
-  // window's foot while there is something to save. What a live save does is then said above the tabs.
+  // Save is the editors' shared bar (`SaveBar`): under the summary from sm, and on a phone, where the page is long, at
+  // its end, floating at the window's foot while there is something to save (what a live save does is then said above
+  // the tabs). Its button turns while the save is on its way; the bar's own mark says when it has landed.
   const saveButton = (
-    <button type="button" className={mainButton} disabled={!dirty || save.isPending || !name.trim() || !!saveBlocked}
+    <Button busy={save.isPending} busyLabel="Saving…" disabled={!save.isPending && (!dirty || !name.trim() || !!saveBlocked)}
       aria-describedby={saveBlocked && !save.isError ? saveNote : undefined} onClick={onSave}>
-      {save.isPending ? "Saving…" : "Save"}
-    </button>
+      Save
+    </Button>
   );
+  const saveState = save.isError ? "failed" : save.isPending ? "saving" : dirty ? "dirty" : save.isSuccess ? "saved" : "rest";
   const saveRow = phone ? (
-    <SaveBar
-      state={save.isError ? "failed" : save.isPending ? "saving" : dirty ? "dirty" : save.isSuccess ? "saved" : "rest"}
-      error={save.isError ? errorMessage(save.error) : undefined}
-      status={!dirty ? "All changes saved." : saveBlocked ?? "Unsaved changes."} statusId={saveNote}
-    >
+    <SaveBar state={saveState} error={save.isError ? errorMessage(save.error) : undefined}
+      status={!dirty ? "All changes saved." : saveBlocked ?? "Unsaved changes."} statusId={saveNote}>
       {saveButton}
     </SaveBar>
   ) : (
-    <div className="aut-save">
-      {save.isError ? <p role="alert" className="text-sm text-danger">{errorMessage(save.error)}</p>
-        : <p id={saveNote} className={meta}>{!dirty ? "All changes saved." : saveBlocked ?? (isOn ? `You have unsaved changes. ${LIVE_SAVE}` : "You have unsaved changes.")}</p>}
+    <SaveBar place="end" state={saveState} error={save.isError ? errorMessage(save.error) : undefined} statusId={saveNote}
+      status={!dirty ? "All changes saved." : saveBlocked ?? (isOn ? `You have unsaved changes. ${LIVE_SAVE}` : "You have unsaved changes.")}>
       {saveButton}
-    </div>
+    </SaveBar>
   );
   const nameId = `automation-${a.id}-name`;
   return (
@@ -280,7 +276,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <StatusChip status={a.status} />
             <p className="text-[15px] text-ink max-sm:min-w-0 max-sm:flex-1 max-sm:basis-44">{STATUS_LINE[a.status]}</p>
-            <button type="button" className={cn(linkClass, "inline-flex min-h-11 items-center")} onClick={() => select("settings")}>Change in Settings</button>
+            <TextButton className="inline-flex min-h-11 items-center text-sm" onClick={() => select("settings")}>Change in Settings</TextButton>
           </div>
           <p className="flex items-center gap-2 text-[15px] text-ink">
             <Icon name="zap" className="size-4 text-ink-muted" />
@@ -303,22 +299,22 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
         {panel("build", (
           <div className="flex flex-col gap-5" onKeyDown={onKeys}>
             <div role="toolbar" aria-label="Canvas tools" className="aut-tools">
-              <button type="button" className={secondaryButton} disabled={!hist.past.length} onClick={doUndo} aria-keyshortcuts="Control+Z Meta+Z">
+              <Button variant="outline" size="compact" disabled={!hist.past.length} onClick={doUndo} aria-keyshortcuts="Control+Z Meta+Z">
                 <Icon name="undo" className="size-4" /><span>Undo</span>
-              </button>
-              <button type="button" className={secondaryButton} disabled={!hist.future.length} onClick={doRedo} aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">
+              </Button>
+              <Button variant="outline" size="compact" disabled={!hist.future.length} onClick={doRedo} aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">
                 <Icon name="redo" className="size-4" /><span>Redo</span>
-              </button>
+              </Button>
               {touch && <>
-                <button type="button" className={secondaryButton} aria-label="Zoom out" onClick={() => zoomBy(1 / 1.25)}><Icon name="minus" className="size-4" /></button>
-                <button type="button" className={secondaryButton} aria-label="Zoom in" onClick={() => zoomBy(1.25)}><Icon name="plus" className="size-4" /></button>
+                <IconButton label="Zoom out" onClick={() => zoomBy(1 / 1.25)}><Icon name="minus" className="size-4" /></IconButton>
+                <IconButton label="Zoom in" onClick={() => zoomBy(1.25)}><Icon name="plus" className="size-4" /></IconButton>
               </>}
-              <button type="button" className={secondaryButton} onClick={() => setFit((n) => n + 1)}>
+              <Button variant="outline" size="compact" onClick={() => setFit((n) => n + 1)}>
                 <Icon name="maximize" className="size-4" /><span>Fit</span>
-              </button>
-              <button type="button" className={secondaryButton} aria-expanded={showOutline} aria-controls="automation-outline" onClick={() => setShowOutline((s) => !s)}>
+              </Button>
+              <Button variant="outline" size="compact" aria-expanded={showOutline} aria-controls="automation-outline" onClick={() => setShowOutline((s) => !s)}>
                 <Icon name="notebook-pen" className="size-4" /><span>Outline</span>
-              </button>
+              </Button>
               {!touch && removeArrow}
               {!touch && <p className={cn(meta, "ml-auto")}>{graph.nodes.length} of {LIMITS.nodes} steps</p>}
             </div>
@@ -350,9 +346,9 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
                         <li key={`${p.node ?? "graph"}-${i}`} className="flex items-start gap-2 text-[15px] text-ink">
                           <Icon name="octagon-alert" className="mt-1 size-4 text-danger" />
                           {n
-                            ? <button type="button" className={cn(linkClass, "text-left text-[15px] max-sm:min-h-11")} onClick={() => { setSelected(n.id); setSelectedEdge(null); focusOn(n.id); }}>
+                            ? <TextButton className="text-left text-[15px] max-sm:min-h-11" onClick={() => { setSelected(n.id); setSelectedEdge(null); focusOn(n.id); }}>
                                 {nameOf(n)} (step {number.get(n.id)}): {p.message}
-                              </button>
+                              </TextButton>
                             : <span>{p.message}</span>}
                         </li>
                       );
@@ -375,33 +371,32 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
         {panel("settings", (
           <>
             <Card title="Name" subtitle="Only admins see it. Save to keep a new name.">
-              <div className={cn(pad, "flex max-w-120 flex-col gap-1.5 py-5")}>
-                <label htmlFor={nameId} className="text-sm font-medium text-ink">Name</label>
-                <input id={nameId} required maxLength={LIMITS.name} value={name} onChange={(e) => setName(e.currentTarget.value)} className={fieldClass} />
-              </div>
+              <Field id={nameId} label="Name" className={cn(pad, "max-w-120 py-5")}>
+                <Input required maxLength={LIMITS.name} value={name} onChange={(e) => setName(e.currentTarget.value)} />
+              </Field>
             </Card>
             <Card title="On or off" subtitle="While it’s on, its trigger starts runs and their emails go out.">
-              <Toggle label="On" checked={isOn} disabled={setStatus.isPending || (!isOn && !!reason)}
+              <Toggle label="On" checked={isOn} busy={setStatus.isPending} disabled={!setStatus.isPending && !isOn && !!reason}
                 description={!isOn && reason ? reason : isOn ? "Switch it off to stop new runs and hold the waiting ones where they are." : "Switching on asks you first."}
                 onCheckedChange={(on, details) => {
                   // The switch shows the server's answer, not the press: it holds still through the question and the save.
                   details.cancel();
                   void switchTo(on);
                 }} />
-              {setStatus.isError && <p role="alert" className={cn(pad, "py-3 text-sm text-danger")}>{errorMessage(setStatus.error)}</p>}
+              {setStatus.isError && <FormAlert className={cn(pad, "py-3")}>{errorMessage(setStatus.error)}</FormAlert>}
             </Card>
             <Card title="Copy or delete">
               <div className={cn(pad, "flex flex-col gap-3 py-5")}>
                 <div className="flex flex-wrap gap-2.5">
-                  <button type="button" className={secondaryButton} disabled={duplicate.isPending} onClick={copy}>
+                  <Button variant="outline" size="compact" busy={duplicate.isPending} busyLabel="Duplicating…" onClick={copy}>
                     <Icon name="copy" className="size-4" />Duplicate
-                  </button>
-                  <button type="button" className={dangerButton} disabled={remove.isPending} onClick={() => void confirmDelete()}>
+                  </Button>
+                  <Button variant="danger" size="compact" busy={remove.isPending} busyLabel="Deleting…" onClick={() => void confirmDelete()}>
                     <Icon name="trash" className="size-4" />Delete automation
-                  </button>
+                  </Button>
                 </div>
                 <p className={cn(meta, "max-sm:text-pretty")}>A copy is a new draft with the saved steps and none of the runs.</p>
-                {(duplicate.isError || remove.isError) && <p role="alert" className="text-sm text-danger">{errorMessage(duplicate.error ?? remove.error)}</p>}
+                {(duplicate.isError || remove.isError) && <FormAlert>{errorMessage(duplicate.error ?? remove.error)}</FormAlert>}
               </div>
             </Card>
           </>
