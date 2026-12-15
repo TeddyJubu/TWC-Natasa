@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { InlineError } from "@/app/layout/app-ui";
-import { DialogClose, DialogShell } from "@/ui";
+import { DialogClose, DialogShell, Loading, LoadError } from "@/ui";
 import { LexiconCard } from "@/features/directory/LexiconCard";
 import { badgesOf } from "@/features/directory/lexicon-text";
 import { memberBadgesQuery } from "@/features/badges/queries";
@@ -46,8 +45,8 @@ export function PassDialog({ open, onClose, facts }: { open: boolean; onClose: (
         <DialogClose bare className="lex-dialog-x" aria-label="Close your directory card">×</DialogClose>
         {!hasCard ? <p className="lex-sheet p-6 text-sm">Your directory card is drawn once you’re welcomed in: your star number, your colour and your lexicon on its back.</p>
           : card ? <LexiconCard card={card} headingLevel={2} badges={badgesOf(badges, card.key)} />
-          : page.isError ? <InlineError message="We couldn’t load your card." onRetry={() => page.refetch()} />
-          : <p role="status" className="lex-sheet p-6 text-sm">Loading your card…</p>}
+          : page.isError ? <LoadError message="We couldn’t load your card." onRetry={() => page.refetch()} />
+          : <div className="lex-sheet p-6 text-sm"><Loading>Loading your card…</Loading></div>}
       </div>
     </DialogShell>
   );

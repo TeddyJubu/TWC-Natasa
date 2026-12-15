@@ -1,10 +1,9 @@
 import * as React from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { cn } from "@/index";
 import { getAuthClient } from "@/app/auth-client";
 import { emitAuthEvent } from "@/app/auth-events";
-import { dangerButton, fieldClass, secondaryButton } from "@/app/layout/app-classes";
+import { Button, Field, FormAlert, PasswordField } from "@/ui";
 import { viewerQuery } from "@/features/members/queries";
 
 // Better Auth's codes (and ours from src/server/auth.server.ts / account-delete.ts) in her words.
@@ -32,7 +31,6 @@ export function DeleteAccount() {
   const [hasPassword, setHasPassword] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const headingId = React.useId();
   const opener = React.useRef<HTMLButtonElement>(null);
   const heading = React.useRef<HTMLHeadingElement>(null);
   const opened = React.useRef(false);
@@ -88,13 +86,26 @@ export function DeleteAccount() {
     return (
       <div className="air-mrow">
         <span className="air-lbl">Delete account</span>
-        <button ref={opener} type="button" onClick={() => setConfirming(true)} className={secondaryButton}>Delete my account</button>
+        <Button ref={opener} variant="outline" size="compact" onClick={() => setConfirming(true)}>Delete my account</Button>
       </div>
     );
   }
 
+  return <DeleteAccountForm heading={heading} hasPassword={hasPassword} busy={busy} error={error} onSubmit={submit} onCancel={() => { setConfirming(false); setError(null); }} />;
+}
+
+/**
+ * The confirm step "Delete my account" opens in its row: what goes and what outlasts it, her password (or, for a
+ * Google-only account, the fresh sign-in it needs), and the wine button. `heading` takes focus as it opens, so the
+ * warning is read first. Drawn alone by the workbench (src/showcase/library/account-settings.tsx).
+ */
+export function DeleteAccountForm({ heading, hasPassword, busy, error, onSubmit, onCancel }: {
+  heading?: React.Ref<HTMLHeadingElement>; hasPassword: boolean; busy: boolean; error: string | null;
+  onSubmit: (e: React.FormEvent<HTMLFormElement>) => void; onCancel: () => void;
+}) {
+  const headingId = React.useId();
   return (
-    <form onSubmit={submit} aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
+    <form onSubmit={onSubmit} aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
       <h3 ref={heading} id={headingId} tabIndex={-1} className="air-lbl mb-0 outline-none">Delete your account?</h3>
       <p className="text-[14px]/[1.5] text-ink">
         This deletes your account and everything we keep about you here, for good: your profile and card, your portrait
@@ -109,18 +120,17 @@ export function DeleteAccount() {
         “can’t go”), and the admins’ log of their own actions keeps an id, never your name or address.
       </p>
       {hasPassword ? (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="delete-password" className="air-lbl mb-0">Your password</label>
-          <input id="delete-password" name="password" type="password" required autoComplete="current-password"
-            aria-invalid={error ? true : undefined} aria-describedby={error ? "delete-error" : undefined} className={fieldClass} />
-        </div>
+        <Field label="Your password" id="delete-password">
+          <PasswordField name="password" required autoComplete="current-password"
+            aria-invalid={error ? true : undefined} aria-describedby={error ? "delete-error" : undefined} />
+        </Field>
       ) : (
         <p className="text-[13px]/[1.5] text-app-muted">You sign in with Google: if that was more than a day ago, sign out and back in first.</p>
       )}
-      {error && <p id="delete-error" role="alert" className="text-sm text-danger">{error}</p>}
+      {error && <FormAlert id="delete-error">{error}</FormAlert>}
       <div className="flex flex-wrap gap-3">
-        <button type="submit" disabled={busy} aria-busy={busy || undefined} className={cn(dangerButton, "air-btn--sm")}>Delete my account for good</button>
-        <button type="button" onClick={() => { setConfirming(false); setError(null); }} className={secondaryButton}>Cancel</button>
+        <Button type="submit" variant="danger" size="compact" busy={busy} busyLabel="Deleting…">Delete my account for good</Button>
+        <Button variant="outline" size="compact" onClick={onCancel}>Cancel</Button>
       </div>
     </form>
   );

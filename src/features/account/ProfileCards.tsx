@@ -1,22 +1,19 @@
 import * as React from "react";
-import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { billingQuery } from "@/features/billing/queries";
-import { cn, formatCatalogueNumber, SelectControl } from "@/index";
+import { cn, formatCatalogueNumber } from "@/index";
 import type { Neighborhood } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
 import type { Profile } from "@/features/members/queries";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { useRemoveLogo, useUploadLogo } from "@/features/members/mutations";
-import { fieldClass, ring } from "@/app/layout/app-classes";
-import type { IconName } from "@/app/layout/icons";
-import { Toggle } from "@/app/layout/app-ui";
-import { EditButton, FactCell, Letter } from "@/app/layout/app-ui";
-import { LineField } from "@/app/layout/LineField";
+import {
+  Chip, Counter, EditButton, FactCell, FieldError, FileButton, Img, Input, LineField, Section, Select, TextAnchor, Textarea, TextButton, TextLink, Toggle,
+  type IconName,
+} from "@/ui";
 import { PROFILE_FORM, editButtonId, errorMessage, fieldId, monthYear, type ProfileEditor } from "./helpers";
 import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
 import { helperStateQuery } from "@/features/lexicon-ai/queries";
-import { Chip } from "@/ui";
 
 type TextRow = {
   key: "full_name" | "role_title" | "business" | "specialty" | "website"; label: string; icon?: IconName; empty: string; max: number;
@@ -48,10 +45,9 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
         add={!editing && !value.trim() && row.key !== "full_name" ? { field: row.label.toLowerCase(), onClick: () => add("directory", row.key) } : undefined}
       >
         {editing ? row.type ? (
-          <input
+          <Input
             id={fieldId(row.key)} form={PROFILE_FORM} name={row.key} value={value} maxLength={row.max} placeholder={row.placeholder}
-            type={row.type} required={row.required} className={fieldClass}
-            onChange={(e) => set({ [row.key]: e.currentTarget.value })}
+            type={row.type} required={row.required} onChange={(e) => set({ [row.key]: e.currentTarget.value })}
           />
         ) : (
           <LineField
@@ -69,7 +65,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
   return (
     // Named for where it shows: the members-only directory. Nothing here is public. An old #public-card link lands
     // here too (LEGACY_ANCHORS in shell-nav.ts).
-    <Letter id="directory-card" title="Directory card" subtitle="How neighbors see you in the member directory" action={<EditButton id={editButtonId("directory")} card="directory card" editing={editing} onClick={() => editor.toggle("directory")} />}>
+    <Section id="directory-card" title="Directory card" subtitle="How neighbors see you in the member directory" action={<EditButton id={editButtonId("directory")} card="directory card" editing={editing} onClick={() => editor.toggle("directory")} />}>
       <dl className="air-form">
       {CARD_ROWS.map(text)}
       <FactCell
@@ -77,16 +73,16 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
         add={!editing && !hood ? { field: "neighborhood", onClick: () => add("directory", "neighborhood") } : undefined}
       >
         {editing ? (
-          <SelectControl id={fieldId("neighborhood")} form={PROFILE_FORM} value={hood ?? ""} className={fieldClass} onValueChange={(next) => set({ neighborhood: next || null })}>
+          <Select id={fieldId("neighborhood")} form={PROFILE_FORM} value={hood ?? ""} onValueChange={(next) => set({ neighborhood: next || null })}>
             <option value="">Choose your neighborhood</option>
             {options.map((x) => <option key={x}>{x}</option>)}
-          </SelectControl>
+          </Select>
         ) : hood || "Not chosen yet"}
       </FactCell>
       {text(WEBSITE)}
       <LogoRow userId={userId} path={logoPath} url={logoUrl} business={card.business || card.full_name} />
       </dl>
-    </Letter>
+    </Section>
   );
 }
 
@@ -95,14 +91,12 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
   const upload = useUploadLogo(userId);
   const remove = useRemoveLogo(userId);
   const failed = upload.isError ? upload.error : remove.isError ? remove.error : null;
+  // Uploaded on the spot: the words turn while it goes, and the logo takes their place once it lands.
   const pick = (verb: string) => (
-    <label className="air-link min-w-11 shrink-0 cursor-pointer justify-center has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink has-[:disabled]:opacity-50">
-      {verb}<span className="sr-only"> business logo</span>
-      <input
-        type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={upload.isPending}
-        onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) upload.mutate(file); }}
-      />
-    </label>
+    <FileButton
+      link="tool" label={verb} aria-label={`${verb} business logo`} accept="image/jpeg,image/png,image/webp" className="min-w-11 shrink-0 justify-center"
+      busy={upload.isPending} busyLabel="Uploading…" onFiles={([file]) => upload.mutate(file)}
+    />
   );
   return (
     <div className="air-cell air-cell--wide">
@@ -110,12 +104,12 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
       <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-2">
         {path ? (
           <>
-            {url && <span className="air-logo"><img src={url} alt={`${business} logo`} /></span>}
+            {url && <span className="air-logo"><Img src={url} alt={`${business} logo`} /></span>}
             <span className="ml-auto flex items-center gap-5 max-sm:gap-3">
               {pick("Replace")}
-              <button type="button" disabled={remove.isPending} onClick={() => remove.mutate(path)} className={cn("air-link", ring)}>
-                Remove<span className="sr-only"> logo</span>
-              </button>
+              <TextButton look="tool" disabled={remove.isPending || upload.isPending} aria-busy={remove.isPending || undefined} onClick={() => remove.mutate(path)}>
+                {remove.isPending ? "Removing…" : "Remove"}<span className="sr-only"> logo</span>
+              </TextButton>
             </span>
           </>
         ) : (
@@ -124,7 +118,7 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
             {pick("Add")}
           </>
         )}
-        {failed && <p role="alert" className="w-full text-sm text-danger">{errorMessage(failed)}</p>}
+        <FieldError className="w-full">{failed && errorMessage(failed)}</FieldError>
       </dd>
     </div>
   );
@@ -137,14 +131,14 @@ export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: s
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const editing = editor.isEditing("words");
   return (
-    <Letter span={7} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
+    <Section span={7} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
       <div className="air-letter air-rule">
         <div className="min-w-0">
           {editing ? (
             <>
               <label htmlFor={fieldId("bio")} className="air-lbl">Bio</label>
-              <textarea id={fieldId("bio")} form={PROFILE_FORM} value={card.bio} maxLength={400} rows={5} aria-describedby="account-bio-count" className={fieldClass} onChange={(e) => set({ bio: e.currentTarget.value })} />
-              <p id="account-bio-count" className="mt-1.5 text-right text-xs text-app-muted tabular-nums">{card.bio.length} of 400 characters</p>
+              <Textarea id={fieldId("bio")} form={PROFILE_FORM} value={card.bio} maxLength={400} rows={5} aria-describedby="account-bio-count" onChange={(e) => set({ bio: e.currentTarget.value })} />
+              <Counter id="account-bio-count" count={card.bio.length} max={400} className="mt-1.5 flex justify-end" />
               {helper && <HelpMeWrite prompt="bio" left={helper.left} current={card.bio} onUse={(bio) => set({ bio })} />}
             </>
           ) : (
@@ -172,7 +166,7 @@ export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: s
           )}
         </div>
       </div>
-    </Letter>
+    </Section>
   );
 }
 
@@ -181,7 +175,7 @@ function EmptyWords({ field, onAdd, children }: { field: string; onAdd: () => vo
   return (
     <div className="air-val air-val--empty air-val--words items-start">
       <p className="min-w-0 flex-1">{children}</p>
-      <button type="button" onClick={onAdd} className={cn("air-link shrink-0", ring)}>Add<span className="sr-only"> {field}</span></button>
+      <TextButton look="tool" className="shrink-0" onClick={onAdd}>Add<span className="sr-only"> {field}</span></TextButton>
     </div>
   );
 }
@@ -194,7 +188,7 @@ export function MembershipCard({ profile, applied }: { profile: Profile; applied
   // Membership payments (slice B5): her billing page, and step 5's link while a paid plan waits on a card.
   const billing = useQuery(billingQuery(profile.id)).data;
   return (
-    <Letter id="membership" span={5} title="Membership" subtitle="Your standing in the collective">
+    <Section id="membership" span={5} title="Membership" subtitle="Your standing in the collective">
       <dl className="air-rule">
         <div className="air-catno">
           <dt className="air-lbl">Catalogue number</dt>
@@ -218,13 +212,13 @@ export function MembershipCard({ profile, applied }: { profile: Profile; applied
           <div className="air-mrow">
             <dt className="air-lbl">Billing</dt>
             <dd className="flex flex-wrap gap-x-4 gap-y-6">
-              {billing.payLink && <a className="twc-link twc-hit" href={billing.payLink}>Finish your payment details</a>}
-              <Link to="/account/billing" className="twc-link twc-hit">Payments and membership</Link>
+              {billing.payLink && <TextAnchor look="quiet" className="twc-hit" href={billing.payLink}>Finish your payment details</TextAnchor>}
+              <TextLink look="quiet" className="twc-hit" to="/account/billing">Payments and membership</TextLink>
             </dd>
           </div>
         )}
       </dl>
-    </Letter>
+    </Section>
   );
 }
 
@@ -247,7 +241,7 @@ export function VisibilityCard({ editor, profile }: { editor: ProfileEditor; pro
         : "Only you and the collective’s admins can see your card.";
   return (
     // First after the head: turning this on is the step that makes her findable.
-    <Letter id="visibility" title="Visibility" subtitle={audience}>
+    <Section id="visibility" title="Visibility" subtitle={audience}>
       <div className="air-opts air-rule">
       <Toggle
         label="Show me in the member directory"
@@ -258,6 +252,6 @@ export function VisibilityCard({ editor, profile }: { editor: ProfileEditor; pro
         onCheckedChange={(on) => set({ directory_visible: on })}
       />
       </div>
-    </Letter>
+    </Section>
   );
 }

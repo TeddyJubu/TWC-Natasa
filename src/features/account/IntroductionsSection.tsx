@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { MemberProfile } from "@/index";
 import { introsQuery } from "@/features/members/queries";
-import { EmptySlot, InlineError, Letter, Stamp } from "@/app/layout/app-ui";
+import { Empty, LoadError, Section, Stamp } from "@/ui";
 import { Locked } from "./shared";
 
 /** Introductions to other members as a strip of the directory’s cards; each opens the page's MemberDialog. */
@@ -21,12 +21,12 @@ export function IntroductionsSection({
   const intros = introsState.data ?? [];
 
   return (
-    <Letter id="introductions" title="Introductions" subtitle={n ? `Neighbors from ${n} first, then across the constellation.` : "Neighbors from across the constellation."}>
+    <Section id="introductions" title="Introductions" subtitle={n ? `Neighbors from ${n} first, then across the constellation.` : "Neighbors from across the constellation."}>
       {!approved ? <Locked applied={applied} declined={declined} /> : (
         <>
-          {introsState.isError && <InlineError message="We couldn’t load your introductions." onRetry={() => introsState.refetch()} />}
+          {introsState.isError && <LoadError message="We couldn’t load your introductions." onRetry={() => introsState.refetch()} />}
           {introsState.isSuccess && intros.length === 0 ? (
-            <EmptySlot><p>No introductions yet. As more neighbors join the directory, they’ll appear here.</p></EmptySlot>
+            <Empty>No introductions yet. As more neighbors join the directory, they’ll appear here.</Empty>
           ) : intros.length > 0 && (
             // The strip has no ground of its own, so one introduction is one card, never a lone card in an empty panel.
             <div className="air-sheet air-sheet--strip">
@@ -35,6 +35,6 @@ export function IntroductionsSection({
           )}
         </>
       )}
-    </Letter>
+    </Section>
   );
 }

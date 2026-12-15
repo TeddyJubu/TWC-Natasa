@@ -1,16 +1,13 @@
 import * as React from "react";
-import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { cn, formatCatalogueNumber, initials } from "@/index";
+import { Button, Flag, FormAlert, Icon, PhotoPicker, TextLink } from "@/ui";
 import type { Profile } from "@/features/members/queries";
 import { useRemovePortrait, useUploadAvatar } from "@/features/members/mutations";
 import { bookingQuery, eventsQuery, plansQuery } from "@/features/events/queries";
 import { eventWhen } from "@/features/events/format";
-import { ring, secondaryButton } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
-import { Icon } from "@/app/layout/icons";
 import { dayParts, errorMessage } from "./helpers";
-import { Flag } from "@/ui";
 
 const NY = "America/New_York";
 const shortMonthYear = (iso: string | null) =>
@@ -61,16 +58,11 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
     <section id="profile" aria-labelledby="account-name">
       <div aria-hidden className={cn("air-cover", `pass--${profile.card_color ?? "mustard"}`)}><span /><span /></div>
       <div className="air-phead">
-        <label className="air-phead-av">
-          {avatar ? <img src={avatar} alt="" /> : <span aria-hidden>{initials(profile.full_name)}</span>}
-          {/* Always there, not only on hover: a touch screen has no hover to say the portrait can be changed. */}
-          <span aria-hidden className="air-photo-btn"><Icon name="camera" className="size-3.75" /></span>
-          <input
-            ref={picker} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={upload.isPending}
-            aria-label={`${avatar ? "Replace" : "Upload"} a portrait (JPG, PNG or WebP, up to 5 MB)`}
-            onChange={(e) => { const file = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (file) upload.mutate(file); }}
-          />
-        </label>
+        {/* Its camera is always there, not only on hover: a touch screen has no hover to say the portrait can be changed. */}
+        <PhotoPicker
+          ref={picker} src={avatar} fallback={initials(profile.full_name)} accept="image/jpeg,image/png,image/webp" busy={upload.isPending}
+          label={`${avatar ? "Replace" : "Upload"} a portrait (JPG, PNG or WebP, up to 5 MB)`} onFiles={([file]) => upload.mutate(file)}
+        />
         <div className="air-phead-txt">
           <h1 id="account-name"><NameLine name={profile.full_name || "Welcome, neighbor"} /></h1>
           {(profile.specialty.trim() || work) && <p className="air-role">{[profile.specialty.trim(), work].filter(Boolean).join(" · ")}</p>}
@@ -79,20 +71,20 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
           <Flag>{approved ? "Verified member" : declined ? "Application not approved" : applied ? "Application under review" : "No application yet"}</Flag>
           {/* A declined account has no card to show anyone, so nothing to preview. */}
           {!declined && (
-            <button type="button" onClick={onPreview} className={secondaryButton}>
+            <Button variant="outline" size="compact" onClick={onPreview}>
               View directory card <Icon name="arrow-right" />
-            </button>
+            </Button>
           )}
           {/* An admin may have added it for her (/admin/photos), so taking it off is hers too. */}
           {avatar && (
-            <button type="button" disabled={remove.isPending || upload.isPending} className={secondaryButton}
+            <Button variant="outline" size="compact" disabled={upload.isPending} busy={remove.isPending} busyLabel="Removing…"
               onClick={() => void askConfirm("Remove your portrait? Your initials show instead until you add another.", "Remove", true).then((yes) => { if (yes) remove.mutate(undefined, { onSuccess: () => picker.current?.focus() }); })}>
               Remove portrait
-            </button>
+            </Button>
           )}
         </div>
       </div>
-      {(upload.isError || remove.isError) && <p role="alert" className="mt-3 text-sm text-danger">{errorMessage(upload.isError ? upload.error : remove.error)}</p>}
+      {(upload.isError || remove.isError) && <FormAlert className="mt-3">{errorMessage(upload.isError ? upload.error : remove.error)}</FormAlert>}
       {fields.length > 0 && (
         <dl className="air-addr">
           {fields.map((f) => (
@@ -102,7 +94,7 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
       )}
       {!approved && (
         <p className="air-waiting">
-          {waiting}{declined && <> <Link to="/contact" className={cn("air-link", ring)}>Have a question? Contact us</Link></>}
+          {waiting}{declined && <> <TextLink look="tool" to="/contact">Have a question? Contact us</TextLink></>}
         </p>
       )}
     </section>

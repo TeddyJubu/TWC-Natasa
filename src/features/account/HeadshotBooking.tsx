@@ -1,18 +1,13 @@
 import * as React from "react";
-import { cn, SelectControl } from "@/index";
 import { useQuery } from "@tanstack/react-query";
 import { bookingQuery, headshotPaymentQuery } from "@/features/events/queries";
 import { useBookHeadshot, useHeadshotCheckout } from "@/features/events/mutations";
 import { formatCents } from "@/features/cal/types";
 import { POLICY } from "@/features/billing/plans";
 import { localDateISO } from "@/features/events/format";
-import { fieldClass, primaryButton, ring } from "@/app/layout/app-classes";
-import { InlineError } from "@/app/layout/app-ui";
-import { LineField } from "@/app/layout/LineField";
 import { useFocusLanding } from "@/app/layout/focus-landing";
-import { Icon } from "@/app/layout/icons";
+import { Button, DateBlock, FactCell, FormAlert, Icon, Input, LineField, LoadError, Notice, Section, Select, TextButton } from "@/ui";
 import { dayParts, errorMessage } from "./helpers";
-import { FactCell, Letter, TicketDate } from "@/app/layout/app-ui";
 import { Locked } from "./shared";
 
 /** What the member sees for each headshot booking status (the database allows only these three). */
@@ -31,9 +26,9 @@ const STANDING_ID = "headshot-standing";
 /** Her headshot session: the current request's status, or the request rows (values until an Add opens them). */
 export function HeadshotBooking({ userId, approved, applied, declined }: { userId: string; approved: boolean; applied: boolean; declined: boolean }) {
   return (
-    <Letter id="headshot" title="Headshot session" subtitle="Your portrait, professionally done">
+    <Section id="headshot" title="Headshot session" subtitle="Your portrait, professionally done">
       {approved ? <Booking userId={userId} /> : <Locked applied={applied} declined={declined} />}
-    </Letter>
+    </Section>
   );
 }
 
@@ -78,18 +73,18 @@ function Booking({ userId }: { userId: string }) {
     book.mutate(request, { onSuccess: () => { setChanging(false); setEditing(false); land(() => document.getElementById(STANDING_ID)); } });
   }
 
-  if (bookingState.isError) return <InlineError message="We couldn’t load your headshot request." onRetry={() => bookingState.refetch()} />;
+  if (bookingState.isError) return <LoadError message="We couldn’t load your headshot request." onRetry={() => bookingState.refetch()} />;
 
   if (booking) {
     const copy = bookingCopy(booking.status);
     return (
       <div className="air-tickets"><div className="air-ticket">
-        <TicketDate when={dayParts(booking.preferred_date)} tone={copy.tone} />
+        <DateBlock when={dayParts(booking.preferred_date)} tone={copy.tone} />
         <div className="air-t-body">
         <h3 id={STANDING_ID} tabIndex={-1} className="outline-none">{copy.title}</h3>
         <p>{longDate(booking.preferred_date)} · {booking.preferred_time}. {copy.body}</p>
-        <button
-          type="button" className={cn("air-link mt-2.5", ring)}
+        <TextButton
+          look="tool" className="mt-2.5"
           onClick={() => {
             book.reset();
             checkout.reset();
@@ -99,7 +94,7 @@ function Booking({ userId }: { userId: string }) {
           }}
         >
           Change request
-        </button>
+        </TextButton>
         </div>
       </div></div>
     );
@@ -107,21 +102,21 @@ function Booking({ userId }: { userId: string }) {
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-4">
-      {confirming && <p role="status" className="text-sm text-ink">Your payment is being confirmed. Your request appears here in a moment.</p>}
+      {confirming && <Notice role="status" icon="clock">Your payment is being confirmed. Your request appears here in a moment.</Notice>}
       <dl className="air-form">
       <FactCell
         label="Preferred date" htmlFor={editing ? DATE_ID : undefined} icon="calendar" empty={!editing && !request.preferred_date}
         add={editing ? undefined : { field: "preferred date", onClick: () => open(DATE_ID) }}
       >
         {editing
-          ? <input id={DATE_ID} type="date" required min={localDateISO()} value={request.preferred_date} className={fieldClass} onChange={(e) => setRequest({ ...request, preferred_date: e.currentTarget.value })} />
+          ? <Input id={DATE_ID} type="date" required min={localDateISO()} value={request.preferred_date} onChange={(e) => setRequest({ ...request, preferred_date: e.currentTarget.value })} />
           : request.preferred_date ? longDate(request.preferred_date) : "Choose a date"}
       </FactCell>
       <FactCell label="Time of day" htmlFor={editing ? "headshot-time" : undefined} icon="sun">
         {editing ? (
-          <SelectControl id="headshot-time" value={request.preferred_time} className={fieldClass} onValueChange={(preferred_time) => setRequest({ ...request, preferred_time })}>
+          <Select id="headshot-time" value={request.preferred_time} onValueChange={(preferred_time) => setRequest({ ...request, preferred_time })}>
             <option>Morning</option><option>Afternoon</option><option>Evening</option>
-          </SelectControl>
+          </Select>
         ) : request.preferred_time}
       </FactCell>
       <FactCell
@@ -134,10 +129,10 @@ function Booking({ userId }: { userId: string }) {
       </FactCell>
       </dl>
       <div className="flex flex-wrap items-center gap-4 sm:justify-end">
-        {failed && <p role="alert" className="mr-auto text-sm text-danger">{errorMessage(failed)}</p>}
-        <button type="submit" disabled={sending || confirming} className={primaryButton}>
-          {sending ? "Sending…" : cents !== null ? <>Pay {formatCents(cents)} and request <Icon name="arrow-right" /></> : <>Request my session <Icon name="arrow-right" /></>}
-        </button>
+        {failed && <FormAlert className="mr-auto">{errorMessage(failed)}</FormAlert>}
+        <Button type="submit" size="compact" disabled={confirming} busy={sending} busyLabel="Sending…">
+          {cents !== null ? <>Pay {formatCents(cents)} and request <Icon name="arrow-right" /></> : <>Request my session <Icon name="arrow-right" /></>}
+        </Button>
       </div>
       {cents !== null && (
         <p className="text-sm text-app-muted">
