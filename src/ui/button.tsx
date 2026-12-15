@@ -50,8 +50,17 @@ export type IconButtonProps = Omit<React.ComponentProps<"button">, "aria-label" 
   look?: "ring" | "plain";
   /** Which way its icon leans under the pointer: an arrow the way it goes, a close a quarter turn. */
   lean?: "left" | "right" | "turn";
+  /** Its work is running: a spinner takes the icon's place, and it keeps the focus but does nothing when pressed. */
+  busy?: boolean;
   children: React.ReactNode;
 };
-export function IconButton({ label, look = "ring", lean, className, type = "button", ...rest }: IconButtonProps) {
-  return <button title={label} {...rest} type={type} aria-label={label} data-lean={lean} className={cn("air-icon-btn", look === "plain" && "air-icon-btn--sm", className)} />;
+export function IconButton({ label, look = "ring", lean, busy, className, type = "button", onClick, children, ...rest }: IconButtonProps) {
+  return (
+    <button
+      title={label} {...rest} type={type} aria-label={label} data-lean={lean} className={cn("air-icon-btn", look === "plain" && "air-icon-btn--sm", className)}
+      {...(busy && { "aria-busy": true, "aria-disabled": true })} onClick={busy ? (e) => e.preventDefault() : onClick}
+    >
+      {busy ? <span className="ui-mark"><Spinner /></span> : children}
+    </button>
+  );
 }

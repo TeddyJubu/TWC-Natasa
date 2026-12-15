@@ -11,6 +11,9 @@ const entry: Entry = {
       <State name='lean="turn"'><IconButton label="Close" lean="turn"><Icon name="x" className="size-4.5" /></IconButton></State>
       <State name='look="plain"'><IconButton label="Delete this post" look="plain"><Icon name="trash" className="size-4" /></IconButton></State>
       <State name="disabled"><IconButton label="Previous page" disabled><Icon name="arrow-left" className="size-4.5" /></IconButton></State>
+      <State name="busy"><IconButton label="Archive" busy><Icon name="archive" className="size-4.5" /></IconButton></State>
+      <State name='look="plain" busy'><IconButton label="Duplicate" look="plain" busy><Icon name="copy" className="size-4" /></IconButton></State>
+      <State name='aria-pressed (a star)'><IconButton label="Unstar" look="plain" aria-pressed><Icon name="star" className="size-4 fill-current" /></IconButton></State>
     </Stage>
   ),
 };
