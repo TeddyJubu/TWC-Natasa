@@ -38,18 +38,27 @@ export type World = {
  * refuses both in production), and prints its emails to its log instead of sending them. `mail` has the server send
  * its email to a file instead (test-built/capture-mail.mjs), read with `server.mails()`.
  */
-export async function startWorld({ payments = false, mail = false }: { payments?: boolean; mail?: boolean } = {}): Promise<World> {
-  const cal = await startFakeCal(Date.now(), [{ uid: COFFEE_EVENT, title: "Coffee Connection", hours: 2 }]);
+export async function startWorld({ payments = false, mail = false, beehiiv, events = [], env = {} }: {
+  payments?: boolean; mail?: boolean;
+  /** A stand-in Beehiiv's origin, for the newsletter sign-up. */
+  beehiiv?: string;
+  /** More stand-in Cal events (e.g. a full one, with `capacity`). */
+  events?: { uid: string; title: string; hours: number; capacity?: number }[];
+  /** More server settings. */
+  env?: Record<string, string>;
+} = {}): Promise<World> {
+  const cal = await startFakeCal(Date.now(), [{ uid: COFFEE_EVENT, title: "Coffee Connection", hours: 2 }, ...events]);
   const stripeOptions: FakeStripeOptions = { site: APP_ORIGIN };
   const stripe = payments ? await startFakeStripe(stripeOptions) : undefined;
   const names = (...rest: string[]) => ["MEMBERSHIP", "STRIPE", ...rest].join("_");
   const server = await startBuiltServer({
     cal: cal.origin,
     mail,
-    env: stripe ? Object.fromEntries([
+    beehiiv,
+    env: { CAL_WEB_URL: cal.origin, ...env, ...(stripe ? Object.fromEntries([
       ["NODE_ENV", "development"], ["PAYMENTS_ENABLED", "true"],
       [names("SECRET", "KEY"), stripe.key], [names("WEBHOOK", "SECRET"), stripe.webhookSecret], [names("API", "URL"), stripe.origin],
-    ]) : {},
+    ]) : {}) },
   });
   stripeOptions.webhookUrl = `${server.origin}/api/stripe/webhook`;
   process.env.DATA_DIR = server.dataDir;

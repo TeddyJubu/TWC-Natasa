@@ -125,20 +125,20 @@ function appointments(now: number) {
 }
 
 /** `more`: events beside the two, on the same evening (the member flows add a Coffee Connection, which takes a guest). */
-export async function startFakeCal(now = Date.now(), more: { uid: string; title: string; hours: number }[] = []): Promise<FakeCal> {
+export async function startFakeCal(now = Date.now(), more: { uid: string; title: string; hours: number; capacity?: number }[] = []): Promise<FakeCal> {
   const start = new Date(now + 3 * DAY);
   start.setUTCHours(23, 0, 0, 0);
   const host = { name: "Host", username: "twc" };
-  const event = (uid: string, title: string, hours: number): Event => {
+  const event = (uid: string, title: string, hours: number, capacity: number | null = null): Event => {
     const from = new Date(start.getTime() + hours * 3_600_000);
     return {
       uid, slug: uid, title, description: "A browser-pass event.", category: null, coverImageUrl: null,
       startTime: from.toISOString(), endTime: new Date(from.getTime() + 2 * 3_600_000).toISOString(),
-      timeZone: "America/New_York", location: "The Library", capacity: null, status: "SCHEDULED",
+      timeZone: "America/New_York", location: "The Library", capacity, status: "SCHEDULED",
       host, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [], rsvps: [],
     };
   };
-  const events = new Map<string, Event>([event("supper-club", "Supper club with a title long enough to be cut short on its chip", 0), event("reading-room", "Reading room", 1), ...more.map((e) => event(e.uid, e.title, e.hours))].map((e) => [e.uid, e]));
+  const events = new Map<string, Event>([event("supper-club", "Supper club with a title long enough to be cut short on its chip", 0), event("reading-room", "Reading room", 1), ...more.map((e) => event(e.uid, e.title, e.hours, e.capacity ?? null))].map((e) => [e.uid, e]));
   const appointment = appointments(now);
   const shown = ({ rsvps, ...e }: Event) => {
     const going = rsvps.filter((r) => r.status === "GOING").length;
@@ -182,6 +182,25 @@ export async function startFakeCal(now = Date.now(), more: { uid: string; title:
       const all = [...events.values()].filter((e) => (Date.parse(e.endTime) < at) === past).sort((a, b) => a.startTime.localeCompare(b.startTime));
       const skip = Number(url.searchParams.get("skip") ?? 0), take = Number(url.searchParams.get("take") ?? 100);
       return response.end(ok(all.slice(skip, skip + take).map(shown)));
+    }
+    // Cal's public RSVP endpoint (its web app, CAL_WEB_URL), which a visitor's RSVP is proxied to: one answer per
+    // email, kept beside the owner's list, and a 409 EVENT_FULL for a Going past the event's capacity.
+    const publicRsvp = /^\/api\/community-events\/([^/]+)\/rsvp$/.exec(url.pathname);
+    if (publicRsvp && method === "POST") {
+      const e = events.get(decodeURIComponent(publicRsvp[1]!));
+      if (!e) return notFound();
+      const body = await read(request);
+      const email = String(body.email ?? "").toLowerCase();
+      const others = e.rsvps.filter((r) => r.email !== email);
+      const going = others.filter((r) => r.status === "GOING").reduce((n, r) => n + 1 + Number(r.guests ?? 0), 0);
+      if (body.status === "GOING" && typeof e.capacity === "number" && going + 1 + Number(body.plusOnes ?? 0) > e.capacity) {
+        response.statusCode = 409;
+        return response.end(JSON.stringify({ error: "EVENT_FULL" }));
+      }
+      const uid = e.rsvps.find((r) => r.email === email)?.uid ?? randomUUID();
+      const rsvp = { id: e.rsvps.length + 1, uid, name: body.name, email, status: body.status, guests: Number(body.plusOnes ?? 0), note: body.note ?? null, createdAt: new Date().toISOString() };
+      e.rsvps = [...others, rsvp];
+      return response.end(JSON.stringify({ data: { uid, status: body.status, plusOnes: Number(body.plusOnes ?? 0) } }));
     }
     const match = /^\/v2\/community-events\/([^/]+)(\/rsvps|\/cancel)?$/.exec(url.pathname);
     const found = match ? events.get(decodeURIComponent(match[1]!)) : undefined;
