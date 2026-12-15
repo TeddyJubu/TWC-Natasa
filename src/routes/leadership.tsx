@@ -5,6 +5,7 @@ import { cn } from "@/index";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { rosterQuery, type Roster } from "@/features/roster/queries";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
+import { FilterPills } from "@/ui";
 
 const TITLE = "Leadership — The Women’s Collective";
 const DESCRIPTION = "Every constellation is led by two or three women from the neighborhood. A citywide Advisory Council helps shape where we go next.";
@@ -110,11 +111,7 @@ function LeadershipPage() {
             </div>
             <nav aria-label="Meet the team">
               <span className="twc-eyebrow">Meet the team</span>
-              <div className="twc-leadnav">
-                {Object.entries(all).map(([k, v]) => (
-                  <button key={k} type="button" aria-pressed={k === key} onClick={() => pick(k)}>{v.title}</button>
-                ))}
-              </div>
+              <FilterPills label="Teams" look="list" className="mt-2.5" value={key} onChange={pick} options={Object.entries(all).map(([value, team]) => ({ value, label: team.title }))} />
             </nav>
           </div>
         </section>

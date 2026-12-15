@@ -21,12 +21,8 @@ export function Chip({ tone = "muted", look = "status", className, children, ...
 /** What kind of thing this is, in dashed mono ("Ask", "This week", "Verified member"). */
 export const Flag = ({ className, ...rest }: React.ComponentProps<"span">) => <span {...rest} className={cn("twc-flag", className)} />;
 
-/**
- * How many wait or are new; nothing at 0, "99+" past 99. Decorative: say the number in words beside it. `inline` is a
- * number inside a sentence instead ("Please fix 3 answers"): read with it, 0 included, rolling as it changes.
- */
-export function Count({ value, tone = "ok", size = "md", inline, className }: { value: number; tone?: "ok" | "pending"; size?: "sm" | "md"; inline?: boolean; className?: string }) {
-  if (inline) return <span className={cn("ui-count--inline", className)}><Changing value={value} roll>{value}</Changing></span>;
+/** How many wait or are new; nothing at 0, "99+" past 99. Decorative: say the number in words beside it. */
+export function Count({ value, tone = "ok", size = "md", className }: { value: number; tone?: "ok" | "pending"; size?: "sm" | "md"; className?: string }) {
   if (!(value > 0)) return null;
   return (
     <span aria-hidden className={cn("ui-count", tone === "pending" && "ui-count--pending", size === "sm" && "ui-count--sm", className)}>

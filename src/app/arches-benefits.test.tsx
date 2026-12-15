@@ -78,7 +78,7 @@ describe("the arches' benefit lines", () => {
   });
 
   it("marks a line that opens with a + that nothing reads out", () => {
-    for (const summary of document.querySelectorAll(".twc-arch summary")) expect(summary.querySelectorAll(".twc-arch__cue[aria-hidden]")).toHaveLength(1);
+    for (const summary of document.querySelectorAll(".twc-arch summary")) expect(summary.querySelectorAll(".ui-disc--plus[aria-hidden]")).toHaveLength(1);
   });
 
   it("states no price and none of the prototype's claims the site doesn't keep", () => {

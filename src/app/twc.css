@@ -72,51 +72,48 @@ html:has(.app-savebar:not([inert])) { scroll-padding-bottom: var(--twc-savebar-h
 
 
 /* FAQ item: native <details name> accordion */
-.twc-faq { border-bottom: 1px solid rgb(17 17 17 / 0.15); border-radius: 6px; transition: background-color 0.5s, border-color 0.5s; interpolate-size: allow-keywords; }
-.twc-faq[open] { background: var(--color-sb-cream); border-color: transparent; }
-.twc-faq summary { list-style: none; display: flex; align-items: center; gap: 20px; padding: 26px 32px; cursor: pointer; border-radius: 6px; }
-.twc-faq summary::-webkit-details-marker { display: none; }
-.twc-faq summary:focus-visible { outline: 2px solid var(--color-sb-blue-ink); outline-offset: 2px; }
-.twc-faq__q { flex: 1; font: 700 semi-condensed 24px/1.3 var(--font-display); }
-.twc-faq__toggle { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 9999px; background: var(--color-sb-paper); box-shadow: inset 0 0 0 1px rgb(17 17 17 / 0.25); transition: rotate var(--duration-base) var(--ease-snap), background-color var(--duration-base); }
-.twc-faq[open] .twc-faq__toggle { background: var(--color-sb-ink); color: var(--color-sb-paper); box-shadow: none; rotate: 45deg; }
-.twc-faq[open] .twc-index { color: var(--color-sb-ink); }
-.twc-faq__a { padding: 0 32px 28px 72px; max-width: 60ch; }
-.twc-faq::details-content { block-size: 0; overflow: clip; transition: block-size var(--duration-slow) var(--ease-gentle), content-visibility var(--duration-slow) allow-discrete; }
-.twc-faq[open]::details-content { block-size: auto; }
-@media (max-width: 720px) { .twc-faq summary { padding: 20px 16px; gap: 12px; } .twc-faq__q { font-size: 21px; line-height: 1.3; } .twc-faq__a { padding: 0 16px 24px; } }
 
 /* Form fields, choices and notices: the component library (src/ui/field.css, input.css, choice.css, notice.css) */
 
 /* Site header (canvas .twc-header, Programme): the club lockup left, the links right, sticky on every width (owner's
    decision, 2026-12-13: the nav is always there). The menu items are set in Instrument Serif; the Join pill is the
    canvas pill (.twc-btn, Archivo). At 1100px and below it is one compact row whose links scroll sideways (below). */
-.twc-header { position: sticky; top: 0; z-index: 40; display: grid; grid-template-columns: auto 1fr; gap: var(--twc-space-24); align-items: center; padding: var(--twc-header-pad-top) var(--twc-gut, 40px) var(--twc-header-pad-bottom); background: var(--color-sb-ground); color: var(--color-sb-ink); }
+.twc-header { position: sticky; top: 0; z-index: 40; display: grid; grid-template-columns: auto 1fr; gap: var(--twc-space-24); align-items: center; padding: var(--twc-header-pad-top) var(--twc-gut, 40px) var(--twc-header-pad-bottom); color: var(--color-sb-ink); }
+/* Its ground is a panel of its own, always as tall as the full header: compact, it slides up out of the window behind a
+   hairline, so the header is seen to shrink while its height and margin switch at once. */
+.twc-header::before { content: ""; position: absolute; z-index: -1; inset: 0 0 auto; height: max(100%, var(--twc-header-full)); background: var(--color-sb-ground); box-shadow: 0 1px 0 transparent; transition: translate var(--ui-dur) var(--ui-ease), box-shadow var(--ui-dur) var(--ui-ease); }
+.twc-header--compact::before { translate: 0 calc(var(--twc-header-compact) - var(--twc-header-full)); box-shadow: 0 1px 0 var(--color-sb-ink); }
 .twc-logo { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
 .twc-header__lockup { display: block; width: auto; height: var(--twc-header-lockup); margin: 0; }
 .twc-header__mark { display: none; width: auto; height: var(--twc-header-mark); margin: 0; }
 .twc-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; font-size: 14px; }
-.twc-nav a:not(.twc-btn) { color: inherit; text-decoration: none; white-space: nowrap; font: 400 19px/1.1 var(--font-serif); letter-spacing: 0.005em; }
-.twc-nav a:not(.twc-btn):hover, .twc-nav a[aria-current="page"]:not(.twc-btn) { text-decoration: underline; text-underline-offset: 4px; }
+.twc-nav a:not(.twc-btn) { font: 400 19px/1.1 var(--font-serif); letter-spacing: 0.005em; }
 .twc-nav .twc-btn { min-height: 0; }
 /* Compact header (owner's request, 2026-11-30): once the page's first section has scrolled under the sticky header
    (AppLayout's useCompactHeader), the lockup gives way to the three-star mark and the links and pill get smaller. The
    margin keeps the full header's height in the flow (--twc-header-full, 115px; compact --twc-header-compact, 60px), so
    nothing below moves. On every width; at 1100px and below with the narrow row's heights (--twc-header-*-narrow). */
 @media (min-width: 1101px) {
-  /* Height and margin switch at once (animated, their sum would dip and the page would jump); the mark fades in. */
-  .twc-header--compact { padding-block: var(--twc-header-pad-compact); margin-bottom: calc(var(--twc-header-full) - var(--twc-header-compact)); box-shadow: 0 1px 0 var(--color-sb-ink); }
+  /* Height and margin switch at once (animated, their sum would dip and the page would jump); the mark fades in and the links settle into place. */
+  .twc-header--compact { padding-block: var(--twc-header-pad-compact); margin-bottom: calc(var(--twc-header-full) - var(--twc-header-compact)); }
   .twc-header--compact .twc-nav { gap: 6px 16px; }
   .twc-header--compact .twc-nav a:not(.twc-btn) { font-size: 17px; }
   .twc-header--compact .twc-nav .twc-btn--sm { padding: 5px 12px; font-size: 11px; }
+  .twc-header--compact .twc-nav { animation: twc-header-settle var(--ui-dur) var(--ui-ease); }
+  .twc-header--moved:not(.twc-header--compact) .twc-nav { animation: twc-header-unsettle var(--ui-dur) var(--ui-ease); }
 }
-.twc-header { transition: box-shadow 250ms var(--twc-ease); }
 .twc-header--compact .twc-header__lockup { display: none; }
-.twc-header--compact .twc-header__mark { display: block; animation: twc-header-mark-in 250ms var(--twc-ease); }
+.twc-header--compact .twc-header__mark { display: block; animation: twc-header-mark-in var(--ui-dur) var(--ui-ease); }
+/* Only a header that has shrunk before grows back; the one a page opens with is simply there. */
+.twc-header--moved:not(.twc-header--compact) .twc-header__lockup { animation: twc-header-mark-in var(--ui-dur) var(--ui-ease); }
 @keyframes twc-header-mark-in { from { opacity: 0; scale: 0.85; } }
+/* From where the links stood in the header's other height: their middle moves by half the difference. */
+@keyframes twc-header-settle { from { translate: 0 calc((var(--twc-header-full) - var(--twc-header-compact)) / 2); } }
+@keyframes twc-header-unsettle { from { translate: 0 calc((var(--twc-header-compact) - var(--twc-header-full)) / 2); } }
 @media (prefers-reduced-motion: reduce) {
-  .twc-header { transition: none; }
-  .twc-header--compact .twc-header__mark { animation: none; }
+  .twc-header::before { transition: none; }
+  .twc-header--compact .twc-nav, .twc-header--moved .twc-nav { animation-name: none; }
+  .twc-header--compact .twc-header__mark, .twc-header--moved .twc-header__lockup { animation: none; }
 }
 /* 1100px and below: one sticky row, never the screen. The lockup at its smaller size, then every link in one row that
    scrolls sideways (no menu button), right-aligned while it fits (the first link's auto margin, which an overflowing row
@@ -135,7 +132,9 @@ html:has(.app-savebar:not([inert])) { scroll-padding-bottom: var(--twc-savebar-h
   .twc-nav > * { flex: none; }
   .twc-nav > :first-child { margin-inline-start: auto; }
   .twc-nav a:not(.twc-btn) { display: inline-flex; align-items: center; min-height: var(--twc-header-row); font-size: 18px; }
-  .twc-header--compact { padding-block: var(--twc-header-pad-compact-narrow); margin-bottom: calc(var(--twc-header-full-narrow) - var(--twc-header-compact-narrow)); box-shadow: 0 1px 0 var(--color-sb-ink); }
+  .twc-header--compact { padding-block: var(--twc-header-pad-compact-narrow); margin-bottom: calc(var(--twc-header-full-narrow) - var(--twc-header-compact-narrow)); }
+  .twc-header::before { height: max(100%, var(--twc-header-full-narrow)); }
+  .twc-header--compact::before { translate: 0 calc(var(--twc-header-compact-narrow) - var(--twc-header-full-narrow)); }
   /* Wide enough (44px) at an edge with more behind it that a cut link reads as going on, and back to the row's own
      padding at each end, so the first link and the pill are never faded. A row that fits, or a browser without scroll
      timelines, keeps the padding's width. */
@@ -199,8 +198,7 @@ html:has(.app-savebar:not([inert])) { scroll-padding-bottom: var(--twc-savebar-h
 
 
 @media (prefers-reduced-motion: reduce) {
-  .twc-faq, .twc-faq__toggle, .twc-link { transition: none; }
-  .twc-faq::details-content { transition: none; }
+  .twc-link { transition: none; }
 }
 
 /* The design-system MemberCard/MemberDialog set their index line in `font-mono`; on the site that is Plex Mono. */

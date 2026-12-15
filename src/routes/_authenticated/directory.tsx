@@ -10,7 +10,6 @@ import { cn, SelectControl } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { EmptySlot, InlineError } from "@/app/layout/app-ui";
 import { fieldClass, ring, secondaryButton } from "@/app/layout/app-classes";
-import { Icon } from "@/app/layout/icons";
 import { AirShell } from "@/features/account/AirShell";
 import { matchesSearch } from "@/features/admin/format";
 import { CONSTELLATIONS, conName, type ConId } from "@/features/directory/constellations";
@@ -23,6 +22,7 @@ import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
+import { FilterPills, Pager } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/directory")({
   head: () => ({
@@ -58,9 +58,6 @@ function DirectoryPage() {
   const [page, setPage] = React.useState(0);
   const [openKey, setOpenKey] = React.useState<string | null>(null);
   const conId = React.useId();
-  // A phone's neighborhoods are one sliding row: back at "All" (Show everyone, another constellation) it starts over.
-  const hoodRow = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => { if (hood === "All" && hoodRow.current) hoodRow.current.scrollLeft = 0; }, [hood, con]);
 
   const inCon = all.filter((p) => con === "all" || p.constellation === con);
   const count = (name: string) => inCon.filter((p) => p.neighborhood === name).length;
@@ -126,13 +123,8 @@ function DirectoryPage() {
                         {CONSTELLATIONS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                       </SelectControl>
                     </div>
-                    <div ref={hoodRow} role="group" aria-label="Filter by neighborhood" className="dir-filters">
-                      {["All", ...hoods].map((name) => (
-                        <button key={name} type="button" aria-pressed={hood === name} onClick={() => filter(() => setHood(name))} className={cn("air-filter", ring)}>
-                          {name}<span>{name === "All" ? inCon.length : count(name)}</span>
-                        </button>
-                      ))}
-                    </div>
+                    <FilterPills label="Filter by neighborhood" size="xs" scrolls className="basis-full" value={hood} onChange={(name) => filter(() => setHood(name))}
+                      options={["All", ...hoods].map((name) => ({ value: name, label: name, count: name === "All" ? inCon.length : count(name) }))} />
                   </div>
 
                   {/* Announced, so a search or filter says what it found (the grid itself changes silently). */}
@@ -155,15 +147,13 @@ function DirectoryPage() {
                     </CardDeck>
                   )}
                   {pages > 1 && (
-                    <div className="dir-pager">
-                      <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Previous page" className={cn("air-icon-btn", ring)}><Icon name="arrow-left" className="size-4" /></button>
+                    <Pager label="Directory pages" atStart={page === 0} atEnd={page >= pages - 1} onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)} className="dir-pager">
                       <p>
                         <span aria-live="polite">Page {page + 1} of {pages}</span>
                         {/* On a phone the page is a row to swipe, which doesn't show how many it holds. */}
                         <small className="dir-pager-n">{sheet.length > 1 && `${page * SHEET_SIZE + 1}–`}{page * SHEET_SIZE + sheet.length} of {shown.length}</small>
                       </p>
-                      <button type="button" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} aria-label="Next page" className={cn("air-icon-btn", ring)}><Icon name="arrow-right" className="size-4" /></button>
-                    </div>
+                    </Pager>
                   )}
                 </div>
                 <DirectoryMap

@@ -13,6 +13,7 @@ import { cn } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
 import { freeUntilLine } from "@/features/membership/free-until";
 import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
+import { Disclosure, FilterPills } from "@/ui";
 
 /** A benefit's line, and the sentence it opens onto. */
 type Benefit = [line: string, sentence: React.ReactNode];
@@ -57,19 +58,6 @@ const TIERS: Tier[] = [
     ] },
 ];
 
-/** One benefit: its line, with the bands' + that turns to × while open (kept on the last word's line), then its sentence. */
-function BenefitLine({ benefit: [line, sentence] }: { benefit: Benefit }) {
-  const last = line.lastIndexOf(" ") + 1;
-  return (
-    <li>
-      <details>
-        <summary><span>{line.slice(0, last)}<span className="whitespace-nowrap">{line.slice(last)}<span className="twc-arch__cue" aria-hidden /></span></span></summary>
-        <p>{sentence}</p>
-      </details>
-    </li>
-  );
-}
-
 /** The arches section. `heading` is "h2" on a page that has its own h1 (home), "h1" where it opens the page (/membership). */
 export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
   const [yearly, setYearly] = React.useState(true); // the canvas opens on Yearly
@@ -84,11 +72,8 @@ export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
           <H id="arches-title" className="twc-h2 mt-3">Community is free to try. <i>Belonging</i> is a commitment.</H>
           {free && <p className="twc-lede mt-3">{free}</p>}
         </div>
-        <div className="twc-bill" role="group" aria-label="Billing">
-          <button type="button" aria-pressed={!yearly} onClick={() => setYearly(false)}>Monthly</button>
-          <span aria-hidden>·</span>
-          <button type="button" aria-pressed={yearly} onClick={() => setYearly(true)}>Yearly, about two months free</button>
-        </div>
+        <FilterPills label="Billing" look="words" dots value={yearly ? "year" : "month"} onChange={(next) => setYearly(next === "year")}
+          options={[{ value: "month", label: "Monthly" }, { value: "year", label: "Yearly, about two months free" }]} />
       </div>
       <div className="twc-arch-row">
         {TIERS.map((t) => (
@@ -98,7 +83,7 @@ export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
             <span className="twc-arch__k">{t.k}</span>
             <p className="twc-arch__amt">{t.p[i]}</p>
             <p className="twc-arch__per">{t.s[i]}</p>
-            <ul>{t.f.map((b) => <BenefitLine key={b[0]} benefit={b} />)}</ul>
+            <ul>{t.f.map(([line, sentence]) => <li key={line}><Disclosure look="line" label={line}><p>{sentence}</p></Disclosure></li>)}</ul>
             {t.plan
               ? <JoinButton plan={t.plan} className={t.feat ? "twc-btn--on-cobalt" : "twc-btn--outline"}>{t.cta}</JoinButton>
               : <a href="#letter" className="twc-btn twc-btn--outline">{t.cta}</a>}

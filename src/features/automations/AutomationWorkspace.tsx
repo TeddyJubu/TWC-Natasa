@@ -5,14 +5,13 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { cn } from "@/index";
 import { askConfirm } from "@/app/layout/confirm";
 import { useFormBar } from "@/app/layout/form-bar";
 import { usePhone } from "@/app/layout/narrow";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { Card, InlineError, Toggle } from "@/app/layout/app-ui";
-import { dangerButton, fieldClass, linkClass, mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { dangerButton, fieldClass, linkClass, mainButton, secondaryButton } from "@/app/layout/app-classes";
 import { Icon } from "@/app/layout/icons";
 import { errorMessage } from "@/features/account/helpers";
 import { LIMITS, NODE_LABELS, TRIGGERS, nextOf, problems as problemsOf, type GraphNode, type Port, type TriggerKind } from "./graph";
@@ -27,6 +26,7 @@ import { RunsTab } from "./Runs";
 import { CountLine, StatusChip } from "./StatusChip";
 import { useTouch } from "./touch";
 import type { Automation } from "./types";
+import { Tab, TabList, TabPanel, Tabs } from "@/ui";
 
 const TAB_LABEL: Record<AutomationTab, string> = { build: "Build", runs: "Runs", settings: "Settings" };
 
@@ -222,7 +222,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   React.useEffect(() => { if (gone) void navigate({ to: "/admin/$section", params: { section: "automations" } }); }, [gone, navigate]);
 
   const panel = (value: AutomationTab, children: React.ReactNode) => (
-    <TabsPanel value={value} keepMounted id={`automation-panel-${value}`} className="flex flex-col gap-6">{children}</TabsPanel>
+    <TabPanel value={value} keepMounted id={`automation-panel-${value}`} className="flex flex-col gap-6">{children}</TabPanel>
   );
   const zoomBy = (factor: number) => { if (zoomer.current) say(`Zoom ${Math.round(zoomer.current.by(factor) * 100)}%.`); };
   /** The chosen arrow's two steps, while it is there. */
@@ -287,15 +287,10 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
       {phone && isOn && <p className={meta}>{LIVE_SAVE}</p>}
       {!phone && saveRow}
 
-      <Tabs value={current} onValueChange={(next) => { if (next) select(next as AutomationTab); }} className="contents">
-        <TabsList aria-label="Automation" className="flex w-fit gap-1 rounded-full bg-app p-1 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
-          {AUTOMATION_TABS.map((t) => (
-            <TabsTab key={t} value={t} id={`automation-tab-${t}`}
-              className={cn("min-h-11 rounded-full px-4.5 text-[15px] transition-colors duration-150 motion-reduce:transition-none", t === current ? "bg-ink text-app" : "text-ink hover:bg-app-sunken", ring)}>
-              {TAB_LABEL[t]}
-            </TabsTab>
-          ))}
-        </TabsList>
+      <Tabs value={current} onChange={select} className="contents">
+        <TabList label="Automation">
+          {AUTOMATION_TABS.map((t) => <Tab key={t} value={t} id={`automation-tab-${t}`}>{TAB_LABEL[t]}</Tab>)}
+        </TabList>
 
         {panel("build", (
           <div className="flex flex-col gap-5" onKeyDown={onKeys}>

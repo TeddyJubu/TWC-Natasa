@@ -1,0 +1,36 @@
+/* Pager, ArrowButton, BackLink, BackButton, Breadcrumb, SkipLink (src/ui/pager.tsx). */
+@layer components {
+.ui-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ui-pager--arrows { justify-content: flex-end; gap: 14px; }
+.ui-pager__at { min-width: 0; font-variant-numeric: tabular-nums; }
+/* The end of the list: there, but spent. Its words and edge fade, never the whole of it: whoever pressed it there still needs a focus ring at 3:1. */
+.ui-arrow[aria-disabled="true"], .ui-pager .twc-btn[aria-disabled="true"] { --spent: color-mix(in srgb, var(--color-sb-ink) calc(var(--ui-disabled) * 100%), transparent); --btn-fg: var(--spent); opacity: 1; color: var(--spent); cursor: default; }
+.ui-arrow[aria-disabled="true"] { box-shadow: inset 0 0 0 var(--ui-border) var(--spent); }
+.ui-arrow[aria-disabled="true"]:is(:hover, :active) { background: none; scale: none; }
+.ui-arrow[aria-disabled="true"]:is(:hover, :active) svg { translate: none; }
+
+.ui-back { display: inline-flex; align-items: center; gap: 6px; width: fit-content; min-height: var(--ui-control-h); border-radius: 2px; color: var(--color-sb-muted); font-size: 14px; text-decoration: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: color var(--ui-dur-fast) var(--ui-ease); }
+.ui-back svg { flex: none; transition: translate var(--ui-dur) var(--ui-ease); }
+.ui-back--caps { color: var(--color-sb-ink); font: 400 12px/16px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; }
+.ui-back--caps svg { width: 14px; height: 14px; }
+@media (hover: hover) {
+  .ui-back:hover { color: var(--color-sb-ink); text-decoration: underline; text-underline-offset: 4px; }
+  .ui-back:hover svg { translate: calc(-1 * var(--ui-nudge)) 0; }
+}
+.ui-back:active svg { translate: calc(-2 * var(--ui-nudge)) 0; transition-duration: var(--ui-dur-press); }
+.ui-back:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 4px; }
+
+.ui-crumbs { color: var(--color-sb-muted); font: 400 12px/16px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; }
+.ui-crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ui-crumbs a { display: inline-flex; align-items: center; min-height: var(--ui-control-h); border-radius: 2px; color: var(--color-sb-blue-ink); text-underline-offset: 4px; }
+@media (hover: hover) { .ui-crumbs a:hover { text-decoration: underline; } }
+.ui-crumbs a:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 4px; }
+
+.ui-skip { position: fixed; z-index: 50; top: 16px; left: 16px; display: inline-flex; align-items: center; min-height: var(--ui-control-h); padding: 0 20px; border-radius: var(--ui-radius-control); background: var(--ui-fill); color: var(--color-sb-paper); text-decoration: none; outline: 2px solid var(--color-sb-blue-ink); outline-offset: 2px; transition: translate var(--ui-dur) var(--ui-ease), opacity var(--ui-dur-fast) linear; }
+.ui-skip:not(:focus) { translate: 0 -200%; opacity: 0; pointer-events: none; transition: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-back svg { transition: none; translate: none !important; }
+  .ui-skip { transition: opacity var(--ui-dur-fast) linear; }
+}
+}

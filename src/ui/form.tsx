@@ -3,8 +3,8 @@
 import * as React from "react";
 import { cn } from "@/index";
 import { Changing } from "./change";
-import { Count } from "./chip";
 import { Notice } from "./notice";
+import { Steps } from "./steps";
 
 /** A form's one-line failure, announced, its words in wine: "That email and password don’t match." */
 export function FormAlert({ className, ...props }: Omit<React.ComponentProps<typeof Notice>, "tone" | "title" | "icon" | "action" | "onDismiss">) {
@@ -16,7 +16,7 @@ export type SummaryError = { key: string; question: React.ReactNode; message: Re
 export function ErrorSummary({ errors, onGo, ref, id, className }: { errors: SummaryError[]; onGo: (targetId: string) => void; ref?: React.Ref<HTMLDivElement>; id?: string; className?: string }) {
   if (!errors.length) return null;
   return (
-    <Notice ref={ref} id={id} tabIndex={-1} role="alert" tone="danger" titleAs="h3" title={<>Please fix <Count inline value={errors.length} /> {errors.length === 1 ? "answer" : "answers"} before sending</>} className={className ?? "scroll-mt-28 outline-none"}>
+    <Notice ref={ref} id={id} tabIndex={-1} role="alert" tone="danger" titleAs="h3" title={<>Please fix <Changing value={errors.length} roll>{errors.length}</Changing> {errors.length === 1 ? "answer" : "answers"} before sending</>} className={className ?? "scroll-mt-28 outline-none"}>
       <ul className="ui-summary">
         {errors.map(({ key, question, message, targetId }) => (
           <li key={key}>
@@ -58,16 +58,12 @@ export function StepProgress({ steps, step, label, count, fix }: {
           {count && <p className={cn("twc-fmono whitespace-nowrap", fix && "max-sm:hidden")}>{count}</p>}
           {fix && (
             <a href={fix.href} onClick={(event) => { event.preventDefault(); fix.onClick(); }} className="twc-hit text-[13px] font-medium text-sb-danger underline underline-offset-2">
-              <Count inline value={fix.count} /> to fix
+              <Changing value={fix.count} roll>{fix.count}</Changing> to fix
             </a>
           )}
         </div>
       </div>
-      <ol aria-label={label} className="ui-steps">
-        {steps.map((each, i) => (
-          <li key={each} aria-current={i + 1 === step ? "step" : undefined} data-reached={i < step || undefined}><span className="sr-only">{i + 1}. {each}</span></li>
-        ))}
-      </ol>
+      <Steps label={label} names={steps} step={step} className="mt-2" />
     </div>
   );
 }

@@ -1,0 +1,9 @@
+/* Steps (src/ui/steps.tsx): each part fills from the left as she comes to it, and empties the same way back. */
+@layer components {
+.ui-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.ui-steps > li { position: relative; height: 6px; background: color-mix(in srgb, var(--color-sb-ink) 15%, transparent); }
+.ui-steps > li::before { content: ""; position: absolute; inset: 0; background: var(--ui-fill); scale: 0 1; transform-origin: left; transition: scale var(--ui-dur) var(--ui-ease); }
+.ui-steps > li[data-past]::before { scale: 1 1; }
+@media (prefers-reduced-motion: reduce) { .ui-steps > li::before { scale: none; opacity: 0; transition: opacity var(--ui-dur-fast) linear; } .ui-steps > li[data-past]::before { scale: none; opacity: 1; } }
+@media (forced-colors: active) { .ui-steps > li { border: 1px solid; } .ui-steps > li::before { background: Highlight; forced-color-adjust: none; } }
+}

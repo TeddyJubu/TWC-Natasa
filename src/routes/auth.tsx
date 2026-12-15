@@ -1,5 +1,4 @@
 import * as React from "react";
-import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { getAuthClient } from "@/app/auth-client";
@@ -12,6 +11,7 @@ import { SecondFactorStep } from "@/features/auth/SecondFactor";
 import { signInNext } from "@/app/same-site-path";
 import { FormAlert, Notice } from "@/ui";
 import { previewOn } from "@/app/site-preview";
+import { Tab, TabList, TabPanels, Tabs } from "@/ui";
 
 type Mode = "signin" | "signup" | "forgot";
 const MODES: readonly string[] = ["signin", "signup", "forgot"];
@@ -299,17 +299,14 @@ function AuthPage() {
     <AuthFrame>
       <div className={authCard}>
         {showTabs && (
-          <Tabs value={mode} onValueChange={(next) => { if (next) setMode(next as typeof mode); }}>
-            <TabsList aria-label="Log in or create an account" className="flex gap-2">
-              {TABS.map(([m, label]) => (
-                <TabsTab key={m} value={m} id={`tab-${m}`} aria-controls="auth-panel" className="twc-ftab">
-                  {label}
-                </TabsTab>
-              ))}
-            </TabsList>
+          <Tabs value={mode} onChange={setMode}>
+            <TabList label="Log in or create an account" look="outline">
+              {TABS.map(([m, label]) => <Tab key={m} value={m} id={`tab-${m}`} controls="auth-panel">{label}</Tab>)}
+            </TabList>
           </Tabs>
         )}
 
+        <TabPanels on={mode}>
         <div id="auth-panel" role={showTabs ? "tabpanel" : undefined} aria-labelledby={showTabs ? `tab-${mode}` : undefined} className="flex flex-col gap-[18px]">
           <div className="flex flex-col gap-3 pt-2">
             <p className={authEyebrow}>{copy.script}</p>
@@ -362,6 +359,7 @@ function AuthPage() {
             <Link to="/join" className={slink}>Not a member yet? Apply</Link>
           </p>
         </div>
+        </TabPanels>
       </div>
     </AuthFrame>
   );

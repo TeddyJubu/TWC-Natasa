@@ -18,8 +18,6 @@
 
 /* Count: it lands when the first one arrives, and its number rolls when more do */
 .ui-count { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; min-width: 24px; height: 20px; padding: 0 6px; overflow: hidden; border-radius: var(--ui-radius-control); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 600 12px/20px var(--font-sans); font-variant-numeric: tabular-nums; animation: ui-mark-in var(--ui-dur) var(--ui-spring); }
-.ui-count--inline { font-variant-numeric: tabular-nums; text-decoration: inherit; }
-.ui-count--inline > .ui-changing { text-decoration: inherit; }
 .ui-count--sm { min-width: 18px; height: 18px; padding: 0 4px; font-size: 11px; line-height: 18px; }
 .ui-count--pending { background: var(--color-app-pending); color: var(--color-sb-ink); box-shadow: inset 0 0 0 1px var(--color-sb-ink); }
 
@@ -27,7 +25,7 @@
 .ui-stat { display: flex; align-items: baseline; gap: 8px; margin: 0; }
 .ui-stat__n { font: 400 56px/0.9 var(--font-serif); letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--color-sb-ink); }
 
-.ui-changing { display: inline-flex; align-items: center; gap: inherit; animation: ui-arrive var(--ui-dur) var(--ui-ease); }
+.ui-changing { display: inline-flex; align-items: center; gap: inherit; text-decoration: inherit; /* a link's underline goes under it too */ animation: ui-arrive var(--ui-dur) var(--ui-ease); }
 .ui-changing[data-roll] { display: inline-block; animation-name: ui-roll; }
 .ui-changing[data-roll="up"] { --ui-roll-from: 45%; }
 .ui-changing[data-roll="down"] { --ui-roll-from: -45%; }
