@@ -21,7 +21,7 @@ import {
   type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventAccess, type EventAccessKind, type EventMode, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
 } from "./types";
 import {
-  Button, ButtonLink, ConfirmDialog, CopyButton, Field, FileButton, type FilterOption, FilterPills, FormAlert, Input, Pager, QueryGate, Select, Table, Textarea, useToast,
+  Button, ButtonLink, ConfirmDialog, CopyButton, Field, FileButton, type FilterOption, FilterPills, FormAlert, Input, Notice, Pager, QueryGate, Select, Table, Textarea, useToast,
 } from "@/ui";
 
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
@@ -49,12 +49,6 @@ function useFirstInvalid() {
     if (refusals) form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
   }, [refusals]);
   return { form, refused: () => setRefusals((n) => n + 1) };
-}
-
-/** Something waiting on the admin, in the pending colour: a draft to publish, a spot to fill, a change to look at. */
-function PendingNote({ alert, className, children }: { alert?: boolean; className?: string; children: React.ReactNode }) {
-  // `bg-app-pending` as a class too: a Card's rows keep the side padding of a child that wears its own ground.
-  return <div role={alert ? "alert" : "status"} className={cn("twc-pending-note bg-app-pending", className)}>{children}</div>;
 }
 
 /** A date on two lines that never break inside: the day over its times, or the start over the end when it runs past midnight. */
@@ -449,9 +443,9 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
           {d.rsvpPlace === "luma" && text("lumaId", "Luma embed code", "Optional. Paste Luma’s embed code or event ID (evt-…) and people can answer without leaving the page.")}
           {d.visibility === "members" && <p className="text-sm">Anyone with the {RSVP_PLACE_NAME[d.rsvpPlace]} link can open it there: it doesn’t know who is a member.</p>}
           {event && !event.rsvp && event.goingCount + event.maybeCount + (event.waiting ?? 0) > 0 && (
-            <PendingNote className="text-sm">
+            <Notice tone="pending" className="text-sm">
               {event.goingCount} going, {event.maybeCount} maybe and {event.waiting ?? 0} on the waitlist already answered here. Nothing is moved or deleted, and they aren’t told: ask them to RSVP on {RSVP_PLACE_NAME[d.rsvpPlace]}.
-            </PendingNote>
+            </Notice>
           )}
         </>
       )}
@@ -460,10 +454,9 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
           stops it right above. `bg-`: a Card's rows take the side padding off a form's direct children without one. */}
       <div className="flex flex-col items-start gap-5 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-5 max-sm:gap-3 max-sm:border-t max-sm:border-ink max-sm:bg-sb-ground max-sm:px-5 max-sm:py-4">
         {moved && (
-          <PendingNote alert className="w-full">
+          <Notice tone="pending" role="alert" className="w-full" action={<Button variant="outline" size="compact" onClick={loadLatest}>Load the latest</Button>}>
             <p className="text-sm"><strong>This event changed since you opened it.</strong> What you typed is still here, and saving it would undo that change. Copy anything you want to keep, then load the latest.</p>
-            <Button variant="outline" size="compact" onClick={loadLatest}>Load the latest</Button>
-          </PendingNote>
+          </Notice>
         )}
         {save.isError && !moved && <FormAlert className="w-full">{messageOf(save.error)}</FormAlert>}
         <Button type="submit" busy={save.isPending} busyLabel="Saving…" disabled={moved}>{event ? "Save changes" : d.visibility === "draft" ? "Save draft" : "Create and publish"}</Button>
@@ -524,14 +517,15 @@ export function PublishBar({ event, business }: { event: AdminCalEvent; business
   });
   if (event.visibility !== "draft" || event.status === "CANCELLED") return null;
   return (
-    <PendingNote>
-      <p className="text-sm"><strong>Not published.</strong> It isn’t on the calendar or in search, and only admins can open it.</p>
+    <Notice tone="pending" action={
       <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
         <Button variant="outline" size="compact" busy={publish.isPending && publish.variables === "members"} busyLabel="Publishing…" disabled={publish.isPending && publish.variables !== "members"} onClick={() => publish.mutate("members")}>Publish to members only</Button>
         <Button busy={publish.isPending && publish.variables === "public"} busyLabel="Publishing…" disabled={publish.isPending && publish.variables !== "public"} onClick={() => publish.mutate("public")}>Publish</Button>
       </div>
+    }>
+      <p className="text-sm"><strong>Not published.</strong> It isn’t on the calendar or in search, and only admins can open it.</p>
       {publish.isError && <FormAlert className="w-full">{messageOf(publish.error)}</FormAlert>}
-    </PendingNote>
+    </Notice>
   );
 }
 
@@ -693,9 +687,9 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
   return (
     <Card title="Waitlist" subtitle={rows.length ? `${rows.length} waiting, first come first` : "Nobody is waiting"}>
       {rows.length > 0 && spotForWaitlist({ ...event, waiting: rows.length }) && (
-        <PendingNote className="mx-4 mt-3 text-sm max-sm:mx-0">
+        <Notice tone="pending" className="mx-4 mt-3 text-sm max-sm:mx-0">
           {event.spotsLeft === 1 ? "A spot is open." : `${event.spotsLeft} spots are open.`} Add the first in line as going, then let her know.
-        </PendingNote>
+        </Notice>
       )}
       {add.isError && <FormAlert className="mx-4 mt-3">{messageOf(add.error)}</FormAlert>}
       <QueryGate query={list} what="the waitlist" problem={messageOf(list.error)}>{!rows.length ? <Nothing narrow={narrow}>When the event is full, people can join the waitlist from its page.</Nothing>

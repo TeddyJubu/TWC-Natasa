@@ -2,6 +2,9 @@
 @layer components {
 .twc-notice { display: flex; flex-direction: column; gap: 6px; padding: 18px 20px; border-radius: var(--twc-radius-flag); background: var(--color-sb-cream); color: var(--color-sb-ink); }
 .twc-notice--mint { background: var(--color-sb-lime); }
+/* Waiting on someone: the pending chip's butter, with the pending count's hairline so it holds its edge on cream. */
+.twc-notice--pending { background: var(--color-sb-butter); box-shadow: inset 0 0 0 1px var(--color-sb-ink); }
+.air .twc-notice--pending { background: var(--color-app-pending); }
 .twc-notice--danger { background: var(--color-sb-paper); box-shadow: inset 0 0 0 1.5px var(--color-sb-wine); }
 .twc-notice__title { font: 700 18px/1.3 var(--font-display); }
 .app-ground .twc-notice__title { font: 400 20px/1.1 var(--font-serif); letter-spacing: -0.01em; }
@@ -15,6 +18,9 @@
 .twc-notice__body { display: flex; flex: 1 1 12rem; flex-direction: column; gap: 4px; min-width: 0; }
 .twc-notice__x { margin: -8px -10px -8px 0; }
 .twc-notice__x svg { width: 16px; height: 16px; }
+/* The close's hover is a shade of the notice's own ground: the usual cream tint is the info notice's ground itself. */
+@media (hover: hover) { .twc-notice > .twc-notice__x:hover:not(:disabled) { background: color-mix(in srgb, var(--color-sb-ink) 9%, transparent); } }
+.twc-notice > .twc-notice__x:active:not(:disabled) { background: color-mix(in srgb, var(--color-sb-ink) 14%, transparent); }
 .ui-load-error { font-size: 14px; }
 .ui-load-error > .twc-btn { min-width: 108px; } /* "Trying…" takes the room of "Try again", so the words never rewrap */
 /* Phones: the close stays in the corner and the action goes under the words, in line with them */
