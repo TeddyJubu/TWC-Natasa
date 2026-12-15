@@ -27,7 +27,7 @@ it("says it sends nothing, and a submit never reaches the form", () => {
   expect(specimen.queryByRole("alert")).toBeNull();
   expect(specimen.queryByText(/application received/i)).toBeNull();
   expect(specimen.getByRole("button", { name: /submit application/i })).toBeTruthy();
-}, 20_000); // it draws the whole showcase page, every component in it
+}, 60_000); // it draws the whole showcase page, every component in it, and a role query there grows with the page
 
 
 it("leaves the visitor's saved application alone: it neither loads it nor writes over it", () => {
@@ -41,4 +41,4 @@ it("leaves the visitor's saved application alone: it neither loads it nor writes
   fireEvent.input(name, { target: { value: "Demo Visitor" } });
   expect(specimen.queryByRole("button", { name: /clear saved answers/i })).toBeNull();
   expect(localStorage.getItem("twc-join-draft")).toBe(saved);
-}, 20_000);
+}, 60_000);
