@@ -5,7 +5,7 @@ import { LIMITS, emptyGraph, nextOf, parseGraph, problems, type Graph } from "./
 import {
   HISTORY_LIMIT, NODE_H, NODE_W, STEP_KINDS, addStep, boundsOf, clampPoint, connect, disconnect, freeSpot, joinRefusal, moveBy, moveNode,
   newId, nodeAt, nodeName, outline, portAnchor, readingOrder, record, redo, removeNode, replacePresent, sameGraph, setConfig, startHistory,
-  summary, targetsFor, undo, wirePath, arrowTip, arrowPath,
+  summary, targetsFor, undo, wirePath, arrowTip, arrowPath, ZOOM_MAX, ZOOM_MIN, clampZoom, fitZoom, roomOf,
 } from "./edit";
 
 /** parseGraph reads it back as it is: nothing dropped, nothing moved, nothing refused. */
@@ -242,6 +242,14 @@ describe("geometry", () => {
     expect(nodeAt(g, { x: 81, y: 81 })?.id).toBe("trigger");
     expect(nodeAt(g, { x: 3999, y: 2999 })).toBeUndefined();
     expect(boundsOf(emptyGraph())).toEqual({ x: 80, y: 80, width: NODE_W, height: NODE_H });
+    // A finger lets go near a card, on the dot at its top: `slack` takes that miss, and no further.
+    expect(nodeAt(g, { x: 200, y: 70 })).toBeUndefined();
+    expect(nodeAt(g, { x: 200, y: 70 }, 12)?.id).toBe("trigger");
+    expect(nodeAt(g, { x: 200, y: 67 }, 12)).toBeUndefined();
+    // Between two cards the nearer takes it, whichever was drawn last.
+    const pair: Graph = { nodes: ["a", "b"].map((id, i) => ({ id, kind: "wait" as const, x: i * (NODE_W + 40), y: 0, config: { amount: 1, unit: "days" as const } })), edges: [] };
+    expect(nodeAt(pair, { x: NODE_W + 6, y: 20 }, 48)?.id).toBe("a");
+    expect(nodeAt(pair, { x: NODE_W + 34, y: 20 }, 48)?.id).toBe("b");
   });
 
   it("two graphs that say the same thing are the same, whatever their key order", () => {
@@ -303,5 +311,24 @@ describe("undo and redo", () => {
       valid(g);
       expect(problems(g).some((p) => p.message.includes("loop"))).toBe(false);
     }
+  });
+});
+
+describe("a finger's canvas", () => {
+  const two = moveNode(sample(), "condition-1", { x: 800, y: 1000 });
+  it("Fit zooms out until every card shows with its margin, and never larger than life", () => {
+    const b = boundsOf(two);
+    const z = fitZoom(two, 358, 414, 20);
+    expect(b.width * z).toBeLessThanOrEqual(318.01);
+    expect(b.height * z).toBeLessThanOrEqual(374.01);
+    expect(fitZoom(emptyGraph(), 358, 414, 20)).toBe(1);
+    expect(fitZoom(moveNode(two, "condition-1", { x: 3600, y: 2800 }), 288, 318, 20)).toBe(ZOOM_MIN);
+    expect([clampZoom(9), clampZoom(0)]).toEqual([ZOOM_MAX, ZOOM_MIN]);
+  });
+  it("opens only as far as the cards and room for one more, never past the canvas", () => {
+    const b = boundsOf(two);
+    const room = roomOf(two);
+    expect([room.width - b.x - b.width, room.height - b.y - b.height]).toEqual([120, 120]);
+    expect(roomOf(moveNode(two, "condition-1", { x: LIMITS.width, y: LIMITS.height }))).toEqual({ width: LIMITS.width, height: LIMITS.height });
   });
 });
