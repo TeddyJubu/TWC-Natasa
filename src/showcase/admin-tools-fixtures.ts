@@ -136,7 +136,7 @@ export const EVE_TALK: ChatMessage[] = [
 
 export const PROPOSAL: Proposal = {
   id: "p1", label: "Change the start time", area: "Events", notifies: true, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z",
-  target: "Thursday supper", rows: [{ label: "Starts", before: "6:30 pm", after: "7:00 pm" }], emails: "The 18 members going get an email", notes: [], seen: "s1",
+  target: "Thursday supper", rows: [{ label: "Starts", before: "6:30 pm", after: "7:00 pm" }], emails: "18 people: everyone Going or Maybe, and everyone on its waitlist, with the new time, place or joining details", notes: [], seen: "s1",
 };
 export const LINK_NOTICE: ChatNotice = { text: "Here’s the one-time sign-in link. It works once, for 15 minutes.", url: "https://club.example.test/once/7f3a" };
 export const ERROR_NOTICE: ChatNotice = { text: "That change didn’t go through: the event was edited since. Ask again to see it as it is now.", error: true };

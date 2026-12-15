@@ -37,6 +37,11 @@
   .twc-btn--quiet { --btn-bg: transparent; --btn-fg: var(--btn-quiet-fg, var(--color-sb-blue-ink)); --btn-line: transparent; --btn-bg-hover: transparent; --btn-fg-hover: var(--color-sb-ink); --btn-line-hover: transparent; padding-inline: 0; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
   .twc-btn--danger.twc-btn--quiet { --btn-quiet-fg: var(--color-sb-wine); }
 }
+/* From 641px `danger-quiet` is the outline pill in wine, filling only under the pointer: one per row of a long list, it
+   mustn't shout as loud as the row's main action. A confirm it opens keeps the filled wine pill. */
+@media (min-width: 641px) {
+  .twc-btn--danger.twc-btn--quiet { --btn-bg: transparent; --btn-fg: var(--color-sb-wine); --btn-line: currentColor; --btn-fg-hover: #fff; --btn-line-hover: var(--btn-bg-hover); --btn-bg-hover: var(--color-sb-wine); }
+}
 
 /* Sizes: `--sm` is the canvas's small pill in tracked capitals (still 44px tall), `--compact` the signed-in tools' 36px one */
 .twc-btn--sm { padding: 7px 14px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }

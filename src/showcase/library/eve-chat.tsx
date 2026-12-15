@@ -19,12 +19,16 @@ function Chat({ messages = [], running = false, proposals = [], busy = null, not
       <div className="eve-root h-full">
         <React.Suspense fallback={<Loading className="p-4">Opening Eve…</Loading>}>
           <ChatView messages={messages} isRunning={running} threadError={error} proposals={proposals} busyId={busy} notice={notice} undos={undos}
-            draft={draft} setDraft={setDraft} onSend={setDraft} onStop={() => {}} onClose={() => {}} onDecide={() => {}} onUndo={() => {}} />
+            draft={draft} setDraft={setDraft} onSend={setDraft} onStop={() => {}} onClose={() => {}} onDecide={() => {}} onUndo={() => {}}
+            logRef={toNewest} />
         </React.Suspense>
       </div>
     </div>
   );
 }
+
+/** The conversation opens at its newest, as the dock's does when a card arrives, so a card's Confirm is in view. */
+const toNewest = (log: HTMLDivElement | null) => { if (log) log.scrollTop = log.scrollHeight; };
 
 const asked = EVE_TALK.slice(0, 3);
 const entry: Entry = {

@@ -20,7 +20,9 @@ export function Stage({ title, on = "public", className, children }: { title: st
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-2">
       <h3 className="text-sm text-ink-muted">{title}</h3>
-      <div data-stage={title} className={cn("min-w-0 p-5 sm:p-8", on === "app" ? "app-ground air" : "twc-page", on === "ink" && "bg-sb-ink", on === "cobalt" && "bg-sb-cobalt", "flex flex-wrap items-start gap-x-8 gap-y-6", className)}>{children}</div>
+      <div data-stage={title} className={cn("min-w-0 p-5 sm:p-8", on === "app" ? "app-ground air" : "twc-page", on === "ink" && "bg-sb-ink", on === "cobalt" && "bg-sb-cobalt",
+        // State names in paper on the dark fields: inherited ink at 60% is grey on cobalt and lost on ink.
+        (on === "ink" || on === "cobalt") && "[&_.lib-caption]:text-sb-paper [&_.lib-caption]:opacity-85", "flex flex-wrap items-start gap-x-8 gap-y-6", className)}>{children}</div>
     </section>
   );
 }
@@ -30,7 +32,7 @@ export function State({ name, className, children }: { name: string; className?:
   return (
     <div data-state-name={name} className={cn("flex min-w-0 flex-col items-start gap-2", className)}>
       {children}
-      <span className="font-plex text-[11px] opacity-60">{name}</span>
+      <span className="lib-caption font-plex text-[11px] opacity-60">{name}</span>
     </div>
   );
 }

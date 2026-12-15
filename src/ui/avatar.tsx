@@ -19,7 +19,7 @@ export function Avatar({ name, src, size = "lg", tone, className, children }: {
 export function Portrait({ name, src, tone, className, children }: { name: string; src?: string | null; tone?: "stone"; className?: string; children?: React.ReactNode }) {
   return (
     <span aria-hidden className={cn("ui-portrait", tone && `ui-portrait--${tone}`, className)}>
-      {initials(name)}<Img src={src} alt="" loading="lazy" />{children}
+      <span className="ui-portrait__initials">{initials(name)}</span><Img src={src} alt="" loading="lazy" />{children}
     </span>
   );
 }
