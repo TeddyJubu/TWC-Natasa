@@ -58,7 +58,7 @@ export function WhereCard({ editor, userId, hood, approved, avatar, hoodList }: 
                 {work && <small>{work}</small>}
               </div>
               <div aria-hidden className="air-map-pulse" />
-              <div aria-hidden className="air-map-face">{initials(card.full_name)}<Img src={avatar} alt="" /></div>
+              <div aria-hidden className="air-map-face">{initials(card.full_name)}<Img src={avatar} alt="" className="absolute inset-0" /></div>
             </div>
             <p aria-hidden className="air-map-hood"><Icon name="map-pin" className="size-3" />{hood} · {place.zip}</p>
           </NeighborhoodMap>
