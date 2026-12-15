@@ -3,12 +3,11 @@
 // linkified, no HTML is rendered and no remote image loads.
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { cn } from "@/index";
-import { Avatar, DisclosureMark, Menu, MenuItem, MenuPanel, MenuTrigger } from "@/ui";
-import { fieldClass, linkClass, primaryButton, ring } from "@/app/layout/app-classes";
-import { InlineError } from "@/app/layout/app-ui";
-import { Icon, type IconName } from "@/app/layout/icons";
+import {
+  Avatar, Button, DisclosureMark, Field, FormAlert, Icon, IconButton, LoadError, Loading, Menu, MenuItem, MenuPanel, MenuTrigger, TextAnchor, TextButton,
+  Textarea, Toggle, type IconName,
+} from "@/ui";
 import { postedAgo, postedAt } from "@/features/feed/format";
 import { mailThreadQuery, useChangeMail, useReplyMail, type MailAction, type MailDetail, type MailSummary } from "./queries";
 import { errorWords, sentWords } from "./words";
@@ -22,7 +21,6 @@ import type { Source } from "./drafts";
 export type Draft = { draft: string; setDraft: (text: string) => void; clearDraft: (sent: string) => void };
 
 const size = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
-const iconButton = cn("grid size-11 place-items-center lg:shrink-0 rounded-full text-ink hover:bg-air-tint disabled:opacity-50 lg:size-9", ring);
 
 export function MailReader({ id, row, draftFor, onForward, onClose }: {
   id: string; row: MailSummary | undefined; draftFor: (key: string) => Draft;
@@ -40,8 +38,8 @@ export function MailReader({ id, row, draftFor, onForward, onClose }: {
   }, [thread.data, qc]);
   if (thread.data === undefined) {
     return thread.isError
-      ? <InlineError message={errorWords(thread.error)} onRetry={() => thread.refetch()} />
-      : <p role="status" className="px-5 py-6 text-sm text-app-muted">Opening the conversation…</p>;
+      ? <LoadError message={errorWords(thread.error)} onRetry={() => thread.refetch()} className="m-4" />
+      : <Loading className="px-5 py-6">Opening the conversation…</Loading>;
   }
   return <Conversation key={thread.data.threadId} id={id} messages={thread.data.messages} subject={thread.data.subject} link={thread.data.link}
     draft={draftFor(thread.data.threadId)} onForward={onForward} onClose={onClose} />;
@@ -64,6 +62,9 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
   const canReply = place === "mail" && !!latest.replyTo;
   const canAll = canReply && latest.replyAllCc.length > 0;
   const run = (action: MailAction, then?: () => void) => act.mutate({ id, action, thread: true }, { onSuccess: then });
+  // While one change is on its way the bar waits: the pressed button turns, the rest wait with it, and none loses the focus.
+  const working = act.isPending ? act.variables?.action : undefined;
+  const bar = (action: MailAction) => ({ busy: working === action, waiting: act.isPending, onClick: () => run(action) });
   const replyWith = (everyone: boolean) => { setAll(everyone); box.current?.focus(); };
   const head = person(latest.from);
   const toThem = latest.sent && !latest.inbox;
@@ -72,22 +73,22 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
       <div className="flex flex-wrap items-center gap-0.5 border-b border-air-rule px-3 py-1.5 max-lg:-mx-3.5 max-lg:flex-nowrap max-lg:gap-0 max-lg:border-0 max-lg:px-0">
         {place === "mail" && (
           inbox
-            ? <ActionButton icon="archive" label="Archive" busy={act.isPending} onClick={() => run("archive")} />
-            : <ActionButton icon="inbox" label="Move to inbox" busy={act.isPending} onClick={() => run("inbox")} />
+            ? <ActionButton icon="archive" label="Archive" {...bar("archive")} />
+            : <ActionButton icon="inbox" label="Move to inbox" {...bar("inbox")} />
         )}
         {place === "trash"
-          ? <ActionButton icon="undo" label="Restore" busy={act.isPending} onClick={() => run("untrash")} />
-          : <ActionButton icon="trash" label="Trash" busy={act.isPending} onClick={() => run("trash")} />}
+          ? <ActionButton icon="undo" label="Restore" {...bar("untrash")} />
+          : <ActionButton icon="trash" label="Trash" {...bar("trash")} />}
         {place === "mail" && (
-          <ActionButton icon="star" label={starred ? "Unstar" : "Star"} pressed={starred} busy={act.isPending} onClick={() => run(starred ? "unstar" : "star")} />
+          <ActionButton icon="star" label={starred ? "Unstar" : "Star"} pressed={starred} {...bar(starred ? "unstar" : "star")} />
         )}
-        {!narrow && <ActionButton icon="mail" label="Mark unread" busy={act.isPending} onClick={() => run("unread", onClose)} />}
+        {!narrow && <ActionButton icon="mail" label="Mark unread" {...bar("unread")} onClick={() => run("unread", onClose)} />}
         <span aria-hidden className="mx-1 h-6 w-px bg-air-rule max-lg:hidden" />
         {canReply && <ActionButton icon="reply" label="Reply" onClick={() => replyWith(false)} />}
         {canAll && <ActionButton icon="reply-all" label="Reply all" onClick={() => replyWith(true)} />}
         {place === "mail" && <ActionButton icon="forward" label="Forward" onClick={() => onForward(subject, messages.map(({ id: m, from, at, replyFrom }) => ({ id: m, from, at, sendsAs: replyFrom })))} />}
         <Menu>
-          <MenuTrigger aria-label="More" title="More" className={cn(iconButton, "ml-auto")}><Icon name="ellipsis" className="size-4.5" /></MenuTrigger>
+          <MenuTrigger render={<IconButton label="More" look="plain" className="ml-auto"><Icon name="ellipsis" className="size-4.5" /></IconButton>} />
           <MenuPanel>
             {narrow && <MenuItem value="unread" icon="mail" onSelect={() => run("unread", onClose)}>Mark unread</MenuItem>}
             {place === "spam"
@@ -97,7 +98,7 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
           </MenuPanel>
         </Menu>
       </div>
-      {act.isError && <p role="alert" className="border-b border-air-rule px-5 py-2.5 text-sm text-danger">{errorWords(act.error)}</p>}
+      {act.isError && <FormAlert className="border-b border-air-rule px-5 py-2.5 max-lg:px-0">{errorWords(act.error)}</FormAlert>}
       <header className="flex items-start gap-3 border-b border-air-rule px-5 py-4 max-lg:border-t max-lg:px-0">
         <Avatar size="md" name={toThem ? person(latest.to).name : head.name} className="max-md:hidden" />
         <div className="min-w-0 flex-1">
@@ -117,11 +118,11 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 px-5 py-4 max-lg:px-0 lg:overflow-y-auto">
         {earlier.length > 0 && (
-          <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded((open) => !open)}
-            className={cn("inline-flex min-h-11 items-center gap-2 self-start rounded-full pr-3 text-sm font-semibold text-app-muted hover:text-ink lg:min-h-8", ring)}>
+          <TextButton look="quiet" aria-expanded={unfolded} onClick={() => setUnfolded((open) => !open)}
+            className="inline-flex min-h-11 items-center gap-2 self-start text-sm font-semibold lg:min-h-8">
             <DisclosureMark />
             {earlier.length} earlier {earlier.length === 1 ? "message" : "messages"}
-          </button>
+          </TextButton>
         )}
         {unfolded && earlier.map((m) => <Message key={m.id} message={m} boxed />)}
         <Message message={latest} />
@@ -131,11 +132,12 @@ function Conversation({ id, messages, subject, link, draft, onForward, onClose }
   );
 }
 
-function ActionButton({ icon, label, pressed, busy, onClick }: { icon: IconName; label: string; pressed?: boolean; busy?: boolean; onClick: () => void }) {
+/** One of the bar's actions. `waiting`: another one's change is on its way; `busy`: this one's. */
+function ActionButton({ icon, label, pressed, busy, waiting, onClick }: { icon: IconName; label: string; pressed?: boolean; busy?: boolean; waiting?: boolean; onClick: () => void }) {
   return (
-    <button type="button" aria-label={label} title={label} aria-pressed={pressed} disabled={busy} onClick={onClick} className={iconButton}>
+    <IconButton label={label} look="plain" aria-pressed={pressed} busy={busy} aria-disabled={waiting || undefined} onClick={waiting ? undefined : onClick}>
       <Icon name={icon} className={cn("size-4.5", pressed && "fill-current")} />
-    </button>
+    </IconButton>
   );
 }
 
@@ -163,7 +165,7 @@ function Message({ message: m, boxed }: { message: MailDetail; boxed?: boolean }
           {m.files.map((f) => (
             <li key={f.part} className="inline-flex items-center gap-1.5 border border-air-line px-3 py-1.5 text-sm">
               <Icon name="paperclip" className="size-3.5 text-app-muted" />
-              <a href={`/api/gmail/attachment/${encodeURIComponent(m.id)}/${encodeURIComponent(f.part)}`} download className={linkClass}>{f.name}</a>
+              <TextAnchor href={`/api/gmail/attachment/${encodeURIComponent(m.id)}/${encodeURIComponent(f.part)}`} download className="text-sm">{f.name}</TextAnchor>
               <span className="text-xs whitespace-nowrap text-app-muted">({size(f.size)})</span>
             </li>
           ))}
@@ -190,6 +192,7 @@ function ReplyBox({ latest, all, setAll, box, draft: text, setDraft: setText, cl
 } & Draft) {
   const reply = useReplyMail();
   const fieldId = `mail-reply-${latest.id}`;
+  const sent = !!reply.data && !text && !reply.isPending;
   return (
     <form className="flex shrink-0 flex-col gap-2 border-t border-air-rule bg-air-paper px-4 py-3" onSubmit={(e) => {
       e.preventDefault();
@@ -197,29 +200,28 @@ function ReplyBox({ latest, all, setAll, box, draft: text, setDraft: setText, cl
       // form with it) before the send settles, and the sent words must not wait there to be sent again.
       reply.mutateAsync({ id: latest.id, text, all }).then(() => clearDraft(text), () => undefined);
     }}>
-      <label htmlFor={fieldId} className="text-[13px] wrap-anywhere text-app-muted">
-        Reply to <span className="font-semibold text-ink">{latest.replyTo}</span> from <span className="inline-block max-w-full font-semibold text-ink"><ClubMark address={latest.replyFrom} className="inline size-4 align-[-3px]" /> {latest.replyFrom}</span>
-      </label>
-      {all && <p id={`${fieldId}-cc`} className="-mt-1 text-[13px] wrap-anywhere text-app-muted">Cc: <span className="text-ink">{latest.replyAllCc.join(", ")}</span></p>}
-      <textarea ref={box} id={fieldId} value={text} rows={3} maxLength={10_000} onChange={(e) => setText(e.currentTarget.value)}
-        aria-describedby={all ? `${fieldId}-cc` : undefined} placeholder="Write your reply…"
-        className={cn(fieldClass, "max-h-48 min-h-20 resize-y")} />
-      {reply.isError && <p role="alert" className="text-sm text-danger">{errorWords(reply.error)}</p>}
-      {reply.data && !text && <p role="status" className="text-sm text-app-muted">{sentWords(reply.data)}</p>}
+      <Field id={fieldId} label={
+        <span className="text-[13px] font-normal wrap-anywhere text-app-muted">
+          Reply to <span className="font-semibold text-ink">{latest.replyTo}</span> from <span className="inline-block max-w-full font-semibold text-ink"><ClubMark address={latest.replyFrom} className="inline size-4 align-[-3px]" /> {latest.replyFrom}</span>
+        </span>
+      }>
+        {(control) => (
+          <>
+            {all && <p id={`${fieldId}-cc`} className="-mt-1 text-[13px] wrap-anywhere text-app-muted">Cc: <span className="text-ink">{latest.replyAllCc.join(", ")}</span></p>}
+            <Textarea ref={box} {...control} aria-describedby={all ? `${fieldId}-cc` : undefined} value={text} rows={3} maxLength={10_000}
+              onChange={(e) => setText(e.currentTarget.value)} placeholder="Write your reply…" className="max-h-48 min-h-20 resize-y" />
+          </>
+        )}
+      </Field>
+      {reply.isError && <FormAlert>{errorWords(reply.error)}</FormAlert>}
+      {sent && <p role="status" className="text-sm text-app-muted">{sentWords(reply.data)}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         {setAll
-          ? (
-            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-ink lg:min-h-0">
-              <Switch checked={all} onCheckedChange={setAll} className="relative h-5.5 w-9.5 shrink-0 rounded-full bg-ink/30 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-app-accent data-checked:bg-ink motion-reduce:transition-none">
-                <SwitchThumb className="absolute top-0.75 left-0.75 size-4 rounded-full bg-app transition-transform duration-300 ease-snap data-checked:translate-x-4 motion-reduce:transition-none" />
-              </Switch>
-              Reply all
-            </label>
-          )
+          ? <Toggle compact label="Reply all" checked={all} onCheckedChange={setAll} className="min-h-11 lg:min-h-0" />
           : <span className="twc-hint">It goes out as “{senderName(latest.replyFrom)}”, in the same conversation, and lands in Gmail’s Sent.</span>}
-        <button type="submit" className={primaryButton} disabled={reply.isPending || !text.trim()}>
-          <Icon name="send" className="size-4" />{reply.isPending ? "Sending…" : "Send"}
-        </button>
+        <Button type="submit" size="compact" busy={reply.isPending} busyLabel="Sending…" done={sent} disabled={!text.trim() && !reply.isPending}>
+          {!sent && <Icon name="send" className="size-4" />}{sent ? "Sent" : "Send"}
+        </Button>
       </div>
     </form>
   );

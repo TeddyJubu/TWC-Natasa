@@ -5,12 +5,13 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
-import { cn, SelectControl } from "@/index";
-import { Avatar, BackButton, Changing, DialogPresence, Drawer, Menu, MenuChoice, MenuPanel, MenuRadioGroup, MenuTrigger, Tab, TabList, TabPanel, Tabs } from "@/ui";
-import { linkClass, primaryButton, ring } from "@/app/layout/app-classes";
-import { InlineError } from "@/app/layout/app-ui";
+import { cn } from "@/index";
+import {
+  Avatar, BackButton, Button, Count, DialogPresence, Drawer, Empty, FormAlert, Icon, IconButton, Menu, MenuChoice, MenuPanel, MenuRadioGroup, MenuTrigger,
+  Notice, QueryGate, SearchField, Select, Tab, TabList, TabPanel, Tabs, TextButton, Changing, type IconName,
+} from "@/ui";
+import { ring } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
-import { Icon, type IconName } from "@/app/layout/icons";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { postedAgo, postedAt } from "@/features/feed/format";
 import {
@@ -88,7 +89,7 @@ export function MailPanel() {
     clearDraft: (sent) => setDrafts((all) => (all[key] === sent ? { ...all, [key]: "" } : all)),
   });
   const state: MailState = {
-    view, show, typed, q, order, address, openId,
+    view, show, typed, q, order, address, openId, searching: typed.trim() !== q || (!!q && overview.isFetching),
     pickView: (next) => { setView(next); setOpenId(null); },
     pickAddress: (next) => { setAddress(next); setOpenId(null); },
     setShow, setTyped, search: () => setQ(typed.trim()), setOrder, open: setOpenId,
@@ -104,20 +105,12 @@ export function MailPanel() {
   };
   return (
     <section id="mail" aria-label="Mail" className="flex flex-col gap-3">
-      {outcome && <p role="status" className="text-sm text-ink">{outcome}</p>}
-      {data === undefined
-        ? overview.isError
-          ? <InlineError message={errorWords(overview.error)} onRetry={() => overview.refetch()} />
-          : <p role="status" className="py-4 text-sm text-app-muted">Loading mail…</p>
-        : !data.connected
-          ? <Connect overview={data} />
-          : (
-            <>
-              <Connection overview={data} />
-              {overview.isError && <InlineError message={errorWords(overview.error)} onRetry={() => overview.refetch()} />}
-              <MailApp overview={data} state={state} />
-            </>
-          )}
+      {outcome && <Notice role="status" icon="mail">{outcome}</Notice>}
+      <QueryGate query={overview} what="mail" problem={overview.isError ? errorWords(overview.error) : undefined}>
+        {(mail) => !mail.connected
+          ? <Connect overview={mail} />
+          : <><Connection overview={mail} /><MailApp overview={mail} state={state} /></>}
+      </QueryGate>
       <DialogPresence when={compose}>
         {(what) => (
           <ComposeDialog key={draftKey(what)} what={what} senders={data?.senders ?? []} kept={kept[draftKey(what)]} onDirty={setEditing} onClose={(keep) => {
@@ -140,6 +133,8 @@ export function MailPanel() {
 /** `address`: the one club address the list is narrowed to, "" for all of them. */
 type MailState = {
   view: MailView; show: Show; typed: string; q: string; order: MailOrder; address: string; openId: string | null;
+  /** A search typed and not yet answered. */
+  searching: boolean;
   pickView: (view: MailView) => void; pickAddress: (address: string) => void; setShow: (show: Show) => void; setTyped: (typed: string) => void; search: () => void;
   setOrder: (order: MailOrder) => void; open: (id: string | null) => void; compose: () => void;
   forward: (subject: string, messages: Source[]) => void; draftFor: (key: string) => Draft;
@@ -153,8 +148,8 @@ function Connect({ overview }: { overview: MailOverview }) {
         ? `Gmail is disconnected (the permission was removed, or the Google password changed). Connect ${overview.account} again to see the club’s mail here.`
         : `Connect ${overview.account} to see the club’s mail here. Only mail to or from the club’s addresses ever reaches this site.`}</p>
       <p className="twc-hint">Google asks the account’s owner to sign in and allow it; it says the app isn’t verified (it is the club’s own). Choose Advanced, then continue.</p>
-      {connect.isError && <p role="alert" className="text-sm text-danger">{errorWords(connect.error)}</p>}
-      <div><button type="button" className={primaryButton} disabled={connect.isPending} onClick={() => connect.mutate()}>{connect.isPending ? "Opening Google…" : "Connect Gmail"}</button></div>
+      {connect.isError && <FormAlert>{errorWords(connect.error)}</FormAlert>}
+      <div><Button size="compact" busy={connect.isPending} busyLabel="Opening Google…" onClick={() => connect.mutate()}>Connect Gmail</Button></div>
     </div>
   );
 }
@@ -180,10 +175,11 @@ function Disconnect() {
   const disconnect = useDisconnectGmail();
   return (
     <>
-      <button type="button" className={cn(linkClass, "inline-flex min-h-11 items-center lg:min-h-0")} disabled={disconnect.isPending} onClick={() => {
+      <TextButton className="inline-flex min-h-11 items-center lg:min-h-0" aria-disabled={disconnect.isPending || undefined} aria-busy={disconnect.isPending || undefined} onClick={() => {
+        if (disconnect.isPending) return;
         void askConfirm("Disconnect Gmail? The site stops reading the club’s mail and forgets what it kept. Gmail itself keeps everything.", "Disconnect", true)
           .then((yes) => { if (yes) disconnect.mutate(); });
-      }}>Disconnect Gmail</button>
+      }}>{disconnect.isPending ? "Disconnecting…" : "Disconnect Gmail"}</TextButton>
       {disconnect.isError && <span role="alert" className="text-danger">{errorWords(disconnect.error)}</span>}
     </>
   );
@@ -216,7 +212,7 @@ function MailApp({ overview, state }: { overview: MailOverview; state: MailState
       </div>
     );
   }
-  const reading = reader ?? <Empty icon="mail" title="No message selected" line="Choose a conversation to read it here." />;
+  const reading = reader ?? <Nothing icon="mail" title="No message selected" line="Choose a conversation to read it here." />;
   return (
     <div ref={fit} className={fitted}>
       <Resizable autoSaveId="twc-admin-mail" className="h-full">
@@ -246,12 +242,11 @@ function BackRow({ label, onBack }: { label: string; onBack: () => void }) {
   );
 }
 
-function Empty({ icon, title, line }: { icon: IconName; title: string; line: string }) {
+/** A pane with nothing in it: the library's empty box, in the middle of the pane. */
+function Nothing({ icon, title, line }: { icon: IconName; title: string; line: string }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-12 text-center">
-      <Icon name={icon} className="size-9 text-air-line" />
-      <p className="text-sm font-semibold text-ink">{title}</p>
-      <p className="text-[13px] text-app-muted">{line}</p>
+    <div className="flex flex-1 items-center justify-center px-6 py-12 max-lg:px-0 max-lg:py-6">
+      <Empty icon={icon} title={title} className="w-full max-w-sm">{line}</Empty>
     </div>
   );
 }
@@ -260,10 +255,9 @@ function MailboxNav({ overview, state, onPicked }: { overview: MailOverview; sta
   return (
     <div className="flex flex-col">
       <div className="p-3 group-data-[collapsed]/nav:px-2">
-        <button type="button" onClick={() => { onPicked?.(); state.compose(); }} title="Compose"
-          className={cn(primaryButton, "w-full min-h-11 lg:min-h-9 group-data-[collapsed]/nav:px-0")}>
+        <Button size="compact" onClick={() => { onPicked?.(); state.compose(); }} title="Compose" className="w-full group-data-[collapsed]/nav:px-0">
           <Icon name="square-pen" className="size-4" /><span className="group-data-[collapsed]/nav:sr-only">Compose</span>
-        </button>
+        </Button>
       </div>
       <p aria-hidden className="air-lbl border-t border-air-rule px-4 pt-3 group-data-[collapsed]/nav:invisible">Mailboxes</p>
       <nav aria-label="Mailboxes">
@@ -292,8 +286,8 @@ function BoxButton({ box, count, here, onPick }: { box: (typeof BOXES)[number]; 
       <Icon name={box.icon} className="size-4" />
       <span className="flex-1 truncate group-data-[collapsed]/nav:sr-only">{box.label}</span>
       {unread > 0 && (
-        <span className="text-xs font-semibold text-ink tabular-nums group-data-[collapsed]/nav:sr-only">
-          <span aria-hidden><Changing value={unread} roll>{unread}</Changing></span><span className="sr-only">, {unread} unread</span>
+        <span className="group-data-[collapsed]/nav:sr-only">
+          <Count value={unread} size="sm" /><span className="sr-only">, {unread} unread</span>
         </span>
       )}
     </button>
@@ -306,7 +300,7 @@ function MailboxDrawer({ overview, state }: { overview: MailOverview; state: Mai
   return (
     <Drawer
       open={open} onOpenChange={setOpen} label="Mailboxes" closeLabel="Close mailboxes" head={<p className="font-display text-2xl/none">Mail</p>}
-      trigger={<button type="button" aria-label="Mailboxes" className={cn("grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-air-tint", ring)}><Icon name="menu" className="size-5" /></button>}
+      trigger={<IconButton label="Mailboxes" look="plain"><Icon name="menu" className="size-5" /></IconButton>}
     >
       <MailboxNav overview={overview} state={state} onPicked={() => setOpen(false)} />
       {narrow && (
@@ -335,12 +329,9 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
         </TabList>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b border-air-rule px-4 py-3 max-lg:px-0">
-        <form role="search" className="relative min-w-28 flex-1 max-lg:min-w-36 max-sm:grow-[99]" onSubmit={(e) => { e.preventDefault(); state.search(); }}>
-          <label htmlFor="mail-search" className="sr-only">Search the club’s mail</label>
-          <Icon name="search" className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-app-muted" />
-          <input id="mail-search" type="search" value={state.typed} maxLength={200} autoComplete="off" placeholder="Search mail"
-            onChange={(e) => state.setTyped(e.currentTarget.value)}
-            className={cn("h-11 w-full rounded-full bg-air-paper pr-3 pl-9.5 text-base text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] placeholder:text-app-muted lg:h-9 lg:pr-4 lg:pl-10 lg:text-sm", ring)} />
+        <form role="search" className="min-w-28 flex-1 max-lg:min-w-36 max-sm:grow-[99]" onSubmit={(e) => { e.preventDefault(); state.search(); }}>
+          <SearchField id="mail-search" aria-label="Search the club’s mail" compact value={state.typed} onValue={state.setTyped} busy={state.searching}
+            maxLength={200} placeholder="Search mail" />
         </form>
         <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:grow">
           {overview.club.length > 1 && <AddressPicker club={overview.club} address={state.address} onPick={state.pickAddress} />}
@@ -356,12 +347,12 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
 /** Narrows the list to one of the club's addresses (its mail: that address in From, To or Cc), or shows them all. */
 function AddressPicker({ club, address, onPick }: { club: readonly string[]; address: string; onPick: (address: string) => void }) {
   return (
-    <SelectControl aria-label="Club address" value={address || ALL_ADDRESSES} onValueChange={(next) => onPick(next === ALL_ADDRESSES ? "" : next)}
+    <Select compact aria-label="Club address" value={address || ALL_ADDRESSES} onValueChange={(next) => onPick(next === ALL_ADDRESSES ? "" : next)}
       icon={(a) => (a === ALL_ADDRESSES ? null : <ClubMark address={a} />)}
-      className={cn("h-11 max-w-48 min-w-0 shrink-0 rounded-full max-sm:max-w-none max-sm:shrink max-sm:grow max-sm:justify-between bg-air-paper px-4 text-[13px] font-semibold text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] hover:bg-air-tint lg:h-9 [&>span]:min-w-0 [&>span]:truncate", ring)}>
+      className="w-auto max-w-48 min-w-0 shrink-0 max-sm:max-w-none max-sm:shrink max-sm:grow">
       <option value={ALL_ADDRESSES}>All addresses</option>
       {club.map((a) => <option key={a} value={a}>{shortAddress(a, club)}</option>)}
-    </SelectControl>
+    </Select>
   );
 }
 const ALL_ADDRESSES = "all";
@@ -370,9 +361,7 @@ function SortMenu({ order, onOrder }: { order: MailOrder; onOrder: (order: MailO
   const label = ORDERS.find((o) => o.value === order)!.label;
   return (
     <Menu>
-      <MenuTrigger aria-label={`Sort: ${label}`} title="Sort" className={cn("grid size-11 shrink-0 place-items-center rounded-full text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] hover:bg-air-tint lg:size-9", ring)}>
-        <Icon name="arrow-up-down" className="size-4" />
-      </MenuTrigger>
+      <MenuTrigger render={<IconButton label={`Sort: ${label}`} title="Sort"><Icon name="arrow-up-down" className="size-4" /></IconButton>} />
       <MenuPanel>
         <MenuRadioGroup value={order} onValueChange={(next) => onOrder(next as MailOrder)}>
           {ORDERS.map((o) => <MenuChoice key={o.value} value={o.value}>{o.label}</MenuChoice>)}
@@ -396,7 +385,7 @@ function MailList({ overview, state, focusRow }: { overview: MailOverview; state
     list.current?.querySelector<HTMLButtonElement>(`button[data-row="${CSS.escape(id)}"]`)?.focus();
   }, [focusRow]);
   if (rows.length === 0) {
-    return <Empty icon="inbox" title="No messages" line={state.q ? `Nothing here matches “${state.q}”.` : overview.fetching ? "Still bringing the mail in from Gmail…" : state.address ? `Nothing for ${state.address} here.` : state.show === "unread" ? "Nothing unread here." : "This mailbox is empty."} />;
+    return <Nothing icon="inbox" title="No messages" line={state.q ? `Nothing here matches “${state.q}”.` : overview.fetching ? "Still bringing the mail in from Gmail…" : state.address ? `Nothing for ${state.address} here.` : state.show === "unread" ? "Nothing unread here." : "This mailbox is empty."} />;
   }
   const move = (e: React.KeyboardEvent) => {
     const buttons = [...(list.current?.querySelectorAll<HTMLButtonElement>("button[data-row]") ?? [])];
@@ -416,7 +405,7 @@ function MailList({ overview, state, focusRow }: { overview: MailOverview; state
             onStar={m.spam || m.trash ? undefined : () => star.mutate({ id: m.id, action: m.starred ? "unstar" : "star", thread: true })} />
         ))}
       </ul>
-      {star.isError && <p role="alert" className="px-4 py-3 text-sm text-danger">{errorWords(star.error)}</p>}
+      {star.isError && <FormAlert className="px-4 py-3 max-lg:px-0">{errorWords(star.error)}</FormAlert>}
       {overview.more && (
         <p className="border-t border-air-rule px-4 py-4 text-[13px] text-app-muted">
           {state.order === "oldest" ? `Showing the oldest ${rows.length}. Search to find newer mail.` : `Showing the newest ${rows.length}. Search to find older mail.`}
@@ -455,10 +444,10 @@ function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar
         </span>
       </button>
       {onStar && (
-        <button type="button" tabIndex={-1} aria-label="Star" aria-pressed={m.starred} onClick={onStar} title={m.starred ? "Unstar" : "Star"}
-          className={cn("absolute top-1.5 right-1.5 grid size-11 place-items-center rounded-full hover:bg-air-sky max-lg:-right-3.5 lg:size-9", m.starred ? "text-ink" : "text-app-muted", ring)}>
+        <IconButton label="Star" look="plain" tabIndex={-1} aria-pressed={m.starred} onClick={onStar} title={m.starred ? "Unstar" : "Star"}
+          className="absolute top-1.5 right-1.5 max-lg:-right-3.5">
           <Icon name="star" className={cn("size-4", m.starred && "fill-current")} />
-        </button>
+        </IconButton>
       )}
     </li>
   );

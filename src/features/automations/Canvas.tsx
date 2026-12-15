@@ -15,7 +15,7 @@
 // its stars), read by twc-automations.css; the arrows are SVG geometry (path data), not style.
 import * as React from "react";
 import { cn } from "@/index";
-import { Icon } from "@/app/layout/icons";
+import { Button, Icon } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
 import { LIMITS, NODE_LABELS, PORT_LABELS, portsOf, type Graph, type GraphNode, type Port } from "./graph";
 import {
@@ -384,7 +384,7 @@ export function Canvas(props: CanvasProps) {
       <div role="group" aria-label="Add a step" className="aut-palette">
         <span className="twc-eyebrow mr-1">Add a step</span>
         {STEP_KINDS.map((kind) => (
-          <button key={kind} type="button" className={cn("aut-tile", ring)} aria-label={`Add ${NODE_LABELS[kind]}`}
+          <Button key={kind} variant="outline" className="aut-tile" aria-label={`Add ${NODE_LABELS[kind]}`}
             title="Press to add, or drag onto the canvas"
             onPointerDown={(e) => {
               if (e.button !== 0) return;
@@ -394,7 +394,7 @@ export function Canvas(props: CanvasProps) {
             {...pointer}
             onClick={() => { if (skipClick.current) { skipClick.current = false; return; } props.onAdd(kind); }}>
             <Icon name={KIND_ICON[kind]} className="size-4" />{NODE_LABELS[kind]}
-          </button>
+          </Button>
         ))}
       </div>
       <div>

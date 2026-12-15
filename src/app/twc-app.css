@@ -475,8 +475,9 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-entry li .air-entry-b { padding-top: 4px; }
   .air-entry-act { margin-top: 2px; }
   .air-thread { margin: 4px 0 12px; }
-  /* 44px round trash buttons, their icon on the post's edge and their circle in the space around it. */
-  .air-icon-btn--sm { width: 44px; height: 44px; margin: -11px -14px -11px 0; }
+  /* A post's, a reply's and a weekly answer's 44px trash button: its icon on the post's edge and its circle in the space
+     around it. Only there: a row of plain icon buttons elsewhere (mail's toolbar) would overlap its neighbour's reach. */
+  .air-entry .air-icon-btn--sm { width: 44px; height: 44px; margin: -11px -14px -11px 0; }
   /* The composer: Photo and the kinds spread over one line, Post under them; a photo is a row, its description beside it. */
   .air-compose-foot { gap: 8px 12px; }
   .air-kinds { flex: 1; flex-wrap: nowrap; justify-content: space-evenly; gap: 0; }

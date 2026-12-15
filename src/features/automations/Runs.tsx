@@ -5,13 +5,12 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { askConfirm } from "@/app/layout/confirm";
-import { Card, Chip, InlineError, type ChipTone } from "@/app/layout/app-ui";
-import { fieldClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { Card } from "@/app/layout/app-ui";
 import { errorMessage } from "@/features/account/helpers";
 import { nodeById, nodeName, type Choice } from "./edit";
 import { automationRunsQuery, memberChoicesQuery, useEnrollMembers, useStopRun } from "./queries";
 import type { Automation, AutomationRun, RunStatus } from "./types";
-import { Changing, Pager } from "@/ui";
+import { Button, Changing, Checkbox, Chip, Empty, Field, FormAlert, LoadError, Loading, Pager, QueryGate, SearchField, type ChipTone } from "@/ui";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const pad = "px-5 sm:px-7";
@@ -30,7 +29,10 @@ const OUTCOME: Record<string, string> = {
 /** A moment in the club's own time (New York), short. */
 const when = (ms: number) => new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
 
-function RunRow({ run, automation, neighborhoods, onStop, stopping }: { run: AutomationRun; automation: Automation; neighborhoods: readonly Choice[]; onStop: () => void; stopping: boolean }) {
+/** `stopping`: this run's Stop is on its way; `waiting`: another one's is. */
+function RunRow({ run, automation, neighborhoods, onStop, stopping, waiting }: {
+  run: AutomationRun; automation: Automation; neighborhoods: readonly Choice[]; onStop: () => void; stopping: boolean; waiting: boolean;
+}) {
   // A run's node ids are those of the version it started on; a step since removed is said so.
   const stepName = (id: string | null) => {
     const node = nodeById(automation.graph, id);
@@ -42,7 +44,7 @@ function RunRow({ run, automation, neighborhoods, onStop, stopping }: { run: Aut
         <p className="min-w-0 flex-1 text-[15px] font-medium text-ink">{run.member}</p>
         <Chip tone={RUN_TONE[run.status]}>{RUN_WORD[run.status]}</Chip>
         {run.status === "waiting" && (
-          <button type="button" className={secondaryButton} disabled={stopping} onClick={onStop}>Stop<span className="sr-only"> {run.member}’s run</span></button>
+          <Button variant="outline" size="compact" busy={stopping} busyLabel="Stopping…" disabled={waiting} onClick={onStop}>Stop<span className="sr-only"> {run.member}’s run</span></Button>
         )}
       </div>
       <p className={meta}>
@@ -93,39 +95,34 @@ function AddMembers({ automation }: { automation: Automation }) {
         onSubmit={(e) => { e.preventDefault(); setStarted(null); setSearch(q.trim()); }}>
         {/* The kit takes the side padding off a row's children here, so the fields sit one level in: Search keeps its own. */}
         <div className={cn(pad, "flex flex-wrap items-end gap-2 py-4")}>
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <label htmlFor={id} className="text-sm font-medium text-ink">Name</label>
-          <input id={id} type="search" value={q} autoComplete="off" onChange={(e) => setQ(e.currentTarget.value)} className={cn(fieldClass, "max-w-100")} aria-describedby={`${id}-hint`} />
-        </div>
-        <button type="submit" className={secondaryButton} disabled={q.trim().length < 2}>Search</button>
-        <p id={`${id}-hint`} className={cn(meta, "w-full")}>At least two letters. Only approved members are found.</p>
+        <Field id={id} label="Name" className="min-w-0 flex-1">
+          <SearchField value={q} onValue={setQ} busy={search.length >= 2 && found.isFetching} aria-describedby={`${id}-hint`} className="max-w-100" />
+        </Field>
+        <Button type="submit" variant="outline" size="compact" disabled={q.trim().length < 2}>Search</Button>
+        <p id={`${id}-hint`} className="twc-hint w-full">At least two letters. Only approved members are found.</p>
         </div>
       </form>
       {search.length >= 2 && (
-        found.isError ? <InlineError message="We couldn’t search the members right now." onRetry={() => found.refetch()} />
-          : found.data === undefined ? <p role="status" className={cn(pad, meta, "py-3")}>Searching…</p>
+        found.isError ? <LoadError message="We couldn’t search the members right now." onRetry={() => found.refetch()} className="mx-5 sm:mx-7" />
+          : found.data === undefined ? <Loading className={cn(pad, "py-3")}>Searching…</Loading>
           : found.data.length === 0 ? <p role="status" className={cn(pad, meta, "py-3")}>No approved member matches “{search}”.</p>
           : (
             <fieldset className={cn(pad, "flex flex-col gap-1 py-3")}>
               <legend className="sr-only">Members found</legend>
               {found.data.map((m) => (
-                <label key={m.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px] text-ink">
-                  <input type="checkbox" className="size-4.5" checked={chosen.has(m.id)} disabled={full && !chosen.has(m.id)}
-                    aria-describedby={full ? `${id}-full` : undefined} onChange={(e) => toggle(m.id, m.name, e.currentTarget.checked)} />
-                  {m.name}
-                </label>
+                <Checkbox key={m.id} label={m.name} checked={chosen.has(m.id)} disabled={full && !chosen.has(m.id)}
+                  aria-describedby={full ? `${id}-full` : undefined} onChange={(e) => toggle(m.id, m.name, e.currentTarget.checked)} />
               ))}
             </fieldset>
           )
       )}
       <div className={cn(pad, "flex flex-wrap items-center gap-3 py-4")}>
-        <button type="button" className={primaryButton} disabled={chosen.size === 0 || enroll.isPending}
-          onClick={() => void add()}>
+        <Button size="compact" busy={enroll.isPending} busyLabel="Adding…" disabled={chosen.size === 0 && !enroll.isPending} onClick={() => void add()}>
           {chosen.size === 1 ? "Add 1 member" : `Add ${chosen.size} members`}
-        </button>
+        </Button>
         {chosen.size > 0 && <p className={meta}>{[...chosen.values()].join(", ")}</p>}
         {full && <p id={`${id}-full`} className="w-full text-sm text-ink">You can add at most {ADD_MAX} members at a time. Add these, then search for more.</p>}
-        {enroll.isError ? <p role="alert" className="text-sm text-danger">{errorMessage(enroll.error)}</p>
+        {enroll.isError ? <FormAlert>{errorMessage(enroll.error)}</FormAlert>
           : started !== null && <p role="status" className="text-sm text-app-muted">{started === 1 ? "Started 1 run." : `Started ${started} runs.`}</p>}
       </div>
     </Card>
@@ -147,22 +144,25 @@ export function RunsTab({ automation, neighborhoods }: { automation: Automation;
         ? <AddMembers automation={automation} />
         : <p className={cn(meta, "text-[15px]")}>This automation starts only for members you add here. Switch it on in Settings to add them.</p>)}
       <Card title="Runs" subtitle={runs.data ? `${runs.data.total === 1 ? "1 run" : `${runs.data.total} runs`}, newest first.` : "Each member on her way through, newest first."}>
-        {runs.data === undefined
-          ? runs.isError
-            ? <InlineError message="We couldn’t load the runs right now." onRetry={() => runs.refetch()} />
-            : <p role="status" className={cn(pad, meta, "py-4")}>Loading runs…</p>
-          : runs.data.runs.length === 0
-            ? <p className={cn(pad, "py-6 text-[15px] text-app-muted")}>
-                {automation.status === "on" ? (manual ? "No runs yet. Add members above to start some." : "No runs yet. One starts for each member when its trigger happens.") : "No runs yet. Runs start once it’s switched on."}
-              </p>
+        <QueryGate query={runs} what="runs" problem={runs.data === undefined ? "We couldn’t load the runs right now." : undefined}>
+          {(data) => data.runs.length === 0
+            ? (
+              <div className={cn(pad, "py-5")}>
+                <Empty icon="workflow">
+                  {automation.status === "on" ? (manual ? "No runs yet. Add members above to start some." : "No runs yet. One starts for each member when its trigger happens.") : "No runs yet. Runs start once it’s switched on."}
+                </Empty>
+              </div>
+            )
             : (
               <ul aria-label="Runs" className="divide-y divide-app-rule">
-                {runs.data.runs.map((run) => (
-                  <RunRow key={run.id} run={run} automation={automation} neighborhoods={neighborhoods} stopping={stop.isPending} onStop={() => void confirmStop(run)} />
-                ))}
+                {data.runs.map((run) => {
+                  const mine = stop.isPending && stop.variables === run.id;
+                  return <RunRow key={run.id} run={run} automation={automation} neighborhoods={neighborhoods} stopping={mine} waiting={stop.isPending && !mine} onStop={() => void confirmStop(run)} />;
+                })}
               </ul>
             )}
-        {stop.isError && <p role="alert" className={cn(pad, "py-3 text-sm text-danger")}>{errorMessage(stop.error)}</p>}
+        </QueryGate>
+        {stop.isError && <FormAlert className={cn(pad, "py-3")}>{errorMessage(stop.error)}</FormAlert>}
         {runs.data && pages > 1 && (
           <Pager label="Runs pages" prev="Newer" next="Older" atStart={page <= 1} atEnd={page >= pages} onPrev={() => setPage((p) => p - 1)} onNext={() => setPage((p) => p + 1)} className={cn(pad, "py-4")}>
             <p className={meta}>Page <Changing value={page} roll>{page}</Changing> of {pages}</p>
