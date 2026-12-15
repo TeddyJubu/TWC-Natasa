@@ -147,7 +147,10 @@ test("inbox: a visitor's contact message arrives; the admin reads it and archive
   await expect(message.getByText("Do you host events in Astoria?")).toBeVisible();
   await message.getByRole("button", { name: "Archive the message from Vera Visitor" }).click();
   await expect(message).toBeHidden();
-  await choose(admin.getByRole("combobox", { name: "View" }), "Archived");
+  // The View filter is two pills with counts (FilterPills), not a select.
+  const archived = admin.getByRole("group", { name: "View" }).getByRole("button", { name: /^Archived/ });
+  await archived.click();
+  await expect(archived).toHaveAttribute("aria-pressed", "true");
   await expect(admin.getByRole("article", { name: "Vera Visitor" })).toBeVisible();
 });
 
