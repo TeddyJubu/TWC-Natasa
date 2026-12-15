@@ -3,26 +3,19 @@
 // anything is sent, and only the admin says whose it is (a file's name may suggest one person, never the picture).
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxItemIndicator, ComboboxLabel, ComboboxList, ComboboxTrigger,
-} from "@ui-sdk/react/combobox";
 import { cn } from "@/index";
-import { fieldClass, linkClass, primaryButton, rowDanger, secondaryButton } from "@/app/layout/app-classes";
-import { Card, Chip, InlineError } from "@/app/layout/app-ui";
+import { Card } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
-import { Icon } from "@/app/layout/icons";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { errorMessage } from "@/features/account/helpers";
 import { AVATAR_TYPES, prepareImage } from "@/features/members/mutations";
 import { matchesSearch } from "./format";
 import { hasPhoto, photoPeople, refreshPhotos, saveMemberPhoto, suggestPerson, useRemoveMemberPhoto, type Person } from "./member-photos";
-import { AdminSearch, FilterSelect } from "./panels";
+import { AdminSearch, FilterSelect } from "./kit";
+import { meta, pad } from "./kit-shared";
 import { adminImportedMembersQuery, adminMembersQuery } from "./queries";
 import { usePage } from "./use-page";
-import { Portrait } from "@/ui";
-
-const meta = "text-[13px]/[1.5] text-app-muted";
-const pad = "px-5 sm:px-7";
+import { Button, Chip, ComboField, FileButton, FormAlert, LoadError, Loading, Portrait, TextButton } from "@/ui";
 
 /**
  * One chosen file. `person` is whose it is, as the admin said; `row`, that it was chosen from her own row, where it is
@@ -117,17 +110,17 @@ export function PhotosPanel() {
     if (document.activeElement === document.body) outcomeRef.current?.focus();
   }));
 
-  if (members.isPending || imported.isPending) return <p className={meta}>Loading members…</p>;
+  if (members.isPending || imported.isPending) return <Loading>Loading members…</Loading>;
   if (!members.data || !imported.data) {
     const broken = members.data ? imported : members;
-    return <Card id="photos" title="Photos"><InlineError message="We couldn’t load members right now." onRetry={() => broken.refetch()} /></Card>;
+    return <Card id="photos" title="Photos"><LoadError message="We couldn’t load members right now." onRetry={() => broken.refetch()} /></Card>;
   }
 
   return (
     <>
       <Card id="photos" title="Add photos" subtitle="Choose as many as you like, then say who is in each one. Nothing is saved until you press Save.">
         <div className={cn(pad, "flex flex-col gap-2 py-4")}>
-          <PickButton multiple label="Choose photos" disabled={saving} primary={!queue.length} onPick={(files) => { setOutcome(""); add(files); }} />
+          <FileButton multiple label="Choose photos" accept={AVATAR_TYPES.join(",")} disabled={saving} variant={queue.length ? "outline" : "primary"} className="w-fit" onFiles={(files) => { setOutcome(""); add(files); }} />
           <p className={meta}>JPG, PNG or WebP. Adding a photo never lists her in the directory: that stays her own setting.</p>
           <p ref={outcomeRef} role="status" tabIndex={-1} className="text-[15px] text-ink outline-none empty:hidden">{outcome}</p>
         </div>
@@ -146,10 +139,10 @@ export function PhotosPanel() {
                         suggestion={d.person ? undefined : suggestPerson(d.name, open)} disabled={d.saving} onChange={(person) => patch(d.id, { person, error: undefined })} />
                     )}
                     <Fate person={d.person ? byKey.get(d.person) : undefined} />
-                    {d.error && <p role="alert" className="text-sm text-danger">{d.error}</p>}
-                    <button type="button" disabled={d.saving} onClick={() => drop(d.id)} className={cn(linkClass, "inline-flex min-h-11 w-fit items-center disabled:opacity-50")}>
+                    {d.error && <FormAlert>{d.error}</FormAlert>}
+                    <TextButton disabled={d.saving} onClick={() => drop(d.id)} className="inline-flex min-h-11 w-fit items-center">
                       Leave out<span className="sr-only"> {d.name}</span>
-                    </button>
+                    </TextButton>
                   </div>
                 </li>
               );
@@ -159,9 +152,9 @@ export function PhotosPanel() {
         {queue.length > 0 && (
           // Follows her down a long list once there is something to save.
           <div className={cn(pad, ready.length > 0 && "sticky bottom-0", "z-10 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-app-rule bg-app py-3")}>
-            <button type="button" className={primaryButton} disabled={saving || ready.length === 0} onClick={saveQueue}>
-              {saving ? "Saving…" : ready.length ? `Save ${photos(ready.length)}` : "Save photos"}
-            </button>
+            <Button size="compact" busy={saving} busyLabel="Saving…" disabled={ready.length === 0} onClick={saveQueue}>
+              {ready.length ? `Save ${photos(ready.length)}` : "Save photos"}
+            </Button>
             {unnamed > 0 && <p className={meta}>{unnamed === 1 ? "1 still needs a name" : `${unnamed} still need a name`}</p>}
           </div>
         )}
@@ -169,20 +162,6 @@ export function PhotosPanel() {
       <Everyone people={people} drafts={drafts} saving={saving} onPick={(person, file) => { setOutcome(""); add([file], person.key); }}
         onSave={(id) => save([id])} onDrop={drop} onRemoved={(person) => setOutcome(`Removed ${person.name}’s photo.`)} />
     </>
-  );
-}
-
-/** A file input dressed as a button. `quiet` (one per row of a long list) draws it on phones as link words, still a 44px target. */
-function PickButton({ label, of, multiple, primary, quiet, disabled, inputRef, onPick }: { inputRef?: React.Ref<HTMLInputElement>; label: string; of?: string; multiple?: boolean; primary?: boolean; quiet?: boolean; disabled?: boolean; onPick: (files: File[]) => void }) {
-  return (
-    <label className={cn(primary ? primaryButton : secondaryButton, quiet && "max-sm:px-0 max-sm:text-app-accent max-sm:underline max-sm:underline-offset-4 max-sm:border-transparent max-sm:hover:bg-transparent max-sm:hover:text-app-accent", "w-fit cursor-pointer has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-3 has-[:focus-visible]:outline-app-accent")}>
-      <Icon name="image" className="size-3.75" />{label}{of && <span className="sr-only"> for {of}</span>}
-      <input ref={inputRef} type="file" accept={AVATAR_TYPES.join(",")} multiple={multiple} disabled={disabled} className="sr-only" onChange={(e) => {
-        const files = [...(e.currentTarget.files ?? [])];
-        e.currentTarget.value = ""; // the same file can be chosen again
-        if (files.length) onPick(files);
-      }} />
-    </label>
   );
 }
 
@@ -220,41 +199,23 @@ function Fate({ person }: { person?: Person }) {
 function WhoIsIt({ fileName, people, value, person, suggestion, disabled, onChange }: {
   fileName: string; people: Person[]; value: string | null; person?: Person; suggestion?: Person; disabled?: boolean; onChange: (key: string | null) => void;
 }) {
-  const byKey = new Map(people.map((p) => [p.key, p]));
+  const options = people.map((p) => ({
+    value: p.key, label: p.name, email: p.email,
+    description: [p.email, p.waits && "not signed up yet", hasPhoto(p) && "has a photo"].filter(Boolean).join(" · "),
+  }));
   return (
-    <Combobox
-      value={value} disabled={disabled} autoHighlight onValueChange={(next) => onChange(next)}
-      itemToLabel={(key) => byKey.get(String(key))?.name ?? person?.name ?? ""}
-      filter={(item, query) => { const p = byKey.get(String(item.value)); return !!p && matchesSearch(query, [p.name, p.email]); }}
+    <ComboField
+      label={<>Who is this?<span className="sr-only"> ({fileName})</span></>} options={options} value={value} named={person?.name} disabled={disabled}
+      placeholder="Type her name" empty="No member by that name." showAll="Show members" className="max-w-100"
+      match={(o, query) => matchesSearch(query, [o.label, options.find((p) => p.value === o.value)?.email ?? ""])} onValueChange={onChange}
     >
-      <div className="flex max-w-100 flex-col gap-1.5">
-        <ComboboxLabel className="text-sm font-medium text-ink">Who is this?<span className="sr-only"> ({fileName})</span></ComboboxLabel>
-        <div className="relative">
-          <ComboboxInput placeholder="Type her name" autoComplete="off" className={cn(fieldClass, "w-full scroll-mb-28 pr-12")} />
-          <ComboboxTrigger aria-label="Show members" className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center disabled:opacity-50"><Icon name="chevron-down" className="size-3.5" /></ComboboxTrigger>
+      {suggestion && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <p className={meta}>From the file’s name: {suggestion.name}?</p>
+          <Button variant="outline" size="compact" disabled={disabled} onClick={() => onChange(suggestion.key)}>Yes, {suggestion.name}</Button>
         </div>
-        {suggestion && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <p className={meta}>From the file’s name: {suggestion.name}?</p>
-            <button type="button" disabled={disabled} className={secondaryButton} onClick={() => onChange(suggestion.key)}>Yes, {suggestion.name}</button>
-          </div>
-        )}
-      </div>
-      <ComboboxContent sideOffset={4} className="z-50 max-h-[min(20rem,var(--available-height))] w-(--anchor-width) overflow-y-auto bg-canvas p-1 text-ink">
-        <ComboboxEmpty className={cn(meta, "px-3 py-2.5 empty:p-0")}>No member by that name.</ComboboxEmpty>
-        <ComboboxList>
-          {people.map((p) => (
-            <ComboboxItem key={p.key} value={p.key} label={p.name} className="flex min-h-11 cursor-pointer items-center justify-between gap-3 px-3 py-2 text-[15px] outline-none data-highlighted:bg-ink/10 data-selected:font-semibold">
-              <span className="min-w-0">
-                {p.name}
-                <span className={cn("block truncate font-normal", meta)}>{[p.email, p.waits && "not signed up yet", hasPhoto(p) && "has a photo"].filter(Boolean).join(" · ")}</span>
-              </span>
-              <ComboboxItemIndicator className="shrink-0"><Icon name="check" className="size-4" /></ComboboxItemIndicator>
-            </ComboboxItem>
-          ))}
-        </ComboboxList>
-      </ComboboxContent>
-    </Combobox>
+      )}
+    </ComboField>
   );
 }
 
@@ -306,15 +267,17 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
           </div>
           <p className={cn(meta, "break-all")}>{person.email}</p>
           <div className="flex flex-wrap gap-2 max-sm:gap-x-6">
-            <PickButton quiet label={person.photo ? "Replace" : "Add photo"} of={person.name} inputRef={picker} disabled={saving} onPick={([file]) => onPick(person, file!)} />
+            {/* One per row of a long list: on phones, underlined words, still a 44px target. */}
+            <FileButton variant="outline-quiet" label={person.photo ? "Replace" : "Add photo"} of={person.name} accept={AVATAR_TYPES.join(",")} ref={picker} disabled={saving}
+              onFiles={([file]) => onPick(person, file!)} />
             {person.photo && (
-              <button type="button" className={rowDanger} disabled={remove.isPending || saving} aria-label={`Remove ${person.name}’s photo`}
+              <Button variant="danger-quiet" size="compact" busy={remove.isPending} disabled={saving} aria-label={`Remove ${person.name}’s photo`}
                 onClick={() => takeAway(ask, person.of)}>
                 Remove
-              </button>
+              </Button>
             )}
           </div>
-          {remove.isError && <p role="alert" className="text-sm text-danger">{errorMessage(remove.error)}</p>}
+          {remove.isError && <FormAlert>{errorMessage(remove.error)}</FormAlert>}
         </div>
       </div>
       {person.waiting.map((w) => (
@@ -322,7 +285,7 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
           <Portrait tone="stone" src={w.url} name={person.name} className="w-14" />
           <div className="flex min-w-0 flex-col gap-2">
             <p className={meta}>Added before she had an account. It goes on her profile when she confirms her email and signs in, unless she has a photo by then.</p>
-            <button type="button" className={cn(rowDanger, "w-fit")} disabled={remove.isPending || saving} aria-label={`Remove the photo waiting for ${person.name}`} onClick={() => takeAway(askWaiting, w.of)}>Remove</button>
+            <Button variant="danger-quiet" size="compact" className="w-fit" busy={remove.isPending} disabled={saving} aria-label={`Remove the photo waiting for ${person.name}`} onClick={() => takeAway(askWaiting, w.of)}>Remove</Button>
           </div>
         </div>
       ))}
@@ -332,10 +295,10 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
           <div className="flex min-w-0 flex-col gap-2">
             <p className={cn(meta, "break-all")}>{draft.name}</p>
             <Fate person={person} />
-            {draft.error && <p role="alert" className="text-sm text-danger">{draft.error}</p>}
+            {draft.error && <FormAlert>{draft.error}</FormAlert>}
             <div className="flex flex-wrap gap-2">
-              {(draft.file || !draft.error) && <button type="button" className={primaryButton} disabled={!draft.file || saving} onClick={() => void onSave(draft.id).then(backToRow)}>{draft.saving ? "Saving…" : "Save photo"}</button>}
-              <button type="button" className={secondaryButton} disabled={draft.saving} onClick={() => { onDrop(draft.id); backToRow(); }}>Cancel</button>
+              {(draft.file || !draft.error) && <Button size="compact" busy={draft.saving} busyLabel="Saving…" disabled={!draft.file || (saving && !draft.saving)} onClick={() => void onSave(draft.id).then(backToRow)}>Save photo</Button>}
+              <Button variant="outline" size="compact" disabled={draft.saving} onClick={() => { onDrop(draft.id); backToRow(); }}>Cancel</Button>
             </div>
           </div>
         </div>

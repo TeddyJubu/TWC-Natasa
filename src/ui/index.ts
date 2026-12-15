@@ -35,5 +35,6 @@ export * from "./input";
 export * from "./choice";
 export * from "./toggle";
 export * from "./select";
+export * from "./combobox";
 export * from "./file";
 export * from "./form";

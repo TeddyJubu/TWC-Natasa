@@ -2,17 +2,17 @@
 import { cn } from "@/index";
 
 /**
- * `primary` is ink, the one action a view is for; `outline` is every other; `danger` can't be undone, and `danger-quiet`
- * is the same pill drawn as wine words on a phone (Remove in a list's row, quieter than the pills that decide). The rest
- * sit on colour.
+ * `primary` is ink, the one action a view is for; `outline` is every other; `danger` can't be undone. `outline-quiet` and
+ * `danger-quiet` are those pills drawn as underlined words on a phone, cobalt or wine (Replace and Remove in a long list's
+ * rows, quieter than the pills that decide). The rest sit on colour.
  */
-export type ButtonVariant = "primary" | "outline" | "danger" | "danger-quiet" | "blue" | "paper" | "on-cobalt";
+export type ButtonVariant = "primary" | "outline" | "outline-quiet" | "danger" | "danger-quiet" | "blue" | "paper" | "on-cobalt";
 /** `md` 44px; `caps` the canvas's small pill in capitals, 44px; `compact` 36px in the signed-in tools, 44px on a phone. */
 export type ButtonSize = "md" | "caps" | "compact";
 export type ButtonLook = { variant?: ButtonVariant; size?: ButtonSize };
 
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: "", outline: "twc-btn--outline", danger: "twc-btn--danger", "danger-quiet": "twc-btn--danger twc-btn--quiet", blue: "twc-btn--blue", paper: "twc-btn--paper", "on-cobalt": "twc-btn--on-cobalt",
+  primary: "", outline: "twc-btn--outline", "outline-quiet": "twc-btn--outline twc-btn--quiet", danger: "twc-btn--danger", "danger-quiet": "twc-btn--danger twc-btn--quiet", blue: "twc-btn--blue", paper: "twc-btn--paper", "on-cobalt": "twc-btn--on-cobalt",
 };
 const SIZE: Record<ButtonSize, string> = { md: "", caps: "twc-btn--sm", compact: "twc-btn--compact" };
 

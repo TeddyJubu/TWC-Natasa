@@ -1,0 +1,30 @@
+/* ComboField (src/ui/combobox.tsx): the field is an input (input.css) with the chevron in its end; the list is a menu's
+   sheet that unrolls from it, as a Select's does, and is gone faster than it came. Rows are menu rows (menu.css). */
+@layer components {
+.ui-combo > .twc-input { width: 100%; padding-right: calc(var(--ui-control-h) + 4px); scroll-margin-bottom: 7rem; }
+.ui-combo > .ui-inset__btn svg { transition: rotate var(--ui-dur) var(--ui-ease); }
+.ui-combo > .ui-inset__btn[data-popup-open] svg, .ui-combo > .ui-inset__btn[aria-expanded="true"] svg { rotate: 180deg; }
+.ui-combo__list {
+  z-index: 50; box-sizing: border-box; width: var(--anchor-width); max-height: min(20rem, var(--available-height, 20rem)); overflow-y: auto; overscroll-behavior: contain;
+  padding: 4px; border: 0; border-radius: var(--ui-radius-panel); background: var(--color-sb-paper); color: var(--color-sb-ink);
+  box-shadow: 0 0 0 var(--ui-border) var(--color-sb-ink), var(--ui-shadow-panel);
+  transform-origin: var(--transform-origin); transition: opacity var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur) var(--ui-ease), translate var(--ui-dur) var(--ui-ease);
+}
+.ui-combo__list[data-starting-style] { opacity: 0; scale: 1 0.94; translate: 0 -6px; }
+.ui-combo__list[data-side="top"][data-starting-style] { translate: 0 6px; }
+.ui-combo__list[data-ending-style] { opacity: 0; transition-duration: var(--ui-dur-press); transition-timing-function: var(--ui-ease-exit); }
+.ui-combo__row { justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 12px; font-size: 15px; }
+.ui-combo__row[data-selected] { font-weight: 600; }
+.ui-combo__words { display: flex; min-width: 0; flex-direction: column; }
+.ui-combo__more { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 400; color: var(--color-sb-muted); }
+.ui-combo__empty { padding: 10px 12px; font-size: 13px; color: var(--color-sb-muted); }
+.ui-combo__empty:empty { padding: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .ui-combo > .ui-inset__btn svg, .ui-combo__list { transition: opacity var(--ui-dur-press) linear; }
+  .ui-combo__list:is([data-starting-style], [data-ending-style]) { scale: none; translate: none; }
+}
+@media (forced-colors: active) {
+  .ui-combo__list { border: 2px solid CanvasText; }
+  .ui-combo__row[data-highlighted] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+}
