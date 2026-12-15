@@ -7,8 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { cn } from "@/index";
+import { SaveBar } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
-import { useFormBar } from "@/app/layout/form-bar";
 import { usePhone } from "@/app/layout/narrow";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { Card, InlineError, Toggle } from "@/app/layout/app-ui";
@@ -249,19 +249,27 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
         : <p className="text-app-muted">{graph.nodes.length} of {LIMITS.nodes} steps. Tap one to change it.</p>}
     </div>
   );
-  // On a phone, where the page is long, Save is the editors' shared bar (form-bar.ts) at its end: it floats at the
+  // On a phone, where the page is long, Save is the editors' shared bar (`SaveBar`) at its end: it floats at the
   // window's foot while there is something to save. What a live save does is then said above the tabs.
-  const bar = useFormBar(dirty || save.isPending || save.isError, save.isSuccess);
-  const saveRow = (
-    <div {...(phone ? bar : {})} className={phone
-      ? "air-formbar flex flex-wrap items-center justify-between gap-3 bg-app p-2.5 shadow-[0_0_0_1.5px_var(--color-ink),6px_6px_0_var(--color-ink)] [&>p]:px-1.5"
-      : "aut-save"}>
+  const saveButton = (
+    <button type="button" className={mainButton} disabled={!dirty || save.isPending || !name.trim() || !!saveBlocked}
+      aria-describedby={saveBlocked && !save.isError ? saveNote : undefined} onClick={onSave}>
+      {save.isPending ? "Saving…" : "Save"}
+    </button>
+  );
+  const saveRow = phone ? (
+    <SaveBar
+      state={save.isError ? "failed" : save.isPending ? "saving" : dirty ? "dirty" : save.isSuccess ? "saved" : "rest"}
+      error={save.isError ? errorMessage(save.error) : undefined}
+      status={!dirty ? "All changes saved." : saveBlocked ?? "Unsaved changes."} statusId={saveNote}
+    >
+      {saveButton}
+    </SaveBar>
+  ) : (
+    <div className="aut-save">
       {save.isError ? <p role="alert" className="text-sm text-danger">{errorMessage(save.error)}</p>
-        : <p id={saveNote} className={meta}>{!dirty ? "All changes saved." : saveBlocked ?? (phone ? "Unsaved changes." : isOn ? `You have unsaved changes. ${LIVE_SAVE}` : "You have unsaved changes.")}</p>}
-      <button type="button" className={mainButton} disabled={!dirty || save.isPending || !name.trim() || !!saveBlocked}
-        aria-describedby={saveBlocked && !save.isError ? saveNote : undefined} onClick={onSave}>
-        {save.isPending ? "Saving…" : "Save"}
-      </button>
+        : <p id={saveNote} className={meta}>{!dirty ? "All changes saved." : saveBlocked ?? (isOn ? `You have unsaved changes. ${LIVE_SAVE}` : "You have unsaved changes.")}</p>}
+      {saveButton}
     </div>
   );
   const nameId = `automation-${a.id}-name`;

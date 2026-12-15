@@ -36,6 +36,8 @@ export type SaveBarProps = {
   flush?: boolean;
   /** On the status, for focus after the button that was pressed is gone. */
   statusRef?: React.Ref<HTMLParagraphElement>;
+  /** On the status, for a button's `aria-describedby` (why Save can't be pressed yet). */
+  statusId?: string;
   className?: string;
   /** The buttons: discard first, save last. */
   children?: React.ReactNode;
@@ -44,16 +46,16 @@ export type SaveBarProps = {
 export function SaveBar(props: SaveBarProps) {
   if (props.place === "float") return <FloatBar {...props} />;
   if (props.place !== "end") return <FootBar {...props} />;
-  const { state, status, error, statusRef, className, children } = props;
-  return <Bar {...{ state, status, error, statusRef }} className={cn("ui-savebar--end", className)} live>{children}</Bar>;
+  const { state, status, error, statusRef, statusId, className, children } = props;
+  return <Bar {...{ state, status, error, statusRef, statusId }} className={cn("ui-savebar--end", className)} live>{children}</Bar>;
 }
 
-function Bar({ state, status, error, statusRef, className, children, live, ref, ...rest }: Omit<SaveBarProps, "place" | "flush"> & { live?: boolean; inert?: boolean; "data-floats"?: true; ref?: React.Ref<HTMLDivElement> }) {
+function Bar({ state, status, error, statusRef, statusId, className, children, live, ref, ...rest }: Omit<SaveBarProps, "place" | "flush"> & { live?: boolean; inert?: boolean; "data-floats"?: true; ref?: React.Ref<HTMLDivElement> }) {
   return (
     <div {...rest} ref={ref} className={cn("ui-savebar", className)} data-state={state}>
       {error && <div className="ui-savebar__error"><SaveMark state="failed" /><p role="alert" className="min-w-0">{error}</p></div>}
       {(!error || !live) && status && (
-        <p ref={statusRef} tabIndex={statusRef ? -1 : undefined} {...(live ? { role: "status" } : { "aria-hidden": true })} className="ui-savebar__status">
+        <p ref={statusRef} id={statusId} tabIndex={statusRef ? -1 : undefined} {...(live ? { role: "status" } : { "aria-hidden": true })} className="ui-savebar__status">
           {state !== "rest" && state !== "failed" && <SaveMark state={state} />}<span>{status}</span>
         </p>
       )}
@@ -92,7 +94,7 @@ function FloatBar(props: SaveBarProps) {
   );
 }
 
-function FootBar({ state, status, error, statusRef, flush, className, children }: SaveBarProps) {
+function FootBar({ state, status, error, statusRef, statusId, flush, className, children }: SaveBarProps) {
   const ref = React.useRef<HTMLDivElement>(null);
   const [fresh, setFresh] = React.useState(false);
   const saved = state === "saved";
@@ -105,7 +107,7 @@ function FootBar({ state, status, error, statusRef, flush, className, children }
   const floats = (state !== "rest" && !saved) || fresh;
   useSavebarHeight(ref, floats, (el) => el.offsetHeight + (parseFloat(getComputedStyle(el).bottom) || 0) + 12);
   return (
-    <Bar {...{ state, status, error, statusRef }} ref={ref} live data-floats={floats || undefined} className={cn("air-formbar", flush && "ui-savebar--flush", className)}>
+    <Bar {...{ state, status, error, statusRef, statusId }} ref={ref} live data-floats={floats || undefined} className={cn("air-formbar", flush && "ui-savebar--flush", className)}>
       {children}
     </Bar>
   );
