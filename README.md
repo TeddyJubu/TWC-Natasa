@@ -1410,8 +1410,8 @@ The payment chain (`e2e/payments.spec.ts`, SYE-98) runs in the same step on its 
 Stripe (`e2e/fake-stripe.ts`, its one-button Checkout pages and its `bill`/`retry` for a trial's end, a renewal and Smart
 Retries) posts its signed events to the server's webhook. Because `src/server/secret.ts` refuses a stand-in's address and
 a test key in production, that world's server runs with `NODE_ENV=development` (emails printed, not sent); everything
-else is the build. It walks an application for Member monthly with step 5's card, the admin's approval, the first
-payment and the billing page's standing, price and dates; founder Business and the first-year coupon; cancel, keep and
-cancel again with the minimum term's wording; upgrades to Business with a card that pays and one that fails then pays
+else is the build. It walks an application for Member yearly with step 5's card, the admin's approval, the first
+payment and the billing page's standing, price and dates; the founding free year; cancel, keep and
+cancel again; upgrades to Business with a card that pays and one that fails then pays
 on the retry; a failed renewal and its recovery; the admin's refund, Code of Conduct cancel and Business month with
 their Activity rows; and a member's and a visitor's tickets, seated, then refunded when the event is cancelled.

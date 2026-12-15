@@ -7,8 +7,8 @@ import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/config";
 import { notifyAdmins } from "@/server/notify";
 import { tx, type DB } from "@/server/db";
-import { deleteDiscount, fromStripeTime, listPaidInvoices, retrieveSubscription, retryable, type StripeInvoice, type StripeSubscription } from "@/server/stripe.server";
-import { FIRST_YEAR_COUPON, PLANS, POLICY, isPlanKey, type PlanKey, type Tier } from "./plans";
+import { fromStripeTime, listPaidInvoices, retrieveSubscription, retryable, type StripeInvoice, type StripeSubscription } from "@/server/stripe.server";
+import { PLANS, POLICY, isPlanKey, type PlanKey, type Tier } from "./plans";
 import { itemPrice } from "./price";
 import type { Job, JobResult } from "./jobs.server";
 import { REMINDED, retireRenewal } from "./sweep.server";
@@ -99,12 +99,7 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
   });
 }
 
-/**
- * The `sync_subscription` job: retrieve the subscription as it is now, then apply it. A subscription of ours that has
- * moved off Member yearly loses the first-year coupon (the Captain's ruling on MEM-3, 2026-12-08): it is Member yearly's
- * alone, and still on a subscription that hasn't paid yet, so an upgrade during the free time would carry it into the
- * first Business charge. Taking it off is retried with the sync, under one key per subscription.
- */
+/** The `sync_subscription` job: retrieve the subscription as it is now, then apply it. */
 export async function syncSubscription(db: DB, job: Job): Promise<JobResult> {
   const id = job.payload.subscription;
   if (typeof id !== "string" || !id.startsWith("sub_")) return { done: false, code: "bad-payload", retry: false };
@@ -112,18 +107,6 @@ export async function syncSubscription(db: DB, job: Job): Promise<JobResult> {
   if (!read.ok) return { done: false, code: read.code, retry: retryable(read.code) };
   const invoices = await listPaidInvoices(id);
   if (!invoices.ok) return { done: false, code: invoices.code, retry: retryable(invoices.code) };
-  if (applySubscription(db, read.data, Date.now(), invoices.data.data) === "applied" && keepsCouponOffPlan(read.data)) {
-    const dropped = await deleteDiscount(id, `drop-coupon:${id}`);
-    if (!dropped.ok) return { done: false, code: dropped.code, retry: retryable(dropped.code) };
-    logAudit(db, { actor: null, kind: "billing.coupon_dropped", subject: { type: "subscription", id } });
-  }
+  applySubscription(db, read.data, Date.now(), invoices.data.data);
   return { done: true };
-}
-
-/** Whether a live subscription carries the first-year coupon on a plan other than Member yearly. */
-export function keepsCouponOffPlan(sub: StripeSubscription): boolean {
-  const price = sub.items?.data?.[0]?.price;
-  const plan = isPlanKey(price?.lookup_key) ? price.lookup_key : price?.metadata?.plan;
-  return sub.discount?.coupon?.id === FIRST_YEAR_COUPON && isPlanKey(plan) && plan !== "member_yearly"
-    && (LIVE as readonly string[]).includes(sub.status);
 }

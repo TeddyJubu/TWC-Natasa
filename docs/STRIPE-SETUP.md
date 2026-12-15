@@ -8,15 +8,15 @@ Membership payments stay switched off on the site (`PAYMENTS_ENABLED` unset) unt
 end of this guide pass. Nothing in the repository holds a key: you hand the values over, and they are installed on the
 server only (step 9).
 
-A test (`src/features/billing/stripe-setup-doc.test.ts`) keeps the prices, the coupon, the webhook's address and
+A test (`src/features/billing/stripe-setup-doc.test.ts`) keeps the prices, the webhook's address and
 events, the portal's return page and the API version in this guide equal to the code, so this page is always what the
 code needs. If the club's prices change, the code changes first and this page with it.
 
 ## Steps 2 to 5 in one command
 
 `scripts/stripe-setup.ts` makes steps 2 to 5 through Stripe's API, exactly as this guide describes them, so they need
-no clicking: the four products (with the club's statement descriptor) and seven prices under their lookup keys, the
-coupon, the club's own customer portal configuration and the webhook endpoint (at the pinned API version, which the
+no clicking: the two products (with the club's statement descriptor) and two prices under their lookup keys, the
+club's own customer portal configuration and the webhook endpoint (at the pinned API version, which the
 Dashboard may not offer). Step 6 stays in the Dashboard (the API has no way to set it; the script reminds you of it at
 the end), and so do the keys of steps 7 and 8. The account may be shared with another business: the script writes only
 the club's objects, stops with a conflict when one of the club's names is taken by anything else, and its last line
@@ -24,7 +24,8 @@ counts what else it saw and left alone. Do this in the sandbox first, then again
 
 1. Do step 1 below.
 2. Make a key for the script: **Developers → API keys → Create restricted key**, named `TWC setup`, with **Write** on
-   Products, Prices, Coupons, Customer portal and Webhook Endpoints, and **None** everywhere else.
+   Products, Prices, Customer portal and Webhook Endpoints, **Read** on Coupons (the script only counts what else is
+   there), and **None** everywhere else.
 3. In a terminal in the repository, paste the key without it reaching the shell's history, then look at the plan:
 
    ```sh
@@ -35,8 +36,7 @@ counts what else it saw and left alone. Do this in the sandbox first, then again
    `APP_URL` is the site the account serves (in the sandbox, the sandbox run's https address), and `APP_OLD_URLS` its
    old address, as the server's `app.env` has them: an endpoint already there is reported, never doubled. The plan has one line per
    thing: `ok` (already right), `create` or `update` (the script will do it), `by hand` (only the Dashboard can), or
-   `CONFLICT`: something already there that Stripe never lets change, such as a price at the wrong amount, a coupon
-   with other terms or a webhook endpoint on another API version. The line says how to fix it in the Dashboard; until
+   `CONFLICT`: something already there that Stripe never lets change, such as a price at the wrong amount or a webhook endpoint on another API version. The line says how to fix it in the Dashboard; until
    every conflict is fixed, the script changes nothing.
 4. Run it, naming a new file **outside the repository** for the webhook's signing secret, which Stripe shows only when it
    makes the endpoint:
@@ -66,7 +66,7 @@ over: if it is the club's, clear its lookup key and archive it in the Dashboard,
    account-wide is shared too: the public business name on Checkout, receipts and the portal, Stripe's own customer
    emails, the payouts and who on the team sees the members (step 6 lists them). The site's code works either way: it
    touches only the club's objects.
-2. The statement descriptor (what appears on her bank statement) is set on the club's four products, never on the
+2. The statement descriptor (what appears on her bank statement) is set on the club's two products, never on the
    account, whose own stays as it is: the setup script sets `TWC CLUB` on them (`--descriptor` sets another), and Stripe
    puts a product's descriptor on her subscription's charges in place of the account's. Ticket and headshot payments
    add `TWC CLUB` after the account's own prefix. Keep it to **10 characters or fewer**: every 1 January charge ends a
@@ -77,8 +77,8 @@ over: if it is the club's, clear its lookup key and archive it in the Dashboard,
 
 ## 2. Products and prices
 
-Under **Product catalog → Add product**, create four products: **Member**, **Business**, **Nonprofit** and **Founder
-Business**. Give each product its prices below. For each price:
+Under **Product catalog → Add product**, create two products: **Member** and **Business**. Give each product its
+price below. For each price:
 
 1. Choose **Recurring** with a flat price (not usage-based or metered), currency **USD**, the amount and the billing
    period ("every") from the table.
@@ -90,27 +90,17 @@ be replaced, give the new price the same lookup key (Stripe offers to move it ov
 
 | Product | Amount | Lookup key | Every |
 | --- | --- | --- | --- |
-| Member | $25.00 | `member_monthly` | month |
-| Member | $250.00 | `member_yearly` | year |
-| Business | $45.00 | `business_monthly` | month |
-| Business | $450.00 | `business_yearly` | year |
-| Nonprofit | $220.00 | `nonprofit_yearly` | year |
-| Founder Business | $25.00 | `founder_business_monthly` | month |
-| Founder Business | $295.00 | `founder_business_yearly` | year |
+| Member | $85.00 | `member_yearly` | year |
+| Business | $145.00 | `business_yearly` | year |
 
-Monthly Member has a 3-month minimum. That is the site's rule, enforced by its own Cancel button, so nothing in Stripe
-sets it. The founding members' free 2027 is not a price or a coupon either: the site gives it as a trial ending on
-1 January 2028.
+Both plans are yearly only (owner's decision, 2026-12-15): there are no monthly, Nonprofit or founder Business prices;
+a nonprofit pays as Business. The founding members' free 2027 is not a price or a coupon: the site gives it as a trial
+ending on 1 January 2028.
 
-## 3. The first-year coupon
+## 3. No coupon
 
-Member yearly costs $100 for its first year in 2027. Under **Product catalog → Coupons → Create coupon**:
-
-1. **Type:** fixed amount off, **USD**, amount off **$150.00**.
-2. **Duration:** once (the first invoice only).
-3. **ID:** `first_year_2027` (open the ID field and type it; Stripe makes up a random one otherwise).
-4. No end date, no limit on redemptions, and no product restriction. The site applies it once per person, only to
-   Member yearly in 2027.
+There is no coupon to create: the first-year Member price is gone (owner's decision, 2026-12-15). A `first_year_2027`
+coupon made earlier can stay or be deleted in the Dashboard; the site no longer applies or checks it.
 
 ## 4. The customer portal
 
@@ -123,7 +113,7 @@ second configuration):
 1. **Payment methods:** on (she can update her card).
 2. **Invoice history:** on.
 3. **Customer information:** off.
-4. **Cancellations:** off. Cancelling is the site's own button, because the portal can't keep the 3-month minimum.
+4. **Cancellations:** off. Cancelling is the site's own button, which keeps the site's own rules for ending a plan.
 5. **Subscriptions** (switching plans) and **pausing:** off. Upgrades are the site's own button too.
 6. **Default redirect link** (the "return to" page): the site's address followed by `/account/billing`, for example
    `https://thewomenscollective.club/account/billing`.
@@ -180,7 +170,7 @@ the setup script only reminds you of it. (Stripe moves these pages now and then:
 Dashboard for the setting's own words.)
 
 1. **Billing → Revenue recovery → Automations → New automation**, named `TWC club payments`: trigger **Subscription
-   payment fails**, filter **Product** = Member, Business, Nonprofit and Founder Business, then the actions **Start retry
+   payment fails**, filter **Product** = Member and Business, then the actions **Start retry
    policy** (a new policy with **Smart Retries** on, the recommended schedule) and **Cancel subscription**. Stripe runs
    it in place of the account's own retry settings for the club's subscriptions only, which sets **If all
    retries for a payment fail** to **Cancel the subscription** for the club whatever the account's default is. Any other ending
@@ -238,7 +228,7 @@ waiting". Reject any approval request the test leaves.
 ## 8. A read-only key for the check
 
 The check in "Check the account" below reads the setup and changes nothing. Make it its own restricted key, named
-`TWC contract check`, with **Read** on Products, Prices, Coupons, Webhook Endpoints and Customer portal, and **None** everywhere
+`TWC contract check`, with **Read** on Products, Prices, Webhook Endpoints and Customer portal, and **None** everywhere
 else. It is used from a laptop or CI and never goes on the server.
 
 ## 9. Handing the values over
@@ -261,7 +251,7 @@ needed: no Stripe script runs on the site's pages.
 
 `scripts/stripe-contract.ts` reads the account through the read-only key and prints one PASS or FAIL line for the
 key, each price (amount, currency, interval, flat rather than metered, `plan` metadata, one active price per lookup key,
-on one of the club's products), the coupon (amount, once, no product, use or date limits), the webhook endpoint
+on one of the club's products), the webhook endpoint
 (address, status, exactly the events of step 5, API version, and only one endpoint at that address), the club's own
 portal configuration (exactly one marked `twc` = `club`; card and invoices on; customer information, cancelling,
 switching plans and pausing off; return page) and the statement descriptor (on each of the club's products, 10
@@ -295,8 +285,8 @@ before `PAYMENTS_ENABLED=true` goes on the live site. Each one either passes or 
    key's page lists only step 7's permissions.
 4. **Stripe's own failed-payment and renewal emails are off, Smart Retries on, receipts on** (step 6). In the sandbox,
    check 6's declined renewal sends the site's email and no Stripe email.
-5. **The prices and the coupon are there.** The contract check passes in full: every lookup key has one active price
-   at the right amount with its `plan` metadata, and `first_year_2027` exists.
+5. **The prices are there.** The contract check passes in full: every lookup key has one active price at the right
+   amount with its `plan` metadata.
 6. **A real run.** In the sandbox: apply with test card `4242 4242 4242 4242`, approve her in the admin, and check that
    her subscription in Stripe has its trial ending on 1 January 2027 (1 January 2028 for a founding member). Then a
    3-D Secure card, `4000 0027 6000 3184`, for the off-session path: once its invoice is due (end the trial a minute

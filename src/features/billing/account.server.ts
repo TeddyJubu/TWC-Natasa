@@ -66,7 +66,7 @@ const times = (db: DB, kind: string, sub: number) =>
 /** Business for her, at the period she pays now; null when she isn't on Member or has no such plan. */
 function upgradePlan(db: DB, userId: string, sub: Sub | undefined): PlanKey | null {
   if (!sub?.stripe_subscription_id || !(STANDING as readonly string[]).includes(sub.status) || sub.cancel_at !== null) return null;
-  if (PLANS[sub.plan].tier !== "member") return null;
+  if (!isPlanKey(sub.plan) || PLANS[sub.plan].tier !== "member") return null; // a retired plan (monthly, before 2026-12-15) has no upgrade here
   const p = standing(db, userId);
   return planFor("business", PLANS[sub.plan].period, { cohort: p?.founding_cohort ?? null, nonprofitVerified: !!p?.nonprofit_verified_at });
 }

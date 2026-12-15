@@ -91,17 +91,17 @@ describe("against the stand-in", () => {
     expect(fake.events.filter((e) => e.type === "invoice.paid")).toHaveLength(1);
   });
 
-  it("puts the first charge at the trial's end, and applies the first-year coupon", async () => {
+  it("puts the first charge at the trial's end", async () => {
     const { customer, paymentMethod } = await saved();
     const trialEnd = Date.parse("2027-01-01T05:00:00Z");
-    const sub = await createSubscription({ customer, paymentMethod, priceId: "price_member_yearly", trialEnd, coupon: "first_year_2027", metadata: {} }, "start:t", o());
+    const sub = await createSubscription({ customer, paymentMethod, priceId: "price_member_yearly", trialEnd, metadata: {} }, "start:t", o());
     expect(sub.ok && sub.data.status).toBe("trialing");
     expect(sub.ok && sub.data.trial_end).toBe(trialEnd / 1000);
   });
 
   it("leaves a subscription incomplete when the saved card fails, without failing the call", async () => {
     const { customer, paymentMethod } = await saved(true);
-    const sub = await createSubscription({ customer, paymentMethod, priceId: "price_business_monthly", metadata: {} }, "start:d", o());
+    const sub = await createSubscription({ customer, paymentMethod, priceId: "price_business_yearly", metadata: {} }, "start:d", o());
     expect(sub.ok && sub.data.status).toBe("incomplete");
     expect(fake.events.map((e) => e.type)).toContain("invoice.payment_failed");
   });

@@ -41,11 +41,6 @@ const LINES: Record<string, [line: string, links: [words: string, href: string][
     ["One headshot refresh a year", [["Ask for a session", "/account#headshot"]]],
     ["15% off Collective Services", []], // nowhere on the site to ask for them yet
   ],
-  Nonprofit: [
-    ["Business benefits", []], // the Business arch is beside it
-    ["Proof of nonprofit status required", [["ask us", "/contact"]]],
-    ["Apply as Business and tell us about your organization", [["choose Business", "/join?plan=business"]]],
-  ],
 };
 
 const router = getRouter();
@@ -104,6 +99,6 @@ describe("where the words lead", () => {
   it("asks a visitor to sign in only where the page is the members', and leaves the asks open before launch", () => {
     const paths = [...new Set(hrefs.filter((href) => !href.startsWith("#")).map((href) => urlOf(href).pathname))];
     expect(paths.filter(isSignedInPage).sort()).toEqual(["/account", "/calendar", "/directory", "/feed", "/my-articles", "/zoom"]);
-    expect(paths.filter(isPinOpen).sort()).toEqual(["/contact", "/events/host", "/events/propose", "/join"]);
+    expect(paths.filter(isPinOpen).sort()).toEqual(["/contact", "/events/host", "/events/propose"]);
   });
 });

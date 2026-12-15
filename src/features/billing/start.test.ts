@@ -92,11 +92,11 @@ describe("approval starts her subscription", () => {
     expect(tier()).toEqual({ tier: "member", tier_source: "payment" });
   });
 
-  it("gives Member monthly its 3-month minimum from the first charge", async () => {
-    await saveCard("month");
+  it("gives a yearly plan no minimum term", async () => {
+    await saveCard();
     approve();
     await settle();
-    expect(one("select minimum_until from subscriptions")).toEqual({ minimum_until: Date.parse("2027-04-01T05:00:00Z") });
+    expect(one("select minimum_until from subscriptions")).toEqual({ minimum_until: null });
   });
 
   it("gives the founding cohorts their free 2027, even when approved in 2026", async () => {
@@ -109,21 +109,13 @@ describe("approval starts her subscription", () => {
     expect(firstChargeAt("nb50", PAID_FROM + 1)).toBe(FOUNDING_TRIAL_END);
   });
 
-  it("applies the first-year coupon once per person, recorded with the start", async () => {
+  it("applies no coupon to someone registered in 2026: she pays the list price", async () => {
     run("update profiles set founding_cohort = 'registered_2026' where id = ?", ROSA);
     await saveCard("year");
     approve();
     await settle();
-    expect(stripeSubs()[0].discount).toMatchObject({ coupon: { id: "first_year_2027" } });
-    expect(one<{ first_year_used_at: string | null }>("select first_year_used_at from profiles where id = ?", ROSA).first_year_used_at).not.toBeNull();
-    setMemberStatus(as(ADMIN), { id: ROSA, status: "declined" });
-    await settle();
-    setMemberStatus(as(ADMIN), { id: ROSA, status: "approved" });
-    vi.setSystemTime(Date.now() + 60_000);
-    await saveCard("year");
-    await settle();
-    expect(stripeSubs()).toHaveLength(2);
-    expect(stripeSubs()[1].discount ?? null).toBeNull();
+    expect(stripeSubs()[0].discount ?? null).toBeNull();
+    expect(one<{ first_year_used_at: string | null }>("select first_year_used_at from profiles where id = ?", ROSA).first_year_used_at).toBeNull();
   });
 
   it("leaves her a guest with no card, and starts when she saves one", async () => {
@@ -243,12 +235,12 @@ describe("which card, and when not", () => {
     await saveCard();
     const other = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
     vi.setSystemTime(Date.now() + 60_000);
-    const { url } = await startSetup(db, { t: payToken(other, "member", Date.now()), period: "month" }, env, Date.now());
+    const { url } = await startSetup(db, { t: payToken(other, "member", Date.now()), period: "year" }, env, Date.now());
     fake.complete(url.split("/").pop()!);
     await deliver();
     approve();
     await settle();
-    expect(one("select plan from subscriptions")).toEqual({ plan: "member_monthly" });
+    expect(one("select s.application_id from billing_jobs j join billing_setups s on s.id = json_extract(j.payload, '$.setup') where j.kind = 'start_subscription'")).toEqual({ application_id: other });
     run("update subscriptions set status = 'canceled'");
     run("delete from billing_setups where application_id = ?", other);
     expect(startIfOwed(db, ROSA, "sign-in")).toBe(false);
@@ -258,13 +250,13 @@ describe("which card, and when not", () => {
     await saveCard();
     const dup = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
     vi.setSystemTime(Date.now() + 60_000);
-    const { url } = await startSetup(db, { t: payToken(dup, "member", Date.now()), period: "month" }, env, Date.now());
+    const { url } = await startSetup(db, { t: payToken(dup, "member", Date.now()), period: "year" }, env, Date.now());
     fake.complete(url.split("/").pop()!);
     await deliver();
     run("update applications set closed_as = 'duplicate', closed_at = '2026-12-01T00:00:00.000Z' where id = ?", dup);
     approve();
     await settle();
-    expect(one("select plan from subscriptions")).toEqual({ plan: "member_yearly" });
+    expect(one("select s.application_id from billing_jobs j join billing_setups s on s.id = json_extract(j.payload, '$.setup') where j.kind = 'start_subscription'")).toEqual({ application_id: application });
   });
 
   it("resumes a start waiting for a retry when she is declined and approved again", async () => {
@@ -286,11 +278,11 @@ describe("which card, and when not", () => {
     approve();
     fake.failNext(503);
     await runBillingJobs(db);
-    await saveCard("month");
+    await saveCard("year");
     vi.setSystemTime(Date.now() + 60_000);
     await settle();
     expect(stripeSubs()).toHaveLength(1);
-    expect(one("select plan from subscriptions")).toEqual({ plan: "member_monthly" });
+    expect(one("select plan from subscriptions")).toEqual({ plan: "member_yearly" });
     const used = one<{ id: number; created_at: number }>("select id, created_at from billing_setups where superseded_at is null");
     expect(JSON.parse(one<{ payload: string }>("select payload from billing_jobs where kind = 'start_subscription'").payload)).toEqual({ setup: used.id, setup_at: used.created_at, key: `start:${one<{ id: number }>("select id from subscriptions").id}:${used.id}` });
   });

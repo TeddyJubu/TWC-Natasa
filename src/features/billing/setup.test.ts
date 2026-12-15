@@ -82,34 +82,34 @@ describe("the payment link", () => {
 });
 
 describe("step 5: Stripe's Checkout in setup mode", () => {
-  it("opens Checkout for her plan at the period she picked, and charges nothing", async () => {
+  it("opens Checkout for her plan, yearly, and charges nothing", async () => {
     const application = apply();
-    const { url } = await startSetup(db, { t: payToken(application, "member", NOW), period: "month" }, env, NOW);
+    const { url } = await startSetup(db, { t: payToken(application, "member", NOW), period: "year" }, env, NOW);
     expect(url.startsWith(`${fake.origin}/checkout/cs_`)).toBe(true);
     const session = fake.objects.get(url.split("/").pop()!)!;
     expect(session).toMatchObject({ mode: "setup", success_url: "https://club.test/join/thanks?setup={CHECKOUT_SESSION_ID}" });
-    expect(one("select plan, checkout_session_id, saved_at from billing_setups")).toEqual({ plan: "member_monthly", checkout_session_id: session.id, saved_at: null });
+    expect(one("select plan, checkout_session_id, saved_at from billing_setups")).toEqual({ plan: "member_yearly", checkout_session_id: session.id, saved_at: null });
     expect([...fake.objects.values()].filter((o) => o.object === "subscription" || o.object === "invoice")).toEqual([]);
   });
 
   it("keeps one Stripe customer per application, however many times she opens it", async () => {
     const application = apply();
     await startSetup(db, { t: payToken(application, "member", NOW), period: "year" }, env, NOW);
-    await startSetup(db, { t: payToken(application, "member", NOW), period: "month" }, env, NOW);
+    await startSetup(db, { t: payToken(application, "member", NOW), period: "year" }, env, NOW);
     expect(one("select count(*) as n from billing_customers")).toEqual({ n: 1 });
     expect([...fake.objects.values()].filter((o) => o.object === "customer")).toHaveLength(1);
     expect(one("select count(*) as n from billing_setups")).toEqual({ n: 2 });
   });
 
-  it("picks the price on the server: founder Business for a founding member, never from the request", async () => {
+  it("picks the price on the server: the list price for a founding member too, never from the request", async () => {
     run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', 'rosa@x.test', 1, ?, ?)`, ROSA, AT, AT);
     run("update profiles set founding_cohort = 'nb50' where id = ?", ROSA);
     const application = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
-    await startSetup(db, { t: payToken(application, "business", NOW), period: "year", plan: "member_monthly", price: 1 }, env, NOW);
-    expect(one("select plan from billing_setups")).toEqual({ plan: "founder_business_yearly" });
+    await startSetup(db, { t: payToken(application, "business", NOW), period: "year", plan: "member_yearly", price: 1 }, env, NOW);
+    expect(one("select plan from billing_setups")).toEqual({ plan: "business_yearly" });
   });
 
-  it("refuses while payments are off, with a bad or expired link, and without a period", async () => {
+  it("refuses while payments are off, with a bad or expired link, and without a yearly period", async () => {
     const application = apply();
     const t = payToken(application, "member", NOW);
     await expect(startSetup(db, { t, period: "year" }, { ...env, PAYMENTS_ENABLED: "false" }, NOW)).rejects.toMatchObject({ status: 404 });
@@ -117,6 +117,7 @@ describe("step 5: Stripe's Checkout in setup mode", () => {
     await expect(startSetup(db, { t, period: "year" }, env, NOW + 31 * 86_400_000)).rejects.toMatchObject({ code: "INVALID_LINK" });
     await expect(startSetup(db, { t: payToken(ROSA, "member", NOW), period: "year" }, env, NOW)).rejects.toMatchObject({ code: "INVALID_LINK" });
     await expect(startSetup(db, { t, period: "week" }, env, NOW)).rejects.toMatchObject({ code: "INVALID" });
+    await expect(startSetup(db, { t, period: "month" }, env, NOW)).rejects.toMatchObject({ status: 400 });
   });
 
   it("refuses a declined application and one closed as a duplicate", async () => {
@@ -160,23 +161,24 @@ describe("the card, recorded only from Stripe's signed event", () => {
   it("supersedes her older card when she saves another, so it is never charged", async () => {
     const application = apply();
     await saveCard(application, "year");
-    await saveCard(application, "month");
+    await saveCard(application, "year");
     expect(db.prepare("select plan, superseded_at is not null as superseded from billing_setups order by id").all().map((r) => ({ ...r })))
-      .toEqual([{ plan: "member_yearly", superseded: 1 }, { plan: "member_monthly", superseded: 0 }]);
+      .toEqual([{ plan: "member_yearly", superseded: 1 }, { plan: "member_yearly", superseded: 0 }]);
   });
 
   it("keeps the card saved last current when Stripe's events arrive in the other order", async () => {
     const application = apply();
     const first = (await startSetup(db, { t: payToken(application, "member", NOW), period: "year" }, env, NOW)).url.split("/").pop()!;
-    const second = (await startSetup(db, { t: payToken(application, "member", NOW), period: "month" }, env, NOW + 1)).url.split("/").pop()!;
+    const second = (await startSetup(db, { t: payToken(application, "member", NOW), period: "year" }, env, NOW + 1)).url.split("/").pop()!;
     fake.complete(first);
     fake.complete(second);
     const saved = fake.events.filter((e) => e.type === "setup_intent.succeeded");
     saved[1].created = saved[0].created + 60;
     fake.events.reverse();
     await deliver();
-    expect(db.prepare("select plan, superseded_at is not null as superseded from billing_setups order by id").all().map((r) => ({ ...r })))
-      .toEqual([{ plan: "member_yearly", superseded: 1 }, { plan: "member_monthly", superseded: 0 }]);
+    expect(db.prepare("select id, superseded_at is not null as superseded from billing_setups order by id").all().map((r) => ({ ...r })))
+      .toEqual([{ id: expect.any(Number), superseded: 1 }, { id: expect.any(Number), superseded: 0 }]);
+    expect(db.prepare("select checkout_session_id from billing_setups where superseded_at is null").get()).toEqual({ checkout_session_id: second });
   });
 
   it("never saves a card on a setup that reused a removed application's id", async () => {

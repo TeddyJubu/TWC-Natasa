@@ -1,10 +1,10 @@
 // The join flow's second step (Tiers spec §7 step 2): after the constellation, the plan, with its price and terms. Guest
-// is no application: it leads to the weekly letter's email-only sign-up. Nonprofit is a note under Business. Each choice
+// is no application: it leads to the weekly letter's email-only sign-up. Each choice
 // is a link (?plan=), so it works before the page's script has loaded and switching keeps the form's answers.
 import { Link } from "@tanstack/react-router";
 import { ChoiceCard, ChoiceCards, ChoiceText } from "@/ui";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
-import { NONPROFIT_NOTE, PAID_FROM, PLANS, isAppliedPlan, type AppliedPlan, type PlanId } from "@/features/membership/plans";
+import { PAID_FROM, PLANS, isAppliedPlan, type AppliedPlan, type PlanId } from "@/features/membership/plans";
 
 const FIELD: Record<PlanId, string> = { guest: "twc-c-stone", member: "twc-c-blush", business: "twc-c-sky" };
 
@@ -23,7 +23,6 @@ export function PlanChoice({ area }: { area: string }) {
           </ChoiceCard>
         ))}
       </ChoiceCards>
-      <p className="text-[15px] text-sb-muted">{NONPROFIT_NOTE}</p>
     </section>
   );
 }

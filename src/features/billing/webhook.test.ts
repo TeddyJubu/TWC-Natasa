@@ -9,6 +9,7 @@ import { createCustomer, createSetupCheckout, createSubscription, retrieveChecko
 import { csrfChecked } from "@/start";
 import { HANDLERS, LEASE_MS, RETRY_AFTER_MS, SYNC_MAX_TRIES, WHILE_HELD, enqueueJob, maxTries, resyncLive, runBillingJobs } from "./jobs.server";
 import { applySubscription, tierFor } from "./sync.server";
+import { PLANS } from "./plans";
 import { WEBHOOK_MAX_BYTES, replayHeldEvents, stripeWebhook } from "./webhook.server";
 
 // Built at runtime so the tracked-secret scan never sees a value assigned to them.
@@ -225,7 +226,7 @@ describe("tier follows payment", () => {
     const { claim, sub } = await started();
     await deliver(fake.events);
     await tick();
-    expect(subscriptionRow()).toMatchObject({ id: claim, stripe_subscription_id: sub.id, status: "active", claimed_at: null, latest_paid_cents: 25_000, latest_paid_at: NOW });
+    expect(subscriptionRow()).toMatchObject({ id: claim, stripe_subscription_id: sub.id, status: "active", claimed_at: null, latest_paid_cents: PLANS.member_yearly.cents, latest_paid_at: NOW });
     expect(tier()).toBe("member");
     expect(one("select kind, detail from audit_log where kind = 'billing.tier'")).toMatchObject({ detail: expect.stringContaining('"to":"member"') });
   });
@@ -240,7 +241,7 @@ describe("tier follows payment", () => {
   });
 
   it("keeps her tier through Stripe's retries, and drops it to guest when they end", async () => {
-    const { sub } = await started({ price: "price_business_monthly" });
+    const { sub } = await started({ price: "price_business_yearly" });
     await deliver(fake.events);
     await tick();
     expect(tier()).toBe("business");

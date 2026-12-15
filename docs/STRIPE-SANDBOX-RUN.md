@@ -43,7 +43,7 @@ MEMBERSHIP_STRIPE_SETUP_KEY=<sk_test_…> APP_URL=<SANDBOX_URL> bun run scripts/
 ```
 
 The first prints the plan and changes nothing. The second makes the products (with the statement descriptor `TWC CLUB`),
-prices, coupon, the club's own portal configuration and the webhook endpoint (at `2025-02-24.acacia`), writes the
+prices, the club's own portal configuration and the webhook endpoint (at `2025-02-24.acacia`), writes the
 endpoint's signing secret to that file, and lists what is left by hand: the automation and the emails of
 [step 6](STRIPE-SETUP.md#6-billing-settings-and-stripes-own-emails). Make the automation now; the account-wide settings
 are the owner's to decide, so read them and note what they are.
@@ -100,8 +100,7 @@ the report, with no key, no signing secret and no tunnel address.
    Cloudflare's edge; the live Caddy path is the live run's.)
 3. **A member's start.** Sign in as a demo member, apply for Member yearly from her account, and save card `4242 4242
    4242 4242` on Stripe's page. The page asks for a billing address. Approve her in `/admin` as the admin.
-   - Pass: her subscription in the Dashboard is trialing, its trial ends on 1 January 2027, and it carries the
-     `first_year_2027` coupon.
+   - Pass: her subscription in the Dashboard is trialing, its trial ends on 1 January 2027, and it carries no coupon.
    - Pass: her `subscriptions` row has `status = 'trialing'` and a `synced_at`. This is where the site reads the
      invoice's subscription, so it proves the endpoint's version (dry-run check 2; the Dashboard's **Events** view shows
      the account's default version, not the endpoint's, so it can't).
@@ -111,7 +110,7 @@ the report, with no key, no signing secret and no tunnel address.
    her payment, so `latest_paid_cents` stays empty. A test clock can't be used, because the site makes its customers
    without one. Stripe keeps the renewal invoice as a draft for up to about an hour; finalize and pay it to go on:
    `stripe invoices finalize_invoice <in_…>` then `stripe invoices pay <in_…>`.
-   - Pass: the invoice is paid at the first-year price (the coupon applied once), her tier is Member, and
+   - Pass: the invoice is paid at the list price ($85), her tier is Member, and
      `latest_paid_cents` is that amount.
    - Pass: the charge's `calculated_statement_descriptor` (the charge's page, or `stripe charges retrieve <ch_…>`) is
      the club's descriptor from her product, not the account's, and shows what a trial's end does to it.
@@ -126,9 +125,8 @@ the report, with no key, no signing secret and no tunnel address.
    - **Card and invoices** opens Stripe's portal with no cancel button. Change the card there; afterwards her
      subscription's `default_payment_method` is the new card (audit MEM-8).
    - **Cancel at period end**: the subscription's `cancel_at` is her period's end (audit MEM-7). Then undo it.
-7. **An upgrade.** Move a Member yearly subscriber who still has the coupon to Business yearly from `/account/billing`.
-   - Pass: the coupon is gone from the subscription, the trial stands, the price is $450, and `audit_log` has
-     `billing.coupon_dropped`.
+7. **An upgrade.** Move a Member yearly subscriber to Business yearly from `/account/billing`.
+   - Pass: the trial stands and the price is $145.
 8. **A refund.** As the admin, Refund the member of check 4 within 14 days.
    - Pass: the refund in the Dashboard is exactly what she paid on 1 January, not $0. Her subscription has ended and her
      tier is guest again.

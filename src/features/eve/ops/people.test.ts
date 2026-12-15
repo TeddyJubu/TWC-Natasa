@@ -258,11 +258,11 @@ describe("removing a member", () => {
   });
 
   it("names a live subscription, which is cancelled at Stripe", async () => {
-    subscribe("member_monthly");
+    subscribe("member_yearly", 20 * DAY);
     const card = await cardFor("remove_member", { id: ROSA });
-    expect(card.rows).toContainEqual({ label: "Subscription", before: "Member monthly, active", after: "Cancelled at Stripe now, with no refund" });
+    expect(card.rows).toContainEqual({ label: "Subscription", before: "Member yearly, active", after: "Cancelled at Stripe now, with no refund" });
     payments(false);
-    expect((await cardFor("remove_member", { id: ROSA })).rows).toContainEqual({ label: "Subscription", before: "Member monthly, active",
+    expect((await cardFor("remove_member", { id: ROSA })).rows).toContainEqual({ label: "Subscription", before: "Member yearly, active",
       after: "Cancellation queued, with no refund: payments are off, so Stripe isn’t told, and may go on charging her, until they are on again" });
   });
 
@@ -392,17 +392,17 @@ describe("payments", () => {
     await expect(propose(ctx(), "cancel_membership_now", { id: ROSA })).rejects.toThrow("A refund is under way");
   });
 
-  it("refuses a refund outside its window, or of a monthly payment", async () => {
+  it("refuses a refund outside its window", async () => {
     subscribe("member_yearly", 20 * DAY);
     await expect(propose(ctx(), "refund_membership_payment", { id: ROSA, attended: false })).rejects.toThrow("Only a yearly payment can be refunded");
     await expect(propose(ctx(), "cancel_membership_now", { id: PIA })).rejects.toThrow("She has no live subscription in Stripe.");
   });
 
   it("cancels now for the Code of Conduct, with no refund", async () => {
-    subscribe("member_monthly");
+    subscribe("member_yearly", 20 * DAY);
     const card = await cardFor("cancel_membership_now", { id: ROSA });
     expect(card.rows).toEqual([
-      { label: "Subscription", before: "Member monthly, active", after: "Cancelled today, with no refund" },
+      { label: "Subscription", before: "Member yearly, active", after: "Cancelled today, with no refund" },
       { label: "Tier", before: "Member", after: "Guest, once Stripe has cancelled it" },
       { label: "Membership", after: "approved (unchanged)" },
     ]);

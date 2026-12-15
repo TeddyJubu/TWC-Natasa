@@ -77,7 +77,7 @@ export const accountLexicon: OwnLexicon = {
 };
 
 const billingOn: BillingView = {
-  enabled: true, status: "active", tier: "member", price: "$250 a year", nextChargeAt: Date.parse("2027-11-02T12:00:00Z"), endsAt: null,
+  enabled: true, status: "active", tier: "member", price: "$85 a year", nextChargeAt: Date.parse("2027-11-02T12:00:00Z"), endsAt: null,
   cancelFrom: Date.parse("2027-11-02T12:00:00Z"), chargesUntilEnd: false, payLink: null, cardSaved: false, upgrade: null, portal: true,
 };
 

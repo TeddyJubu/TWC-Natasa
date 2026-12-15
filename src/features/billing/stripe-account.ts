@@ -33,7 +33,7 @@ export const DESCRIPTOR_MAX = 10;
 export const DEFAULT_DESCRIPTOR = "TWC CLUB";
 
 /** The club's products, under fixed ids (scripts/stripe-setup.ts makes them): its prices and descriptor live on these. */
-export const CLUB_PRODUCT_IDS: readonly string[] = ["twc_member", "twc_business", "twc_nonprofit", "twc_founder_business"];
+export const CLUB_PRODUCT_IDS: readonly string[] = ["twc_member", "twc_business"];
 
 /** The webhook's path on the site. */
 export const WEBHOOK_PATH = "/api/stripe/webhook";

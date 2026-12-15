@@ -68,9 +68,9 @@ describe("the subscription's price", () => {
   it("is her live subscription's, else her newest, and none when nothing is stored", () => {
     expect(subscriptionPrice(db, ROSA)).toBeNull();
     const add = (status: string, cents: number | null) => run(`insert into subscriptions (user_id, stripe_subscription_id, stripe_customer_id, plan, status, price_cents, currency, created_at, updated_at)
-      values (?, ?, 'cus_1', 'member_monthly', ?, ?, ?, 0, 0)`, ROSA, `sub_${status}`, status, cents, cents === null ? null : "usd");
+      values (?, ?, 'cus_1', 'member_yearly', ?, ?, ?, 0, 0)`, ROSA, `sub_${status}`, status, cents, cents === null ? null : "usd");
     add("canceled", 2_000);
-    expect(subscriptionPrice(db, ROSA)).toMatchObject({ status: "canceled", cents: 2_000, period: "month" });
+    expect(subscriptionPrice(db, ROSA)).toMatchObject({ status: "canceled", cents: 2_000, period: "year" });
     add("active", 2_500);
     add("incomplete_expired", 9_900);
     expect(subscriptionPrice(db, ROSA)).toMatchObject({ status: "active", cents: 2_500 });
@@ -80,7 +80,7 @@ describe("the subscription's price", () => {
 
   it("is refused by the database when it isn't an amount or a currency", () => {
     const add = (cents: number, currency: string) => () => run(`insert into subscriptions (user_id, stripe_subscription_id, stripe_customer_id, plan, status, price_cents, currency, created_at, updated_at)
-      values (?, 'sub_x', 'cus_1', 'member_monthly', 'canceled', ?, ?, 0, 0)`, ROSA, cents, currency);
+      values (?, 'sub_x', 'cus_1', 'member_yearly', 'canceled', ?, ?, 0, 0)`, ROSA, cents, currency);
     expect(add(-1, "usd")).toThrow(/CHECK/);
     expect(add(100, "USD")).toThrow(/CHECK/);
     expect(add(100, "us")).toThrow(/CHECK/);

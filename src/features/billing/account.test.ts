@@ -1,6 +1,6 @@
 // Her billing page (membership payments slice B5), against the stand-in (e2e/fake-stripe.ts): her standing and next
-// charge at the price her subscription was made, the end of her membership at the end of what she has paid for and
-// never inside the Member monthly minimum, taking it back, Stripe's portal, and Member → Business at the price the
+// charge at the price her subscription was made, the end of her membership at the end of what she has paid for,
+// taking it back, Stripe's portal, and Member → Business at the price the
 // server picks.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startFakeStripe, stripeSignature, type FakeStripe } from "../../../e2e/fake-stripe";
@@ -12,7 +12,8 @@ import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { runBillingJobs } from "./jobs.server";
 import { payToken, readPayToken } from "./pay-link.server";
-import { FIRST_YEAR_COUPON, FOUNDING_TRIAL_END, PAID_FROM, PLANS } from "./plans";
+import { FOUNDING_TRIAL_END, PAID_FROM, PLANS } from "./plans";
+import { PRICE } from "@/features/membership/plans";
 import { billingPortal, billingView, cancelMembership, keepMembership, upgradeToBusiness } from "./account.server";
 import { forgetClubPortal } from "@/server/stripe.server";
 import { payQuote, startSetup } from "./setup.server";
@@ -25,6 +26,10 @@ const ADMIN = "00000000-0000-4000-8000-00000000000a";
 const ROSA = "00000000-0000-4000-8000-000000000001";
 const AT = "2026-01-01T00:00:00.000Z";
 const NOW = Date.parse("2026-12-10T12:00:00Z");
+/** The list prices as quoted: Member and Business, yearly only (owner's decision, 2026-12-15). */
+const M = `$${PRICE.member.year} a year`;
+const B = `$${PRICE.business.year} a year`;
+const FREE = (price: string) => `Free until January 1, 2028, then ${price}`;
 
 let db: DB;
 let fake: FakeStripe;
@@ -72,7 +77,7 @@ async function settle() {
     await deliver();
   }
 }
-async function saveCard(period: "month" | "year" = "year", declined = false) {
+async function saveCard(period: "year" = "year", declined = false) {
   const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period }, env, Date.now());
   fake.complete(url.split("/").pop()!, { declined });
   await deliver();
@@ -81,7 +86,7 @@ const approve = () => reviewApplication(as(ADMIN), { id: application, status: "a
 
 const view = () => billingView(as(ROSA), env);
 const sub = () => stripeSubs()[0] as Record<string, unknown>;
-async function member(period: "month" | "year" = "year") {
+async function member(period: "year" = "year") {
   await saveCard(period);
   approve();
   await settle();
@@ -111,8 +116,8 @@ describe("her billing page", () => {
   it("shows her standing, price and first charge as her subscription was made, and Business at the server's price", async () => {
     await member("year");
     expect(view()).toMatchObject({
-      status: "trialing", tier: "member", price: "$250 a year", nextChargeAt: PAID_FROM, endsAt: null, cancelFrom: PAID_FROM,
-      payLink: null, upgrade: { price: "$450 a year" }, portal: true,
+      status: "trialing", tier: "member", price: M, nextChargeAt: PAID_FROM, endsAt: null, cancelFrom: PAID_FROM,
+      payLink: null, upgrade: { price: B }, portal: true,
     });
   });
 
@@ -141,18 +146,6 @@ describe("ending and keeping her membership", () => {
     expect(sub().cancel_at).toBeNull();
   });
 
-  it("never ends Member monthly inside its 3-month minimum", async () => {
-    vi.setSystemTime(PAID_FROM + 86_400_000);
-    await member("month");
-    const { minimum_until: minimum, current_period_end: periodEnd } = one<{ minimum_until: number; current_period_end: number }>("select minimum_until, current_period_end from subscriptions");
-    expect(minimum).toBeGreaterThan(periodEnd);
-    expect(view()).toMatchObject({ cancelFrom: minimum, chargesUntilEnd: true, nextChargeAt: periodEnd });
-    expect(await cancelMembership(as(ROSA), env)).toEqual({ endsAt: minimum });
-    expect(sub().cancel_at).toBe(Math.floor(minimum / 1000));
-    expect(view()).toMatchObject({ endsAt: minimum, nextChargeAt: periodEnd });
-    expect(one<{ body: string }>("select body from outbox where topic like 'billing-cancel:%'").body).toContain("monthly payments continue");
-  });
-
   it("refuses with nothing to change, and says so when Stripe can't be reached", async () => {
     await expect(cancelMembership(as(ROSA), env)).rejects.toMatchObject({ status: 409, code: "NO_SUBSCRIPTION" });
     await member();
@@ -169,90 +162,68 @@ describe("what she will actually pay (SYE-98)", () => {
     return one<{ body: string } | undefined>("select body from outbox where topic like 'welcome:%'")?.body ?? "";
   };
 
-  it("the first-year coupon: $100 for her first year, then $250 a year, until that first year is charged", async () => {
-    cohort("registered_2026");
-    expect(payQuote(db, { t: payToken(application, "member", Date.now()) }, env)).toEqual({ month: null, year: "$100 for your first year, then $250 a year" });
-    await saveCard("year");
-    approve();
-    expect(welcome()).toContain("Your membership: $100 for your first year, then $250 a year.");
-    await settle();
-    expect(view().price).toBe("$100 for your first year, then $250 a year");
-    fake.bill(String(sub().id));
-    await settle();
-    expect(one<{ latest_paid_cents: number }>("select latest_paid_cents from subscriptions").latest_paid_cents).toBe(10000);
-    expect(view().price).toBe("$250 a year");
-  });
-
   it("the founding cohorts: free until 1 January 2028, then the plan's price", async () => {
     cohort("nb50");
-    expect(payQuote(db, { t: payToken(application, "member", Date.now()) }, env)).toEqual({
-      month: "Free until January 1, 2028, then $25 a month", year: "Free until January 1, 2028, then $250 a year",
-    });
-    await saveCard("month");
+    expect(payQuote(db, { t: payToken(application, "member", Date.now()) }, env)).toEqual({ month: null, year: FREE(M) });
+    await saveCard("year");
     approve();
-    expect(welcome()).toContain("Your membership: Free until January 1, 2028, then $25 a month.");
+    expect(welcome()).toContain(`Your membership: ${FREE(M)}.`);
     await settle();
-    expect(view().price).toBe("Free until January 1, 2028, then $25 a month");
+    expect(view().price).toBe(FREE(M));
   });
 
   it("neither: the price alone, as before, on the page, the quote and the welcome", async () => {
     expect(payQuote(db, { t: payToken(application, "member", Date.now()) }, env)).toEqual({ month: null, year: null });
     await member("year");
     expect(welcome()).not.toContain("Your membership:");
-    expect(view().price).toBe("$250 a year");
+    expect(view().price).toBe(M);
   });
 
   it("no \"then\" once she has cancelled before the charge the offer leads to", async () => {
     cohort("nb50");
     await member("year");
-    expect(view().price).toBe("Free until January 1, 2028, then $250 a year");
+    expect(view().price).toBe(FREE(M));
     await cancelMembership(as(ROSA), env);
     await settle();
     expect(view().endsAt).toBe(FOUNDING_TRIAL_END);
-    expect(view().price).toBe("$250 a year");
+    expect(view().price).toBe(M);
   });
 
   it("an application sent signed out is quoted for the verified account that owns its address", async () => {
-    cohort("registered_2026");
+    cohort("nb50");
     const signedOut = submitApplication(as(null), sampleApplication("Rosa@X.test", { answers: { plan: "member" } }))!.id!;
     expect(one<{ user_id: string | null }>("select user_id from applications where id = ?", signedOut).user_id).toBeNull();
-    expect(payQuote(db, { t: payToken(signedOut, "member", Date.now()) }, env).year).toBe("$100 for your first year, then $250 a year");
+    expect(payQuote(db, { t: payToken(signedOut, "member", Date.now()) }, env).year).toBe(FREE(M));
   });
 
-  it("a signed-out founding Business application saves her card for the founder price she is quoted", async () => {
+  it("a signed-out founding Business application saves her card for the Business price she is quoted", async () => {
     cohort("nb50");
     const signedOut = submitApplication(as(null), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
     const t = payToken(signedOut, "business", Date.now());
-    expect(payQuote(db, { t }, env).year).toBe("Free until January 1, 2028, then $295 a year");
+    expect(payQuote(db, { t }, env).year).toBe(FREE(B));
     await startSetup(db, { t, period: "year" }, env, Date.now());
-    expect(one<{ plan: string }>("select plan from billing_setups where application_id = ?", signedOut).plan).toBe("founder_business_yearly");
+    expect(one<{ plan: string }>("select plan from billing_setups where application_id = ?", signedOut).plan).toBe("business_yearly");
   });
 
   it("no account's standing is quoted for an address two verified accounts share but for case", async () => {
-    cohort("registered_2026");
+    cohort("nb50");
     run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('00000000-0000-4000-8000-000000000002', 'N', 'ROSA@x.test', 1, ?, ?)`, AT, AT);
     const signedOut = submitApplication(as(null), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
     expect(payQuote(db, { t: payToken(signedOut, "member", Date.now()) }, env)).toEqual({ month: null, year: null });
   });
 
   it("the welcome quotes the card her start will charge: the newest across her open applications", async () => {
-    cohort("nb50");
+    // The first card is saved at the list price, the second (newer) after her founding cohort was given.
     await saveCard("year");
+    cohort("nb50");
     const second = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
-    const { url } = await startSetup(db, { t: payToken(second, "member", Date.now()), period: "month" }, env, Date.now() + 1000);
+    const { url } = await startSetup(db, { t: payToken(second, "member", Date.now()), period: "year" }, env, Date.now() + 1000);
     fake.complete(url.split("/").pop()!);
     await deliver();
     approve();
-    expect(welcome()).toContain("Your membership: Free until January 1, 2028, then $25 a month.");
+    expect(welcome()).toContain(`Your membership: ${FREE(M)}.`);
   });
 
-  it("a coupon used on an earlier subscription is not quoted again", async () => {
-    cohort("registered_2026");
-    run("update profiles set first_year_used_at = ? where id = ?", "2026-06-01T00:00:00.000Z", ROSA);
-    expect(payQuote(db, { t: payToken(application, "member", Date.now()) }, env).year).toBeNull();
-    await member("year");
-    expect(view().price).toBe("$250 a year");
-  });
 });
 
 describe("a start never charges a price she did not confirm (the re-confirm ruling)", () => {
@@ -273,11 +244,11 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     expect(asked()).toHaveLength(1);
     const [mail] = mails();
     expect(mail).toMatchObject({ recipient: "rosa@x.test", subject: "Please confirm your membership price" });
-    expect(mail!.body).toContain("Your price has changed since you saved your card: it was free until January 1, 2028, then $250 a year, and it is now $250 a year.");
+    expect(mail!.body).toContain(`Your price has changed since you saved your card: it was free until January 1, 2028, then ${M}, and it is now ${M}.`);
     expect(mail!.body).toMatch(/https:\/\/club\.test\/join\/pay\?t=/);
     expect(JSON.parse(one<{ look: string }>("select look from outbox where topic = ?", `reconfirm:${application}`).look)).toEqual({ kind: "payment.reconfirm", button: "Save your card" });
     expect(card()).toBe("reconfirm");
-    expect(quote().changed).toBe("Your price has changed since you saved your card: it was free until January 1, 2028, then $250 a year, and it is now $250 a year.");
+    expect(quote().changed).toBe(`Your price has changed since you saved your card: it was free until January 1, 2028, then ${M}, and it is now ${M}.`);
     // Her card stays saved; saving it again on the link confirms the new terms, and that start goes ahead.
     expect(one<{ n: number }>("select count(*) as n from billing_setups where saved_at is not null and superseded_at is null").n).toBe(1);
     later();
@@ -285,12 +256,12 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     await settle();
     expect(stripeSubs()).toHaveLength(1);
     expect(sub().trial_end).toBe(PAID_FROM / 1000);
-    expect(view().price).toBe("$250 a year");
+    expect(view().price).toBe(M);
     expect(card()).toBe("saved");
     expect(quote().changed).toBeUndefined();
   });
 
-  it("lost, signed out: a founder Business card asks the application's own address to confirm Business at $450", async () => {
+  it("lost, signed out: a founding Business card asks the application's own address to confirm Business at the list price", async () => {
     cohort("nb50");
     const signedOut = submitApplication(as(null), sampleApplication("Rosa@X.test", { answers: { plan: "business" } }))!.id!;
     const { url } = await startSetup(db, { t: payToken(signedOut, "business", Date.now()), period: "year" }, env, Date.now());
@@ -302,24 +273,24 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     expect(stripeSubs()).toHaveLength(0);
     expect(mails(signedOut)).toHaveLength(1);
     expect(mails(signedOut)[0]).toMatchObject({ recipient: "rosa@x.test" });
-    expect(mails(signedOut)[0]!.body).toContain("it was free until January 1, 2028, then $295 a year, and it is now $450 a year.");
-    expect(JSON.parse(asked()[0]!.detail)).toMatchObject({ application: signedOut, from: "founder_business_yearly", to: "business_yearly" });
+    expect(mails(signedOut)[0]!.body).toContain(`it was free until January 1, 2028, then ${B}, and it is now ${B}.`);
+    expect(JSON.parse(asked()[0]!.detail)).toMatchObject({ application: signedOut, from: "business_yearly", to: "business_yearly" });
     expect(card(signedOut)).toBe("reconfirm");
-    expect(quote(signedOut, "business").changed).toContain("it is now $450 a year.");
+    expect(quote(signedOut, "business").changed).toContain(`it is now ${B}.`);
   });
 
   it("gained: a cohort given after her card was saved is not granted until she confirms it", async () => {
     await saveCard("year");
-    cohort("registered_2026");
+    cohort("nb50");
     approve();
     await settle();
     expect(stripeSubs()).toHaveLength(0);
-    expect(mails()[0]!.body).toContain("it was $250 a year, and it is now $100 for your first year, then $250 a year.");
+    expect(mails()[0]!.body).toContain(`it was ${M}, and it is now free until January 1, 2028, then ${M}.`);
     later();
     await saveCard("year");
     await settle();
     expect(stripeSubs()).toHaveLength(1);
-    expect(view().price).toBe("$100 for your first year, then $250 a year");
+    expect(view().price).toBe(FREE(M));
   });
 
   it("a list price changed since she saved her card: she is asked, and told the price she was quoted", async () => {
@@ -328,11 +299,11 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     approve();
     await settle();
     expect(stripeSubs()).toHaveLength(0);
-    expect(mails()[0]!.body).toContain("it was $225 a year, and it is now $250 a year.");
+    expect(mails()[0]!.body).toContain(`it was $225 a year, and it is now ${M}.`);
   });
 
-  it("checks again on a retry: a coupon cohort cleared between two tries holds the start and releases its claim", async () => {
-    cohort("registered_2026");
+  it("checks again on a retry: a founding cohort cleared between two tries holds the start and releases its claim", async () => {
+    cohort("nb50");
     await saveCard("year");
     approve();
     fake.failNext(503);
@@ -343,16 +314,16 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     await settle();
     expect(stripeSubs()).toHaveLength(0);
     expect(one("select status from subscriptions")).toEqual({ status: "start_failed" });
-    expect(mails()[0]!.body).toContain("it was $100 for your first year, then $250 a year, and it is now $250 a year.");
+    expect(mails()[0]!.body).toContain(`it was free until January 1, 2028, then ${M}, and it is now ${M}.`);
     later();
     await saveCard("year");
     await settle();
     expect(stripeSubs()).toHaveLength(1);
-    expect(view().price).toBe("$250 a year");
+    expect(view().price).toBe(M);
   });
 
   it("a card she saves to confirm while her start is asking Stripe replaces the held one, and its start goes ahead", async () => {
-    cohort("registered_2026");
+    cohort("nb50");
     await saveCard("year");
     approve();
     const real = globalThis.fetch;
@@ -369,7 +340,7 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     await settle();
     expect(saved).toBe(true);
     expect(stripeSubs()).toHaveLength(1);
-    expect(view().price).toBe("$250 a year");
+    expect(view().price).toBe(M);
     expect(mails()).toHaveLength(0);
   });
 
@@ -428,7 +399,7 @@ describe("a start never charges a price she did not confirm (the re-confirm ruli
     cohort("nb50");
     await member("year");
     expect(stripeSubs()).toHaveLength(1);
-    expect(view().price).toBe("Free until January 1, 2028, then $250 a year");
+    expect(view().price).toBe(FREE(M));
     expect(asked()).toHaveLength(0);
     expect(mails()).toHaveLength(0);
     expect(card()).toBe("saved");
@@ -457,7 +428,7 @@ describe("the portal and Business", () => {
     expect(stripeSubs()).toHaveLength(1);
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
     expect(tier().tier).toBe("business");
-    expect(view()).toMatchObject({ price: "$450 a year", upgrade: null });
+    expect(view()).toMatchObject({ price: B, upgrade: null });
   });
 
   it("leaves her on Member when Stripe can't collect the upgrade", async () => {
@@ -503,40 +474,19 @@ describe("the portal and Business", () => {
     expect(fake.objects.get(url.split("/").pop()!)).toMatchObject({ customer });
   });
 
-  it("gives the founding cohorts founder Business, and keeps their free 2027", async () => {
+  it("gives the founding cohorts Business at its list price, and keeps their free 2027", async () => {
     run("update profiles set founding_cohort = 'nb50' where id = ?", ROSA);
     await member("year");
-    expect(view().upgrade).toEqual({ price: "$295 a year" });
+    expect(view().upgrade).toEqual({ price: B });
     await upgradeToBusiness(as(ROSA), env);
     await settle();
     expect(sub()).toMatchObject({ status: "trialing", trial_end: FOUNDING_TRIAL_END / 1000 });
-    expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("founder_business_yearly");
+    expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
   });
 
   it("refuses an upgrade from Business, or while her membership is ending", async () => {
     await member();
     await cancelMembership(as(ROSA), env);
     await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ status: 409, code: "NO_UPGRADE" });
-  });
-});
-
-// Last in the file, and a quarter of an hour on: her changes are limited per member over 10 minutes, a limit the tests
-// above share.
-describe("the first-year coupon and an upgrade", () => {
-  it("takes the first-year coupon off an upgrade during the free time, so 1 January charges Business's $450 (MEM-3)", async () => {
-    vi.setSystemTime(NOW + 15 * 60_000);
-    run("update profiles set founding_cohort = 'registered_2026' where id = ?", ROSA);
-    await member("year");
-    expect(sub()).toMatchObject({ status: "trialing", discount: { coupon: expect.objectContaining({ id: FIRST_YEAR_COUPON }) } });
-    expect(one("select count(*) as n from audit_log where kind = 'billing.coupon_dropped'")).toEqual({ n: 0 });
-    await upgradeToBusiness(as(ROSA), env);
-    await settle();
-    expect(sub()).toMatchObject({ status: "trialing", discount: null });
-    expect(one("select count(*) as n from audit_log where kind = 'billing.coupon_dropped'")).toEqual({ n: 1 });
-    vi.setSystemTime(PAID_FROM + 60_000);
-    fake.bill(String(sub().id));
-    await settle();
-    expect(fake.objects.get(String(sub().latest_invoice))).toMatchObject({ amount_paid: 45000, billing_reason: "subscription_cycle" });
-    expect(view()).toMatchObject({ price: "$450 a year" });
   });
 });

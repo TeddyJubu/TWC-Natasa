@@ -23,7 +23,7 @@ import { AWARDED, BADGES, CONNECTOR_REFERRALS, STORYTELLER_ARTICLES } from "@/fe
 import { guestbook } from "@/features/guestbook/guestbook.server";
 import { lexiconProfile } from "@/features/lexicon/lexicon.server";
 import { marketTab } from "@/features/market/market.server";
-import { BENEFITS, FEATURES, LIMITS, MARKET_ITEMS, PAID_FROM, PLANS, PRICE, NONPROFIT_NOTE } from "@/features/membership/plans";
+import { BENEFITS, FEATURES, LIMITS, MARKET_ITEMS, PAID_FROM, PLANS, PRICE } from "@/features/membership/plans";
 import { EVENTS, FOUNDING, INCLUDES, PAYMENT } from "@/features/membership/tiers-spec";
 import { adminWeeks } from "@/features/weekly/weekly.server";
 import { entitlementsOf } from "@/server/entitlements";
@@ -65,7 +65,7 @@ const QUESTION = `{ key: lower_snake, type: ${QUESTION_TYPES.map((type) => `"${t
 function plans(c: Ctx) {
   requireAdmin(c.db, c.actor);
   return {
-    paidFrom: PAID_FROM, plans: PLANS, nonprofit: NONPROFIT_NOTE, prices: PRICE, benefitsOfTier: BENEFITS, marketItemsByTier: MARKET_ITEMS,
+    paidFrom: PAID_FROM, plans: PLANS, prices: PRICE, benefitsOfTier: BENEFITS, marketItemsByTier: MARKET_ITEMS,
     features: Object.entries(FEATURES).map(([id, f]) => ({ id, label: f.label, from: f.from })), limits: LIMITS,
     // /membership's own tables and lists, word for word: what each tier includes (Guest, Member, Business), events
     // (Members, Guests), founding terms and payment rules.

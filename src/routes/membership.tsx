@@ -7,7 +7,7 @@ import { EVENTS, FOUNDING, INCLUDES, PAYMENT } from "@/features/membership/tiers
 import { FactsTable } from "@/ui";
 
 const TITLE = "Membership — The Women’s Collective";
-const DESCRIPTION = `Guest is free. Member is ${usd(PRICE.member.month)} a month for your own constellation, Business ${usd(PRICE.business.month)} a month for every constellation, plus a Nonprofit rate. Paid membership starts ${PAID_FROM}.`;
+const DESCRIPTION = `Guest is free. Member is ${usd(PRICE.member.year)} a year for your own constellation, Business ${usd(PRICE.business.year)} a year for every constellation. Paid membership starts ${PAID_FROM}.`;
 
 export const Route = createFileRoute("/membership")({
   head: () => ({
@@ -53,7 +53,6 @@ function MembershipPage() {
         <section className="twc-sec twc-sec--tight">
           <h2 id="includes-title" className="twc-h3 mb-5">What each tier includes</h2>
           <FactsTable labelledBy="includes-title" head={["What she gets", "Guest", "Member", "Business"]} rows={INCLUDES} />
-          <p className="mt-4 text-[15px] text-sb-muted">Nonprofit: {usd(PRICE.nonprofit.year)} a year, with proof of status; gets Business benefits.</p>
         </section>
         <section className="twc-sec twc-sec--tight">
           <h2 id="events-title" className="twc-h3 mb-5">Events: included or ticketed</h2>

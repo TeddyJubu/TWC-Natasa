@@ -35,9 +35,9 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect((await contractFailures()).length).toBeGreaterThan(0);
     const steps = await plan();
     expect(summary(steps)).toEqual([
-      "create product Member", "create product Business", "create product Nonprofit", "create product Founder Business",
+      "create product Member", "create product Business",
       ...PLAN_KEYS.map((p) => `create price ${p}`),
-      "create coupon first_year_2027", "create customer portal", "create webhook endpoint", "ok everything else",
+      "create customer portal", "create webhook endpoint", "ok everything else",
     ]);
     expect(steps.find((s) => s.what === "customer portal")?.detail).toBe("the club's own configuration: card and invoices only");
     expect(steps.at(-1)?.detail).toBe("left alone: 0 products, 0 coupons, 1 portal configuration, 0 webhook endpoints");
@@ -47,7 +47,7 @@ describe("planStripeSetup and applyStripeSetup", () => {
     const secrets: string[] = [];
     const outcomes = await applyStripeSetup(steps, "run1", (s) => secrets.push(s));
     expect(outcomes.every((o) => o.ok)).toBe(true);
-    expect(outcomes).toHaveLength(14);
+    expect(outcomes).toHaveLength(6);
     expect(secrets).toHaveLength(1);
     expect(secrets[0]).toMatch(/^whsec_/);
     expect(await contractFailures()).toEqual([]);
@@ -61,7 +61,7 @@ describe("planStripeSetup and applyStripeSetup", () => {
     expect(writes().some((w) => w.path.includes("bpc_default"))).toBe(false);
     const club = [...fake.objects.values()].find((o) => o.object === "billing_portal.configuration" && (o.metadata as Record<string, string>).twc === "club")!;
     expect(club).toMatchObject({ is_default: false, default_return_url: `${SITE}/account/billing` });
-    expect([...fake.objects.values()].filter((o) => o.object === "product").map((p) => p.statement_descriptor)).toEqual(["TWC CLUB", "TWC CLUB", "TWC CLUB", "TWC CLUB"]);
+    expect([...fake.objects.values()].filter((o) => o.object === "product").map((p) => p.statement_descriptor)).toEqual(["TWC CLUB", "TWC CLUB"]);
 
     const sent = writes().length;
     const again = await plan();
@@ -72,7 +72,7 @@ describe("planStripeSetup and applyStripeSetup", () => {
 
   it("puts right what the API can change on an account set up by hand, and leaves the rest alone", async () => {
     fake = await startFakeStripe({ site: SITE });
-    Object.assign(fake.objects.get("price_member_monthly")!, { metadata: {} });
+    Object.assign(fake.objects.get("price_member_yearly")!, { metadata: {} });
     Object.assign(fake.objects.get("price_business_yearly")!, { active: false });
     const hook = fake.objects.get("we_club")!;
     Object.assign(hook, { status: "disabled", enabled_events: (hook.enabled_events as string[]).filter((e) => e !== "charge.refunded") });
@@ -80,8 +80,8 @@ describe("planStripeSetup and applyStripeSetup", () => {
     Object.assign(portal, { features: { ...(portal.features as object), subscription_pause: { enabled: true } } });
     const steps = await plan();
     expect(steps.filter((s) => s.action !== "ok").map((s) => `${s.action} ${s.what}: ${s.detail}`)).toEqual([
-      "update price member_monthly: metadata plan = member_monthly",
-      "update price business_yearly: $450 a year: reactivate the archived price",
+      "update price member_yearly: metadata plan = member_yearly",
+      "update price business_yearly: $145 a year: reactivate the archived price",
       "update customer portal: subscription_pause off",
       "update webhook endpoint: events: exactly the 15 of step 5; enable it",
     ]);
@@ -92,22 +92,21 @@ describe("planStripeSetup and applyStripeSetup", () => {
 
   it("moves a lookup key off an archived price at the wrong amount onto a new one", async () => {
     fake = await startFakeStripe({ site: SITE });
-    Object.assign(fake.objects.get("price_nonprofit_yearly")!, { active: false, unit_amount: 20000 });
+    Object.assign(fake.objects.get("price_business_yearly")!, { active: false, unit_amount: 20000 });
     const steps = await plan();
-    expect(summary(steps.filter((s) => s.action !== "ok"))).toEqual(["create price nonprofit_yearly"]);
+    expect(summary(steps.filter((s) => s.action !== "ok"))).toEqual(["create price business_yearly"]);
     await applyStripeSetup(steps, "run", () => {});
     expect(await contractFailures()).toEqual([]);
-    expect(fake.objects.get("price_nonprofit_yearly")?.lookup_key).toBeNull();
+    expect(fake.objects.get("price_business_yearly")?.lookup_key).toBeNull();
   });
 
   it("refuses to write anything while something the API can't change is wrong", async () => {
     fake = await startFakeStripe({ site: SITE });
     Object.assign(fake.objects.get("price_member_yearly")!, { unit_amount: 20000 });
-    Object.assign(fake.objects.get("first_year_2027")!, { duration: "forever" });
     Object.assign(fake.objects.get("we_club")!, { api_version: "2026-11-18.endive" });
     const steps = await plan();
-    expect(steps.filter((s) => s.action === "conflict").map((s) => s.what)).toEqual(["price member_yearly", "coupon first_year_2027", "webhook endpoint"]);
-    expect(steps.find((s) => s.what === "price member_yearly")?.detail).toMatch(/^amount \$200, should be \$250\. A price can't be changed/);
+    expect(steps.filter((s) => s.action === "conflict").map((s) => s.what)).toEqual(["price member_yearly", "webhook endpoint"]);
+    expect(steps.find((s) => s.what === "price member_yearly")?.detail).toMatch(/^amount \$200, should be \$85\. A price can't be changed/);
     await expect(applyStripeSetup(steps, "run", () => {})).rejects.toThrow(/conflict/);
     expect(writes()).toEqual([]);
   });
@@ -141,20 +140,20 @@ describe("planStripeSetup and applyStripeSetup", () => {
 
   it("stops when another business's price holds one of the club's lookup keys, or two portals are marked as the club's", async () => {
     fake = await startFakeStripe({ site: SITE, others: true });
-    Object.assign(fake.objects.get("price_member_monthly")!, { product: "prod_other", metadata: {} });
-    Object.assign(fake.objects.get("price_nonprofit_yearly")!, { product: "prod_other", active: false });
+    Object.assign(fake.objects.get("price_member_yearly")!, { product: "prod_other", metadata: {} });
+    Object.assign(fake.objects.get("price_business_yearly")!, { product: "prod_other", active: false });
     fake.objects.set("bpc_twin", { ...structuredClone(fake.objects.get("bpc_club")!), id: "bpc_twin" });
     const steps = await plan();
     expect(steps.filter((s) => s.action === "conflict").map((s) => `${s.what}: ${s.detail.split(":")[0]}`)).toEqual([
-      "price member_monthly: it is on another product (prod_other), not one of the club's",
-      "price nonprofit_yearly: an archived price on another product (prod_other) holds this lookup key",
+      "price member_yearly: it is on another product (prod_other), not one of the club's",
+      "price business_yearly: an archived price on another product (prod_other) holds this lookup key",
       "customer portal: 2 portal configurations are marked as the club's",
     ]);
     await expect(applyStripeSetup(steps, "run", () => {})).rejects.toThrow(/conflict/);
     expect(writes()).toEqual([]);
     expect(await contractFailures()).toEqual([
-      "price member_monthly: on another product (prod_other), not one of the club's; metadata.plan is missing, should be member_monthly",
-      "price nonprofit_yearly: no active price has this lookup key",
+      "price member_yearly: on another product (prod_other), not one of the club's; metadata.plan is missing, should be member_yearly",
+      "price business_yearly: no active price has this lookup key",
       "customer portal: 2 configurations are marked as the club's (twc=club), so the site would use none",
     ]);
   });
@@ -172,7 +171,7 @@ describe("planStripeSetup and applyStripeSetup", () => {
     Object.assign(fake.objects.get("price_member_yearly")!, { lookup_key: null, active: false });
     const again = await plan();
     expect(again.filter((s) => s.action === "conflict")).toEqual([]);
-    expect(again.find((s) => s.what === "price member_yearly")).toMatchObject({ action: "create", detail: "$250 a year on Member" });
+    expect(again.find((s) => s.what === "price member_yearly")).toMatchObject({ action: "create", detail: "$85 a year on Member" });
   });
 
   it("writes nothing when part of the account can't be read", async () => {
@@ -189,9 +188,9 @@ describe("planStripeSetup and applyStripeSetup", () => {
     Object.assign(fake.objects.get("twc_business")!, { statement_descriptor: "WOMENS COLLECTIVE" });
     expect((await plan()).filter((s) => s.action !== "ok").map((s) => `${s.action} ${s.what}: ${s.detail}`)).toEqual(['update product Business: statement descriptor "TWC CLUB"']);
     const other = await planStripeSetup(fake.key, SITE, fake.origin, "TWC NYC");
-    expect(other.filter((s) => s.action !== "ok").map((s) => s.what)).toEqual(["product Member", "product Business", "product Nonprofit", "product Founder Business"]);
+    expect(other.filter((s) => s.action !== "ok").map((s) => s.what)).toEqual(["product Member", "product Business"]);
     await applyStripeSetup(other, "run", () => {});
-    expect(fake.objects.get("twc_nonprofit")).toMatchObject({ statement_descriptor: "TWC NYC" });
+    expect(fake.objects.get("twc_business")).toMatchObject({ statement_descriptor: "TWC NYC" });
     expect(writes().some((w) => w.path === "/v1/account")).toBe(false);
     expect(descriptorProblem("TWC CLUB")).toBeNull();
     expect(descriptorProblem("WOMENS COLLECTIVE")).toBe("must be 5 to 10 characters");
@@ -222,9 +221,9 @@ describe("scripts/stripe-setup.ts", () => {
     const dry = await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--dry-run"]);
     expect(dry.code).toBe(0);
     expect(dry.out).toContain("Stripe setup for https://club.test (sandbox), dry run");
-    expect(dry.out).toMatch(/^create {4}price member_yearly +\$250 a year on Member$/m);
-    expect(dry.out).toContain("Dry run: nothing was changed. 14 changes to make.");
-    expect(dry.out).toContain("filtered to the products Member, Business, Nonprofit and Founder Business");
+    expect(dry.out).toMatch(/^create {4}price member_yearly +\$85 a year on Member$/m);
+    expect(dry.out).toContain("Dry run: nothing was changed. 6 changes to make.");
+    expect(dry.out).toContain("filtered to the products Member and Business,");
     expect(dry.out).toMatch(/^ok +everything else +left alone: 0 products, 0 coupons, 1 portal configuration, 0 webhook endpoints$/m);
     expect(dry.out).not.toContain(fake.key);
     expect(writes()).toEqual([]);
@@ -235,24 +234,24 @@ describe("scripts/stripe-setup.ts", () => {
     const file = join(scratch, "keys", "webhook-secret");
     const first = await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--secret-file", file]);
     expect(first.code).toBe(0);
-    expect(first.out).toContain("The account is set up: all 14 checks match the guide.");
+    expect(first.out).toContain("The account is set up: all 6 checks match the guide.");
     expect(first.out).toMatch(/^done {2}webhook endpoint$/m);
     const secret = readFileSync(file, "utf8").trim();
     expect(secret).toMatch(/^whsec_[0-9a-f]{32}$/);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(first.out).not.toContain(secret);
     expect(first.out).not.toContain(fake.key);
-    expect(await contract()).toMatchObject({ code: 0, out: expect.stringContaining("All 12 checks passed.") });
+    expect(await contract()).toMatchObject({ code: 0, out: expect.stringContaining("All 6 checks passed.") });
 
     const sent = writes().length;
     const second = await run({ [SETUP]: fake.key, APP_URL: SITE });
     expect(second.code).toBe(0);
-    expect(second.out).toContain("The account is set up: all 14 checks match the guide.");
+    expect(second.out).toContain("The account is set up: all 6 checks match the guide.");
     expect(writes()).toHaveLength(sent);
     const other = await run({ [SETUP]: fake.key, APP_URL: SITE }, ["--descriptor", "TWC NYC"]);
     expect(other.code).toBe(0);
     expect(other.out).toMatch(/^done {2}product Member$/m);
-    expect(other.out).toContain("The account is set up: all 14 checks match the guide.");
+    expect(other.out).toContain("The account is set up: all 6 checks match the guide.");
     expect(fake.objects.get("twc_member")).toMatchObject({ statement_descriptor: "TWC NYC" });
   });
 

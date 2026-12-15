@@ -67,7 +67,7 @@ describe("renewal reminders", () => {
     const [m, ...more] = mail();
     expect(more).toEqual([]);
     expect(m).toMatchObject({ recipient: "rosa@x.test", topic: `renewal:${id}:${NOW + 14 * DAY}`, subject: "Your membership renews on June 15, 2027" });
-    expect(m.body).toContain("Member membership renews on June 15, 2027: $250 is charged");
+    expect(m.body).toContain("Member membership renews on June 15, 2027: $85 is charged");
     expect(m.body).toContain("https://club.test/account/billing");
     expect(m.body).toContain("info@thewomenscollective.club");
     expect(m.body).toContain("refunded within 14 days");
@@ -86,7 +86,7 @@ describe("renewal reminders", () => {
     expect(sendRenewalReminders(db, NOW, ON)).toBe(2);
     const [old, unknown] = mail();
     expect(old.body).toContain("Member membership renews on June 11, 2027: $200 is charged");
-    expect(old.body).not.toContain("$250");
+    expect(old.body).not.toContain("$85");
     expect(unknown.body).toContain("renews on June 11, 2027: your yearly price is charged");
     expect(unknown.body).not.toMatch(/\$\d/);
   });
@@ -101,12 +101,11 @@ describe("renewal reminders", () => {
 
   it("reminds a founding trial ending on 1 January 2028, with her plan's amount, and no other trial", () => {
     const now = FOUNDING_TRIAL_END - 10 * DAY;
-    subscription("founder_business_monthly", "trialing", { trialEnd: FOUNDING_TRIAL_END, periodEnd: FOUNDING_TRIAL_END });
+    subscription("business_yearly", "trialing", { trialEnd: FOUNDING_TRIAL_END, periodEnd: FOUNDING_TRIAL_END });
     expect(sendRenewalReminders(db, now, ON)).toBe(1);
     const [m] = mail();
     expect(m.subject).toBe("Your free founding year ends on January 1, 2028");
-    expect(m.body).toContain("Business membership then continues at $25 a month");
-    expect(m.body).not.toContain("refunded");
+    expect(m.body).toContain("Business membership then continues at $145 a year");
     const other = FOUNDING_TRIAL_END - 9 * DAY;
     run("delete from subscriptions");
     subscription("member_yearly", "trialing", { trialEnd: other, periodEnd: other });
@@ -114,12 +113,11 @@ describe("renewal reminders", () => {
     expect(sendRenewalReminders(db, now, ON)).toBe(0);
   });
 
-  it("skips monthly plans, cancelled, ended and paused subscriptions, deleted members, and renewals not yet 14 days out or past", () => {
-    subscription("member_monthly", "active", { periodEnd: NOW + 3 * DAY });
+  it("skips cancelled, ended and paused subscriptions, deleted members, and renewals not yet 14 days out or past", () => {
     subscription("member_yearly", "active", { periodEnd: NOW + 3 * DAY, cancelAt: NOW + 3 * DAY });
     subscription("member_yearly", "canceled", { periodEnd: NOW + 3 * DAY });
     subscription("business_yearly", "paused", { periodEnd: NOW + 3 * DAY });
-    subscription("nonprofit_yearly", "unpaid", { periodEnd: NOW + 3 * DAY });
+    subscription("business_yearly", "unpaid", { periodEnd: NOW + 3 * DAY });
     subscription("member_yearly", "incomplete", { periodEnd: NOW + 3 * DAY });
     subscription("member_yearly", "active", { periodEnd: NOW + 3 * DAY, user: null });
     subscription("member_yearly", "active", { periodEnd: NOW + 15 * DAY + 1 });
