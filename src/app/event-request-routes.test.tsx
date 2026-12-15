@@ -91,6 +91,8 @@ it("sends an idea as the form asks it, then confirms with her email", async () =
 it("sends an offer to host without its optional answers, and keeps it when the send fails", async () => {
   sendEventRequest.mockRejectedValueOnce(new Error("Too many messages from here. Please try again later.")).mockResolvedValue(undefined);
   show(Host);
+  // Its optional answers say so as every form does (Field's muted "Optional"), never "(optional)" in the label.
+  for (const name of ["Address or neighborhood Optional", "How many guests fit? Optional", "Anything else? Optional"]) expect(screen.getByLabelText(name)).toBeTruthy();
   type(/your name/i, "Ana Ruiz");
   type(/^email$/i, "ana@x.test");
   pick("Constellation", "North Brooklyn");

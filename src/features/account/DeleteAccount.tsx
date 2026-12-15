@@ -105,9 +105,10 @@ export function DeleteAccountForm({ heading, hasPassword, busy, error, onSubmit,
   onSubmit: (e: React.FormEvent<HTMLFormElement>) => void; onCancel: () => void;
 }) {
   const headingId = React.useId();
+  const errorId = `${headingId}-error`;
   return (
     <form onSubmit={onSubmit} aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
-      <h3 ref={heading} id={headingId} tabIndex={-1} className="air-lbl mb-0 outline-none">Delete your account?</h3>
+      <h3 ref={heading} id={headingId} tabIndex={-1} className="air-lbl mb-1 font-semibold text-ink outline-none">Delete your account?</h3>
       <p className="text-[14px]/[1.5] text-ink">
         This deletes your account and everything we keep about you here, for good: your profile and card, your portrait
         and logo, your newsfeed posts, loves and replies, your RSVPs and waitlist places, your membership applications,
@@ -121,14 +122,14 @@ export function DeleteAccountForm({ heading, hasPassword, busy, error, onSubmit,
         “can’t go”), and the admins’ log of their own actions keeps an id, never your name or address.
       </p>
       {hasPassword ? (
-        <Field label="Your password" id="delete-password">
+        <Field label="Your password">
           <PasswordField name="password" required autoComplete="current-password"
-            aria-invalid={error ? true : undefined} aria-describedby={error ? "delete-error" : undefined} />
+            aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} />
         </Field>
       ) : (
         <p className="text-[13px]/[1.5] text-app-muted">You sign in with Google: if that was more than a day ago, sign out and back in first.</p>
       )}
-      {error && <FormAlert id="delete-error">{error}</FormAlert>}
+      {error && <FormAlert id={errorId}>{error}</FormAlert>}
       <div className="flex flex-wrap gap-3">
         <Button type="submit" variant="danger" size="compact" busy={busy} busyLabel="Deleting…">Delete my account for good</Button>
         <Button variant="outline" size="compact" onClick={onCancel}>Cancel</Button>

@@ -85,7 +85,7 @@ export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
             <p className="twc-arch__per">{t.s[i]}</p>
             <ul>{t.f.map(([line, sentence]) => <li key={line}><Disclosure look="line" label={line}><p>{sentence}</p></Disclosure></li>)}</ul>
             {t.plan
-              ? <JoinButton plan={t.plan} variant={t.feat ? "on-cobalt" : "outline"}>{t.cta}</JoinButton>
+              ? <JoinButton plan={t.plan} variant={t.feat ? "on-cobalt" : "outline"} arrow={false}>{t.cta}</JoinButton>
               : <ButtonAnchor href="#letter" variant="outline">{t.cta}</ButtonAnchor>}
           </div>
         ))}

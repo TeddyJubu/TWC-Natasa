@@ -61,16 +61,16 @@ export function ContactForm({ send = sendContact, seat }: { send?: (input: Conta
       className="twc-form twc-form--panel flex flex-col gap-6"
     >
       <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-5">
-        <Field id="c-name" label={t("Your name")} error={errors.name} announce={false}>
+        <Field label={t("Your name")} error={errors.name} announce={false}>
           <Input name="name" type="text" autoComplete="name" required maxLength={LIMITS.name} />
         </Field>
-        <Field id="c-email" label={t("Email")} error={errors.email} announce={false}>
+        <Field label={t("Email")} error={errors.email} announce={false}>
           <Input name="email" type="email" autoComplete="email" required maxLength={LIMITS.email} />
         </Field>
       </div>
       <Choices name="topic" type="radio" legend={t("What’s it about?")} options={[...TOPICS]} defaultValue={seat ? SEAT_TOPIC : TOPICS[0]}
         error={errors.topic} announce={false} />
-      <Field id="c-message" label={t("Message")} error={errors.message} announce={false}>
+      <Field label={t("Message")} error={errors.message} announce={false}>
         <Textarea name="message" rows={6} required maxLength={LIMITS.message} defaultValue={seat && `I’d like to apply for: ${seat}.\n\n`} />
       </Field>
       <Checkbox name="consent" required error={errors.consent} announce={false}

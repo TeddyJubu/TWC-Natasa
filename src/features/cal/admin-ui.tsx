@@ -105,7 +105,7 @@ export function AdminEventsTable({ events, caption }: { events: AdminCalEvent[];
   const cells = (e: AdminCalEvent) => {
     const [tone, label] = eventChip(e);
     const marks = [...(e.visibility !== "public" ? [VISIBILITY_LABEL[e.visibility]] : []), ...(e.rsvp ? [`RSVP on ${RSVP_PLACE_NAME[e.rsvp.place]}`] : [])];
-    const going = <><span className="font-plex tabular-nums">{e.goingCount}{e.capacity !== null ? ` / ${e.capacity}` : ""}</span> going</>;
+    const going = <><span className="font-plex tabular-nums">{e.goingCount}{e.capacity !== null ? `\u202F/\u202F${e.capacity}` : ""}</span> going</>; // narrow spaces: a mono space is a full cell wide
     const others = `${e.maybeCount} maybe · ${e.waiting ?? 0} waiting`;
     const spot = spotForWaitlist(e) && <Chip tone="pending">Spot open</Chip>;
     return {

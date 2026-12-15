@@ -173,7 +173,7 @@ function SiteNav({ plain }: { plain: boolean }) {
         })}
         {signedIn
           ? (plain ? <ButtonAnchor href="/account" size="caps">Account</ButtonAnchor> : <ButtonLink to="/account" size="caps">Account</ButtonLink>)
-          : <>{plain ? <NavAnchor href="/auth">Log in</NavAnchor> : <NavLink to="/auth">Log in</NavLink>}<JoinButton size="caps">Join the Collective</JoinButton></>}
+          : <>{plain ? <NavAnchor href="/auth">Log in</NavAnchor> : <NavLink to="/auth">Log in</NavLink>}<JoinButton size="caps" arrow={false}>Join the Collective</JoinButton></>}
       </nav>
     </header>
   );

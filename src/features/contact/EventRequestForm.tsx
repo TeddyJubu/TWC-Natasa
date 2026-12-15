@@ -14,7 +14,7 @@ import {
 
 const WORDS = {
   event_proposal: { form: "Propose an event", type: "Type of event", message: "Your idea", hint: "What it is, who it’s for, and whether you’d like to lead it.", send: "Send my idea", received: "Idea received", thanks: "Thanks for the idea.", failed: "Your idea didn’t send." },
-  event_host: { form: "Host an event", type: "What would you like to host?", message: "Anything else? (optional)", hint: "Dates that work, and what you offer: space, drinks, a discount.", send: "Send", received: "Offer received", thanks: "Thanks for the offer.", failed: "Your offer didn’t send." },
+  event_host: { form: "Host an event", type: "What would you like to host?", message: "Anything else?", hint: "Dates that work, and what you offer: space, drinks, a discount.", send: "Send", received: "Offer received", thanks: "Thanks for the offer.", failed: "Your offer didn’t send." },
 } as const;
 
 export function EventRequestForm({ kind, send = sendEventRequest }: { kind: EventRequestKind; send?: (input: EventRequest) => Promise<void> }) {
@@ -64,8 +64,8 @@ export function EventRequestForm({ kind, send = sendEventRequest }: { kind: Even
   }
 
   // The first wrong answer takes the focus, so its line isn't announced a second time.
-  const line = (f: "name" | "email" | "business" | "place" | "guests", label: string, props: ComponentProps<"input"> = {}) => (
-    <Field id={`e-${f}`} label={label} error={errors[f]} announce={false}>
+  const line = (f: "name" | "email" | "business" | "place" | "guests", label: string, props: ComponentProps<"input"> = {}, optional = false) => (
+    <Field label={label} optional={optional} error={errors[f]} announce={false}>
       <Input name={f} type="text" maxLength={L[f]} {...props} />
     </Field>
   );
@@ -84,13 +84,13 @@ export function EventRequestForm({ kind, send = sendEventRequest }: { kind: Even
         <>
           {line("business", "Venue or business", { autoComplete: "organization", required: true })}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-5">
-            {line("place", "Address or neighborhood (optional)")}
-            {line("guests", "How many guests fit? (optional)")}
+            {line("place", "Address or neighborhood", {}, true)}
+            {line("guests", "How many guests fit?", {}, true)}
           </div>
         </>
       )}
       {choices("event_type", words.type, EVENT_TYPES[kind])}
-      <Field id="e-message" label={words.message} hint={words.hint} error={errors.message} announce={false}>
+      <Field label={words.message} optional={host} hint={words.hint} error={errors.message} announce={false}>
         <Textarea name="message" rows={host ? 4 : 6} required={!host} maxLength={L.message} />
       </Field>
       <Checkbox name="consent" required error={errors.consent} announce={false}

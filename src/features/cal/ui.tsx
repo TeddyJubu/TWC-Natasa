@@ -44,8 +44,9 @@ export function DateTimeText({ iso, end, timeZone, mode = "range", className }: 
       ? `${formatTime({ iso, timeZone, locale })} ${zoneLabel({ iso, timeZone, locale })}`
       : formatRange(iso, end ?? iso, timeZone, locale);
   const [day, ...time] = text.split(" · ");
-  // On a phone the time moves down whole, never "6:00" over "PM".
-  return <time dateTime={iso} className={className}>{day}{time.length > 0 && <> · <span className="max-sm:inline-block">{time.join(" · ")}</span></>}</time>;
+  // On a phone the time always has a line of its own under the day, so every strip in a list breaks the same way and no
+  // line ends in a lone dot; never "6:00" over "PM".
+  return <time dateTime={iso} className={className}>{day}{time.length > 0 && <><span className="max-sm:hidden"> · </span><span className="max-sm:block">{time.join(" · ")}</span></>}</time>;
 }
 
 /** An .ics download, built in the browser, plus a Google Calendar link. */

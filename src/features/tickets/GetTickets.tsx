@@ -56,7 +56,7 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
   if (!signedIn && guestPrice === undefined) {
     return (
       <p className="text-sm">
-        Tickets to this event are for members. Member? <TextLink look="quiet" to="/auth" search={{ next: `/events/${event.slug}` }}>Log in</TextLink> to buy yours.
+        Tickets to this event are for members. Member? <TextLink to="/auth" search={{ next: `/events/${event.slug}` }}>Log in</TextLink> to buy yours.
       </p>
     );
   }
@@ -72,7 +72,7 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
   // Her own Can't go frees her seat with no refund (the owner's default 4); the admins can refund one in their list.
   const noRefund = (
     <p className="text-sm">
-      Tickets aren’t refunded when you can’t go; write to <TextAnchor look="quiet" href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</TextAnchor> if something came up.
+      Tickets aren’t refunded when you can’t go; write to <TextAnchor href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</TextAnchor> if something came up.
     </p>
   );
   const status = <p role="status" aria-live="polite" className="sr-only">{busy ? "Opening the payment page" : ""}</p>;
@@ -90,7 +90,7 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
   return (
     <form method="post" ref={form} noValidate className="flex flex-col gap-5" aria-label={`Get tickets to ${event.title}`} onSubmit={(e) => { e.preventDefault(); void buy(); }}>
       <p className="text-sm">
-        A guest ticket is {formatCents(guestPrice!)}, paid by card on Stripe’s page; it is your RSVP. Member? <TextLink look="quiet" to="/auth" search={{ next: `/events/${event.slug}` }}>Log in</TextLink> for yours.
+        A guest ticket is {formatCents(guestPrice!)}, paid by card on Stripe’s page; it is your RSVP. Member? <TextLink to="/auth" search={{ next: `/events/${event.slug}` }}>Log in</TextLink> for yours.
       </p>
       <Field label="Name" required error={errors.name} announce={false}>
         <Input autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
