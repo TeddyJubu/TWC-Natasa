@@ -5,7 +5,7 @@ import { readFileSync, statSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { displayFontUrl } from "@/index";
-import { serifFontUrl } from "@/app/fonts";
+import { monoFontUrl, serifFontUrl, serifItalicFontUrl } from "@/app/fonts";
 import { renderWithQueries } from "@/test/dom";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
@@ -30,7 +30,7 @@ describe("fonts", () => {
       expect(face).toMatch(/font-family: "Archivo";/);
       expect(face!.match(/src:\s*([^;]+);/)![1]).toBe(`url("../assets/fonts/${name}.woff2") format("woff2")`);
       expect(face).toMatch(/font-weight: 100 900;/);
-      expect(face).toMatch(/font-stretch: 62% 125%;/);
+      expect(face).toMatch(/font-stretch: 62% 100%;/);
       expect(statSync(`${cwd}/src/design-system/assets/fonts/${name}.woff2`).size).toBeGreaterThan(0);
     },
   );
@@ -47,14 +47,18 @@ describe("fonts", () => {
     expect(theme).toMatch(/--font-sans: "Archivo"/);
   });
 
-  it("the root preloads the Latin Archivo file and the Latin Instrument Serif file (the URLs the @font-face rules resolve), and no other face", () => {
+  it("the root preloads the Latin Archivo, Instrument Serif (normal and italic) and IBM Plex Mono 500 files (the URLs the @font-face rules resolve), and no other face", () => {
     expect(displayFontUrl).toMatch(/archivo-latin-wdth-normal.*\.woff2$/);
     expect(serifFontUrl).toMatch(/instrument-serif-latin-400-normal.*\.woff2$/);
+    expect(monoFontUrl).toMatch(/ibm-plex-mono-latin-500-normal.*\.woff2$/);
+    expect(serifItalicFontUrl).toMatch(/instrument-serif-latin-400-italic.*\.woff2$/);
     const { links } = (Root.options.head as (ctx: unknown) => { links: Record<string, string>[] })({ matches: [{ pathname: "/" }] });
     const fonts = links.filter((l) => l.rel === "preload" && l.as === "font");
     expect(fonts).toEqual([
       { rel: "preload", href: displayFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
       { rel: "preload", href: serifFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
+      { rel: "preload", href: serifItalicFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
+      { rel: "preload", href: monoFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
     ]);
   });
 

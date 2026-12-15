@@ -7,7 +7,7 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { handleAuthEvent, onAuthEvent } from "@/app/auth-events";
 import { NOT_FOUND_TITLE, OG_IMAGE, currentPathname, isNotFound, siteSeo } from "@/app/seo";
 import { useRouteFocus } from "@/app/layout/route-focus";
@@ -16,7 +16,7 @@ import { PendingLine } from "@/app/layout/PendingLine";
 
 import appCss from "../styles.css?url";
 import { displayFontUrl } from "@/index";
-import { serifFontUrl } from "@/app/fonts";
+import { monoFontUrl, serifFontUrl, serifItalicFontUrl } from "@/app/fonts";
 import { siteUrl } from "@/app/site-url";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -43,10 +43,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       ],
       links: [
         { rel: "stylesheet", href: appCss },
-        // Archivo sets every page's text and Instrument Serif nearly every live h1; fetch both with the CSS instead of after
-        // layout (T25, audit A-75). Their Latin Extended files load only when a page uses those letters.
+        // Archivo sets every page's text, Instrument Serif (and its italic, the <i> word) nearly every live h1 and IBM Plex
+        // Mono 500 the labels, nav and footer; fetch all four with the CSS instead of after layout (T25, audit A-75), so
+        // none swaps in after the first paint and moves the page. Their Latin Extended files load only when a page uses
+        // those letters.
         { rel: "preload", href: displayFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
         { rel: "preload", href: serifFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
+        { rel: "preload", href: serifItalicFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
+        { rel: "preload", href: monoFontUrl, as: "font", type: "font/woff2", crossOrigin: "anonymous" },
         // The constellation star on a white tile (public/), so it reads on light and dark tabs alike.
         { rel: "icon", href: "/favicon.ico", sizes: "48x48" },
         { rel: "icon", href: "/favicon.png", type: "image/png", sizes: "192x192" },
@@ -87,6 +91,11 @@ function RootComponent() {
   // A-41). The address changes when a navigation starts, so keying on it tore down the page being left and drew it
   // again, empty, while the next one loaded.
   const drawnPathname = useRouterState({ select: (s) => s.matches.at(-1)?.pathname });
+  // The page the visitor landed on arrives drawn by the server and is shown at once: fading it in from nothing hid the
+  // whole first paint for 300 ms (and Chrome then never reports its first contentful paint). Every page after the first
+  // navigation fades in. The ref only ever goes from the landing path to undefined, so a second render reads the same.
+  const landed = useRef<string | undefined>(drawnPathname);
+  if (landed.current !== drawnPathname) landed.current = undefined;
   // Sign-ins and sign-outs (this tab or another) refresh the router and the caches.
   useEffect(
     () => onAuthEvent((event) => handleAuthEvent(event, queryClient, () => {
@@ -100,7 +109,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <PendingLine />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <div key={drawnPathname} className="motion-route-in">
+      <div key={drawnPathname} className={landed.current === undefined ? "motion-route-in" : undefined}>
         <Outlet />
       </div>
     </QueryClientProvider>

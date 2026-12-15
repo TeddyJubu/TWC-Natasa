@@ -249,3 +249,15 @@
 .twc-find__answer p:not(.twc-meta) { font-size: 17px; }
 .twc-find__letter { width: min(100%, 420px); }
 }
+
+/* Below the fold, drawn only near the screen: the site footer and the long pages' lower sections are laid out and
+   painted when they come within reach of the viewport, not all before the first paint (a third of the home page's style
+   and layout time on a phone). Each keeps the height it was last drawn at (`auto`), so the scrollbar settles once seen.
+   Containment clips what a block paints outside its own box and makes it the containing block of anything fixed inside,
+   so only blocks with neither are listed: popups and dialogs are portalled or in the top layer, never inside these. And
+   none that can start in the first screen: one is laid out at the 640px stand-in before the browser sees it on screen,
+   then at its real height, a layout shift (the price arches on /membership, CLS 0.09 on a phone, so they are not here). */
+@layer components {
+.twc-footer, .twc-members, .twc-grid6, .twc-letter, .twc-duo,
+.twc-sec:has(> .twc-ptable, > .twc-pfacts, > .twc-steps) { content-visibility: auto; contain-intrinsic-size: auto 640px; }
+}

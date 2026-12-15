@@ -16,7 +16,10 @@ describe("node runtime", () => {
     expect(pkg.scripts.start).toMatch(/^node .*server\.mjs$/);
     const server = readFileSync("server.mjs", "utf8");
     expect(server).toContain('from "srvx"');
-    expect(server).toContain('staticMiddleware({ dir: "dist/client" })');
+    // Static files are served from their build-time .br/.gz (vite.config.ts precompress), and only for a path with an
+    // extension: a page path goes straight on to the app.
+    expect(server).toContain('filesOnly(staticMiddleware({ dir: "dist/client", encodings: true }))');
+    expect(server).toContain("/\\.[^/]*$/.test(new URL(request.url).pathname)");
     expect(server).toMatch(/process\.env\.HOST \|\| "127\.0\.0\.1"/);
     expect(server).toMatch(/process\.env\.PORT \|\| 8788/);
     // Headers wrap the static middleware, so assets get them too.
