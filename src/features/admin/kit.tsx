@@ -268,15 +268,20 @@ export function Notes({ subject, name, notes }: { subject: { applicationId: stri
   const remove = useDeleteNote();
   const id = `note-${"applicationId" in subject ? subject.applicationId : subject.memberId}`;
   const [body, setBody] = useKept(id, "");
+  // Kept with the draft: a row drawn again while the note saves stays busy, and its field empties when the save is done.
+  const [saving, setSaving] = useKept(`${id}-saving`, false);
   const field = React.useRef<HTMLTextAreaElement>(null);
   // Add note is disabled again once the field is empty, so focus goes back to the field (ADM-6).
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!body.trim() || add.isPending) return;
-    add.mutate({ ...subject, body } as NoteInput, { onSuccess: () => setBody(""), onSettled: () => {
+    if (!body.trim() || add.isPending || saving) return;
+    setSaving(true);
+    // The promise, not mutate's callbacks: those are dropped when the row is drawn again before the save settles.
+    void add.mutateAsync({ ...subject, body } as NoteInput).then(() => setBody(""), () => undefined).finally(() => {
+      setSaving(false);
       const at = document.activeElement;
       if (!at || at === document.body || at === field.current?.form?.querySelector("button[type=submit]")) field.current?.focus();
-    } });
+    });
   };
   return (
     <Disclosure label={`Notes (${notes.length})`}>
@@ -297,7 +302,7 @@ export function Notes({ subject, name, notes }: { subject: { applicationId: stri
           <Field id={id} label={`Add a note about ${name} (only admins see it)`}>
             <Textarea ref={field} rows={2} maxLength={5000} value={body} onChange={(e) => setBody(e.currentTarget.value)} />
           </Field>
-          <div><Button type="submit" variant="outline" size="compact" busy={add.isPending} disabled={!body.trim()}>Add note</Button></div>
+          <div><Button type="submit" variant="outline" size="compact" busy={add.isPending || saving} disabled={!body.trim()}>Add note</Button></div>
         </form>
         <MutationError mutation={add} />
         <MutationError mutation={remove} />
@@ -338,20 +343,27 @@ export function LoggedActions({ subject, name, actions }: {
   const restore = useRestoreLoggedAction();
   const formId = `logged-${"applicationId" in subject ? subject.applicationId : subject.memberId}`;
   // Kept by member: crossing All members' table/rows width redraws this, and an unsaved entry or edit must survive it.
+  const today = () => new Date().toISOString().slice(0, 10);
   const [kind, setKind] = useKept<LoggedActionKind>(`${formId}-kind`, "call");
-  const [actionDate, setActionDate] = useKept(`${formId}-date`, new Date().toISOString().slice(0, 10));
+  const [actionDate, setActionDate] = useKept(`${formId}-date`, today());
   const [note, setNote] = useKept(`${formId}-note`, "");
   const [editing, setEditing] = useKept<string | null>(`${formId}-editing`, null);
   const [editKind, setEditKind] = useKept<LoggedActionKind>(`${formId}-edit-kind`, "call");
   const [editDate, setEditDate] = useKept(`${formId}-edit-date`, "");
   const [editNote, setEditNote] = useKept(`${formId}-edit-note`, "");
+  // A save in flight is kept too, so a row drawn again meanwhile stays busy and is cleared or closed when it settles.
+  const [adding, setAdding] = useKept(`${formId}-adding`, false);
+  const [saving, setSaving] = useKept(`${formId}-saving`, false);
   const active = actions.filter((a) => !a.removed_at).length;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if ((kind === "other" && !note.trim()) || add.isPending) return;
-    add.mutate({ ...subject, kind, actionDate, note } as LoggedActionInput, {
-      onSuccess: () => { setNote(""); setKind("call"); },
-    });
+    if ((kind === "other" && !note.trim()) || add.isPending || adding) return;
+    setAdding(true);
+    // The promise, not mutate's callbacks: those are dropped when the row is drawn again before the save settles. A
+    // logged entry leaves a fresh form behind: today, a call, no note.
+    void add.mutateAsync({ ...subject, kind, actionDate, note } as LoggedActionInput)
+      .then(() => { setNote(""); setKind("call"); setActionDate(today()); }, () => undefined)
+      .finally(() => setAdding(false));
   };
   const startEdit = (a: LoggedAction) => {
     setEditing(a.id);
@@ -368,12 +380,14 @@ export function LoggedActions({ subject, name, actions }: {
             {editing === a.id ? (
               <form className="flex flex-col gap-3" onSubmit={(e) => {
                 e.preventDefault();
-                if (edit.isPending) return;
-                edit.mutate({ id: a.id, kind: editKind, actionDate: editDate, note: editNote }, { onSuccess: () => setEditing(null) });
+                if (edit.isPending || saving) return;
+                setSaving(true);
+                void edit.mutateAsync({ id: a.id, kind: editKind, actionDate: editDate, note: editNote })
+                  .then(() => setEditing(null), () => undefined).finally(() => setSaving(false));
               }}>
                 <LoggedActionFields idPrefix={`${formId}-edit-${a.id}`} kind={editKind} date={editDate} note={editNote} onKind={setEditKind} onDate={setEditDate} onNote={setEditNote} />
                 <div className="flex flex-wrap gap-2">
-                  <Button type="submit" variant="outline" size="compact" busy={edit.isPending} disabled={editKind === "other" && !editNote.trim()}>Save</Button>
+                  <Button type="submit" variant="outline" size="compact" busy={edit.isPending || saving} disabled={editKind === "other" && !editNote.trim()}>Save</Button>
                   <Button variant="outline" size="compact" onClick={() => setEditing(null)}>Cancel</Button>
                 </div>
                 <MutationError mutation={edit} />
@@ -391,7 +405,7 @@ export function LoggedActions({ subject, name, actions }: {
                   {!a.removed_at && (
                     // Together: on a phone a long name sends both to the next line, never Remove alone.
                     <div className="flex gap-4">
-                      <TextButton disabled={edit.isPending}
+                      <TextButton disabled={edit.isPending || saving}
                         aria-label={`Edit this ${LOGGED_ACTION_LABELS[a.kind]} for ${name}`} onClick={() => startEdit(a)}>
                         Edit
                       </TextButton>
@@ -416,7 +430,7 @@ export function LoggedActions({ subject, name, actions }: {
         <form onSubmit={submit} className="flex flex-col gap-3">
           <p className={meta}>Log something done outside the app about {name}</p>
           <LoggedActionFields idPrefix={formId} kind={kind} date={actionDate} note={note} onKind={setKind} onDate={setActionDate} onNote={setNote} />
-          <div><Button type="submit" variant="outline" size="compact" busy={add.isPending} disabled={kind === "other" && !note.trim()}>Log action</Button></div>
+          <div><Button type="submit" variant="outline" size="compact" busy={add.isPending || adding} disabled={kind === "other" && !note.trim()}>Log action</Button></div>
         </form>
         <MutationError mutation={add} />
         <MutationError mutation={remove} />
