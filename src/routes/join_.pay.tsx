@@ -7,6 +7,7 @@ import { Refusal } from "@/app/refusal";
 import { useQuery } from "@tanstack/react-query";
 import { payQuoteFn } from "@/features/billing/fns";
 import { Choices, Notice } from "@/features/applications/twc-fields";
+import { Button } from "@/ui";
 import { PRICE, isAppliedPlan, planName, usd, type AppliedPlan } from "@/features/membership/plans";
 
 /**
@@ -79,9 +80,9 @@ function JoinPay() {
           })} />
         <p className="twc-fmono">Founding members’ rates are applied for you. You enter your card on Stripe’s secure page, and can change it later.</p>
         {failure && <Notice titleAs="h3" tone="danger" role="alert" title="We couldn’t open the payment page."><p>{failure}</p></Notice>}
-        <button type="submit" className="twc-btn self-start" disabled={sending}>
-          {sending ? "Opening Stripe…" : "Save my card on Stripe"} <Icon name="arrow" className="twc-arrow" />
-        </button>
+        <Button type="submit" busy={sending} busyLabel="Opening Stripe…" className="self-start">
+          Save my card on Stripe <Icon name="arrow" className="twc-arrow" />
+        </Button>
         <Link to="/join/thanks" state={(prev) => ({ ...prev })} className="twc-inlink twc-hit self-start text-pretty">Do this later: the link is in your thank-you email</Link>
       </form>
     </StatusPage>

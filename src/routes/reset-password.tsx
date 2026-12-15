@@ -1,11 +1,10 @@
 import * as React from "react";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { cn } from "@/index";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
 import { AuthFrame, authCard, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
-import { FormAlert } from "@/ui";
+import { Button, ButtonLink, Field, FormAlert, PasswordField } from "@/ui";
 
 export const Route = createFileRoute("/reset-password")({
   head: () => ({
@@ -72,25 +71,23 @@ function ResetPassword() {
                 ? "This reset link has expired or was already used."
                 : "This link isn’t valid for resetting a password. Open the newest link from your email, or ask for a fresh one."}
             </FormAlert>
-            <Link to="/auth" search={{ mode: "forgot" }} className="twc-btn twc-btn--outline w-full">
+            <ButtonLink to="/auth" search={{ mode: "forgot" }} variant="outline" className="w-full">
               Request a new link <Icon name="arrow" className="twc-arrow" />
-            </Link>
+            </ButtonLink>
           </>
         )}
         {status === "ready" && (
           <>
             <p className="twc-lede">Set a new password for your member account.</p>
             <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
-              <div className="twc-field">
-                <label htmlFor="password">New password</label>
-                <input id="password" name="password" type="password" minLength={8} required autoComplete="new-password" className="twc-input"
-                  aria-invalid={error && error !== UNREACHABLE_TEXT ? true : undefined} aria-describedby={cn("password-hint", error && "password-error")} />
-                <span id="password-hint" className="twc-hint">At least 8 characters.</span>
-                {error && <p id="password-error" role="alert" className="twc-error">{error}</p>}
-              </div>
-              <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 w-full">
+              {/* A server out of reach says nothing about the password, so it isn't the field's error. */}
+              <Field id="password" label="New password" hint="At least 8 characters." error={error !== UNREACHABLE_TEXT ? error : undefined}>
+                <PasswordField name="password" minLength={8} required autoComplete="new-password" />
+              </Field>
+              {error === UNREACHABLE_TEXT && <FormAlert>{error}</FormAlert>}
+              <Button type="submit" busy={busy} className="mt-1 w-full">
                 Save password <Icon name="arrow" className="twc-arrow" />
-              </button>
+              </Button>
             </form>
           </>
         )}

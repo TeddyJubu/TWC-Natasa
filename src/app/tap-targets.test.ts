@@ -157,7 +157,7 @@ describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
     ["app/layout/StatusPages.tsx", /className="twc-inlink twc-hit">\{l\.label\}/], // the 404's Events, Join, Log in (20px)
     ["ui/form.tsx", /<a href=\{`#\$\{targetId\}`\} className="twc-hit"/], // the summary's links to each field (16px)
     ["ui/form.tsx", /className="twc-hit text-\[13px\][^"]*"\s*>\s*<Changing value=\{fix\.count\} roll>\{fix\.count\}<\/Changing> to fix/], // 45×19
-    ["features/auth/SecondFactor.tsx", /className="inline-flex min-h-11 items-center[^"]*">\s*\{backup \? "Use my authenticator app" : "Use a backup code instead"\}/], // 169×20 (ADM-11)
+    ["features/auth/SecondFactor.tsx", /<TextButton [^\n]*>\s*\{backup \? "Use my authenticator app" : "Use a backup code instead"\}/], // 169×20 (ADM-11): TextButton's .twc-hit
   ])("%s carries a 44px target", (file, pattern) => {
     expect(src(file)).toMatch(pattern);
   });
@@ -181,10 +181,14 @@ describe("the public forms' numbered questions", () => {
 });
 
 describe("the sign-in pages' text links (SYE-76)", () => {
-  it("are 44px tall: Forgot password?, Back to log in, Not a member yet? Apply", async () => {
-    const { slink } = await import("./auth-ui");
-    expect(slink).toMatch(/\bmin-h-11\b/);
-    expect(slink).toMatch(/\binline-flex\b/);
+  it("are 44px tall: Forgot password?, Back to log in, Not a member yet? Apply", () => {
+    // The library's TextButton carries .twc-hit, the 44px hit area; a TextLink is given it.
+    expect(readFileSync(`${process.cwd()}/src/ui/link.tsx`, "utf8")).toMatch(/export function TextButton[^]*textLinkClass\(look, cn\("twc-hit"/);
+    const src = readFileSync(`${process.cwd()}/src/routes/auth.tsx`, "utf8");
+    expect(src).toMatch(/<TextButton onClick=\{\(\) => switchTo\("forgot"\)\} className=\{forgotLink\}>Forgot password\?<\/TextButton>/);
+    // Back to log in sits 8px over Apply: each is 44px of real height, so neither's reach covers the other.
+    expect(src).toMatch(/<TextButton onClick=\{\(\) => switchTo\("signin"\)\} className="inline-flex min-h-11 items-center">Back to log in<\/TextButton>/);
+    expect(src).toMatch(/<TextLink to="\/join" className="inline-flex min-h-11 items-center">Not a member yet\? Apply<\/TextLink>/);
   });
 });
 

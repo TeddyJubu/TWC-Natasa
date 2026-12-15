@@ -5,13 +5,12 @@
 // constellation not yet live draws open seats; a live one with no members to show (the roster loading, hidden, or
 // naming nobody there) has no card row at all.
 import { useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { rosterQuery, type RosterMember } from "@/features/roster/queries";
 import { JoinButton } from "@/app/layout/twc";
 import { StarChart } from "@/app/StarChart";
 import { CONSTELLATIONS } from "./constellations";
-import { ArrowButton, DisclosureMark, useScrollEnds } from "@/ui";
+import { ArrowButton, ButtonLink, DisclosureMark, Img, useScrollEnds } from "@/ui";
 
 type Con = (typeof CONSTELLATIONS)[number];
 /** Each band's join-form area: "Join <constellation>" opens the join flow with it already chosen (Tiers spec §6). */
@@ -144,11 +143,11 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
         <div>
           <p className="body">{c.body}</p>
           {c.live
-            ? <JoinButton area={JOIN_AREA[c.short]} className="[&_.twc-arrow]:hidden">Join {c.name}</JoinButton>
+            ? <JoinButton area={JOIN_AREA[c.short]} arrow={false}>Join {c.name}</JoinButton>
             : <span className="twc-cband__acts">
-                <JoinButton area={JOIN_AREA[c.short]} className="[&_.twc-arrow]:hidden">Join {c.name}</JoinButton>
-                {c.news && <Link to="/" hash="letter" className="twc-btn twc-btn--outline">Get launch news</Link>}
-                <Link to="/contact" className="twc-btn twc-btn--outline">Apply to lead it</Link>
+                <JoinButton area={JOIN_AREA[c.short]} arrow={false}>Join {c.name}</JoinButton>
+                {c.news && <ButtonLink to="/" hash="letter" variant="outline">Get launch news</ButtonLink>}
+                <ButtonLink to="/contact" variant="outline">Apply to lead it</ButtonLink>
               </span>}
         </div>
         <div className="twc-cband__chart">
@@ -164,7 +163,7 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
             {members.length ? members.map((m, i) => (
               <article key={ids[i]} data-m={ids[i]} className={`twc-pf-card${hl === ids[i] ? " is-hl" : ""}`}>
                 <H className="twc-pf-card__name">{breakFirst(m.name)}<sup>{String(i + 1).padStart(2, "0")}</sup></H>
-                <figure className="twc-pf-card__ph"><img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} /></figure>
+                <figure className="twc-pf-card__ph"><Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} /></figure>
                 {m.role && <p className="twc-pf-card__job">{m.role}{m.business && <span>{m.business}</span>}</p>}
                 <span className="twc-pf-card__tag">{m.hood}</span>
               </article>
