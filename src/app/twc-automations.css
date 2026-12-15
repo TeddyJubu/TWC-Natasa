@@ -89,10 +89,62 @@
 .aut-inspector { display: flex; flex-direction: column; gap: 16px; align-self: start; padding: 20px; background: var(--color-air-paper); box-shadow: inset 0 0 0 1px var(--color-ink); }
 .aut-tag { min-height: 44px; padding: 0 12px; }
 
+/* The rows above the canvas, and Save under the summary. */
+.aut-palette, .aut-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.aut-save { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; }
+
 /* A run's steps: a thin ink line with a dot per step. */
 .aut-timeline { display: flex; flex-direction: column; gap: 6px; margin-left: 4px; padding-left: 14px; border-left: 1px solid var(--color-ink); }
 .aut-timeline li { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .aut-timeline li::before { content: ""; position: absolute; top: 6px; left: -18px; width: 7px; height: 7px; border-radius: 50%; background: var(--color-ink); }
+
+/* A finger's canvas (src/features/automations/touch.ts holds the same queries). Scrolling is the browser's own, so a
+   swipe that starts on a card looks around too; only the chosen card is dragged. The canvas is no taller than leaves page
+   to hold above and below it, opens only as far as its cards (--rw/--rh), and at its end hands the swipe to the page. */
+@media (max-width: 640px), (pointer: coarse) {
+  .aut-viewport { overscroll-behavior: contain auto; touch-action: pan-x pan-y; background-size: calc(24px * var(--z, 1)) calc(24px * var(--z, 1)); }
+  .aut-room { width: var(--rw); height: var(--rh); min-width: 100%; min-height: 100%; overflow: clip; }
+  .aut-world { scale: var(--z, 1); transform-origin: 0 0; }
+  /* Never by a transition: reduced motion (theme.css) gives everything one of 0.01ms, and a scroll set as the canvas
+     changes size would be measured on the old one. */
+  .aut-viewport, .aut-room, .aut-world { transition-property: none; }
+  .aut-node { touch-action: pan-x pan-y; -webkit-touch-callout: none; }
+  .aut-node.is-selected, .aut-node.is-dragging { touch-action: none; }
+  .aut-node.is-target { box-shadow: inset 0 0 0 2.5px var(--color-app-accent); background: var(--color-air-sky); }
+  /* 44px under the finger. Further out it widens up to where Yes meets No (80 units apart), never over the card's middle
+     (which drags the card) nor the arrow's (which chooses it). */
+  .aut-port--out::after { inset: -15px max(-33px, calc(-15px / var(--z, 1))) max(-15px, calc(-15px * var(--z, 1))); }
+  .aut-wire-hit { stroke-width: calc(32px / var(--z, 1)); }
+  /* What is chosen, and its one action: a line on the canvas's frame, always there, so choosing never moves the canvas. */
+  .aut-chosen { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; margin-bottom: -1px; padding: 8px 8px 8px 16px; font-size: 14px; line-height: 1.35; color: var(--color-ink); background: var(--color-air-paper); box-shadow: inset 0 0 0 1px var(--color-ink); }
+  .aut-chosen > p { min-width: 0; overflow-wrap: anywhere; }
+  .aut-chosen > button { flex-shrink: 0; }
+  .aut-ghost { translate: calc(var(--gx, 0px) - 50%) calc(var(--gy, 0px) - 100% - 28px); } /* above the finger, not under it */
+}
+
+/* Phones */
+@media (max-width: 640px) {
+  /* Whole pixels: a fraction left over at its end would take a swipe meant for the page. */
+  .aut-viewport { height: min(56svh, 440px); height: min(round(down, 56svh, 1px), 440px); }
+  /* One row each: the tools as icons (Outline in words where there is room), the palette's three pills sharing the width. */
+  .aut-tools { gap: 5px; }
+  .aut-tools > button { flex: none; width: 44px; padding: 0; }
+  .aut-tools > button > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .aut-palette { gap: 6px; }
+  .aut-palette > :first-child { width: 100%; }
+  .aut-tile { flex: 1 1 auto; justify-content: center; gap: 6px; padding: 0 10px; white-space: nowrap; }
+  .aut-inspector { padding: 16px; }
+  .aut-inspector p { text-wrap: pretty; }
+  .aut-inspector :is(input, textarea) { scroll-margin-top: 36px; } /* its label with it */
+  .aut-timeline li { flex-direction: column; gap: 2px; }
+  .aut-empty .air-empty { align-items: flex-start; }
+  .aut-empty p { text-wrap: pretty; }
+}
+@media (min-width: 375px) and (max-width: 640px) {
+  .aut-tools > button:last-child { width: auto; margin-left: auto; padding: 0 14px; }
+  .aut-tools > button:last-child > span { position: static; width: auto; height: auto; clip-path: none; }
+}
+@media (max-width: 374px) { .aut-tools { gap: 0; justify-content: space-between; } .aut-tile svg { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .aut-node, .aut-tile { transition: none; }

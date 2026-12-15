@@ -88,14 +88,17 @@ function AddMembers({ automation }: { automation: Automation }) {
   };
   return (
     <Card title="Add members" subtitle="Start a run for members you choose. Each starts at the trigger and goes through the steps.">
-      <form method="post" role="search" aria-label="Find members" className={cn(pad, "flex flex-wrap items-end gap-2 py-4")}
+      <form method="post" role="search" aria-label="Find members"
         onSubmit={(e) => { e.preventDefault(); setStarted(null); setSearch(q.trim()); }}>
+        {/* The kit takes the side padding off a row's children here, so the fields sit one level in: Search keeps its own. */}
+        <div className={cn(pad, "flex flex-wrap items-end gap-2 py-4")}>
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <label htmlFor={id} className="text-sm font-medium text-ink">Name</label>
           <input id={id} type="search" value={q} autoComplete="off" onChange={(e) => setQ(e.currentTarget.value)} className={cn(fieldClass, "max-w-100")} aria-describedby={`${id}-hint`} />
         </div>
         <button type="submit" className={secondaryButton} disabled={q.trim().length < 2}>Search</button>
         <p id={`${id}-hint`} className={cn(meta, "w-full")}>At least two letters. Only approved members are found.</p>
+        </div>
       </form>
       {search.length >= 2 && (
         found.isError ? <InlineError message="We couldn’t search the members right now." onRetry={() => void found.refetch()} />
