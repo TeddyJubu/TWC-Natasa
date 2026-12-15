@@ -31,6 +31,10 @@ export type ButtonProps = ButtonLook & React.ComponentProps<"button"> & {
 
 /** `type` is "button" unless it is given: a form's own button says `type="submit"`. */
 export function Button({ variant, size, busy, busyLabel, done, className, onClick, children, type = "button", ...rest }: ButtonProps) {
+  const label = busy && busyLabel !== undefined ? busyLabel : children;
+  // The label it turns into, when it is words: its box keeps that one's width too, so busy and back move nothing (button.css).
+  const other = busyLabel === undefined ? undefined : busy ? children : busyLabel;
+  const alt = typeof other === "string" || typeof other === "number" ? String(other) : undefined;
   return (
     <button
       {...rest} type={type} className={buttonClass({ variant, size }, className)}
@@ -38,7 +42,7 @@ export function Button({ variant, size, busy, busyLabel, done, className, onClic
       onClick={busy ? (e) => e.preventDefault() : onClick}
     >
       {busy ? <span className="ui-mark"><Spinner /></span> : done && <span className="ui-mark"><Tick /></span>}
-      {busy && busyLabel !== undefined ? busyLabel : children}
+      {alt === undefined ? label : <span className="ui-btn-label" data-alt={alt} data-busy={busy || undefined}>{label}</span>}
     </button>
   );
 }
