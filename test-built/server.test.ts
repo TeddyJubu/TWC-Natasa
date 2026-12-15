@@ -247,11 +247,11 @@ describe("the built server", () => {
     }
   });
 
-  it("preloads the very font files its stylesheet loads, the Archivo and Instrument Serif Latin ones (A-75)", async () => {
+  it("preloads the very font files its stylesheet loads, the Latin Archivo, Instrument Serif (normal and italic) and IBM Plex Mono 500 ones (A-75)", async () => {
     const html = await (await request(server, "/")).text();
     const preloads = [...html.matchAll(/<link[^>]*rel="preload"[^>]*>/g)].map((m) => m[0]).filter((tag) => tag.includes('as="font"'));
     const hrefs = preloads.map((tag) => /href="([^"]+)"/.exec(tag)?.[1]);
-    expect(hrefs).toEqual([expect.stringMatching(/\/archivo-latin-wdth-normal[\w.-]*\.woff2$/), expect.stringMatching(/\/instrument-serif-latin-400-normal[\w.-]*\.woff2$/)]);
+    expect(hrefs).toEqual([expect.stringMatching(/\/archivo-latin-wdth-normal[\w.-]*\.woff2$/), expect.stringMatching(/\/instrument-serif-latin-400-normal[\w.-]*\.woff2$/), expect.stringMatching(/\/instrument-serif-latin-400-italic[\w.-]*\.woff2$/), expect.stringMatching(/\/ibm-plex-mono-latin-500-normal[\w.-]*\.woff2$/)]);
     const stylesheet = /<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"/.exec(html)?.[1];
     const css = await (await request(server, stylesheet!)).text();
     for (const href of hrefs) {

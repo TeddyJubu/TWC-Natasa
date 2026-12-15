@@ -1,8 +1,10 @@
 // What server.mjs does at the HTTP edge besides the security headers and the PIN gate: a size limit on every request
 // body before anything reads it, a permanent redirect off a trailing slash, a year's immutable caching for the content-hashed files under /assets/, a UTF-8 charset on plain
-// text files, and gzip for the app's own HTML, JSON and XML (srvx's static middleware already compresses static
-// files). Web APIs only, no secrets.
+// text files, and gzip for the app's own HTML, JSON and XML (static files are compressed once, at build time:
+// precompress in vite.config.ts). Web APIs and node:zlib only, no secrets.
 
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { createBodyTooLargeError } from "srvx/body-limit";
 
 const KB = 1024;
@@ -212,7 +214,25 @@ export function compressResponse(request: Request, response: Response): Response
   else if (!/(^|,)\s*(accept-encoding|\*)\s*(,|$)/i.test(vary)) headers.set("Vary", `${vary}, Accept-Encoding`);
   const etag = headers.get("ETag");
   if (etag && !etag.startsWith("W/")) headers.set("ETag", `W/${etag}`);
-  return new Response(response.body.pipeThrough(new CompressionStream("gzip")), { status: response.status, statusText: response.statusText, headers });
+  // A page is gzipped whole, once: React writes it in hundreds of small chunks, and a stream compresses each on its own
+  // (a third of the server's time per page). No page streams on purpose (no Suspense or deferred data), so its HTML is
+  // complete moments after the first chunk. JSON and XML keep the stream, which a server function may hold open.
+  const body = /^text\/html\b/i.test(type) ? gzipWhole(response.body) : response.body.pipeThrough(new CompressionStream("gzip"));
+  return new Response(body, { status: response.status, statusText: response.statusText, headers });
+}
+
+const gzipAsync = promisify(gzip);
+function gzipWhole(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  return new ReadableStream({
+    async start(controller) {
+      try {
+        controller.enqueue(new Uint8Array(await gzipAsync(new Uint8Array(await new Response(body).arrayBuffer()))));
+        controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+  });
 }
 
 /** Sets headers, copying the response first when its headers are immutable (e.g. Response.redirect). */

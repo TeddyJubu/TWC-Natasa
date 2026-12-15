@@ -1,7 +1,9 @@
 /* The Women’s Collective theme — import once after `@import "tailwindcss";` */
 /* Font: Archivo variable (SIL OFL 1.1, Omnibus-Type), self-hosted from @fontsource-variable/archivo 5.3.0. One family,
-   both axes: wght 100–900 and wdth 62–125%. Headings set it heavy and condensed (800, font-stretch 75%), text runs at
-   normal width. Latin and Latin Extended (names like Nataša) as separate files, fetched only when a page uses them. */
+   both axes: wght 100–900 and wdth 62–100% (the files are cut at 100% with fontTools' instancer, `wdth=62:100`, since no
+   page sets it wider: the same glyphs at every width used, a third smaller). Headings set it heavy and condensed (800,
+   font-stretch 75%), text runs at normal width. Latin and Latin Extended (names like Nataša) as separate files, fetched
+   only when a page uses them. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @font-face {
@@ -9,7 +11,7 @@
   src: url("../assets/fonts/archivo-latin-wdth-normal.woff2") format("woff2");
   font-style: normal;
   font-weight: 100 900;
-  font-stretch: 62% 125%;
+  font-stretch: 62% 100%;
   font-display: swap;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
@@ -19,7 +21,7 @@
   src: url("../assets/fonts/archivo-latin-ext-wdth-normal.woff2") format("woff2");
   font-style: normal;
   font-weight: 100 900;
-  font-stretch: 62% 125%;
+  font-stretch: 62% 100%;
   font-display: swap;
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
@@ -29,7 +31,7 @@
   src: url("../assets/fonts/archivo-latin-wdth-italic.woff2") format("woff2");
   font-style: italic;
   font-weight: 100 900;
-  font-stretch: 62% 125%;
+  font-stretch: 62% 100%;
   font-display: swap;
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }

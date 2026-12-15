@@ -8,11 +8,15 @@
 // (APP_OLD_URLS) is redirected to APP_URL where it may be (src/server/old-host.ts). Then, while SITE_PIN is set, every
 // request passes the PIN gate (src/server/site-pin.ts) before anything else answers it. Then (src/server/edge.ts) an old /gatherings address gets a 301 to /events, a page path with a trailing slash
 // gets a 308 to the path without it, hashed /assets/* files are cached for a year, .txt files say UTF-8, and the
-// app's HTML/JSON/XML is gzipped when the client takes it (srvx's static middleware compresses static files itself).
+// app's HTML/JSON/XML is gzipped when the client takes it (static files are compressed at build time, vite.config.ts).
 import { serve } from "srvx";
 import { hostOnly } from "./dist/server/server.js";
 import { staticMiddleware } from "srvx/static";
 import app, { MAX_BODY, bodyLimit, canonicalPath, compressResponse, tooLargeResponse, withBodyLimit, pinGate, renamedPageRedirect, trailingSlashRedirect, withAppFiles, withAssetCaching, withSecurityHeaders, withTextCharset, oldHostRedirect, legacyRedirect } from "./dist/server/server.js";
+
+// Every file in dist/client has an extension, so a path without one (every page) skips the three lookups srvx would try
+// for it (path, path.html, path/index.html), each a failed stat.
+const filesOnly = (middleware) => (request, next) => (/\.[^/]*$/.test(new URL(request.url).pathname) ? middleware(request, next) : next());
 
 serve({
   hostname: process.env.HOST || "127.0.0.1",
@@ -38,7 +42,9 @@ serve({
       const { pathname } = new URL(request.url);
       return withTextCharset(withAppFiles(pathname, withAssetCaching(pathname, await next())));
     },
-    staticMiddleware({ dir: "dist/client" }),
+    // The build writes each text asset's .br and .gz beside it (precompress in vite.config.ts): served as they are, with
+    // on-the-fly compression left for a file that has neither.
+    filesOnly(staticMiddleware({ dir: "dist/client", encodings: true })),
   ],
   // The app reads the request through withBodyLimit, so a chunked body is cut off at its path's limit too, and a read
   // that went past it is answered 413 whatever the reader made of it.
