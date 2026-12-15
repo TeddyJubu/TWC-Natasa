@@ -15,6 +15,20 @@ function Code({ start = "", error }: { start?: string; error?: string }) {
   const [wrong, setWrong] = React.useState(error);
   return <Field label="Six-digit code" hint="From your authenticator app." error={wrong} announce={false}><CodeInput value={value} onValue={(next) => { setValue(next); setWrong(undefined); }} /></Field>;
 }
+/** A field with suggestions: they come as she types, or with the down arrow, and the field shows no marker of its own. */
+function Suggest() {
+  const list = React.useId();
+  return (
+    <Field label="Category" hint="Pick one in use, or type a new one." className="w-full">
+      {(p) => (
+        <>
+          <Input {...p} list={list} autoComplete="off" placeholder="Supper, Workshop…" />
+          <datalist id={list}>{["Supper", "Workshop", "Studio visit", "Walk"].map((c) => <option key={c} value={c} />)}</datalist>
+        </>
+      )}
+    </Field>
+  );
+}
 const box = "w-72 max-w-full";
 
 const entry: Entry = {
@@ -29,6 +43,7 @@ const entry: Entry = {
           <State name="locked" className={box}><Field label="Address" hint="In use, so it stays." className="w-full"><Input locked defaultValue="greenpoint-supper" /></Field></State>
           <State name="invalid" className={box}><Field label="Name" error="Add your name." announce={false} className="w-full"><Input /></Field></State>
           <State name="textarea" className={box}><Field label="Tell us more" className="w-full"><Textarea placeholder="A few sentences" /></Field></State>
+          <State name="suggestions (list)" className={box}><Suggest /></State>
         </Stage>
       ))}
       <Stage title="Dates, times, numbers and colours" on="app">
