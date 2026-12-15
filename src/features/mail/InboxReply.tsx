@@ -18,7 +18,7 @@ export function InboxReply({ id, name, email }: { id: string; name: string; emai
       e.preventDefault();
       reply.mutateAsync({ id, text }).then(() => setText(start), () => undefined);
     }}>
-      <Field id={`inbox-reply-${id}`} label={`Your reply to ${email}`}
+      <Field id={`inbox-reply-${id}`} label={<>Your reply to <span className="tracking-normal normal-case">{email}</span></>}
         hint="Her message is quoted under your reply. It goes out as the club and lands in Gmail’s Sent; her answer arrives in Mail.">
         <Textarea value={text} rows={6} maxLength={10_000} onChange={(e) => setText(e.currentTarget.value)} className="min-h-32" />
       </Field>

@@ -201,7 +201,7 @@ function ReplyBox({ latest, all, setAll, box, draft: text, setDraft: setText, cl
       reply.mutateAsync({ id: latest.id, text, all }).then(() => clearDraft(text), () => undefined);
     }}>
       <Field id={fieldId} label={
-        <span className="text-[13px] font-normal wrap-anywhere text-app-muted">
+        <span className="font-sans text-[13px] font-normal tracking-normal normal-case wrap-anywhere text-app-muted">
           Reply to <span className="font-semibold text-ink">{latest.replyTo}</span> from <span className="inline-block max-w-full font-semibold text-ink"><ClubMark address={latest.replyFrom} className="inline size-4 align-[-3px]" /> {latest.replyFrom}</span>
         </span>
       }>

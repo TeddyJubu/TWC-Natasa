@@ -86,7 +86,7 @@ function QuestionForm({ draft, setDraft, open, current, taken }: {
     save.mutate({ week: draft.week, question: draft.question, tab: draft.tab, choices });
   }
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3 py-3.5 max-sm:gap-4 sm:px-3.5">
+    <form onSubmit={submit} className="flex flex-col gap-3 py-3.5 max-sm:gap-4">
       <div className="flex flex-wrap gap-3 max-sm:flex-col max-sm:gap-4">
         <Field id={`${id}-week`} label="Week" className="min-w-48">
           <Select value={draft.week} onValueChange={pickWeek}>

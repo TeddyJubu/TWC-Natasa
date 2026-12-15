@@ -105,7 +105,7 @@ export function FormsListPanel() {
             {custom.map((f) => (
               <FormCard key={f.id} id={f.id} title={f.name} status={f.state} where={formPath(f.slug)}
                 onDuplicate={() => setAdding(f)} onDelete={() => confirmDelete(f)} deleting={remove.isPending}
-                stub={<><span className="font-display text-lg/none text-ink tabular-nums">{f.total}</span> {f.total === 1 ? "answer" : "answers"}{f.newest_at ? ` · newest ${formatDate(f.newest_at)}` : ""}</>} />
+                stub={<><span className="font-display text-lg/none text-ink tabular-nums">{f.total}</span> {f.total === 1 ? "answer" : "answers"}{f.newest_at && <> · <span className="whitespace-nowrap">newest {formatDate(f.newest_at)}</span></>}</>} />
             ))}
             <NewFormTile ref={tile} open={adding === true} controls={panelId} onClick={() => (adding ? close() : setAdding(true))} />
           </div>

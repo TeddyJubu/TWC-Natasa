@@ -58,10 +58,29 @@ export const conMatches = (con: ConId | undefined, filter: string) => !filter ||
  * open. Outside the card (Applications) it is plain state.
  */
 export const KeptState = React.createContext<Map<string, unknown> | null>(null);
+/** Who shows each kept value now, so a value set by a row already gone (a save that settles after the redraw) reaches the
+ *  row drawn in its place. */
+const showing = new WeakMap<Map<string, unknown>, Map<string, Set<(value: unknown) => void>>>();
 export function useKept<T>(key: string, initial: T): [T, (next: T) => void] {
   const kept = React.useContext(KeptState);
   const [value, setValue] = React.useState<T>(() => (kept?.has(key) ? kept.get(key) as T : initial));
-  const set = React.useCallback((next: T) => { kept?.set(key, next); setValue(next); }, [kept, key]);
+  React.useEffect(() => {
+    if (!kept) return;
+    let byKey = showing.get(kept);
+    if (!byKey) showing.set(kept, (byKey = new Map()));
+    let rows = byKey.get(key);
+    if (!rows) byKey.set(key, (rows = new Set()));
+    const show = (next: unknown) => setValue(next as T);
+    rows.add(show);
+    if (kept.has(key)) setValue(kept.get(key) as T); // set between this row's first draw and now
+    return () => { rows.delete(show); };
+  }, [kept, key]);
+  const set = React.useCallback((next: T) => {
+    setValue(next);
+    if (!kept) return;
+    kept.set(key, next);
+    showing.get(kept)?.get(key)?.forEach((show) => show(next));
+  }, [kept, key]);
   return [value, set];
 }
 

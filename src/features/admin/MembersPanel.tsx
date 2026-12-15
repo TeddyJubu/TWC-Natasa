@@ -35,10 +35,14 @@ import { applicationOrigin, formatAnswers, formatDate, humanizeKey, matchesSearc
 import { AnswerList, CsvButton, DecisionMails, Decisions, Empty, FilterSelect, LoggedActions, MailsError, MutationError, Notes, StatusChip, type Decide } from "./kit";
 import { actionsFor, conMatches, constellationOptions, filterRow, KeptState, mailsFor, meta, notesFor, pad, part, reviewOptions, shownOf, sideBySide, STATUS_FILTER, useKept, type Option, type PersonMails } from "./kit-shared";
 import { useDecisions } from "./use-decisions";
+import { useNarrowerThan } from "./use-room";
 
 const NOT_SIGNED_UP = "not_signed_up";
 const MEMBER_FILTER: Option[] = [...STATUS_FILTER, { value: NOT_SIGNED_UP, label: "Not signed up yet" }];
 const NO_HOOD = " none"; // names are saved trimmed, so this is never one
+/** The card width the members table needs for its seven columns at their narrowest (measured: 927px). The admin page's
+ *  reading width holds 936px at most, so the table shows on a wide window and stacked rows on anything narrower. */
+const TABLE_ROOM = 928;
 
 export function MembersPanel({ query = "" }: { query?: string }) {
   const members = useQuery(adminMembersQuery);
@@ -77,7 +81,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
     && conMatches(memberCon(m), con)
     && matchesSearch(query, [m.full_name, m.email, "applicationEmail" in m ? m.applicationEmail : null, m.business]));
   const page = usePage(list);
-  const narrow = useNarrow();
+  const [room, narrow] = useNarrowerThan<HTMLDivElement>(TABLE_ROOM);
   const [kept] = React.useState(() => new Map<string, unknown>());
   const rows = page.rows.map((m) => (m.status === NOT_SIGNED_UP ? <ImportedRow key={m.id} member={m} narrow={narrow} /> : (
     <MemberRow key={m.id} narrow={narrow} member={m} link={links.data?.[m.id] ?? null} spotlight={spotlightLinks.data?.[m.id] ?? null}
@@ -91,7 +95,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
       subtitle={members.data ? `${shownOf(list.length, all.length)}${members.data.length} profiles${waiting.length ? ` · ${waiting.length} not signed up yet` : ""} · approve or decline directly` : "Every member profile"}>
       {decisions.outcome}
       <QueryGate query={members} what="members" rows={6}>
-        <div className={cn(pad, filterRow)}>
+        <div ref={room} className={cn(pad, filterRow)}>
           <FilterSelect id="members-status" label="Status" value={status} options={MEMBER_FILTER} onChange={setStatus} />
           <FilterSelect id="members-constellation" label="Constellation" value={con} onChange={setCon}
             options={constellationOptions(all.map(memberCon))} />
@@ -154,7 +158,7 @@ function MemberEntry({ narrow, name, status, neighborhood, listed, catalogue, em
   return (
     <tbody>
       <tr>
-        <th scope="row" className="min-w-40">{name}</th>
+        <th scope="row" className="min-w-36">{name}</th>
         <td>{status}</td>
         <td>{neighborhood ?? "—"}</td>
         <td>{listed ? "Yes" : "No"}</td>
