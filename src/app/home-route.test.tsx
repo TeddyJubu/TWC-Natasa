@@ -309,6 +309,14 @@ describe("/ (home) structure", () => {
     expect(card({ title: "Coffee", status: "CANCELLED" })).toMatchObject({ go: "Details", note: "Cancelled" });
     expect(hoursOf({ ...base, startTime: "2026-12-14T15:00:00.000Z", endTime: "2026-12-14T18:00:00.000Z" })).toBe("10:00 am–1:00 pm");
     expect(hoursOf({ ...base, endTime: base.startTime })).toBe("12:00 pm");
+    // Runs past midnight in its own zone: the end's day too (Sat 9 am to Sun 5 pm in New York).
+    expect(hoursOf({ ...base, startTime: "2026-12-19T14:00:00.000Z", endTime: "2026-12-20T22:00:00.000Z" })).toBe("9:00 am–Sun 20 Dec, 5:00 pm");
+    // As the event page's RSVP panel answers: tickets on sale are bought, not yet on sale is no RSVP and no waitlist.
+    const ticketed = (more: object) => ({ kind: "ticketed" as const, memberPrice: "$20", guestPrice: "$30", ...more });
+    expect(card({ title: "Supper", access: ticketed({ online: true }) }).go).toBe("Tickets");
+    expect(card({ title: "Supper", access: ticketed({}), capacity: 4, spotsLeft: 0 })).toMatchObject({ go: "Details", note: null });
+    expect(card({ title: "Supper", access: ticketed({ atDoor: true }), capacity: 4, spotsLeft: 0 })).toMatchObject({ go: "Waitlist", note: "Full: see the waitlist" });
+    expect(card({ title: "Supper", access: ticketed({ online: true }), status: "CANCELLED" })).toMatchObject({ go: "Details", note: "Cancelled" });
   });
 
   it("a program row says only what the event says: its constellation and place, never a call's link", () => {

@@ -2,7 +2,8 @@
 // constellation, so it is read from what the admin wrote, and an event that doesn't say gets no tag.
 import { queensOptions } from "@/features/applications/schema";
 import { isFull, placeText } from "@/features/cal/event-state";
-import type { CalEvent, EventMode } from "@/features/cal/types";
+import { ticketsOnSale, ticketsSoon, type CalEvent, type EventMode } from "@/features/cal/types";
+import { dayKey } from "@/features/cal/time";
 import { CONSTELLATIONS } from "./constellations";
 
 const PLACES = CONSTELLATIONS.map((c) => {
@@ -72,20 +73,35 @@ export type ProgramCard = ProgramRow & { day: string; short?: string; hours: str
 const clock = (iso: string, timeZone: string) =>
   new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(iso)).replace(/\s?([AP]M)$/, (_, m: string) => ` ${m.toLowerCase()}`);
 
-/** "7:00–9:00 pm", "10:00 am–1:00 pm", or the start alone when it has no later end. */
+/** "7:00–9:00 pm", "10:00 am–1:00 pm", the start alone when it has no later end, and the end's day when it ends on
+ *  another one in its own zone ("9:00 am–Sun 15 Dec, 5:00 pm"), as the event page's `formatRange` does. */
 export function hoursOf(e: Pick<CalEvent, "startTime" | "endTime" | "timeZone">): string {
   const from = clock(e.startTime, e.timeZone);
   if (!(Date.parse(e.endTime) > Date.parse(e.startTime))) return from;
   const to = clock(e.endTime, e.timeZone);
+  if (dayKey(e.startTime, e.timeZone) !== dayKey(e.endTime, e.timeZone)) {
+    const day = new Intl.DateTimeFormat("en-GB", { timeZone: e.timeZone, weekday: "short", day: "numeric", month: "short" }).format(new Date(e.endTime)).replace(",", "");
+    return `${from}–${day}, ${to}`;
+  }
   const [fromTime, fromHalf] = from.split(" ");
   return fromHalf === to.split(" ")[1] ? `${fromTime}–${to}` : `${from}–${to}`;
 }
 
+/** The foot's word, as the event page's RSVP panel answers (`rsvp.tsx`): tickets sold on the site are bought there;
+ *  a ticketed event not yet on sale (and not paid at the door) takes no RSVP and has no waitlist, so it says Details. */
+function goOf(e: CalEvent): { go: string; ticketed: boolean } {
+  if (e.status === "CANCELLED") return { go: "Details", ticketed: false };
+  if (ticketsOnSale(e.access)) return { go: "Tickets", ticketed: true };
+  if (ticketsSoon(e.access)) return { go: "Details", ticketed: true };
+  return { go: isFull(e) ? "Waitlist" : "RSVP", ticketed: false };
+}
+
 export function programCard(e: CalEvent): ProgramCard {
-  const r = programRow(e), con = constellationOf(e);
+  const r = programRow(e), con = constellationOf(e), { go, ticketed } = goOf(e);
   const month = new Intl.DateTimeFormat("en-US", { timeZone: e.timeZone, month: "short" }).format(new Date(e.startTime));
   return {
-    ...r, day: `${r.date} ${month}`, short: con === "all" ? "All" : con?.short, hours: hoursOf(e),
-    go: e.status === "CANCELLED" ? "Details" : isFull(e) ? "Waitlist" : "RSVP",
+    ...r, day: `${r.date} ${month}`, short: con === "all" ? "All" : con?.short, hours: hoursOf(e), go,
+    // A ticketed event's page has no waitlist, so the card doesn't send her to one.
+    note: ticketed && r.note !== "Cancelled" ? null : r.note,
   };
 }
