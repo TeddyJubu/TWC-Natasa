@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Avatar, Button, Chip, EditButton, Field, OpenRow, OpenRowLink, Panel, Row, Section } from "@/ui";
+import { Avatar, Button, Chip, EditButton, FactCell, OpenRow, OpenRowLink, Panel, Row, Section } from "@/ui";
 import { Stage, type Entry } from "@/showcase/library-kit";
 
 const nothing = () => {};
@@ -9,17 +9,17 @@ function EditDemo() {
   return (
     <Section title="Directory card" subtitle="How neighbors see you in the member directory" className="w-full" action={<EditButton card="directory card" editing={editing} onClick={() => setEditing(!editing)} />}>
       <dl className="air-form">
-        <Field label="Craft">Ceramics</Field>
-        <Field label="Neighborhood" icon="map-pin">Greenpoint</Field>
-        <Field label="Website" empty add={{ field: "website", onClick: nothing }}>Not set</Field>
+        <FactCell label="Craft">Ceramics</FactCell>
+        <FactCell label="Neighborhood" icon="map-pin">Greenpoint</FactCell>
+        <FactCell label="Website" empty add={{ field: "website", onClick: nothing }}>Not set</FactCell>
       </dl>
     </Section>
   );
 }
 
 const entry: Entry = {
-  id: "section", name: "Section, Row, Field, OpenRow, Panel", group: "Display", source: "src/ui/section.tsx",
-  use: "A part of a signed-in page and what it lists: facts on one line (Row) or in a grid (Field), rows that open something (OpenRow). Panel is the white card of the public pages.",
+  id: "section", name: "Section, Row, FactCell, OpenRow, Panel", group: "Display", source: "src/ui/section.tsx",
+  use: "A part of a signed-in page and what it lists: facts on one line (Row) or in a grid (FactCell), rows that open something (OpenRow). Panel is the white card of the public pages.",
   render: () => (
     <>
       <Stage title="Section, with fields and Edit" on="app"><EditDemo /></Stage>

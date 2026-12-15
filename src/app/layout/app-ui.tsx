@@ -7,7 +7,7 @@ import { Section } from "@/ui";
 import { ring } from "./app-classes";
 
 export {
-  Chip, DateBlock as TicketDate, EditButton, Empty as EmptySlot, Field, LoadError as InlineError, Row, Section as Letter, Stamp, type ChipTone,
+  Chip, DateBlock as TicketDate, EditButton, Empty as EmptySlot, FactCell, LoadError as InlineError, Row, Section as Letter, Stamp, type ChipTone,
 } from "@/ui";
 
 /** A section whose children (or a list's items) are rows on hairlines: the admin cards. */

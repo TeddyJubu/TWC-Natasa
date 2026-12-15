@@ -12,7 +12,7 @@ import { LineField } from "@/app/layout/LineField";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Icon } from "@/app/layout/icons";
 import { dayParts, errorMessage } from "./helpers";
-import { Field, Letter, TicketDate } from "@/app/layout/app-ui";
+import { FactCell, Letter, TicketDate } from "@/app/layout/app-ui";
 import { Locked } from "./shared";
 
 /** What the member sees for each headshot booking status (the database allows only these three). */
@@ -109,29 +109,29 @@ function Booking({ userId }: { userId: string }) {
     <form onSubmit={submit} className="flex flex-col gap-4">
       {confirming && <p role="status" className="text-sm text-ink">Your payment is being confirmed. Your request appears here in a moment.</p>}
       <dl className="air-form">
-      <Field
+      <FactCell
         label="Preferred date" htmlFor={editing ? DATE_ID : undefined} icon="calendar" empty={!editing && !request.preferred_date}
         add={editing ? undefined : { field: "preferred date", onClick: () => open(DATE_ID) }}
       >
         {editing
           ? <input id={DATE_ID} type="date" required min={localDateISO()} value={request.preferred_date} className={fieldClass} onChange={(e) => setRequest({ ...request, preferred_date: e.currentTarget.value })} />
           : request.preferred_date ? longDate(request.preferred_date) : "Choose a date"}
-      </Field>
-      <Field label="Time of day" htmlFor={editing ? "headshot-time" : undefined} icon="sun">
+      </FactCell>
+      <FactCell label="Time of day" htmlFor={editing ? "headshot-time" : undefined} icon="sun">
         {editing ? (
           <SelectControl id="headshot-time" value={request.preferred_time} className={fieldClass} onValueChange={(preferred_time) => setRequest({ ...request, preferred_time })}>
             <option>Morning</option><option>Afternoon</option><option>Evening</option>
           </SelectControl>
         ) : request.preferred_time}
-      </Field>
-      <Field
+      </FactCell>
+      <FactCell
         label="Notes" htmlFor={editing ? NOTES_ID : undefined} icon="notebook-pen" empty={!editing && !request.notes}
         add={editing ? undefined : { field: "notes", onClick: () => open(NOTES_ID) }}
       >
         {editing
           ? <LineField id={NOTES_ID} maxLength={300} placeholder="Bringing products, a team…" value={request.notes} onValue={(notes) => setRequest({ ...request, notes })} />
           : request.notes || "Bringing products, a team…"}
-      </Field>
+      </FactCell>
       </dl>
       <div className="flex flex-wrap items-center gap-4 sm:justify-end">
         {failed && <p role="alert" className="mr-auto text-sm text-danger">{errorMessage(failed)}</p>}

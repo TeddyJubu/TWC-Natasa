@@ -1,4 +1,4 @@
-/* Section, EditButton, Row, Field, OpenRow, Panel (src/ui/section.tsx) */
+/* Section, EditButton, Row, FactCell, OpenRow, Panel (src/ui/section.tsx) */
 @layer components {
 .air-card { position: relative; min-width: 0; padding-top: 14px; border-top: 1px solid var(--color-sb-ink); scroll-margin-top: 16px; }
 .air-ch { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
@@ -14,7 +14,7 @@
 .air-card--side p { font-size: 14px; }
 .air-card--side li { padding: 7px 0; border-bottom: 1px solid var(--color-sb-stone-rule); font-size: 14px; }
 
-/* A label and its value: Row (on one line) and Field (stacked, in a grid) */
+/* A label and its value: Row (on one line) and FactCell (stacked, in a grid) */
 .air-lbl { display: block; margin-bottom: 6px; font: 500 10.5px/1.25 var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; color: var(--color-sb-muted); }
 .ui-row { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
 .ui-row > .air-lbl { margin-bottom: 0; }

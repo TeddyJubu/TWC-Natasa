@@ -11,7 +11,7 @@ import { useRemoveLogo, useUploadLogo } from "@/features/members/mutations";
 import { fieldClass, ring } from "@/app/layout/app-classes";
 import type { IconName } from "@/app/layout/icons";
 import { Toggle } from "@/app/layout/app-ui";
-import { EditButton, Field, Letter } from "@/app/layout/app-ui";
+import { EditButton, FactCell, Letter } from "@/app/layout/app-ui";
 import { LineField } from "@/app/layout/LineField";
 import { PROFILE_FORM, editButtonId, errorMessage, fieldId, monthYear, type ProfileEditor } from "./helpers";
 import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
@@ -39,7 +39,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
   const text = (row: TextRow) => {
     const value = card[row.key];
     return (
-      <Field
+      <FactCell
         key={row.key}
         label={row.label}
         htmlFor={editing ? fieldId(row.key) : undefined}
@@ -59,7 +59,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
             required={row.required} onValue={(next) => set({ [row.key]: next })}
           />
         ) : value.trim() || row.empty}
-      </Field>
+      </FactCell>
     );
   };
   const hood = card.neighborhood;
@@ -72,7 +72,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
     <Letter id="directory-card" title="Directory card" subtitle="How neighbors see you in the member directory" action={<EditButton id={editButtonId("directory")} card="directory card" editing={editing} onClick={() => editor.toggle("directory")} />}>
       <dl className="air-form">
       {CARD_ROWS.map(text)}
-      <Field
+      <FactCell
         label="Neighborhood" htmlFor={editing ? fieldId("neighborhood") : undefined} icon="map-pin" empty={!editing && !hood}
         add={!editing && !hood ? { field: "neighborhood", onClick: () => add("directory", "neighborhood") } : undefined}
       >
@@ -82,7 +82,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
             {options.map((x) => <option key={x}>{x}</option>)}
           </SelectControl>
         ) : hood || "Not chosen yet"}
-      </Field>
+      </FactCell>
       {text(WEBSITE)}
       <LogoRow userId={userId} path={logoPath} url={logoUrl} business={card.business || card.full_name} />
       </dl>

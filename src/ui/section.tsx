@@ -65,7 +65,7 @@ export function Row({ label, htmlFor, icon, empty, add, top, children }: Fact & 
 }
 
 /** One cell of a grid of facts (a `<dl>`): the label over the value. Its props are Row's. */
-export function Field({ label, htmlFor, icon, empty, add, className, children }: Fact & { className?: string }) {
+export function FactCell({ label, htmlFor, icon, empty, add, className, children }: Fact & { className?: string }) {
   const Label = htmlFor ? "label" : "span";
   return (
     <div className={cn("air-cell", className)}>
