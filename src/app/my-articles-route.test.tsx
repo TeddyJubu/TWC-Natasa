@@ -28,6 +28,8 @@ describe("/my-articles", () => {
     renderWithQueries(<Page />, seed);
     const title = screen.getByRole("textbox", { name: "Title" });
     await waitFor(() => expect(document.activeElement).toBe(title));
-    expect(screen.getByLabelText("Cover photo").className).toMatch(/\bmin-h-11\b/);
+    // The library's full-size pill (44px) around the file input.
+    expect(screen.getByLabelText("Cover photo").closest("label")!.className.split(" ")).toEqual(expect.arrayContaining(["twc-btn", "ui-file"]));
+    expect(screen.getByLabelText("Cover photo").closest("label")!.className).not.toMatch(/twc-btn--compact/);
   });
 });

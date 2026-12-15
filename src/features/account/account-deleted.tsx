@@ -1,6 +1,7 @@
 // The word that deleting her account worked (TWCN-21, MEM-4): DeleteAccount sends her home with this history entry's
 // state, and the home page says so in one line. Client-safe: no server imports.
 import * as React from "react";
+import { Notice } from "@/ui";
 
 declare module "@tanstack/history" {
   interface HistoryState {
@@ -22,7 +23,7 @@ export function AccountDeletedNotice() {
   React.useEffect(() => setDeleted(readAccountDeleted()), []);
   return (
     <div role="status">
-      {deleted && <div className="twc-sec twc-sec--tight"><p className="twc-notice">Your account is deleted.</p></div>}
+      {deleted && <div className="twc-sec twc-sec--tight"><Notice>Your account is deleted.</Notice></div>}
     </div>
   );
 }
