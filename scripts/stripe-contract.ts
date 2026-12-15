@@ -1,6 +1,6 @@
 /**
  * The contract check of the club's Stripe account against the code (SYE-88; docs/STRIPE-SETUP.md, "Check the account"):
- * the prices under their lookup keys, the first-year coupon, the webhook endpoint and the customer portal. It only
+ * the prices under their lookup keys, the webhook endpoint and the customer portal. It only
  * reads, prints one pass/fail line per check with no key, id of a customer or address, and exits 1 on any failure.
  *
  *   MEMBERSHIP_STRIPE_CONTRACT_KEY=<rk_test_ key> APP_URL=https://new.thewomenscollective.club bun run scripts/stripe-contract.ts

@@ -32,12 +32,12 @@ const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").re
 /** The public walk. */
 export function publicSteps(page: Page, base: URL, site: string = base.origin): Step[] {
   const go = (path: string) => page.goto(new URL(path, base).href, { waitUntil: "networkidle" });
-  const archCheck = async (billing: "monthly" | "yearly") => {
-    for (const p of archPrices(billing)) {
+  const archCheck = async () => {
+    for (const p of archPrices()) {
       const arch = page.locator(".twc-arch").filter({ has: page.getByRole("heading", { name: p.tier, exact: true }) });
       check(await arch.count() === 1, `No arch headed ${p.tier}`);
       const [amount, per] = [await arch.locator(".twc-arch__amt").innerText(), await arch.locator(".twc-arch__per").innerText()];
-      check(amount.trim() === p.amount && per.trim() === p.per, `${p.tier} (${billing}) shows ${amount} ${per}, expected ${p.amount} ${p.per}`);
+      check(amount.trim() === p.amount && per.trim() === p.per, `${p.tier} shows ${amount} ${per}, expected ${p.amount} ${p.per}`);
     }
   };
   const zipSearch = async () => {
@@ -48,11 +48,8 @@ export function publicSteps(page: Page, base: URL, site: string = base.origin): 
   return [
     { name: "membership: prices", run: async () => {
       await go("/membership");
-      const billing = page.getByRole("group", { name: "Billing" });
-      await billing.getByRole("button", { name: "Monthly" }).click();
-      await archCheck("monthly");
-      await billing.getByRole("button", { name: /^Yearly/ }).click();
-      await archCheck("yearly");
+      check(await page.getByRole("group", { name: "Billing" }).count() === 0, "The arches still have a Monthly / Yearly switch");
+      await archCheck();
     } },
     { name: "join: zip lookup", run: async () => {
       await go("/join");

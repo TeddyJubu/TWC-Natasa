@@ -10,7 +10,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "../src/features/billing/plans";
+import { PLAN_KEYS, PLANS } from "../src/features/billing/plans";
 import { DEFAULT_DESCRIPTOR, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "../src/features/billing/stripe-account";
 
 type Obj = Record<string, unknown>;
@@ -133,14 +133,13 @@ export async function startFakeStripe(options: FakeStripeOptions = {}): Promise<
     objects.set("we_other", { id: "we_other", object: "webhook_endpoint", url: "https://other.example/stripe", status: "enabled", enabled_events: ["*"], api_version: "2026-11-18.endive" });
   }
   if (options.account !== "blank") {
-    for (const [tier, name] of [["member", "Member"], ["business", "Business"], ["nonprofit", "Nonprofit"], ["founder_business", "Founder Business"]]) {
+    for (const [tier, name] of [["member", "Member"], ["business", "Business"]]) {
       objects.set(`twc_${tier}`, { id: `twc_${tier}`, object: "product", name, active: true, metadata: {}, statement_descriptor: DEFAULT_DESCRIPTOR });
     }
     for (const plan of PLAN_KEYS) {
-      const { cents, period, tier, founderOnly } = PLANS[plan];
-      objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", product: `twc_${founderOnly ? "founder_business" : tier}`, lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period, usage_type: "licensed" } });
+      const { cents, period, tier } = PLANS[plan];
+      objects.set(`price_${plan}`, { id: `price_${plan}`, object: "price", product: `twc_${tier}`, lookup_key: plan, metadata: { plan }, unit_amount: cents, currency: "usd", active: true, recurring: { interval: period, usage_type: "licensed" } });
     }
-    objects.set(FIRST_YEAR_COUPON, { id: FIRST_YEAR_COUPON, object: "coupon", amount_off: FIRST_YEAR_COUPON_CENTS, currency: "usd", duration: "once", valid: true, max_redemptions: null, redeem_by: null, applies_to: null });
     // The account as docs/STRIPE-SETUP.md sets it up: one webhook endpoint and the portal's default configuration.
     objects.set("we_club", { id: "we_club", object: "webhook_endpoint", url: `${site}${WEBHOOK_PATH}`, status: "enabled", enabled_events: [...WEBHOOK_EVENTS], api_version: "2025-02-24.acacia" });
     objects.set("bpc_club", {

@@ -49,14 +49,12 @@ export function redact(text: string, secrets: readonly string[]): string {
   return secrets.reduce((t, s) => t.split(s).join("[redacted]"), text);
 }
 
-/** What /membership's arches show in each billing view, from plans.ts, so a price change is checked without an edit here. */
-export function archPrices(billing: "monthly" | "yearly"): { tier: string; amount: string; per: string }[] {
-  const m = billing === "monthly";
+/** What /membership's arches show (yearly only), from plans.ts, so a price change is checked without an edit here. */
+export function archPrices(): { tier: string; amount: string; per: string }[] {
   return [
     { tier: "Guest", amount: "Free", per: "always free" },
-    { tier: "Member", amount: usd(m ? PRICE.member.month : PRICE.member.year), per: m ? `per month, ${PRICE.member.minimumMonths}-month minimum` : "per year" },
-    { tier: "Business", amount: usd(m ? PRICE.business.month : PRICE.business.year), per: m ? "per month" : "per year" },
-    { tier: "Nonprofit", amount: usd(PRICE.nonprofit.year), per: m ? "per year, yearly only" : "per year" },
+    { tier: "Member", amount: usd(PRICE.member.year), per: "per year" },
+    { tier: "Business", amount: usd(PRICE.business.year), per: "per year" },
   ];
 }
 

@@ -593,7 +593,7 @@ describe("/join?area=queens", () => {
 describe("/join's plan step (Tiers spec §7 step 2)", () => {
   const validate = Route.options.validateSearch as (raw: Record<string, unknown>) => unknown;
 
-  it("comes after the constellation: Guest, Member and Business with price and terms, Nonprofit as a note, and no form yet", () => {
+  it("comes after the constellation: Guest, Member and Business with price and terms, and no form yet", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({ area: "uptown-manhattan" } as never);
     renderSignedOut();
     expect(screen.getByRole("heading", { name: "Choose your plan", level: 2 })).toBeTruthy();
@@ -604,9 +604,9 @@ describe("/join's plan step (Tiers spec §7 step 2)", () => {
       expect(plans.getByRole("link", { name: new RegExp(`^${plan}`, "i") }).getAttribute("href")).toContain(`plan=${plan}`);
     }
     // Prices from plans.ts, the one place they live.
-    expect(plans.getByRole("link", { name: /^member/i }).textContent).toContain(`${usd(PRICE.member.month)} a month or ${usd(PRICE.member.year)} a year. Monthly has a ${PRICE.member.minimumMonths}-month minimum.`);
-    expect(plans.getByRole("link", { name: /^business/i }).textContent).toContain(`${usd(PRICE.business.month)} a month or ${usd(PRICE.business.year)} a year`);
-    expect(screen.getByText(/nonprofit\? choose business/i).textContent).toContain(`${usd(PRICE.nonprofit.year)} a year`);
+    expect(plans.getByRole("link", { name: /^member/i }).textContent).toContain(`${usd(PRICE.member.year)} a year. Your own constellation.`);
+    expect(plans.getByRole("link", { name: /^business/i }).textContent).toContain(`${usd(PRICE.business.year)} a year`);
+    expect(screen.getByRole("region", { name: "Choose your plan" }).textContent).not.toMatch(/a month|nonprofit/i);
     expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();
     expectNoSkippedHeadings();
   });

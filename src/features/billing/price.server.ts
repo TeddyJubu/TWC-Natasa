@@ -1,7 +1,7 @@
 // Server-only: the read of a member's subscription price (SYE-77) for her billing page (B5) and the admin's Details.
 import type { DB } from "@/server/db";
 import type { AppliedPlan } from "@/features/membership/plans";
-import { FIRST_YEAR_COUPON_CENTS, FOUNDING_COHORTS, FOUNDING_TRIAL_END, PLANS, firstYearCoupon, isPlanKey, planFor, type Cohort, type Period, type PlanKey } from "./plans";
+import { FOUNDING_COHORTS, FOUNDING_TRIAL_END, PLANS, isPlanKey, planFor, type Cohort, type Period, type PlanKey } from "./plans";
 import { priceWording, type Offer, type SubscriptionPrice } from "./price";
 import { accountFor } from "@/features/members/claim";
 import { usableSetup } from "./start.server";
@@ -35,36 +35,30 @@ export const standingOf = (db: DB, userId: string | null): Standing | undefined 
   : undefined);
 
 /**
- * What differs from the list price on the subscription `subscriptionPrice` reads (SYE-98): the first-year coupon while
- * her first charge after it is still ahead (the start recorded it, `first_year_used_at`, and nothing above zero is paid
- * yet), or the founding cohorts' free 2027 while that trial runs. Null otherwise, and once the coupon has been charged.
+ * What differs from the list price on the subscription `subscriptionPrice` reads (SYE-98): the founding cohorts' free
+ * 2027 while that trial runs. Null otherwise.
  */
 export function subscriptionOffer(db: DB, userId: string): Offer {
-  const row = db.prepare(`select plan, status, price_cents, trial_end, current_period_end, cancel_at, latest_paid_cents, created_at from subscriptions
+  const row = db.prepare(`select status, price_cents, trial_end, current_period_end, cancel_at from subscriptions
     where user_id = ? order by status in ${LIVE_SQL} desc, id desc limit 1`).get(userId) as
-    { plan: string; status: string; price_cents: number | null; trial_end: number | null; current_period_end: number | null; cancel_at: number | null; latest_paid_cents: number | null; created_at: number } | undefined;
+    { status: string; price_cents: number | null; trial_end: number | null; current_period_end: number | null; cancel_at: number | null } | undefined;
   if (!row || row.price_cents === null) return null;
   // Ending before the charge the offer leads to: there is no "then", so the price stands alone.
   const charge = row.status === "trialing" ? row.trial_end : row.current_period_end;
   if (row.cancel_at !== null && (charge === null || row.cancel_at <= charge)) return null;
   if (row.status === "trialing" && row.trial_end === FOUNDING_TRIAL_END) return { freeUntil: FOUNDING_TRIAL_END };
-  const used = standingOf(db, userId)?.first_year_used_at;
-  if (row.plan === "member_yearly" && used && Date.parse(used) >= row.created_at && !(row.latest_paid_cents! > 0)) {
-    return { firstCents: Math.max(0, row.price_cents - FIRST_YEAR_COUPON_CENTS) };
-  }
   return null;
 }
 
 /** What a new subscription to `plan` gives her beyond its list price, by the start's own rules (start.server). */
 export function planOffer(standing: Standing | undefined, plan: PlanKey, now: number): Offer {
   if (standing?.founding_cohort && FOUNDING_COHORTS.includes(standing.founding_cohort) && now < FOUNDING_TRIAL_END) return { freeUntil: FOUNDING_TRIAL_END };
-  if (firstYearCoupon(plan, standing?.founding_cohort, standing?.first_year_used_at)) return { firstCents: Math.max(0, PLANS[plan].cents - FIRST_YEAR_COUPON_CENTS) };
   return null;
 }
 
 /**
  * For each period of the plan she applied for, what she would actually pay when it differs from the list price
- * ("$100 for your first year, then $250 a year"); null for a period where nothing differs. Step 5's page and her
+ * ("Free until January 1, 2028, then $145 a year"); null for a period where nothing differs. Step 5's page and her
  * thank-you email say it beside the list price.
  */
 export function periodOffers(db: DB, userId: string | null, applied: AppliedPlan, now = Date.now()): Record<Period, string | null> {

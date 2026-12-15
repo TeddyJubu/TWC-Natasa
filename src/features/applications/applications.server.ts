@@ -89,7 +89,7 @@ export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: st
     signupUrl(), "",
     // Membership payments (slice B3): step 5's link, for a card not saved yet. Nothing is charged until she is approved.
     ...(pay ? ["Finish your payment details: save your card for your plan. Nothing is charged until you're approved, and never before 1 January 2027.", `${appUrl()}${pay}`, ""] : []),
-    // What she would actually pay, where it differs from the list price (the first-year coupon, the founding free year).
+    // What she would actually pay, where it differs from the list price (the founding free year).
     ...(pay && offers.length ? ["What you'll pay:", ...offers, ""] : []),
     confirmFooter("membership application"),
   ].join("\n");
@@ -189,7 +189,7 @@ type Sent = { id: string; answers: string; user_id: string | null; created_at: s
  * Step 5's link (membership payments slice B3): for a paid plan while PAYMENTS_ENABLED, valid 30 days from the
  * application, so every copy of it (the answer, a replay's, the email's) is the same link. Nothing otherwise.
  */
-/** "Yearly: $100 for your first year, then $250 a year", for each period of her plan where her price differs. */
+/** "Yearly: Free until January 1, 2028, then $145 a year", for each period of her plan where her price differs. */
 function payOffers(db: DB, row: Sent): string[] {
   const plan = (JSON.parse(row.answers) as Record<string, unknown>).plan;
   if (!paymentsEnabled() || !isAppliedPlan(plan)) return [];

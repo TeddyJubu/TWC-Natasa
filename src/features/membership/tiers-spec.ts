@@ -32,11 +32,11 @@ export const EVENTS: [string, string, string][] = [
 
 /** §4: founding members and upgrades. */
 export const FOUNDING = [
-  `North Brooklyn Founding 50: Member access free in 2027, a Founding badge, and Business locked at ${usd(PRICE.founderBusiness.year)}/year or ${usd(PRICE.founderBusiness.month)}/month while she stays a member.`,
+  "North Brooklyn Founding 50: Member access free in 2027 and a Founding badge.",
   "First 12 Western Queens members: the same founding terms.",
-  `Registered by 31 Dec 2026 (any constellation): keeps her free profile and map pin. Member costs ${usd(PRICE.firstYearMember2027)} for her first year (2027).`,
-  "How founders upgrade: her account is tagged “Founder”, so the founder price appears automatically on “Upgrade to Business”. If she upgrades in 2027, her free year simply becomes Business.",
-  `From 2028: she chooses Member at ${usd(PRICE.member.year)}/year or founder Business at ${usd(PRICE.founderBusiness.year)}/year.`,
+  "Registered by 31 Dec 2026 (any constellation): keeps her free profile and map pin.",
+  "How founders upgrade: if she upgrades in 2027, her free year simply becomes Business.",
+  `From 2028: she chooses Member at ${usd(PRICE.member.year)}/year or Business at ${usd(PRICE.business.year)}/year.`,
   "Trial: one free month of Business in spring 2027, timed with the first All-Constellation Zoom.",
   "Rule: if she cancels and comes back, she pays the standard price.",
 ];
@@ -46,11 +46,10 @@ const CONTACT_EMAIL = "info@thewomenscollective.club";
 
 /** §5: payment rules, as plain facts. The cancel address is the club's own contact address. */
 export const PAYMENT = [
-  `Monthly plans: ${PRICE.member.minimumMonths}-month minimum for Member. After that she can cancel any time, effective at the end of the paid month, with no partial refunds.`,
-  "Yearly plans: about two months free. Full refund within 14 days if she hasn’t attended an included event.",
-  "Auto-renewal: every plan renews automatically, with a reminder email 14 days before each yearly renewal.",
+  "Yearly plans only. Full refund within 14 days if she hasn’t attended an included event.",
+  "Auto-renewal: every plan renews automatically, with a reminder email 14 days before each renewal.",
   `Cancelling: in her account settings, or by email to ${CONTACT_EMAIL}.`,
   "When she leaves: her profile, posts and photos are removed within 30 days.",
   "Removal for breaking the Code of Conduct: no refund.",
-  "Shown before checkout: price, minimum term, renewal, refund rule and how to cancel.",
+  "Shown before checkout: price, renewal, refund rule and how to cancel.",
 ];

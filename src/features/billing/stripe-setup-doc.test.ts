@@ -1,9 +1,9 @@
-// docs/STRIPE-SETUP.md is the owner's guide to the club's Stripe account (SYE-88): its prices, coupon, webhook and
+// docs/STRIPE-SETUP.md is the owner's guide to the club's Stripe account (SYE-88): its prices, webhook and
 // portal must be what the code expects, so a change to one without the other fails here.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { STRIPE_VERSION } from "@/server/stripe.server";
-import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "./plans";
+import { PLAN_KEYS, PLANS } from "./plans";
 import { isOneOffEvent } from "@/features/one-off/one-off.server";
 import { ALERT_EVENTS, ONE_OFF_EVENTS, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 import { SYNCED } from "./webhook.server";
@@ -16,7 +16,7 @@ const section = (heading: string) => {
   return doc.slice(start, end < 0 ? undefined : end);
 };
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
-const PRODUCT = { member: "Member", business: "Business", nonprofit: "Nonprofit" } as const;
+const PRODUCT = { member: "Member", business: "Business" } as const;
 
 describe("docs/STRIPE-SETUP.md", () => {
   it("lists every plan's price at its amount and interval, and nothing else", () => {
@@ -24,15 +24,12 @@ describe("docs/STRIPE-SETUP.md", () => {
       .map(([, product, amount, key, every]) => ({ product, amount, key, every }));
     expect(rows).toEqual(PLAN_KEYS.map((key) => {
       const plan = PLANS[key];
-      return { product: `${plan.founderOnly ? "Founder " : ""}${PRODUCT[plan.tier as keyof typeof PRODUCT]}`, amount: dollars(plan.cents), key, every: plan.period };
+      return { product: PRODUCT[plan.tier], amount: dollars(plan.cents), key, every: plan.period };
     }));
   });
 
-  it("gives the first-year coupon's id, amount off and duration", () => {
-    const coupon = section("3. The first-year coupon");
-    expect(coupon).toContain(`**ID:** \`${FIRST_YEAR_COUPON}\``);
-    expect(coupon).toContain(`amount off **${dollars(FIRST_YEAR_COUPON_CENTS)}**`);
-    expect(coupon).toContain("**Duration:** once");
+  it("has no coupon to create", () => {
+    expect(section("3. No coupon")).not.toMatch(/Create coupon/);
   });
 
   it("lists exactly the webhook events the code acts on, with its address and API version", () => {

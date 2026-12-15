@@ -73,7 +73,7 @@ async function settle() {
   }
 }
 /** Rosa approved on a saved card and charged for the period (a payment from 2027 on is taken at once). */
-async function paying(period: "month" | "year" = "year") {
+async function paying(period: "year" = "year") {
   const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period }, env, Date.now());
   fake.complete(url.split("/").pop()!, {});
   await settle();
@@ -112,7 +112,7 @@ describe("refund within 14 days", () => {
       .toBe(`refunded Rosa Diaz’s yearly payment of $${Number(detail.cents) / 100} and ended her subscription, as an exception: she had attended an included event`);
   });
 
-  it("offers no refund after 14 days, for a monthly plan, or without the admin's answer", async () => {
+  it("offers no refund after 14 days, or without the admin's answer", async () => {
     await paying("year");
     expect(() => act({ action: "refund", confirm: true })).toThrow(expect.objectContaining({ code: "ATTENDED_REQUIRED" }));
     expect(() => act({ action: "refund", attended: false })).toThrow(expect.objectContaining({ code: "CONFIRM_REQUIRED" }));
@@ -171,12 +171,6 @@ describe("refund within 14 days", () => {
     expect(stripeOf("refund")).toHaveLength(1);
     expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
     expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
-  });
-
-  it("refuses a monthly plan", async () => {
-    await paying("month");
-    expect(standing().subscription!.refundableUntil).toBeNull();
-    expect(() => act({ action: "refund", confirm: true, attended: false })).toThrow(expect.objectContaining({ code: "NOT_REFUNDABLE" }));
   });
 });
 

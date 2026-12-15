@@ -1,33 +1,33 @@
-// The membership arches (the canvas's arches() drawing, with the client's Tiers spec's tiers, prices and words, 2026-12-07): four
-// tiers as arched colour fields on the stone shelf, with the Monthly / Yearly switch. Prices come only from
+// The membership arches (the canvas's arches() drawing, with the client's Tiers spec's tiers, prices and words, 2026-12-07): three
+// tiers as arched colour fields on the stone shelf, priced yearly only (owner's decision, 2026-12-15). Prices come only from
 // `src/features/membership/plans.ts`. Buttons as the spec's sign-up table (§6) words them: Guest's "Start free" is the
 // weekly letter's email-only signup on the same page (`Letter`, #letter; every page that draws the arches draws the letter),
-// "Become a Member" and "Go Business" open the join flow with that plan chosen, and Nonprofit applies as Business. The
+// "Become a Member" and "Go Business" open the join flow with that plan chosen. The
 // directory is members-only (owner decision 2026-11-24). Each benefit is a native <details>: its line opens onto one
 // sentence, whose key words link to the page where she does that thing (owner's request, 2026-12-14). A sentence says
 // only what the site does today, and a benefit with nowhere to go has no link. Styles: .twc-arches in twc-sections.css.
 // Shared by /membership and the home page.
-import * as React from "react";
+import type * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
 import { freeUntilLine } from "@/features/membership/free-until";
 import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
-import { ButtonAnchor, Disclosure, FilterPills } from "@/ui";
+import { ButtonAnchor, Disclosure } from "@/ui";
 
 /** A benefit's line, and the sentence it opens onto. */
 type Benefit = [line: string, sentence: React.ReactNode];
-type Tier = { n: string; field: string; k: string; p: [string, string]; s: [string, string]; f: Benefit[]; cta: string; plan?: "member" | "business"; feat?: boolean };
+type Tier = { n: string; field: string; k: string; p: string; s: string; f: Benefit[]; cta: string; plan?: "member" | "business"; feat?: boolean };
 
 const TIERS: Tier[] = [
-  { n: "Guest", field: "twc-arch--white", k: "Try it", p: ["Free", "Free"], s: ["always free", "always free"], cta: "Start free",
+  { n: "Guest", field: "twc-arch--white", k: "Try it", p: "Free", s: "always free", cta: "Start free",
     f: [
       ["The newsletter and the public calendar", <><a href="#letter">The letter</a> comes every Thursday, and <Link to="/events">the calendar</Link> has every public event.</>],
       ["One free Coffee Connection or happy hour, by member invite", <>A member invites you to your first one, free with an RSVP, and you pay only for your drinks; see <Link to="/events">what’s coming up</Link>.</>],
       ["Workshops and panels at the guest price", <>Pay the guest price for <Link to="/events">any panel or workshop</Link> that’s open to guests.</>],
     ] },
-  { n: "Member", field: "twc-arch--blush", k: "Belong", p: [usd(PRICE.member.month), usd(PRICE.member.year)],
-    s: [`per month, ${PRICE.member.minimumMonths}-month minimum`, "per year"], cta: "Become a Member", plan: "member",
+  { n: "Member", field: "twc-arch--blush", k: "Belong", p: usd(PRICE.member.year),
+    s: "per year", cta: "Become a Member", plan: "member",
     f: [
       ["Coffee Connections, happy hours and meetups in your constellation", <><Link to="/events">Every social</Link> in your constellation is included, you pay only for your drinks, and if you have a space you can <Link to="/events/host">ask to host one</Link>.</>],
       ["Monthly Constellation Zoom", <>Meet your constellation on Zoom, and if you’d like to lead a Zoom, pick a month and <Link to="/zoom">ask to host</Link>.</>],
@@ -37,7 +37,7 @@ const TIERS: Tier[] = [
       ["Member price on workshops and panels", <>Pay the member price at <Link to="/events">panels and workshops</Link>, and pitch us a <Link to="/events/propose">panel topic</Link> or a workshop of your own.</>],
       ["Bring a guest to a Coffee Connection or happy hour", <><Link to="/calendar">Invite</Link> a friend to her first one, free: log in, open the event and send her the invitation from its page.</>],
     ] },
-  { n: "Business", field: "twc-arch--cobalt", k: "Be seen", p: [usd(PRICE.business.month), usd(PRICE.business.year)], s: ["per month", "per year"],
+  { n: "Business", field: "twc-arch--cobalt", k: "Be seen", p: usd(PRICE.business.year), s: "per year",
     cta: "Go Business", plan: "business", feat: true,
     f: [
       ["Everything in Member, in every constellation", <>Coffees, happy hours, meetups and Zooms in every constellation, not only your own: <Link to="/events">see what’s on</Link>.</>],
@@ -49,19 +49,10 @@ const TIERS: Tier[] = [
       ["One headshot refresh a year", <><Link to="/account" hash="headshot">Ask for a session</Link> in your account once a year, and we’ll update your portrait.</>],
       ["15% off Collective Services", <>You pay 15% less for the Collective’s own paid services.</>],
     ] },
-  { n: "Nonprofit", field: "twc-arch--butter", k: "Give back", p: [usd(PRICE.nonprofit.year), usd(PRICE.nonprofit.year)], s: ["per year, yearly only", "per year"],
-    cta: "Apply", plan: "business",
-    f: [
-      ["Business benefits", <>Everything on the Business list, at the nonprofit rate.</>],
-      ["Proof of nonprofit status required", <>We ask for proof of your nonprofit status for this rate; if you’re not sure what counts, <Link to="/contact">ask us</Link>.</>],
-      ["Apply as Business and tell us about your organization", <>There’s no separate form: <Link to="/join" search={{ plan: "business" }}>choose Business</Link> and tell us about your organization in your application.</>],
-    ] },
 ];
 
 /** The arches section. `heading` is "h2" on a page that has its own h1 (home), "h1" where it opens the page (/membership). */
 export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
-  const [yearly, setYearly] = React.useState(true); // the canvas opens on Yearly
-  const i = yearly ? 1 : 0;
   const free = freeUntilLine();
   const T = H === "h1" ? "h2" : "h3"; // the tiers sit one level under the headline
   return (
@@ -72,8 +63,6 @@ export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
           <H id="arches-title" className="twc-h2 mt-3">Community is free to try. <i>Belonging</i> is a commitment.</H>
           {free && <p className="twc-lede mt-3">{free}</p>}
         </div>
-        <FilterPills label="Billing" look="words" dots value={yearly ? "year" : "month"} onChange={(next) => setYearly(next === "year")}
-          options={[{ value: "month", label: "Monthly" }, { value: "year", label: "Yearly, about two months free" }]} />
       </div>
       <div className="twc-arch-row">
         {TIERS.map((t) => (
@@ -81,8 +70,8 @@ export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
             {t.feat && <span className="twc-arch__badge">Most visibility</span>}
             <T className="twc-arch__title">{t.n}</T>
             <span className="twc-arch__k">{t.k}</span>
-            <p className="twc-arch__amt">{t.p[i]}</p>
-            <p className="twc-arch__per">{t.s[i]}</p>
+            <p className="twc-arch__amt">{t.p}</p>
+            <p className="twc-arch__per">{t.s}</p>
             <ul>{t.f.map(([line, sentence]) => <li key={line}><Disclosure look="line" label={line}><p>{sentence}</p></Disclosure></li>)}</ul>
             {t.plan
               ? <JoinButton plan={t.plan} variant={t.feat ? "on-cobalt" : "outline"} arrow={false}>{t.cta}</JoinButton>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
@@ -89,16 +89,14 @@ describe("Runner", () => {
 });
 
 describe("the facts the walk expects", () => {
-  it("the arches on /membership show archPrices in each billing view", () => {
+  it("the arches on /membership show archPrices, yearly only", () => {
     const Page = Membership.options.component as React.ComponentType;
     renderWithQueries(<Page />, [[["viewer"], { signedIn: false, member: false, admin: false }], [["roster"], { members: [], leads: {} }]]);
-    const billing = screen.getByRole("group", { name: "Billing" });
-    for (const [view, button] of [["monthly", "Monthly"], ["yearly", /^Yearly/]] as const) {
-      fireEvent.click(within(billing).getByRole("button", { name: button }));
-      for (const p of archPrices(view)) {
-        const arch = screen.getByRole("heading", { name: p.tier, exact: true } as never).closest(".twc-arch") as HTMLElement;
-        expect([arch.querySelector(".twc-arch__amt")?.textContent, arch.querySelector(".twc-arch__per")?.textContent]).toEqual([p.amount, p.per]);
-      }
+    expect(screen.queryByRole("group", { name: "Billing" })).toBeNull();
+    expect(document.querySelectorAll(".twc-arch")).toHaveLength(archPrices().length);
+    for (const p of archPrices()) {
+      const arch = screen.getByRole("heading", { name: p.tier, exact: true } as never).closest(".twc-arch") as HTMLElement;
+      expect([arch.querySelector(".twc-arch__amt")?.textContent, arch.querySelector(".twc-arch__per")?.textContent]).toEqual([p.amount, p.per]);
     }
   });
 

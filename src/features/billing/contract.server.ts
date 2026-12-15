@@ -1,18 +1,17 @@
 // Server-only: the contract check of the club's Stripe account against the code (SYE-88, for B8). Reads only, through
 // `stripeRequest`: every price in PLANS under its lookup key at its amount and interval with `metadata.plan`, on one of
-// the club's products, the first-year coupon, the webhook endpoint's address, events and API version, the club's own
+// the club's products, the webhook endpoint's address, events and API version, the club's own
 // customer portal configuration and the products' statement descriptor. The account may be shared with another
 // business (TWCN-18): only the club's objects are looked at.
 // scripts/stripe-contract.ts prints its rows; docs/STRIPE-SETUP.md is what it checks against.
 import { CLUB_METADATA, PORTAL_CONFIG_VERSION, STRIPE_VERSION, stripeRequest, type StripeList } from "@/server/stripe.server";
-import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS } from "./plans";
+import { PLAN_KEYS, PLANS } from "./plans";
 import { CLUB_PRODUCT_IDS, DESCRIPTOR_MAX, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 
 /** `remind`: a check the key couldn't make, printed for a person to do and not counted as a failure. */
 export type ContractRow = { check: string; ok: boolean; detail: string; remind?: true };
 
 type Price = { id: string; product: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; billing_scheme?: string; transform_quantity?: unknown; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
-type Coupon = { id: string; amount_off: number | null; percent_off?: number | null; currency: string | null; duration: string; valid: boolean; max_redemptions?: number | null; redeem_by?: number | null; applies_to?: { products?: string[] } | null };
 type Endpoint = { id: string; url: string; status: string; enabled_events: string[]; api_version: string | null };
 type Feature = { enabled: boolean };
 type Product = { id: string; statement_descriptor?: string | null };
@@ -51,17 +50,6 @@ export async function checkStripeAccount(key: string, site: string, api?: string
     ];
     rows.push(row(`price ${plan}`, problems, `${money(want.cents)} a ${want.period}`));
   }
-
-  const coupon = await get<Coupon>(`/v1/coupons/${FIRST_YEAR_COUPON}`, { expand: ["applies_to"] });
-  rows.push(row(`coupon ${FIRST_YEAR_COUPON}`, !coupon.ok ? [`not found (${coupon.code})`] : [
-    ...(coupon.data.amount_off !== FIRST_YEAR_COUPON_CENTS ? [`amount off ${coupon.data.amount_off === null ? "none" : money(coupon.data.amount_off)}, should be ${money(FIRST_YEAR_COUPON_CENTS)}`] : []),
-    ...(coupon.data.currency !== "usd" ? ["currency should be usd"] : []),
-    ...(coupon.data.duration !== "once" ? [`duration ${coupon.data.duration}, should be once`] : []),
-    ...(!coupon.data.valid ? ["not valid (expired or used up)"] : []),
-    ...(coupon.data.applies_to?.products?.length ? ["limited to some products, should apply to any"] : []),
-    ...(coupon.data.max_redemptions != null ? ["has a redemption limit, should have none"] : []),
-    ...(coupon.data.redeem_by != null ? ["has an end date, should have none"] : []),
-  ], `${money(FIRST_YEAR_COUPON_CENTS)} off, once`));
 
   const url = `${site.replace(/\/+$/, "")}${WEBHOOK_PATH}`;
   const endpoints = await get<StripeList<Endpoint>>("/v1/webhook_endpoints", { limit: 100 });

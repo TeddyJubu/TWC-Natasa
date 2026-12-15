@@ -1,8 +1,8 @@
 // Server-only: sets up the club's Stripe account as docs/STRIPE-SETUP.md steps 2 to 5 describe (TWCN-18), for
 // scripts/stripe-setup.ts. It reads the account first and plans one step per thing the code needs: the products (with
-// the club's statement descriptor) and their prices under their lookup keys, the first-year coupon, the club's own
+// the club's statement descriptor) and their prices under their lookup keys, the club's own
 // customer portal configuration and the webhook endpoint. The account may be shared with another business: only the
-// club's objects are ever written (the `twc_*` products, prices on them, the coupon, the portal configuration marked
+// club's objects are ever written (the `twc_*` products, prices on them, the portal configuration marked
 // `CLUB_METADATA`, the endpoint at the site's address), and one of the club's names held by anything else is a
 // conflict; the last step counts what else is there, left alone. A step is `ok` (nothing to do), `create` or `update` (the API can do it), `conflict` (something
 // is there that can't be changed through the API, such as a price's amount: nothing is written until it is fixed by
@@ -10,7 +10,7 @@
 // Running the plan twice changes nothing the second time: every object is found again by its lookup key, its fixed id
 // or its address. What scripts/stripe-contract.ts checks is what this sets up (stripe-setup.test.ts runs both).
 import { CLUB_METADATA, PORTAL_CONFIG_VERSION, STRIPE_VERSION, stripeRequest, type Params, type StripeList, type StripeResult } from "@/server/stripe.server";
-import { FIRST_YEAR_COUPON, FIRST_YEAR_COUPON_CENTS, PLAN_KEYS, PLANS, type PlanKey } from "./plans";
+import { PLAN_KEYS, PLANS, type PlanKey } from "./plans";
 import { CLUB_PRODUCT_IDS, DEFAULT_DESCRIPTOR, DESCRIPTOR_MAX, PORTAL_RETURN_PATH, WEBHOOK_EVENTS, WEBHOOK_PATH } from "./stripe-account";
 
 export type SetupAction = "ok" | "create" | "update" | "conflict" | "by hand" | "error";
@@ -30,18 +30,15 @@ export type SetupStep = {
 
 type Price = { id: string; product: string; lookup_key: string | null; active: boolean; unit_amount: number | null; currency: string; metadata?: Record<string, string>; billing_scheme?: string; transform_quantity?: unknown; recurring: { interval: string; interval_count?: number; usage_type?: string } | null };
 type Product = { id: string; active: boolean; statement_descriptor?: string | null };
-type Coupon = { amount_off: number | null; percent_off?: number | null; currency: string | null; duration: string; valid: boolean; max_redemptions?: number | null; redeem_by?: number | null; applies_to?: { products?: string[] } | null };
 type Endpoint = { id: string; url: string; status: string; enabled_events: string[]; api_version: string | null };
 type Portal = { id: string; active: boolean; is_default: boolean; default_return_url: string | null; metadata?: Record<string, string> | null; features: Record<string, { enabled: boolean } | undefined> };
 
-/** The four products of step 2, under fixed ids so a second run finds them. */
+/** The two products of step 2, under fixed ids so a second run finds them. */
 export const PRODUCTS = {
   member: { id: "twc_member", name: "Member" },
   business: { id: "twc_business", name: "Business" },
-  nonprofit: { id: "twc_nonprofit", name: "Nonprofit" },
-  founder_business: { id: "twc_founder_business", name: "Founder Business" },
 } as const;
-export const productFor = (plan: PlanKey) => PRODUCTS[PLANS[plan].founderOnly ? "founder_business" : PLANS[plan].tier];
+export const productFor = (plan: PlanKey) => PRODUCTS[PLANS[plan].tier];
 const CLUB_PRODUCTS: ReadonlySet<string> = new Set(CLUB_PRODUCT_IDS);
 
 /** The portal of step 4: card and invoices on, everything else off. */
@@ -51,7 +48,7 @@ const PORTAL_FEATURES: Record<string, boolean> = {
 
 /** What only the Dashboard can set (step 6): printed after every run, never checked by the API. */
 export const BY_HAND_NOTES = [
-  "Step 6, Billing → Revenue recovery → Automations: an automation on \"Subscription payment fails\", filtered to the products Member, Business, Nonprofit and Founder Business, that starts a retry policy (Smart Retries) and then cancels the subscription. The account's own retry settings stay as they are.",
+  "Step 6, Billing → Revenue recovery → Automations: an automation on \"Subscription payment fails\", filtered to the products Member and Business, that starts a retry policy (Smart Retries) and then cancels the subscription. The account's own retry settings stay as they are.",
   "Step 6, account-wide (in an account shared with another business, only with the owner's word): Stripe's failed-payment, 3-D Secure and upcoming-renewal emails off, the email before a free trial ends on, receipts for payments and refunds on.",
   "Steps 7 and 8 stay in the Dashboard too: the site's restricted key and the read-only key.",
 ];
@@ -153,30 +150,6 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
       : step("ok", label, `statement descriptor "${descriptor}"`));
   }
 
-  // Step 3: the coupon, which Stripe never lets change.
-  const coupon = await get<Coupon>(`/v1/coupons/${FIRST_YEAR_COUPON}`, { expand: ["applies_to"] });
-  const couponLabel = `coupon ${FIRST_YEAR_COUPON}`;
-  const couponGood = `${money(FIRST_YEAR_COUPON_CENTS)} off, once`;
-  let couponStep: SetupStep;
-  if (notFound(coupon)) {
-    couponStep = step("create", couponLabel, couponGood, post("/v1/coupons", { id: FIRST_YEAR_COUPON, name: "First year 2027", amount_off: FIRST_YEAR_COUPON_CENTS, currency: "usd", duration: "once", metadata: CLUB_METADATA }));
-  } else if (!coupon.ok) {
-    couponStep = step("error", couponLabel, `couldn't read it (${coupon.code})`);
-  } else {
-    const c = coupon.data;
-    const problems = [
-      ...(c.amount_off !== FIRST_YEAR_COUPON_CENTS || c.currency !== "usd" ? [`not ${money(FIRST_YEAR_COUPON_CENTS)} off in usd`] : []),
-      ...(c.duration !== "once" ? [`duration ${c.duration}, should be once`] : []),
-      ...(!c.valid ? ["no longer valid"] : []),
-      ...(c.applies_to?.products?.length ? ["limited to some products"] : []),
-      ...(c.max_redemptions != null ? ["has a redemption limit"] : []),
-      ...(c.redeem_by != null ? ["has an end date"] : []),
-    ];
-    couponStep = problems.length
-      ? step("conflict", couponLabel, `${problems.join("; ")}. A coupon can't be changed: delete it in the Dashboard (discounts already given keep it), then run this again`)
-      : step("ok", couponLabel, couponGood);
-  }
-
   // Step 4: the club's own portal configuration (`CLUB_METADATA`), which the site passes on each session; never the
   // account's default, which another business sharing the account may use. Read and written at the version that has its
   // pausing feature.
@@ -260,12 +233,12 @@ export async function planStripeSetup(key: string, site: string, api?: string, d
   };
   const others = [
     count(allProducts, (id) => CLUB_PRODUCTS.has(id), "product"),
-    count(allCoupons, (id) => id === FIRST_YEAR_COUPON, "coupon"),
+    count(allCoupons, () => false, "coupon"),
     portals.ok ? `${portals.data.data.length - clubPortals.length} portal configuration${portals.data.data.length - clubPortals.length === 1 ? "" : "s"}` : "",
     endpoints.ok ? `${endpoints.data.data.length - mine.length} webhook endpoint${endpoints.data.data.length - mine.length === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
   const othersStep: SetupStep = { ...step("ok", "everything else", `left alone: ${others.join(", ")}`), info: true };
-  return [...products, ...prices, couponStep, portalStep, hookStep, othersStep];
+  return [...products, ...prices, portalStep, hookStep, othersStep];
 }
 
 export type ApplyOutcome = { step: SetupStep; ok: boolean; code?: string };

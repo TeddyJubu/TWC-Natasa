@@ -18,24 +18,20 @@ afterEach(() => fake.stop());
 describe("checkStripeAccount", () => {
   it("passes an account set up as the guide says, one row per check", async () => {
     const rows = await checkStripeAccount(fake.key, `${SITE}/`, fake.origin);
-    expect(rows.map((r) => r.check)).toEqual(["key", ...PLAN_KEYS.map((p) => `price ${p}`), "coupon first_year_2027", "webhook endpoint", "customer portal", "statement descriptor"]);
+    expect(rows.map((r) => r.check)).toEqual(["key", ...PLAN_KEYS.map((p) => `price ${p}`), "webhook endpoint", "customer portal", "statement descriptor"]);
     expect(rows.filter((r) => !r.ok)).toEqual([]);
-    expect(rows.find((r) => r.check === "price member_yearly")?.detail).toBe("$250 a year");
+    expect(rows.find((r) => r.check === "price member_yearly")?.detail).toBe("$85 a year");
   });
 
   it("fails a price at the wrong amount, interval or plan, or missing", async () => {
-    Object.assign(fake.objects.get("price_member_monthly")!, { unit_amount: 2000 });
-    Object.assign(fake.objects.get("price_business_yearly")!, { recurring: { interval: "month", usage_type: "licensed" }, metadata: {} });
-    fake.objects.delete("price_nonprofit_yearly");
-    Object.assign(fake.objects.get("price_member_yearly")!, { recurring: { interval: "year", usage_type: "metered" } });
-    Object.assign(fake.objects.get("price_founder_business_yearly")!, { transform_quantity: { divide_by: 2, round: "down" } });
+    Object.assign(fake.objects.get("price_member_yearly")!, { unit_amount: 25000, recurring: { interval: "year", usage_type: "metered" } });
+    Object.assign(fake.objects.get("price_business_yearly")!, { recurring: { interval: "month", usage_type: "licensed" }, metadata: {}, transform_quantity: { divide_by: 2, round: "down" } });
     expect(await failed()).toEqual([
-      "price member_monthly: amount $20, should be $25",
-      "price member_yearly: usage type metered, should be licensed (a flat fee, not metered)",
-      "price business_yearly: interval 1 month, should be every year; metadata.plan is missing, should be business_yearly",
-      "price nonprofit_yearly: no active price has this lookup key",
-      "price founder_business_yearly: transforms its quantity, so the amount billed isn't the price",
+      "price member_yearly: amount $250, should be $85; usage type metered, should be licensed (a flat fee, not metered)",
+      "price business_yearly: interval 1 month, should be every year; transforms its quantity, so the amount billed isn't the price; metadata.plan is missing, should be business_yearly",
     ]);
+    fake.objects.delete("price_business_yearly");
+    expect(await failed()).toContain("price business_yearly: no active price has this lookup key");
   });
 
   it("fails a webhook missing an event, on another version or address, and a portal that can cancel", async () => {
@@ -59,10 +55,10 @@ describe("checkStripeAccount", () => {
 
   it("fails a product with no statement descriptor, or one a trial's end would cut; the account's own is never looked at", async () => {
     Object.assign(fake.objects.get("twc_business")!, { statement_descriptor: "WOMENS COLLECTIVE" });
-    Object.assign(fake.objects.get("twc_nonprofit")!, { statement_descriptor: null });
+    Object.assign(fake.objects.get("twc_member")!, { statement_descriptor: null });
     fake.objects.delete("acct_club");
     expect(await failed()).toEqual([
-      'statement descriptor: twc_business: "WOMENS COLLECTIVE" is 17 characters: a charge that ends a free trial keeps only 10; twc_nonprofit has none, so her statement shows the account\'s',
+      'statement descriptor: twc_member has none, so her statement shows the account\'s; twc_business: "WOMENS COLLECTIVE" is 17 characters: a charge that ends a free trial keeps only 10',
     ]);
   });
 
@@ -83,21 +79,18 @@ describe("checkStripeAccount", () => {
     expect(await failed()).toEqual(["webhook endpoint: 2 endpoints send to it, so each event would arrive more than once"]);
   });
 
-  it("fails a webhook sending every event, and a coupon limited to some products, a number of uses or a date", async () => {
+  it("fails a webhook sending every event", async () => {
     Object.assign(fake.objects.get("we_club")!, { enabled_events: ["*"] });
-    Object.assign(fake.objects.get("first_year_2027")!, { applies_to: { products: ["prod_business"] }, max_redemptions: 50, redeem_by: 1_800_000_000 });
     expect(await failed()).toEqual([
-      "coupon first_year_2027: limited to some products, should apply to any; has a redemption limit, should have none; has an end date, should have none",
       `webhook endpoint: missing events: ${WEBHOOK_EVENTS.join(", ")}; events not in the guide: *`,
     ]);
   });
 
-  it("fails a secret key and a coupon that isn't there, and reports a key Stripe refuses", async () => {
-    fake.objects.delete("first_year_2027");
+  it("fails a secret key, and reports a key Stripe refuses", async () => {
     const rows = await checkStripeAccount("sk_test_x", SITE, fake.origin);
     expect(rows[0]).toEqual({ check: "key", ok: false, detail: "not a restricted key (rk_…): use a restricted key, never the secret key" });
     expect(rows.every((r) => !r.ok)).toBe(true);
-    expect(rows.find((r) => r.check === "price member_monthly")?.detail).toBe("couldn't read prices (auth)");
+    expect(rows.find((r) => r.check === "price member_yearly")?.detail).toBe("couldn't read prices (auth)");
   });
 });
 
@@ -110,13 +103,13 @@ describe("scripts/stripe-contract.ts", () => {
     const pass = await run({ [CONTRACT]: fake.key, APP_URL: SITE });
     expect(pass.code).toBe(0);
     expect(pass.out).toMatch(/^PASS {2}key {2,}restricted, test$/m);
-    expect(pass.out).toContain("All 12 checks passed.");
+    expect(pass.out).toContain("All 6 checks passed.");
     expect(pass.out).not.toContain(fake.key);
     fake.objects.delete("price_member_yearly");
     const fail = await run({ [CONTRACT]: fake.key, APP_URL: SITE });
     expect(fail.code).toBe(1);
     expect(fail.out).toMatch(/^FAIL {2}price member_yearly +no active price has this lookup key$/m);
-    expect(fail.out).toContain("1 of 12 checks failed.");
+    expect(fail.out).toContain("1 of 6 checks failed.");
   });
 
   it("refuses to run without a key or the site, and a live key without --live, calling nothing", async () => {

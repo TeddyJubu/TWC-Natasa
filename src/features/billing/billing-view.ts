@@ -10,7 +10,7 @@ export type BillingView = {
   /** Her subscription's status, ours (`starting`) or Stripe's; `none` without one that is live. */
   status: BillingStatus;
   tier: Tier;
-  /** "$250 a year", the price her subscription was made at; null before the first sync stores it. */
+  /** "$85 a year", the price her subscription was made at; null before the first sync stores it. */
   price: string | null;
   /** Her next charge (a trial's end, else the period's end), as epoch milliseconds; null once she has asked to end. */
   nextChargeAt: number | null;
@@ -24,7 +24,7 @@ export type BillingView = {
   payLink: string | null;
   /** A card is saved and nothing has started yet: it is charged on approval. */
   cardSaved: boolean;
-  /** Business, with the price a new Business subscription of hers gets ("$295 a year"), when she can move up. */
+  /** Business, with the price a new Business subscription of hers gets ("$145 a year"), when she can move up. */
   upgrade: { price: string } | null;
   /** Stripe's portal (card and invoices) is open to her. */
   portal: boolean;
