@@ -1,6 +1,6 @@
 import * as React from "react";
 import { encodeQr, qrPath } from "@/index";
-import { Button, Dialog, DialogPresence, Tick } from "@/ui";
+import { Button, Dialog, DialogPresence, Field, Input, Tick } from "@/ui";
 import { captionFontFaces, download, profileUrl, qrPng, qrSvg, starLabel } from "./qr-image";
 
 export interface ProfileShareProps {
@@ -84,13 +84,14 @@ function ShareDialog({ name, catalogueNumber, slug, onClose }: ProfileShareProps
         </figcaption>
       </figure>
 
-      <div>
-        <label className="block text-sm font-semibold" htmlFor="profile-share-link">Profile link</label>
-        <div className="mt-1.5 flex gap-2">
-          <input id="profile-share-link" ref={field} readOnly value={url} onFocus={(e) => e.currentTarget.select()} className="twc-input min-w-0 flex-1 font-plex text-[13px]" />
-          <Button onClick={() => void copy()}>Copy link</Button>
-        </div>
-      </div>
+      <Field id="profile-share-link" label="Profile link">
+        {(control) => (
+          <div className="flex gap-2">
+            <Input {...control} ref={field} locked value={url} onFocus={(e) => e.currentTarget.select()} className="min-w-0 flex-1" />
+            <Button onClick={() => void copy()}>Copy link</Button>
+          </div>
+        )}
+      </Field>
       <div className="flex flex-wrap gap-2.5">
         <Button variant="outline" size="compact" onClick={() => void saveSvg()}>Download SVG</Button>
         <Button variant="outline" size="compact" onClick={() => void savePng()}>Download PNG</Button>

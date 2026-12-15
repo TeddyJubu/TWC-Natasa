@@ -22,7 +22,7 @@ import { areaOfPlace } from "@/features/applications/schema";
 import { breadcrumbLd, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
 import { siteUrl } from "@/app/site-url";
 import { tierHas } from "@/features/membership/plans";
-import { BackLink, Chip } from "@/ui";
+import { BackLink, Chip, QueryGate } from "@/ui";
 
 export const Route = createFileRoute("/neighborhoods_/$slug")({
   // Unknown or inactive slugs are a real 404. No member data: her neighbors are members-only, loaded in the browser.
@@ -160,21 +160,16 @@ function Members({ hood }: { hood: Neighborhood }) {
         <h2 id="hood-members" className="twc-h2 min-w-0">Women building in {hood.name}</h2>
         <Link to="/directory" className="twc-link max-sm:-mt-3 max-sm:-mb-6 max-sm:flex max-sm:min-h-11 max-sm:w-fit max-sm:items-center max-sm:gap-1.5 font-plex text-xs uppercase tracking-[0.08em]">See them in the directory <span aria-hidden>→</span></Link>
       </div>
-      {cards.isPending ? (
-        <p role="status" className="text-sm text-sb-muted">Loading members…</p>
-      ) : cards.isError ? (
-        <div role="alert" className="flex flex-wrap items-center gap-4 text-sm text-sb-muted">
-          <p>We couldn’t load members right now.</p>
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => void cards.refetch()}>Try again</button>
-        </div>
-      ) : here.length === 0 && !showSeat ? (
-        <p className="text-[15px] text-sb-muted">No one from {hood.name} is listed in the directory yet.</p>
-      ) : (
-        <CardDeck label={`Members in ${hood.name}`}>
-          {here.map((c) => <LexiconCard key={c.key} card={c} lead badges={badgesOf(badges, c.key)} />)}
-          {showSeat && <EmptySeatCard con={seat.con} />}
-        </CardDeck>
-      )}
+      <QueryGate query={cards} what="members">
+        {here.length === 0 && !showSeat ? (
+          <p className="text-[15px] text-sb-muted">No one from {hood.name} is listed in the directory yet.</p>
+        ) : (
+          <CardDeck label={`Members in ${hood.name}`}>
+            {here.map((c) => <LexiconCard key={c.key} card={c} lead badges={badgesOf(badges, c.key)} />)}
+            {showSeat && <EmptySeatCard con={seat.con} />}
+          </CardDeck>
+        )}
+      </QueryGate>
     </section>
   );
 }

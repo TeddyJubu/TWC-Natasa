@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { PanelFacts } from "@/app/canvas/PanelFacts";
 import { Icon } from "@/app/layout/twc";
@@ -7,6 +7,7 @@ import { PartnershipForm } from "@/features/contact/PartnershipForm";
 import type { Interest } from "@/features/contact/partnership";
 import { FormCopyProvider } from "@/features/form-copy/FormCopy";
 import { loadFormCopy } from "@/features/form-copy/queries";
+import { ButtonAnchor, ButtonLink } from "@/ui";
 
 const TITLE = "Partnerships — The Women’s Collective";
 const DESCRIPTION = "Sponsor, collaborate or support: ways to partner with The Women’s Collective that fit your goals and budget.";
@@ -77,7 +78,7 @@ function PartnershipsPage() {
               <p>{w.text}</p>
               <ul>{w.items.map((x) => <li key={x}>{x}</li>)}</ul>
               <div className="twc-field-c__act">
-                <a href={w.interest ? "#talk" : "#packages"} className="twc-btn twc-btn--sm" onClick={() => w.interest && setInterest(w.interest)}>{w.action}</a>
+                <ButtonAnchor href={w.interest ? "#talk" : "#packages"} size="caps" onClick={() => w.interest && setInterest(w.interest)}>{w.action}</ButtonAnchor>
               </div>
             </div>
           ))}
@@ -110,14 +111,14 @@ function PartnershipsPage() {
             <span className="twc-eyebrow text-sb-ink!">Ambassadors</span>
             <h2>Lead a <i>constellation</i></h2>
             <p className="copy">Every neighborhood is led by two or three women who live there. Uptown and Downtown Manhattan are waiting for theirs.</p>
-            <Link to="/contact" className="twc-btn">Apply to be an ambassador <Icon name="arrow" className="twc-arrow" /></Link>
+            <ButtonLink to="/contact">Apply to be an ambassador <Icon name="arrow" className="twc-arrow" /></ButtonLink>
             <PanelFacts facts={[["Uptown", "Two seats open"], ["Downtown", "Two seats open"], ["Term", "One year"]]} />
           </div>
           <div className="twc-panel twc-c-blush">
             <span className="twc-eyebrow text-sb-ink!">Partners</span>
             <h2>Partner <i>with</i> us</h2>
             <p className="copy">Bring a space, a product or a budget, and meet the women who run businesses and households in our neighborhoods.</p>
-            <a href="#packages" className="twc-btn twc-btn--outline">Ways to partner <Icon name="arrow" className="twc-arrow" /></a>
+            <ButtonAnchor href="#packages" variant="outline">Ways to partner <Icon name="arrow" className="twc-arrow" /></ButtonAnchor>
             <PanelFacts facts={[["Event", "$500–1,500"], ["Letter", "$150–500 an issue"], ["Founding", "$7,500–10,000 a year"]]} />
           </div>
         </section>

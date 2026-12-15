@@ -55,7 +55,7 @@ describe("TwoStepSettings", () => {
     fireEvent.click(turnOn);
     expect((await screen.findByRole("alert")).textContent).toMatch(/code didn’t work/);
     expect(document.activeElement).toBe(code);
-    expect(code.getAttribute("aria-describedby")).toBe("two-step-error");
+    expect(code.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
     expect(screen.queryByRole("link", { name: "Go to admin" })).toBeNull();
   });
 

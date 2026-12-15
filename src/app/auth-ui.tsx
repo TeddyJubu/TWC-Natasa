@@ -8,8 +8,6 @@ import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 export const authCard = "twc-flogin flex min-w-0 flex-col gap-[18px]";
 export const authH = "twc-h2";
 export const authEyebrow = "twc-eyebrow";
-/** Small underlined link (also used on buttons that look like links). */
-export const slink = "inline-flex min-h-11 items-center cursor-pointer font-sans text-sm font-medium text-sb-blue-ink underline decoration-1 underline-offset-[3px] hover:text-sb-ink focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sb-blue-ink";
 
 /** AppPage → AppNav → main#main (one stone section) → AppFooter. */
 export function AuthFrame({ children }: { children: React.ReactNode }) {
