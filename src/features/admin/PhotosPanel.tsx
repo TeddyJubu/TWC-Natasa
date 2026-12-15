@@ -11,7 +11,7 @@ import { errorMessage } from "@/features/account/helpers";
 import { AVATAR_TYPES, prepareImage } from "@/features/members/mutations";
 import { matchesSearch } from "./format";
 import { hasPhoto, photoPeople, refreshPhotos, saveMemberPhoto, suggestPerson, useRemoveMemberPhoto, type Person } from "./member-photos";
-import { AdminSearch, FilterSelect } from "./kit";
+import { AdminSearch, FilterSelect, StatusChip } from "./kit";
 import { meta, pad } from "./kit-shared";
 import { adminImportedMembersQuery, adminMembersQuery } from "./queries";
 import { usePage } from "./use-page";
@@ -263,7 +263,7 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
         <div className="flex min-w-0 flex-1 flex-col gap-2 max-sm:gap-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 className="text-base font-medium text-ink">{person.name}</h3>
-            {person.waits ? <Chip>Not signed up yet</Chip> : person.status === "approved" ? null : <Chip tone={person.status === "declined" ? "no" : "pending"}>{person.status}</Chip>}
+            {person.waits ? <Chip>Not signed up yet</Chip> : person.status === "approved" ? null : <StatusChip status={person.status} />}
           </div>
           <p className={cn(meta, "break-all")}>{person.email}</p>
           <div className="flex flex-wrap gap-2 max-sm:gap-x-6">

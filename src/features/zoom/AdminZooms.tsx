@@ -11,6 +11,9 @@ import { useDayField } from "./day-field";
 import { adminZoomHostsQuery, useDecideZoomHost } from "./queries";
 import { dayName, monthName, monthSpan, type AdminZoomHost } from "./zoom";
 
+/** Her request's state on its chip, worded as every other admin chip is (Pending, Approved). */
+const STATUS_LABEL = { requested: "Requested", confirmed: "Confirmed", declined: "Declined" } as const;
+
 const meta = "text-[13px]/[1.5] text-app-muted";
 const TIER: Record<string, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
 
@@ -76,7 +79,7 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
           {!z.active && <p className={meta}>She isn’t a member any more.</p>}
           {z.past && z.status === "requested" && <p className={meta}>{month} has passed, so it can only be declined.</p>}
         </div>
-        <Chip tone={confirmed ? "ok" : z.status === "requested" ? "pending" : "no"}>{z.status}</Chip>
+        <Chip tone={confirmed ? "ok" : z.status === "requested" ? "pending" : "no"}>{STATUS_LABEL[z.status]}</Chip>
       </div>
       {refused && <FormAlert>{refused}</FormAlert>}
       {canConfirm && z.status !== "declined" && (

@@ -50,7 +50,7 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
             <option value="">Why refund it?</option>
             {(Object.keys(WHY_LABEL) as AdminRefundWhy[]).map((w) => <option key={w} value={w}>{WHY_LABEL[w]}</option>)}
           </Select>
-          <Button variant="outline" size="compact" busy={refund.isPending} busyLabel="Refunding…" disabled={!why} onClick={() => void ask()}>
+          <Button variant="outline" size="compact" className="shrink-0" busy={refund.isPending} busyLabel="Refunding…" disabled={!why} onClick={() => void ask()}>
             Refund ticket<span className="sr-only">: {who}</span>
           </Button>
         </span>

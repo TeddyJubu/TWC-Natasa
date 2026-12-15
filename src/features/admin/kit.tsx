@@ -55,8 +55,10 @@ export function Item({ headingId, title, status, details, children }: {
 }) {
   return (
     <article aria-labelledby={headingId} className={cn(pad, "flex flex-col gap-3.5 py-5")}>
+      {/* The words give way to the chip, so a long details line keeps it top right like every other row; only where the
+          words would be narrower than 18rem (a phone) does the chip go under them. */}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
+        <div className="flex min-w-0 flex-[1_1_18rem] flex-col gap-0.5">
           <h3 id={headingId} className="text-base font-medium break-words text-ink">{title}</h3>
           {details}
         </div>
