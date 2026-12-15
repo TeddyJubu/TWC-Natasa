@@ -41,6 +41,10 @@ const entry: Entry = {
         <State name="press me"><SaveDemo /></State>
         <State name="with an icon"><Button variant="outline"><Icon name="download" className="size-4" />Download CSV</Button></State>
       </Stage>
+      <Stage title="Quiet: a frame from sm, a plain underlined word on phones" on="app">
+        <State name="outline-quiet"><Button size="compact" variant="outline-quiet">Replace photo</Button></State>
+        <State name="danger-quiet"><Button size="compact" variant="danger-quiet">Remove</Button></State>
+      </Stage>
       <Stage title="On an ink field" on="ink"><Button variant="paper">Join us</Button></Stage>
       <Stage title="On cobalt" on="cobalt"><Button variant="on-cobalt">Become a Member</Button></Stage>
       <Stage title="As links">

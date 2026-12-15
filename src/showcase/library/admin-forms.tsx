@@ -1,0 +1,37 @@
+import * as React from "react";
+import { FormCard, FormsListPanel, NewFormPanel } from "@/features/admin/FormsListPanel";
+import { BuiltInFormPanel, CustomFormPanel } from "@/features/admin/FormPage";
+import type { FormTab } from "@/features/admin/format";
+import { adminForms, adminSeeds } from "@/showcase/admin-fixtures";
+import { Seeded } from "@/showcase/Seeded";
+import { Stage, State, type Entry } from "@/showcase/library-kit";
+
+/** A custom form's page, its tabs kept here as the route keeps them in the address. */
+function CustomForm() {
+  const [tab, setTab] = React.useState<FormTab>("answers");
+  return <CustomFormPanel id="f-salon" tab={tab} onTab={setTab} />;
+}
+
+const entry: Entry = {
+  id: "admin-forms", name: "Forms, FormCard, a form’s page", group: "Admin", source: "src/features/admin/FormsListPanel.tsx",
+  use: "/admin/forms and /admin/forms/<id>: the built-in and custom forms as cards, a new one started, and one form’s answers, questions and settings.",
+  render: () => (
+    <Seeded data={adminSeeds}>
+      <Stage title="The list" on="app" className="block"><FormsListPanel /></Stage>
+      <Stage title="FormCard" on="app">
+        <State name="custom, open" className="w-72">
+          <FormCard id="spec-salon" title="Salon RSVP" status="Open" where="/f/salon-rsvp" note="7 answers" stub={<span>3 questions</span>} onDuplicate={() => {}} onDelete={() => {}} />
+        </State>
+        <State name="deleting" className="w-72">
+          <FormCard id="spec-old" title="Summer picnic" status="Closed" note="23 answers" stub={<span>3 questions</span>} onDuplicate={() => {}} onDelete={() => {}} deleting />
+        </State>
+      </Stage>
+      <Stage title="NewFormPanel, from a copy" on="app" className="block">
+        <NewFormPanel from={adminForms[0]!} onClose={() => {}} />
+      </Stage>
+      <Stage title="A built-in form: Contact" on="app" className="block"><BuiltInFormPanel kind="contact" /></Stage>
+      <Stage title="A custom form: Answers, Questions, Settings" on="app" className="block"><CustomForm /></Stage>
+    </Seeded>
+  ),
+};
+export default entry;
