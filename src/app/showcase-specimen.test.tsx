@@ -6,6 +6,9 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
+// These checks read the older sections under the library, never its specimens: each wave adds thousands of elements
+// that every label and role lookup would walk, so the page is drawn here without them (each has its own test).
+vi.mock("@/showcase/library", async (orig) => ({ ...(await orig<typeof import("@/showcase/library")>()), library: [] }));
 // The WebGL engine can't run in jsdom.
 vi.mock("@/index", async (orig) => ({ ...(await orig<object>()), CurvedGallery: () => <div data-testid="gallery" /> }));
 
@@ -27,7 +30,7 @@ it("says it sends nothing, and a submit never reaches the form", () => {
   expect(specimen.queryByRole("alert")).toBeNull();
   expect(specimen.queryByText(/application received/i)).toBeNull();
   expect(specimen.getByRole("button", { name: /submit application/i })).toBeTruthy();
-}, 20_000); // it draws the whole showcase page, every component in it
+});
 
 
 it("leaves the visitor's saved application alone: it neither loads it nor writes over it", () => {
@@ -41,4 +44,4 @@ it("leaves the visitor's saved application alone: it neither loads it nor writes
   fireEvent.input(name, { target: { value: "Demo Visitor" } });
   expect(specimen.queryByRole("button", { name: /clear saved answers/i })).toBeNull();
   expect(localStorage.getItem("twc-join-draft")).toBe(saved);
-}, 45_000); // the whole showcase page again, and role queries by name across all of it: ~12 s alone, more under the full suite
+});

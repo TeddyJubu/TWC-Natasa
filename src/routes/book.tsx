@@ -7,6 +7,7 @@ import { businessParam } from "@/features/cal/event-state";
 import { calEventTypesQuery } from "@/features/cal/queries";
 import type { PublicEventType } from "@/features/cal/types";
 import { ErrorBanner } from "@/features/cal/ui";
+import { Loading } from "@/ui";
 
 const TITLE = "Book a time — The Women’s Collective";
 type Search = { business?: string };
@@ -41,7 +42,7 @@ function BookPage() {
         <section aria-label="What you can book" className="twc-sec">
           {query.data ? <EventTypeList types={query.data} business={business} />
             : query.isError || failed ? <ErrorBanner message="We couldn’t load the appointments right now." onRetry={() => query.refetch()} />
-            : <p role="status" className="text-sb-muted">Loading…</p>}
+            : <Loading>Loading the appointments…</Loading>}
         </section>
       </main>
       <AppFooter />

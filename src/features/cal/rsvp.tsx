@@ -3,8 +3,6 @@
 // offers its waitlist (event_waitlist, 0021), since Cal has none.
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { cn } from "@/index";
 import { Refusal } from "@/app/refusal";
 import { setRsvpFn } from "@/features/events/fns";
 import { isEnded, isFull } from "./event-state";
@@ -16,7 +14,8 @@ import {
 } from "./queries";
 import { GetTickets, TicketReturn } from "@/features/tickets/GetTickets";
 import { checkRsvp, guestsWelcome, ticketsOnSale, ticketsSoon, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
-import { AddToCalendar, FormField, OutsideRsvpLink } from "./ui";
+import { AddToCalendar, OutsideRsvpLink } from "./ui";
+import { Button, buttonClass, Changing, Choices, Field, Input, Loading, Notice, QueryGate, TextButton, TextLink, Textarea } from "@/ui";
 
 const STATUS_LABEL: Record<RsvpStatus, string> = { GOING: "Going", MAYBE: "Maybe", NOT_GOING: "Can’t go" };
 const CONFIRMED: Record<RsvpStatus, string> = {
@@ -34,19 +33,17 @@ export function RsvpStatusSelector({ value, onChange, disabled, closed = [] }: {
 }) {
   const name = React.useId();
   return (
-    <fieldset className="flex flex-col gap-2.5" disabled={disabled}>
-      <legend className="twc-label mb-2">Your answer</legend>
-      <div className={ANSWERS}>
-        {RSVP_STATUSES.map((s) => (
-          <label key={s} className="twc-choice max-sm:justify-center max-sm:px-1">
-            <input type="radio" name={name} value={s} checked={value === s} disabled={closed.includes(s)} onChange={() => onChange(s)} className="sr-only" />
-            {STATUS_LABEL[s]}
-          </label>
-        ))}
-      </div>
-    </fieldset>
+    <Choices
+      name={name} type="radio" legend="Your answer" fills disabled={disabled} value={[value]}
+      options={RSVP_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], disabled: closed.includes(s) }))}
+      onValueChange={([s]) => { if (s) onChange(s as RsvpStatus); }}
+    />
   );
 }
+
+/** What her answer came to, in the panel's big condensed words; a new answer fades in over the last (`Changing`). */
+export const RsvpOutcome = ({ children }: { children: string }) =>
+  <p className="font-display text-[32px] font-extrabold leading-none text-balance [font-stretch:75%]"><Changing>{children}</Changing></p>;
 
 const WAITLISTED = "You’re on the waitlist.";
 /** What happens next, as it does: a freed spot alerts the admins at once (alertOpenSpot), who add people first come first. */
@@ -87,7 +84,7 @@ export function RsvpConfirmation({ event, rsvp, link, emailed, onChange }: {
   const join = rsvp.status !== "NOT_GOING" ? link : undefined;
   return (
     <div className="flex flex-col gap-4">
-      <p className="font-display text-[32px] font-extrabold leading-none text-balance [font-stretch:75%]">{CONFIRMED[rsvp.status]}</p>
+      <RsvpOutcome>{CONFIRMED[rsvp.status]}</RsvpOutcome>
       <p className="text-sm break-words">
         {rsvp.name ? `${rsvp.name} · ` : ""}{rsvp.email}
         {rsvp.status === "GOING" && rsvp.plusOnes > 0 ? ` · bringing ${rsvp.plusOnes}` : ""}
@@ -95,7 +92,7 @@ export function RsvpConfirmation({ event, rsvp, link, emailed, onChange }: {
       {emailed && <p className="text-sm">{EMAILED(emailed.joining)}</p>}
       {join && <WhereToJoin link={join} />}
       {rsvp.status !== "NOT_GOING" && <AddToCalendar entry={calendarEntry(event, join)} />}
-      <button type="button" className="twc-btn twc-btn--outline twc-btn--sm w-fit" onClick={onChange}>Change my RSVP</button>
+      <Button variant="outline" size="caps" className="w-fit" onClick={onChange}>Change my RSVP</Button>
     </div>
   );
 }
@@ -124,6 +121,8 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [problem, setProblem] = React.useState<Problem | null>(null);
   const [busy, setBusy] = React.useState(false);
+  /** Which press the work in flight came from, so that one button says it is working and the rest only wait. */
+  const [pending, setPending] = React.useState<RsvpStatus | "link" | "waitlist" | null>(null);
   const [linkSent, setLinkSent] = React.useState(false);
   // Each refused check moves focus to the first field it marked, instead of leaving it on the button.
   const form = React.useRef<HTMLFormElement>(null);
@@ -148,6 +147,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
     setErrors({});
     setProblem(null);
     setBusy(true);
+    setPending(answer);
     try {
       const rsvpUid = storedRsvp(event.uid, checked.value.email);
       // "Not you? Forget this device", here or in another tab, while it sends: nothing comes back to this device.
@@ -168,6 +168,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       if (failure.code === "RSVP_ELSEWHERE") void invalidateCal(queryClient);
     } finally {
       setBusy(false);
+      setPending(null);
     }
   };
 
@@ -175,6 +176,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
   const sendLink = async () => {
     if (busy) return;
     setBusy(true);
+    setPending("link");
     try {
       await askForLink(event.uid, { email: email.trim(), ...(business ? { business } : {}) });
       setLinkSent(true);
@@ -185,6 +187,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       setProblem({ code: "LINK_FAILED", message: failure.message });
     } finally {
       setBusy(false);
+      setPending(null);
     }
   };
 
@@ -201,6 +204,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
     setErrors({});
     setProblem(null);
     setBusy(true);
+    setPending("waitlist");
     try {
       const asked = forgetCount(event.uid);
       await joinWaitlist(event.uid, { name: checked.value.name, email: checked.value.email, ...(business ? { business } : {}) });
@@ -214,67 +218,67 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       if (failure.code === "RSVP_ELSEWHERE") void invalidateCal(queryClient);
     } finally {
       setBusy(false);
+      setPending(null);
     }
   };
   const offerWaitlist = !!onWaitlisted;
-  const sendLabel = busy ? "Sending…" : initial ? "Update my RSVP" : "Send my RSVP";
+  const sendLabel = initial ? "Update my RSVP" : "Send my RSVP";
 
   return (
     <form method="post" ref={form} noValidate className="flex flex-col gap-5" aria-label={`RSVP to ${event.title}`} onSubmit={(e) => { e.preventDefault(); void submit(status); }}>
       <RsvpStatusSelector
         value={status} onChange={(s) => { setStatus(s); setProblem(null); }} disabled={busy} closed={fullForNew || raceFull ? ["GOING"] : []}
       />
-      <FormField label="Your name" required error={errors.name}>
-        {(p) => <input {...p} className="twc-input" autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />}
-      </FormField>
+      <Field label="Your name" required error={errors.name} announce={false}>
+        <Input autoComplete="name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
       {/* A changed address would be a second guest, not this answer changed (audit A-34): it stays as it was sent. */}
-      <FormField label="Email" required error={errors.email} hint={initial ? "Your answer stays with this address. Not you? Forget this device below." : "Only the host sees this."}>
-        {(p) => (
-          <input
-            {...p} type="email" className="twc-input" autoComplete="email" maxLength={254} value={email} readOnly={!!initial}
-            onChange={(e) => { if (!initial) { setEmail(e.target.value); if (linkSent) { setLinkSent(false); setProblem(null); } } }}
-          />
-        )}
-      </FormField>
+      <Field label="Email" required error={errors.email} announce={false} hint={initial ? "Your answer stays with this address. Not you? Forget this device below." : "Only the host sees this."}>
+        <Input
+          type="email" autoComplete="email" maxLength={254} value={email} locked={!!initial}
+          onChange={(e) => { if (!initial) { setEmail(e.target.value); if (linkSent) { setLinkSent(false); setProblem(null); } } }}
+        />
+      </Field>
       {status === "GOING" && (
-        <FormField label="Guests you’re bringing" error={errors.plusOnes}>
-          {(p) => <input {...p} type="number" inputMode="numeric" min={0} max={MAX_PLUS_ONES} className="twc-input" value={plusOnes} onChange={(e) => setPlusOnes(e.target.value)} />}
-        </FormField>
+        <Field label="Guests you’re bringing" error={errors.plusOnes} announce={false}>
+          <Input type="number" inputMode="numeric" min={0} max={MAX_PLUS_ONES} value={plusOnes} onChange={(e) => setPlusOnes(e.target.value)} />
+        </Field>
       )}
-      <FormField label="Note for the host" error={errors.note}>
-        {(p) => <textarea {...p} className="twc-input" maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}
-      </FormField>
+      <Field label="Note for the host" error={errors.note} announce={false}>
+        <Textarea maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      {/* A refusal is announced (and shakes once) as it arrives; "we've sent it" is read when she pauses. */}
       {problem && (
-        <div className={cn("twc-notice flex flex-col items-start gap-3", problem.code !== "LINK_SENT" && "twc-notice--danger")}>
+        <Notice tone={problem.code === "LINK_SENT" ? "ok" : "danger"} className="items-start gap-3">
           <p>{problem.code === "RSVP_EXISTS" && !linkSent ? "This email has already RSVP’d. Use the link in the email we sent you to change it, or use a different email." : problem.message}</p>
           {(problem.code === "RSVP_EXISTS" || problem.code === "LINK_FAILED") && !linkSent && (
-            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void sendLink()}>Email me my link</button>
+            <Button variant="outline" size="caps" busy={busy && pending === "link"} busyLabel="Sending…" disabled={busy && pending !== "link"} onClick={() => void sendLink()}>Email me my link</Button>
           )}
           {problem.code === "EVENT_FULL" && (
             <div className="flex flex-wrap gap-2">
-              {offerWaitlist && <button type="button" className="twc-btn twc-btn--sm" disabled={busy} onClick={() => void waitlist()}>Join the waitlist</button>}
-              <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void submit("MAYBE")}>Put me down as a maybe</button>
+              {offerWaitlist && <Button size="caps" busy={busy && pending === "waitlist"} busyLabel="Joining…" disabled={busy && pending !== "waitlist"} onClick={() => void waitlist()}>Join the waitlist</Button>}
+              <Button variant="outline" size="caps" busy={busy && pending === "MAYBE"} busyLabel="Sending…" disabled={busy && pending !== "MAYBE"} onClick={() => void submit("MAYBE")}>Put me down as a maybe</Button>
             </div>
           )}
           {problem.code === "SPOTS_OPEN" && (
-            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void submit("GOING")}>RSVP as going</button>
+            <Button variant="outline" size="caps" busy={busy && pending === "GOING"} busyLabel="Sending…" disabled={busy && pending !== "GOING"} onClick={() => void submit("GOING")}>RSVP as going</Button>
           )}
           {(problem.code === "NETWORK" || problem.code === "UNAVAILABLE" || problem.code === "INTERNAL") && (
-            <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={busy} onClick={() => void (problem.waitlist ? waitlist() : submit(status))}>Try again</button>
+            <Button variant="outline" size="caps" busy={busy} busyLabel="Trying…" onClick={() => void (problem.waitlist ? waitlist() : submit(status))}>Try again</Button>
           )}
-        </div>
+        </Notice>
       )}
       {/* On a full event the waitlist is the main way in, as on the member's panel; the RSVP (a maybe) comes second. */}
       <div className="flex flex-wrap gap-3">
         {fullForNew && offerWaitlist && !raceFull ? (
           <>
-            <button type="button" className="twc-btn w-fit" disabled={busy} onClick={() => void waitlist()}>Join the waitlist</button>
-            <button type="submit" className="twc-btn twc-btn--outline w-fit" disabled={busy}>{sendLabel}</button>
+            <Button busy={busy && pending === "waitlist"} busyLabel="Joining…" disabled={busy && pending !== "waitlist"} onClick={() => void waitlist()}>Join the waitlist</Button>
+            <Button type="submit" variant="outline" busy={busy && pending !== "waitlist"} busyLabel="Sending…" disabled={busy && pending === "waitlist"}>{sendLabel}</Button>
           </>
-        ) : <button type="submit" className="twc-btn w-fit" disabled={busy}>{sendLabel}</button>}
+        ) : <Button type="submit" busy={busy} busyLabel={pending === "waitlist" ? "Joining…" : "Sending…"}>{sendLabel}</Button>}
       </div>
-      {/* Announces every outcome, including refusals, without moving focus. */}
-      <p role="status" aria-live="polite" className="sr-only">{busy ? "Sending your RSVP" : problem?.message ?? ""}</p>
+      {/* Says it is on its way without moving focus; the outcome is the notice above, or the confirmation that replaces the form. */}
+      <p role="status" aria-live="polite" className="sr-only">{busy ? "Sending your RSVP" : ""}</p>
     </form>
   );
 }
@@ -314,11 +318,11 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
       {ticket && !business ? <TicketReturn ticket={ticket} />
         : closed ? <p>{closed}</p>
         // Tickets sold here (SYE-79): buying is the RSVP.
-        : ticketsOnSale(event.access) && !business ? (checking ? <p role="status" className="text-sm">Loading…</p> : <GetTickets event={event} signedIn={signedIn === true} />)
+        : ticketsOnSale(event.access) && !business ? (checking ? <Loading /> : <GetTickets event={event} signedIn={signedIn === true} />)
         // Ticketed (SYE-54): nobody answers until tickets exist; the facts above say so.
         : ticketsSoon(event.access) ? (!checking && !insider && signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
         : event.rsvp && (insider || guestsWelcome(event.access)) ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
-        : checking ? <p role="status" className="text-sm">Loading…</p>
+        : checking ? <Loading />
         // A members' event has no way in for a visitor but joining: no guest form, and no outside RSVP link either.
         : !insider && !guestsWelcome(event.access) ? (signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
         : event.rsvp ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
@@ -329,7 +333,7 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
 }
 
 function MembersLogIn({ slug }: { slug: string }) {
-  return <p className="text-sm">Member? <Link to="/auth" search={{ next: `/events/${slug}` }} className="twc-link">Log in</Link> to answer.</p>;
+  return <p className="text-sm">Member? <TextLink look="quiet" to="/auth" search={{ next: `/events/${slug}` }}>Log in</TextLink> to answer.</p>;
 }
 
 /** RSVPs are on Partiful or Luma: one way there. Luma's own form can open here, but nothing of it loads before the tap. */
@@ -349,8 +353,8 @@ function OutsideRsvpPanel({ title, rsvp }: { title: string; rsvp: OutsideRsvp })
         />
       )}
       <div className="flex flex-wrap gap-3">
-        {rsvp.lumaId && !open && <button type="button" className="twc-btn" onClick={() => setOpen(true)}>RSVP here</button>}
-        <OutsideRsvpLink rsvp={rsvp} title={title} label={rsvp.lumaId ? "Open in Luma" : undefined} className={cn("twc-btn", rsvp.lumaId && "twc-btn--outline")} />
+        {rsvp.lumaId && !open && <Button onClick={() => setOpen(true)}>RSVP here</Button>}
+        <OutsideRsvpLink rsvp={rsvp} title={title} label={rsvp.lumaId ? "Open in Luma" : undefined} className={buttonClass({ variant: rsvp.lumaId ? "outline" : "primary" })} />
       </div>
       {rsvp.lumaId && !open && <p className="text-sm">“RSVP here” loads Luma’s form on this page.</p>}
     </div>
@@ -414,10 +418,10 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
     <>
       {waiting && !editing && saved?.status !== "GOING" ? (
         <div ref={outcome} tabIndex={-1} className="scroll-my-5 flex flex-col gap-4 outline-none">
-          <p className="font-display text-[32px] font-extrabold leading-none text-balance [font-stretch:75%]">{WAITLISTED}</p>
+          <RsvpOutcome>{WAITLISTED}</RsvpOutcome>
           <p className="text-sm">{waiting}</p>
           <p className="text-sm">{WAITLIST_NEXT}</p>
-          <button type="button" className="twc-btn twc-btn--outline twc-btn--sm w-fit" onClick={() => { setEditing(true); setAnnounce(""); }}>Change my RSVP</button>
+          <Button variant="outline" size="caps" className="w-fit" onClick={() => { setEditing(true); setAnnounce(""); }}>Change my RSVP</Button>
         </div>
       ) : saved && !editing ? (
         <div ref={outcome} tabIndex={-1} className="scroll-my-5 outline-none">
@@ -425,7 +429,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
         </div>
       ) : (
         <div ref={fresh} className="contents">
-          {memberHint && <p className="text-sm">Member? <Link to="/auth" search={{ next: `/events/${event.slug}` }} className="twc-link">Log in</Link> to answer in one tap.</p>}
+          {memberHint && <p className="text-sm">Member? <TextLink look="quiet" to="/auth" search={{ next: `/events/${event.slug}` }}>Log in</TextLink> to answer in one tap.</p>}
           {full && !saved && <p className="text-sm">This event is full. Join the waitlist, or say maybe.</p>}
           <RsvpForm
             key={`${saved ? `${saved.email}-${saved.status}` : "new"}-${resets}`} event={event} initial={saved} business={business}
@@ -435,7 +439,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
         </div>
       )}
       {(saved || waiting) && (
-        <button type="button" className="twc-link twc-hit w-fit text-sm" onClick={forget}>Not you? Forget this device</button>
+        <TextButton look="quiet" className="w-fit text-sm" onClick={forget}>Not you? Forget this device</TextButton>
       )}
       <p role="status" aria-live="polite" className="sr-only">{announce}</p>
     </>
@@ -468,44 +472,44 @@ function MemberRsvp({ event }: { event: CalEvent }) {
     onSuccess: (_saved, on) => done(on ? WAITLISTED : "You’ve left the waitlist."),
     onError: fail,
   });
-  // A failed refetch keeps the answer already shown; only a first read that fails asks to try again.
-  if (!mine.data && !mine.isError) return <p role="status" className="text-sm">Loading your RSVP…</p>;
-  if (!mine.data) {
-    return (
-      <div className="twc-notice twc-notice--danger flex flex-col items-start gap-3">
-        <p>We couldn’t load your RSVP.</p>
-        <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" onClick={() => void mine.refetch()}>Try again</button>
-      </div>
-    );
-  }
-  const { status, plusOnes, waitlisted } = mine.data;
   const busy = answer.isPending || wait.isPending;
-  const full = isFull(event) && status !== "GOING";
+  // A failed refetch keeps the answer already shown; only a first read that fails asks to try again.
   return (
-    <div className="flex flex-col gap-4">
-      <p className="font-display text-[32px] font-extrabold leading-none text-balance [font-stretch:75%]">
-        {status && status !== "NOT_GOING" ? CONFIRMED[status] : waitlisted ? WAITLISTED : status ? CONFIRMED[status] : full ? "This event is full." : "Tap your answer."}
-      </p>
-      {status === "GOING" && plusOnes > 0 && <p className="text-sm">Bringing {plusOnes}</p>}
-      {waitlisted && status !== "GOING" && <p className="text-sm">{WAITLIST_NEXT}</p>}
-      <div role="group" aria-label="Your answer" className={ANSWERS}>
-        {RSVP_STATUSES.map((s) => (
-          <button
-            key={s} type="button" aria-pressed={status === s} disabled={busy || (s === "GOING" && full)}
-            className={cn("twc-btn twc-btn--sm max-sm:px-1", status !== s && "twc-btn--outline")} onClick={() => answer.mutate(s)}
-          >
-            {STATUS_LABEL[s]}
-          </button>
-        ))}
-      </div>
-      {full && (waitlisted ? (
-        <button type="button" className="twc-btn twc-btn--outline twc-btn--sm w-fit" disabled={busy} onClick={() => wait.mutate(false)}>Leave the waitlist</button>
-      ) : (
-        <button type="button" className="twc-btn twc-btn--sm w-fit" disabled={busy} onClick={() => wait.mutate(true)}>Join the waitlist</button>
-      ))}
-      {(status === "GOING" || status === "MAYBE") && <AddToCalendar entry={calendarEntry(event)} />}
-      {problem && <p role="alert" className="twc-notice twc-notice--danger">{problem}</p>}
-      <p role="status" aria-live="polite" className="sr-only">{busy ? "Saving your answer" : announce}</p>
-    </div>
+    <QueryGate query={mine} what="your RSVP">
+      {(data) => {
+        if (!data) return <Loading>Loading your RSVP…</Loading>; // no answer yet from a read that is starting over
+        const { status, plusOnes, waitlisted } = data;
+        const full = isFull(event) && status !== "GOING";
+        return (
+          <div className="flex flex-col gap-4">
+            <RsvpOutcome>
+              {status && status !== "NOT_GOING" ? CONFIRMED[status] : waitlisted ? WAITLISTED : status ? CONFIRMED[status] : full ? "This event is full." : "Tap your answer."}
+            </RsvpOutcome>
+            {status === "GOING" && plusOnes > 0 && <p className="text-sm">Bringing {plusOnes}</p>}
+            {waitlisted && status !== "GOING" && <p className="text-sm">{WAITLIST_NEXT}</p>}
+            <div role="group" aria-label="Your answer" className={ANSWERS}>
+              {RSVP_STATUSES.map((s) => (
+                // The answer being saved shows it is working; the other two wait (and Going stays shut on a full event).
+                <Button
+                  key={s} variant={status === s ? "primary" : "outline"} aria-pressed={status === s} className="max-sm:px-1"
+                  busy={answer.isPending && answer.variables === s} disabled={(busy && !(answer.isPending && answer.variables === s)) || (s === "GOING" && full)}
+                  onClick={() => answer.mutate(s)}
+                >
+                  {STATUS_LABEL[s]}
+                </Button>
+              ))}
+            </div>
+            {full && (waitlisted ? (
+              <Button variant="outline" className="w-fit" busy={wait.isPending} busyLabel="Leaving…" disabled={answer.isPending} onClick={() => wait.mutate(false)}>Leave the waitlist</Button>
+            ) : (
+              <Button className="w-fit" busy={wait.isPending} busyLabel="Joining…" disabled={answer.isPending} onClick={() => wait.mutate(true)}>Join the waitlist</Button>
+            ))}
+            {(status === "GOING" || status === "MAYBE") && <AddToCalendar entry={calendarEntry(event)} />}
+            {problem && <Notice tone="danger">{problem}</Notice>}
+            <p role="status" aria-live="polite" className="sr-only">{busy ? "Saving your answer" : announce}</p>
+          </div>
+        );
+      }}
+    </QueryGate>
   );
 }

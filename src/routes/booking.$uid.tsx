@@ -5,7 +5,7 @@ import { BookingConfirmation, ManageBooking } from "@/features/cal/booking-ui";
 import { businessParam } from "@/features/cal/event-state";
 import { calBookingQuery } from "@/features/cal/queries";
 import { ErrorBanner } from "@/features/cal/ui";
-import { ButtonLink } from "@/ui";
+import { ButtonLink, Loading } from "@/ui";
 
 type Search = { seat?: string; confirmed?: 1; moved?: 1; business?: string };
 
@@ -41,10 +41,10 @@ function BookingPage() {
           {missing ? (
             <div className="flex flex-col items-start gap-3">
               <p>We couldn’t find this booking. The link may be incomplete, or the booking may have been moved or cancelled.</p>
-              <ButtonLink to="/book" variant="outline" size="caps">Book a time</ButtonLink>
+              <ButtonLink variant="outline" size="caps" to="/book">Book a time</ButtonLink>
             </div>
           ) : query.isError ? <ErrorBanner message="We couldn’t load your booking right now." onRetry={() => query.refetch()} />
-            : !query.data ? <p role="status" className="text-sb-muted">Loading your booking…</p>
+            : !query.data ? <Loading>Loading your booking…</Loading>
             : (
               <>
                 {confirmed && query.data.status !== "cancelled" && <BookingConfirmation booking={query.data} />}

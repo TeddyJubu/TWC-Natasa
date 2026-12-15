@@ -183,8 +183,10 @@ describe("the booking flow (audit A-38)", () => {
     fireEvent.click(document.querySelector<HTMLButtonElement>(".grid-cols-7 button:not([disabled])")!);
     expect(screen.queryByLabelText(/Your name/)).toBeNull();
     fireEvent.click(times()[1]);
-    const button = screen.getByRole("button", { name: "Booking…" }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
+    // Busy, it keeps its focus and says it is working, and a press does nothing.
+    const button = screen.getByRole("button", { name: "Booking…" });
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(button);
     fireEvent.submit(screen.getByRole("form", { name: "Your details" }));
     expect(fetcher).toHaveBeenCalledTimes(1);
   });

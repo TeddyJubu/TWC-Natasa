@@ -1,6 +1,7 @@
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon } from "@/app/layout/twc";
+import { ButtonLink } from "@/ui";
 import { EventRequestForm } from "@/features/contact/EventRequestForm";
 
 const TITLE = "Propose an event — The Women’s Collective";
@@ -39,7 +40,7 @@ function ProposeEventPage() {
             <aside aria-labelledby="other-title" className="twc-fieldc twc-c-blush">
               <h2 id="other-title">Have a space?</h2>
               <p>Own a café, studio, shop or bar? Host a coffee, happy hour or workshop and meet the women who live and work in your neighborhood.</p>
-              <Link to="/events/host" className="twc-btn mt-2 self-start">Host an event <Icon name="arrow" className="twc-arrow" /></Link>
+              <ButtonLink to="/events/host" className="mt-2 self-start">Host an event <Icon name="arrow" className="twc-arrow" /></ButtonLink>
             </aside>
           </div>
         </div>

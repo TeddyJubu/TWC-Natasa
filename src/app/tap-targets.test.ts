@@ -80,9 +80,11 @@ describe("tap targets on phones (390px)", () => {
   it("booking's month arrows and choices are 44px, and its day cells keep to their columns at 320px", () => {
     const src = readFileSync(`${process.cwd()}/src/features/cal/booking-ui.tsx`, "utf8");
     for (const name of ["Previous month", "Next month"]) expect(src).toMatch(new RegExp(`<ArrowButton dir="(?:prev|next)" label="${name}"`));
-    // A choice's line is 22px of text (15px at 1.45) between 11px above and below.
-    expect(src).toContain('const CHECK = "twc-check max-sm:py-[11px]";');
-    expect(src).not.toContain('className="twc-check"');
+    // Its ticks and radios are the library's Checkbox and Choices, whose whole line is 44px tall on a phone.
+    expect(src).toMatch(/<Checkbox /);
+    expect(src).toMatch(/<Choices[\s\S]*?look="rows"/);
+    expect(src).not.toContain("twc-check");
+    expect(value("../ui/choice.css", ".twc-check", "min-height", true)).toBe("44px");
     // Square cells 44px tall are 44px wide too unless told otherwise: wider than a 320px phone's seventh, they covered the next day.
     expect(value("twc-public.css", ".twc-daypick button", "width", true)).toBe("100%");
   });

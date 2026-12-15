@@ -13,6 +13,9 @@ vi.mock("@/features/articles/fns", () => spy(["myArticlesFn", "articleFn", "memb
 vi.mock("@/features/introductions/fns", () => spy(["introductionChoicesFn", "introduceFn"]));
 vi.mock("@/features/lexicon/fns", () => spy(["lexiconDirectoryFn", "lexiconProfileFn", "meTooFn", "ownLexiconFn", "saveLexiconFn", "setMemberTierFn"]));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useBlocker: () => ({ status: "idle" }) }));
+// These checks read the older sections under the library, never its specimens: each wave adds thousands of elements
+// that every label and role lookup would walk, so the page is drawn here without them (each has its own test).
+vi.mock("@/showcase/library", async (orig) => ({ ...(await orig<typeof import("@/showcase/library")>()), library: [] }));
 vi.mock("@/index", async (orig) => ({ ...(await orig<object>()), CurvedGallery: () => <div data-testid="gallery" /> }));
 
 import { Route } from "@/routes/components";
@@ -70,4 +73,4 @@ it("shows each new member feature in its states, from seeded data, and sends not
 
   await new Promise((r) => setTimeout(r, 50));
   expect(calls).toEqual([]);
-}, 30_000);
+});
