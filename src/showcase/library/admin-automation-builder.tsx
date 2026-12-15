@@ -10,7 +10,8 @@ import { NO_RUNS, UNFINISHED, automation, builderSeeds } from "@/showcase/admin-
 /** The builder on one tab, its tabs working; Save and a test send are answered by `answer`, never sent. */
 function Builder({ id, tab: first }: { id: string; tab: AutomationTab }) {
   const [tab, setTab] = React.useState(first);
-  return <div className="w-full"><AutomationWorkspace id={id} tab={tab} onTab={setTab} /></div>;
+  // The page's own column (admin_.automations.$automationId.tsx): its parts are a fragment, spaced by it.
+  return <div className="flex w-full flex-col gap-6"><AutomationWorkspace id={id} tab={tab} onTab={setTab} /></div>;
 }
 
 /** Each Save state is its own automation, so its name field has its own id to type into. */

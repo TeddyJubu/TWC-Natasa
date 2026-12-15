@@ -8,6 +8,9 @@ import { NothingLeaves } from "@/showcase/events-kit";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 import { Button } from "@/ui";
 
+/** The form page's own column (admin_.forms.$formId.tsx): a panel's parts are a fragment, spaced by it. */
+const Page = ({ children }: { children: React.ReactNode }) => <div className="flex w-full flex-col gap-6">{children}</div>;
+
 /** A custom form's page, its tabs kept here as the route keeps them in the address. */
 function CustomForm() {
   const [tab, setTab] = React.useState<FormTab>("answers");
@@ -42,8 +45,8 @@ const entry: Entry = {
       <Stage title="NewFormPanel, from a copy" on="app" className="block">
         <State name="Duplicate pressed"><CopyForm /></State>
       </Stage>
-      <Stage title="A built-in form: Contact" on="app" className="block"><BuiltInFormPanel kind="contact" /></Stage>
-      <Stage title="A custom form: Answers, Questions, Settings" on="app" className="block"><CustomForm /></Stage>
+      <Stage title="A built-in form: Contact" on="app" className="block"><Page><BuiltInFormPanel kind="contact" /></Page></Stage>
+      <Stage title="A custom form: Answers, Questions, Settings" on="app" className="block"><Page><CustomForm /></Page></Stage>
     </Seeded></NothingLeaves>
   ),
 };
