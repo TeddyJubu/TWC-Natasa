@@ -1,9 +1,9 @@
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Button, type MemberProfile } from "@/index";
+import type { MemberProfile } from "@/index";
+import { Button, FormAlert, Loading, LoadError, Section } from "@/ui";
 import { AppPage } from "@/app/layout/AppLayout";
-import { InlineError, Letter } from "@/app/layout/app-ui";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useNeighborhoods, type Neighborhood } from "@/features/neighborhoods/queries";
@@ -60,7 +60,7 @@ function AccountPage() {
   const { signOut, error: signOutError } = useSignOut();
 
   if (profileState.isPending) {
-    return <main id="main" tabIndex={-1} className="app-ground grid min-h-screen place-items-center outline-none"><span role="status" aria-label="Loading your profile" className="size-6 animate-spin rounded-full border-2 border-ink border-t-transparent" /></main>;
+    return <main id="main" tabIndex={-1} className="app-ground air grid min-h-screen place-items-center outline-none"><Loading>Loading your profile…</Loading></main>;
   }
 
   // Only when there is nothing to show: a failed background refetch keeps the cached profile (and unsaved edits).
@@ -75,10 +75,10 @@ function AccountPage() {
               : "We couldn’t find a member profile for this account. Sign out and try again, or contact us if this keeps happening."}
           </p>
           <div className="flex gap-3">
-            {profileState.isError && <Button variant="ink" size="sm" onClick={() => void profileState.refetch()}>Try again</Button>}
-            <Button variant="outline" size="sm" onClick={signOut}>Sign out</Button>
+            {profileState.isError && <RetryButton onRetry={() => profileState.refetch()} />}
+            <Button variant="outline" size="compact" onClick={signOut}>Sign out</Button>
           </div>
-          {signOutError && <p role="alert" className="rounded-2xl bg-app px-4 py-3 text-sm text-danger">{signOutError}</p>}
+          {signOutError && <FormAlert>{signOutError}</FormAlert>}
         </div>
       </main>
     );
@@ -94,11 +94,18 @@ function AccountPage() {
           userId={user.id} email={user.email} profile={profile} avatar={avatar} logoUrl={profileState.data?.logoUrl} hoodList={hoodList}
           applied={profileState.data?.hasApplication === true}
         >
-          {profileState.isError && <InlineError message="We couldn’t refresh your profile. What you see may be out of date." onRetry={() => profileState.refetch()} />}
+          {profileState.isError && <LoadError message="We couldn’t refresh your profile. What you see may be out of date." onRetry={() => profileState.refetch()} />}
         </ProfileEditorPage>
       </AirShell>
     </AppPage>
   );
+}
+
+/** Try again on the not-found screen: it turns until the read settles, so a press is always answered. */
+function RetryButton({ onRetry }: { onRetry: () => Promise<unknown> }) {
+  const [trying, setTrying] = React.useState(false);
+  const retry = () => { setTrying(true); void onRetry().finally(() => setTrying(false)); };
+  return <Button size="compact" busy={trying} busyLabel="Trying…" onClick={retry}>Try again</Button>;
 }
 
 /**
@@ -177,9 +184,9 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} applied={applied} />
         <div className="air-grid">
           {admin && (
-            <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
+            <Section id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
               <CalendarFeed userId={userId} />
-            </Letter>
+            </Section>
           )}
           {admin && <WeeklySection lexicon={false} />}
           <AccountSettings email={email} />
@@ -205,9 +212,9 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <MarketSection userId={userId} locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
         <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
         <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
-        <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
+        <Section id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
           {approved || admin ? <CalendarFeed userId={userId} /> : <Locked applied={applied} declined={false} />}
-        </Letter>
+        </Section>
         <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
         <GuestbookSection userId={userId} approved={approved} applied={applied} />
         <AccountSettings email={email} />

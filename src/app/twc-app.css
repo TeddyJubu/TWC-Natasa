@@ -64,9 +64,6 @@
 .air-two { display: grid; gap: var(--twc-space-40); align-items: start; }
 @media (min-width: 1101px) { .air-two { grid-template-columns: minmax(0, 1fr) 340px; } }
 .air-side { display: grid; gap: var(--twc-space-28); min-width: 0; }
-.air-link { border-radius: 2px; color: var(--color-app-accent); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
-.air-link:hover { text-decoration-thickness: 2px; }
-.air-link:disabled { opacity: 0.5; }
 
 /* ---- Member header (AirShell): the canvas's Programme header — the lockup left, the member nav right, ending on the
    bell, her round avatar and dashed flag (the account menu's trigger). Sticky from 1101px; below, it scrolls away: one row
@@ -190,9 +187,10 @@
 .air-map-hood { position: absolute; left: 50%; bottom: 32px; z-index: 3; display: inline-flex; align-items: center; gap: 8px; translate: -50% 0; padding: 7px 14px; border-radius: var(--twc-radius-pill); background: var(--bl-air-navy); color: var(--bl-air-paper); font: 500 10.5px var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
 .air-map-ctrls { position: absolute; right: 12px; top: 12px; z-index: 3; display: flex; flex-direction: column; gap: 8px; }
 .air-map-ctrls > div { display: flex; flex-direction: column; overflow: hidden; background: #fff; box-shadow: 0 0 0 1.5px var(--bl-air-navy); }
-.air-map-ctrls button { display: grid; place-items: center; width: 44px; height: 44px; color: var(--bl-air-navy); }
-.air-map-ctrls button + button { border-top: 1px solid var(--bl-air-navy); }
-.air-map-ctrls button:hover { background: var(--bl-air-tint); }
+/* Its IconButtons squared off into the stack the map draws: one white box, hairlines between (hover, press, ring: button.css). */
+.air-map-ctrls .air-icon-btn { width: 44px; height: 44px; border-radius: 0; box-shadow: none; color: var(--bl-air-navy); }
+.air-map-ctrls .air-icon-btn + .air-icon-btn { border-top: 1px solid var(--bl-air-navy); }
+.air-map-ctrls .air-icon-btn:focus-visible { outline-offset: -3px; }
 .air-map-scale { position: absolute; left: 14px; bottom: 14px; z-index: 3; display: none; padding: 8px 10px 9px; background: rgb(255 255 255 / 0.9); font: 500 10px var(--font-plex); letter-spacing: 0.1em; }
 .air-map-scale i { display: block; width: var(--scale); height: 5px; margin-top: 6px; border: 1.5px solid var(--bl-air-navy); border-top: 0; }
 .air-map-attr { position: absolute; right: 0; bottom: 0; z-index: 3; max-width: 100%; padding: 3px 8px; background: rgb(255 255 255 / 0.9); color: var(--bl-air-muted); font-size: 10px; line-height: 1.4; }
@@ -227,8 +225,9 @@
   .air-to { padding-top: 0; padding-left: 28px; border-top: 0; border-left: 1px solid var(--bl-air-line); }
   .air-tickets { column-gap: 32px; }
   .air-ticket { grid-template-columns: 88px 1fr; gap: 20px; }
-  .air-t-row { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; }
-  .air-t-row p { margin-top: 0; }
+  /* The description keeps a readable measure; in a narrow ticket the answer wraps under it, never squeezes it. */
+  .air-t-row { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; }
+  .air-t-row p { flex: 1 1 16rem; margin-top: 0; }
   .air-where { grid-template-columns: minmax(0, 1fr) 330px; gap: 40px; }
   .air-where--nomap { grid-template-columns: minmax(0, 1fr); }
   .air-map { height: 520px; }
@@ -459,9 +458,8 @@ a.air-entry-name:hover { text-decoration: underline; }
 @media (max-width: 640px) {
   .air .dir-search .twc-input, .dir-select { min-height: 44px; }
   button.air-link { display: inline-flex; align-items: center; min-height: 44px; }
-  /* TWCN-21 (MEM-5): Notifications' email choices, the bell's Mark all read, the composer's Photo and kinds, the
-     Directory card's Add business logo. */
-  .air-mode, .air-bell-head button, .air-compose-add, label.air-link { display: inline-flex; align-items: center; min-height: 44px; }
+  /* TWCN-21 (MEM-5): the bell's Mark all read, the composer's Photo and kinds, the Directory card's Add business logo. */
+  .air-bell-head button, .air-compose-add, label.air-link { display: inline-flex; align-items: center; min-height: 44px; }
   /* iOS Safari zooms into a focused field under 16px (MEM-6). */
   .air .dir-search .twc-input, .air-compose-photos .twc-input, .air-compose-field { font-size: 16px; }
 
@@ -521,7 +519,7 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-map-pop small { font-size: 12px; line-height: 1.35; }
   .air-map-pop :is(b, small) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
   .air-map-ctrls, .air-map-ctrls > div { flex-direction: row; }
-  .air-map-ctrls button + button { border-top: 0; border-left: 1px solid var(--bl-air-navy); }
+  .air-map-ctrls .air-icon-btn + .air-icon-btn { border-top: 0; border-left: 1px solid var(--bl-air-navy); }
 
   /* One line at the top of a list of rows, not the rule and the first row's hairline. */
   .air-rule > .air-mrow:first-child { border-top: 0; }
@@ -567,7 +565,7 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-ask { gap: 6px; max-width: none; }
   .air-ask > .air-lbl { margin-bottom: 0; }
   .air-ask > p { margin-top: 0; }
-  .air-ask > .air-pick { margin-block: -6px -10px; }
+  .air-ask > div > .air-pick { margin-block: -6px -10px; }
   .air-lexicon fieldset { gap: 20px; }
   .air-lexicon > fieldset { gap: 28px; }
   .air-folds { gap: 0; border-bottom: 1px solid var(--bl-air-line); }

@@ -5,11 +5,10 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { LOCKUP, cn } from "@/index";
-import { Avatar, Flag, menuRowClass, NavLink, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
+import { Avatar, Flag, FormAlert, Icon, Img, menuRowClass, NavLink, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
 import { AppFooter } from "@/app/layout/AppLayout";
 import { accountItems, useActiveSection } from "@/app/layout/shell-nav";
 import { ring } from "@/app/layout/app-classes";
-import { Icon } from "@/app/layout/icons";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
@@ -44,7 +43,7 @@ export function AirShell({ page = "/account", admin, declined = false, name, ava
       <ConfirmHost />
       <header className="air-top">
         <Link to="/" aria-label="The Women’s Collective home" className={cn("air-brand", ring)}>
-          <img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" />
+          <Img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" />
         </Link>
         <nav aria-label="Members" className="air-nav">
           {NAV.filter((l) => l.to !== "/directory" || flag).map((l) => (
@@ -59,7 +58,7 @@ export function AirShell({ page = "/account", admin, declined = false, name, ava
           />
         </div>
       </header>
-      {error && <p role="alert" className="mx-4 mb-3 px-4 py-3 text-sm text-danger shadow-[inset_0_0_0_1.5px_currentColor] lg:mx-10">{error}</p>}
+      {error && <FormAlert className="mx-4 mb-3 lg:mx-10">{error}</FormAlert>}
       {children}
       <AppFooter />
     </div>

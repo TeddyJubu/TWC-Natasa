@@ -1,15 +1,11 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { cn } from "@/index";
 import type { Neighborhood } from "@/features/neighborhoods/queries";
 import { toneFor } from "@/features/neighborhoods/tone";
 import { eventsQuery, plansQuery, type EventRow, type MemberPlan } from "@/features/events/queries";
 import { usePlanChange, type PlanChange } from "@/features/events/mutations";
 import { eventWhen } from "@/features/events/format";
-import { ring, secondaryButton } from "@/app/layout/app-classes";
-import { Chip, EmptySlot, InlineError, Letter, TicketDate } from "@/app/layout/app-ui";
-import { Icon } from "@/app/layout/icons";
+import { Button, buttonClass, Chip, DateBlock, Empty, FormAlert, Icon, LoadError, Section, TextButton, TextLink } from "@/ui";
 import { placeName } from "@/app/canvas/program";
 import { OutsideRsvpLink } from "@/features/cal/ui";
 import { errorMessage, hoodStyle } from "./helpers";
@@ -18,9 +14,9 @@ import { Locked } from "./shared";
 /** Upcoming events with her answers; applicants see what unlocks. */
 export function GatheringsList({ userId, approved, applied, declined, hoodList }: { userId: string; approved: boolean; applied: boolean; declined: boolean; hoodList: Neighborhood[] }) {
   return (
-    <Letter id="events" title="Events" subtitle={declined ? "For members of the collective" : "Save your seat at what’s coming up"}>
+    <Section id="events" title="Events" subtitle={declined ? "For members of the collective" : "Save your seat at what’s coming up"}>
       {approved ? <Events userId={userId} hoodList={hoodList} /> : <Locked applied={applied} declined={declined} />}
-    </Letter>
+    </Section>
   );
 }
 
@@ -41,7 +37,7 @@ function Events({ userId, hoodList }: { userId: string; hoodList: Neighborhood[]
     <Ticket
       key={ev.id} ev={ev} plan={plans.get(ev.id)} color={toneFor(ev.neighborhood, hoodList)?.color}
       // Until her answers are in, nothing offers a seat she may already hold.
-      ready={plansState.isSuccess} busy={change.isPending} onChange={(c) => change.mutate(c)}
+      ready={plansState.isSuccess} busy={change.isPending} sending={change.isPending && change.variables?.eventId === ev.id} onChange={(c) => change.mutate(c)}
       // Under "Your plans" and "Coming up" (h3) when she has plans; otherwise straight under the card's h2.
       heading={mine.length > 0 ? "h4" : "h3"}
     />
@@ -50,14 +46,14 @@ function Events({ userId, hoodList }: { userId: string; hoodList: Neighborhood[]
   return (
     <>
       {(eventsState.isError || plansState.isError) && (
-        <InlineError
+        <LoadError
           message="We couldn’t load upcoming events."
           onRetry={() => Promise.all([eventsState, plansState].filter((s) => s.isError).map((s) => s.refetch()))}
         />
       )}
-      {change.isError && <p role="alert" className="pb-3 text-sm text-danger">{errorMessage(change.error)}</p>}
+      {change.isError && <FormAlert className="mb-3">{errorMessage(change.error)}</FormAlert>}
       {eventsState.isSuccess && events.length === 0 && (
-        <EmptySlot icon="calendar-days"><p>No events on the calendar yet. We’ll post the next one here.</p></EmptySlot>
+        <Empty icon="calendar-days">No events on the calendar yet. We’ll post the next one here.</Empty>
       )}
       {mine.length > 0 && (
         <>
@@ -75,11 +71,11 @@ function Events({ userId, hoodList }: { userId: string; hoodList: Neighborhood[]
   );
 }
 
-function Ticket({ ev, plan, color, ready, busy, onChange, heading: H }: {
-  ev: EventRow; plan?: MemberPlan; color?: string; ready: boolean; busy: boolean; onChange: (change: PlanChange) => void; heading: "h3" | "h4";
+/** `busy` while any answer is on its way (one at a time); `sending` while it is this event's, which its button shows. */
+function Ticket({ ev, plan, color, ready, busy, sending, onChange, heading: H }: {
+  ev: EventRow; plan?: MemberPlan; color?: string; ready: boolean; busy: boolean; sending: boolean; onChange: (change: PlanChange) => void; heading: "h3" | "h4";
 }) {
   const when = eventWhen(ev.starts_at);
-  const quiet = cn("air-link", ring);
   const going = plan?.status === "GOING";
   const maybe = plan?.status === "MAYBE";
   const waiting = !!plan?.waitlisted && !going;
@@ -92,29 +88,30 @@ function Ticket({ ev, plan, color, ready, busy, onChange, heading: H }: {
     { key: "time", part: when.time },
   ];
   const named = (verb: string, prep: string) => <>{verb}<span className="sr-only"> {prep} {ev.title}</span></>;
+  // The pressed one turns while her answer is sent; the rest wait, unpressable, until it lands.
   const seat = (label: string) => (
-    <button type="button" disabled={busy || !ready} onClick={() => onChange({ eventId: ev.id, going: true })} className={cn(secondaryButton, "shrink-0")}>
+    <Button variant="outline" size="compact" className="shrink-0" disabled={(busy && !sending) || !ready} busy={sending} onClick={() => onChange({ eventId: ev.id, going: true })}>
       {named(label, "at")}
-    </button>
+    </Button>
   );
   const joinWaitlist = (label: string) => (
-    <button type="button" disabled={busy || !ready} onClick={() => onChange({ eventId: ev.id, waitlist: true })} className={cn(secondaryButton, "shrink-0")}>
+    <Button variant="outline" size="compact" className="shrink-0" disabled={(busy && !sending) || !ready} busy={sending} onClick={() => onChange({ eventId: ev.id, waitlist: true })}>
       {named(label, "for")}
-    </button>
+    </Button>
   );
   const cantMake = (
-    <button type="button" disabled={busy} onClick={() => onChange({ eventId: ev.id, going: false })} className={quiet}>
+    <TextButton look="tool" disabled={busy} onClick={() => onChange({ eventId: ev.id, going: false })}>
       {named("Can’t make it", "to")}
-    </button>
+    </TextButton>
   );
 
   return (
     <li className="air-ticket">
-      <TicketDate when={when} />
+      <DateBlock when={when} />
       <div className="air-t-body">
         {/* The event page takes a slug or a uid, so a row without a slug still opens its page. */}
         <H>
-          <Link to="/events/$slug" params={{ slug: ev.slug || ev.id }} className={cn("twc-hit inline-block no-underline hover:underline", ring)}>{ev.title}</Link>
+          <TextLink look="quiet" to="/events/$slug" params={{ slug: ev.slug || ev.id }} className="twc-hit inline-block">{ev.title}</TextLink>
         </H>
         <p className="air-meta">
           <Icon name="map-pin" />
@@ -127,18 +124,19 @@ function Ticket({ ev, plan, color, ready, busy, onChange, heading: H }: {
           {/* Her answer is a state with a quiet way out; an invitation is the only button with a border. */}
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
             {ev.rsvp && !ev.ticketed ? (
-              <OutsideRsvpLink rsvp={ev.rsvp} title={ev.title} className={cn(secondaryButton, "shrink-0")} />
+              <OutsideRsvpLink rsvp={ev.rsvp} title={ev.title} className={buttonClass({ variant: "outline", size: "compact" }, "shrink-0")} />
             ) : going ? (
               <>
-                <span className="air-btn air-btn--navy air-btn--sm cursor-default"><Icon name="check" />You’re going</span>
+                {/* A state, not a button: drawn as the ink pill it answered with, and deaf to the pointer. */}
+                <span className={buttonClass({ size: "compact" }, "pointer-events-none")}><Icon name="check" />You’re going</span>
                 {cantMake}
               </>
             ) : waiting ? (
               <>
                 <Chip tone="pending">On the waitlist</Chip>
-                <button type="button" disabled={busy} onClick={() => onChange({ eventId: ev.id, waitlist: false })} className={quiet}>
+                <TextButton look="tool" disabled={busy} onClick={() => onChange({ eventId: ev.id, waitlist: false })}>
                   {named("Leave the waitlist", "for")}
-                </button>
+                </TextButton>
               </>
             ) : maybe ? (
               <>
