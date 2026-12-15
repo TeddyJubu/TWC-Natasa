@@ -4,8 +4,8 @@
 // page, and the canvas footer. The admin pages keep AppShell's sidebar.
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
-import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { LOCKUP, cn } from "@/index";
+import { Avatar, Flag, menuRowClass, NavLink, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
 import { AppFooter } from "@/app/layout/AppLayout";
 import { accountItems, useActiveSection } from "@/app/layout/shell-nav";
 import { ring } from "@/app/layout/app-classes";
@@ -13,7 +13,6 @@ import { Icon } from "@/app/layout/icons";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
-import { Avatar, Flag, NavLink } from "@/ui";
 import { NotificationBell } from "@/features/notifications/Bell";
 
 /** The signed-in pages on this frame. */
@@ -83,27 +82,27 @@ function AccountMenu({ page, admin, declined, active, name, avatar, flag, onSign
         <Avatar name={name} src={avatar} />
         {flag && <Flag aria-hidden>{flag}</Flag>}
       </PopoverTrigger>
-      <PopoverContent keepMounted side="bottom" align="end" sideOffset={8} className="air-menu">
+      <PopoverPanel keepMounted className="air-menu">
       <nav aria-label="My account">
         <ul>
           {accountItems(declined).map((item) => (
             <li key={item.hash}>
               {page === "/account" ? (
-                <a href={`#${item.hash}`} aria-current={item.hash === active ? "location" : undefined} onClick={close} className={ring}>
+                <a href={`#${item.hash}`} aria-current={item.hash === active ? "location" : undefined} onClick={close} className={menuRowClass()}>
                   <Icon name={item.icon} className="size-4" />{item.label}
                 </a>
               ) : (
-                <Link to="/account" hash={item.hash} onClick={close} className={ring}><Icon name={item.icon} className="size-4" />{item.label}</Link>
+                <Link to="/account" hash={item.hash} onClick={close} className={menuRowClass()}><Icon name={item.icon} className="size-4" />{item.label}</Link>
               )}
             </li>
           ))}
-          <li><Link to="/account/notifications" aria-current={page === "/account/notifications" ? "page" : undefined} onClick={close} className={ring}><Icon name="mail" className="size-4" />Notifications</Link></li>
+          <li><Link to="/account/notifications" aria-current={page === "/account/notifications" ? "page" : undefined} onClick={close} className={menuRowClass()}><Icon name="mail" className="size-4" />Notifications</Link></li>
           {/* UX only: /admin's guard and every admin server function check again. */}
-          {admin && <li><Link to="/admin" onClick={close} className={ring}><Icon name="shield-check" className="size-4" />Admin</Link></li>}
-          <li><button type="button" onClick={() => { close(); onSignOut(); }} className={ring}><Icon name="log-out" className="size-4" />Sign out</button></li>
+          {admin && <li><Link to="/admin" onClick={close} className={menuRowClass()}><Icon name="shield-check" className="size-4" />Admin</Link></li>}
+          <li><button type="button" onClick={() => { close(); onSignOut(); }} className={menuRowClass()}><Icon name="log-out" className="size-4" />Sign out</button></li>
         </ul>
       </nav>
-      </PopoverContent>
+      </PopoverPanel>
     </div>
     </Popover>
   );

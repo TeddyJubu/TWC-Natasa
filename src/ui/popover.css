@@ -1,0 +1,15 @@
+/* Popover and Menu panels (src/ui/popover.tsx, src/ui/menu.tsx): they grow out of the button that opened them
+   (ui-sdk's --transform-origin), and leave faster than they came. */
+@layer components {
+.ui-popover {
+  max-height: var(--available-height, calc(100dvh - 16px)); overflow-y: auto; overscroll-behavior: contain; border-radius: var(--ui-radius-panel);
+  background: var(--color-sb-paper); color: var(--color-sb-ink); font-family: var(--font-sans);
+  box-shadow: 0 0 0 var(--ui-border) var(--color-sb-ink), var(--ui-shadow-panel);
+  transform-origin: var(--transform-origin); transition: opacity var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur-fast) var(--ui-ease);
+}
+.ui-popover--soft { border-radius: 8px; box-shadow: 0 18px 40px -18px rgb(21 20 20 / 0.45), inset 0 0 0 1px rgb(21 20 20 / 0.16); }
+.ui-popover[data-starting-style] { opacity: 0; scale: 0.94; }
+.ui-popover[data-ending-style] { opacity: 0; scale: 0.97; transition-duration: var(--ui-dur-press); transition-timing-function: var(--ui-ease-exit); }
+@media (prefers-reduced-motion: reduce) { .ui-popover.ui-popover { transition: opacity var(--ui-dur-press) linear; scale: none; } }
+@media (forced-colors: active) { .ui-popover { border: 2px solid CanvasText; } }
+}

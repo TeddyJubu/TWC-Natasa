@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { CopyButton } from "@/ui";
 import { cn } from "@/index";
 import { fieldClass, mainButton, secondaryButton } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
@@ -18,7 +19,6 @@ export function CalendarFeed({ userId }: { userId: string }) {
   const state = useQuery(calendarFeedQuery(userId));
   const mint = useMintCalendarFeed(userId);
   const off = useTurnOffCalendarFeed(userId);
-  const [copied, setCopied] = React.useState(false);
   const inputId = React.useId();
   const busy = mint.isPending || off.isPending;
   const url = mint.data?.url;
@@ -26,13 +26,12 @@ export function CalendarFeed({ userId }: { userId: string }) {
 
   const renew = async () => {
     if (on && !(await askConfirm("Get a new link? Your old link stops working at once, so every calendar subscribed to it stops updating.", "Get a new link"))) return;
-    setCopied(false); off.reset(); mint.mutate();
+    off.reset(); mint.mutate();
   };
   const turnOff = async () => {
     if (!(await askConfirm("Turn off your calendar link? It stops working at once, and members’ events stop updating in every calendar subscribed to it.", "Turn off", true))) return;
-    setCopied(false); mint.reset(); off.mutate();
+    mint.reset(); off.mutate();
   };
-  const copy = (value: string) => navigator.clipboard?.writeText(value).then(() => setCopied(true), () => setCopied(false));
 
   return (
     <div className="flex flex-col gap-4 text-[14px]/[1.55] text-ink">
@@ -47,9 +46,8 @@ export function CalendarFeed({ userId }: { userId: string }) {
           <label htmlFor={inputId} className="air-lbl mb-0">Your private link — shown once, so add it now</label>
           <div className="flex gap-2">
             <input id={inputId} readOnly value={url} className={cn(fieldClass, "min-w-0 flex-1")} onFocus={(e) => e.currentTarget.select()} />
-            <button type="button" className={secondaryButton} onClick={() => void copy(url)}>Copy</button>
+            <CopyButton key={url} value={url}>Copy</CopyButton>
           </div>
-          {copied && <p role="status" className="text-[13px] text-app-muted">Copied</p>}
           <div className="flex flex-wrap gap-3">
             <a className={mainButton} href={subscribeLinks(url).google} target="_blank" rel="noopener noreferrer">
               Google Calendar<span className="sr-only"> (opens in a new tab)</span>

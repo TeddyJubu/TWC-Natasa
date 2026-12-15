@@ -5,25 +5,13 @@
    Instrument Serif titles over Archivo text. The `air-*` class and token names are
    historical (the airmail look they once drew is gone); `.air` sits on every internal page root next to `app-ground`
    and re-points the shell's tokens at the kit, so shared controls follow. Light only. Shared section pieces
-   (`twc-phd`, `twc-c-*`, `twc-toast`) are in twc-sections.css. */
+   (`twc-phd`, `twc-c-*`) are in twc-sections.css. */
 @layer components {
 /* ---- Base ---- */
 .app-ground { background: var(--color-app-ground); accent-color: var(--color-ink); scrollbar-color: color-mix(in srgb, var(--color-ink) 25%, transparent) transparent; }
 .app-ground aside { scrollbar-width: thin; }
 .app-ground ::selection { background: var(--color-sb-lime); color: var(--color-sb-ink); }
 .app-ground .twc-chip { font: 500 12px/18px var(--font-sans); letter-spacing: 0; text-transform: none; }
-/* A form editor's save bar (form-bar.ts): it sticks to the window's foot from lg. Below lg, where a form is long and the screen
-   short, it rests at the form's end and floats, clear of the foot by its shadow, only while it has something to say. */
-.air-formbar { position: sticky; bottom: 0; z-index: 10; }
-html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h, 160px); }
-@media (width < 64rem) {
-  .air-formbar:not([data-floats]) { position: static; }
-  .air-formbar[data-floats] { bottom: 12px; box-shadow: var(--bl-air-shadow-menu); }
-}
-/* /account's save bar: out of sight (and inert) until there is something to save, then it rises into place. */
-.app-savebar { transition: opacity var(--twc-tabs-dur) var(--twc-ease), translate var(--twc-tabs-dur) var(--twc-ease), visibility var(--twc-tabs-dur); }
-.app-savebar[inert] { visibility: hidden; opacity: 0; translate: 0 12px; }
-
 
 /* Click feedback on an app-shell button (sparkles.ts): the canvas like-burst's dots, a few px out, then gone. */
 .twc-spark {
@@ -103,22 +91,15 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
   .air-nav > a:first-child { justify-content: flex-start; }
 }
 .air-me { position: relative; }
+.air-menu { min-width: 240px; }
 .air-me-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; border-radius: var(--twc-radius-pill); }
 .air-me-btn .ui-avatar { transition: box-shadow var(--twc-press-dur) var(--twc-ease); }
 .air-me-btn:hover .ui-avatar, .air-me[data-open] .ui-avatar { box-shadow: 0 0 0 1.5px var(--color-sb-ground), 0 0 0 3px var(--bl-air-navy); }
-/* Menus: a square white panel with a 1.5px ink edge and the canvas's hard shadow; items on hairlines, ink when here.
-   It and the bell's panel are at most the room under their button (ui-sdk's --available-height), and scroll past that. */
-.air-menu { max-height: var(--available-height, calc(100dvh - 16px)); overflow-y: auto; overscroll-behavior: contain; background: var(--bl-air-paper); box-shadow: var(--bl-air-shadow-menu); }
-.air-menu ul { display: grid; min-width: 240px; }
-.air-menu li + li { border-top: 1px solid var(--bl-air-rule); }
-.air-menu :is(a, button) { display: flex; width: 100%; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px; font-size: 14px; font-weight: 500; transition: background-color var(--twc-press-dur); }
-.air-menu :is(a, button):hover { background: var(--bl-air-tint); }
-.air-menu a[aria-current] { background: var(--bl-air-navy); color: var(--bl-air-paper); font-weight: 600; }
 /* The bell (TWCN-19): a round button with her unread count, and a popover of her newest notifications. */
 .air-bell { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--bl-air-navy); transition: background-color var(--twc-press-dur); }
 .air-bell:hover, .air-bell[aria-expanded="true"] { background: var(--bl-air-tint); }
-.air-bell-count { position: absolute; top: 4px; left: 22px; }
-.air-bell-panel { z-index: 50; width: min(360px, calc(100vw - 24px)); max-height: var(--available-height, calc(100dvh - 16px)); background: var(--bl-air-paper); color: var(--bl-air-navy); box-shadow: var(--bl-air-shadow-menu); }
+.air-bell-count { position: absolute; top: 4px; left: 22px; } /* the library's Count (src/ui/chip.tsx), pinned to the bell's corner */
+.air-bell-panel { width: min(360px, calc(100vw - 24px)); }
 .air-bell-panel:popover-open { display: flex; flex-direction: column; }
 .air-bell-head { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--bl-air-rule); }
 .air-bell-panel ul { min-height: 0; max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
@@ -189,13 +170,6 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
 .air-t-body .air-meta svg { width: 14px; height: 14px; margin-top: 2px; }
 .air-t-row { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-top: 12px; }
 
-
-/* The save bar: white over a hairline ink edge, the canvas's hard shadow, while there is something to say */
-.air-savebar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding: 12px 14px; background: var(--bl-air-paper); box-shadow: var(--bl-air-shadow-menu); }
-.air-saved { display: flex; align-items: center; gap: 10px; margin-right: auto; padding-left: 4px; font-size: 14px; font-weight: 600; }
-.air-saved i { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--color-sb-lime); color: var(--bl-air-navy); }
-.air-saved i.air-saved--dirty { background: var(--color-sb-band-butter); }
-.air-saved svg { width: 12px; height: 12px; }
 
 /* Where you belong: the neighborhood map in a 1.5px ink frame, and the home-post column */
 .air-where { display: grid; gap: 24px; }
@@ -392,14 +366,14 @@ a.air-entry-name:hover { text-decoration: underline; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-savebar, .air-act, .air-menu a, .air-bell, .air-bell-panel a, .air-me-btn, .air-me-chev, .air-phead-av img { transition: none; }
+  .air-act, .air-bell, .air-bell-panel a, .air-me-btn, .air-me-chev, .air-phead-av img { transition: none; }
   .air-map-pulse { animation: none; opacity: 0.6; }
   .air-act.is-popping svg, .air-like-dots i { animation: none; }
   .air-like-dots { display: none; }
   .twc-spark { display: none; }
 }
 /* ---- /directory: the canvas's directory() — search, constellation select and neighborhood pills over the Lexicon
-   grid, the constellation map beside it (sticky from 901px; below it on anything narrower, so the people come first), and the dialog a star opens her card in (`.dprof-dialog`). ---- */
+   grid, the constellation map beside it (sticky from 901px; below it on anything narrower, so the people come first), and the dialog a star opens her card in (`CardDialog`). ---- */
 .dir-cols { display: grid; gap: var(--twc-space-40); align-items: start; }
 @media (min-width: 901px) { .dir-cols { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
 .dir-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: var(--twc-space-24); }
@@ -415,9 +389,6 @@ a.air-entry-name:hover { text-decoration: underline; }
 .dir-tomap { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 44px; min-height: 44px; color: var(--bl-air-navy); }
 @media (min-width: 901px) { .dir-tomap { display: none; } }
 
-.dprof-dialog { max-width: none; max-height: none; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: transparent; overflow-y: auto; }
-.dprof-dialog::backdrop { background: rgb(17 17 17 / 0.45); }
-.dprof-center { display: grid; place-items: center; min-height: 100%; padding: 32px 16px; }
 
 /* The map (canvas .twc-map.dmap-wrap): a framed sheet on the hard ink shadow; every colour is a class. */
 .dmap-wrap { margin: 0; padding: 10px; border: 1.5px solid var(--bl-air-navy); background: #fbf8ef; box-shadow: 6px 6px 0 var(--bl-air-navy); }
@@ -551,13 +522,6 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-map-ctrls, .air-map-ctrls > div { flex-direction: row; }
   .air-map-ctrls button + button { border-top: 0; border-left: 1px solid var(--bl-air-navy); }
 
-  /* The save bar: what happened and Discard on one line, Preview and Save sharing the one under it, at 320px too.
-     Out of sight it takes no room at the page's foot. */
-  .air-savebar { gap: 8px; }
-  .air-saved { flex: 1 0 calc(100% - 80px); padding-left: 0; }
-  .app-savebar[inert] { position: absolute; inset: auto 0 0; }
-  .air-savebar .air-btn { flex: 1 1 auto; padding-inline: 10px; }
-
   /* One line at the top of a list of rows, not the rule and the first row's hairline. */
   .air-rule > .air-mrow:first-child { border-top: 0; }
 
@@ -621,9 +585,6 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-notify[data-required] > .air-notify-txt > :first-child { grid-area: 1 / 1; }
   .air-notify[data-required] > .air-notify-set > :first-child { grid-area: 1 / 2; }
 }
-/* ui-sdk popups on the internal pages (unlayered, so they beat the design system's utilities): square, a 1.5px ink
-   edge and the canvas's hard shadow. */
-.air [data-slot="alert-dialog-content"], .air [data-slot="dialog-content"]:not(.dprof-dialog) { border: 0; border-radius: 0; background: var(--bl-air-paper); color: var(--bl-air-navy); box-shadow: var(--bl-air-shadow-menu); }
 /* Every display face on the internal pages is the canvas's serif (unlayered, so it beats a `font-display` utility and
    its weight utilities: Instrument Serif has one weight). */
 .air .font-display { font-family: var(--font-serif); font-weight: 400; font-stretch: normal; letter-spacing: -0.01em; }

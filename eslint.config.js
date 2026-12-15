@@ -4,6 +4,15 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
+const designSystemBarrel = {
+  group: ["@/design-system", "@/design-system/**", "**/design-system/**"],
+  message: "Do not deep-import design-system internals; import from '@/index' (the barrel). Non-API assets belong outside src/design-system.",
+};
+const overlaysFromUi = {
+  group: ["dialog", "alert-dialog", "drawer", "popover", "menu"].map((part) => `@ui-sdk/react/${part}`),
+  message: "Use Dialog, ConfirmDialog, Drawer, Popover or Menu from '@/ui' (docs/agents/components.md): one look and one way to open and close.",
+};
+
 export default tseslint.config(
   {
     // Generated files are never hand-edited, so they aren't linted: TanStack Router's routeTree.gen.ts.
@@ -95,19 +104,11 @@ export default tseslint.config(
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/design-system/**", "src/index.ts"],
-    rules: {
-      "no-restricted-imports": [
-        "error",
-        {
-          patterns: [
-            {
-              group: ["@/design-system", "@/design-system/**", "**/design-system/**"],
-              message:
-                "Do not deep-import design-system internals; import from '@/index' (the barrel). Non-API assets belong outside src/design-system.",
-            },
-          ],
-        },
-      ],
-    },
+    rules: { "no-restricted-imports": ["error", { patterns: [designSystemBarrel, overlaysFromUi] }] },
+  },
+  // The library itself draws them, and confirm.ts opens the shell's one ConfirmHost from anywhere.
+  {
+    files: ["src/ui/**/*.{ts,tsx}", "src/app/layout/confirm.ts"],
+    rules: { "no-restricted-imports": ["error", { patterns: [designSystemBarrel] }] },
   },
 );

@@ -3,10 +3,10 @@
 // address) and logs the referral. Who may introduce whom is the server's to decide (introductions.server.ts).
 import * as React from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
-import { cn, SelectControl } from "@/index";
-import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { SelectControl } from "@/index";
+import { fieldClass } from "@/app/layout/app-classes";
 import { useFocusLanding } from "@/app/layout/focus-landing";
+import { Button, Dialog, DialogClose, DialogPresence } from "@/ui";
 import { introduceFn, introductionChoicesFn } from "./fns";
 
 const NOTE_MAX = 280;
@@ -20,8 +20,8 @@ export function IntroduceButton({ member, className }: {
   const [open, setOpen] = React.useState(false);
   return (
     <>
-      <button type="button" className={cn(secondaryButton, className)} onClick={() => setOpen(true)}>Introduce me</button>
-      {open && <IntroduceDialog member={member} onClose={() => setOpen(false)} />}
+      <Button variant="outline" size="compact" className={className} onClick={() => setOpen(true)}>Introduce me</Button>
+      <DialogPresence when={open}>{() => <IntroduceDialog member={member} onClose={() => setOpen(false)} />}</DialogPresence>
     </>
   );
 }
@@ -51,47 +51,43 @@ function IntroduceDialog({ member, onClose }: { member: { name: string; catalogu
   const land = useFocusLanding();
   const done = React.useRef<HTMLButtonElement>(null);
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent ref={content} initialFocus={() => picker() ?? content.current} className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(520px,calc(100vw-32px))] overflow-y-auto rounded-lg bg-sb-paper p-6 text-left text-sb-ink shadow-xl backdrop:bg-black/50">
-        <DialogTitle className="font-serif text-3xl">Introduce {first(member.name)}</DialogTitle>
-        {send.isSuccess ? (
-          <>
-            <p role="status" className="mt-3 text-[15px]/[1.5]">
-              Sent. We emailed {first(member.name)} and {chosen ? first(chosen.name) : "her"} with {note.trim() ? "your note and " : ""}links to each other’s profiles. Their addresses stay private.
-            </p>
-            <div className="mt-6 flex justify-end"><DialogClose ref={done} className={primaryButton}>Done</DialogClose></div>
-          </>
-        ) : (
-          <form
-            className="mt-3 grid gap-4"
-            onSubmit={(e) => { e.preventDefault(); if (to) send.mutate(undefined, { onSuccess: () => land(() => done.current) }); }}
-          >
-            <DialogDescription className="text-[15px]/[1.5] text-app-muted">
-              We’ll email them both links to each other’s profiles, with your note if you add one. Neither sees the other’s email address.
-            </DialogDescription>
-            <div className="grid gap-1.5">
-              <label htmlFor={ids.to} className="air-lbl">Introduce her to</label>
-              <SelectControl id={ids.to} value={to} onValueChange={setTo} required className={fieldClass} disabled={!others.data}>
-                <option value="">{others.isError ? "We couldn’t load the directory" : others.data ? "Choose a member" : "Loading…"}</option>
-                {pick.map((m) => <option key={m.catalogueNumber} value={String(m.catalogueNumber)}>{[m.name, m.business].filter(Boolean).join(" · ")}</option>)}
-              </SelectControl>
-            </div>
-            <div className="grid gap-1.5">
-              <label htmlFor={ids.note} className="air-lbl">Why they should meet (optional)</label>
-              <textarea
-                id={ids.note} value={note} maxLength={NOTE_MAX} rows={3} aria-describedby={ids.count} className={fieldClass}
-                onChange={(e) => setNote(e.currentTarget.value)}
-              />
-              <p id={ids.count} className="text-right text-xs text-app-muted tabular-nums">{[...note].length} of {NOTE_MAX} characters</p>
-            </div>
-            {send.isError && <p role="alert" className="text-sm text-danger">{(send.error as Error).message || "We couldn’t send it. Please try again."}</p>}
-            <div className="flex flex-wrap justify-end gap-2.5">
-              <DialogClose className={secondaryButton}>Cancel</DialogClose>
-              <button type="submit" className={cn(primaryButton, ring)} disabled={!to || send.isPending}>{send.isPending ? "Sending…" : "Send introduction"}</button>
-            </div>
-          </form>
-        )}
-      </DialogContent>
+    <Dialog
+      ref={content} initialFocus={() => picker() ?? content.current} onClose={onClose} title={<>Introduce {first(member.name)}</>}
+      {...(!send.isSuccess && {
+        description: "We’ll email them both links to each other’s profiles, with your note if you add one. Neither sees the other’s email address.",
+        onSubmit: (e) => { e.preventDefault(); if (to && !send.isPending) send.mutate(undefined, { onSuccess: () => land(() => done.current) }); },
+      })}
+      error={send.isError && ((send.error as Error).message || "We couldn’t send it. Please try again.")}
+      footer={send.isSuccess ? <DialogClose ref={done} variant="primary">Done</DialogClose> : (
+        <>
+          <DialogClose>Cancel</DialogClose>
+          <Button type="submit" size="compact" busy={send.isPending} busyLabel="Sending…" disabled={!to}>Send introduction</Button>
+        </>
+      )}
+    >
+      {send.isSuccess ? (
+        <p role="status">
+          Sent. We emailed {first(member.name)} and {chosen ? first(chosen.name) : "her"} with {note.trim() ? "your note and " : ""}links to each other’s profiles. Their addresses stay private.
+        </p>
+      ) : (
+        <>
+          <div className="grid gap-1.5">
+            <label htmlFor={ids.to} className="air-lbl">Introduce her to</label>
+            <SelectControl id={ids.to} value={to} onValueChange={setTo} required className={fieldClass} disabled={!others.data}>
+              <option value="">{others.isError ? "We couldn’t load the directory" : others.data ? "Choose a member" : "Loading…"}</option>
+              {pick.map((m) => <option key={m.catalogueNumber} value={String(m.catalogueNumber)}>{[m.name, m.business].filter(Boolean).join(" · ")}</option>)}
+            </SelectControl>
+          </div>
+          <div className="grid gap-1.5">
+            <label htmlFor={ids.note} className="air-lbl">Why they should meet (optional)</label>
+            <textarea
+              id={ids.note} value={note} maxLength={NOTE_MAX} rows={3} aria-describedby={ids.count} className={fieldClass}
+              onChange={(e) => setNote(e.currentTarget.value)}
+            />
+            <p id={ids.count} className="text-right text-xs text-app-muted tabular-nums">{[...note].length} of {NOTE_MAX} characters</p>
+          </div>
+        </>
+      )}
     </Dialog>
   );
 }

@@ -8,8 +8,8 @@ import { calSlotsQuery, invalidateCal, manageBooking, sendBooking } from "./quer
 import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
 import { useVisitorLocale } from "./locale";
-import { AddToCalendar, ConfirmDialog, ErrorBanner, FormField, StatusBadge } from "./ui";
-import { ArrowButton, Chip, FilterPill } from "@/ui";
+import { ArrowButton, Chip, ConfirmDialog, FilterPill } from "@/ui";
+import { AddToCalendar, ErrorBanner, FormField, StatusBadge } from "./ui";
 
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
@@ -494,14 +494,13 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
       )}
       <ConfirmDialog
         open={confirmCancel} title="Cancel this booking?" confirmLabel="Cancel booking" cancelLabel="Keep it" danger busy={busy}
+        error={problem} // here, not on the page: the dialog covers the notice there
         onClose={() => { setProblem(""); setConfirmCancel(false); }}
         onConfirm={() => void run({ action: "cancel", reason }, () => { setConfirmCancel(false); setDone("Your booking is cancelled."); onChanged(); })}
       >
         <FormField label="Reason (optional)">
           {(p) => <textarea {...p} className="twc-input" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />}
         </FormField>
-        {/* Here, not on the page: the dialog covers the notice there. */}
-        {problem && <p role="alert" className="twc-error">{problem}</p>}
       </ConfirmDialog>
     </div>
   );

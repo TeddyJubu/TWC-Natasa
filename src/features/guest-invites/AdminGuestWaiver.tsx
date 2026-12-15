@@ -3,6 +3,7 @@
 // empty, Bring a guest is off everywhere and says nothing; emptying it asks first.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { DoneNote } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { Card, InlineError } from "@/app/layout/app-ui";
@@ -60,7 +61,7 @@ function WaiverForm({ saved, save }: { saved: { body: string; invited: number; a
       <p className={meta}>A guest who has already accepted keeps the words she accepted. Changing it asks anyone who opens her invitation to read the new one.</p>
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" disabled={!dirty || save.isPending} className={primaryButton}>{save.isPending ? "Saving…" : "Save waiver"}</button>
-        {save.isSuccess && !dirty && <p role="status" className={meta}>Saved</p>}
+        <DoneNote show={save.isSuccess && !dirty}>Saved</DoneNote>
         {save.isError && <p role="alert" className="text-sm">{errorMessage(save.error)}</p>}
       </div>
     </form>

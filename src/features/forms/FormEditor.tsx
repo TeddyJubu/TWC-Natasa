@@ -7,8 +7,8 @@ import { Switch, SwitchThumb } from "@ui-sdk/react/switch";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { cn, SelectControl } from "@/index";
-import { primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { useFormBar } from "@/app/layout/form-bar";
+import { Button, SaveBar } from "@/ui";
+import { ring } from "@/app/layout/app-classes";
 import { GrowText } from "@/app/layout/GrowText";
 import { Icon } from "@/app/layout/icons";
 import type { QuestionType } from "./schema";
@@ -64,8 +64,6 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
 
   // Leaving the page with unsaved words asks first: another page in the shell's dialog, the tab in the browser's.
   useUnsavedGuard(dirty, "this form’s name, intro, questions and thank-you");
-
-  const bar = useFormBar(dirty || !!busy || !!changed || !!error, !!saved);
 
   // A newly added question or choice gets focus.
   React.useEffect(() => {
@@ -206,21 +204,20 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
         </div>
       </div>
 
-      <div {...bar} className="air-formbar mt-5 flex flex-wrap items-center justify-between gap-3 bg-app p-2.5 shadow-[0_0_0_1.5px_var(--color-ink),6px_6px_0_var(--color-ink)] sm:p-3.5">
-        {changed || error
-          ? <p role="alert" className="max-w-[70ch] px-1.5 text-sm text-danger">{changed ? SHEET_CHANGED : error}</p>
-          : <p role="status" className="px-1.5 text-sm text-app-muted">{dirty ? "Unsaved changes" : saved ? "Saved. Visitors see this version now." : "No unsaved changes"}</p>}
-        <div className="flex flex-wrap gap-2.5">
-          {changed
-            ? <button type="button" className={primaryButton} disabled={busy} onClick={onLoadLatest}>Load the latest version</button>
-            : (
-              <>
-                {dirty && <button type="button" className={secondaryButton} disabled={busy} onClick={() => setValues(initial)}>Discard changes</button>}
-                <button type="submit" className={primaryButton} disabled={busy || !dirty}>Save changes</button>
-              </>
-            )}
-        </div>
-      </div>
+      <SaveBar
+        className="mt-5" state={busy ? "saving" : changed || error ? "failed" : dirty ? "dirty" : saved ? "saved" : "rest"}
+        error={changed ? SHEET_CHANGED : error}
+        status={busy ? "Saving…" : dirty ? "Unsaved changes" : saved ? "Saved. Visitors see this version now." : "No unsaved changes"}
+      >
+        {changed
+          ? <Button size="compact" disabled={busy} onClick={onLoadLatest}>Load the latest version</Button>
+          : (
+            <>
+              {dirty && <Button variant="outline" size="compact" disabled={busy} onClick={() => setValues(initial)}>Discard changes</Button>}
+              <Button type="submit" size="compact" busy={busy} disabled={!dirty}>Save changes</Button>
+            </>
+          )}
+      </SaveBar>
     </form>
   );
 }

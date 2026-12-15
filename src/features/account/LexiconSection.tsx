@@ -5,8 +5,9 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { cn, SelectControl } from "@/index";
+import { Button, SaveBar } from "@/ui";
 import { EmptySlot, InlineError, Letter } from "@/app/layout/app-ui";
-import { fieldClass, mainButton, ring, secondaryButton } from "@/app/layout/app-classes";
+import { fieldClass, ring } from "@/app/layout/app-classes";
 import { LineField } from "@/app/layout/LineField";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -176,16 +177,18 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
 
       </fieldset>
       {(open || done) && (
-        <div className="air-savebar flex flex-wrap items-center gap-4">
-          {open && <button type="submit" disabled={!dirty || save.isPending} className={mainButton}>{save.isPending ? "Saving…" : "Save lexicon"}</button>}
+        <SaveBar
+          place="end" statusRef={savedNote} error={save.isError && errorMessage(save.error)}
+          state={save.isPending ? "saving" : save.isError ? "failed" : dirty ? "dirty" : "saved"}
+          status={save.isPending ? "Saving…" : dirty ? "Unsaved changes" : done ? "Saved." : undefined}
+        >
           {dirty && (
-            <button type="button" className={secondaryButton} onClick={() => { land(() => document.querySelector<HTMLElement>(`#${FORM} details:last-of-type > summary`)); save.reset(); setDraft(saved); }}>
+            <Button variant="outline" size="compact" onClick={() => { land(() => document.querySelector<HTMLElement>(`#${FORM} details:last-of-type > summary`)); save.reset(); setDraft(saved); }}>
               Discard
-            </button>
+            </Button>
           )}
-          {done && !dirty && <p ref={savedNote} role="status" tabIndex={-1} className={cn("rounded-sm text-sm", ring)}>Saved.</p>}
-          {save.isError && <p role="alert" className="w-full text-sm text-danger">{errorMessage(save.error)}</p>}
-        </div>
+          {open && <Button type="submit" disabled={!dirty} busy={save.isPending} busyLabel="Saving…">Save lexicon</Button>}
+        </SaveBar>
       )}
     </form>
   );

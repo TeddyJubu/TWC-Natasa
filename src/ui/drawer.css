@@ -1,0 +1,10 @@
+/* Drawer (src/ui/drawer.tsx): a white sheet the height of the window, ink down its open side. ui-sdk drives its `translate`
+   and the dimming's `opacity` (a swipe moves both), so neither is styled here; under reduced motion it fades instead. */
+@layer components {
+.ui-drawer-scrim { position: fixed; inset: 0; background: var(--ui-scrim); }
+.ui-drawer { display: flex; flex-direction: column; width: min(320px, 85vw); height: 100dvh; background: var(--color-sb-paper); color: var(--color-sb-ink); box-shadow: var(--ui-border) 0 0 var(--color-sb-ink); }
+.ui-drawer__head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 20px; border-bottom: 1px solid var(--color-sb-ink); }
+.ui-drawer__body { display: flex; flex-direction: column; padding-bottom: env(safe-area-inset-bottom, 0px); }
+.ui-drawer__body::before { border-top: 0; } /* the head has its own rule */
+@media (forced-colors: active) { .ui-drawer { border-right: 2px solid CanvasText; } }
+}

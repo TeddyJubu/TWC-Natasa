@@ -21,9 +21,8 @@ import {
   checkEvent, checkEventType, checkRsvp, EVENT_ACCESS, EVENT_ACCESS_LABEL, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
   type AdminBooking, type AdminCalEvent, type BookingStatusFilter, type EditableEventType, type EventAccess, type EventAccessKind, type EventMode, type EventTab, type EventVisibility, type RsvpPlace, type RsvpStatus,
 } from "./types";
-import { ConfirmDialog, FormField } from "./ui";
-import { useToast } from "./use-toast";
-import { type FilterOption, FilterPills, Pager, QueryGate, Table } from "@/ui";
+import { ConfirmDialog, type FilterOption, FilterPills, Pager, QueryGate, Table, useToast } from "@/ui";
+import { FormField } from "./ui";
 
 const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
@@ -79,7 +78,7 @@ export function PublicLinkCopy({ slug, title }: { slug: string; title?: string }
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/events/${encodeURIComponent(slug)}`);
-      toast("Link copied");
+      toast("Link copied", { done: true });
     } catch {
       toast("Couldn’t copy. The link is on the event’s public page.");
     }
@@ -321,7 +320,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         rsvpUrl: kept(v.rsvpUrl, sentD.current.rsvpUrl, saved.rsvp?.url ?? ""),
         lumaId: kept(v.lumaId, sentD.current.lumaId, saved.rsvp?.lumaId ?? ""),
       }));
-      toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved");
+      toast(saved.notified ? `Saved. Emailed the new details to ${saved.notified} ${saved.notified === 1 ? "person" : "people"}.` : "Saved", { done: true });
       // Saved: the new event's page is where its details are now, so nothing is left to ask about.
       if (!event) void navigate({ to: "/admin/events/$uid", params: { uid: saved.uid }, ignoreBlocker: caughtUp });
     },
@@ -558,20 +557,21 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
     onSuccess: async ({ notified }) => {
       await invalidateCal(queryClient);
       setOpen(false);
-      toast(notified ? `Cancelled. Emailed ${notified} ${notified === 1 ? "person" : "people"}.` : "Cancelled.");
+      toast(notified ? `Cancelled. Emailed ${notified} ${notified === 1 ? "person" : "people"}.` : "Cancelled.", { done: true });
     },
   });
-  if (event.status === "CANCELLED") return toastNode;
+  // Cancelled, the button goes; the dialog closes and the note stays.
+  const gone = event.status === "CANCELLED";
   const ended = Date.parse(event.endTime) <= Date.now();
   // Nobody going, maybe or waiting, and no ticket paid online: nobody to email, so no note and no promise of one (ADM-8).
   const nobody = event.goingCount + event.maybeCount + (event.waiting ?? 0) === 0 && !event.access?.online;
   const emails = !ended && !nobody;
   return (
     <>
-      <button type="button" className={cn(dangerButton, "air-btn--sm max-sm:bg-transparent max-sm:text-danger")} onClick={() => setOpen(true)}>Cancel event</button>
+      {!gone && <button type="button" className={cn(dangerButton, "air-btn--sm max-sm:bg-transparent max-sm:text-danger")} onClick={() => setOpen(true)}>Cancel event</button>}
       <ConfirmDialog
         form open={open} title={`Cancel ${event.title}?`} confirmLabel={emails ? "Cancel and email" : "Cancel event"} cancelLabel="Keep it" danger busy={cancel.isPending}
-        onClose={() => setOpen(false)} onConfirm={() => cancel.mutate()}
+        onClose={() => setOpen(false)} onConfirm={() => cancel.mutate()} error={cancel.isError && messageOf(cancel.error)}
       >
         <p>It stays on the calendar marked cancelled, and no one can RSVP. {event.goingCount} {event.goingCount === 1 ? "person is" : "people are"} going.</p>
         {event.rsvp && <p>Guests on {RSVP_PLACE_NAME[event.rsvp.place]} must be told there.</p>}
@@ -581,7 +581,6 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
             {(p) => <textarea {...p} className={fieldClass} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />}
           </FormField>
         )}
-        {cancel.isError && <p role="alert" className="twc-error">{messageOf(cancel.error)}</p>}
       </ConfirmDialog>
       {toastNode}
     </>
@@ -612,7 +611,7 @@ export function AddRsvpDialog({ event, business }: { event: AdminCalEvent; busin
   return (
     <>
       <button type="button" className={primaryButton} onClick={() => setOpen(true)}>Add an RSVP</button>
-      <ConfirmDialog form open={open} title="Add an RSVP" confirmLabel="Add RSVP" cancelLabel="Close" busy={add.isPending} onClose={() => setOpen(false)} onConfirm={submit}>
+      <ConfirmDialog form open={open} title="Add an RSVP" confirmLabel="Add RSVP" cancelLabel="Close" busy={add.isPending} error={add.isError && messageOf(add.error)} onClose={() => setOpen(false)} onConfirm={submit}>
         <p className="text-sm">An email that already answered is updated.</p>
         <FormField label="Name" required error={errors.name}>{(p) => <input {...p} className={fieldClass} value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} />}</FormField>
         <FormField label="Email" required error={errors.email}>{(p) => <input {...p} type="email" className={fieldClass} value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} />}</FormField>
@@ -621,7 +620,6 @@ export function AddRsvpDialog({ event, business }: { event: AdminCalEvent; busin
         </FormField>
         <FormField label="Guests" error={errors.plusOnes}>{(p) => <input {...p} type="number" min={0} max={MAX_PLUS_ONES} className={fieldClass} value={v.plusOnes} onChange={(e) => setV({ ...v, plusOnes: e.target.value })} />}</FormField>
         <FormField label="Note" error={errors.note}>{(p) => <textarea {...p} className={fieldClass} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} />}</FormField>
-        {add.isError && <p role="alert" className="twc-error">{messageOf(add.error)}</p>}
       </ConfirmDialog>
     </>
   );

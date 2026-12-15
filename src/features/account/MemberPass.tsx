@@ -1,8 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Dialog, DialogClose, DialogContent } from "@ui-sdk/react/dialog";
-import { cn } from "@/index";
-import { ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
+import { DialogClose, DialogShell } from "@/ui";
 import { LexiconCard } from "@/features/directory/LexiconCard";
 import { badgesOf } from "@/features/directory/lexicon-text";
 import { memberBadgesQuery } from "@/features/badges/queries";
@@ -43,18 +41,14 @@ export function PassDialog({ open, onClose, facts }: { open: boolean; onClose: (
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent aria-label={hasCard ? name : "Your directory card"} className="dprof-dialog">
-        <div className="dprof-center">
-          <div className="lex-dialog">
-            <DialogClose className={cn("lex-dialog-x", ring)} aria-label="Close your directory card">×</DialogClose>
-            {!hasCard ? <p className="lex-sheet p-6 text-sm">Your directory card is drawn once you’re welcomed in: your star number, your colour and your lexicon on its back.</p>
-              : card ? <LexiconCard card={card} headingLevel={2} badges={badgesOf(badges, card.key)} />
-              : page.isError ? <InlineError message="We couldn’t load your card." onRetry={() => page.refetch()} />
-              : <p role="status" className="lex-sheet p-6 text-sm">Loading your card…</p>}
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <DialogShell open={open} onClose={onClose} size="bare" label={hasCard ? name : "Your directory card"}>
+      <div className="lex-dialog">
+        <DialogClose bare className="lex-dialog-x" aria-label="Close your directory card">×</DialogClose>
+        {!hasCard ? <p className="lex-sheet p-6 text-sm">Your directory card is drawn once you’re welcomed in: your star number, your colour and your lexicon on its back.</p>
+          : card ? <LexiconCard card={card} headingLevel={2} badges={badgesOf(badges, card.key)} />
+          : page.isError ? <InlineError message="We couldn’t load your card." onRetry={() => page.refetch()} />
+          : <p role="status" className="lex-sheet p-6 text-sm">Loading your card…</p>}
+      </div>
+    </DialogShell>
   );
 }

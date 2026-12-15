@@ -2,14 +2,13 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
+import { BackLink, Changing, Chip, Empty, FilterPills, Img, ShowMore, Skeleton, useToast } from "@/ui";
 import { constellationName, eventField, placeName } from "@/app/canvas/program";
 import { Icon, JoinButton } from "@/app/layout/twc";
 import { isEnded, isFull, kindClass, locationKind, mapSearchUrl, spotsLeft, type GatheringsView } from "./event-state";
 import { ACCESS_TAG, RSVP_PLACE_NAME, type CalEvent, type EventMode } from "./types";
 import { CancelledBadge, CategoryChip, DateTimeText, EndedBadge, StatusBadge } from "./ui";
 import { linkIn } from "./link-in";
-import { useToast } from "./use-toast";
-import { BackLink, Changing, Chip, Empty, FilterPills, Img, ShowMore, Skeleton } from "@/ui";
 
 export function EventStatus({ event }: { event: CalEvent }) {
   if (event.status === "CANCELLED") return <CancelledBadge />;
@@ -342,7 +341,7 @@ export function ShareButton({ title, path }: { title: string; path: string }) {
     try {
       if (typeof navigator.share === "function") return await navigator.share({ title, url });
       await navigator.clipboard.writeText(url);
-      toast("Link copied");
+      toast("Link copied", { done: true });
     } catch (error) {
       if ((error as Error).name !== "AbortError") toast("Couldn’t copy the link. You can copy it from the address bar.");
     }

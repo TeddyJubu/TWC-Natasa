@@ -5,9 +5,9 @@ import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useQuery, type UseMutationResult } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn, constellationLogoSrcSet, SelectControl } from "@/index";
+import { Avatar, BackLink, Button, CopyButton, DialogPresence, Disclosure, DisclosureMark, DoneNote, FilterPills, QueryGate, SaveBar, Stat, Tab, Table, TabList, TabPanel, TabPanels, Tabs } from "@/ui";
 import { dangerButton, fieldClass, growField, linkClass, primaryButton, ring, rowDanger, secondaryButton } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, InlineError, MailTo, Toggle, type ChipTone } from "@/app/layout/app-ui";
-import { useFormBar } from "@/app/layout/form-bar";
 import { GrowText } from "@/app/layout/GrowText";
 import { Icon } from "@/app/layout/icons";
 import { useNarrow } from "@/app/layout/narrow";
@@ -68,7 +68,6 @@ import { adminFormResponsesQuery, useCreateAdminForm, useDeleteAdminForm, useDow
 import { BUILT_IN, BUILT_IN_INFO, COPY_FIELDS, COPY_MAX, LONG_TEXT, isCopyForm, type BuiltIn, type CopyForm } from "@/features/form-copy/manifest";
 import { adminFormCopyQuery, useSaveFormCopy } from "@/features/form-copy/queries";
 import { adminFormsStateQuery, useSetMembershipFormOpen } from "@/features/forms-state/queries";
-import { Avatar, BackLink, Disclosure, DisclosureMark, FilterPills, QueryGate, Stat, Tab, Table, TabList, TabPanel, TabPanels, Tabs } from "@/ui";
 
 const errorMessage = (error: unknown) =>
   (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
@@ -243,11 +242,15 @@ function Decisions<S extends string>({ current, options, subject, pending, onDec
         </button>
       ))}
       {children}
-      {declining && declineTo && (
-        <DeclineDialog
-          subject={subject} name={declineTo.name} email={declineTo.email} onClose={() => setDeclining(null)}
-          onDecline={(sendEmail) => { setDeclining(null); onDecide(declining, sendEmail); }}
-        />
+      {declineTo && (
+        <DialogPresence when={declining}>
+          {(decision) => (
+            <DeclineDialog
+              subject={subject} name={declineTo.name} email={declineTo.email} onClose={() => setDeclining(null)}
+              onDecline={(sendEmail) => { setDeclining(null); onDecide(decision, sendEmail); }}
+            />
+          )}
+        </DialogPresence>
       )}
     </div>
   );
@@ -987,7 +990,7 @@ function MemberDetails({ member, name, app, actions, reviews }: {
           </SelectControl>
           <button type="submit" className={secondaryButton} disabled={save.isPending || hood === (member.neighborhood ?? "")}>Save</button>
         </div>
-        {save.isSuccess && <p role="status" className={meta}>Saved</p>}
+        <DoneNote show={save.isSuccess}>Saved</DoneNote>
         <MutationError mutation={save} />
       </form>
       <p className={cn(meta, "border-t border-app-rule px-3.5 py-3.5")}>
@@ -1034,7 +1037,7 @@ function MemberTier({ member, name }: { member: AdminMember; name: string }) {
         <label className="air-pick flex items-center gap-2"><input type="checkbox" checked={member.founding} disabled={save.isPending} onChange={(e) => set({ founding: e.currentTarget.checked })} />Founding member</label>
         <label className="air-pick flex items-center gap-2"><input type="checkbox" checked={member.ambassador} disabled={save.isPending} onChange={(e) => set({ ambassador: e.currentTarget.checked })} />Ambassador</label>
       </div>
-      {save.isSuccess && <p role="status" className={meta}>Saved</p>}
+      <DoneNote show={save.isSuccess}>Saved</DoneNote>
       <MutationError mutation={save} />
       <AwardedBadges id={member.id} name={name} awarded={member.awarded ?? []} />
     </div>
@@ -1128,7 +1131,7 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
         </div>
         <p className={meta}>{registeredText(s.registeredBy2026)}</p>
       </form>
-      {save.isSuccess && <p role="status" className={meta}>Saved</p>}
+      <DoneNote show={save.isSuccess}>Saved</DoneNote>
       <MutationError mutation={save} />
       {s.payments && <MemberPayments id={id} name={name} s={s} />}
     </section>
@@ -1397,7 +1400,6 @@ function ReviewLink({ narrow, memberId, name, link, purpose = "review" }: { narr
   const revoke = useRevokeReviewLink(purpose);
   const words = LINK_WORDS[purpose];
   const inputId = `${purpose}-link-${memberId}`;
-  const [copied, setCopied] = React.useState(false);
   // Shown once: kept by member and purpose, so a row drawn again (a resize across 78rem) still shows it.
   const [kept, setShown] = useKept<typeof mint.data | null>(inputId, null);
   // Only while it is still her live link: one revoked or replaced since (Eve, another tab) is never offered again.
@@ -1405,7 +1407,6 @@ function ReviewLink({ narrow, memberId, name, link, purpose = "review" }: { narr
   const busy = mint.isPending || revoke.isPending;
   // Its name starts with the words it shows, so a voice command naming the button finds it (WCAG 2.5.3).
   const makeWords = link?.state === "active" ? words.again : words.make;
-  const copy = (url: string) => navigator.clipboard?.writeText(url).then(() => setCopied(true), () => setCopied(false));
   // In a stacked row a lone Make button joins the line of her other buttons, and what came of an old link goes under them.
   const alone = narrow && link?.state !== "active" && !shown && !mint.isError && !revoke.isError;
   return (
@@ -1413,7 +1414,7 @@ function ReviewLink({ narrow, memberId, name, link, purpose = "review" }: { narr
       {link && <p className={cn(meta, alone && "order-last basis-full")}>{LINK_STATE[link.state](link, words.kind)}</p>}
       <div className="flex flex-wrap gap-2.5">
         <button type="button" className={secondaryButton} aria-label={`${makeWords} for ${name}`} disabled={busy}
-          onClick={() => { setCopied(false); setShown(null); revoke.reset(); void mint.mutateAsync(memberId).then(setShown, () => undefined); }}>
+          onClick={() => { setShown(null); revoke.reset(); void mint.mutateAsync(memberId).then(setShown, () => undefined); }}>
           {makeWords}
         </button>
         {link?.state === "active" && (
@@ -1430,9 +1431,8 @@ function ReviewLink({ narrow, memberId, name, link, purpose = "review" }: { narr
           <label htmlFor={inputId} className={meta}>Shown once — copy it into your own message to {name}. Opens one time, until {formatDate(shown.expires_at)}.</label>
           <div className="flex gap-2">
             <input id={inputId} readOnly value={shown.url} className={cn(fieldClass, "min-w-0 flex-1")} onFocus={(e) => e.currentTarget.select()} />
-            <button type="button" className={secondaryButton} onClick={() => copy(shown.url)}>Copy</button>
+            <CopyButton key={shown.url} value={shown.url}>Copy</CopyButton>
           </div>
-          {copied && <p role="status" className={meta}>Copied</p>}
         </div>
       )}
     </div>
@@ -1510,19 +1510,9 @@ const formPath = (slug: string) => `/f/${slug}`;
 
 /** Copies a site link, then says so (or shows the link to copy by hand). */
 function CopyLink({ path }: { path: string }) {
-  const [state, setState] = React.useState<"idle" | "copied" | "failed">("idle");
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(new URL(path, window.location.origin).href);
-      setState("copied");
-    } catch {
-      setState("failed");
-    }
-  };
   return (
-    <span className="inline-flex flex-wrap items-center gap-2.5 max-sm:contents">
-      <button type="button" className={secondaryButton} onClick={() => void copy()}><Icon name="copy" className="size-4" />Copy link</button>
-      <span role="status" className="text-[13px] text-app-muted max-sm:col-span-full max-sm:text-right">{state === "copied" ? "Copied" : state === "failed" ? `Couldn’t copy. The link is ${path}` : ""}</span>
+    <span className="inline-flex flex-wrap items-center gap-2.5 max-sm:contents max-sm:[&>.ui-note]:col-span-full max-sm:[&>.ui-note]:text-right">
+      <CopyButton value={() => new URL(path, window.location.origin).href} failed={`Couldn’t copy. The link is ${path}`}><Icon name="copy" className="size-4" />Copy link</CopyButton>
     </span>
   );
 }
@@ -1893,7 +1883,6 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
   const settle = (sent: Record<string, string>) => setEdits((now) => Object.fromEntries(Object.entries(now).filter(([text, value]) => sent[text] !== value)));
   const groups = [...new Set(fields.map((f) => f.group))];
   useUnsavedGuard(unsaved > 0, "this form’s wording");
-  const bar = useFormBar(unsaved > 0 || save.isPending || save.isError, save.isSuccess);
   return (
     <form aria-label="Wording" className="flex flex-col" onSubmit={(e) => { e.preventDefault(); save.mutate({ form, values: changes }, { onSuccess: () => settle(changes) }); }}>
       {groups.map((group, gi) => {
@@ -1929,16 +1918,14 @@ function WordingForm({ form, current, save }: { form: CopyForm; current: Record<
           </Disclosure>
         );
       })}
-      <div {...bar} className="air-formbar flex flex-wrap items-center justify-between gap-3 bg-app px-5 py-3.5 sm:px-7 lg:shadow-[inset_0_1px_0_var(--color-app-line)]">
-        {save.isError
-          ? <MutationError mutation={save} />
-          : <p role="status" className="text-sm text-app-muted">{unsaved ? `${unsaved} unsaved ${unsaved === 1 ? "change" : "changes"}` : save.isSuccess ? "Saved. The page now reads this way." : "No unsaved changes"}</p>}
-        <div className="flex flex-wrap gap-2.5">
-          {unsaved > 0 && <button type="button" className={secondaryButton} disabled={save.isPending}
-            onClick={() => setEdits({})}>Discard changes</button>}
-          <button type="submit" className={primaryButton} disabled={!unsaved || save.isPending}>Save wording</button>
-        </div>
-      </div>
+      <SaveBar
+        flush className="px-5 sm:px-7" state={save.isPending ? "saving" : save.isError ? "failed" : unsaved ? "dirty" : save.isSuccess ? "saved" : "rest"}
+        error={save.isError && errorMessage(save.error)}
+        status={save.isPending ? "Saving…" : unsaved ? `${unsaved} unsaved ${unsaved === 1 ? "change" : "changes"}` : save.isSuccess ? "Saved. The page now reads this way." : "No unsaved changes"}
+      >
+        {unsaved > 0 && <Button variant="outline" size="compact" disabled={save.isPending} onClick={() => setEdits({})}>Discard changes</Button>}
+        <Button type="submit" size="compact" busy={save.isPending} disabled={!unsaved}>Save wording</Button>
+      </SaveBar>
     </form>
   );
 }
@@ -2126,7 +2113,8 @@ function SettingsCards({ form: f }: { form: AdminForm }) {
               ? "Whoever answers gets a short “we got your answers” email naming this form. Their answers are never in it."
               : "Add an email question on the Questions tab first: the confirmation goes to that address."} />
           <div className={cn(pad, "flex flex-wrap items-center gap-3 py-4 lg:justify-end")}>
-            {save.isError ? <MutationError mutation={save} /> : save.isSuccess && !dirty && <p role="status" className="text-sm text-app-muted">Saved.</p>}
+            <MutationError mutation={save} />
+            <DoneNote show={save.isSuccess && !dirty}>Saved.</DoneNote>
             <button type="submit" className={primaryButton} disabled={!dirty || save.isPending}>Save link</button>
           </div>
         </form>
@@ -2172,7 +2160,8 @@ function ScheduleCard({ form: f }: { form: AdminForm }) {
           </Field>
         </div>
         <div className={cn(pad, "flex flex-wrap items-center gap-3 py-4 lg:justify-end")}>
-          {save.isError ? <MutationError mutation={save} /> : save.isSuccess && !dirty && <p role="status" className="text-sm text-app-muted">Saved.</p>}
+          <MutationError mutation={save} />
+            <DoneNote show={save.isSuccess && !dirty}>Saved.</DoneNote>
           {dirty && <button type="button" className={secondaryButton} disabled={save.isPending} onClick={() => setDraft(saved)}>Undo</button>}
           <button type="submit" className={primaryButton} disabled={!dirty || save.isPending}>Save schedule</button>
         </div>

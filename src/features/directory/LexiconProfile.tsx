@@ -5,8 +5,8 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { safeHref } from "@/index";
+import { Popover, PopoverPanel, PopoverTrigger } from "@/ui";
 import { conName } from "./constellations";
 import { BusinessLogo, CornerStickers, FullStar, Polaroid } from "./LexiconCard";
 import type { BadgeId } from "@/features/badges/rules";
@@ -85,7 +85,7 @@ function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo:
       <PopoverTrigger className="lex-metoo" data-you={you || undefined}>
         <span aria-hidden>✦</span> Me too · {words}
       </PopoverTrigger>
-      <PopoverContent side="bottom" align="start" sideOffset={8} className="lex-metoo-pop" aria-label={`Members who share “${a.text}”`}>
+      <PopoverPanel look="soft" align="start" className="lex-metoo-pop" aria-label={`Members who share “${a.text}”`}>
         <h3>{a.text}</h3>
         {list.isPending ? <p role="status">Loading…</p> : list.isError ? <p role="alert">We couldn’t load them right now.</p> : (
           <ul>
@@ -94,7 +94,7 @@ function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo:
             ))}
           </ul>
         )}
-      </PopoverContent>
+      </PopoverPanel>
     </Popover>
   );
 }

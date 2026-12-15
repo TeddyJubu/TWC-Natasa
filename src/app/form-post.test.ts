@@ -9,6 +9,7 @@ const SRC = new URL("../", import.meta.url);
 // Drawn only in the browser, for someone signed in (`_authenticated` is ssr: false, and these open on a click or an
 // answer from the server): with no JavaScript there is no form to send. A form anywhere else needs its method.
 const SIGNED_IN = [
+  /^ui\/dialog\.tsx$/, // a dialog is only ever opened by a click
   /^routes\/_authenticated\//, /^features\/(account|admin|coffee|eve|feed|guestbook|introductions|leads|lexicon-ai|mail|market|weekly|zoom)\//,
   /^features\/(cal\/admin-ui|forms\/FormEditor|guest-invites\/AdminGuestWaiver)\.tsx$/,
 ];

@@ -4,7 +4,7 @@
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { MemberDialog, cn, type MemberProfile } from "@/index";
+import { cn, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { Chip, EmptySlot, InlineError } from "@/app/layout/app-ui";
 import { ring } from "@/app/layout/app-classes";
@@ -15,6 +15,7 @@ import { eventsQuery, rsvpsQuery } from "@/features/events/queries";
 import { eventWhen } from "@/features/events/format";
 import { OutsideRsvpLink } from "@/features/cal/ui";
 import { introsQuery, profileQuery, viewerQuery, type ProfileData } from "@/features/members/queries";
+import { MemberDialog } from "@/features/members/MemberDialog";
 import { Composer } from "@/features/feed/Composer";
 import { FeedPost } from "@/features/feed/FeedPost";
 import { ProfileLinks } from "@/features/feed/profile-links";

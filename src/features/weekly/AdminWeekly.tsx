@@ -3,6 +3,7 @@
 // answers follow. A question can be reworded until someone answers it; removing one takes its answers with it.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { DoneNote } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { Card, Chip, InlineError } from "@/app/layout/app-ui";
@@ -122,7 +123,7 @@ function QuestionForm({ draft, setDraft, open, current, taken }: {
           {save.isPending ? "Saving…" : "Save question"}
         </button>
         <button type="button" onClick={() => { save.reset(); setDraft(blank(current)); }} className={secondaryButton}>Clear</button>
-        {save.isSuccess && <p role="status" className={meta}>Saved</p>}
+        <DoneNote show={save.isSuccess}>Saved</DoneNote>
         {save.isError && <p role="alert" className="text-sm">{errorMessage(save.error)}</p>}
       </div>
     </form>

@@ -1,8 +1,6 @@
 // The Cal pages' shared pieces. They use the `sb-*` tokens and `twc-*` classes, which `.air` re-points, so the same
 // component sits right on the public scrapbook pages and the internal airmail ones.
 import * as React from "react";
-import { AlertDialog, AlertDialogClose, AlertDialogContent, AlertDialogTitle } from "@ui-sdk/react/alert-dialog";
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog";
 import { cn } from "@/index";
 import { Chip, type ChipTone } from "@/ui";
 export { LoadError as ErrorBanner } from "@/ui";
@@ -49,62 +47,6 @@ export function DateTimeText({ iso, end, timeZone, mode = "range", className }: 
   const [day, ...time] = text.split(" · ");
   // On a phone the time moves down whole, never "6:00" over "PM".
   return <time dateTime={iso} className={className}>{day}{time.length > 0 && <> · <span className="max-sm:inline-block">{time.join(" · ")}</span></>}</time>;
-}
-
-/** The canvas toast (`twc-toast`): always mounted, so a screen reader announces each change; `absolute`, so the empty box takes no gap in a row of buttons. */
-export function Toast({ message }: { message: string }) {
-  return (
-    <div role="status" aria-live="polite" className="absolute">
-      <p className={cn("twc-toast max-w-[calc(100vw-32px)]", !message && "pointer-events-none")} data-open={message ? "" : undefined}>{message}</p>
-    </div>
-  );
-}
-
-const CONFIRM_PANEL = "fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] overflow-y-auto w-[min(440px,calc(100vw-32px))] rounded-lg bg-sb-paper p-6 text-sb-ink shadow-xl backdrop:bg-black/50";
-const CONFIRM_TITLE = "font-display text-2xl";
-const CONFIRM_CANCEL = "twc-btn twc-btn--outline twc-btn--sm";
-
-/**
- * A question before an action, as an alert dialog (focus starts on the safe answer). `form` is for one that collects
- * fields: a plain Dialog, so focus starts on the first field, and a stray press outside can't lose what was typed.
- */
-export function ConfirmDialog({ open, title, children, confirmLabel, cancelLabel = "Keep it", busy, danger, form, onConfirm, onClose }: {
-  open: boolean; title: string; children?: React.ReactNode; confirmLabel: string; cancelLabel?: string; busy?: boolean; danger?: boolean; form?: boolean;
-  onConfirm: () => void; onClose: () => void;
-}) {
-  const onOpenChange = (next: boolean) => { if (!next) onClose(); };
-  const body = children && <div className="mt-3 flex flex-col gap-3 text-[15px]">{children}</div>;
-  const confirm = (
-    <button type="button" disabled={busy} className={cn("twc-btn twc-btn--sm", danger && "twc-btn--danger")} onClick={onConfirm}>
-      {busy ? "Working…" : confirmLabel}
-    </button>
-  );
-  if (form) {
-    return (
-      <Dialog open={open} onOpenChange={onOpenChange} closeOnOutsidePress={false}>
-        <DialogContent className={CONFIRM_PANEL}>
-          <DialogTitle className={CONFIRM_TITLE}>{title}</DialogTitle>
-          {body}
-          <div className="mt-6 flex flex-wrap justify-end gap-3 max-sm:gap-2 max-sm:*:grow">
-            <DialogClose className={CONFIRM_CANCEL}>{cancelLabel}</DialogClose>
-            {confirm}
-          </div>
-        </DialogContent>
-      </Dialog>
-    );
-  }
-  return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent className={CONFIRM_PANEL}>
-        <AlertDialogTitle className={CONFIRM_TITLE}>{title}</AlertDialogTitle>
-        {body}
-        <div className="mt-6 flex flex-wrap justify-end gap-3 max-sm:gap-2 max-sm:*:grow">
-          <AlertDialogClose className={CONFIRM_CANCEL}>{cancelLabel}</AlertDialogClose>
-          {confirm}
-        </div>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
 }
 
 /** An .ics download, built in the browser, plus a Google Calendar link. */

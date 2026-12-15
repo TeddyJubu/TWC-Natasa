@@ -4,10 +4,9 @@
 // line); a conversation is read live from Gmail as plain text (React escapes it; nothing is linkified, no remote image).
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } from "@ui-sdk/react/drawer";
-import { Menu, MenuContent, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
 import { cn, SelectControl } from "@/index";
+import { Avatar, BackButton, Changing, DialogPresence, Drawer, Menu, MenuChoice, MenuPanel, MenuRadioGroup, MenuTrigger, Tab, TabList, TabPanel, Tabs } from "@/ui";
 import { linkClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
@@ -26,7 +25,6 @@ import { draftKey, hasWords, type ComposeDraft, type ComposeWhat, type Source } 
 import { useBelowXl, useFitToScreen, useNarrow } from "./narrow";
 import { shortAddress } from "./senders";
 import { ClubMark } from "./ClubMark";
-import { Avatar, BackButton, Changing, Tab, TabList, TabPanel, Tabs } from "@/ui";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const when = (iso: string) => (iso ? postedAt(iso) : "");
@@ -120,19 +118,21 @@ export function MailPanel() {
               <MailApp overview={data} state={state} />
             </>
           )}
-      {compose && (
-        <ComposeDialog key={draftKey(compose)} what={compose} senders={data?.senders ?? []} kept={kept[draftKey(compose)]} onDirty={setEditing} onClose={(keep) => {
-          const at = draftKey(compose);
-          setKept((all) => {
-            const next = { ...all };
-            if (keep) next[at] = keep;
-            else delete next[at];
-            return next;
-          });
-          setEditing(false);
-          setCompose(null);
-        }} />
-      )}
+      <DialogPresence when={compose}>
+        {(what) => (
+          <ComposeDialog key={draftKey(what)} what={what} senders={data?.senders ?? []} kept={kept[draftKey(what)]} onDirty={setEditing} onClose={(keep) => {
+            const at = draftKey(what);
+            setKept((all) => {
+              const next = { ...all };
+              if (keep) next[at] = keep;
+              else delete next[at];
+              return next;
+            });
+            setEditing(false);
+            setCompose(null);
+          }} />
+        )}
+      </DialogPresence>
     </section>
   );
 }
@@ -304,27 +304,18 @@ function MailboxDrawer({ overview, state }: { overview: MailOverview; state: Mai
   const [open, setOpen] = React.useState(false);
   const narrow = useNarrow();
   return (
-    <Drawer side="left" open={open} onOpenChange={setOpen}>
-      <DrawerTrigger aria-label="Mailboxes" className={cn("grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-air-tint", ring)}>
-        <Icon name="menu" className="size-5" />
-      </DrawerTrigger>
-      <DrawerBackdrop className="fixed inset-0 bg-black/40" />
-      <DrawerContent aria-label="Mailboxes" className="h-dvh w-[min(18rem,85vw)] overflow-y-auto bg-sb-ground text-ink shadow-[1.5px_0_0_var(--color-ink)]">
-        <div className="flex items-center justify-between gap-2 border-b border-ink px-4 py-3">
-          <p className="font-display text-2xl/none">Mail</p>
-          <DrawerClose aria-label="Close mailboxes" className={cn("air-icon-btn shrink-0 text-ink", ring)}>
-            <Icon name="x" className="size-5" />
-          </DrawerClose>
+    <Drawer
+      open={open} onOpenChange={setOpen} label="Mailboxes" closeLabel="Close mailboxes" head={<p className="font-display text-2xl/none">Mail</p>}
+      trigger={<button type="button" aria-label="Mailboxes" className={cn("grid size-11 shrink-0 place-items-center rounded-full text-ink hover:bg-air-tint", ring)}><Icon name="menu" className="size-5" /></button>}
+    >
+      <MailboxNav overview={overview} state={state} onPicked={() => setOpen(false)} />
+      {narrow && (
+        <div className={cn("flex flex-col gap-1 border-t border-air-rule px-4 py-3", meta)}>
+          <span className="font-medium break-all text-ink">{overview.account}</span>
+          <p>Only mail to or from the club’s addresses shows here.</p>
+          <div className="flex flex-col items-start gap-1"><Disconnect /></div>
         </div>
-        <MailboxNav overview={overview} state={state} onPicked={() => setOpen(false)} />
-        {narrow && (
-          <div className={cn("flex flex-col gap-1 border-t border-air-rule px-4 py-3", meta)}>
-            <span className="font-medium break-all text-ink">{overview.account}</span>
-            <p>Only mail to or from the club’s addresses shows here.</p>
-            <div className="flex flex-col items-start gap-1"><Disconnect /></div>
-          </div>
-        )}
-      </DrawerContent>
+      )}
     </Drawer>
   );
 }
@@ -382,16 +373,11 @@ function SortMenu({ order, onOrder }: { order: MailOrder; onOrder: (order: MailO
       <MenuTrigger aria-label={`Sort: ${label}`} title="Sort" className={cn("grid size-11 shrink-0 place-items-center rounded-full text-ink shadow-[inset_0_0_0_1.5px_var(--color-ink)] hover:bg-air-tint lg:size-9", ring)}>
         <Icon name="arrow-up-down" className="size-4" />
       </MenuTrigger>
-      <MenuContent align="end" sideOffset={6} className="z-30 min-w-48 bg-air-paper text-sm text-ink shadow-air-menu">
+      <MenuPanel>
         <MenuRadioGroup value={order} onValueChange={(next) => onOrder(next as MailOrder)}>
-          {ORDERS.map((o) => (
-            <MenuRadioItem key={o.value} value={o.value} closeOnSelect className="flex min-h-11 cursor-default items-center gap-2.5 border-t border-air-rule px-4 outline-none first:border-0 data-[highlighted]:bg-air-sky lg:min-h-10">
-              <span className="grid size-4 place-items-center"><MenuItemIndicator><Icon name="check" className="size-4" /></MenuItemIndicator></span>
-              {o.label}
-            </MenuRadioItem>
-          ))}
+          {ORDERS.map((o) => <MenuChoice key={o.value} value={o.value}>{o.label}</MenuChoice>)}
         </MenuRadioGroup>
-      </MenuContent>
+      </MenuPanel>
     </Menu>
   );
 }

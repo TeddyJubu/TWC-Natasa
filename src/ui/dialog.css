@@ -1,0 +1,81 @@
+/* Dialog and ConfirmDialog (src/ui/dialog.tsx): the canvas's square sheet, an ink edge and its hard shadow, over a dimmed
+   page. It rises a little and lands; closing is quicker, and the dimming goes with it. At 640px and below it rests on the
+   foot of the screen, over the keyboard when one is up, its buttons across the whole width. */
+@layer components {
+.ui-dialog {
+  --dialog-w: 560px; --dialog-pad: 24px; --dialog-title: 30px;
+  position: fixed; inset: 0 0 var(--keyboard-inset, 0px); display: flex; flex-direction: column; box-sizing: border-box;
+  width: min(var(--dialog-w), calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 32px); margin: auto;
+  border: 0; border-radius: var(--ui-radius-panel); background: var(--color-sb-paper); color: var(--color-sb-ink);
+  box-shadow: 0 0 0 var(--ui-border) var(--color-sb-ink), var(--ui-shadow-panel);
+  font: 400 15px/1.5 var(--font-sans); letter-spacing: 0; text-align: left; text-transform: none; white-space: normal;
+  transition: opacity var(--ui-dur) var(--ui-ease), translate var(--ui-dur) var(--ui-ease), scale var(--ui-dur) var(--ui-ease);
+}
+/* Normally only the body scrolls. When a long title (a forwarded subject keeps 500 characters) and the buttons leave the
+   body less than its least room, the whole sheet scrolls instead: the title starts in full at the top, and a field or
+   button that takes focus brings the sheet along, so nothing is out of a keyboard's reach. */
+.ui-dialog { overflow-y: auto; overscroll-behavior: contain; }
+.ui-dialog--sm { --dialog-w: 440px; --dialog-title: 24px; }
+.ui-dialog--lg { --dialog-w: 672px; --dialog-title: 40px; }
+.ui-dialog[data-keyboard] { max-height: calc(var(--visual-viewport-height, 100dvh) - 24px); }
+/* The fallbacks are for a browser whose ::backdrop doesn't read the page's tokens. */
+.ui-dialog::backdrop { background: var(--ui-scrim, rgb(0 0 0 / 0.5)); transition: opacity var(--ui-dur, 260ms) var(--ui-ease, ease-out); }
+.ui-dialog[data-starting-style] { opacity: 0; translate: 0 14px; scale: 0.98; }
+.ui-dialog[data-ending-style] { opacity: 0; translate: 0 8px; scale: 0.99; transition-duration: var(--ui-dur-press); transition-timing-function: var(--ui-ease-exit); }
+.ui-dialog:is([data-starting-style], [data-ending-style])::backdrop { opacity: 0; }
+.ui-dialog[data-ending-style]::backdrop { transition-duration: var(--ui-dur-fast, 180ms); transition-timing-function: var(--ui-ease-exit, ease-in-out); }
+
+.ui-dialog__title { flex: none; margin: 0; padding: var(--dialog-pad) var(--dialog-pad) 4px; font: 400 var(--dialog-title)/1.15 var(--font-serif); letter-spacing: -0.01em; overflow-wrap: anywhere; text-wrap: balance; }
+.ui-dialog__title--x { padding-right: calc(var(--dialog-pad) + var(--ui-control-h) + 4px); }
+/* Level with the title's first line */
+.ui-dialog__x { position: absolute; top: calc(var(--dialog-pad) + var(--dialog-title) * 1.15 / 2 - var(--ui-control-h) / 2); right: calc(var(--dialog-pad) - 8px); }
+.ui-dialog__form { display: flex; flex: 1 1 auto; flex-direction: column; margin: 0; } /* as short as its body's least room and its buttons */
+/* The only part that scrolls (`ui-scroll`, below). Its side padding is the sheet's, so a field's focus ring is never cut off. */
+.ui-dialog__body { --scroll-pad: var(--dialog-pad); padding: 4px var(--dialog-pad) var(--dialog-pad); }
+.ui-dialog__body:has(~ .ui-dialog__foot) { padding-bottom: 8px; }
+.ui-dialog__desc { margin: 0; color: var(--color-sb-muted); overflow-wrap: break-word; }
+.ui-dialog__body > * + * { margin-top: 16px; }
+.ui-dialog__error { flex: 1 1 100%; margin: 0; color: var(--color-danger); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; animation: ui-dialog-error var(--ui-dur) var(--ui-ease); }
+@keyframes ui-dialog-error { from { opacity: 0; translate: 0 6px; } }
+.ui-dialog__foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding: 12px var(--dialog-pad) var(--dialog-pad); }
+
+/* A part that scrolls between two that stay (a dialog's body, a drawer's) says there is more of it: a rule and a soft
+   shade under the head once it has moved, and over the foot until its end. Drawn by its own scroll; a browser without
+   scroll timelines shows neither. `--scroll-pad` is its side padding. */
+.ui-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* A form's body keeps room for a field however long its title; a short question keeps its own height. */
+.ui-dialog__form > .ui-dialog__body.ui-scroll { min-height: min(7.5rem, 30dvh); }
+.ui-scroll::before, .ui-scroll::after { content: ""; position: sticky; z-index: 1; display: block; flex: none; height: 14px; margin-inline: calc(-1 * var(--scroll-pad, 0px)); opacity: 0; pointer-events: none; }
+.ui-scroll::before { top: 0; margin-bottom: -14px; border-top: 1px solid color-mix(in srgb, var(--color-sb-ink) 30%, transparent); background: linear-gradient(color-mix(in srgb, var(--color-sb-ink) 9%, transparent), transparent); }
+.ui-scroll::after { bottom: 0; margin-top: -14px; border-bottom: 1px solid color-mix(in srgb, var(--color-sb-ink) 30%, transparent); background: linear-gradient(transparent, color-mix(in srgb, var(--color-sb-ink) 9%, transparent)); }
+@supports (animation-timeline: scroll()) {
+  .ui-scroll::before { animation: ui-edge linear both; animation-timeline: scroll(); animation-range: 0 24px; }
+  .ui-scroll::after { animation: ui-edge linear both reverse; animation-timeline: scroll(); animation-range: calc(100% - 24px) 100%; }
+}
+@keyframes ui-edge { from { opacity: 0; } to { opacity: 1; } }
+
+/* No sheet: the window scrolls, with the card in its middle */
+.ui-dialog--bare { width: 100%; height: 100%; max-height: none; overflow-y: auto; overscroll-behavior: contain; background: transparent; box-shadow: none; }
+.ui-dialog__center { display: grid; place-items: center; min-height: 100%; padding: 32px 16px; }
+
+@media (max-width: 640px) {
+  .ui-dialog:not(.ui-dialog--bare) {
+    --dialog-pad: 20px;
+    inset: auto 0 var(--keyboard-inset, 0px); width: 100%; max-height: calc(100dvh - 48px); margin: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px); box-shadow: 0 calc(-1 * var(--ui-border)) 0 var(--color-sb-ink);
+  }
+  .ui-dialog:not(.ui-dialog--bare)[data-keyboard] { max-height: calc(var(--visual-viewport-height, 100dvh) - 24px); padding-bottom: 0; }
+  .ui-dialog:not(.ui-dialog--bare)[data-starting-style] { opacity: 1; translate: 0 100%; scale: none; }
+  .ui-dialog:not(.ui-dialog--bare)[data-ending-style] { opacity: 1; translate: 0 100%; scale: none; transition-duration: var(--ui-dur-fast); }
+  .ui-dialog--lg { --dialog-title: 34px; }
+  .ui-dialog__foot > :is(button, a) { flex: 1 1 auto; }
+}
+
+/* Still says it opened or closed: it fades, and stays where it is. */
+@media (prefers-reduced-motion: reduce) {
+  .ui-dialog.ui-dialog { transition: opacity var(--ui-dur-fast) linear; }
+  .ui-dialog.ui-dialog:is([data-starting-style], [data-ending-style]) { opacity: 0; translate: none; scale: none; }
+  .ui-dialog__error { animation: none; }
+}
+@media (forced-colors: active) { .ui-dialog:not(.ui-dialog--bare) { border: 2px solid CanvasText; } }
+}

@@ -3,8 +3,8 @@
 // shows only as "Waiting". The form opens in a dialog and keeps what she typed for a month if she closes it, and leaving
 // the page with it unsent asks first.
 import * as React from "react";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { cn } from "@/index";
+import { Button, Dialog, DialogClose, DialogPresence } from "@/ui";
 import { fieldClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
 import { Chip } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
@@ -40,17 +40,19 @@ export function ZoomCalendar({ months }: { months: ZoomMonth[] }) {
       <ol className="grid grid-cols-1 pt-px pl-px sm:grid-cols-2 lg:grid-cols-3">
         {months.map((m) => <MonthCell key={m.month} m={m} onAsk={() => setAsking(m.month)} onWithdrawn={() => done(m.month, `Your request for ${monthName(m.month)} is withdrawn.`)} />)}
       </ol>
-      {asking && (
-        <AskDialog
-          month={asking} draft={drafts[asking] ?? EMPTY} onDraft={(d) => setDrafts((all) => ({ ...all, [asking]: d }))}
-          onClose={() => setAsking(null)}
-          onSent={() => {
-            setDrafts(({ [asking]: _sent, ...rest }) => rest);
-            setAsking(null);
-            done(asking, `Sent. Your request for ${monthName(asking)} is waiting on the club.`);
-          }}
-        />
-      )}
+      <DialogPresence when={asking}>
+        {(month) => (
+          <AskDialog
+            month={month} draft={drafts[month] ?? EMPTY} onDraft={(d) => setDrafts((all) => ({ ...all, [month]: d }))}
+            onClose={() => setAsking(null)}
+            onSent={() => {
+              setDrafts(({ [month]: _sent, ...rest }) => rest);
+              setAsking(null);
+              done(month, `Sent. Your request for ${monthName(month)} is waiting on the club.`);
+            }}
+          />
+        )}
+      </DialogPresence>
     </>
   );
 }
@@ -170,39 +172,37 @@ function AskDialog({ month, draft, onDraft, onClose, onSent }: {
   const set = (patch: Partial<Draft>) => { if (ask.isError) ask.reset(); onDraft({ ...draft, ...patch }); };
   const dayField = useDayField(draft.date, () => set({ date: "", time: "" }));
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(560px,calc(100vw-32px))] overflow-y-auto bg-air-paper p-6 text-left text-ink shadow-air-menu backdrop:bg-black/50">
-        <DialogTitle className="font-serif text-3xl">Host a Zoom in {name}</DialogTitle>
-        <form className="mt-3 grid gap-4" onSubmit={(e) => { e.preventDefault(); if (!ask.isPending) ask.mutate({ month, ...draft }, { onSuccess: onSent }); }}>
-          <DialogDescription className="text-[15px]/[1.5] text-app-muted">
-            The club reads your request and emails you either way. If it’s a yes, members see your name and your topic here.
-          </DialogDescription>
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-topic`} className="air-lbl">What’s it about?</label>
-            <input id={`${id}-topic`} value={draft.topic} maxLength={TOPIC_MAX} required className={fieldClass} onChange={(e) => set({ topic: e.currentTarget.value })} />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="grid min-w-0 gap-1.5">
-              <label htmlFor={`${id}-date`} className="air-lbl">A day you’d like (optional)</label>
-              <input id={`${id}-date`} type="date" value={draft.date} {...monthSpan(month)} required={draft.time !== ""} className={fieldClass} {...dayField} onChange={(e) => set({ date: e.currentTarget.value })} />
-            </div>
-            <div className="grid min-w-0 gap-1.5">
-              <label htmlFor={`${id}-time`} className="air-lbl">New York time (optional)</label>
-              <input id={`${id}-time`} type="time" value={draft.time} className={fieldClass} onChange={(e) => set({ time: e.currentTarget.value })} />
-            </div>
-          </div>
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-note`} className="air-lbl">A note to the club (optional)</label>
-            <textarea id={`${id}-note`} value={draft.note} maxLength={NOTE_MAX} rows={3} aria-describedby={`${id}-hint`} className={fieldClass} onChange={(e) => set({ note: e.currentTarget.value })} />
-            <p id={`${id}-hint`} className="text-xs text-app-muted">Only the club reads this. {[...draft.note].length} of {NOTE_MAX} characters.</p>
-          </div>
-          {ask.isError && <p role="alert" className="text-sm text-danger">{errorMessage(ask.error)}</p>}
-          <div className="flex flex-wrap justify-end gap-2.5">
-            <DialogClose className={secondaryButton}>Cancel</DialogClose>
-            <button type="submit" className={primaryButton} disabled={ask.isPending}>{ask.isPending ? "Sending…" : "Send my request"}</button>
-          </div>
-        </form>
-      </DialogContent>
+    <Dialog
+      onClose={onClose} title={<>Host a Zoom in {name}</>}
+      description="The club reads your request and emails you either way. If it’s a yes, members see your name and your topic here."
+      onSubmit={(e) => { e.preventDefault(); if (!ask.isPending) ask.mutate({ month, ...draft }, { onSuccess: onSent }); }}
+      error={ask.isError && errorMessage(ask.error)}
+      footer={(
+        <>
+          <DialogClose>Cancel</DialogClose>
+          <Button type="submit" size="compact" busy={ask.isPending} busyLabel="Sending…">Send my request</Button>
+        </>
+      )}
+    >
+      <div className="grid gap-1.5">
+        <label htmlFor={`${id}-topic`} className="air-lbl">What’s it about?</label>
+        <input id={`${id}-topic`} value={draft.topic} maxLength={TOPIC_MAX} required className={fieldClass} onChange={(e) => set({ topic: e.currentTarget.value })} />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid min-w-0 gap-1.5">
+          <label htmlFor={`${id}-date`} className="air-lbl">A day you’d like (optional)</label>
+          <input id={`${id}-date`} type="date" value={draft.date} {...monthSpan(month)} required={draft.time !== ""} className={fieldClass} {...dayField} onChange={(e) => set({ date: e.currentTarget.value })} />
+        </div>
+        <div className="grid min-w-0 gap-1.5">
+          <label htmlFor={`${id}-time`} className="air-lbl">New York time (optional)</label>
+          <input id={`${id}-time`} type="time" value={draft.time} className={fieldClass} onChange={(e) => set({ time: e.currentTarget.value })} />
+        </div>
+      </div>
+      <div className="grid gap-1.5">
+        <label htmlFor={`${id}-note`} className="air-lbl">A note to the club (optional)</label>
+        <textarea id={`${id}-note`} value={draft.note} maxLength={NOTE_MAX} rows={3} aria-describedby={`${id}-hint`} className={fieldClass} onChange={(e) => set({ note: e.currentTarget.value })} />
+        <p id={`${id}-hint`} className="text-xs text-app-muted">Only the club reads this. {[...draft.note].length} of {NOTE_MAX} characters.</p>
+      </div>
     </Dialog>
   );
 }
