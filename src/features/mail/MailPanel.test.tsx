@@ -414,7 +414,9 @@ describe("MailPanel", () => {
       ["composeMailFn", { to: "lena@example.test", subject: "Spring salon", text: "Join us?" }],
       ["composeMailFn", { to: "lena@example.test", subject: "Spring salon", text: "Join us?" }],
     ]);
-    expect(guard).toHaveBeenLastCalledWith(false, "your message");
+    // The composer's own last word (the mocked hook runs on every render, and the mailbox refetch after the send can
+    // re-render the panel's "your reply" guard after it, on a slow server).
+    expect(guard.mock.calls.filter(([, what]) => what === "your message").at(-1)).toEqual([false, "your message"]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
