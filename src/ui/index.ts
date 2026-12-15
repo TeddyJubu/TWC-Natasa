@@ -37,3 +37,4 @@ export * from "./toggle";
 export * from "./select";
 export * from "./file";
 export * from "./form";
+export * from "./act";

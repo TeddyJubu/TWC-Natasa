@@ -11,6 +11,10 @@ const entry: Entry = {
       <State name='lean="turn"'><IconButton label="Close" lean="turn"><Icon name="x" className="size-4.5" /></IconButton></State>
       <State name='look="plain"'><IconButton label="Delete this post" look="plain"><Icon name="trash" className="size-4" /></IconButton></State>
       <State name="disabled"><IconButton label="Previous page" disabled><Icon name="arrow-left" className="size-4.5" /></IconButton></State>
+      <State name='look="solid"'><IconButton label="Send reply" look="solid" lean="right"><Icon name="send" /></IconButton></State>
+      <State name='look="corner" (on a photo)'>
+        <span className="relative block size-24 bg-sb-stone-shelf"><IconButton label="Remove photo 1" look="corner" lean="turn" className="absolute top-1.5 right-1.5"><Icon name="x" /></IconButton></span>
+      </State>
     </Stage>
   ),
 };
