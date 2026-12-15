@@ -176,6 +176,7 @@ describe("LexiconCard back and turning over", () => {
     vi.useFakeTimers();
     const card = cardOf(lexMember);
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
+    fireEvent.pointerMove(document, { pointerType: "mouse", clientX: 40, clientY: 40 }); // where she clicked, then rested
     fireEvent.pointerEnter(card, { pointerType: "mouse", clientX: 40, clientY: 40 });
     fireEvent.pointerMove(card, { pointerType: "mouse", clientX: 40, clientY: 40 });
     act(() => { vi.advanceTimersByTime(500); });
@@ -186,11 +187,23 @@ describe("LexiconCard back and turning over", () => {
     vi.unstubAllGlobals();
   });
 
-  it("a card already on the page turns when the pointer comes onto it and stops there", () => {
+  it("a card scrolled under a parked pointer waits for it to move", () => {
     vi.useFakeTimers();
     const card = cardOf(lexMember);
-    act(() => { vi.advanceTimersByTime(1000); }); // drawn a while ago, as the directory's sheet is
+    act(() => { vi.advanceTimersByTime(1000); }); // on the sheet a while, as the directory's cards are
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
+    fireEvent.pointerMove(document, { pointerType: "mouse", clientX: 60, clientY: 30 }); // parked in the gap above it
+    fireEvent.pointerEnter(card, { pointerType: "mouse", clientX: 60, clientY: 30 }); // the page scrolls; it arrives
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(card.hasAttribute("data-flipped")).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("a card the pointer crosses into and stops on turns, with no second move", () => {
+    vi.useFakeTimers();
+    const card = cardOf(lexMember);
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
+    fireEvent.pointerMove(document, { pointerType: "mouse", clientX: 30, clientY: 40 }); // in the gutter
     fireEvent.pointerEnter(card, { pointerType: "mouse", clientX: 40, clientY: 40 });
     fireEvent.pointerMove(card, { pointerType: "mouse", clientX: 40, clientY: 40 }); // the same crossing's move
     act(() => { vi.advanceTimersByTime(500); });

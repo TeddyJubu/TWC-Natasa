@@ -83,8 +83,15 @@ export function FullStar() {
 }
 
 const hoverQuery = "(hover: hover) and (pointer: fine)";
-/** How long a card just drawn waits for the pointer to move before a hover turns it (see `enteredAt`). */
-const JUST_DRAWN_MS = 400;
+/** Where the mouse last moved on the page (one listener for every card), so an enter can tell a pointer that crossed
+ *  into a card from one the card came to (drawn or scrolled under it). Null until the mouse first moves. */
+let lastPointer: { x: number; y: number } | null = null;
+let tracking = false;
+function trackPointer() {
+  if (tracking) return;
+  tracking = true;
+  document.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") lastPointer = { x: e.clientX, y: e.clientY }; }, { capture: true, passive: true });
+}
 
 /** One member's card, front and back. */
 export function LexiconCard({ card, version = "member", lead = false, headingLevel = 3, badges, className }: LexiconCardProps) {
@@ -92,16 +99,12 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
   const frontTurn = React.useRef<HTMLButtonElement>(null);
   const backTurn = React.useRef<HTMLButtonElement>(null);
   const hoverTimer = React.useRef<number | undefined>(undefined);
-  // Where the pointer came in. A card drawn under a resting pointer (the map's dialog opening where she clicked, a new
-  // sheet) gets an enter from the browser with no movement; in its first moments it turns only once the pointer moves on
-  // it, so it never spins by itself. A card that was already there turns on the enter, as the pointer arrives.
+  // Where the pointer came in, when it came in without moving: a card drawn under a resting pointer (the map's dialog
+  // opening where she clicked, a new sheet) or scrolled under it gets an enter from the browser at the pointer's last
+  // spot. That card turns only once the pointer moves on it, so it never spins by itself; one the pointer crosses into
+  // turns on the enter.
   const enteredAt = React.useRef<{ x: number; y: number } | null>(null);
-  const fresh = React.useRef(true);
-  React.useEffect(() => {
-    fresh.current = true;
-    const settle = window.setTimeout(() => { fresh.current = false; }, JUST_DRAWN_MS);
-    return () => window.clearTimeout(settle);
-  }, []);
+  React.useEffect(trackPointer, []);
   const H = headingLevel === 2 ? "h2" : "h3";
   // The gold ribbon and the promotion line come with Business benefits, Nonprofit included (§2, Tiers §1).
   const business = tierHas(card.tier, "goldRibbon");
@@ -145,8 +148,11 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
       aria-label={card.name}
       onPointerEnter={noBack ? undefined : (e) => {
         enteredAt.current = null;
-        if (!fresh.current) hover(true)(e);
-        else if (e.pointerType === "mouse") enteredAt.current = { x: e.clientX, y: e.clientY };
+        if (e.pointerType !== "mouse") return;
+        // The enter comes before the move that carried the pointer in, so `lastPointer` is still where it was before.
+        const was = lastPointer;
+        if (was && (was.x !== e.clientX || was.y !== e.clientY)) hover(true)(e);
+        else enteredAt.current = { x: e.clientX, y: e.clientY };
       }}
       onPointerMove={noBack ? undefined : (e) => {
         const at = enteredAt.current;
