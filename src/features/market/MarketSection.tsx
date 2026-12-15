@@ -135,8 +135,9 @@ function ItemForm({ userId, start, offers, onDone }: { userId: string; start: Ma
           {MARKET_KINDS.filter((k) => offers || k !== "offer" || draft.kind === "offer").map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
         </Select>
       </Field>
-      <Field id={ids.title} label="Title" required>
-        <LineField value={draft.title} maxLength={MARKET_LIMITS.title}
+      {/* Required on the field itself: the page draws no asterisk after its name, as before */}
+      <Field id={ids.title} label="Title">
+        <LineField value={draft.title} maxLength={MARKET_LIMITS.title} required
           placeholder={draft.kind === "offer" ? "e.g. 15% off a first session" : "e.g. Vintage linen tablecloth"}
           onValue={(title) => set({ title })} />
       </Field>
