@@ -350,9 +350,10 @@ function AuthPage() {
             )}
           </form>
 
+          {/* Each is 44px of real height: grown only by twc-hit, the two 20px lines 8px apart would overlap their reach */}
           <p className="flex flex-col items-center gap-2 text-center text-sm">
-            {mode === "forgot" && <TextButton onClick={() => switchTo("signin")}>Back to log in</TextButton>}
-            <TextLink to="/join" className="twc-hit">Not a member yet? Apply</TextLink>
+            {mode === "forgot" && <TextButton onClick={() => switchTo("signin")} className="inline-flex min-h-11 items-center">Back to log in</TextButton>}
+            <TextLink to="/join" className="inline-flex min-h-11 items-center">Not a member yet? Apply</TextLink>
           </p>
         </div>
         </TabPanels>

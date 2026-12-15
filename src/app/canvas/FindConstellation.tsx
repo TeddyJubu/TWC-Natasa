@@ -5,7 +5,7 @@ import { useId, useState, type FormEvent } from "react";
 import { constellationOfZip, type ZipAnswer } from "@/features/directory/zip-constellation";
 import type { ConId } from "@/features/directory/constellations";
 import { FIND } from "./find-areas";
-import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
+import { NewsletterSignup, type NewsletterSignupProps } from "@/features/newsletter/NewsletterSignup";
 import { JoinButton } from "@/app/layout/twc";
 import { Button, Field, Input } from "@/ui";
 import { CONSTELLATIONS } from "./constellations";
@@ -15,7 +15,7 @@ const INVALID = "Enter a five-digit zip code, like 11222.";
 
 /** `H`: the section's heading level, h2 on /constellations, h3 inside the home page's constellations section and on
  * /join's area step, where `plan` is the plan she already chose, kept on the join link. */
-export function FindConstellation({ H = "h2", plan, className = "" }: { H?: "h2" | "h3"; plan?: PlanId; className?: string }) {
+export function FindConstellation({ H = "h2", plan, className = "", sendLetter }: { H?: "h2" | "h3"; plan?: PlanId; className?: string; /** The letter sign-up's sender for an out-of-area zip; the workbench passes a fake. */ sendLetter?: NewsletterSignupProps["send"] }) {
   const uid = useId();
   const [answer, setAnswer] = useState<ZipAnswer | null>(null);
   const invalid = answer?.kind === "invalid";
@@ -39,7 +39,7 @@ export function FindConstellation({ H = "h2", plan, className = "" }: { H?: "h2"
       <div id={`${uid}-answer`} role="status" aria-live="polite" className="twc-find__answer">
         {answer && <Words answer={answer} />}
       </div>
-      {answer && <Next answer={answer} plan={plan} />}
+      {answer && <Next answer={answer} plan={plan} sendLetter={sendLetter} />}
     </section>
   );
 }
@@ -62,9 +62,9 @@ function Words({ answer }: { answer: ZipAnswer }) {
   );
 }
 
-function Next({ answer, plan }: { answer: ZipAnswer; plan?: PlanId }) {
+function Next({ answer, plan, sendLetter }: { answer: ZipAnswer; plan?: PlanId; sendLetter?: NewsletterSignupProps["send"] }) {
   if (answer.kind === "invalid") return null;
-  if (answer.kind === "outside") return <NewsletterSignup className="twc-find__letter" />;
+  if (answer.kind === "outside") return <NewsletterSignup className="twc-find__letter" send={sendLetter} />;
   const c = named(answer);
   return <JoinButton area={FIND[answer.con].area} plan={plan} arrow={false} className="self-start">Join {c.name}</JoinButton>;
 }

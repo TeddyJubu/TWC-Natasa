@@ -57,6 +57,21 @@ describe("FindConstellation", () => {
     expect(within(section()).queryByRole("link", { name: /^Join/ })).toBeNull();
   });
 
+  it("hands the letter's sign-up the sender it is given, so the workbench never posts a real address", async () => {
+    const sendLetter = vi.fn(async (_input: unknown) => {});
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    render(<FindConstellation sendLetter={sendLetter} />);
+    search("11373");
+    const form = within(section()).getByRole("form", { name: "Newsletter sign-up" });
+    fireEvent.change(within(form).getByLabelText("Email"), { target: { value: "someone@example.com" } });
+    fireEvent.click(within(form).getByRole("checkbox", { name: /send me the collective letter/i }));
+    fireEvent.click(within(form).getByRole("button", { name: /sign me up/i }));
+    await vi.waitFor(() => expect(sendLetter).toHaveBeenCalledTimes(1));
+    expect(sendLetter.mock.calls[0]![0]).toMatchObject({ email: "someone@example.com", consent: true });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
   it("asks again for something that isn't a zip, tied to the field", () => {
     render(<FindConstellation />);
     const status = search("abc");

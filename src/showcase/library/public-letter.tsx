@@ -12,7 +12,7 @@ const entry: Entry = {
         <State name="signs up" className="w-full max-w-[420px]"><NewsletterSignup send={sendsSlowly} /></State>
         <State name="refused" className="w-full max-w-[420px]"><NewsletterSignup send={refuses} /></State>
       </Stage>
-      <Stage title="Find your constellation" className="block p-0 sm:p-0"><FindConstellation /></Stage>
+      <Stage title="Find your constellation" className="block p-0 sm:p-0"><FindConstellation sendLetter={sendsSlowly} /></Stage>
     </>
   ),
 };

@@ -184,8 +184,9 @@ describe("the sign-in pages' text links (SYE-76)", () => {
     expect(readFileSync(`${process.cwd()}/src/ui/link.tsx`, "utf8")).toMatch(/export function TextButton[^]*textLinkClass\(look, cn\("twc-hit"/);
     const src = readFileSync(`${process.cwd()}/src/routes/auth.tsx`, "utf8");
     expect(src).toMatch(/<TextButton onClick=\{\(\) => switchTo\("forgot"\)\} className=\{forgotLink\}>Forgot password\?<\/TextButton>/);
-    expect(src).toMatch(/<TextButton onClick=\{\(\) => switchTo\("signin"\)\}>Back to log in<\/TextButton>/);
-    expect(src).toMatch(/<TextLink to="\/join" className="twc-hit">Not a member yet\? Apply<\/TextLink>/);
+    // Back to log in sits 8px over Apply: each is 44px of real height, so neither's reach covers the other.
+    expect(src).toMatch(/<TextButton onClick=\{\(\) => switchTo\("signin"\)\} className="inline-flex min-h-11 items-center">Back to log in<\/TextButton>/);
+    expect(src).toMatch(/<TextLink to="\/join" className="inline-flex min-h-11 items-center">Not a member yet\? Apply<\/TextLink>/);
   });
 });
 
