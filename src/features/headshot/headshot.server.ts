@@ -63,7 +63,7 @@ function covered(db: DB, b: BookingRow | undefined, now: number): boolean {
 }
 
 /**
- * A Business member's included session (Tiers §2, `LIMITS.headshotRefreshesPerYear`): free while none this New York
+ * A Member's or Business member's included session (Tiers §2, `LIMITS.headshotRefreshesPerYear`; Member since 2026-12-15): free while none this New York
  * year. An included request an admin declined was never held, so it doesn't count.
  */
 function includedLeft(db: DB, userId: string, b: BookingRow | undefined, now: number): boolean {
