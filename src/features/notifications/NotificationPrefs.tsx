@@ -4,13 +4,12 @@
 // "Notify my devices" box for a group that pushes (PushSettings.tsx). The Monday email's own switch and the newsletter (Beehiiv, its own consent) are shown as they stand.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { SelectControl } from "@/index";
-import { Chip, InlineError } from "@/app/layout/app-ui";
+import { Checkbox, Chip, FieldError, QueryGate, Select } from "@/ui";
 import { errorMessage } from "@/features/account/helpers";
 import { MondayEmail } from "@/features/weekly/WeeklyQuestion";
 import type { EmailMode } from "./catalogue";
 import { PushBox, PushSettings } from "./PushSettings";
-import { notificationsQuery, useSetNotificationPref, type GroupView } from "./queries";
+import { notificationsQuery, useSetNotificationPref, type GroupView, type NotificationsView } from "./queries";
 
 const MODE_LABEL: Record<EmailMode, string> = { now: "Email at once", daily: "Daily summary email", weekly: "Weekly summary email", off: "No email" };
 
@@ -26,22 +25,19 @@ function GroupRow({ g }: { g: GroupView }) {
         <span id={id} className="font-semibold text-ink">{g.label}</span>
         <span className="text-sm font-normal text-app-muted">{g.about}</span>
         {g.required && <span className="text-sm font-normal text-app-muted">{g.required}</span>}
-        {set.isError && <span role="alert" className="text-sm text-danger">{errorMessage(set.error)}</span>}
-        {bell.isError && <span role="alert" className="text-sm text-danger">{errorMessage(bell.error)}</span>}
+        <FieldError>{set.isError && errorMessage(set.error)}</FieldError>
+        <FieldError>{bell.isError && errorMessage(bell.error)}</FieldError>
       </div>
       {g.required ? (
         // An admin's money alerts are always emailed without a club inbox, and her devices are still hers to choose.
         <div className="air-notify-set flex flex-col items-end gap-2"><Chip tone="ok">Always on</Chip><PushBox group={g.group} describedBy={id} /></div>
       ) : (
         <div className="air-notify-set flex flex-col items-end gap-2">
-          <SelectControl aria-labelledby={id} className="air-mode" value={value} disabled={set.isPending} onValueChange={(v) => { set.reset(); set.mutate({ group: g.group, email: v as EmailMode }); }}>
+          <Select compact aria-labelledby={id} value={value} disabled={set.isPending} onValueChange={(v) => { set.reset(); set.mutate({ group: g.group, email: v as EmailMode }); }}>
             {g.modes.map((m) => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
-          </SelectControl>
+          </Select>
           {onBell !== null && (
-            <label className="air-pick flex items-center gap-2 text-sm">
-              <input type="checkbox" className="air-tick" aria-describedby={id} checked={onBell} disabled={bell.isPending} onChange={(e) => { bell.reset(); bell.mutate({ group: g.group, inApp: e.target.checked }); }} />
-              Show on the bell
-            </label>
+            <Checkbox compact label="Show on the bell" aria-describedby={id} checked={onBell} disabled={bell.isPending} onChange={(e) => { bell.reset(); bell.mutate({ group: g.group, inApp: e.target.checked }); }} />
           )}
           <PushBox group={g.group} describedBy={id} />
         </div>
@@ -58,9 +54,14 @@ const NEWSLETTER = {
 
 export function NotificationPrefs() {
   const view = useQuery(notificationsQuery);
-  if (view.isError && !view.data) return <InlineError message={errorMessage(view.error)} onRetry={() => view.refetch()} />;
-  if (!view.data) return <p role="status">Loading your notification settings…</p>;
-  const v = view.data;
+  return (
+    <QueryGate query={view} what="your notification settings" problem={view.isError ? errorMessage(view.error) : undefined}>
+      {(v) => <Prefs v={v} />}
+    </QueryGate>
+  );
+}
+
+function Prefs({ v }: { v: NotificationsView }) {
   return (
     <div className="flex flex-col gap-8">
       <section aria-labelledby="notify-member" className="flex flex-col gap-3">

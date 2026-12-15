@@ -4,6 +4,7 @@
 // server has push on (its public key) and she is in; nothing otherwise.
 import * as React from "react";
 import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Checkbox, FieldError, FormAlert } from "@/ui";
 import { errorMessage } from "@/features/account/helpers";
 import type { Group } from "./catalogue";
 import { pushBlocked, pushSupported, currentSubscription, turnOffPush, turnOnPush } from "./push-client";
@@ -47,11 +48,8 @@ export function PushBox({ group, describedBy }: { group: Group; describedBy: str
   const on = set.isPending && set.variables ? set.variables.push : row.push;
   return (
     <>
-      <label className="air-pick flex items-center gap-2 text-sm">
-        <input type="checkbox" className="air-tick" aria-describedby={describedBy} checked={on} disabled={set.isPending} onChange={(e) => { set.reset(); set.mutate({ group, push: e.target.checked }); }} />
-        Notify my devices
-      </label>
-      {set.isError && <span role="alert" className="text-sm text-danger">{errorMessage(set.error)}</span>}
+      <Checkbox compact label="Notify my devices" aria-describedby={describedBy} checked={on} disabled={set.isPending} onChange={(e) => { set.reset(); set.mutate({ group, push: e.target.checked }); }} />
+      <FieldError>{set.isError && errorMessage(set.error)}</FieldError>
     </>
   );
 }
@@ -63,6 +61,7 @@ export function PushSettings() {
   const remove = useRemovePush();
   const [working, setWorking] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
+  const [removing, setRemoving] = React.useState<number | null>(null);
   if (!key || !view.data) return null;
   const v = view.data;
   const busy = working || subscribe.isPending || remove.isPending;
@@ -90,6 +89,7 @@ export function PushSettings() {
 
   const turnOff = async () => {
     setProblem(null);
+    setRemoving(null);
     remove.reset();
     setWorking(true);
     try {
@@ -117,9 +117,10 @@ export function PushSettings() {
       <p>On an iPhone or iPad, add this site to your Home Screen first: tap Share, then Add to Home Screen, open the site from your Home Screen and turn notifications on there. It needs iOS 16.4 or later.</p>
       {here === "unsupported" && <p>This browser can’t show notifications from a website.</p>}
       {here === "blocked" && <p>Notifications are blocked for this site. Allow them in your browser’s settings, then come back here.</p>}
-      {here === "off" && <div><button type="button" className="air-btn air-btn--navy" disabled={busy} aria-busy={busy || undefined} onClick={() => void turnOn()}>Turn on notifications on this device</button></div>}
-      {here === "on" && <div><button type="button" className="air-btn air-btn--line" disabled={busy} aria-busy={busy || undefined} onClick={() => void turnOff()}>Turn off on this device</button></div>}
-      {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      {/* The one pressed turns while the browser and the server answer; a device's Remove waits for it. */}
+      {here === "off" && <div><Button busy={working || subscribe.isPending} disabled={remove.isPending} busyLabel="Turning on…" onClick={() => void turnOn()}>Turn on notifications on this device</Button></div>}
+      {here === "on" && <div><Button variant="outline" busy={working || (remove.isPending && removing === null)} disabled={remove.isPending && removing !== null} busyLabel="Turning off…" onClick={() => void turnOff()}>Turn off on this device</Button></div>}
+      {error && <FormAlert>{error}</FormAlert>}
       {v.devices.length > 0 && (
         <div className="flex flex-col gap-2">
           <h3 className="font-medium text-ink">Your devices</h3>
@@ -130,7 +131,7 @@ export function PushSettings() {
                   <span className="font-medium text-ink">{d.label}{d.endpoint === endpoint && here === "on" ? " (this device)" : ""}</span>
                   <span className="text-sm">Turned on {added(d.createdAt)}</span>
                 </span>
-                <button type="button" className="air-btn air-btn--line air-btn--sm" disabled={busy} aria-label={`Remove ${d.label}`} onClick={() => void forget(d.id, d.endpoint)}>Remove</button>
+                <Button variant="outline" size="compact" disabled={busy && !(remove.isPending && removing === d.id)} busy={remove.isPending && removing === d.id} busyLabel="Removing…" aria-label={`Remove ${d.label}`} onClick={() => { setRemoving(d.id); void forget(d.id, d.endpoint); }}>Remove</Button>
               </li>
             ))}
           </ul>
