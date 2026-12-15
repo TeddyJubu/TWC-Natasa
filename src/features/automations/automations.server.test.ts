@@ -114,6 +114,18 @@ describe("the admin's functions", () => {
     expect(() => createAutomation(admin(), { name: "x".repeat(81) })).toThrow(expect.objectContaining({ status: 400 }));
   });
 
+  it("creates a draft with the graph it is sent (Eve's), problems allowed, and refuses one that doesn't parse", () => {
+    const { id: aid } = createAutomation(admin(), { name: "Welcome", graph: welcome() });
+    const a = getAutomation(admin(), { id: aid });
+    expect(a).toMatchObject({ status: "draft", version: 1, problems: [] });
+    expect(a.graph.nodes.map((n) => n.id)).toEqual(["t", "e1", "w", "c", "yes", "no"]);
+    const half = createAutomation(admin(), { name: "Half", graph: { nodes: [T], edges: [] } });
+    expect(getAutomation(admin(), half).problems.map((p) => p.message)).toContain("Add at least one email.");
+    const before = get<{ n: number }>("select count(*) as n from automations").n;
+    expect(() => createAutomation(admin(), { name: "Bad", graph: { nodes: [T, T], edges: [] } })).toThrow(expect.objectContaining({ status: 400 }));
+    expect(get<{ n: number }>("select count(*) as n from automations").n).toBe(before);
+  });
+
   it("saves each graph as the next version, problems and all while a draft, and refuses a graph that doesn't parse", () => {
     const { id: aid } = createAutomation(admin(), { name: "W" });
     const half = { nodes: [T, email("e1", "")], edges: [] } as unknown as Graph;
