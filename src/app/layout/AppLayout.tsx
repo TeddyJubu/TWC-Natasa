@@ -7,8 +7,8 @@ import { ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcS
 import { viewerQuery } from "@/features/members/queries";
 import { previewOn } from "@/app/site-preview";
 import { INSTAGRAM } from "@/app/social";
-import { NavAnchor, NavLink, SkipLink } from "@/ui";
-import { JOIN_CLASS, JoinButton } from "./twc";
+import { ButtonAnchor, ButtonLink, Img, NavAnchor, NavLink, SkipLink } from "@/ui";
+import { JoinButton } from "./twc";
 
 /**
  * Live page wrapper. Its first child is a "Skip to content" link to `#main`: every page puts its content
@@ -46,8 +46,8 @@ const NAV: SiteLink[] = [
 function Lockup() {
   return (
     <>
-      <img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" className="twc-header__lockup" />
-      <img
+      <Img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" className="twc-header__lockup" />
+      <Img
         src={constellationLogoSources.ink}
         srcSet={constellationLogoSrcSet(constellationLogoSources.ink)}
         sizes="40px"
@@ -172,8 +172,8 @@ function SiteNav({ plain }: { plain: boolean }) {
           return plain ? <NavAnchor key={l.to} href={l.to} className={className}>{l.label}</NavAnchor> : <NavLink key={l.to} to={l.to} className={className}>{l.label}</NavLink>;
         })}
         {signedIn
-          ? (plain ? <a href="/account" className={cn(JOIN_CLASS, "twc-btn--sm")}>Account</a> : <Link to="/account" className={cn(JOIN_CLASS, "twc-btn--sm")}>Account</Link>)
-          : <>{plain ? <NavAnchor href="/auth">Log in</NavAnchor> : <NavLink to="/auth">Log in</NavLink>}<JoinButton className="twc-btn--sm">Join the Collective</JoinButton></>}
+          ? (plain ? <ButtonAnchor href="/account" size="caps">Account</ButtonAnchor> : <ButtonLink to="/account" size="caps">Account</ButtonLink>)
+          : <>{plain ? <NavAnchor href="/auth">Log in</NavAnchor> : <NavLink to="/auth">Log in</NavLink>}<JoinButton size="caps">Join the Collective</JoinButton></>}
       </nav>
     </header>
   );

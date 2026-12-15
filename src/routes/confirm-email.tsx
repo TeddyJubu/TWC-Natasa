@@ -1,11 +1,10 @@
 import * as React from "react";
-import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { cn } from "@/index";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { UNREACHABLE_TEXT } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
-import { AuthFrame, authCard, authH, slink } from "@/app/auth-ui";
+import { AuthFrame, authCard, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
-import { FormAlert } from "@/ui";
+import { Button, ButtonLink, Field, FormAlert, PasswordField, TextButton } from "@/ui";
 
 // Where every email-confirmation link lands (auth.server.ts), with its token in the fragment. The link proves the
 // mailbox; the password typed here proves she is the one who signed up (audit A-09). "I don't know it" sends a
@@ -84,9 +83,9 @@ function ConfirmEmail() {
         {status === "bad" && (
           <>
             <FormAlert>This link isn’t complete. Open the newest confirmation link from your email, or ask for a fresh one.</FormAlert>
-            <Link to="/verified" search={{ error: "INVALID_TOKEN" }} className="twc-btn twc-btn--outline w-full">
+            <ButtonLink to="/verified" search={{ error: "INVALID_TOKEN" }} variant="outline" className="w-full">
               Send a new link <Icon name="arrow" className="twc-arrow" />
-            </Link>
+            </ButtonLink>
           </>
         )}
         {status === "reset" && (
@@ -98,17 +97,16 @@ function ConfirmEmail() {
           <>
             <p className="twc-lede">Enter the password you chose when you made your account.</p>
             <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
-              <div className="twc-field">
-                <label htmlFor="password">Password</label>
-                <input id="password" name="password" type="password" required autoComplete="current-password" className="twc-input"
-                  aria-invalid={error && error !== UNREACHABLE_TEXT ? true : undefined} aria-describedby={cn(error && "password-error")} />
-                {error && <p id="password-error" role="alert" className="twc-error">{error}</p>}
-              </div>
-              <button type="submit" disabled={busy} aria-busy={busy || undefined} className="twc-btn mt-1 w-full">
+              {/* A server out of reach says nothing about the password, so it isn't the field's error. */}
+              <Field id="password" label="Password" error={error !== UNREACHABLE_TEXT ? error : undefined}>
+                <PasswordField name="password" required autoComplete="current-password" />
+              </Field>
+              {error === UNREACHABLE_TEXT && <FormAlert>{error}</FormAlert>}
+              <Button type="submit" busy={busy} className="mt-1 w-full">
                 Confirm my email <Icon name="arrow" className="twc-arrow" />
-              </button>
+              </Button>
             </form>
-            <button type="button" onClick={forgot} disabled={busy} className={cn(slink, "self-center")}>I don’t know it</button>
+            <TextButton onClick={forgot} disabled={busy} className="self-center text-sm">I don’t know it</TextButton>
           </>
         )}
       </div>

@@ -10,6 +10,7 @@ import { ArticleBody } from "@/features/articles/ArticleBody";
 import { useLiftArticleLimit, useRemoveArticle } from "@/features/articles/mutations";
 import { articleQuery } from "@/features/articles/queries";
 import type { ArticleView } from "@/features/articles/format";
+import { Button, ButtonLink, FormAlert, Img } from "@/ui";
 
 const SITE = "The Women’s Collective";
 
@@ -73,7 +74,7 @@ function Article({ article: a }: { article: ArticleView }) {
           {a.publishedAt && <> · <time dateTime={a.publishedAt}>{day(a.publishedAt)}</time></>}
         </p>
       </header>
-      {a.cover && <img src={a.cover} alt="" className="w-full max-w-[880px] border border-sb-ink object-cover" />}
+      <Img src={a.cover} alt="" className="w-full max-w-[880px] border border-sb-ink object-cover" />
       <ArticleBody body={a.body} />
       {(a.mine || a.admin) && <Controls article={a} />}
     </article>
@@ -91,14 +92,14 @@ function Controls({ article: a }: { article: ArticleView }) {
   return (
     <div className="flex flex-wrap items-center gap-3 border-t border-sb-ink pt-4">
       <ConfirmHost />
-      {a.mine && <Link to="/my-articles" search={{ edit: a.id }} className="twc-btn twc-btn--outline twc-btn--sm">Edit</Link>}
-      {a.admin && !a.mine && <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={remove.isPending} onClick={() => void removeIt()}>Remove article</button>}
+      {a.mine && <ButtonLink to="/my-articles" search={{ edit: a.id }} variant="outline" size="caps">Edit</ButtonLink>}
+      {a.admin && !a.mine && <Button variant="outline" size="caps" busy={remove.isPending} busyLabel="Removing…" onClick={() => void removeIt()}>Remove article</Button>}
       {a.admin && !a.mine && a.authorId && (
-        <button type="button" className="twc-btn twc-btn--outline twc-btn--sm" disabled={lift.isPending || lift.isSuccess} onClick={() => lift.mutate(a.authorId!)}>
+        <Button variant="outline" size="caps" busy={lift.isPending} done={lift.isSuccess} disabled={lift.isSuccess} onClick={() => lift.mutate(a.authorId!)}>
           {lift.isSuccess ? "Her limit is lifted this month" : "Lift her monthly limit"}
-        </button>
+        </Button>
       )}
-      {(remove.error || lift.error) && <p role="alert" className="text-sm">{(remove.error ?? lift.error)!.message}</p>}
+      {(remove.error || lift.error) && <FormAlert className="basis-full">{(remove.error ?? lift.error)!.message}</FormAlert>}
     </div>
   );
 }

@@ -96,7 +96,7 @@ describe("/auth", () => {
       auth.signIn.email.mockResolvedValue({ data: null, error: { message: raw, status: 401 } });
       renderWithQueries(<Page />);
       fill(/email/i, "a@x.test");
-      fill(/password/i, "wrongpass");
+      fill(/^password/i, "wrongpass");
       submit(/^log in$/i);
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toMatch(/email or password didn’t match/i);
@@ -108,7 +108,7 @@ describe("/auth", () => {
     auth.signIn.email.mockResolvedValue({ data: null, error: { message: "Invalid email or password", status: 401 } });
     renderWithQueries(<Page />);
     fill(/email/i, "a@x.test");
-    fill(/password/i, "wrongpass");
+    fill(/^password/i, "wrongpass");
     const button = screen.getByRole("button", { name: /^log in$/i });
     button.focus();
     fireEvent.submit(button.closest("form")!);
@@ -133,7 +133,7 @@ describe("/auth", () => {
     auth.signIn.email.mockResolvedValue({ data: null, error });
     renderWithQueries(<Page />);
     fill(/email/i, "a@x.test");
-    fill(/password/i, "rightpass");
+    fill(/^password/i, "rightpass");
     submit(/^log in$/i);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(sentence);
@@ -145,7 +145,7 @@ describe("/auth", () => {
     auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
     renderWithQueries(<Page />);
     fill(/email/i, "a@x.test");
-    fill(/password/i, "rightpass");
+    fill(/^password/i, "rightpass");
     submit(/^log in$/i);
     // From the server, so the PIN gate sees it, and in place of /auth, so Back never reopens it.
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ href: "/events/supper?business=x", replace: true, reloadDocument: true }));
@@ -158,7 +158,7 @@ describe("/auth", () => {
       auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
       renderWithQueries(<Page />);
       fill(/email/i, "a@x.test");
-      fill(/password/i, "rightpass");
+      fill(/^password/i, "rightpass");
       submit(/^log in$/i);
       await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ href: "/events/supper", replace: true, reloadDocument: false }));
     } finally {
@@ -179,7 +179,7 @@ describe("/auth", () => {
     auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
     renderWithQueries(<Page />);
     fill(/email/i, "a@x.test");
-    fill(/password/i, "rightpass");
+    fill(/^password/i, "rightpass");
     submit(/^log in$/i);
     await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
     expect(auth.signIn.email).toHaveBeenCalledWith({ email: "a@x.test", password: "rightpass" });
@@ -224,7 +224,7 @@ describe("/auth", () => {
     auth.signIn.email.mockResolvedValue({ data: null, error: { message: "Invalid email or password", status: 401 } });
     renderWithQueries(<Page />);
     fill(/email/i, "a@x.test");
-    fill(/password/i, "wrongpass");
+    fill(/^password/i, "wrongpass");
     submit(/^log in$/i);
     await screen.findByRole("alert");
     fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
@@ -374,11 +374,11 @@ describe("/auth", () => {
     auth.signIn.email.mockResolvedValue({ data: null, error: { message: "Invalid email or password", status: 401 } });
     renderWithQueries(<Page />);
     fill(/email/i, "a@x.test");
-    fill(/password/i, "wrongpass");
+    fill(/^password/i, "wrongpass");
     submit(/^log in$/i);
     const alert = await screen.findByRole("alert");
     expect(screen.getByLabelText(/email/i).getAttribute("aria-describedby")).toBe(alert.id);
-    expect(screen.getByLabelText(/password/i).getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByLabelText(/^password/i).getAttribute("aria-invalid")).toBe("true");
   });
 
   describe("sign-up", () => {
@@ -386,7 +386,7 @@ describe("/auth", () => {
       fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
       fill(/full name/i, "Rosa");
       fill(/email/i, "rosa@x.test");
-      fill(/password/i, "longenough");
+      fill(/^password/i, "longenough");
       submit(/^create account$/i);
     };
 
@@ -413,7 +413,7 @@ describe("/auth", () => {
       const note = await screen.findByRole("status");
       await vi.waitFor(() => expect(document.activeElement).toBe(note));
       expect(within(note).getByRole("heading", { name: "Almost there" })).toBeTruthy();
-      expect(screen.queryByLabelText(/password/i)).toBeNull();
+      expect(screen.queryByLabelText(/^password/i)).toBeNull();
       expect(screen.queryByRole("button", { name: /^create account$/i })).toBeNull();
       expect(screen.getByRole("button", { name: "Send the link again" })).toBeTruthy();
     });
@@ -620,7 +620,7 @@ describe("/auth two-step sign-in (audit A-23)", () => {
     auth.signIn.email.mockResolvedValue({ data: { twoFactorRedirect: true, twoFactorMethods: ["totp"] }, error: null });
     renderWithQueries(<Page />);
     fill(/email/i, "ada@x.test");
-    fill(/password/i, "correct horse");
+    fill(/^password/i, "correct horse");
     submit(/^log in$/i);
     return screen.findByRole("heading", { name: /enter your code/i });
   }
@@ -647,7 +647,7 @@ describe("/auth two-step sign-in (audit A-23)", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(code));
     expect(code.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
     const toBackup = screen.getByRole("button", { name: /use a backup code/i });
-    expect(toBackup.className).toMatch(/\bmin-h-11\b/); // a 44px target on a phone (ADM-11)
+    expect(toBackup.className).toMatch(/\btwc-hit\b/); // a 44px target on a phone (ADM-11): TextButton's hit area
     fireEvent.click(toBackup);
     auth.$fetch.mockResolvedValueOnce({ data: { token: "t" }, error: null });
     fill(/backup code/i, "abcde-fghij");

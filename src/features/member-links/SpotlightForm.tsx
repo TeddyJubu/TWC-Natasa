@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Icon } from "@/app/layout/twc";
 import { Choices, Field, Input, Notice, Section } from "@/features/applications/twc-fields";
+import { Button, FormSent, Honeypot, Textarea } from "@/ui";
 import { ErrorSummary } from "@/features/applications/error-summary";
 import { useFormErrors } from "@/features/applications/form-errors";
 import { FieldErrors } from "@/features/applications/form-state";
@@ -23,15 +24,11 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
   // Correcting her neighborhood above keeps the area question below right.
   const [neighborhood, setNeighborhood] = React.useState(prefill.values.neighborhood);
   const alert = React.useRef<HTMLDivElement>(null);
-  const thanks = React.useRef<HTMLDivElement>(null);
   const shown = useFormErrors();
 
   React.useEffect(() => {
     if (failure) alert.current?.focus();
   }, [failure]);
-  React.useEffect(() => {
-    if (done) thanks.current?.focus();
-  }, [done]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,19 +50,17 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
 
   if (done) {
     return (
-      <div ref={thanks} tabIndex={-1} role="status" className="twc-fdone twc-c-lime">
-        <p className="twc-fmono">Answers received</p>
-        <h2 className="twc-h3">Thank you.</h2>
+      // The form (and its focused button) is gone: FormSent takes the focus so it is announced.
+      <FormSent kicker="Answers received" title="Thank you.">
         <p className="text-[17px]">Your answers are with The Women’s Collective. We’ll be in touch before anything is published.</p>
-        <ul className="list-disc pl-5 text-[15px]">
+        <ul>
           <li>Nothing is published automatically.</li>
           <li>This link is now closed and cannot be used again.</li>
         </ul>
-      </div>
+      </FormSent>
     );
   }
 
-  const pending = { "aria-disabled": busy || undefined, className: "aria-disabled:cursor-progress" };
   return (
     <FieldErrors.Provider value={shown.byField}>
     {/* noValidate: the browser would stop at the first problem; the summary lists them all. */}
@@ -90,16 +85,13 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
                 <Field key={name} id={`s-${name}`} label={spotlightLabel(q, neighborhood)} optional={!q.required} hint={q.help}>
                   {q.kind === "url"
                     ? <Input name={name} type="url" placeholder="https://" maxLength={SPOTLIGHT_LIMITS.answer} />
-                    : <textarea name={name} className="twc-input" rows={4} required={q.required} maxLength={SPOTLIGHT_LIMITS.answer} />}
+                    : <Textarea name={name} rows={4} required={q.required} maxLength={SPOTLIGHT_LIMITS.answer} />}
                 </Field>
               );
             })}
           </Section>
         ))}
-        {/* Honeypot: off-screen and out of the tab order and accessibility tree; people never fill it, bots do. */}
-        <p aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
-          <label>If you can see this, leave it empty <input name="honeypot" type="text" tabIndex={-1} autoComplete="off" defaultValue="" /></label>
-        </p>
+        <Honeypot />
         <div className="flex flex-col gap-6">
           <ErrorSummary ref={shown.summary} errors={shown.errors} />
           {failure && (
@@ -108,7 +100,7 @@ export function SpotlightForm({ token, prefill, send = sendSpotlight }: {
             </Notice>
           )}
           <div>
-            <button type="submit" {...pending} className={`twc-btn ${pending.className}`}>Send my Spotlight answers <Icon name="arrow" className="twc-arrow" /></button>
+            <Button type="submit" busy={busy}>Send my Spotlight answers <Icon name="arrow" className="twc-arrow" /></Button>
           </div>
         </div>
       </div>
