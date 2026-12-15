@@ -4,10 +4,14 @@
 // of the member cards (directory card, visibility, lexicon, headshot, introductions…): she runs the club from /admin.
 // It chooses what she sees, never what she may do: every read and write is checked again on the server.
 import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { initials } from "@/index";
-import { Button, DoneNote, Field, FormAlert, Input, PhotoPicker, Section } from "@/ui";
+import { Button, DoneNote, Field, FormAlert, Input, PhotoPicker, Section, TextAnchor, TextLink } from "@/ui";
 import { AppShell, TopBar } from "@/app/layout/AppShell";
 import { askConfirm } from "@/app/layout/confirm";
+import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
+import { billingQuery } from "@/features/billing/queries";
+import { GuestbookSection } from "@/features/guestbook/GuestbookSection";
 import type { Profile } from "@/features/members/queries";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { useRemovePortrait, useSaveProfile, useUploadAvatar } from "@/features/members/mutations";
@@ -39,6 +43,9 @@ export function AdminAccount({ userId, email, profile, avatar, proven, children 
               <CalendarFeed userId={userId} />
             </Section>
           )}
+          <MembershipBilling userId={userId} />
+          {/* A member made an admin may still be listed: notes left on her Guestbook still wait on her decision. */}
+          {profile.directory_visible && <GuestbookSection userId={userId} approved={profile.status === "approved"} applied />}
           <AccountSettings email={email} />
         </div>
       </main>
@@ -78,10 +85,36 @@ function AdminProfile({ userId, profile, avatar }: { userId: string; profile: Pr
   );
 }
 
-/** "Change name": a one-field form in its row, as Change password is. */
+/**
+ * A member made an admin keeps the subscription she had: the way to her payments stays (its page lists only what
+ * she may do). Nothing shows without payments or without anything of hers to manage.
+ */
+function MembershipBilling({ userId }: { userId: string }) {
+  const billing = useQuery(billingQuery(userId)).data;
+  if (!billing?.enabled || (billing.status === "none" && !billing.payLink && !billing.cardSaved && !billing.portal)) return null;
+  return (
+    <Section id="billing" title="Membership billing" subtitle="The membership you pay for">
+      <div className="air-rule">
+        <div className="air-mrow">
+          <span className="air-lbl">Billing</span>
+          <span className="flex flex-wrap justify-end gap-x-4 gap-y-2">
+            {billing.payLink && <TextAnchor look="tool" href={billing.payLink}>Finish your payment details</TextAnchor>}
+            <TextLink look="tool" to="/account/billing">Payments and membership</TextLink>
+          </span>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+/** "Change name": a one-field form in its row, as Change password is. Leaving with a changed name asks first. */
 function NameRow({ userId, name }: { userId: string; name: string }) {
   const save = useSaveProfile(userId);
-  const [open, setOpen] = React.useState(false);
+  // The name she is typing while the form is open; null while it is closed.
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const open = draft !== null;
+  const setOpen = (on: boolean) => setDraft(on ? name : null);
+  useUnsavedGuard(open && draft.trim() !== name, "your name");
   const [done, setDone] = React.useState(false);
   const opener = React.useRef<HTMLButtonElement>(null);
   const field = React.useRef<HTMLInputElement>(null);
@@ -93,7 +126,7 @@ function NameRow({ userId, name }: { userId: string; name: string }) {
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const next = String(new FormData(e.currentTarget).get("full_name") ?? "").trim();
+    const next = (draft ?? "").trim();
     if (next === name) { setOpen(false); return; }
     save.mutate({ full_name: next }, { onSuccess: () => { setDone(true); setOpen(false); } });
   }
@@ -103,7 +136,7 @@ function NameRow({ userId, name }: { userId: string; name: string }) {
       {open ? (
         <form onSubmit={submit} aria-label="Change your name" className="flex flex-col gap-3 border-t border-air-line py-4">
           <Field label="Full name" error={save.isError ? errorMessage(save.error) : undefined}>
-            <Input ref={field} name="full_name" defaultValue={name} required maxLength={NAME_MAX} autoComplete="name" />
+            <Input ref={field} name="full_name" value={draft} onChange={(e) => setDraft(e.currentTarget.value)} required maxLength={NAME_MAX} autoComplete="name" />
           </Field>
           <div className="flex flex-wrap gap-3">
             <Button type="submit" size="compact" busy={save.isPending} busyLabel="Saving…">Save name</Button>

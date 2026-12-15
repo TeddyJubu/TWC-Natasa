@@ -8,16 +8,23 @@ import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 
 const auth = vi.hoisted(() => ({ listAccounts: vi.fn(), changePassword: vi.fn(), deleteUser: vi.fn(), signOut: vi.fn() }));
+// The unsaved-changes blocker's options, last render first.
+const blocker = vi.hoisted(() => ({ opts: undefined as { disabled?: boolean } | undefined }));
 
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/billing/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/guestbook/fns", () => {
+  const own = { visibility: "members", open: true, pending: [], approved: [], declined: [] };
+  return { ownGuestbookFn: async () => own, decideGuestbookNoteFn: async () => own, setGuestbookVisibilityFn: async () => own };
+});
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@/features/admin/waiting", () => ({ useWaitingCounts: () => ({}), useMailOn: () => false }));
 vi.mock("@/features/notifications/Bell", () => ({ NotificationBell: () => null }));
 vi.mock("@/features/eve/EveLauncher", () => ({ EveLauncher: () => <aside aria-label="Eve" />, EveBarButton: () => <span>Eve button</span> }));
-vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useBlocker: () => ({ status: "idle" }) }));
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useBlocker: (opts: { disabled?: boolean }) => { blocker.opts = opts; return { status: "idle" }; } }));
 
 import { Route } from "@/routes/_authenticated/account";
 import { AirShell } from "./AirShell";
@@ -33,11 +40,14 @@ const profile: Profile = {
   member_since: null, card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "", created_at: "", updated_at: "",
 };
 
-function renderAs(secondFactor: "on" | "set-up" | "sign-in-again" | undefined) {
+const noBilling = { enabled: true, status: "none", payLink: null, cardSaved: false, portal: false };
+
+function renderAs(secondFactor: "on" | "set-up" | "sign-in-again" | undefined, over: Partial<Profile> = {}, billing: object = noBilling) {
   return renderWithQueries(<Page />, [
     [["viewer"], { signedIn: true, member: false, admin: secondFactor === "on", declined: false, ...(secondFactor && { secondFactor }) }],
-    [["profile", "u1"], { profile, avatarUrl: undefined }],
+    [["profile", "u1"], { profile: { ...profile, ...over }, avatarUrl: undefined }],
     [["calendar-feed", "u1"], { on: false, since: null }],
+    [["billing", "u1"], billing],
   ]);
 }
 const sections = () => [...screen.getByRole("main").querySelectorAll("section[id]")].map((s) => s.id);
@@ -76,6 +86,35 @@ describe("an admin's /account", () => {
     fireEvent.click(card.getByRole("button", { name: "Save name" }));
     await waitFor(() => expect(fake.calls).toContainEqual(["saveProfileFn", { full_name: "Nataša Tuohy" }]));
     expect(await card.findByText("Name saved.")).toBeTruthy();
+  });
+
+  it("asks before leaving with a changed name, and not once it is saved or cancelled", () => {
+    renderAs("on");
+    const card = within(screen.getByRole("region", { name: "Profile" }));
+    expect(blocker.opts?.disabled).toBe(true);
+    fireEvent.click(card.getByRole("button", { name: "Change name" }));
+    expect(blocker.opts?.disabled).toBe(true);
+    fireEvent.change(card.getByLabelText("Full name"), { target: { value: "Nataša Tuohy" } });
+    expect(blocker.opts?.disabled).toBe(false);
+    fireEvent.click(card.getByRole("button", { name: "Cancel" }));
+    expect(blocker.opts?.disabled).toBe(true);
+  });
+
+  it("keeps the way to her payments when she pays for a membership, and shows nothing when she doesn't", () => {
+    renderAs("on", {}, { ...noBilling, status: "active", portal: true });
+    const billing = within(screen.getByRole("region", { name: "Membership billing" }));
+    expect(billing.getByRole("link", { name: "Payments and membership" }).getAttribute("href")).toBe("/account/billing");
+    cleanup();
+    renderAs("on");
+    expect(screen.queryByRole("region", { name: "Membership billing" })).toBeNull();
+  });
+
+  it("keeps her Guestbook while she is listed in the directory, so notes left there still reach her", () => {
+    renderAs("on", { status: "approved", catalogue_number: 3, directory_visible: true });
+    expect(sections()).toContain("guestbook");
+    cleanup();
+    renderAs("on");
+    expect(sections()).not.toContain("guestbook");
   });
 
   it("a member still gets the member profile", () => {

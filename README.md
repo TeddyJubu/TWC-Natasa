@@ -1345,7 +1345,8 @@ counts, so signing up with a listed address grants nothing until that inbox conf
 
 An admin signing in lands on `/admin`, and `/account` is her admin account (the admin frame: her portrait and name,
 notifications, the members' calendar feed and Account settings) instead of the member profile. Taking an address off
-the list doesn't take the role away; do that in the database:
+the list doesn't take the role away. To remove an admin, first take her address off `ADMIN_EMAILS` and restart (the
+running app keeps the list it started with, and would give the role back at her next sign-in), then delete the role:
 `sqlite3 /var/lib/twc-natasa/data/twc.db "delete from user_roles where role = 'admin' and user_id = (select id from \"user\" where lower(email) = 'her@example.com');"`
 
 ## CI
