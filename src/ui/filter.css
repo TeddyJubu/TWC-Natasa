@@ -1,0 +1,63 @@
+/* FilterPill, FilterPills (src/ui/filter.tsx): filter pills, a switch in words, a column of names. */
+@layer components {
+.ui-picks { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+
+/* ---- A pill: the canvas's tracked capitals in an ink outline ---- */
+.ui-pill { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--ui-control-h); padding: 6px 16px; border: var(--ui-border) solid var(--color-sb-ink); border-radius: var(--ui-radius-control); background: var(--pill-bg, var(--color-sb-paper)); color: var(--color-sb-ink);
+  font: 600 12px/1.3 var(--font-sans); letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur) var(--ui-spring); }
+.ui-pill--sm { --pill-bg: transparent; min-height: var(--ui-control-h-sm); padding: 0 12.5px; line-height: 1; white-space: nowrap; }
+.ui-picks:has(> .ui-pill--xs) { gap: 6px; }
+.ui-pill--xs { --pill-bg: transparent; min-height: 32px; padding: 0 9.5px; font-size: 11px; line-height: 1; white-space: nowrap; }
+.ui-pill__n { font: 500 11px var(--font-plex); letter-spacing: 0; }
+@media (hover: hover) { .ui-pill:hover:not(:disabled, [aria-pressed="true"]) { background: var(--ui-tint); } }
+.ui-pill:active:not(:disabled) { scale: var(--ui-press); transition-duration: var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-fast), var(--ui-dur-press); }
+.ui-pill:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+.ui-pill:disabled:not([aria-pressed="true"]) { opacity: var(--ui-disabled); }
+.ui-pill:disabled { cursor: not-allowed; }
+.ui-pill[aria-pressed="true"] { background: var(--ui-fill); color: var(--color-sb-paper); }
+/* In a row the ink is the one mark sliding behind the words, and the chosen pill is clear over it. */
+.ui-picks > .ui-slide { border-radius: var(--ui-radius-control); background: var(--ui-fill); }
+.ui-picks[data-slide] > .ui-pill[aria-pressed="true"] { background: transparent; border-color: transparent; }
+
+/* ---- Words: the chosen one in ink with a line under it. As wide as its bold self from the start (data-text). ---- */
+.ui-picks--words { align-items: center; gap: 0 14px; font-size: 14px; }
+.ui-word { display: inline-grid; align-content: center; justify-items: center; min-height: var(--ui-control-h); padding: 0; border: 0; border-radius: 2px; background: none; color: var(--color-sb-muted); font: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: color var(--ui-dur-fast) var(--ui-ease); }
+.ui-word::after { content: attr(data-text); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; pointer-events: none; }
+@media (hover: hover) { .ui-word:hover:not(:disabled) { color: var(--color-sb-ink); } }
+.ui-word:is([aria-pressed="true"], :has(> :checked)) { color: var(--color-sb-ink); font-weight: 600; }
+.ui-word:is(:focus-visible, :has(> :focus-visible)) { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ui-picks--words > .ui-slide { top: calc(0.5lh + 1px); height: auto; translate: var(--slide-x) calc(var(--slide-y) + var(--slide-h) / 2); border-top: 1px solid currentColor; border-radius: 0; background: none; color: var(--color-sb-ink); }
+.ui-picks--words:not([data-slide]) > .ui-word:is([aria-pressed="true"], :has(> :checked)) { text-decoration: underline; text-underline-offset: 4px; }
+
+/* ---- A column of names over hairlines, an ink bar beside the chosen one ---- */
+.ui-picks--list { display: grid; gap: 0; border-top: 1px solid var(--color-sb-ink); }
+.ui-picks--list > .ui-word { justify-items: start; min-height: 39px; padding: 9px 0 9px 12px; border-bottom: 1px solid var(--color-sb-stone-rule); border-radius: 0; text-align: left; font-size: 14px; }
+.ui-picks--list > .ui-slide { width: 2px; border-radius: 0; }
+.ui-picks--list:not([data-slide]) > .ui-word[aria-pressed="true"] { box-shadow: inset 2px 0 0 var(--color-sb-ink); }
+
+@media (max-width: 640px) {
+  .ui-pill--sm, .ui-pill--xs, .ui-picks--list > .ui-word { min-height: 44px; }
+  .ui-word { min-width: 44px; }
+  /* One line that runs out to the screen's edges and fades there, so a cut pill reads as more to slide to. */
+  .ui-picks--scrolls {
+    flex-wrap: nowrap; margin-inline: calc(var(--twc-gut, 20px) * -1); padding: 4px var(--twc-gut, 20px);
+    overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: var(--twc-gut, 20px); scrollbar-width: none;
+    mask-image: linear-gradient(to right, transparent, #000 var(--twc-gut, 20px), #000 calc(100% - var(--twc-gut, 20px) * 2), transparent);
+  }
+  .ui-picks--scrolls::-webkit-scrollbar { display: none; }
+  .ui-picks--scrolls > .ui-pill { flex: none; }
+  .ui-picks--fills { display: grid; grid-auto-flow: column; }
+  .ui-picks--fills:has(> .ui-pill:nth-child(4)) { grid: auto / 1fr 1fr; }
+  .ui-picks--fills > .ui-pill { min-width: 0; padding-inline: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-pill { transition: background-color var(--ui-dur-fast), color var(--ui-dur-fast); }
+  .ui-pill:active:not(:disabled) { scale: none; }
+}
+/* Colours are the system's here, so the chosen one needs the system's own mark. */
+@media (forced-colors: active) {
+  .ui-pill[aria-pressed="true"], .ui-picks[data-slide] > .ui-pill[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; border-color: Highlight; color: HighlightText; }
+  .ui-picks:not(.ui-picks--words) > .ui-slide { background: Highlight; }
+}
+}

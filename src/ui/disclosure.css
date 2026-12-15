@@ -1,0 +1,61 @@
+/* Disclosure, DisclosureMark, ShowMore (src/ui/disclosure.tsx). */
+@layer components {
+/* The mark: it turns with the native `open`, or with the button that says `aria-expanded`. */
+.ui-disc { flex: none; width: 14px; height: 14px; color: var(--color-sb-muted); transition: rotate var(--ui-dur) var(--ui-spring); }
+.ui-disc--quarter { rotate: -90deg; }
+:is([open] > summary, [aria-expanded="true"]) .ui-disc { rotate: 180deg; }
+:is([open] > summary, [aria-expanded="true"]) .ui-disc--quarter { rotate: 0deg; }
+/* A drawn +, not a letter: its two strokes cross exactly in the middle, so it turns on its own centre. */
+.ui-disc--plus { display: inline-block; width: 0.62em; height: 0.62em; color: inherit; background: linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat, linear-gradient(currentColor, currentColor) center / 1.5px 100% no-repeat; }
+:is([open] > summary, [aria-expanded="true"]) .ui-disc--plus { rotate: 45deg; }
+@media (hover: hover) { summary:hover > .ui-disc { color: var(--color-sb-ink); } }
+
+.ui-details { interpolate-size: allow-keywords; }
+.ui-details > summary { display: flex; align-items: center; min-height: var(--ui-control-h); list-style: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.ui-details > summary::-webkit-details-marker { display: none; }
+.ui-details > summary:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+/* It opens to its own height while the words fade in, and closes faster. Without ::details-content it just opens. */
+.ui-details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-press) var(--ui-ease), content-visibility var(--ui-dur-fast) allow-discrete; }
+.ui-details[open]::details-content { block-size: auto; opacity: 1; transition-duration: var(--ui-dur), var(--ui-dur), var(--ui-dur); }
+
+/* Inside an admin card */
+.ui-details--tray { border-radius: var(--radius-md, 6px); background: var(--ui-tint); }
+.ui-details--tray > summary { gap: 6px; padding: 0 14px; border-radius: inherit; color: var(--color-sb-ink); font-size: 14px; font-weight: 500; }
+.ui-details--tray > summary > .ui-disc { width: 13px; height: 13px; }
+
+/* A section of a form */
+.ui-details--fold > summary { gap: 12px; border-radius: 2px; }
+.ui-details--fold > summary > .ui-disc { width: 15px; height: 15px; }
+
+/* A line of a ruled list; the list draws the rules */
+.ui-details--row > summary { gap: 14px; transition: background-color var(--ui-dur-fast) var(--ui-ease); }
+@media (hover: hover) { .ui-details--row > summary:hover { background: var(--ui-tint); } }
+.ui-details--row > summary:focus-visible { outline-offset: -2px; }
+
+/* One centred line of words */
+.ui-details--line > summary { justify-content: center; padding: 5px 0; }
+.ui-details--line .ui-disc--plus { margin-left: 6px; }
+@media (hover: hover) { .ui-details--line > summary:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
+.ui-details--line > summary:focus-visible { outline-color: currentColor; border-radius: 2px; }
+
+/* A question */
+.ui-details--faq { border-bottom: 1px solid var(--color-sb-ink); }
+.ui-details--faq > summary { gap: 20px; padding: 20px 0; }
+.ui-details__q { flex: 1; font: 800 condensed clamp(24px, 2.4vw, 32px)/1.05 var(--font-display); letter-spacing: -0.01em; }
+.ui-details__ring { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 50%; box-shadow: inset 0 0 0 var(--ui-border) var(--color-sb-ink); transition: background-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur) var(--ui-spring); }
+.ui-details__ring > .ui-disc--plus { width: 14px; height: 14px; }
+@media (hover: hover) { .ui-details--faq > summary:hover .ui-details__ring { background: var(--ui-tint); } }
+.ui-details--faq > summary:active .ui-details__ring { scale: 0.92; transition-duration: var(--ui-dur-press); }
+.ui-details--faq[open] > summary .ui-details__ring { background: var(--ui-fill); color: var(--color-sb-paper); }
+@media (max-width: 720px) { .ui-details--faq > summary { gap: 12px; padding: 18px 0; } }
+
+.ui-more { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-disc, .ui-details__ring, .ui-details > summary { transition: none; }
+  .ui-details__ring { scale: none !important; }
+  /* Its full height at once; the words still fade in. */
+  .ui-details::details-content, .ui-details[open]::details-content { transition: opacity var(--ui-dur-fast) linear; }
+}
+@media (forced-colors: active) { .ui-disc--plus { forced-color-adjust: none; color: CanvasText; } .ui-details__ring { border: 1px solid; } }
+}

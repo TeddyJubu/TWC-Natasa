@@ -4,12 +4,13 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } from "@ui-sdk/react/drawer";
-import { LOCKUP, cn, initials } from "@/index";
-import { Icon, type IconName } from "./icons";
+import { LOCKUP, cn } from "@/index";
+import { Avatar, SideLink, SideNav, TabLink, TabLinks } from "@/ui";
+import { Icon } from "./icons";
 import { useBelowLg } from "./narrow";
 import { useMailOn, useWaitingCounts } from "@/features/admin/waiting";
 import { EveBarButton } from "@/features/eve/EveLauncher";
-import { ADMIN_AREAS, areaOf, sectionItem, type AdminSection, type ShellPage } from "./shell-nav";
+import { ADMIN_AREAS, areaOf, sectionItem, type ShellPage } from "./shell-nav";
 import { ring, secondaryButton } from "./app-classes";
 import { AppFooter } from "./AppLayout";
 import { useSignOut } from "./sign-out";
@@ -39,35 +40,11 @@ function WhoLinks({ who, bare }: { who: Who; bare?: boolean }) {
       <Link to="/account" aria-label={`${who.name}, your account`} className={cn(
         "flex min-h-11 items-center rounded-full text-sm font-semibold text-ink underline-offset-4 hover:underline", bare ? "w-11 shrink-0 justify-center" : "min-w-0 gap-2.5", ring,
       )}>
-        {who.avatar
-          ? <span className="air-avatar"><img src={who.avatar} alt="" /></span>
-          : <span aria-hidden className="air-avatar">{initials(who.name)}</span>}
+        <Avatar size="md" name={who.name} src={who.avatar} />
         {!bare && <span className="truncate">{who.name}</span>}
       </Link>
     </>
   );
-}
-
-/** One sidebar row: a section's page, or Home/Forms; `badge` is how much waits on you there. */
-function ShellLink({ section, to = "/admin", icon, label, current, badge, onNavigate }: {
-  section?: AdminSection; to?: "/admin" | "/admin/forms"; icon: IconName; label: string; current: boolean; badge?: number; onNavigate?: () => void;
-}) {
-  const cls = cn(
-    "relative flex min-h-11 w-full items-center gap-3 border-b border-air-line pr-2 pl-3.5 text-sm/[1.3] transition-colors duration-150 motion-reduce:transition-none",
-    "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:bg-ink before:opacity-0 before:transition-opacity motion-reduce:before:transition-none",
-    current ? "font-semibold text-ink before:opacity-100" : "font-medium text-app-muted hover:bg-air-sky hover:text-ink", ring,
-  );
-  const body = (
-    <>
-      <Icon name={icon} className={cn("size-4.5", !current && "opacity-75")} />
-      <span className="flex-1">{label}</span>
-      {!!badge && <><span aria-hidden className="min-w-6 rounded-full bg-app-pending px-1.5 text-center text-xs/5 font-semibold text-ink tabular-nums shadow-[inset_0_0_0_1px_var(--color-ink)]">{badge}</span><span className="sr-only">, {badge} waiting</span></>}
-    </>
-  );
-  const here = current ? "page" as const : undefined;
-  return section
-    ? <Link to="/admin/$section" params={{ section }} aria-current={here} className={cls} onClick={onNavigate}>{body}</Link>
-    : <Link to={to} aria-current={here} className={cls} onClick={onNavigate}>{body}</Link>;
 }
 
 /** Home, the four areas, then Admin activity and Sign out; the same markup fills the sidebar and the drawer. */
@@ -75,27 +52,25 @@ function ShellNav({ page, onSignOut, onNavigate }: { page: ShellPage; onSignOut:
   const counts = useWaitingCounts();
   const here = areaOf(page);
   return (
-    <>
+    <SideNav name={onNavigate ? undefined : "admin"} className="flex flex-1 flex-col">
       <nav aria-label="Main" className="mt-4">
         <ul className="flex flex-col border-t border-ink">
-          <li><ShellLink icon="house" label="Home" current={page === "/admin"} onNavigate={onNavigate} /></li>
-          {ADMIN_AREAS.map((a) => (
-            <li key={a.label}>
-              <ShellLink section={a.forms ? undefined : a.sections[0]} to={a.forms ? "/admin/forms" : undefined} icon={a.icon} label={a.label} current={a === here}
-                badge={a.sections.reduce((n, s) => n + (counts[s] ?? 0), 0)} onNavigate={onNavigate} />
-            </li>
-          ))}
+          <li><SideLink to="/admin" icon="house" label="Home" current={page === "/admin"} onClick={onNavigate} /></li>
+          {ADMIN_AREAS.map((a) => {
+            const row = { icon: a.icon, label: a.label, current: a === here, badge: a.sections.reduce((n, s) => n + (counts[s] ?? 0), 0), onClick: onNavigate };
+            return <li key={a.label}>{a.forms ? <SideLink to="/admin/forms" {...row} /> : <SideLink to="/admin/$section" params={{ section: a.sections[0]! }} {...row} />}</li>;
+          })}
         </ul>
       </nav>
       <div className="mt-auto flex flex-col gap-3 pt-6">
-        <ul className="border-t border-ink"><li>
-        <ShellLink section="activity" icon={sectionItem("activity").icon} label={sectionItem("activity").label} current={page === "/admin/activity"} onNavigate={onNavigate} />
-        </li></ul>
+        <ul className="border-t border-ink">
+          <li><SideLink to="/admin/$section" params={{ section: "activity" }} icon={sectionItem("activity").icon} label={sectionItem("activity").label} current={page === "/admin/activity"} onClick={onNavigate} /></li>
+        </ul>
         <button type="button" onClick={onSignOut} className={cn(secondaryButton, "w-full")}>
           <Icon name="log-out" className="size-4.5" />Sign out
         </button>
       </div>
-    </>
+    </SideNav>
   );
 }
 
@@ -215,35 +190,18 @@ export function TopBar({ title, heading, wide }: { title: string; heading?: bool
 
 /**
  * An area's pages as tabs under the top bar. Links, so each keeps its own address; none for a one-page area. Below lg
- * they are one row that scrolls sideways (`air-tabs`), opening with the current one in view.
+ * they are one row that scrolls sideways, opening with the current one in view.
  */
 export function AreaTabs({ page }: { page: ShellPage }) {
-  const row = React.useRef<HTMLElement>(null);
   const area = areaOf(page);
   // Mail's tab exists only while admin Mail (Gmail) is set up; without it the Inbox area has one page and no tabs.
   const mailOn = useMailOn();
   const sections = area?.sections.filter((s) => s !== "mail" || mailOn) ?? [];
-  React.useLayoutEffect(() => {
-    const el = row.current, here = el?.querySelector('[aria-current="page"]');
-    if (!el || !here) return;
-    const tab = here.getBoundingClientRect(), box = el.getBoundingClientRect();
-    el.scrollLeft += tab.left + tab.width / 2 - (box.left + box.width / 2);
-  }, [page, sections.length]);
   if (!area || sections.length + (area.forms ? 1 : 0) < 2) return null;
-  const cls = (current: boolean) => cn(
-    "inline-flex min-h-11 min-w-11 items-center justify-center border-b-2 px-0.5 text-sm transition-colors duration-150 motion-reduce:transition-none", ring,
-    current ? "border-ink font-semibold text-ink" : "border-transparent font-medium text-app-muted hover:text-ink",
-  );
   return (
-    <div className="border-b border-air-line">
-      <nav ref={row} aria-label={`${area.label} pages`} className="air-tabs">
-        {area.forms && <Link to="/admin/forms" aria-current={page === "/admin/forms" ? "page" : undefined} className={cls(page === "/admin/forms")}>Forms</Link>}
-        {sections.map((s) => (
-          <Link key={s} to="/admin/$section" params={{ section: s }} aria-current={page === `/admin/${s}` ? "page" : undefined} className={cls(page === `/admin/${s}`)}>
-            {sectionItem(s).label}
-          </Link>
-        ))}
-      </nav>
-    </div>
+    <TabLinks label={`${area.label} pages`} name={area.label} scrolls>
+      {area.forms && <TabLink to="/admin/forms" current={page === "/admin/forms"}>Forms</TabLink>}
+      {sections.map((s) => <TabLink key={s} to="/admin/$section" params={{ section: s }} current={page === `/admin/${s}`}>{sectionItem(s).label}</TabLink>)}
+    </TabLinks>
   );
 }

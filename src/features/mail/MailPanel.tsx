@@ -7,7 +7,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTrigger } from "@ui-sdk/react/drawer";
 import { Menu, MenuContent, MenuItemIndicator, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@ui-sdk/react/menu";
 import { Resizable, ResizableHandle, ResizablePanel } from "@ui-sdk/react/resizable";
-import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { cn, SelectControl } from "@/index";
 import { linkClass, primaryButton, ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
@@ -27,7 +26,7 @@ import { draftKey, hasWords, type ComposeDraft, type ComposeWhat, type Source } 
 import { useBelowXl, useFitToScreen, useNarrow } from "./narrow";
 import { shortAddress } from "./senders";
 import { ClubMark } from "./ClubMark";
-import { Avatar } from "@/ui";
+import { Avatar, BackButton, Changing, Tab, TabList, TabPanel, Tabs } from "@/ui";
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const when = (iso: string) => (iso ? postedAt(iso) : "");
@@ -212,7 +211,7 @@ function MailApp({ overview, state }: { overview: MailOverview; state: MailState
     return (
       <div ref={fit} className={narrow ? "flex flex-col border-t border-ink" : cn("flex flex-col", fitted)}>
         {state.openId
-          ? <><BackButton label={boxLabel(state.view)} onBack={() => { back.current = state.openId; state.open(null); }} />{reader}</>
+          ? <><BackRow label={boxLabel(state.view)} onBack={() => { back.current = state.openId; state.open(null); }} />{reader}</>
           : <ListPane overview={overview} state={state} focusRow={back} lead={<MailboxDrawer overview={overview} state={state} />} />}
       </div>
     );
@@ -237,14 +236,12 @@ function MailApp({ overview, state }: { overview: MailOverview; state: MailState
   );
 }
 
-function BackButton({ label, onBack }: { label: string; onBack: () => void }) {
+function BackRow({ label, onBack }: { label: string; onBack: () => void }) {
   const ref = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => { ref.current?.focus(); }, []);
   return (
     <div className="border-b border-air-rule px-1 py-1 max-lg:px-0">
-      <button ref={ref} type="button" onClick={onBack} className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold text-ink hover:bg-air-tint max-lg:-ml-1 max-lg:pl-0", ring)}>
-        <Icon name="chevron-left" className="size-4.5" /><span className="sr-only">Back to </span>{label}
-      </button>
+      <BackButton ref={ref} onClick={onBack} className="px-3 max-lg:px-0"><span><span className="sr-only">Back to </span>{label}</span></BackButton>
     </div>
   );
 }
@@ -296,7 +293,7 @@ function BoxButton({ box, count, here, onPick }: { box: (typeof BOXES)[number]; 
       <span className="flex-1 truncate group-data-[collapsed]/nav:sr-only">{box.label}</span>
       {unread > 0 && (
         <span className="text-xs font-semibold text-ink tabular-nums group-data-[collapsed]/nav:sr-only">
-          <span aria-hidden>{unread}</span><span className="sr-only">, {unread} unread</span>
+          <span aria-hidden><Changing value={unread} roll>{unread}</Changing></span><span className="sr-only">, {unread} unread</span>
         </span>
       )}
     </button>
@@ -332,24 +329,19 @@ function MailboxDrawer({ overview, state }: { overview: MailOverview; state: Mai
   );
 }
 
-const tabClass = (current: boolean) => cn(
-  "inline-flex min-h-11 items-center rounded-full px-3 text-[13px] font-semibold whitespace-nowrap transition-colors duration-150 motion-reduce:transition-none lg:min-h-8",
-  current ? "bg-ink text-app" : "text-ink hover:bg-air-tint", ring,
-);
-
 function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview; state: MailState; focusRow: React.RefObject<string | null>; lead?: React.ReactNode }) {
   const unread = overview.counts[state.view]?.unread ?? 0;
   const title = boxLabel(state.view);
   const list = <MailList overview={overview} state={state} focusRow={focusRow} />;
   return (
-    <Tabs value={state.show} onValueChange={(next) => { if (next) state.setShow(next as Show); }} className="flex min-h-0 flex-1 flex-col">
+    <Tabs value={state.show} onChange={state.setShow} className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-air-rule px-4 py-3 max-lg:gap-x-1.5 max-lg:px-0">
         {lead}
         <h2 className="min-w-0 flex-1 truncate font-display text-[26px]/[1.1] text-ink">{title}</h2>
-        <TabsList aria-label="Show" className="flex gap-0.5 rounded-full p-0.5 shadow-[inset_0_0_0_1.5px_var(--color-ink)]">
-          <TabsTab value="all" className={tabClass(state.show === "all")}>All</TabsTab>
-          <TabsTab value="unread" className={tabClass(state.show === "unread")}>Unread{unread > 0 ? ` (${unread})` : ""}</TabsTab>
-        </TabsList>
+        <TabList label="Show" size="compact">
+          <Tab value="all">All</Tab>
+          <Tab value="unread" label={unread > 0 ? `Unread (${unread})` : undefined}>Unread{unread > 0 && <>{" ("}<Changing value={unread} roll>{unread}</Changing>)</>}</Tab>
+        </TabList>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-b border-air-rule px-4 py-3 max-lg:px-0">
         <form role="search" className="relative min-w-28 flex-1 max-lg:min-w-36 max-sm:grow-[99]" onSubmit={(e) => { e.preventDefault(); state.search(); }}>
@@ -364,8 +356,8 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
           <SortMenu order={state.order} onOrder={state.setOrder} />
         </div>
       </div>
-      <TabsPanel value="all" className="flex min-h-0 flex-1 flex-col">{state.show === "all" && list}</TabsPanel>
-      <TabsPanel value="unread" className="flex min-h-0 flex-1 flex-col">{state.show === "unread" && list}</TabsPanel>
+      <TabPanel value="all" className="flex min-h-0 flex-1 flex-col">{state.show === "all" && list}</TabPanel>
+      <TabPanel value="unread" className="flex min-h-0 flex-1 flex-col">{state.show === "unread" && list}</TabPanel>
     </Tabs>
   );
 }

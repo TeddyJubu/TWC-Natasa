@@ -1,0 +1,12 @@
+/* The sliding mark (src/ui/slide.ts). */
+@layer components {
+/* A row that holds a mark: the mark lies behind the words, inside the row's own layer. */
+.ui-slides { position: relative; isolation: isolate; }
+.ui-slide { display: none; position: absolute; z-index: -1; top: 0; left: 0; width: var(--slide-w); height: var(--slide-h); translate: var(--slide-x) var(--slide-y); pointer-events: none; }
+[data-slide] > .ui-slide { display: block; }
+[data-slide="go"] > .ui-slide { transition: translate var(--ui-dur) var(--ui-ease), width var(--ui-dur) var(--ui-ease), height var(--ui-dur) var(--ui-ease); }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slide="go"] > .ui-slide { transition: none; }
+}
+}

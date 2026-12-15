@@ -5,7 +5,7 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
-import { LOCKUP, cn, initials } from "@/index";
+import { LOCKUP, cn } from "@/index";
 import { AppFooter } from "@/app/layout/AppLayout";
 import { accountItems, useActiveSection } from "@/app/layout/shell-nav";
 import { ring } from "@/app/layout/app-classes";
@@ -13,6 +13,7 @@ import { Icon } from "@/app/layout/icons";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
+import { Avatar, Flag, NavLink } from "@/ui";
 import { NotificationBell } from "@/features/notifications/Bell";
 
 /** The signed-in pages on this frame. */
@@ -48,7 +49,7 @@ export function AirShell({ page = "/account", admin, declined = false, name, ava
         </Link>
         <nav aria-label="Members" className="air-nav">
           {NAV.filter((l) => l.to !== "/directory" || flag).map((l) => (
-            <Link key={l.to} to={l.to} aria-current={l.to === (page === "/zoom" ? "/calendar" : page) ? "page" : undefined} className={ring}>{l.label}</Link>
+            <NavLink key={l.to} to={l.to} current={l.to === (page === "/zoom" ? "/calendar" : page)}>{l.label}</NavLink>
           ))}
         </nav>
         <div className="air-acts">
@@ -79,8 +80,8 @@ function AccountMenu({ page, admin, declined, active, name, avatar, flag, onSign
     <Popover open={open} onOpenChange={setOpen} openOnHover delay={0} closeDelay={120}>
     <div className="air-me" data-open={open || undefined}>
       <PopoverTrigger aria-label={`${name || "Your account"}${flag ? `, ${flag}` : ""}, account menu`} className={cn("air-me-btn", ring)}>
-        <span className="air-avatar" aria-hidden>{avatar ? <img src={avatar} alt="" /> : initials(name)}</span>
-        {flag && <span aria-hidden className="twc-flag">{flag}</span>}
+        <Avatar name={name} src={avatar} />
+        {flag && <Flag aria-hidden>{flag}</Flag>}
       </PopoverTrigger>
       <PopoverContent keepMounted side="bottom" align="end" sideOffset={8} className="air-menu">
       <nav aria-label="My account">

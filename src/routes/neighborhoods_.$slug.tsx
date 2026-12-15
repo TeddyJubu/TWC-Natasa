@@ -3,7 +3,7 @@ import { Link, createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
-import { Icon, JoinButton } from "@/app/layout/twc";
+import { JoinButton } from "@/app/layout/twc";
 import { viewerQuery } from "@/features/members/queries";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
@@ -22,7 +22,7 @@ import { areaOfPlace } from "@/features/applications/schema";
 import { breadcrumbLd, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
 import { siteUrl } from "@/app/site-url";
 import { tierHas } from "@/features/membership/plans";
-import { Chip } from "@/ui";
+import { BackLink, Chip } from "@/ui";
 
 export const Route = createFileRoute("/neighborhoods_/$slug")({
   // Unknown or inactive slugs are a real 404. No member data: her neighbors are members-only, loaded in the browser.
@@ -68,10 +68,8 @@ function NeighborhoodPage() {
     <AppPage>
       <AppNav />
       <main id="main" tabIndex={-1} className="outline-none" style={style}>
-        <div className="px-(--twc-gut) py-5 max-sm:py-1.5">
-          <Link to="/neighborhoods" className="twc-link inline-flex items-center gap-2 max-sm:min-h-11 font-plex text-xs uppercase tracking-[0.08em]">
-            <Icon name="arrowLeft" />All neighborhoods
-          </Link>
+        <div className="px-(--twc-gut) py-1.5">
+          <BackLink to="/neighborhoods" look="caps">All neighborhoods</BackLink>
         </div>
         <Hero hood={hood} />
         <Members hood={hood} />
