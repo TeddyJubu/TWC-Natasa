@@ -278,13 +278,16 @@ describe("admin on a phone (SYE-96)", () => {
   });
   it("a question's Required switch and Answer type picker are 44px tall", () => {
     const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
-    expect(editor).toMatch(/function CompactSwitch[\s\S]*?<label className="air-pick /);
-    expect(editor).toMatch(/id=\{id\(`\$\{q\.uid\}-type`\)\}[\s\S]{0,200}className=\{cn\("min-h-11 /);
+    expect(editor).toMatch(/<Toggle compact label="Required" /);
+    expect(value("../ui/toggle.css", ".ui-toggle--sm", "min-height", true)).toBe("44px");
+    expect(editor).toMatch(/<Select compact id=\{id\(`\$\{q\.uid\}-type`\)\}/);
+    expect(value("../ui/input.css", ".twc-input--sm", "min-height", true)).toBe("44px");
   });
   it("the question editor's move, delete and remove-choice buttons are 44px and its notes and choices 16px on phones", () => {
     const editor = readFileSync(`${process.cwd()}/src/features/forms/FormEditor.tsx`, "utf8");
-    expect(editor).toMatch(/const iconButton = cn\("grid size-9 max-sm:size-11 /);
-    expect(editor).toMatch(/className=\{cn\(iconButton, "size-8 max-sm:size-11"\)\}/);
+    expect(editor).toMatch(/const iconButton = "max-sm:m-0 max-sm:size-11";/);
+    expect(editor.match(/<IconButton look="plain" /g)).toHaveLength(4);
+    expect(editor.match(/className=\{(?:iconButton|cn\(iconButton, "size-8"\))\}/g)).toHaveLength(4);
     expect(editor).toMatch(/aria-label="Help text \(optional\)"[\s\S]{0,300}max-sm:min-h-11 [^"]*max-sm:text-base/);
     expect(editor).toMatch(/cn\(pill, "max-w-full [^"]*max-sm:text-base/);
   });
