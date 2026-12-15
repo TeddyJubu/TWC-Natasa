@@ -58,7 +58,7 @@ describe("a page's Cal reads, when Cal isn't answering", () => {
 
 describe("calProgramQuery", () => {
   it("the home page's program, which has no banner, still retries: a passing failure mends itself", async () => {
-    expect(calProgramQuery().queryKey).toEqual(["cal", "events", { tab: "upcoming", take: 5 }]);
+    expect(calProgramQuery().queryKey).toEqual(["cal", "events", { tab: "upcoming", take: 8 }]);
     const list = { events: [], total: 0, categories: [], host: null };
     fake.results = [new Error("The calendar isn’t responding."), list];
     const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 10 } } });

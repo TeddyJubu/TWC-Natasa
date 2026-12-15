@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { programRow, programWeeks } from "@/app/canvas/program";
+import { hoursOf, programCard, programRow } from "@/app/canvas/program";
 import type { CalEvent } from "@/features/cal/types";
 import type { RosterMember } from "@/features/roster/queries";
 import { renderWithQueries } from "@/test/dom";
@@ -262,47 +262,53 @@ describe("/ (home) structure", () => {
     expect(grid.children).toHaveLength(12);
   });
 
-  it("the program shows up to five upcoming public events, titled by the first one's month, each linking to its page", () => {
+  it("the program shows up to eight upcoming public events as the canvas's cards, titled by the first one's month, each linking to its page", () => {
     const at = new Date(Date.now() + 3 * 86_400_000).toISOString();
     const event = { uid: "u1", slug: "coffee", title: "Coffee morning", description: null, category: "Coffee", coverImageUrl: null, startTime: at, endTime: at,
       timeZone: "America/New_York", location: "Astoria", capacity: null, status: "SCHEDULED", host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [] };
-    renderWithQueries(<Page />, [[["cal", "events", { tab: "upcoming", take: 5 }], { events: [event], total: 1, categories: [], host: null }]]);
+    renderWithQueries(<Page />, [[["cal", "events", { tab: "upcoming", take: 8 }], { events: [event], total: 1, categories: [], host: null }]]);
     const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "America/New_York" }).format(new Date(at));
     const section = screen.getByRole("heading", { name: `Program, ${month}`, level: 2 }).closest("section")!;
     expect(within(section).getByRole("heading", { name: /^Coffee morning/, level: 3 })).toBeTruthy();
-    const day = section.querySelector(".twc-prog__day.is-on .twc-prog__ev")!;
-    expect(day.className).toContain("twc-c-lilac");
-    expect(day.textContent).toMatch(/Astoria.*Western Queens/);
-    expect(day.querySelector("time")!.textContent).toBe(`${month} ${new Intl.DateTimeFormat("en-US", { day: "numeric", timeZone: "America/New_York" }).format(new Date(at))}`);
-    expect(within(section).getByRole("link", { name: "Coffee morning" }).getAttribute("href")).toBe("/events/coffee");
+    const card = section.querySelector<HTMLElement>("ol.twc-evcards > li.twc-evc")!;
+    // No cover: the photo slot is the constellation's colour, never a stand-in picture.
+    expect(card.querySelector(".twc-evc__ph")!.className).toContain("twc-c-lilac");
+    expect(card.querySelector("img")).toBeNull();
+    expect(card.querySelector(".twc-evc__date abbr")!.textContent).toBe("WQ");
+    expect(card.querySelector(".twc-evc__date abbr")!.getAttribute("title")).toBe("Western Queens");
+    expect(card.querySelector(".twc-evc__meta")!.textContent).toMatch(/Astoria$/);
+    // One link per card, its title (named with the foot's word); the foot and its ticket stub are decoration.
+    expect(within(card).getAllByRole("link")).toHaveLength(1);
+    expect(within(card).getByRole("link", { name: /^Coffee morning ?, RSVP$/ }).getAttribute("href")).toBe("/events/coffee");
+    expect(card.querySelector(".twc-evc__foot")!.getAttribute("aria-hidden")).toBe("true");
+    expect(card.querySelector(".twc-evc__tix")!.textContent).toMatch(/Lucky\s*you/i);
     expect(within(section).getByRole("link", { name: "See the calendar" }).getAttribute("href")).toBe("/events");
-    // One week, the event's day wide and the six others slivers a screen reader skips.
-    expect(section.querySelectorAll(".twc-prog__day")).toHaveLength(7);
-    expect(section.querySelectorAll('.twc-prog__day:not(.is-on)[aria-hidden="true"]')).toHaveLength(6);
   });
 
-  it("a program day shows the event's poster, whole and from our own origin; an event without one shows none", () => {
+  it("a program card shows the event's own cover, from our own origin, filling the card's photo slot", () => {
     const at = new Date(Date.now() + 3 * 86_400_000).toISOString();
     const event = { uid: "u1", slug: "coffee", title: "Coffee morning", description: null, category: null, coverImageUrl: "https://images.example/p.jpg", coverSrc: "/media/covers/u1?v=abc123def456", startTime: at, endTime: at,
       timeZone: "America/New_York", location: null, capacity: null, status: "SCHEDULED", host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [] };
     const bare = { ...event, uid: "u2", slug: "walk", title: "Walk", coverImageUrl: null, coverSrc: null };
-    const { container } = renderWithQueries(<Page />, [[["cal", "events", { tab: "upcoming", take: 5 }], { events: [event, bare], total: 2, categories: [], host: null }]]);
-    // Both on one day, in one cell.
-    const [first, second, ...more] = container.querySelectorAll(".twc-prog__day.is-on .twc-prog__ev");
-    expect(more).toHaveLength(0);
-    expect(first.parentElement).toBe(second.parentElement);
-    const img = first.querySelector("img")!;
-    expect([img.getAttribute("src"), img.alt, img.className]).toEqual([event.coverSrc, "", "ui-img object-contain"]);
-    expect(second.querySelector(".twc-prog__poster")).toBeNull();
+    const { container } = renderWithQueries(<Page />, [[["cal", "events", { tab: "upcoming", take: 8 }], { events: [event, bare], total: 2, categories: [], host: null }]]);
+    const [first, second] = container.querySelectorAll(".twc-evc");
+    const img = first.querySelector<HTMLImageElement>(".twc-evc__ph img")!;
+    expect([img.getAttribute("src"), img.alt]).toEqual([event.coverSrc, ""]);
+    expect(img.className).toContain("object-cover");
+    expect(second.querySelector("img")).toBeNull();
   });
 
-  it("the program's page has only the weeks and wide weekdays with an event, each on its day in its own time zone", () => {
-    const ev = (uid: string, startTime: string) => ({ uid, startTime, timeZone: "America/New_York" }) as CalEvent;
-    // Mon 28 Dec 11:30 pm in New York (already the 29th in UTC), Sun 3 Jan, Mon 11 Jan twice; the week between is left out.
-    const { wide, weeks } = programWeeks([ev("a", "2026-12-29T04:30:00Z"), ev("b", "2027-01-03T17:00:00Z"), ev("c", "2027-01-11T15:00:00Z"), ev("d", "2027-01-11T23:00:00Z")]);
-    expect(wide).toEqual([true, true, false, false, false, false, false]);
-    expect(weeks.map((w) => [w[0].key, w[6].key])).toEqual([["2026-12-27", "2027-01-02"], ["2027-01-03", "2027-01-09"], ["2027-01-10", "2027-01-16"]]);
-    expect(weeks.map((w) => w.map((d) => d.events.map((e) => e.uid).join("")).join("|"))).toEqual(["|a|||||", "b||||||", "|cd|||||"]);
+  it("a program card stacks its date, gives its hours, its constellation's short name and one word for the foot", () => {
+    const base = { uid: "u", slug: "s", description: null, category: null, coverImageUrl: null, startTime: "2026-12-14T17:00:00.000Z", endTime: "2026-12-14T18:30:00.000Z",
+      timeZone: "America/New_York", location: "West Street Coffee, 67 West St, Greenpoint", capacity: null, status: "SCHEDULED" as const, host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [] };
+    const card = (o: Partial<CalEvent> & { title: string }) => programCard({ ...base, ...o });
+    expect(card({ title: "Book swap" })).toMatchObject({ day: "14 Dec", weekday: "Mon", hours: "12:00–1:30 pm", short: "NB", where: "West Street Coffee", go: "RSVP" });
+    expect(card({ title: "All-Constellation Zoom", location: "Zoom" }).short).toBe("All");
+    expect(card({ title: "Supper club", location: "12 Main St" }).short).toBeUndefined();
+    expect(card({ title: "Coffee", capacity: 4, spotsLeft: 0 })).toMatchObject({ go: "Waitlist", note: "Full: see the waitlist" });
+    expect(card({ title: "Coffee", status: "CANCELLED" })).toMatchObject({ go: "Details", note: "Cancelled" });
+    expect(hoursOf({ ...base, startTime: "2026-12-14T15:00:00.000Z", endTime: "2026-12-14T18:00:00.000Z" })).toBe("10:00 am–1:00 pm");
+    expect(hoursOf({ ...base, endTime: base.startTime })).toBe("12:00 pm");
   });
 
   it("a program row says only what the event says: its constellation and place, never a call's link", () => {
@@ -327,9 +333,9 @@ describe("/ (home) structure", () => {
   });
 
   it("the program with no events (or Cal down) is one line under the tiles linking the calendar, not an empty section", () => {
-    const { container } = renderWithQueries(<Page />, [[["cal", "events", { tab: "upcoming", take: 5 }], { events: [], total: 0, categories: [], host: null }]]);
+    const { container } = renderWithQueries(<Page />, [[["cal", "events", { tab: "upcoming", take: 8 }], { events: [], total: 0, categories: [], host: null }]]);
     expect(screen.queryByRole("heading", { name: /^Program/ })).toBeNull();
-    expect(container.querySelector(".twc-prog")).toBeNull();
+    expect(container.querySelector(".twc-evcards")).toBeNull();
     expect(screen.getByText(/New dates are posted as they’re announced/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "See the calendar" }).getAttribute("href")).toBe("/events");
   });

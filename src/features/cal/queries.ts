@@ -35,9 +35,9 @@ export const memberEventsQuery = (params: EventsParams = {}) => listQuery("membe
  * line), so this one read keeps the client's retries and a passing failure mends itself.
  */
 export const calProgramQuery = () => {
-  const query = calEventsQuery({ tab: "upcoming", take: 5 });
+  const query = calEventsQuery({ tab: "upcoming", take: 8 });
   // On the open home without the PIN (pinlessOn): no dates, without asking (the calendar is behind the PIN).
-  const queryFn = (): Promise<EventList> => (pinlessOn() ? Promise.resolve({ events: [], total: 0, categories: [], host: null }) : calEventsFn({ data: { tab: "upcoming", take: 5 } }));
+  const queryFn = (): Promise<EventList> => (pinlessOn() ? Promise.resolve({ events: [], total: 0, categories: [], host: null }) : calEventsFn({ data: { tab: "upcoming", take: 8 } }));
   return { ...query, queryFn, retry: 3 };
 };
 /** Events in a month, at most, for the month views. */

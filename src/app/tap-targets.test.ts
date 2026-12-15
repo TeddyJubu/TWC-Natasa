@@ -168,10 +168,10 @@ describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
   ])("%s carries a 44px target", (file, pattern) => {
     expect(src(file)).toMatch(pattern);
   });
-  it("the home program's event title stretches its link over the whole event, far past 44px", () => {
-    expect(value("twc-home.css", ".twc-prog__ev", "position", true)).toBe("relative");
-    expect(value("twc-home.css", ".twc-prog__ev h3 a::after", "inset", true)).toBe("0");
-    expect(value("twc-home.css", ".twc-prog__ev h3 a::after", "position", true)).toBe("absolute");
+  it("the home program's event title stretches its link over the whole card, far past 44px", () => {
+    expect(value("twc-home.css", ".twc-evc", "position", true)).toBe("relative");
+    expect(value("twc-home.css", ".twc-evc__link::after", "inset", true)).toBe("0");
+    expect(value("twc-home.css", ".twc-evc__link::after", "position", true)).toBe("absolute");
   });
   it("/auth's fields take the shared 16px on phones (ADM-12): no sign-in rule sets a smaller size", () => {
     expect(value("../ui/input.css", ".twc-input", "font-size", true)).toBe("16px");
