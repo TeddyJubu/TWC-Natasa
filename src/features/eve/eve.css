@@ -93,7 +93,8 @@
 .eve-notes { display: flex; flex-direction: column; gap: 0.125rem; font-size: 0.8125rem; }
 .eve-warn { color: var(--destructive); font-size: 0.8125rem; font-weight: 600; }
 .eve-notice { font-size: 0.8125rem; color: var(--muted-foreground); }
-.eve-link { width: 100%; margin-top: 0.25rem; padding: 0.25rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm, 0.375rem); background: var(--background); color: var(--foreground); font-size: 0.75rem; }
+.eve-link { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+.eve-link > input { min-width: 0; flex: 1; }
 .eve-compose { display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); }
 .eve-system { align-self: center; max-width: 100%; color: var(--muted-foreground); font-size: 0.8125rem; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
 .eve-done { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.875rem; }
@@ -101,7 +102,7 @@
 
 /* The admin kit's look (ADM-20): buttons are pills, the card and the message field square. */
 .eve-root [data-slot="button"] { border-radius: 999px; }
-.eve-root [data-slot="textarea"], .eve-card, .eve-link { border-radius: 0; }
+.eve-root [data-slot="textarea"], .eve-card { border-radius: 0; }
 
 /* Focus (ADM-4): the kit's 2px ring outside every control. shadcn's own ring, a half-ink shadow fading in with no
    offset, was invisible on the ink buttons. Same weight as these utilities, and after them, so it wins. */
