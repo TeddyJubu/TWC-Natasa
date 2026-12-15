@@ -28,15 +28,18 @@ function FileInput({ onFiles, className, ...rest }: PickProps & { className?: st
 }
 
 /**
- * "Choose photos", as a pill or (`link`) as underlined words in a row; `link="tool"` in the signed-in tools' rows. `of`
- * finishes the name for a screen reader: "Replace for Ana".
+ * "Choose photos", as a pill, as underlined words in a row (`link`), `link="tool"` in the signed-in tools' rows, or as
+ * its icon and a word that underline under the pointer (`link="quiet"`, a composer's Photo). `of` finishes the name for
+ * a screen reader: "Replace for Ana".
  */
 export function FileButton({ label, of, icon = "image", link, variant = "outline", size = "compact", busy, busyLabel, disabled, className, ...pick }: ButtonLook & PickProps & {
-  label: string; of?: string; icon?: IconName | null; link?: true | "tool"; busy?: boolean; busyLabel?: string; className?: string;
+  label: string; of?: string; icon?: IconName | null; link?: true | "tool" | "quiet"; busy?: boolean; busyLabel?: string; className?: string;
 }) {
+  const look = link === "quiet" ? textLinkClass("quiet", "twc-hit ui-file--quiet")
+    : link ? textLinkClass(link === true ? "inline" : link, "twc-hit") : buttonClass({ variant, size });
   return (
-    <label aria-busy={busy || undefined} className={cn(link ? textLinkClass(link === true ? "inline" : link, "twc-hit") : buttonClass({ variant, size }), "ui-file", className)}>
-      {busy ? <span className="ui-mark"><Spinner /></span> : icon && !link && <Icon name={icon} className="size-3.75" />}
+    <label aria-busy={busy || undefined} className={cn(look, "ui-file", className)}>
+      {busy ? <span className="ui-mark"><Spinner /></span> : icon && (!link || link === "quiet") && <Icon name={icon} className="size-3.75" />}
       {busy && busyLabel ? busyLabel : label}{of && <span className="sr-only"> for {of}</span>}
       <FileInput {...pick} disabled={disabled || busy} className="sr-only" />
     </label>

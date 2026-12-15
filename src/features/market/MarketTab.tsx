@@ -3,12 +3,11 @@
 // not a member, a hidden or constellation-only tab, a Guest's tier, nothing to show), and then renders nothing. Her own
 // empty tab points her at /account; an admin may take a listing down here, with a confirm step of its own.
 import * as React from "react";
-import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { KIND_LABELS, type MarketItemView } from "./market";
 import { marketTabQuery, useRemoveMarketItem } from "./queries";
-import { Flag } from "@/ui";
+import { Button, Flag, FormAlert, LoadError, TextLink } from "@/ui";
 
 const endLabel = (d: string) =>
   new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
@@ -19,10 +18,7 @@ export function MarketTab({ slug, className, heading: H = "h2" }: { slug: string
   const tab = query.data;
   if (query.isError && tab === undefined) {
     return (
-      <p role="alert" className={cn("text-[15px]", className)}>
-        We couldn’t load this market.{" "}
-        <button type="button" className="twc-link text-sb-blue-ink" onClick={() => void query.refetch()}>Try again</button>
-      </p>
+      <LoadError className={className} message="We couldn’t load this market." onRetry={() => query.refetch()} />
     );
   }
   if (!tab) return null;
@@ -31,7 +27,7 @@ export function MarketTab({ slug, className, heading: H = "h2" }: { slug: string
       <H id={headingId} className="twc-eyebrow text-sb-ink">{tab.own ? "My market" : `${tab.name}’s market`}</H>
       {tab.items.length === 0 ? (
         <p className="text-[17px] leading-[1.6]">
-          Your market is empty. <Link to="/account" hash="market" className="twc-link text-sb-blue-ink">Add something to sell, swap or give away</Link>.
+          Your market is empty. <TextLink to="/account" hash="market">Add something to sell, swap or give away</TextLink>.
         </p>
       ) : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(260px,100%),1fr))] gap-4">
@@ -70,16 +66,15 @@ function TakeDown({ item }: { item: MarketItemView }) {
     (asking ? keep : open).current?.focus();
   }, [asking]);
   const step = (next: boolean) => { moved.current = true; setAsking(next); };
-  const button = "twc-btn twc-btn--outline twc-btn--sm";
-  if (!asking) return <div><button ref={open} type="button" className={button} onClick={() => step(true)}>Take down</button></div>;
+  if (!asking) return <div><Button ref={open} variant="outline" size="caps" onClick={() => step(true)}>Take down</Button></div>;
   return (
     <div role="group" aria-label={`Take down “${item.title}”`} className="flex flex-col gap-2 border-t border-sb-ink pt-3">
       <p className="text-sm">Take this listing down for good? The admins’ log records that you did.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="twc-btn twc-btn--sm" disabled={remove.isPending} onClick={() => remove.mutate(item.id)}>Take it down</button>
-        <button ref={keep} type="button" className={button} disabled={remove.isPending} onClick={() => { remove.reset(); step(false); }}>Keep it</button>
+        <Button size="caps" busy={remove.isPending} busyLabel="Taking it down…" onClick={() => remove.mutate(item.id)}>Take it down</Button>
+        <Button ref={keep} variant="outline" size="caps" disabled={remove.isPending} onClick={() => { remove.reset(); step(false); }}>Keep it</Button>
       </div>
-      {remove.isError && <p role="alert" className="text-sm text-danger">We couldn’t take it down. Try again.</p>}
+      {remove.isError && <FormAlert>We couldn’t take it down. Try again.</FormAlert>}
     </div>
   );
 }

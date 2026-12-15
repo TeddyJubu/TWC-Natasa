@@ -39,6 +39,9 @@ const entry: Entry = {
         <State name="busy"><FileButton label="Choose photos" busy busyLabel="Uploading…" onFiles={none} /></State>
         <State name="disabled"><FileButton label="Choose photos" disabled onFiles={none} /></State>
         <State name="link"><FileButton link label="Replace" of="Ana Reyes" onFiles={none} /></State>
+        <State name='link="quiet"'><FileButton link="quiet" label="Photo" multiple onFiles={none} /></State>
+        <State name='link="quiet" busy'><FileButton link="quiet" label="Photo" busy busyLabel="Preparing…" onFiles={none} /></State>
+        <State name='link="quiet" disabled'><FileButton link="quiet" label="Photo" disabled onFiles={none} /></State>
       </Stage>
       <Stage title="FileDrop" on="app">
         <State name="rest" className="w-80 max-w-full"><FileDrop hint="JPG, PNG or WebP, up to 5 MB" onFiles={none} /></State>

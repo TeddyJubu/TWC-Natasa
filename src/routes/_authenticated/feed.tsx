@@ -2,13 +2,11 @@
 // newest first, with the side column (her constellation, what's coming up, neighbors to meet, her card). Approved
 // members and admins only.
 import * as React from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { cn, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
-import { Chip, EmptySlot, InlineError } from "@/app/layout/app-ui";
 import { ring } from "@/app/layout/app-classes";
-import { Icon } from "@/app/layout/icons";
 import { AirShell } from "@/features/account/AirShell";
 import { DeclinedSlot } from "@/features/account/shared";
 import { eventsQuery, rsvpsQuery } from "@/features/events/queries";
@@ -24,7 +22,7 @@ import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
 import { areaOfPlace } from "@/features/applications/schema";
 import type { FeedFilter } from "@/features/feed/kinds";
 import { LockedWording } from "@/features/membership/LockedWording";
-import { Avatar, FilterPills, OpenRow, Section, ShowMore } from "@/ui";
+import { Avatar, ButtonLink, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, Section, ShowMore, Skeleton, TextLink } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/feed")({
   head: () => ({
@@ -71,7 +69,7 @@ function FeedPage() {
               <span className="twc-eyebrow">{area ? area.name : "Members"} · {today}</span>
               <h1>The <i>feed</i></h1>
               <p className="twc-lede">News, asks, offers and events from members across Brooklyn, Queens and Manhattan.</p>
-              {member && <p className="air-feed-write"><Link to="/my-articles" className="twc-btn twc-btn--outline twc-btn--sm">Write an article</Link></p>}
+              {member && <p className="air-feed-write"><ButtonLink to="/my-articles" variant="outline" size="caps">Write an article</ButtonLink></p>}
             </div>
             {head && <p className="air-feed-note"><span aria-hidden className="air-dot" />{head.week ? `${head.week} new this week` : "Quiet this week"}</p>}
           </section>
@@ -80,35 +78,33 @@ function FeedPage() {
           <div className="air-two">
           <div className="min-w-0">
             {viewer.isError ? (
-              <InlineError message="We couldn’t load the feed right now." onRetry={() => viewer.refetch()} />
+              <LoadError message="We couldn’t load the feed right now." onRetry={() => viewer.refetch()} />
             ) : viewer.isPending ? (
-              <p role="status" className="air-feed-status">Loading the feed…</p>
+              <Loading className="air-feed-status">Loading the feed…</Loading>
             ) : !member ? (
               viewer.data.declined ? <DeclinedSlot /> : (
-                <EmptySlot icon="shield-check">
-                  <p className="air-empty-title">Unlocks once you’re welcomed in</p>
-                  <p>Members share news, asks, offers and events here.</p>
-                  {own && !own.hasApplication && <Link to="/join" className={cn("air-link", ring)}>Haven’t applied yet? Start your application</Link>}
-                </EmptySlot>
+                <Empty icon="shield-check" title="Unlocks once you’re welcomed in"
+                  action={own && !own.hasApplication && <TextLink to="/join">Haven’t applied yet? Start your application</TextLink>}>
+                  Members share news, asks, offers and events here.
+                </Empty>
               )
             ) : (
               <ProfileLinks.Provider value={!viewer.data.locked?.directory}>
-                {viewer.data.locked?.feedPosts ? <p className="twc-notice text-sm"><LockedWording text={viewer.data.locked.feedPosts} /></p> : <Composer name={name} />}
+                {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Composer name={name} />}
                 <FilterPills label="Filter the feed" size="xs" fills className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
                 {filter === "all" && <WeeklyFeedItem />}
                 {feed.isError && !feed.data ? (
-                  <InlineError message="We couldn’t load the feed right now." onRetry={() => feed.refetch()} />
+                  <LoadError message="We couldn’t load the feed right now." onRetry={() => feed.refetch()} />
                 ) : feed.isPending ? (
-                  <p role="status" className="air-feed-status">Loading posts…</p>
+                  <Skeleton count={3} label="Loading posts…" className="air-feed-skel" />
                 ) : posts.length === 0 ? (
-                  <EmptySlot icon="newspaper">
-                    <p className="air-empty-title">{filter === "all" ? "Nothing posted yet" : "No posts here yet"}</p>
-                    {!viewer.data.locked?.feedPosts && <p>{filter === "all" ? "Be the first: share a win, an ask or an offer." : "Try another filter, or post the first one."}</p>}
-                  </EmptySlot>
+                  <Empty icon="newspaper" title={filter === "all" ? "Nothing posted yet" : "No posts here yet"}>
+                    {!viewer.data.locked?.feedPosts && (filter === "all" ? "Be the first: share a win, an ask or an offer." : "Try another filter, or post the first one.")}
+                  </Empty>
                 ) : (
                   <div className="air-feed-list">{posts.map((p) => <FeedPost key={p.id} post={p} canReply={!viewer.data.locked?.feedPosts} />)}</div>
                 )}
-                {feed.isFetchNextPageError && <p role="alert" className="air-entry-err mt-4">We couldn’t load older posts. Please try again.</p>}
+                {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}
                 {posts.length > 0 && (feed.hasNextPage ? (
                   <ShowMore size="compact" className="mt-6" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
                 ) : <p className="air-feed-end">You’re all caught up</p>)}
@@ -120,7 +116,7 @@ function FeedPage() {
             <aside aria-label="Your constellation and what’s coming up" className="air-side">
               <Section side title="Your constellation">
                 <p className="text-app-muted">{[hood, area?.name].filter(Boolean).join(" · ") || "Choose your neighborhood on your profile."}</p>
-                <p className="mt-2"><Link to="/directory" className={cn("air-link inline-flex min-h-11 items-center", ring)}>Who’s in the directory →</Link></p>
+                <p className="mt-2"><TextLink to="/directory" className="inline-flex min-h-11 items-center">Who’s in the directory →</TextLink></p>
               </Section>
               <ComingUp userId={user.id} />
               <Neighbors userId={user.id} hood={hood} onOpen={setOpenMember} />
@@ -204,7 +200,7 @@ function ComingUp({ userId }: { userId: string }) {
           );
         })}
       </ul>
-      <p className="mt-2"><Link to="/calendar" className={cn("air-link inline-flex min-h-11 items-center", ring)}>The calendar →</Link></p>
+      <p className="mt-2"><TextLink to="/calendar" className="inline-flex min-h-11 items-center">The calendar →</TextLink></p>
     </Section>
   );
 }

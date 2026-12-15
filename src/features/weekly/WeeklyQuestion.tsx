@@ -5,11 +5,8 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
-import { InlineError, Letter } from "@/app/layout/app-ui";
 import { cn } from "@/index";
-import { linkClass, primaryButton, ring, secondaryButton } from "@/app/layout/app-classes";
-import { LineField } from "@/app/layout/LineField";
-import { Icon } from "@/app/layout/icons";
+import { ring } from "@/app/layout/app-classes";
 import { errorMessage } from "@/features/account/helpers";
 import { ProfileLinks } from "@/features/feed/profile-links";
 import { tabLabel } from "@/features/lexicon/prompts";
@@ -17,12 +14,12 @@ import { lockedWording } from "@/features/membership/plans";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { useAnswerWeekly, useRemoveWeeklyAnswer, useSetWeeklyEmail, weeklyEmailQuery, weeklyQuestionQuery } from "./queries";
 import { WEEKLY_LIMITS, weekLabel, type WeeklyAnswerView, type WeeklyQuestion } from "./weekly";
-import { Avatar, FilterPills, Flag } from "@/ui";
+import { Avatar, Button, Checkbox, FilterPills, Flag, FormAlert, Icon, IconButton, LineField, LoadError, QueryGate, Section, TextButton, TextLink } from "@/ui";
 
 /** The feed's item: nothing until an admin has set this week's question; a failed read says so, with Try again. */
 export function WeeklyFeedItem() {
   const query = useQuery(weeklyQuestionQuery);
-  if (query.isError && !query.data) return <InlineError message="We couldn’t load this week’s question." onRetry={() => query.refetch()} />;
+  if (query.isError && !query.data) return <LoadError message="We couldn’t load this week’s question." onRetry={() => query.refetch()} />;
   const q = query.data;
   if (!q) return null;
   return (
@@ -44,16 +41,17 @@ export function WeeklyFeedItem() {
 /** /account's card: the question and her answer, or a line saying a new one comes on Mondays. `lexicon`: the page carries Your lexicon, where she sets who sees it. */
 export function WeeklySection({ lexicon = true, locked }: { lexicon?: boolean; locked?: React.ReactNode }) {
   // Before she is welcomed in, the card holds the page's locked slot (its nav link still lands here) and reads nothing.
-  const q = useQuery({ ...weeklyQuestionQuery, enabled: !locked });
-  if (locked) return <Letter id="weekly" title="This week’s question" subtitle="A new one every Monday, for members.">{locked}</Letter>;
+  // Only ever turns the read off: unlocked, the client's own default stands (the workbench's is off, so a demo never reads).
+  const q = useQuery({ ...weeklyQuestionQuery, ...(locked ? { enabled: false } : {}) });
+  if (locked) return <Section id="weekly" title="This week’s question" subtitle="A new one every Monday, for members.">{locked}</Section>;
   return (
-    <Letter id="weekly" title="This week’s question" subtitle="A new one every Monday. Your answer shows on your profile and in the feed.">
-      {q.data ? <Answer q={q.data} headingId="weekly-q-account" heading="h3" lexicon={lexicon} />
-        : q.isError ? <InlineError message="We couldn’t load this week’s question." onRetry={() => q.refetch()} />
-        : q.isPending ? <p className="text-sm text-app-muted">Loading this week’s question…</p>
-        : <p className="text-sm text-app-muted">No question this week. A new one comes on Mondays.</p>}
+    <Section id="weekly" title="This week’s question" subtitle="A new one every Monday. Your answer shows on your profile and in the feed.">
+      <QueryGate query={q} what="this week’s question">
+        {(question) => question ? <Answer q={question} headingId="weekly-q-account" heading="h3" lexicon={lexicon} />
+          : <p className="text-sm text-app-muted">No question this week. A new one comes on Mondays.</p>}
+      </QueryGate>
       <MondayEmail />
-    </Letter>
+    </Section>
   );
 }
 
@@ -61,16 +59,14 @@ export function WeeklySection({ lexicon = true, locked }: { lexicon?: boolean; l
 export function MondayEmail() {
   const setting = useQuery(weeklyEmailQuery);
   const change = useSetWeeklyEmail();
-  if (setting.isError && !setting.data) return <div className="mt-4"><InlineError message="We couldn’t load your Monday email setting." onRetry={() => setting.refetch()} /></div>;
+  if (setting.isError && !setting.data) return <div className="mt-4"><LoadError message="We couldn’t load your Monday email setting." onRetry={() => setting.refetch()} /></div>;
   if (!setting.data?.offered) return null;
   const on = change.isPending ? change.variables : setting.data.on;
   return (
-    <div className="mt-4">
-      <label className="air-pick flex items-center gap-2 text-[13px]/[1.5]">
-        <input type="checkbox" className="air-tick" checked={on} disabled={change.isPending} onChange={(e) => { change.reset(); change.mutate(e.target.checked); }} />
-        Email me on Mondays when I haven’t answered yet
-      </label>
-      {change.isError && <p role="alert" className="air-entry-err">{errorMessage(change.error)}</p>}
+    <div className="mt-4 grid gap-2">
+      <Checkbox compact label="Email me on Mondays when I haven’t answered yet" checked={on} aria-busy={change.isPending || undefined}
+        onChange={(e) => { if (change.isPending) return; change.reset(); change.mutate(e.target.checked); }} />
+      {change.isError && <FormAlert>{errorMessage(change.error)}</FormAlert>}
     </div>
   );
 }
@@ -98,28 +94,27 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
         <FilterPills labelledBy={headingId} size="sm" value={q.mine ?? undefined} onChange={(c) => send(q.mine === c ? null : c ?? null)}
           options={q.choices.map((c) => ({ value: c, label: c, disabled: answer.isPending || (!q.canAnswer && q.mine !== c) }))} />
       ) : editing ? (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) send(draft); }}>
-          <label htmlFor={fieldId} className="sr-only">Your answer</label>
-          <LineField ref={field} id={fieldId} className="min-w-0 flex-1" value={draft} maxLength={WEEKLY_LIMITS.answer}
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim() && !answer.isPending) send(draft); }}>
+          <LineField ref={field} id={fieldId} aria-label="Your answer" className="min-w-0 flex-1" value={draft} maxLength={WEEKLY_LIMITS.answer}
             onValue={setDraft} placeholder="A short answer" autoComplete="off" />
-          <button type="submit" disabled={answer.isPending || !draft.trim()} className={primaryButton}>{answer.isPending ? "Saving…" : "Answer"}</button>
-          {q.mine !== null && <button type="button" onClick={() => { setDraft(q.mine ?? ""); setEditing(false); }} className={secondaryButton}>Cancel</button>}
+          <Button type="submit" size="compact" disabled={!draft.trim()} busy={answer.isPending} busyLabel="Saving…">Answer</Button>
+          {q.mine !== null && <Button variant="outline" size="compact" onClick={() => { setDraft(q.mine ?? ""); setEditing(false); }} disabled={answer.isPending}>Cancel</Button>}
         </form>
       ) : (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="text-lg">“{q.mine}”</span>
-          {q.canAnswer && <button type="button" onClick={() => { setEditing(true); setFocusField(true); }} className={linkClass}>Change</button>}
-          <button type="button" onClick={() => send(null)} disabled={answer.isPending} className={linkClass}>Take it back</button>
+          {q.canAnswer && <TextButton className="text-sm" onClick={() => { setEditing(true); setFocusField(true); }}>Change</TextButton>}
+          <TextButton className="text-sm" onClick={() => send(null)} disabled={answer.isPending}>{answer.isPending ? "Taking it back…" : "Take it back"}</TextButton>
         </p>
       )}
       {(q.canAnswer || q.mine !== null) && <p role="status" className="text-[13px]/[1.5] text-app-muted">
         {q.mine !== null && "Answered. "}
         {q.listed ? <>
           Shown on your profile and in the feed to whoever may see the “{tab}” tab of your lexicon
-          {lexicon && <> (<Link to="/account" hash="lexicon" className={linkClass}>change who</Link>)</>}.
+          {lexicon && <> (<TextLink to="/account" hash="lexicon">change who</TextLink>)</>}.
         </> : "Only you see it: others do once your card is listed in the directory."}
       </p>}
-      {answer.isError && <p role="alert" className="air-entry-err">{errorMessage(answer.error)}</p>}
+      {answer.isError && <FormAlert>{errorMessage(answer.error)}</FormAlert>}
     </div>
   );
 }
@@ -148,12 +143,12 @@ function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
         {links ? <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link> : <span className="air-entry-name">{a.name}</span>}
         {a.neighborhood && <span className="air-entry-meta air-answer-meta"><span className="air-sep"> · </span>{a.neighborhood}</span>}
         <p className="air-entry-b mt-0.5">{a.answer}</p>
-        {remove.isError && <p role="alert" className="air-entry-err">{errorMessage(remove.error)}</p>}
+        {remove.isError && <FormAlert className="mt-2">{errorMessage(remove.error)}</FormAlert>}
       </div>
       {a.removable && (
-        <button type="button" onClick={drop} disabled={remove.isPending} aria-label={`Remove ${a.name}’s answer`} className={cn("air-icon-btn air-icon-btn--sm", ring)}>
+        <IconButton look="plain" label={`Remove ${a.name}’s answer`} onClick={drop} disabled={remove.isPending}>
           <Icon name="trash" className="size-4" />
-        </button>
+        </IconButton>
       )}
     </li>
   );

@@ -1,12 +1,12 @@
 // One post on the feed (DESIGN.md "Newsfeed"): the canvas's .post under a hairline ink rule — the author's round avatar,
-// the kind as a dashed flag, her words and photos, Like and Comment (the canvas's words; stored as loves and replies). Everything shown is something a member wrote.
+// the kind as a dashed flag, her words and photos, Like and Comment (the canvas's words; stored as loves and replies).
+// Everything shown is something a member wrote: bodies are plain text, and a photo's alt text is the description she gave.
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { askConfirm } from "@/app/layout/confirm";
 import { cn } from "@/index";
-import { Avatar, Flag } from "@/ui";
-import { fieldClass, ring } from "@/app/layout/app-classes";
-import { Icon } from "@/app/layout/icons";
+import { ActButton, Avatar, Flag, FormAlert, Icon, IconButton, Img, Input, Spinner, TextButton } from "@/ui";
+import { ring } from "@/app/layout/app-classes";
 import { errorMessage } from "@/features/account/helpers";
 import { KINDS, MAX_REPLY } from "./kinds";
 import { ProfileLinks } from "./profile-links";
@@ -39,13 +39,6 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
   // While a love is on its way, show it as sent; the server's answer replaces it.
   const loved = love.isPending ? love.variables ?? post.loved : post.loved;
   const loves = post.loves + (loved === post.loved ? 0 : loved ? 1 : -1);
-  // A love pops the heart and throws a few dots for a moment (CSS; none under reduced motion).
-  const [pop, setPop] = React.useState(0);
-  React.useEffect(() => {
-    if (!pop) return;
-    const t = setTimeout(() => setPop(0), 600);
-    return () => clearTimeout(t);
-  }, [pop]);
 
   function startReply() {
     setReplying(true);
@@ -75,12 +68,12 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
         </div>
         <Flag>{kind.label}</Flag>
         {post.canDelete && (
-          <button type="button" onClick={deletePost} disabled={remove.isPending} aria-label="Delete this post" className={cn("air-icon-btn air-icon-btn--sm", ring)}>
-            <Icon name="trash" className="size-4" />
-          </button>
+          <IconButton look="plain" label="Delete this post" onClick={deletePost} disabled={remove.isPending}>
+            {remove.isPending ? <Spinner className="size-4" /> : <Icon name="trash" className="size-4" />}
+          </IconButton>
         )}
       </header>
-      {remove.isError && <p role="alert" className="air-entry-err">{errorMessage(remove.error)}</p>}
+      {remove.isError && <FormAlert className="air-entry-alert">{errorMessage(remove.error)}</FormAlert>}
       {post.article ? (
         <div className="air-entry-b flex flex-col gap-1">
           <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link twc-hit font-serif text-2xl leading-tight", ring)}>{post.article.title}</Link>
@@ -90,18 +83,16 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
       {post.photos.length > 0 && <Photos post={post} />}
       {loves > 0 && <p className="air-entry-loved">{lovedLine(loves, loved, post.lovedBy)}</p>}
       <footer className="air-entry-act">
-        <button type="button" aria-pressed={loved} onClick={() => { if (!loved) setPop(Date.now()); love.mutate(!loved); }} disabled={love.isPending}
-          aria-label={`Like, ${loves}`} className={cn("air-act", pop > 0 && "is-popping", ring)}>
-          <Icon name="heart" />Like · {loves}
-          {pop > 0 && <span aria-hidden key={pop} className="air-like-dots">{[0, 1, 2, 3, 4, 5].map((i) => <i key={i} />)}</span>}
-        </button>
+        <ActButton icon="heart" pressed={loved} count={loves} burst busy={love.isPending} aria-label={`Like, ${loves}`} onClick={() => love.mutate(!loved)}>
+          Like
+        </ActButton>
         {canReply && (
-          <button type="button" onClick={startReply} aria-label={post.replies.length > 0 ? `Comment, ${post.replies.length}` : "Comment"} className={cn("air-act", ring)}>
-            Comment{post.replies.length > 0 && ` · ${post.replies.length}`}
-          </button>
+          <ActButton onClick={startReply} count={post.replies.length > 0 ? post.replies.length : undefined} aria-label={post.replies.length > 0 ? `Comment, ${post.replies.length}` : "Comment"}>
+            Comment
+          </ActButton>
         )}
-        {love.isError && <p role="alert" className="air-entry-err ml-auto">{errorMessage(love.error)}</p>}
       </footer>
+      {love.isError && <FormAlert className="air-entry-alert">{errorMessage(love.error)}</FormAlert>}
       {(post.replies.length > 0 || (replying && canReply)) && <Thread post={post} replying={replying && canReply} field={replyField} />}
     </article>
   );
@@ -114,7 +105,8 @@ function Photos({ post }: { post: Post }) {
     <div className={cn("air-entry-media", `is-${n}`)}>
       {post.photos.map((p, i) => (
         <a key={p.url} href={p.url} target="_blank" rel="noopener" className={ring}>
-          <img src={p.url} alt={p.alt || `Photo ${i + 1} of ${n} from ${post.author.name}`} loading="lazy" />
+          <Img src={p.url} alt={p.alt || `Photo ${i + 1} of ${n} from ${post.author.name}`} loading="lazy" decoding="async"
+            fallback={<span role="img" aria-label={p.alt || `Photo ${i + 1} of ${n} from ${post.author.name}`} className="air-entry-gone"><Icon name="image" /></span>} />
           <span className="sr-only"> (opens full size in a new tab)</span>
         </a>
       ))}
@@ -133,7 +125,7 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (body.trim()) send.mutate(body, { onSuccess: () => setBody("") });
+    if (body.trim() && !send.isPending) send.mutate(body, { onSuccess: () => setBody("") });
   }
   async function deleteReply(r: FeedReply, button: HTMLElement) {
     if (!(await askConfirm("Delete this reply?", "Delete reply", true))) return;
@@ -144,9 +136,9 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
   return (
     <div className="air-thread">
       {hidden > 0 && (
-        <button type="button" onClick={() => setAll(true)} className={cn("air-link", ring)}>
+        <TextButton onClick={() => setAll(true)} className="air-thread-more">
           Show {hidden === 1 ? "1 earlier reply" : `${hidden} earlier replies`}
-        </button>
+        </TextButton>
       )}
       {shown.length > 0 && (
         <ul aria-label={`Replies to ${post.author.name}`} className="grid gap-2">
@@ -158,23 +150,22 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
                 <p className="air-reply-b">{r.body}</p>
               </div>
               {r.canDelete && (
-                <button type="button" onClick={(e) => deleteReply(r, e.currentTarget)} aria-label={`Delete reply from ${r.author.name}`} className={cn("air-icon-btn air-icon-btn--sm", ring)}>
+                <IconButton look="plain" label={`Delete reply from ${r.author.name}`} onClick={(e) => deleteReply(r, e.currentTarget)} disabled={remove.isPending && remove.variables === r.id}>
                   <Icon name="trash" className="size-3.5" />
-                </button>
+                </IconButton>
               )}
             </li>
           ))}
         </ul>
       )}
-      {(send.isError || remove.isError) && <p role="alert" className="air-entry-err">{errorMessage(send.error ?? remove.error)}</p>}
+      {(send.isError || remove.isError) && <FormAlert className="justify-self-stretch">{errorMessage(send.error ?? remove.error)}</FormAlert>}
       {replying && (
-        <form onSubmit={submit} className="air-reply-in">
-          <label className="sr-only" htmlFor={`reply-${post.id}`}>Reply to {post.author.name}</label>
-          <input ref={field} id={`reply-${post.id}`} value={body} onChange={(e) => setBody(e.target.value)} maxLength={MAX_REPLY}
-            placeholder="Write a reply…" autoComplete="off" className={fieldClass} />
-          <button type="submit" disabled={send.isPending || !body.trim()} aria-label="Send reply" className={cn("air-send", ring)}>
-            <Icon name="send" className="size-4" />
-          </button>
+        <form onSubmit={submit} className="air-reply-in" aria-busy={send.isPending || undefined}>
+          <Input ref={field} id={`reply-${post.id}`} aria-label={`Reply to ${post.author.name}`} value={body} onChange={(e) => setBody(e.target.value)} maxLength={MAX_REPLY}
+            placeholder="Write a reply…" autoComplete="off" />
+          <IconButton type="submit" look="solid" lean="right" label="Send reply" disabled={!body.trim() && !send.isPending} aria-disabled={send.isPending || undefined}>
+            {send.isPending ? <Spinner /> : <Icon name="send" />}
+          </IconButton>
         </form>
       )}
     </div>
