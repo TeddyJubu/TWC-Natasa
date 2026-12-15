@@ -59,26 +59,26 @@ export function PartnershipForm({ interest, onInterest, send = sendPartnership }
     <form method="post" ref={form} onSubmit={submit} noValidate aria-label="Partnership inquiry"
       onChange={(e) => { const { name } = e.target as unknown as HTMLInputElement; setErrors((now) => ({ ...now, [name]: undefined })); }}
       className="twc-form flex flex-col gap-6">
-      <Honeypot id="p-honeypot" />
+      <Honeypot />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-5">
-        <Field id="p-name" label={t("Your name")} error={errors.name} announce={false}>
+        <Field label={t("Your name")} error={errors.name} announce={false}>
           <Input name="name" type="text" autoComplete="name" required maxLength={L.name} />
         </Field>
-        <Field id="p-email" label={t("Email")} error={errors.email} announce={false}>
+        <Field label={t("Email")} error={errors.email} announce={false}>
           <Input name="email" type="email" autoComplete="email" required maxLength={L.email} />
         </Field>
       </div>
-      <Field id="p-business" label={t("Business")} optional error={errors.business} announce={false}>
+      <Field label={t("Business")} optional error={errors.business} announce={false}>
         <Input name="business" type="text" autoComplete="organization" maxLength={L.business} />
       </Field>
       <Choices name="interest" type="radio" legend={t("I’m interested in")} options={[...INTERESTS]}
         value={interest ? [interest] : []} onValueChange={([chosen]) => chosen && onInterest(chosen as Interest)}
         error={errors.interest} announce={false} />
-      <Field id="p-message" label={t("What did you have in mind?")} hint={t("A couple of sentences is plenty. Include your neighborhood if it’s relevant.")}
+      <Field label={t("What did you have in mind?")} hint={t("A couple of sentences is plenty. Include your neighborhood if it’s relevant.")}
         error={errors.message} announce={false}>
         <Textarea name="message" rows={6} required maxLength={L.message} />
       </Field>
-      <Checkbox id="p-consent" name="consent" required error={errors.consent} announce={false}
+      <Checkbox name="consent" required error={errors.consent} announce={false}
         label="I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list." />
       {failure && <Notice tone="danger" title="Your inquiry didn’t send."><p className="text-[15px]">{failure}</p></Notice>}
       <Button type="submit" busy={sending} busyLabel="Sending…" className="self-start">

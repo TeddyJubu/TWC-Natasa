@@ -181,7 +181,7 @@ describe("/partnerships", () => {
   it("keeps a hidden honeypot out of reach of people and passes a bot's value through", async () => {
     sendPartnership.mockResolvedValue(undefined);
     show(Partnerships);
-    const trap = document.getElementById("p-honeypot")!;
+    const trap = document.querySelector<HTMLInputElement>("input[name=honeypot]")!;
     expect(trap.closest("[aria-hidden='true']")).not.toBeNull();
     expect(trap.getAttribute("tabindex")).toBe("-1");
     fill();

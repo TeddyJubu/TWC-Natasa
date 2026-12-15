@@ -210,6 +210,7 @@ describe("/membership", () => {
       const a = within(main()).getByRole("link", { name: new RegExp(`^${name}`) });
       expect(a.getAttribute("href")).toBe(href);
       expect(a.className.split(" ")).toContain("twc-btn");
+      expect(a.querySelector(".twc-arrow")).toBeNull(); // the canvas's arch pills carry no arrow
     }
     const letter = main().querySelector<HTMLElement>("section#letter")!;
     expect(within(letter).getByRole("heading", { name: "The Collective letter", level: 2 })).toBeTruthy();

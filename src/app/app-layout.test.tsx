@@ -160,6 +160,7 @@ describe("AppNav", () => {
     expect(links).toEqual([...NAV, ["Log in", "/auth"], ["Join the Collective", "/join"]]);
     const join = nav.querySelector("a[href='/join']")!;
     expect(join.className.split(" ")).toEqual(expect.arrayContaining(["twc-btn", "twc-btn--sm"]));
+    expect(join.querySelector(".twc-arrow")).toBeNull(); // the canvas's header pill carries no arrow
     expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull(); // one row that scrolls sideways, no menu
   });
 

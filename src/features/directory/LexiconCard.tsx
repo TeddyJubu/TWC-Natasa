@@ -183,7 +183,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
             <div className="lex-invite">
               <p className="lex-back-title">{name}’s lexicon</p>
               <p>Members read each other’s answers, what they’re looking for and how to say hi.</p>
-              <JoinButton className="twc-btn--sm">Join to read more</JoinButton>
+              <JoinButton size="caps">Join to read more</JoinButton>
             </div>
           ) : (
             <>
