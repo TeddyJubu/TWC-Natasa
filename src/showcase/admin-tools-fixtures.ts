@@ -1,0 +1,143 @@
+// Showcase only: invented mail, automations and Eve conversations for the admin tools' specimens. Every person is made
+// up and every address is at example.test; nothing here came from the club's mailbox or its members.
+import type { MailDetail, MailOverview, MailSummary, MailThread, MailView } from "@/features/mail/mail.server";
+import { mailOverviewQuery, mailThreadQuery } from "@/features/mail/queries";
+import type { Graph } from "@/features/automations/graph";
+import type { Automation, AutomationRun, AutomationSummary, RunsPage } from "@/features/automations/types";
+import { automationOptionsQuery, automationQuery, automationRunsQuery, automationsQuery } from "@/features/automations/queries";
+import type { Proposal } from "@/features/eve/ProposalCard";
+import type { ChatMessage, ChatNotice, ChatUndo } from "@eve-chat";
+import type { Seed } from "./Seeded";
+
+// ── Mail ────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const CLUB_ADDRESSES = ["info@club.example.test", "hello@club.example.test", "events@club.example.test"];
+const ACCOUNT = "club.owner@example.test";
+
+const COUNTS: Record<MailView, { total: number; unread: number }> = {
+  inbox: { total: 5, unread: 2 }, starred: { total: 1, unread: 0 }, sent: { total: 14, unread: 0 }, archived: { total: 38, unread: 1 },
+  all: { total: 52, unread: 3 }, spam: { total: 2, unread: 2 }, trash: { total: 0, unread: 0 },
+};
+const NONE = Object.fromEntries(Object.keys(COUNTS).map((k) => [k, { total: 0, unread: 0 }])) as typeof COUNTS;
+
+const row = (id: string, over: Partial<MailSummary> = {}): MailSummary => ({
+  id, threadId: `t-${id}`, threadCount: 1, from: "Iris Okafor <iris@example.test>", to: "info@club.example.test", subject: "A question about the spring supper",
+  at: "2026-12-14T10:05:00.000Z", unread: false, inbox: true, sent: false, starred: false, spam: false, trash: false, attachments: false, ...over,
+});
+
+export const MAIL_ROWS: MailSummary[] = [
+  row("m1", { unread: true, from: "\"Lena Marsh\" <lena@example.test>", subject: "Can I bring a guest to Thursday’s supper?", at: "2026-12-15T08:42:00.000Z" }),
+  row("m2", { threadCount: 3, attachments: true, starred: true, from: "Iris Okafor <iris@example.test>", subject: "Photos from the market morning", at: "2026-12-14T17:20:00.000Z" }),
+  row("m3", { unread: true, from: "June Albright <june@example.test>", to: "events@club.example.test", subject: "Venue hold for January", at: "2026-12-14T09:11:00.000Z" }),
+  row("m4", { from: "Priya Nair <priya@example.test>", subject: "Re: Directory listing", at: "2026-12-12T15:30:00.000Z" }),
+  row("m5", { from: "Hana Sato <hana@example.test>", to: "hello@club.example.test", subject: "Thank you!", at: "2026-12-09T11:00:00.000Z" }),
+];
+
+export const mailOverview = (over: Partial<MailOverview> = {}): MailOverview => ({
+  account: ACCOUNT, club: CLUB_ADDRESSES, senders: CLUB_ADDRESSES, connected: true, syncedAt: "2026-12-15T08:45:00.000Z", error: null,
+  messages: MAIL_ROWS, more: false, fetching: null, counts: COUNTS, ...over,
+});
+export const MAIL_EMPTY = mailOverview({ messages: [], counts: NONE });
+export const MAIL_FETCHING = mailOverview({ messages: MAIL_ROWS.slice(0, 2), fetching: { done: 120, total: 480 } });
+export const MAIL_OFF = mailOverview({ connected: false, account: "", messages: [], counts: NONE, syncedAt: null });
+
+/** The key MailPanel reads first: the inbox, by conversation. */
+export const INBOX_KEY = mailOverviewQuery({ view: "inbox", threads: true }).queryKey;
+
+const message = (id: string, over: Partial<MailDetail> = {}): MailDetail => ({
+  ...row(id, { threadId: "t-m2" }), cc: "", replyTo: "iris@example.test", replyAllCc: [], files: [], link: "https://mail.example.test/t-m2",
+  club: "info@club.example.test", replyFrom: "info@club.example.test", text: "", ...over,
+});
+
+export const MAIL_THREAD: MailThread = {
+  threadId: "t-m2", subject: "Photos from the market morning", link: "https://mail.example.test/t-m2",
+  messages: [
+    message("m2a", { at: "2026-12-13T09:00:00.000Z", text: "Hi! I took a few photos at the market morning. Would the club like them for the newsletter?\n\nIris" }),
+    message("m2b", { at: "2026-12-13T12:30:00.000Z", from: "info@club.example.test", to: "iris@example.test", sent: true, inbox: false,
+      text: "We’d love them. Could you send the best three or four?" }),
+    message("m2", { at: "2026-12-14T17:20:00.000Z", starred: true, attachments: true, replyAllCc: ["june@example.test"], cc: "june@example.test",
+      text: "Here they are. The one by the flower stall is my favourite.\n\nIris",
+      files: [{ part: "2", name: "flower-stall.jpg", size: 845_000, type: "image/jpeg" }, { part: "3", name: "bread-table.jpg", size: 612_000, type: "image/jpeg" }] }),
+  ],
+};
+export const THREAD_KEY = mailThreadQuery("m2").queryKey;
+
+export const mailSeeds = (overview: MailOverview = mailOverview()): Seed[] => [[INBOX_KEY, overview], [THREAD_KEY, MAIL_THREAD]];
+
+// ── Automations ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 11, 15, 9);
+
+export const AUTOMATIONS: AutomationSummary[] = [
+  { id: "a-welcome", name: "Welcome a new member", status: "on", trigger: "member.approved", active: 12, finished: 140, emails: 431, updatedAt: NOW - 2 * DAY },
+  { id: "a-supper", name: "After the supper", status: "off", trigger: "event.going", active: 0, finished: 38, emails: 76, updatedAt: NOW - 9 * DAY },
+  { id: "a-hand", name: "Portrait nudge", status: "draft", trigger: "manual", active: 0, finished: 0, emails: 0, updatedAt: NOW - 3600_000 },
+];
+
+export const WELCOME_GRAPH: Graph = {
+  nodes: [
+    { id: "trigger", kind: "trigger", x: 80, y: 60, config: { trigger: "member.approved" } },
+    { id: "email-1", kind: "email", x: 80, y: 230, config: { subject: "Welcome, {{first_name}}", body: "We’re so glad you’re here. Your account is ready: {{account_link}}" } },
+    { id: "wait-1", kind: "wait", x: 80, y: 400, config: { amount: 3, unit: "days" } },
+    { id: "cond-1", kind: "condition", x: 80, y: 570, config: { field: "has_photo", value: "" } },
+    { id: "email-2", kind: "email", x: 380, y: 740, config: { subject: "A face for your card", body: "Add a portrait so members know you at the next supper." } },
+  ],
+  edges: [
+    { from: "trigger", port: "next", to: "email-1" }, { from: "email-1", port: "next", to: "wait-1" },
+    { from: "wait-1", port: "next", to: "cond-1" }, { from: "cond-1", port: "no", to: "email-2" },
+  ],
+};
+
+export const automation = (over: Partial<Automation> = {}): Automation => ({
+  ...AUTOMATIONS[0]!, graph: WELCOME_GRAPH, version: 7, problems: [], ...over,
+});
+/** The welcome automation as saved with a step that isn't finished: it can't be switched on. */
+export const UNFINISHED = automation({
+  id: "a-unfinished", status: "draft", active: 0, finished: 0, emails: 0, problems: [{ node: "email-2", message: "This email needs a subject." }],
+  graph: { ...WELCOME_GRAPH, nodes: WELCOME_GRAPH.nodes.map((n) => (n.id === "email-2" && n.kind === "email" ? { ...n, config: { ...n.config, subject: "" } } : n)) },
+});
+
+const run = (id: string, over: Partial<AutomationRun>): AutomationRun => ({
+  id, member: "Lena Marsh", memberId: `u-${id}`, status: "waiting", node: "wait-1", dueAt: NOW + 2 * DAY, startedAt: NOW - DAY,
+  steps: [{ node: "trigger", outcome: "started", at: NOW - DAY }, { node: "email-1", outcome: "sent", at: NOW - DAY + 60_000 }], ...over,
+});
+export const RUNS: RunsPage = {
+  total: 4,
+  runs: [
+    run("r1", {}),
+    run("r2", { member: "Priya Nair", status: "done", node: null, dueAt: null, startedAt: NOW - 6 * DAY, steps: [
+      { node: "trigger", outcome: "started", at: NOW - 6 * DAY }, { node: "email-1", outcome: "sent", at: NOW - 6 * DAY },
+      { node: "wait-1", outcome: "waited", at: NOW - 3 * DAY }, { node: "cond-1", outcome: "yes", at: NOW - 3 * DAY }] }),
+    run("r3", { member: "Hana Sato", status: "stopped", node: null, dueAt: null, startedAt: NOW - 4 * DAY, steps: [
+      { node: "trigger", outcome: "started", at: NOW - 4 * DAY }, { node: "email-1", outcome: "skipped", at: NOW - 4 * DAY }, { node: "wait-1", outcome: "stopped", at: NOW - 2 * DAY }] }),
+    run("r4", { member: "June Albright", status: "failed", node: null, dueAt: null, startedAt: NOW - 2 * DAY, steps: [
+      { node: "trigger", outcome: "started", at: NOW - 2 * DAY }, { node: "email-1", outcome: "failed", at: NOW - 2 * DAY }] }),
+  ],
+};
+export const NO_RUNS: RunsPage = { runs: [], total: 0 };
+export const HOODS = { neighborhoods: [{ value: "riverside", label: "Riverside" }, { value: "old-town", label: "Old Town" }] };
+
+export const listSeeds = (list: AutomationSummary[] = AUTOMATIONS): Seed[] => [[automationsQuery.queryKey, list]];
+export const builderSeeds = (a: Automation = automation(), runs: RunsPage = RUNS): Seed[] => [
+  [automationQuery(a.id).queryKey, a], [automationOptionsQuery.queryKey, HOODS], [automationRunsQuery(a.id, 1).queryKey, runs],
+];
+
+// ── Eve ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const said = (id: string, role: "user" | "assistant", content: string): ChatMessage => ({ id, role, content });
+
+export const EVE_TALK: ChatMessage[] = [
+  said("u1", "user", "What’s waiting on me today?"),
+  said("e1", "assistant", "Three things:\n\n- **2 applications** to review\n- A contact message from Lena Marsh about bringing a guest\n- The January venue hold expires on Friday"),
+  said("u2", "user", "Move Thursday’s supper to 7pm."),
+  said("e2", "assistant", "Here’s the change. Nothing happens until you confirm it."),
+];
+
+export const PROPOSAL: Proposal = {
+  id: "p1", label: "Change the start time", area: "Events", notifies: true, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z",
+  target: "Thursday supper", rows: [{ label: "Starts", before: "6:30 pm", after: "7:00 pm" }], emails: "The 18 members going get an email", notes: [], seen: "s1",
+};
+export const LINK_NOTICE: ChatNotice = { text: "Here’s the one-time sign-in link. It works once, for 15 minutes.", url: "https://club.example.test/once/7f3a" };
+export const ERROR_NOTICE: ChatNotice = { text: "That change didn’t go through: the event was edited since. Ask again to see it as it is now.", error: true };
+export const UNDO: ChatUndo = { id: "d1", label: "Undo", text: "Moved Thursday’s supper to 7:00 pm.", until: Date.now() + 15 * 60_000 };
