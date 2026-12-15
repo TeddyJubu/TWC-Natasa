@@ -186,6 +186,18 @@ describe("LexiconCard back and turning over", () => {
     vi.unstubAllGlobals();
   });
 
+  it("a card already on the page turns when the pointer comes onto it and stops there", () => {
+    vi.useFakeTimers();
+    const card = cardOf(lexMember);
+    act(() => { vi.advanceTimersByTime(1000); }); // drawn a while ago, as the directory's sheet is
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("hover: hover"), media: q, addEventListener() {}, removeEventListener() {} }));
+    fireEvent.pointerEnter(card, { pointerType: "mouse", clientX: 40, clientY: 40 });
+    fireEvent.pointerMove(card, { pointerType: "mouse", clientX: 40, clientY: 40 }); // the same crossing's move
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(card.hasAttribute("data-flipped")).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
   it("hover turns it for a fine pointer only, after a short pause; touch is left to the tap", () => {
     vi.useFakeTimers();
     const card = cardOf(lexMember);

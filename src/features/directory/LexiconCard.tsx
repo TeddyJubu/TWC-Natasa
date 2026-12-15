@@ -83,6 +83,8 @@ export function FullStar() {
 }
 
 const hoverQuery = "(hover: hover) and (pointer: fine)";
+/** How long a card just drawn waits for the pointer to move before a hover turns it (see `enteredAt`). */
+const JUST_DRAWN_MS = 400;
 
 /** One member's card, front and back. */
 export function LexiconCard({ card, version = "member", lead = false, headingLevel = 3, badges, className }: LexiconCardProps) {
@@ -90,9 +92,16 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
   const frontTurn = React.useRef<HTMLButtonElement>(null);
   const backTurn = React.useRef<HTMLButtonElement>(null);
   const hoverTimer = React.useRef<number | undefined>(undefined);
-  // Where the pointer came in. A card drawn under a resting pointer (the map's dialog opening where she clicked) gets an
-  // enter from the browser with no movement; it turns only once the pointer moves on it, so it never spins by itself.
+  // Where the pointer came in. A card drawn under a resting pointer (the map's dialog opening where she clicked, a new
+  // sheet) gets an enter from the browser with no movement; in its first moments it turns only once the pointer moves on
+  // it, so it never spins by itself. A card that was already there turns on the enter, as the pointer arrives.
   const enteredAt = React.useRef<{ x: number; y: number } | null>(null);
+  const fresh = React.useRef(true);
+  React.useEffect(() => {
+    fresh.current = true;
+    const settle = window.setTimeout(() => { fresh.current = false; }, JUST_DRAWN_MS);
+    return () => window.clearTimeout(settle);
+  }, []);
   const H = headingLevel === 2 ? "h2" : "h3";
   // The gold ribbon and the promotion line come with Business benefits, Nonprofit included (§2, Tiers §1).
   const business = tierHas(card.tier, "goldRibbon");
@@ -134,7 +143,11 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
       data-con={card.constellation}
       data-flipped={flipped || undefined}
       aria-label={card.name}
-      onPointerEnter={noBack ? undefined : (e) => { enteredAt.current = e.pointerType === "mouse" ? { x: e.clientX, y: e.clientY } : null; }}
+      onPointerEnter={noBack ? undefined : (e) => {
+        enteredAt.current = null;
+        if (!fresh.current) hover(true)(e);
+        else if (e.pointerType === "mouse") enteredAt.current = { x: e.clientX, y: e.clientY };
+      }}
       onPointerMove={noBack ? undefined : (e) => {
         const at = enteredAt.current;
         if (!at || (at.x === e.clientX && at.y === e.clientY)) return;
