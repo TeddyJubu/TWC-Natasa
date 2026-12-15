@@ -336,14 +336,15 @@ export function LoggedActions({ subject, name, actions }: {
   const edit = useEditLoggedAction();
   const remove = useRemoveLoggedAction();
   const restore = useRestoreLoggedAction();
-  const [kind, setKind] = React.useState<LoggedActionKind>("call");
-  const [actionDate, setActionDate] = React.useState(() => new Date().toISOString().slice(0, 10));
-  const [note, setNote] = React.useState("");
-  const [editing, setEditing] = React.useState<string | null>(null);
-  const [editKind, setEditKind] = React.useState<LoggedActionKind>("call");
-  const [editDate, setEditDate] = React.useState("");
-  const [editNote, setEditNote] = React.useState("");
   const formId = `logged-${"applicationId" in subject ? subject.applicationId : subject.memberId}`;
+  // Kept by member: crossing All members' table/rows width redraws this, and an unsaved entry or edit must survive it.
+  const [kind, setKind] = useKept<LoggedActionKind>(`${formId}-kind`, "call");
+  const [actionDate, setActionDate] = useKept(`${formId}-date`, new Date().toISOString().slice(0, 10));
+  const [note, setNote] = useKept(`${formId}-note`, "");
+  const [editing, setEditing] = useKept<string | null>(`${formId}-editing`, null);
+  const [editKind, setEditKind] = useKept<LoggedActionKind>(`${formId}-edit-kind`, "call");
+  const [editDate, setEditDate] = useKept(`${formId}-edit-date`, "");
+  const [editNote, setEditNote] = useKept(`${formId}-edit-note`, "");
   const active = actions.filter((a) => !a.removed_at).length;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
