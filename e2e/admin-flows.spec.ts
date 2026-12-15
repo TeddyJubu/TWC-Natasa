@@ -1,7 +1,6 @@
 // The admin pages in a browser (SYE-91), on the built server with the stand-in Cal and the demo community seeded
 // (e2e/demo-world.ts): what nobody can click through on the live site without the owner's second factor. Each test waits
 // on a role, a status or the address, never on time.
-import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { APP_ORIGIN } from "../test-built/harness";
@@ -14,7 +13,7 @@ test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
 test.afterEach(async () => { await admin?.setViewportSize({ width: 1280, height: 900 }); });
 test.beforeAll(async ({ browser }) => {
-  world = await startWorld();
+  world = await startWorld({ mail: true });
   world.sql("insert into user_roles (user_id, role) values (?, 'admin') on conflict do nothing", world.member(3).id);
   admin = await world.signIn(browser, world.member(3).email, { admin: true });
 });
@@ -64,17 +63,12 @@ const confirm = async (page: Page, action: string) => {
   await expect(dialog).toBeHidden();
 };
 
-/** The code an authenticator app shows for this base32 key, `steps` periods of 30 s from now (RFC 6238, SHA-1, 6 digits). */
-function totp(key: string, steps = 0) {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = "";
-  for (const c of key.replace(/[\s=]/g, "").toUpperCase()) bits += alphabet.indexOf(c).toString(2).padStart(5, "0");
-  const bytes = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + steps));
-  const mac = createHmac("sha1", bytes).update(counter).digest();
-  const at = mac[mac.length - 1]! & 15;
-  return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+/** The code in the newest sign-in code email to this address among the mails after the first `after` (the server's mail goes to a file here). */
+async function codeFor(email: string, after = 0) {
+  let code: string | undefined;
+  const newest = () => world.server.mails().slice(after).filter((m) => m.to === email && m.subject === "Your sign-in code").at(-1);
+  await expect.poll(() => (code = newest()?.text.match(/^(\d{6})$/m)?.[1])).toBeTruthy();
+  return code!;
 }
 
 test("an admin sets up two-step sign-in, then signs in with her code and reaches the admin pages", async ({ browser }) => {
@@ -93,15 +87,16 @@ test("an admin sets up two-step sign-in, then signs in with her code and reaches
   await settings.getByRole("button", { name: "Set up" }).click();
   await settings.getByLabel("Your password").fill(PASSWORD);
   await settings.getByRole("button", { name: "Continue" }).click();
-  const key = await settings.getByLabel("Key").innerText();
-  await expect(settings.getByRole("list", { name: "Backup codes" }).getByRole("listitem")).not.toHaveCount(0);
-  await settings.getByLabel("The 6-digit code your app shows").fill(totp(key));
+  await expect(settings.getByText(/We’ve emailed a 6-digit code to/)).toBeVisible();
+  await settings.getByLabel("The 6-digit code from the email").fill(await codeFor(who.email));
   await settings.getByRole("button", { name: "Turn on" }).click();
   await expect(settings.getByText("Two-step sign-in is on.")).toBeVisible();
 
   const again = await visitor(browser);
+  const sentBefore = world.server.mails().length;
   await signIn(again);
-  await again.getByLabel("Code", { exact: true }).fill(totp(key, 1));
+  await expect(again.getByText(/We’ve emailed you a 6-digit code/)).toBeVisible();
+  await again.getByLabel("Code", { exact: true }).fill(await codeFor(who.email, sentBefore));
   await again.getByRole("button", { name: "Log in", exact: true }).click();
   await again.waitForURL((u) => u.pathname === "/account");
   await go(again, "/admin/applications");

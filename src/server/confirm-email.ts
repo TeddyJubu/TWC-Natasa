@@ -17,7 +17,7 @@ const proofs = new AsyncLocalStorage<Proof>();
 /** True inside `confirmEmail`: anything else that reaches Better Auth's verify-email is an old link. */
 export const confirming = () => proofs.getStore() !== undefined;
 
-const credentialHash = (db: DB, userId: string) =>
+export const credentialHash = (db: DB, userId: string) =>
   (db.prepare("select password from account where userId = ? and providerId = 'credential' and password is not null").get(userId) as { password: string } | undefined)?.password;
 
 /**

@@ -11,8 +11,6 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 
 import { TwoStepSettings } from "./SecondFactor";
 
-const URI = "otpauth://totp/The%20Women%E2%80%99s%20Collective:ada%40x.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=The%20Women%E2%80%99s%20Collective";
-
 beforeEach(() => auth.listAccounts.mockResolvedValue({ data: [{ providerId: "credential" }], error: null }));
 afterEach(() => {
   cleanup();
@@ -21,21 +19,25 @@ afterEach(() => {
 });
 
 describe("TwoStepSettings", () => {
-  it("sets up with her password, shows the key and backup codes, and turns on with a code", async () => {
-    render(<TwoStepSettings state="set-up" onSignOut={() => {}} />);
+  it("sets up with her password, emails her a code, and turns on with it", async () => {
+    render(<TwoStepSettings state="set-up" email="ada@x.test" onSignOut={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: /set up/i }));
-    auth.$fetch.mockResolvedValueOnce({ data: { totpURI: URI, backupCodes: ["aaaaa-bbbbb", "ccccc-ddddd"] }, error: null });
+    auth.$fetch.mockResolvedValueOnce({ data: { status: true }, error: null });
     fireEvent.change(screen.getByLabelText(/your password/i), { target: { value: "correct horse" } });
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
-    expect((await screen.findByLabelText("Key")).textContent).toBe("JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP");
-    expect(screen.getByRole("link", { name: /open it in the app/i }).getAttribute("href")).toBe(URI);
-    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["aaaaa-bbbbb", "ccccc-ddddd"]);
-    expect(auth.$fetch).toHaveBeenCalledWith("/two-factor/enable", { method: "POST", body: { password: "correct horse" } });
+    expect(await screen.findByText(/emailed a 6-digit code to ada@x.test/i)).toBeTruthy();
+    expect(auth.$fetch).toHaveBeenCalledWith("/two-factor/send-otp", { method: "POST", body: { password: "correct horse" } });
+    // Another code asks with her password again.
+    auth.$fetch.mockResolvedValueOnce({ data: { status: true }, error: null });
+    fireEvent.click(screen.getByRole("button", { name: /send a new code/i }));
+    expect(await screen.findByText(/sent a new code/i)).toBeTruthy();
+    expect(auth.$fetch).toHaveBeenCalledTimes(2);
+    expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/send-otp", { method: "POST", body: { password: "correct horse" } });
     auth.$fetch.mockResolvedValueOnce({ data: { token: "t" }, error: null });
     fireEvent.change(screen.getByLabelText(/6-digit code/i), { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: /turn on/i }));
     expect(await screen.findByText(/two-step sign-in is on/i)).toBeTruthy();
-    expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-totp", { method: "POST", body: { code: "123456" } });
+    expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-otp", { method: "POST", body: { code: "123456" } });
     expect(emitted).toEqual(["SIGNED_IN"]);
     // /admin sent her here: the way back is on the row (ADM-15).
     expect(screen.getByRole("link", { name: "Go to admin" }).getAttribute("href")).toBe("/admin");
@@ -44,7 +46,7 @@ describe("TwoStepSettings", () => {
   it("a wrong code keeps focus on the code field, which names the error (ADM-6)", async () => {
     render(<TwoStepSettings state="set-up" onSignOut={() => {}} />);
     fireEvent.click(await screen.findByRole("button", { name: /set up/i }));
-    auth.$fetch.mockResolvedValueOnce({ data: { totpURI: URI, backupCodes: ["aaaaa-bbbbb"] }, error: null });
+    auth.$fetch.mockResolvedValueOnce({ data: { status: true }, error: null });
     fireEvent.change(screen.getByLabelText(/your password/i), { target: { value: "correct horse" } });
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     const code = await screen.findByLabelText(/6-digit code/i);
@@ -66,14 +68,14 @@ describe("TwoStepSettings", () => {
     fireEvent.change(screen.getByLabelText(/your password/i), { target: { value: "wrong" } });
     fireEvent.click(screen.getByRole("button", { name: /continue/i }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/password didn’t match/);
-    expect(screen.queryByLabelText("Key")).toBeNull();
+    expect(screen.queryByLabelText(/6-digit code/i)).toBeNull();
     expect(document.activeElement).toBe(screen.getByLabelText(/your password/i));
   });
 
   it("a session without the code: admin tools wait for a sign-in with it, and a failed sign-out says so", () => {
     const signOut = vi.fn();
     const { rerender } = render(<TwoStepSettings state="sign-in-again" onSignOut={signOut} />);
-    expect(screen.getByText(/need a sign-in with your authenticator code/i)).toBeTruthy();
+    expect(screen.getByText(/need a sign-in with your password and the code we email you/i)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /sign out and sign in again/i }));
     expect(signOut).toHaveBeenCalled();
     rerender(<TwoStepSettings state="sign-in-again" onSignOut={signOut} signOutError="We couldn’t sign you out. Please try again." />);

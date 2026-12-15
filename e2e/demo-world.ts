@@ -35,15 +35,17 @@ export type World = {
 /**
  * `payments` turns membership payments and tickets on against the stand-in Stripe. The server then runs outside
  * production (NODE_ENV=development), the one way it accepts a stand-in's address and a test key (src/server/secret.ts
- * refuses both in production), and prints its emails to its log instead of sending them.
+ * refuses both in production), and prints its emails to its log instead of sending them. `mail` has the server send
+ * its email to a file instead (test-built/capture-mail.mjs), read with `server.mails()`.
  */
-export async function startWorld({ payments = false }: { payments?: boolean } = {}): Promise<World> {
+export async function startWorld({ payments = false, mail = false }: { payments?: boolean; mail?: boolean } = {}): Promise<World> {
   const cal = await startFakeCal(Date.now(), [{ uid: COFFEE_EVENT, title: "Coffee Connection", hours: 2 }]);
   const stripeOptions: FakeStripeOptions = { site: APP_ORIGIN };
   const stripe = payments ? await startFakeStripe(stripeOptions) : undefined;
   const names = (...rest: string[]) => ["MEMBERSHIP", "STRIPE", ...rest].join("_");
   const server = await startBuiltServer({
     cal: cal.origin,
+    mail,
     env: stripe ? Object.fromEntries([
       ["NODE_ENV", "development"], ["PAYMENTS_ENABLED", "true"],
       [names("SECRET", "KEY"), stripe.key], [names("WEBHOOK", "SECRET"), stripe.webhookSecret], [names("API", "URL"), stripe.origin],

@@ -164,7 +164,7 @@ describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
     ["app/layout/StatusPages.tsx", /className="twc-inlink twc-hit">\{l\.label\}/], // the 404's Events, Join, Log in (20px)
     ["ui/form.tsx", /<a href=\{`#\$\{targetId\}`\} className="twc-hit"/], // the summary's links to each field (16px)
     ["ui/form.tsx", /className="twc-hit text-\[13px\][^"]*"\s*>\s*<Changing value=\{fix\.count\} roll>\{fix\.count\}<\/Changing> to fix/], // 45×19
-    ["features/auth/SecondFactor.tsx", /<TextButton [^\n]*>\s*\{backup \? "Use my authenticator app" : "Use a backup code instead"\}/], // 169×20 (ADM-11): TextButton's .twc-hit
+    ["features/auth/SecondFactor.tsx", /<TextButton [^\n]*>\s*\{backup \? "Use the emailed code" : "Use a backup code instead"\}/], // 169×20 (ADM-11): TextButton's .twc-hit
   ])("%s carries a 44px target", (file, pattern) => {
     expect(src(file)).toMatch(pattern);
   });

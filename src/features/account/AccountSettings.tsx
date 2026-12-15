@@ -21,7 +21,7 @@ export function AccountSettings({ email }: { email?: string }) {
       {/* An admin whose session can't open admin pages yet is sent here from them: this says why (ADM-2). */}
       {(secondFactor === "set-up" || secondFactor === "sign-in-again") && (
         <Notice icon="shield-check" className="mb-4">
-          {secondFactor === "set-up" ? "Admin pages need two-step sign-in. Set it up below." : "Admin pages need a sign-in with your authenticator code. Sign in again below."}
+          {secondFactor === "set-up" ? "Admin pages need two-step sign-in. Set it up below." : "Admin pages need a sign-in with your password and the code we email you. Sign in again below."}
         </Notice>
       )}
       <div className="air-rule">

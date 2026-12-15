@@ -3,7 +3,7 @@
 // only speaks HTTP to the build.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +24,8 @@ export type BuiltServer = {
   log: () => string;
   /** The server process's id (the load check samples its memory). */
   pid: number;
+  /** With `mail`: every mail the site has sent so far, in order. */
+  mails: () => { to: string; subject: string; text: string }[];
   stop: () => Promise<void>;
 };
 
@@ -47,10 +49,12 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * CI reaches the server, and the secret and PIN are random per run (names as data, so the secret scan of tracked
  * files, src/app/secrets.test.ts, never reads an assignment here). `env` adds or replaces settings, by name.
  */
-export async function startBuiltServer({ withPin = false, cal, beehiiv, env: more = {}, wrap = [] }: {
+export async function startBuiltServer({ withPin = false, cal, beehiiv, mail = false, env: more = {}, wrap = [] }: {
   withPin?: boolean;
   cal?: string;
   beehiiv?: string;
+  /** Email "sent" to a file instead of Cloudflare (`capture-mail.mjs`), read back with `mails()`. */
+  mail?: boolean;
   /** More settings for the server's environment (the load check's Cal web address). */
   env?: Record<string, string>;
   /** A command the server is started under, which must exec it (the load check's `taskset -c 0-3`). */
@@ -80,11 +84,17 @@ export async function startBuiltServer({ withPin = false, cal, beehiiv, env: mor
     ["BEEHIIV_API_KEY", beehiiv && randomBytes(16).toString("hex")],
     ["BEEHIIV_PUBLICATION_ID", beehiiv && "pub_built_test"],
     ["TEST_BEEHIIV_ORIGIN", beehiiv],
+    ["CF_EMAIL_ACCOUNT_ID", mail ? "test-account" : undefined],
+    ["CF_EMAIL_API_TOKEN", mail ? randomBytes(16).toString("hex") : undefined],
+    ["TEST_MAIL_FILE", mail ? join(dataDir, "test-mail.jsonl") : undefined],
     // srvx waits this many seconds for open connections when it is stopped (default 5).
     ["SERVER_SHUTDOWN_TIMEOUT", "1"],
   ];
   const env = { ...Object.fromEntries(settings.filter((entry): entry is [string, string] => entry[1] !== undefined)), ...more };
-  const preload = beehiiv ? ["--import", join(ROOT, "test-built/redirect-beehiiv.mjs")] : [];
+  const preload = [
+    ...(beehiiv ? ["--import", join(ROOT, "test-built/redirect-beehiiv.mjs")] : []),
+    ...(mail ? ["--import", join(ROOT, "test-built/capture-mail.mjs")] : []),
+  ];
   const [command, ...args] = [...wrap, process.execPath, ...preload, "server.mjs"];
   const child = spawn(command!, args, { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
   let log = "";
@@ -117,5 +127,7 @@ export async function startBuiltServer({ withPin = false, cal, beehiiv, env: mor
     }
     await sleep(100);
   }
-  return { origin, dataDir, pin, log: () => log, pid: child.pid!, stop };
+  const mailFile = join(dataDir, "test-mail.jsonl");
+  const mails = () => (mail && existsSync(mailFile) ? readFileSync(mailFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
+  return { origin, dataDir, pin, log: () => log, pid: child.pid!, mails, stop };
 }

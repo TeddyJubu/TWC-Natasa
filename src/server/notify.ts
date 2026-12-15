@@ -246,10 +246,11 @@ export function ringAdmins(db: DB, kind: AdminKind, now = Date.now(), ref?: stri
   }
 }
 
-/** A required mail that cannot wait for the outbox (Better Auth's confirmation and reset links): sent now. */
-export function notifyNow(notice: Email & { kind: "account.confirm_email" | "account.reset_password" }): Promise<EmailResult> {
+/** A required mail that cannot wait for the outbox (Better Auth's confirmation and reset links, a sign-in code): sent now. */
+export function notifyNow(notice: Email & { kind: "account.confirm_email" | "account.reset_password" | "account.sign_in_code" }): Promise<EmailResult> {
   const { kind, ...mail } = notice;
   // Its link is a bare address; the layout's button is labelled with the mail's own subject ("Confirm your email").
+  // A sign-in code has no link, so no button.
   return sendEmail({ ...mail, look: { kind, button: mail.subject } });
 }
 

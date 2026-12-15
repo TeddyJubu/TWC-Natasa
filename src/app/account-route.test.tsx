@@ -1109,7 +1109,7 @@ describe("/account", () => {
       expect(settings().getByText("Admin pages need two-step sign-in. Set it up below.")).toBeTruthy();
       unmount();
       const again = renderAccount({}, [], [], false, [admin("sign-in-again")]);
-      expect(settings().getByText("Admin pages need a sign-in with your authenticator code. Sign in again below.")).toBeTruthy();
+      expect(settings().getByText("Admin pages need a sign-in with your password and the code we email you. Sign in again below.")).toBeTruthy();
       again.unmount();
       renderAccount();
       expect(settings().queryByText(/Admin pages need/)).toBeNull();
