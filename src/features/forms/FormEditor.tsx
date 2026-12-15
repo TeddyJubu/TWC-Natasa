@@ -159,7 +159,7 @@ export function QuestionsEditor({ idPrefix, initial, busy, error, saved, changed
                       <div className="flex items-center gap-x-6 gap-y-2 pt-0.5 max-sm:items-end max-sm:gap-x-4 sm:flex-wrap">
                         <div className="flex items-center gap-2 text-[13px] text-app-muted max-sm:min-w-0 max-sm:flex-1 max-sm:flex-col max-sm:items-stretch max-sm:gap-1">
                           <label htmlFor={id(`${q.uid}-type`)}>Answer type</label>
-                          <Select compact id={id(`${q.uid}-type`)} value={q.type} disabled={busy} onValueChange={(next) => setType(q, next as QuestionType)} className="w-auto">
+                          <Select compact id={id(`${q.uid}-type`)} value={q.type} disabled={busy} onValueChange={(next) => setType(q, next as QuestionType)} className="w-auto shrink-0 whitespace-nowrap">
                             {TYPE_GROUPS.map(([group, types]) => (
                               <optgroup key={group} label={group}>{types.map(([t, label]) => <option key={t} value={t}>{label}</option>)}</optgroup>
                             ))}
