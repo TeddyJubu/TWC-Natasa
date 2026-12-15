@@ -4,15 +4,16 @@ import { cn } from "@/index";
 import { Button, IconButton } from "./button";
 import { Icon, type IconName } from "./icon";
 
-/** `info` is stone, `ok` lime (it worked), `danger` ringed in wine (it didn't, or it can't). */
-export type NoticeTone = "info" | "ok" | "danger";
-const TONE: Record<NoticeTone, string> = { info: "", ok: "twc-notice--mint", danger: "twc-notice--danger" };
+/** `info` is stone, `ok` lime (it worked), `pending` butter (it waits on someone: a draft to publish, a spot to fill),
+ *  `danger` ringed in wine (it didn't, or it can't). */
+export type NoticeTone = "info" | "ok" | "pending" | "danger";
+const TONE: Record<NoticeTone, string> = { info: "", ok: "twc-notice--mint", pending: "twc-notice--pending", danger: "twc-notice--danger" };
 
 /**
- * A boxed message where the thing it is about is. `danger` is announced at once and `ok` when the reader pauses; give
- * `role` to say otherwise. One that appears eases in. `title` names it, `action` ends it, `onDismiss` adds a close.
+ * A boxed message where the thing it is about is. `danger` is announced at once, `ok` and `pending` when the reader
+ * pauses; give `role` to say otherwise (`role="alert"` for a `pending` that interrupts her). One that appears eases in. `title` names it, `action` ends it, `onDismiss` adds a close.
  */
-export function Notice({ tone = "info", title, titleAs: Title = "p", icon, action, onDismiss, className, children, role = tone === "danger" ? "alert" : tone === "ok" ? "status" : undefined, ...rest }: {
+export function Notice({ tone = "info", title, titleAs: Title = "p", icon, action, onDismiss, className, children, role = tone === "danger" ? "alert" : tone === "info" ? undefined : "status", ...rest }: {
   tone?: NoticeTone; title?: React.ReactNode; titleAs?: "p" | "h2" | "h3"; icon?: IconName; action?: React.ReactNode; onDismiss?: () => void;
 } & Omit<React.ComponentProps<"div">, "title">) {
   const body = <>{title !== undefined && <Title className="twc-notice__title">{title}</Title>}{children}</>;

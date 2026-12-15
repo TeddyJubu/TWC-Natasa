@@ -7,6 +7,8 @@
   transition: background-color var(--ui-dur-fast) var(--ui-ease), outline-offset var(--ui-dur-fast) var(--ui-ease);
 }
 .ui-switch--sm { --sw-w: 38px; --sw-h: 22px; --sw-thumb: 16px; }
+/* 44px to a finger, the ring keeping to the switch: a switch on its own (in a table row, beside a heading) is a target too. */
+.ui-switch::after { content: ""; position: absolute; inset: min(0px, calc((var(--sw-h) - 44px) / 2)) min(0px, calc((var(--sw-w) - 44px) / 2)); }
 .ui-switch[data-checked] { background: var(--ui-fill); }
 .ui-switch:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
 .ui-switch__thumb { position: absolute; top: var(--sw-pad); left: var(--sw-pad); display: grid; place-items: center; width: var(--sw-thumb); height: var(--sw-thumb); border-radius: 50%; background: var(--color-sb-paper); color: var(--color-sb-ink); transition: translate var(--ui-dur) var(--ui-spring), scale var(--ui-dur-fast) var(--ui-ease); }

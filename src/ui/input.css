@@ -20,6 +20,9 @@ textarea.twc-input.air-grow { display: block; min-height: var(--ui-control-h); b
 .twc-input:disabled { opacity: var(--ui-disabled); cursor: not-allowed; }
 /* An answer she can read and copy but not change here. */
 .twc-input[data-locked] { background: var(--ui-tint); color: var(--color-sb-muted); }
+/* A field with suggestions (`list`, a datalist) stays a field: no Chrome ▼ in its end. The suggestions still come as she
+   types, or with the down arrow. A date or time keeps its picker. `!important`: Chrome's own rule for it wins otherwise. */
+input.twc-input[list]:is(:not([type]), [type="text"], [type="search"], [type="email"], [type="url"], [type="tel"])::-webkit-calendar-picker-indicator { display: none !important; }
 /* A browser's own fill keeps the paper ground. */
 .twc-input:autofill { box-shadow: inset 0 0 0 100px var(--color-sb-paper); -webkit-text-fill-color: var(--color-sb-ink); }
 

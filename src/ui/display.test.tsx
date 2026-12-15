@@ -3,7 +3,7 @@
 // once and late, and an error keeps the button she pressed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Avatar, Chip, Count, Empty, Img, Loading, LOADING_DELAY_MS, LoadError, Notice, Photo, QueryGate, Skeleton, Stat, Table } from "@/ui";
+import { Avatar, Button, Chip, Count, Empty, Img, Loading, LOADING_DELAY_MS, LoadError, Notice, Photo, QueryGate, Skeleton, Stat, Table } from "@/ui";
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -134,6 +134,18 @@ describe("QueryGate", () => {
   });
 });
 
+describe("a busy button", () => {
+  it("keeps the room of the label it turns into, and its name is only the one on show", () => {
+    const { rerender } = render(<Button busyLabel="Saving…">Save changes</Button>);
+    const button = screen.getByRole("button", { name: "Save changes" });
+    expect(button.querySelector("[data-alt]")?.getAttribute("data-alt")).toBe("Saving…");
+    rerender(<Button busy busyLabel="Saving…">Save changes</Button>);
+    expect(screen.getByRole("button", { name: "Saving…" }).querySelector("[data-busy]")?.getAttribute("data-alt")).toBe("Save changes");
+    rerender(<Button busy>Save changes</Button>); // no busy words: the label stays, and nothing is reserved
+    expect(screen.getByRole("button", { name: "Save changes" }).querySelector("[data-alt]")).toBeNull();
+  });
+});
+
 describe("Notice, Empty and Table", () => {
   it("a notice is announced by its tone, and closes when asked", () => {
     const close = vi.fn();
@@ -145,6 +157,12 @@ describe("Notice, Empty and Table", () => {
     expect(screen.getByRole("alert").textContent).toBe("No.");
     rerender(<Notice>By the way.</Notice>);
     expect(screen.queryByRole("status") ?? screen.queryByRole("alert")).toBeNull();
+  });
+  it("a pending notice waits politely, and interrupts only when asked", () => {
+    const { rerender } = render(<Notice tone="pending">A spot is open.</Notice>);
+    expect(screen.getByRole("status").textContent).toBe("A spot is open.");
+    rerender(<Notice tone="pending" role="alert">This event changed since you opened it.</Notice>);
+    expect(screen.getByRole("alert").classList).toContain("twc-notice--pending");
   });
   it("an empty place says what to do next", () => {
     render(<Empty title="Nothing yet" action={<a href="/events">See events</a>}>They show here.</Empty>);

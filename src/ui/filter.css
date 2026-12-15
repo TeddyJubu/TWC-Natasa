@@ -41,7 +41,7 @@
   .ui-word { min-width: 44px; }
   /* One line that runs out to the screen's edges and fades there, so a cut pill reads as more to slide to. */
   .ui-picks--scrolls {
-    flex-wrap: nowrap; margin-inline: calc(var(--twc-gut, 20px) * -1); padding: 4px var(--twc-gut, 20px);
+    flex-wrap: nowrap; width: calc(100% + var(--twc-gut, 20px) * 2); max-width: none; margin-inline: calc(var(--twc-gut, 20px) * -1); padding: 4px var(--twc-gut, 20px); /* the line's width, never its pills': it scrolls, it doesn't push the page */
     overflow-x: auto; overscroll-behavior-x: contain; scroll-padding-inline: var(--twc-gut, 20px); scrollbar-width: none;
     mask-image: linear-gradient(to right, transparent, #000 var(--twc-gut, 20px), #000 calc(100% - var(--twc-gut, 20px) * 2), transparent);
   }

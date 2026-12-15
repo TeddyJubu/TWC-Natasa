@@ -122,7 +122,7 @@ describe("internal tools (the canvas kit: /account, /directory, /feed, /admin)",
     ["air-paper", "air-navy"], ["white", "air-navy"], ["air-navy", "white"], ["air-muted", "white"],
     ["app-accent", "air-paper"], ["app-accent", "air-tint"],
     // A chip waiting on someone, a settled one, and a form's open / always-on pill.
-    ["air-navy", "app-pending"], ["air-navy", "app-ok"], ["app-gel-ink", "app-gel"], ["app-gel-green-ink", "app-gel-green"],
+    ["air-navy", "app-pending"], ["air-navy", "air-pending"], ["air-navy", "app-ok"], ["app-gel-ink", "app-gel"], ["app-gel-green-ink", "app-gel-green"],
   ];
   it.each(pairs)("%s on %s clears AA", (fg, bg) => {
     expect(contrast(t[fg as keyof typeof t], t[bg as keyof typeof t])).toBeGreaterThanOrEqual(AA);
@@ -381,7 +381,11 @@ describe("focus rings", () => {
     for (const sel of [String.raw`\.twc-arch`, String.raw`\.twc-arch--cobalt`]) expect(sections).toMatch(new RegExp(String.raw`(?:^|\n)${sel} \{[^}]*(?<!-)color: var\(--color-sb-(?:ink|paper)\);`));
     expect(sections).toMatch(/\.twc-arch details a \{ color: inherit;[^}]*text-decoration: underline;/);
     expect(sections).toMatch(/\.twc-arch details a:focus-visible \{ outline: 2px solid currentColor;/);
-    expect(read("ui/disclosure.css")).toMatch(/\.ui-details--line > summary:focus-visible[^{]*\{[^}]*outline(?:-color)?: [^;]*currentColor/);
+    // The line disclosure's ring is the one --ui-focus: ink on the light arches, paper on cobalt (field.css's dark grounds).
+    const disclosure = read("ui/disclosure.css");
+    expect(disclosure).toMatch(/\.ui-details > summary:focus-visible \{ outline: 2px solid var\(--ui-focus\);/);
+    expect(disclosure).not.toMatch(/\.ui-details--line > summary:focus-visible[^{]*\{[^}]*outline(?:-color)?:/);
+    expect(read("ui/field.css")).toMatch(/:is\([^)]*\.twc-arch--cobalt[^)]*\) \{[^}]*--ui-focus: var\(--color-sb-paper\);/);
     for (const field of ["paper", "blush", "butter"] as const) expect(contrast(sb.ink, sb[field]), field).toBeGreaterThanOrEqual(AA);
     expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(AA);
   });

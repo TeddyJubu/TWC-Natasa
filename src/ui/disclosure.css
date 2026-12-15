@@ -36,7 +36,7 @@
 .ui-details--line > summary { justify-content: center; padding: 5px 0; }
 .ui-details--line .ui-disc--plus { margin-left: 6px; }
 @media (hover: hover) { .ui-details--line > summary:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; } }
-.ui-details--line > summary:focus-visible { outline-color: currentColor; border-radius: 2px; }
+.ui-details--line > summary:focus-visible { border-radius: 2px; }
 
 /* A question */
 .ui-details--faq { border-bottom: 1px solid var(--color-sb-ink); }
