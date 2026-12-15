@@ -34,6 +34,8 @@ export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => 
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [expired, setExpired] = React.useState(false);
+  // Too little of the step is left for a new code: the one she has still works, and starting again sends another.
+  const [ending, setEnding] = React.useState(false);
   // "sending" until the first code is on its way; "again" once she asked for another; null while another is asked for.
   const [sent, setSentState] = React.useState<SendState>("sending");
   // The same, for sendCode to read without being made again on each change.
@@ -49,8 +51,11 @@ export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => 
     if (!error) return setSent(again ? "again" : "sent");
     // A refused resend leaves the code she already has working, so the line about it stays.
     setSent(again && before !== "failed" ? before : "failed");
-    if (error.code === "INVALID_TWO_FACTOR_COOKIE" || error.code === "SIGN_IN_ENDING") setExpired(true);
-    else setError(said(error));
+    if (error.code === "INVALID_TWO_FACTOR_COOKIE") setExpired(true);
+    else if (error.code === "SIGN_IN_ENDING") {
+      setEnding(true);
+      setError("There isn’t time left in this sign-in for a new code. Use the one you have, or start again for a new one.");
+    } else setError(said(error));
   }, [setSent]);
   // Once per step: StrictMode's second effect run finds it already asked.
   const asked = React.useRef(false);
@@ -100,11 +105,13 @@ export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => 
       </Field>
       {error === UNREACHABLE_TEXT && <FormAlert>{error}</FormAlert>}
       <Button type="submit" busy={busy} className="mt-1 w-full">Log in</Button>
-      {!backup && (
-        <TextButton onClick={() => void sendCode(true)} disabled={sent === null || sent === "sending"} className="self-center text-sm">
-          Send a new code
-        </TextButton>
-      )}
+      {!backup && (ending
+        ? <TextButton onClick={onRestart} className="self-center text-sm">Start again</TextButton>
+        : (
+          <TextButton onClick={() => void sendCode(true)} disabled={sent === null || sent === "sending"} className="self-center text-sm">
+            Send a new code
+          </TextButton>
+        ))}
       <TextButton onClick={() => { setBackup(!backup); setError(null); }} className="self-center text-sm">
         {backup ? "Use the emailed code" : "Use a backup code instead"}
       </TextButton>

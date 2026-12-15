@@ -654,7 +654,7 @@ describe("/auth two-step sign-in (audit A-23)", () => {
     expect(emitted).toEqual([]);
   });
 
-  it("a refused resend keeps the code she has, and says why; a sign-in near its end asks for the password again", async () => {
+  it("a refused resend keeps the code she has and says why; near the step's end it still takes her code, or starts again", async () => {
     await toCodeStep();
     auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "TOO_MANY_CODES", status: 429 } });
     fireEvent.click(screen.getByRole("button", { name: /send a new code/i }));
@@ -662,8 +662,16 @@ describe("/auth two-step sign-in (audit A-23)", () => {
     expect(screen.getByText(/emailed you a 6-digit code/i)).toBeTruthy();
     auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "SIGN_IN_ENDING", status: 401 } });
     fireEvent.click(screen.getByRole("button", { name: /send a new code/i }));
-    expect(await screen.findByText(/this sign-in timed out/i)).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/use the one you have, or start again/i);
+    expect(screen.queryByText(/this sign-in timed out/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /send a new code/i })).toBeNull();
     expect(screen.getByRole("button", { name: /start again/i })).toBeTruthy();
+    // The code she has still signs her in.
+    auth.$fetch.mockResolvedValueOnce({ data: { token: "t" }, error: null });
+    fill(/^code$/i, "123456");
+    submit(/^log in$/i);
+    await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
+    expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-otp", { method: "POST", body: { code: "123456" } });
   });
 
   it("says a wrong code plainly, and takes a backup code instead", async () => {

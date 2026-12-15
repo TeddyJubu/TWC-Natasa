@@ -188,8 +188,8 @@ export function createAuth(db: DB) {
           const result = await notifyNow({ kind: "account.sign_in_code", to: user.email, subject: "Your sign-in code", text: signInCodeText(otp, SIGN_IN_CODE_MINUTES) });
           if (result.sent) return;
           db.prepare("delete from verification where identifier like '2fa-otp-%' and value = ?").run(`${hashedCode(otp)}:0`);
+          // sendEmail has logged the failure (its status and code only).
           if (ctx?.request) undelivered.add(ctx.request);
-          console.warn(`two-step sign-in: code not sent (${result.reason}, user ${user.id})`);
         },
       },
     })],
