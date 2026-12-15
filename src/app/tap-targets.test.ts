@@ -56,17 +56,15 @@ describe("tap targets on phones (390px)", () => {
     ["../ui/disclosure.css", ".ui-details > summary", "min-height"], // the arches' benefit lines, every question and fold
     ["../ui/tabs.css", ".ui-tab", "min-height"], // every row of tabs
     ["../ui/pager.css", ".ui-back", "min-height"], // every way back
-    ["../ui/button.css", ".twc-btn--compact", "min-height"], // /account's small pills (36px)
-    ["twc-app.css", ".air .dir-search .twc-input", "min-height"], // /directory's search (40px)
-    ["twc-app.css", ".dir-select", "min-height"], // /directory's constellation select (40px)
-    ["twc-app.css", ".dmap-all", "min-height"], // the zoomed map's way back (31px)
+    ["../ui/button.css", ".twc-btn--compact", "min-height"], // /account's small pills (36px), the zoomed map's way back (31px before)
+    ["../ui/input.css", ".twc-input--sm", "min-height"], // /directory's search and constellation select, a picked photo's description (40px)
     ["twc-app.css", "button.air-link", "min-height"], // "Add another", "Discard changes" (20px)
     ["twc-app.css", ".air-mode", "min-height"], // Notifications' email choices (21px, TWCN-21 MEM-5)
     ["twc-app.css", ".air-bell-head button", "min-height"], // the bell's Mark all read (20px)
-    ["twc-app.css", ".air-compose-add", "min-height"], // the composer's Photo (19px)
+    ["../ui/file.css", ".ui-file--quiet", "min-height"], // the composer's Photo (19px before)
+    ["../ui/act.css", ".ui-act", "min-height"], // a post's Like and Comment
     ["twc-app.css", ".air-icon-btn--sm", "width"], // a post's and a reply's trash button (36px)
     ["twc-app.css", ".air-icon-btn--sm", "height"],
-    ["twc-app.css", ".air-compose-photos .twc-input", "min-height"], // a picked photo's description (36px)
     ["twc-app.css", "label.air-link", "min-height"], // the Directory card's Add business logo (20px)
   ])("%s %s has %s 44px", (file, selector, prop) => {
     expect(value(file, selector, prop, true)).toBe("44px");
@@ -95,9 +93,8 @@ describe("tap targets on phones (390px)", () => {
   });
   it("every text field is 16px on phones, so iOS Safari doesn't zoom into it (TWCN-21, MEM-6)", () => {
     expect(value("../ui/input.css", ".twc-input", "font-size", true)).toBe("16px");
-    for (const selector of [".air .dir-search .twc-input", ".air-compose-photos .twc-input", ".air-compose-field"]) {
-      expect(value("twc-app.css", selector, "font-size", true)).toBe("16px");
-    }
+    // The directory's search, the composer's field and a photo's description are the library's Input, SearchField and Textarea.
+    expect(value("../ui/input.css", ".twc-input", "font-size", true)).toBe("16px");
   });
   it("the card's turn-back circle keeps its 32px look with a 44px target", () => {
     expect(value("twc-lexicon.css", ".lex-turnback", "width", false)).toBe("32px");
@@ -107,8 +104,8 @@ describe("tap targets on phones (390px)", () => {
 
 describe("/feed on a phone", () => {
   it("a picked photo's 28px remove button takes a 44px target", () => {
-    expect(value("twc-app.css", ".air-compose-x", "width", true)).toBe("28px");
-    expect(value("twc-app.css", ".air-compose-x::after", "inset", true)).toBe("-8px");
+    expect(value("../ui/button.css", ".air-icon-btn--corner", "width", true)).toBe("28px");
+    expect(value("../ui/button.css", ".air-icon-btn--corner::after", "inset", true)).toBe("-8px");
   });
   it("a post's work, and a reply's place and time, each take their own line, so no separator is left at a line's end", () => {
     for (const s of [".air-entry-work", ".air-reply-meta", ".air-answer-meta"]) expect(value("twc-app.css", s, "display", true)).toBe("block");

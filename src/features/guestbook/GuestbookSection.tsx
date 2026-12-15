@@ -1,8 +1,6 @@
 // Her Guestbook on /account: who may read it, the notes waiting on her decision, and those she approved or declined.
 import { useQuery } from "@tanstack/react-query";
-import { SelectControl } from "@/index";
-import { EmptySlot, InlineError, Letter } from "@/app/layout/app-ui";
-import { fieldClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { Button, Empty, Field, FormAlert, QueryGate, Section, Select } from "@/ui";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage } from "@/features/account/helpers";
 import { Locked } from "@/features/account/shared";
@@ -17,7 +15,6 @@ export function GuestbookSection({ userId, approved, applied }: { userId: string
   const state = useQuery({ ...ownGuestbookQuery(userId), enabled: approved });
   const decide = useDecideGuestbookNote(userId);
   const visibility = useSetGuestbookVisibility(userId);
-  const own = approved ? state.data : undefined;
   // A decided note moves to its new list: focus follows it there, to its first button (MEM-1).
   const land = useFocusLanding();
   const landing = (id: number) => document.querySelector<HTMLElement>(`#guestbook li[data-note="${id}"] button`) ?? document.getElementById("guestbook-visibility");
@@ -31,12 +28,15 @@ export function GuestbookSection({ userId, approved, applied }: { userId: string
             <p className="whitespace-pre-line">{n.body}</p>
             <p className="text-sm text-app-muted">{n.writer.name} · {when(n.at)}</p>
             <div className="flex flex-wrap gap-2">
-              {actions.map((a) => (
-                <button key={a.label} type="button" className={a.main ? primaryButton : secondaryButton} disabled={decide.isPending}
-                  aria-label={`${a.label}: the note from ${n.writer.name}`} onClick={() => decide.mutate({ id: n.id, decision: a.decision }, { onSuccess: () => land(() => landing(n.id)) })}>
-                  {a.label}
-                </button>
-              ))}
+              {actions.map((a) => {
+                const working = decide.isPending && decide.variables?.id === n.id && decide.variables.decision === a.decision;
+                return (
+                  <Button key={a.label} size="compact" variant={a.main ? "primary" : "outline"} busy={working} disabled={decide.isPending && !working}
+                    aria-label={`${a.label}: the note from ${n.writer.name}`} onClick={() => decide.mutate({ id: n.id, decision: a.decision }, { onSuccess: () => land(() => landing(n.id)) })}>
+                    {a.label}
+                  </Button>
+                );
+              })}
             </div>
           </li>
         ))}
@@ -45,30 +45,29 @@ export function GuestbookSection({ userId, approved, applied }: { userId: string
   );
 
   return (
-    <Letter id="guestbook" title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
+    <Section id="guestbook" title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
       {!approved && <Locked applied={applied} declined={false} />}
-      {approved && state.isPending && <p className="text-sm text-app-muted">Loading your Guestbook…</p>}
-      {approved && state.isError && <InlineError message="We couldn’t load your Guestbook." onRetry={() => state.refetch()} />}
-      {own && !own.open && <p className="text-sm text-app-muted"><LockedWording text={lockedWording("member", "guestbook")} /></p>}
-      {own && own.open && (
-        <div className="grid gap-5">
-          <div className="air-ask grid max-w-xs gap-1">
-            <label htmlFor="guestbook-visibility" className="air-lbl">Who sees your Guestbook</label>
-            <SelectControl id="guestbook-visibility" value={own.visibility} className={fieldClass} disabled={visibility.isPending}
-              onValueChange={(v) => visibility.mutate(v as Visibility)}>
-              {VISIBILITIES.map((v) => <option key={v} value={v}>{v === "everyone" ? "Everyone (members, for now)" : VISIBILITY_LABELS[v]}</option>)}
-            </SelectControl>
-          </div>
-          {visibility.isError && <p role="alert" className="text-sm text-danger">{errorMessage(visibility.error)}</p>}
-          {own.pending.length + own.approved.length + own.declined.length === 0 && (
-            <EmptySlot icon="users"><p>No notes yet. When a member leaves you one, it waits here for you.</p></EmptySlot>
+      {approved && (
+        <QueryGate query={state} what="your Guestbook">
+          {(book) => !book.open ? <p className="text-sm text-app-muted"><LockedWording text={lockedWording("member", "guestbook")} /></p> : (
+            <div className="grid gap-5">
+              <Field id="guestbook-visibility" label="Who sees your Guestbook" className="max-w-xs">
+                <Select compact value={book.visibility} disabled={visibility.isPending} onValueChange={(v) => visibility.mutate(v as Visibility)}>
+                  {VISIBILITIES.map((v) => <option key={v} value={v}>{v === "everyone" ? "Everyone (members, for now)" : VISIBILITY_LABELS[v]}</option>)}
+                </Select>
+              </Field>
+              {visibility.isError && <FormAlert>{errorMessage(visibility.error)}</FormAlert>}
+              {book.pending.length + book.approved.length + book.declined.length === 0 && (
+                <Empty icon="users">No notes yet. When a member leaves you one, it waits here for you.</Empty>
+              )}
+              {list("Waiting for you", book.pending, [{ label: "Approve", decision: "approve", main: true }, { label: "Decline", decision: "decline" }])}
+              {list("On your page", book.approved, [{ label: "Remove", decision: "decline" }])}
+              {list("Declined", book.declined, [{ label: "Show it after all", decision: "approve" }])}
+              {decide.isError && <FormAlert>{errorMessage(decide.error)}</FormAlert>}
+            </div>
           )}
-          {list("Waiting for you", own.pending, [{ label: "Approve", decision: "approve", main: true }, { label: "Decline", decision: "decline" }])}
-          {list("On your page", own.approved, [{ label: "Remove", decision: "decline" }])}
-          {list("Declined", own.declined, [{ label: "Show it after all", decision: "approve" }])}
-          {decide.isError && <p role="alert" className="text-sm text-danger">{errorMessage(decide.error)}</p>}
-        </div>
+        </QueryGate>
       )}
-    </Letter>
+    </Section>
   );
 }

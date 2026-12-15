@@ -1,16 +1,16 @@
 // The feed's composer (DESIGN.md "Newsfeed"), the canvas's: a label over a square field, then Photo (up to four, each
-// with an optional description), what kind of post it is, and Post.
+// with an optional description, which becomes its alt text), what kind of post it is, and Post. The words go as plain text.
 import * as React from "react";
-import { cn } from "@/index";
-import { fieldClass, primaryButton, ring } from "@/app/layout/app-classes";
-import { Icon } from "@/app/layout/icons";
 import { errorMessage } from "@/features/account/helpers";
 import { AVATAR_TYPES } from "@/features/members/mutations";
+import { Button, DoneNote, Field, FileButton, FilterPills, FormAlert, Icon, IconButton, Img, Input, Textarea } from "@/ui";
 import { FEED_KINDS, KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, type FeedKind } from "./kinds";
 import { photoProblem, preparePhoto, useCreatePost, type DraftPhoto } from "./mutations";
-import { FilterPills } from "@/ui";
 
 type Picked = DraftPhoto & { url: string };
+
+/** How long "Posted" stays beside Post once her post is in. */
+const POSTED_MS = 2400;
 
 export function Composer({ name }: { name: string }) {
   const create = useCreatePost();
@@ -18,8 +18,15 @@ export function Composer({ name }: { name: string }) {
   const [body, setBody] = React.useState("");
   const [photos, setPhotos] = React.useState<Picked[]>([]);
   const [problem, setProblem] = React.useState<string | null>(null);
+  const [posted, setPosted] = React.useState(false);
   const field = React.useRef<HTMLTextAreaElement>(null);
   const first = name.split(/\s+/)[0];
+
+  React.useEffect(() => {
+    if (!posted) return undefined;
+    const t = setTimeout(() => setPosted(false), POSTED_MS);
+    return () => clearTimeout(t);
+  }, [posted]);
 
   // Previews are object URLs: let each go when its photo leaves the draft, and all of them on the way out.
   const urls = React.useRef<string[]>([]);
@@ -31,9 +38,7 @@ export function Composer({ name }: { name: string }) {
   const count = React.useRef(0);
   count.current = photos.length;
   const [preparing, setPreparing] = React.useState(0);
-  async function pick(e: React.ChangeEvent<HTMLInputElement>) {
-    const picked = [...(e.target.files ?? [])];
-    e.target.value = "";
+  async function pick(picked: File[]) {
     setPreparing((n) => n + 1);
     try {
       const files = await Promise.all(picked.map(preparePhoto)); // shrunk and upright before the checks and previews
@@ -52,14 +57,18 @@ export function Composer({ name }: { name: string }) {
     URL.revokeObjectURL(photos[i].url);
     setPhotos((ps) => ps.filter((_, j) => j !== i));
     setProblem(null);
+    // The removed photo's button goes with it: keep her in the draft, on the next photo's description or the field.
+    requestAnimationFrame(() => (document.getElementById(`alt-${Math.min(i, photos.length - 2)}`) ?? field.current)?.focus());
   }
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setProblem(null);
+    setPosted(false);
     create.mutate({ kind, body: body.trim(), photos }, {
       onSuccess: () => {
         photos.forEach((p) => URL.revokeObjectURL(p.url));
         setBody(""); setPhotos([]); setKind("update");
+        setPosted(true);
         field.current?.focus();
       },
     });
@@ -70,36 +79,35 @@ export function Composer({ name }: { name: string }) {
   return (
     <form onSubmit={submit} aria-labelledby="compose-title" aria-busy={preparing > 0} className="air-compose">
       <h2 id="compose-title" className="sr-only">Write a post</h2>
-      <label htmlFor="compose-body" className="twc-eyebrow">Post to every member</label>
-      <textarea ref={field} id="compose-body" value={body} onChange={(e) => setBody(e.target.value)} maxLength={MAX_POST} rows={3}
-        placeholder={`Share news, ask a question, offer help, ${first}…`} className="air-compose-field" />
+      <Field id="compose-body" label="Post to every member">
+        <Textarea ref={field} value={body} onChange={(e) => setBody(e.target.value)} maxLength={MAX_POST} rows={3}
+          placeholder={`Share news, ask a question, offer help, ${first}…`} />
+      </Field>
 
       {photos.length > 0 && (
         <ul aria-label="Photos to post" className="air-compose-photos">
           {photos.map((p, i) => (
             <li key={p.url}>
-              <img src={p.url} alt="" />
-              <label className="sr-only" htmlFor={`alt-${i}`}>Describe photo {i + 1} (optional)</label>
-              <input id={`alt-${i}`} value={p.alt} maxLength={MAX_ALT} placeholder="Describe it (optional)" className={fieldClass}
+              <Img src={p.url} alt="" />
+              <Input id={`alt-${i}`} compact value={p.alt} maxLength={MAX_ALT} placeholder="Describe it (optional)" aria-label={`Describe photo ${i + 1} (optional)`}
                 onChange={(e) => setPhotos((ps) => ps.map((x, j) => (j === i ? { ...x, alt: e.target.value } : x)))} />
-              <button type="button" onClick={() => drop(i)} aria-label={`Remove photo ${i + 1}`} className={cn("air-compose-x", ring)}>
-                <Icon name="x" className="size-3.5" />
-              </button>
+              <IconButton look="corner" lean="turn" label={`Remove photo ${i + 1}`} onClick={() => drop(i)} className="air-compose-x">
+                <Icon name="x" />
+              </IconButton>
             </li>
           ))}
         </ul>
       )}
-      {error && <p role="alert" className="air-entry-err mt-3 max-sm:mt-0">{error}</p>}
+      {error && <FormAlert>{error}</FormAlert>}
 
       <div className="air-compose-foot">
-        <label className={cn("air-compose-add", photos.length >= MAX_PHOTOS && "is-full")}>
-          <input type="file" multiple accept={AVATAR_TYPES.join(",")} onChange={pick} disabled={photos.length >= MAX_PHOTOS} className="sr-only" />
-          <Icon name="image" className="size-4" />Photo<span className="sr-only">s (up to {MAX_PHOTOS})</span>
-        </label>
+        <FileButton link="quiet" label="Photo" aria-label={`Photos (up to ${MAX_PHOTOS})`} multiple accept={AVATAR_TYPES.join(",")} onFiles={(files) => void pick(files)}
+          disabled={photos.length >= MAX_PHOTOS} busy={preparing > 0} busyLabel="Preparing…" />
         <FilterPills label="What kind of post" look="words" name="kind" className="air-kinds" value={kind} onChange={setKind} options={FEED_KINDS.map((k) => ({ value: k, label: KINDS[k].label }))} />
-        <button type="submit" disabled={empty || preparing > 0 || create.isPending} className={cn(primaryButton, "ml-auto")}>
-          {create.isPending ? "Posting…" : "Post"}
-        </button>
+        <div className="air-compose-post">
+          <DoneNote show={posted}>Posted</DoneNote>
+          <Button type="submit" size="compact" disabled={empty || preparing > 0} busy={create.isPending} busyLabel="Posting…">Post</Button>
+        </div>
       </div>
     </form>
   );

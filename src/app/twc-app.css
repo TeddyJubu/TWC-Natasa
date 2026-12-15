@@ -250,7 +250,7 @@
 .air-feed-note { display: flex; align-items: center; gap: 9px; padding-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--bl-air-muted); white-space: nowrap; }
 .air-feed-write { margin-top: 20px; }
 .air-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-sb-tomato); }
-.air-feed-status { margin-top: 32px; font-size: 14px; color: var(--bl-air-muted); }
+.air-feed-status, .air-feed-skel { margin-top: 32px; }
 .air-feed-filters { margin: 0 0 18px; }
 .twc-notice + .air-feed-filters { margin-top: 18px; } /* a Guest's locked line stands where the composer would */
 .air-feed-list { display: grid; }
@@ -271,7 +271,6 @@ a.air-entry-name::after { content: ""; position: absolute; inset: min(0px, calc(
 a.air-entry-name:hover { text-decoration: underline; }
 .air-entry-meta { margin-top: 4px; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.04em; text-transform: uppercase; color: var(--bl-air-muted); }
 .air-entry-b { padding-top: 12px; font-size: 15px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
-.air-entry-err { padding-top: 8px; font-size: 13px; color: var(--color-danger); }
 .air-entry-media { display: grid; gap: 6px; margin-top: 14px; }
 .air-entry-media a { display: block; min-width: 0; }
 .air-entry-media img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--bl-air-tint); }
@@ -282,49 +281,37 @@ a.air-entry-name:hover { text-decoration: underline; }
 .air-entry-media.is-3 > a:first-child img { aspect-ratio: 16 / 9; }
 .air-entry-loved { padding-top: 12px; font-size: 13px; color: var(--bl-air-muted); }
 .air-entry-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-top: 10px; }
-.air-act { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 2px; font-size: 13px; font-weight: 500; color: var(--bl-air-muted); transition: color 200ms var(--twc-ease); }
-.air-act:hover { color: var(--bl-air-navy); }
-.air-act svg { width: 18px; height: 18px; }
-.air-act[aria-pressed="true"] { color: var(--bl-air-navy); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
-/* Love (canvas .tw-like): the heart fills tomato when pressed, pops, and throws a few dots (a press, never on its own). */
-.air-act[aria-pressed="true"] svg { color: var(--color-sb-tomato); fill: currentColor; }
-.air-act.is-popping svg { animation: air-like-pop 300ms var(--twc-ease); }
-.air-like-dots { position: absolute; left: 11px; top: 50%; width: 0; height: 0; pointer-events: none; color: var(--color-sb-tomato); }
-.air-like-dots i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0; animation: air-like-burst 520ms ease-out forwards; }
-.air-like-dots i:nth-child(1) { --px: 0; --py: -18px; } .air-like-dots i:nth-child(2) { --px: 16px; --py: -9px; }
-.air-like-dots i:nth-child(3) { --px: 16px; --py: 9px; } .air-like-dots i:nth-child(4) { --px: 0; --py: 18px; }
-.air-like-dots i:nth-child(5) { --px: -16px; --py: 9px; } .air-like-dots i:nth-child(6) { --px: -16px; --py: -9px; }
-@keyframes air-like-pop { 0% { transform: scale(1); } 30% { transform: scale(0.82); } 100% { transform: scale(1); } }
-@keyframes air-like-burst { 0% { opacity: 0; transform: translate(0, 0) scale(0.4); } 20% { opacity: 1; transform: translate(calc(var(--px) * 0.25), calc(var(--py) * 0.25)) scale(1); } 100% { opacity: 0; transform: translate(var(--px), var(--py)) scale(0.6); } }
+/* Like and Comment are ActButtons (src/ui/act.css). A failed love or delete says so under the post. */
+.air-entry-alert { margin-top: 10px; }
+/* A photo that didn't come: a stone tile with the picture mark, the same shape as the photo would have been. */
+.air-entry-gone { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; background: var(--ui-tint); color: var(--color-sb-muted); }
+.air-entry-media.is-1 .air-entry-gone, .air-entry-media.is-3 > a:first-child .air-entry-gone { aspect-ratio: 16 / 9; }
+.air-entry-media.is-2 .air-entry-gone { aspect-ratio: 4 / 5; }
+.air-entry-gone svg { width: 24px; height: 24px; }
 
 /* Replies: a stone sub-panel under the post, then a pill field and a round send button (canvas .chatin). */
 .air-thread { display: grid; justify-items: start; gap: 12px; margin-top: 12px; padding: 14px; background: var(--bl-air-tint); }
 .air-thread > ul, .air-reply-in { justify-self: stretch; }
+.air-thread-more { font-size: 13.5px; }
 .air-reply { display: flex; align-items: flex-start; gap: 10px; }
 .air-reply .air-entry-name { font-size: 17px; }
 .air-reply-meta { margin-left: 6px; }
 .air-reply-b { margin-top: 2px; font-size: 13.5px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .air-reply-in { display: flex; align-items: center; gap: 8px; }
-.air-reply-in .twc-input { flex: 1; min-width: 0; min-height: 44px; padding-block: 0; }
-.air-send { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 50%; background: var(--bl-air-navy); color: var(--bl-air-paper); }
-.air-send:disabled { opacity: 0.45; cursor: not-allowed; }
+.air-reply-in .twc-input { flex: 1; min-width: 0; }
 
-/* The composer (canvas #composer): a label, a square field, then Photo, the kinds and Post on one line. */
-.air-compose { display: grid; gap: 10px; margin-bottom: var(--twc-space-28); }
-.air-compose .twc-eyebrow { font: 600 12px/16px var(--font-sans); letter-spacing: 0.16em; color: var(--bl-air-navy); }
-.air-compose-field { display: block; width: 100%; min-height: 90px; padding: 12px 14px; border: 1.5px solid var(--bl-air-navy); border-radius: 0; background: var(--bl-air-paper); resize: vertical; font: 15px/1.45 var(--font-sans); color: var(--bl-air-navy); }
-.air-compose-field::placeholder { color: var(--bl-air-muted); }
-.air-compose-field:focus-visible { outline: 2px solid var(--bl-air-navy); outline-offset: 2px; }
-.air-compose-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 14px; }
-.air-compose-photos li { position: relative; display: grid; gap: 6px; }
-.air-compose-photos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
-.air-compose-photos .twc-input { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
-.air-compose-x { position: absolute; top: 6px; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bl-air-navy); color: #fff; }
+/* The composer (canvas #composer): a label, a square field (the library's Textarea, shorter), then Photo, the kinds and
+   Post on one line. Its label is the canvas's eyebrow, set through the field's label variables. */
+.air-compose { display: grid; gap: 10px; margin-bottom: var(--twc-space-28);
+  --field-label: 600 12px/16px var(--font-sans); --field-label-track: 0.16em; --field-label-ink: var(--color-sb-ink); --field-gap: 10px; }
+.air-compose textarea.twc-input { min-height: 90px; }
+.air-compose-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 4px; }
+.air-compose-photos li { position: relative; display: grid; gap: 6px; animation: ui-arrive var(--ui-dur) var(--ui-ease); }
+.air-compose-photos .ui-img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--ui-tint); }
+.air-compose-x { position: absolute; top: 6px; right: 6px; }
 .air-compose-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; }
-/* Photo has its own look (the image icon, no underline), so only the chosen kind reads as chosen (MEM-13). */
-.air-compose-add { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 500; border-radius: 2px; }
-.air-compose-add.is-full { opacity: 0.4; cursor: not-allowed; }
-.air-compose-add:has(:focus-visible) { outline: 2px solid var(--color-app-accent); outline-offset: 2px; }
+.air-compose-post { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+@media (prefers-reduced-motion: reduce) { .air-compose-photos li { animation: none; } }
 
 /* Her card on the feed: a colour field in the colour she picked on /account (`pass--*`), ink text. */
 .air-feed-pass { padding: var(--twc-space-30); background: var(--pass); color: var(--color-sb-ink); }
@@ -377,12 +364,10 @@ a.air-entry-name:hover { text-decoration: underline; }
 .dir-cols { display: grid; gap: var(--twc-space-40); align-items: start; }
 @media (min-width: 901px) { .dir-cols { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
 .dir-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: var(--twc-space-24); }
-.dir-search { position: relative; flex: 0 1 340px; min-width: 220px; }
-.dir-search::before { content: ""; position: absolute; left: 16px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); pointer-events: none; background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23151414' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E"); }
-.air .dir-search .twc-input { width: 100%; min-height: 40px; padding: 8px 16px 8px 42px; font-size: 14px; }
-.dir-hood { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-.dir-hood-l { font: 500 11px/1 var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; }
-.dir-select { min-height: 40px; padding: 0 14px; border-radius: var(--twc-radius-pill); background: var(--bl-air-paper); box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); font: 400 14px var(--font-sans); }
+.dir-search { flex: 0 1 340px; min-width: 220px; }
+/* The constellation's name beside its select, on one line until a phone stacks them. */
+.dir-hood { flex: 0 0 auto; flex-direction: row; align-items: center; }
+.dir-skel { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 24px; }
 .dir-count { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bl-air-muted); }
 .dir-pager { margin-top: var(--twc-space-40); padding-top: 16px; border-top: 1px solid var(--bl-air-navy); font-weight: 600; }
 .dir-pager-n { display: none; }
@@ -438,8 +423,8 @@ a.air-entry-name:hover { text-decoration: underline; }
 .mk--nb:hover .mstar { fill: var(--color-sb-band-lime); } .mk--wq:hover .mstar { fill: var(--color-sb-band-purple); }
 .mk--sb:hover .mstar { fill: var(--color-sb-sky); } .mk--uptown:hover .mstar { fill: var(--color-sb-band-butter); }
 .mk--downtown:hover .mstar { fill: var(--color-sb-band-red); }
-.dmap-all { position: absolute; left: 10px; top: 10px; padding: 8px 12px; border: 1.5px solid var(--bl-air-navy); border-radius: var(--twc-radius-pill); background: #fff; color: var(--bl-air-navy); font: 500 12px/1 var(--font-sans); cursor: pointer; }
-.dmap-all:hover { background: var(--bl-air-navy); color: #fff; }
+/* The zoomed map's way back: the library's outline pill on a paper ground, so it reads over the drawing. */
+.dmap-all { position: absolute; left: 10px; top: 10px; --btn-bg: var(--color-sb-paper); }
 .dmap-wrap figcaption { display: grid; gap: 8px; padding: 10px 2px 2px; }
 .dmap-lgd { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 10px; border: 1px solid var(--bl-air-navy); font: 500 12px/1 var(--font-sans); }
 .dmap-lgd b { font: 800 10.5px/1 var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; }
@@ -457,13 +442,9 @@ a.air-entry-name:hover { text-decoration: underline; }
 
 /* Phones: the small pills, the filters and the text buttons are 44px-tall tap targets too, as the header's links are */
 @media (max-width: 640px) {
-  .air .dir-search .twc-input, .dir-select { min-height: 44px; }
   button.air-link { display: inline-flex; align-items: center; min-height: 44px; }
-  /* TWCN-21 (MEM-5): Notifications' email choices, the bell's Mark all read, the composer's Photo and kinds, the
-     Directory card's Add business logo. */
-  .air-mode, .air-bell-head button, .air-compose-add, label.air-link { display: inline-flex; align-items: center; min-height: 44px; }
-  /* iOS Safari zooms into a focused field under 16px (MEM-6). */
-  .air .dir-search .twc-input, .air-compose-photos .twc-input, .air-compose-field { font-size: 16px; }
+  /* TWCN-21 (MEM-5): Notifications' email choices, the bell's Mark all read, the Directory card's Add business logo. */
+  .air-mode, .air-bell-head button, label.air-link { display: inline-flex; align-items: center; min-height: 44px; }
 
   /* /feed's head: Write an article and the week's count on one line. */
   .air .air-feed-phd { grid-template-columns: auto minmax(0, 1fr); gap: 0 16px; align-items: center; }
@@ -488,18 +469,16 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-entry li .air-entry-b { padding-top: 4px; }
   .air-entry-act { margin-top: 2px; }
   .air-thread { margin: 4px 0 12px; }
-  .air-thread > button.air-link { margin-block: -14px -8px; } /* its 44px reach into the panel's edge and the gap */
   /* 44px round trash buttons, their icon on the post's edge and their circle in the space around it. */
   .air-icon-btn--sm { width: 44px; height: 44px; margin: -11px -14px -11px 0; }
   /* The composer: Photo and the kinds spread over one line, Post under them; a photo is a row, its description beside it. */
   .air-compose-foot { gap: 8px 12px; }
   .air-kinds { flex: 1; flex-wrap: nowrap; justify-content: space-evenly; gap: 0; }
-  .air-compose-foot .air-btn { flex: 1 0 100%; }
-  .air-compose-photos { grid-template-columns: minmax(0, 1fr); margin-top: 4px; }
+  .air-compose-post { flex: 1 0 100%; }
+  .air-compose-post > .twc-btn { flex: 1; }
+  .air-compose-photos { grid-template-columns: minmax(0, 1fr); }
   .air-compose-photos li { grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 10px; }
-  .air-compose-photos .twc-input { min-height: 44px; }
   .air-compose-x { top: 4px; right: auto; left: 40px; }
-  .air-compose-x::after { content: ""; position: absolute; inset: -8px; }
 
   /* /account's head: the portrait keeps its place on the cover, and the words under it line up with the page. The facts
      are two across, an odd one out (her neighborhood, the longest) on a line of its own, and a long one wraps. */
@@ -535,17 +514,12 @@ a.air-entry-name:hover { text-decoration: underline; }
      width, then the neighborhoods in one sliding row out to the screen's edges, fading where there is more. */
   .dir-bar { display: grid; gap: 12px; margin-bottom: 10px; }
   .dir-search { min-width: 0; }
-  .air .dir-search .twc-input { padding-right: 12px; }
-  .dir-search .twc-input::placeholder { font-size: 15px; }
-  .dir-search .twc-input:placeholder-shown::-webkit-search-cancel-button { display: none; } /* it holds its room while hidden */
-  .dir-hood { display: grid; gap: 8px; }
-  .dir-select { width: 100%; justify-content: space-between; }
+  .dir-hood { flex-direction: column; align-items: stretch; }
   .dir-count { margin-bottom: 0; }
   /* Its arrows at each end of the row it pages, what the page holds between them */
   .dir-pager { justify-content: space-between; margin-top: 4px; text-align: center; }
   .dir-pager p { display: grid; gap: 2px; }
   .dir-pager-n { display: block; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bl-air-muted); }
-  .dmap-all { min-height: 44px; }
   .dmap-wrap figcaption p { font-size: 13px; }
 }
 }
