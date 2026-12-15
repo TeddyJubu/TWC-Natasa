@@ -46,12 +46,14 @@ export function Button({ variant, size, busy, busyLabel, done, className, onClic
 export type IconButtonProps = Omit<React.ComponentProps<"button">, "aria-label" | "children"> & {
   /** What it does, in words: its accessible name, and its tooltip. */
   label: string;
-  /** `ring` is the outlined circle; `plain` has no edge, for a row's end. */
-  look?: "ring" | "plain";
+  /** `ring` is the outlined circle; `plain` has no edge, for a row's end; `solid` is an ink disc (Send); `corner` a small ink
+   *  disc on a picture's corner (remove it), 28px with a 44px reach. */
+  look?: "ring" | "plain" | "solid" | "corner";
   /** Which way its icon leans under the pointer: an arrow the way it goes, a close a quarter turn. */
   lean?: "left" | "right" | "turn";
   children: React.ReactNode;
 };
+const LOOK = { plain: "air-icon-btn--sm", solid: "air-icon-btn--solid", corner: "air-icon-btn--corner" } as const;
 export function IconButton({ label, look = "ring", lean, className, type = "button", ...rest }: IconButtonProps) {
-  return <button title={label} {...rest} type={type} aria-label={label} data-lean={lean} className={cn("air-icon-btn", look === "plain" && "air-icon-btn--sm", className)} />;
+  return <button title={label} {...rest} type={type} aria-label={label} data-lean={lean} className={cn("air-icon-btn", look !== "ring" && LOOK[look], className)} />;
 }

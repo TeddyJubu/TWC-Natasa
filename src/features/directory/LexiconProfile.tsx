@@ -6,7 +6,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { safeHref } from "@/index";
-import { Popover, PopoverPanel, PopoverTrigger } from "@/ui";
+import { ButtonAnchor, ButtonLink, Loading, LoadError, Popover, PopoverPanel, PopoverTrigger, TextLink } from "@/ui";
 import { conName } from "./constellations";
 import { BusinessLogo, CornerStickers, FullStar, Polaroid } from "./LexiconCard";
 import type { BadgeId } from "@/features/badges/rules";
@@ -75,7 +75,7 @@ function Answer({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo
 function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo: LexiconProfileProps["loadMeToo"] }) {
   const [open, setOpen] = React.useState(false);
   const { count, you } = a.meToo!;
-  const list = useQuery({ queryKey: ["lexicon", "me-too", slug, a.prompt], queryFn: () => loadMeToo(a.prompt), enabled: open && count > 0 });
+  const list = useQuery({ queryKey: ["lexicon", "me-too", slug, a.prompt], queryFn: () => loadMeToo(a.prompt), ...(open && count > 0 ? {} : { enabled: false }) }); // only ever off, so the workbench never reads
   const words = you ? (count > 0 ? `You too, and ${count} more` : "You too") : meTooLine(a.prompt, count);
   // Every favorite carries Me too (§5.2); with nobody yet it is a quiet line, not a button with nothing behind it.
   if (count === 0 && !you) return <p className="lex-metoo" data-none><span aria-hidden>✦</span> Me too · No one else yet</p>;
@@ -87,10 +87,10 @@ function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo:
       </PopoverTrigger>
       <PopoverPanel look="soft" align="start" className="lex-metoo-pop" aria-label={`Members who share “${a.text}”`}>
         <h3>{a.text}</h3>
-        {list.isPending ? <p role="status">Loading…</p> : list.isError ? <p role="alert">We couldn’t load them right now.</p> : (
+        {list.isError ? <LoadError message="We couldn’t load them right now." onRetry={() => list.refetch()} /> : list.isPending ? <Loading /> : (
           <ul>
             {list.data.map((m) => (
-              <li key={m.key}><Link to="/members/$slug" params={{ slug: m.slug }} className="twc-link">{m.name}</Link>{m.neighborhood && <span className="text-sb-muted"> · {m.neighborhood}</span>}</li>
+              <li key={m.key}><TextLink look="quiet" to="/members/$slug" params={{ slug: m.slug }}>{m.name}</TextLink>{m.neighborhood && <span className="text-sb-muted"> · {m.neighborhood}</span>}</li>
             ))}
           </ul>
         )}
@@ -104,7 +104,7 @@ function Empty({ tab, own, name }: { tab: ProfileTab; own: boolean; name: string
     return (
       <div className="lex-empty">
         <p>{EMPTY_OWN[tab.id]}</p>
-        {tab.id !== "month" ? <Link to="/account" className="twc-btn twc-btn--sm">Fill it in</Link> : <Link to="/events" className="twc-btn twc-btn--sm twc-btn--outline">See events</Link>}
+        {tab.id !== "month" ? <ButtonLink to="/account" size="caps">Fill it in</ButtonLink> : <ButtonLink to="/events" variant="outline" size="caps">See events</ButtonLink>}
       </div>
     );
   }
@@ -112,14 +112,14 @@ function Empty({ tab, own, name }: { tab: ProfileTab; own: boolean; name: string
   return (
     <div className="lex-empty">
       <p>{name} hasn’t filled this page yet. Ask her a question?</p>
-      <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm">Say hi<span className="sr-only"> to {name}</span></Link>
+      <ButtonLink to={SAY_HI_HREF} size="caps">Say hi<span className="sr-only"> to {name}</span></ButtonLink>
     </div>
   );
 }
 
 function Month({ state, tab, own, name }: { state?: MonthState; tab: ProfileTab; own: boolean; name: string }) {
-  if (state?.status === "error") return <p role="alert">We couldn’t load the calendar right now.</p>;
-  if (state?.status !== "ok") return <p role="status">Loading the calendar…</p>;
+  if (state?.status === "error") return <LoadError message="We couldn’t load the calendar right now." />;
+  if (state?.status !== "ok") return <Loading>Loading the calendar…</Loading>;
   if (state.events.length === 0) return <Empty tab={tab} own={own} name={name} />;
   return (
     <ul className="lex-month">
@@ -180,14 +180,14 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction,
           {profile.bio?.trim() && <p className="lex-bio">{profile.bio}</p>}
           <div className="lex-cover-acts">
             {own ? (
-              <Link to="/account" className="twc-btn twc-btn--sm">Edit your lexicon</Link>
+              <ButtonLink to="/account" size="caps">Edit your lexicon</ButtonLink>
             ) : (
-              <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm">Say hi<span className="sr-only"> to {card.name}</span></Link>
+              <ButtonLink to={SAY_HI_HREF} size="caps">Say hi<span className="sr-only"> to {card.name}</span></ButtonLink>
             )}
             {website && (
-              <a href={website} target="_blank" rel="noopener noreferrer" className="twc-btn twc-btn--sm twc-btn--outline">
-                Website <span aria-hidden>↗</span><span className="sr-only"> (opens in a new tab)</span>
-              </a>
+              <ButtonAnchor href={website} newTab variant="outline" size="caps">
+                Website <span aria-hidden>↗</span>
+              </ButtonAnchor>
             )}
             {actions}
           </div>
@@ -200,7 +200,7 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction,
           {both ? <p>{bothSummary ?? `${both}.`}</p> : (
             <>
               <p>Find out what you share. Book a coffee.</p>
-              {bothAction ?? <Link to={SAY_HI_HREF} className="twc-btn twc-btn--sm twc-btn--outline">Say hi<span className="sr-only"> to {card.name}</span></Link>}
+              {bothAction ?? <ButtonLink to={SAY_HI_HREF} variant="outline" size="caps">Say hi<span className="sr-only"> to {card.name}</span></ButtonLink>}
             </>
           )}
         </section>
