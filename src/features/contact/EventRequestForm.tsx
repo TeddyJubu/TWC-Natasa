@@ -57,7 +57,7 @@ export function EventRequestForm({ kind, send = sendEventRequest }: { kind: Even
   // Once sent, the form and its focused button are gone: FormSent takes the focus as it is drawn, so it is announced.
   if (sentTo) {
     return (
-      <FormSent kicker={words.received} title={words.thanks}>
+      <FormSent size="large" kicker={words.received} title={words.thanks}>
         <p className="text-[17px] [overflow-wrap:anywhere]">We’ll be in touch at {sentTo}.</p>
       </FormSent>
     );

@@ -48,7 +48,7 @@ export function PartnershipForm({ interest, onInterest, send = sendPartnership }
   // FormSent takes the focus as it is drawn: the form it replaces is much taller, so without that she is left below it.
   if (sentTo) {
     return (
-      <FormSent titleAs="h3" kicker={t("Inquiry received")} title={t("Thanks for writing.")}>
+      <FormSent size="large" titleAs="h3" kicker={t("Inquiry received")} title={t("Thanks for writing.")}>
         <p className="text-[17px] [overflow-wrap:anywhere]">We’ll be in touch at {sentTo}.</p>
       </FormSent>
     );

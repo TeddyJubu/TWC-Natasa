@@ -22,8 +22,8 @@ const entry: Entry = {
   render: () => (
     <>
       <Stage title="Tones" className="flex-col items-stretch">
-        <State name="lime: a message" className="w-full">
-          <FormSent kicker="Message received" title="Thanks for reaching out." className="w-full">
+        <State name="lime, large: a message (contact, partnership, event request)" className="w-full">
+          <FormSent size="large" kicker="Message received" title="Thanks for reaching out." className="w-full">
             <p className="text-[17px]">We’ll be in touch at rosa@example.com.</p>
           </FormSent>
         </State>
