@@ -4,6 +4,7 @@ import { cn } from "@/index";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
 import { fieldClass, primaryButton, secondaryButton } from "@/app/layout/app-classes";
+import { FormAlert } from "@/ui";
 
 // Two-step sign-in (audit A-23): Better Auth's two-factor endpoints, called by path, so the client bundle stays as it
 // is. Admin tools need a session made with the code (src/server/guard.ts sessionActor).
@@ -51,7 +52,7 @@ export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => 
   if (expired) {
     return (
       <div className="flex flex-col gap-[18px]">
-        <p role="alert" className="twc-notice twc-notice--danger text-[15px] text-sb-danger">This sign-in timed out. Enter your password again.</p>
+        <FormAlert>This sign-in timed out. Enter your password again.</FormAlert>
         <button type="button" onClick={onRestart} className="twc-btn w-full">Start again</button>
       </div>
     );

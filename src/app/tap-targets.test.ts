@@ -43,7 +43,7 @@ describe("tap targets on phones (390px)", () => {
   it.each([
     ["twc.css", ".twc-nav .twc-btn", "min-height"], // the header's Join and Account pills (33px before)
     ["twc.css", ".twc-nav a:not(.twc-btn)", "min-width"], // Events, Log in (43px and 37px wide)
-    ["twc.css", ".twc-check", "min-height"], // every tick box with a one-line label: the review's corrections (22px)
+    ["../ui/choice.css", ".twc-check", "min-height"], // every tick box with a one-line label: the review's corrections (22px)
     ["twc.css", ".twc-footer__cols a", "min-height"], // the footer's links (20px)
     ["twc.css", ".twc-footer__cols a", "min-width"], // About, FAQ
     ["twc-public.css", ".twc-daylist a", "min-height"], // the events calendar's day list (22px)
@@ -94,8 +94,8 @@ describe("tap targets on phones (390px)", () => {
     expect(src("features/account/ProfileCards.tsx")).toMatch(/<label className="air-link min-w-11 /);
   });
   it("every text field is 16px on phones, so iOS Safari doesn't zoom into it (TWCN-21, MEM-6)", () => {
-    expect(value("twc.css", ".twc-input", "font-size", true)).toBe("16px");
-    for (const selector of [".app-ground .twc-input", ".air .dir-search .twc-input", ".air-compose-photos .twc-input", ".air-compose-field"]) {
+    expect(value("../ui/input.css", ".twc-input", "font-size", true)).toBe("16px");
+    for (const selector of [".air .dir-search .twc-input", ".air-compose-photos .twc-input", ".air-compose-field"]) {
       expect(value("twc-app.css", selector, "font-size", true)).toBe("16px");
     }
   });
@@ -153,8 +153,8 @@ describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
   });
   it.each([
     ["app/layout/StatusPages.tsx", /className="twc-inlink twc-hit">\{l\.label\}/], // the 404's Events, Join, Log in (20px)
-    ["features/applications/error-summary.tsx", /className="twc-hit underline/], // the summary's links to each field (16px)
-    ["features/applications/ApplicationProgress.tsx", /className="twc-hit text-\[13px\][^"]*"\s*>\s*\{errorCount\} to fix/], // 45×19
+    ["ui/form.tsx", /<a href=\{`#\$\{targetId\}`\} className="twc-hit"/], // the summary's links to each field (16px)
+    ["ui/form.tsx", /className="twc-hit text-\[13px\][^"]*"\s*>\s*<Changing value=\{fix\.count\} roll>\{fix\.count\}<\/Changing> to fix/], // 45×19
     ["features/auth/SecondFactor.tsx", /className="inline-flex min-h-11 items-center[^"]*">\s*\{backup \? "Use my authenticator app" : "Use a backup code instead"\}/], // 169×20 (ADM-11)
   ])("%s carries a 44px target", (file, pattern) => {
     expect(src(file)).toMatch(pattern);
@@ -165,7 +165,7 @@ describe("the public pages' phone pass (TWCN-21 PUB-4)", () => {
     expect(value("twc-home.css", ".twc-prog__ev h3 a::after", "position", true)).toBe("absolute");
   });
   it("/auth's fields take the shared 16px on phones (ADM-12): no sign-in rule sets a smaller size", () => {
-    expect(value("twc.css", ".twc-input", "font-size", true)).toBe("16px");
+    expect(value("../ui/input.css", ".twc-input", "font-size", true)).toBe("16px");
     expect(value("twc-forms.css", ".twc-flogin .twc-input", "font-size", true)).toBeUndefined();
   });
 });
@@ -198,12 +198,12 @@ describe("joining and signing in on a phone", () => {
     expect(src("routes/auth.tsx")).toMatch(/forgotLink = "relative min-h-0 text-\[13px\]\/5 [^"]*after:-top-4 after:-bottom-2/);
   });
   it("the application's sticky progress runs edge to edge and stays one line", () => {
-    expect(value("twc-forms.css", ".twc-fprogress", "margin-inline", true)).toBe("calc(-1 * var(--twc-gut))");
-    expect(value("twc-forms.css", ".twc-fprogress", "padding-inline", true)).toBe("var(--twc-gut)");
-    expect(src("features/applications/ApplicationProgress.tsx")).toMatch(/className="flex min-h-6 items-center [^"]*sm:flex-wrap"/);
+    expect(value("../ui/form.css", ".twc-fprogress", "margin-inline", true)).toBe("calc(-1 * var(--twc-gut))");
+    expect(value("../ui/form.css", ".twc-fprogress", "padding-inline", true)).toBe("var(--twc-gut)");
+    expect(src("ui/form.tsx")).toMatch(/className="flex min-h-6 items-center [^"]*sm:flex-wrap"/);
   });
   it("a field of the application reached with Tab stops below the sticky progress, not under it", () => {
-    expect(value("twc-forms.css", ".twc-fprogress ~ * :is(input", "scroll-margin-top", false)).toBe("88px");
+    expect(value("../ui/form.css", ".twc-fprogress ~ * :is(input", "scroll-margin-top", false)).toBe("88px");
   });
 });
 
@@ -239,7 +239,7 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
   });
   it("the Lexicon editor's Show on my card and its choices are 44px tall on phones, Clear and Add 44px wide", () => {
     const lexicon = src("features/account/LexiconSection.tsx");
-    expect(value("twc-app.css", ".air-pick", "min-height", true)).toBe("44px"); // at 640px too, as every phone rule
+    expect(value("../ui/choice.css", ".air-pick", "min-height", true)).toBe("44px"); // at 640px too, as every phone rule
     expect(lexicon).toMatch(/<label className="air-pick [^"]*">\s*<input type="checkbox"/);
     expect(lexicon).toMatch(/<label key=\{c\} className="air-pick /);
     expect(lexicon).toMatch(/"air-link min-w-11 justify-center", ring\)\} onClick=\{\(\) => onChange\(undefined\)\}>Clear</);

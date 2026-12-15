@@ -1,0 +1,90 @@
+/* Input, Textarea, LineField, SearchField, PasswordField, CodeInput (src/ui/input.tsx). The canvas's field: a pill with a
+   1.5px ink edge; a textarea keeps square corners. A Select's trigger wears it too (select.tsx). */
+@layer components {
+.twc-input {
+  box-sizing: border-box; width: 100%; min-height: var(--ui-control-h); padding: 10px 16px;
+  border: var(--ui-border) solid var(--color-sb-ink); border-radius: var(--ui-radius-control);
+  background: var(--color-sb-paper); color: var(--color-sb-ink); font: 400 15px/1.45 var(--font-sans);
+  transition: background-color var(--ui-dur-fast) var(--ui-ease), border-color var(--ui-dur-fast) var(--ui-ease), outline-offset var(--ui-dur-fast) var(--ui-ease);
+}
+.twc-input::placeholder { color: var(--color-sb-muted); }
+textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; resize: vertical; }
+/* A one-line answer that may run long (LineField): the same pill, growing into a box with its 22px corners as it wraps. */
+textarea.twc-input.air-grow { display: block; min-height: var(--ui-control-h); border-radius: 22px; padding: calc((var(--ui-control-h) - 1lh) / 2 - var(--ui-border)) 16px; resize: none; overflow: hidden; }
+.twc-input--sm { min-height: 40px; padding-block: 8px; font-size: 14px; }
+@media (max-width: 640px) { .twc-input { font-size: 16px; } .twc-input--sm { min-height: var(--ui-control-h); } } /* iOS Safari zooms into a focused field under 16px */
+
+/* The ring lands on the field: it starts on its edge and steps 2px out. */
+.twc-input:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+@media (hover: hover) { .twc-input:hover:not(:disabled, :focus-visible, [readonly], [data-locked]) { background: color-mix(in srgb, var(--color-sb-ink) 3%, var(--color-sb-paper)); } }
+.twc-input:disabled { opacity: var(--ui-disabled); cursor: not-allowed; }
+/* An answer she can read and copy but not change here. */
+.twc-input[data-locked] { background: var(--ui-tint); color: var(--color-sb-muted); }
+/* A browser's own fill keeps the paper ground. */
+.twc-input:autofill { box-shadow: inset 0 0 0 100px var(--color-sb-paper); -webkit-text-fill-color: var(--color-sb-ink); }
+
+/* Wine edge, and one shake as it turns (the canvas's error state). */
+.twc-input[aria-invalid="true"] { --ui-focus: var(--field-bad, var(--color-sb-danger)); border-color: var(--color-sb-danger); animation: twc-shake 280ms var(--ui-ease); }
+@keyframes twc-shake {
+  0%, 100% { translate: 0; }
+  28.57% { translate: 6px; }
+  57.14% { translate: -6px; }
+  78.57% { translate: 4px; }
+}
+
+/* Dates and times keep the browser's picker, its icon in the field's ink; iOS centres the value unless told. */
+.twc-input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"]) { appearance: none; }
+.twc-input::-webkit-date-and-time-value { text-align: left; }
+.twc-input::-webkit-calendar-picker-indicator { cursor: pointer; border-radius: 4px; transition: opacity var(--ui-dur-fast) var(--ui-ease); opacity: 0.75; }
+@media (hover: hover) { .twc-input::-webkit-calendar-picker-indicator:hover { opacity: 1; } }
+/* A colour is the field itself: the swatch fills the pill. */
+.twc-input[type="color"] { height: 52px; padding: 5px; cursor: pointer; }
+.twc-input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.twc-input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 999px; }
+.twc-input[type="color"]::-moz-color-swatch { border: 0; border-radius: 999px; }
+
+/* ---- A field with something inside its edge: search and password ---- */
+.ui-inset { position: relative; min-width: 0; }
+.ui-inset > .ui-inset__lead { position: absolute; left: 16px; top: 50%; display: grid; place-items: center; width: 16px; height: 16px; translate: 0 -50%; pointer-events: none; color: var(--color-sb-muted); transition: color var(--ui-dur-fast) var(--ui-ease); }
+.ui-inset:focus-within > .ui-inset__lead { color: var(--color-sb-ink); }
+.ui-inset__lead > * { grid-area: 1 / 1; width: 16px; height: 16px; }
+.ui-inset__btn { position: absolute; right: 0; top: 50%; display: grid; place-items: center; width: var(--ui-control-h); height: 100%; max-height: var(--ui-control-h); translate: 0 -50%; color: var(--color-sb-ink); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.ui-inset__btn > span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; transition: background-color var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur) var(--ui-spring), outline-offset var(--ui-dur-fast) var(--ui-ease); }
+.ui-inset__btn svg { width: 16px; height: 16px; }
+@media (hover: hover) { .ui-inset__btn:hover > span { background: var(--ui-tint); } }
+.ui-inset__btn:active > span { scale: 0.88; transition-duration: var(--ui-dur-press); }
+.ui-inset__btn:focus-visible { outline: none; }
+.ui-inset__btn:focus-visible > span { outline: 2px solid var(--ui-focus); outline-offset: 0; }
+.ui-inset__btn:disabled { opacity: var(--ui-disabled); cursor: not-allowed; }
+
+/* Search: its glass on the left, and its own clear button (the browser's is hidden) that lands as the first letter does. */
+.ui-search .twc-input { padding-inline: 42px var(--ui-control-h); appearance: none; }
+.ui-search .twc-input::-webkit-search-cancel-button { display: none; }
+.ui-search .ui-inset__btn { animation: ui-mark-in var(--ui-dur) var(--ui-spring); }
+
+/* Password: the eye opens and shuts by its slash, which draws across it. */
+.ui-password .twc-input { padding-right: 50px; }
+.ui-password .twc-input::-ms-reveal { display: none; }
+.ui-eye path.slash { stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke-dashoffset var(--ui-dur) var(--ui-ease); }
+.ui-eye path.lash { transition: opacity var(--ui-dur-fast) var(--ui-ease); }
+[data-visible] > * > .ui-eye path.slash { stroke-dashoffset: 1; }
+.ui-password__caps { margin-top: 6px; font: 400 13px/1.45 var(--font-sans); color: var(--field-muted, var(--color-sb-muted)); animation: ui-error-in var(--ui-dur) var(--ui-ease); }
+
+/* A code: six square cells over one real input, so a paste, the phone's autofill and the arrow keys all work. */
+.ui-code { position: relative; display: flex; gap: 8px; width: fit-content; max-width: 100%; }
+.ui-code__cell { position: relative; display: grid; place-items: center; flex: 0 1 44px; width: 44px; min-width: 0; height: 52px; border: var(--ui-border) solid var(--color-sb-ink); background: var(--color-sb-paper); color: var(--color-sb-ink); font: 600 20px/1 var(--font-plex); outline: 0 solid var(--ui-focus); transition: border-color var(--ui-dur-fast) var(--ui-ease); }
+.ui-code__cell[data-active] { outline-width: 2px; outline-offset: 1px; z-index: 1; }
+.ui-code__cell > b { font-weight: inherit; animation: ui-code-in var(--ui-dur-fast) var(--ui-ease); }
+.ui-code__caret { position: absolute; width: 1.5px; height: 22px; background: currentColor; animation: ui-caret 1.1s steps(1) 4; }
+.ui-code:has(input[aria-invalid="true"]) { animation: twc-shake 280ms var(--ui-ease); }
+.ui-code:has(input[aria-invalid="true"]) .ui-code__cell { --ui-focus: var(--field-bad, var(--color-sb-danger)); border-color: var(--color-sb-danger); }
+.ui-code:has(input:disabled) .ui-code__cell { opacity: var(--ui-disabled); }
+@keyframes ui-code-in { from { opacity: 0; translate: 0 6px; } }
+@keyframes ui-caret { 50% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .twc-input, .ui-inset__btn > span, .ui-eye path { transition: none; }
+  .twc-input[aria-invalid="true"], .ui-search .ui-inset__btn, .ui-password__caps, .ui-code__cell > b, .ui-code__caret, .ui-code:has(input[aria-invalid="true"]) { animation: none; }
+  .ui-inset__btn:active > span { scale: none; }
+}
+}

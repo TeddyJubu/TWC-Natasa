@@ -42,7 +42,7 @@ export function CustomForm({ form, onSent, send = sendFormAnswers }: {
 }) {
   const [failure, setFailure] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const alert = React.useRef<HTMLElement>(null);
+  const alert = React.useRef<HTMLDivElement>(null);
   const shown = useFormErrors();
 
   React.useEffect(() => {
@@ -82,7 +82,7 @@ export function CustomForm({ form, onSent, send = sendFormAnswers }: {
       </p>
       <ErrorSummary ref={shown.summary} errors={shown.errors} />
       {failure && (
-        <Notice ref={alert} tabIndex={-1} role="alert" tone="danger" title="One more thing" className="outline-none">
+        <Notice titleAs="h3" ref={alert} tabIndex={-1} role="alert" tone="danger" title="One more thing" className="outline-none">
           <p>{failure}</p>
         </Notice>
       )}

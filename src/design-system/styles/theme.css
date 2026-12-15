@@ -273,7 +273,8 @@
 .motion-stagger > :nth-child(2) { animation-delay: 100ms; }
 .motion-stagger > :nth-child(3) { animation-delay: 180ms; }
 .motion-stagger > :nth-child(4) { animation-delay: 260ms; }
-[aria-invalid="true"] { animation: bl-error var(--duration-base) var(--ease-snap); }
+/* In a layer, so a control with an error state of its own (the app's fields, src/ui/) is not shaken twice over. */
+@layer base { [aria-invalid="true"] { animation: bl-error var(--duration-base) var(--ease-snap); } }
 .motion-observed {
   opacity: 0;
   transform: translateY(1.25rem);

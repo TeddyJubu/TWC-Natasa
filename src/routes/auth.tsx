@@ -4,11 +4,12 @@ import { cn } from "@/index";
 import { getAuthClient } from "@/app/auth-client";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
-import { AuthFrame, authAlert, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
+import { AuthFrame, authCard, authEyebrow, authH, slink } from "@/app/auth-ui";
 import { prefillEmail, readHandoffEmail, readHandoffName } from "@/features/applications/handoff";
 import { googleOn } from "@/app/google-sign-in";
 import { SecondFactorStep } from "@/features/auth/SecondFactor";
 import { signInNext } from "@/app/same-site-path";
+import { FormAlert, Notice } from "@/ui";
 import { previewOn } from "@/app/site-preview";
 import { Tab, TabList, TabPanels, Tabs } from "@/ui";
 
@@ -337,12 +338,11 @@ function AuthPage() {
                 )}
               </>
             )}
-            {error && <p ref={errorRef} id="auth-error" role="alert" tabIndex={-1} className={cn(authAlert, "outline-none")}>{error}</p>}
+            {error && <FormAlert ref={errorRef} id="auth-error" tabIndex={-1} className="outline-none">{error}</FormAlert>}
             {notice && (
-              <div ref={noticeRef} tabIndex={-1} role="status" className="twc-notice twc-notice--mint scroll-mt-6 outline-none">
-                <h2 className="twc-notice__title">{notice.title}</h2>
+              <Notice ref={noticeRef} tabIndex={-1} tone="ok" titleAs="h2" title={notice.title} className="scroll-mt-6 outline-none">
                 <p className="text-[15px]">{notice.text}</p>
-              </div>
+              </Notice>
             )}
             {signedUp ? (
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3 max-sm:flex-col max-sm:items-stretch">

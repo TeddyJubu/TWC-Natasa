@@ -1,0 +1,69 @@
+/* FileButton, FileDrop, PhotoPicker (src/ui/file.tsx). `.air-phead-av` is /account's round portrait, whose page still
+   draws it itself. */
+@layer components {
+/* A label around a hidden file input: it takes the pill's look, so it needs the pill's focus and disabled states. */
+.ui-file { position: relative; width: fit-content; cursor: pointer; }
+.ui-file:has(input:focus-visible) { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+.ui-file:has(input:disabled):not([aria-busy="true"]) { opacity: var(--ui-disabled); cursor: not-allowed; pointer-events: none; }
+.ui-file[aria-busy="true"] { cursor: progress; }
+
+/* ---- A place to drop one: dashed, until a file is over it ---- */
+.ui-drop {
+  position: relative; display: grid; justify-items: center; align-content: center; gap: 6px; box-sizing: border-box; width: 100%; min-height: 132px; padding: 20px; text-align: center;
+  background: var(--color-sb-paper); color: var(--color-sb-ink); cursor: pointer; transition: background-color var(--ui-dur-fast) var(--ui-ease), outline-offset var(--ui-dur-fast) var(--ui-ease);
+}
+/* The edge is drawn, so it can march: dashes that start moving while a file is held over it. */
+.ui-drop__edge { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.ui-drop__edge rect { fill: none; stroke: var(--color-sb-ink); stroke-width: 1.5px; stroke-dasharray: 7 6; transition: stroke var(--ui-dur-fast) var(--ui-ease); }
+.ui-drop input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: inherit; }
+.ui-drop__mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--ui-tint); transition: translate var(--ui-dur) var(--ui-spring), background-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease); }
+.ui-drop__mark svg { width: 18px; height: 18px; }
+.ui-drop__title { font: 600 15px/1.4 var(--font-sans); }
+.ui-drop__title u { text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.ui-drop__hint { font: 400 13px/1.45 var(--font-sans); color: var(--color-sb-muted); }
+@media (hover: hover) { .ui-drop:hover:not([aria-busy="true"], :has(input:disabled)) { background: color-mix(in srgb, var(--color-sb-ink) 3%, var(--color-sb-paper)); } .ui-drop:hover:not([aria-busy="true"], :has(input:disabled)) .ui-drop__title u { text-decoration-thickness: 2px; } }
+.ui-drop:has(input:focus-visible) { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+.ui-drop[data-over] { background: var(--color-sb-lime); }
+.ui-drop[data-over] .ui-drop__edge rect { animation: ui-march 500ms linear infinite; }
+.ui-drop[data-over] .ui-drop__mark { translate: 0 -4px; background: var(--ui-fill); color: var(--color-sb-paper); }
+.ui-drop[data-over] .ui-drop__hint { color: var(--color-sb-ink); }
+.ui-drop[aria-busy="true"] { cursor: progress; }
+.ui-drop[data-refused] .ui-drop__edge rect { stroke: var(--color-sb-danger); }
+.ui-drop[data-refused] .ui-drop__mark { color: var(--color-sb-danger); }
+.ui-drop[data-refused] { animation: twc-shake 280ms var(--ui-ease); }
+.ui-drop:has(input:disabled):not([aria-busy="true"]) { opacity: var(--ui-disabled); cursor: not-allowed; }
+@keyframes ui-march { to { stroke-dashoffset: -13; } }
+
+/* What she chose: a row with its picture, its size and a way out. The line under it fills as it uploads. */
+.ui-filerow { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 10px 0; border-bottom: 1px solid var(--color-sb-stone-rule); animation: ui-error-in var(--ui-dur) var(--ui-ease); }
+.ui-filerow__pic { display: grid; place-items: center; flex: none; width: 44px; height: 44px; overflow: hidden; background: var(--ui-tint); }
+.ui-filerow__pic img { width: 100%; height: 100%; object-fit: cover; }
+.ui-filerow__pic svg { width: 18px; height: 18px; }
+.ui-filerow__words { display: grid; flex: 1; min-width: 0; font: 500 14px/1.4 var(--font-sans); }
+.ui-filerow__words > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-filerow__words small { font: 400 13px/1.4 var(--font-sans); color: var(--color-sb-muted); }
+.ui-filerow[data-state="refused"] small { color: var(--color-sb-danger); }
+.ui-filerow__bar { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--ui-fill); transform-origin: 0 50%; transition: scale var(--ui-dur) var(--ui-ease), opacity var(--ui-dur) var(--ui-ease); }
+.ui-filerow__bar[data-unknown] { animation: ui-bar-slide 1.2s var(--ui-ease) infinite; }
+@keyframes ui-bar-slide { from { scale: 0 1; } 60% { scale: 1 1; opacity: 1; } to { scale: 1 1; opacity: 0; } }
+
+/* ---- Her round portrait, a label over its file input: the camera says it can be changed, on touch too ---- */
+.air-phead-av { position: relative; display: grid; place-items: center; width: 112px; height: 112px; flex-shrink: 0; border-radius: 50%; background: var(--color-sb-lime); box-shadow: 0 0 0 4px var(--color-sb-ground); cursor: pointer; font: 400 46px/1 var(--font-serif); touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: scale var(--ui-dur) var(--ui-spring), outline-offset var(--ui-dur-fast) var(--ui-ease); }
+.air-phead-av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; object-position: 50% 22%; transition: filter var(--ui-dur-fast); }
+.air-photo-btn { position: absolute; right: 2px; bottom: 2px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--color-sb-paper); color: var(--color-sb-ink); box-shadow: inset 0 0 0 var(--ui-border) var(--color-sb-ink); transition: scale var(--ui-dur) var(--ui-spring), background-color var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease); }
+@media (hover: hover) { .air-phead-av:hover:not(:has(:disabled)) img { filter: brightness(0.9); } .air-phead-av:hover:not(:has(:disabled)) .air-photo-btn { scale: 1.12; background: var(--ui-fill); color: var(--color-sb-paper); } }
+.air-phead-av:active:not(:has(:disabled)) { scale: var(--ui-press); transition-duration: var(--ui-dur-press); transition-timing-function: var(--ui-ease); }
+.air-phead-av:has(:focus-visible) { outline: 2px solid var(--ui-focus); outline-offset: 6px; }
+.air-phead-av:has(:disabled) { cursor: wait; }
+.ui-photo__veil { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: rgb(21 20 20 / 0.55); color: #fff; animation: ui-fade-in var(--ui-dur-fast) linear; }
+.ui-photo__veil svg { width: 28px; height: 28px; }
+@keyframes ui-fade-in { from { opacity: 0; } }
+@media (min-width: 1024px) { .air-phead-av { width: 110px; height: 110px; font-size: 44px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-drop, .ui-drop__mark, .ui-filerow__bar, .air-phead-av, .air-phead-av img, .air-photo-btn { transition: none; }
+  .ui-drop[data-over] .ui-drop__edge rect, .ui-drop[data-refused], .ui-filerow, .ui-filerow__bar[data-unknown], .ui-photo__veil { animation: none; }
+  .ui-drop[data-over] .ui-drop__mark { translate: none; }
+  .air-phead-av:active:not(:has(:disabled)), .air-phead-av:hover .air-photo-btn { scale: none !important; }
+}
+}

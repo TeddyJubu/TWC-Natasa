@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { ChoiceCard, ChoiceCards, ChoiceText } from "@/ui";
 import { AREAS, type Area } from "./schema";
 import type { PlanId } from "@/features/membership/plans";
 import { FindConstellation } from "@/app/canvas/FindConstellation";
@@ -16,19 +17,13 @@ export function AreaChoice({ plan }: { plan?: PlanId } = {}) {
         <h2 id="area-title" className="twc-h3">Which area is yours?</h2>
         <p className="twc-lede">Choose where you live, work or run your business. The application is the same for every area.</p>
       </div>
-      <ul className="grid sm:grid-cols-2">
+      <ChoiceCards>
         {AREAS.map((a, i) => (
-          <li key={a.id} className="flex">
-            <Link to="/join" search={{ area: a.id, ...(plan && { plan }) }} className={`twc-farea w-full ${FIELD[a.id] ?? "twc-c-stone"}`}>
-              <span aria-hidden className="twc-fmono">{String(i + 1).padStart(2, "0")}</span>
-              <span className="flex flex-col gap-3">
-                <span className="twc-farea__name">{/* A no-break space: the arrow never drops to a line of its own. */}{a.name}{"\u00a0"}<span className="twc-arrow" aria-hidden>→</span></span>
-                <span className="text-[15px] leading-[1.5]">{a.neighborhoods.join(", ")} and nearby</span>
-              </span>
-            </Link>
-          </li>
+          <ChoiceCard key={a.id} to="/join" search={{ area: a.id, ...(plan && { plan }) }} index={i} name={a.name} tone={FIELD[a.id]}>
+            <ChoiceText>{a.neighborhoods.join(", ")} and nearby</ChoiceText>
+          </ChoiceCard>
         ))}
-      </ul>
+      </ChoiceCards>
       <FindConstellation H="h3" plan={plan} className="px-0" />
     </section>
   );

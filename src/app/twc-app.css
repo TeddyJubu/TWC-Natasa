@@ -11,15 +11,7 @@
 .app-ground { background: var(--color-app-ground); accent-color: var(--color-ink); scrollbar-color: color-mix(in srgb, var(--color-ink) 25%, transparent) transparent; }
 .app-ground aside { scrollbar-width: thin; }
 .app-ground ::selection { background: var(--color-sb-lime); color: var(--color-sb-ink); }
-/* Fields: the canvas pill with a 1.5px ink edge (a textarea keeps square corners), a 2px focus ring. */
-.app-ground .twc-input { min-height: 44px; padding: 10px 16px; border: 0; border-radius: var(--twc-radius-pill); background: var(--color-sb-paper); font-size: 15px; box-shadow: inset 0 0 0 1.5px var(--color-sb-ink); }
-.app-ground textarea.twc-input { min-height: 132px; border-radius: 0; padding: 12px 14px; }
-/* A one-line answer that may run long (GrowText, LineField): the same pill, growing into a box with its 22px corners as it wraps. */
-.app-ground textarea.twc-input.air-grow { display: block; min-height: 44px; border-radius: 22px; padding: calc((44px - 1lh) / 2) 16px; resize: none; overflow: hidden; }
-.app-ground .twc-input:focus { outline: 2px solid var(--color-app-accent); outline-offset: 2px; }
-/* A form's status pill: lime while open, mint for an always-on built-in form; ink text and edge on both. */
-.twc-gel { border-radius: var(--twc-radius-pill); background: var(--color-app-gel); color: var(--color-app-gel-ink); box-shadow: inset 0 0 0 1px var(--color-sb-ink); }
-.twc-gel--green { background: var(--color-app-gel-green); color: var(--color-app-gel-green-ink); }
+.app-ground .twc-chip { font: 500 12px/18px var(--font-sans); letter-spacing: 0; text-transform: none; }
 
 /* Click feedback on an app-shell button (sparkles.ts): the canvas like-burst's dots, a few px out, then gone. */
 .twc-spark {
@@ -125,21 +117,12 @@
 .air-grid { display: grid; gap: 40px; margin-top: 32px; }
 .air-panel { background: var(--color-sb-ground); }
 .air-title { font: 400 clamp(36px, 4.4vw, 56px)/0.95 var(--font-serif); letter-spacing: -0.025em; }
-.air .twc-field > label, .air .twc-label { font: 500 10.5px/1.25 var(--font-plex); letter-spacing: 0.1em; color: var(--bl-air-muted); }
-.air .twc-input { background: var(--bl-air-paper); }
 
 /* ---- /account: the profile head (canvas .cover + .phead): two colour fields, her round portrait over their edge ---- */
 .air-cover { display: grid; grid-template-columns: 1fr 1fr; height: 120px; }
 .air-cover > span:first-child { background: var(--pass, var(--color-sb-band-butter)); }
 .air-cover > span:last-child { background: var(--color-sb-cream); }
 .air-phead { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 24px; margin-top: -56px; padding: 0 8px; scroll-margin-top: 16px; }
-.air-phead-av { position: relative; display: grid; place-items: center; width: 112px; height: 112px; flex-shrink: 0; border-radius: 50%; background: var(--color-sb-lime); box-shadow: 0 0 0 4px var(--color-sb-ground); cursor: pointer; font: 400 46px/1 var(--font-serif); }
-.air-phead-av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; object-position: 50% 22%; transition: filter var(--twc-press-dur); }
-.air-phead-av:hover img { filter: brightness(0.9); }
-.air-phead-av:has(:focus-visible) { outline: 2px solid var(--color-app-accent); outline-offset: 6px; }
-.air-phead-av:has(:disabled) { cursor: wait; }
-/* Sits over the portrait's edge, whole: the circle itself clips nothing. */
-.air-photo-btn { position: absolute; right: 2px; bottom: 2px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--bl-air-paper); box-shadow: inset 0 0 0 1.5px var(--bl-air-navy); }
 /* Portrait and the card button share the row over the cover's edge; her name runs full width under them. */
 .air-phead-txt { flex: 1 1 220px; min-width: 0; padding-bottom: 6px; }
 .air-phead-txt h1 { font: 400 clamp(2.4rem, 5vw, 4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
@@ -232,7 +215,6 @@
   .air-wrap { padding: 0 40px 64px; }
   .air-cover { height: 160px; }
   .air-phead { gap: 16px 20px; margin-top: -52px; padding: 0 24px; }
-  .air-phead-av { width: 110px; height: 110px; font-size: 44px; }
   .air-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 56px 40px; margin-top: 48px; }
   .air-grid > * { grid-column: span 12; }
   .air-grid > .air-span-7 { grid-column: span 7; }
@@ -477,12 +459,11 @@ a.air-entry-name:hover { text-decoration: underline; }
 @media (max-width: 640px) {
   .air .dir-search .twc-input, .dir-select { min-height: 44px; }
   button.air-link { display: inline-flex; align-items: center; min-height: 44px; }
-  .air-pick { min-height: 44px; } /* a checkbox or radio label: the Lexicon editor's Show on my card and choices (SYE-95) */
   /* TWCN-21 (MEM-5): Notifications' email choices, the bell's Mark all read, the composer's Photo and kinds, the
      Directory card's Add business logo. */
   .air-mode, .air-bell-head button, .air-compose-add, label.air-link { display: inline-flex; align-items: center; min-height: 44px; }
   /* iOS Safari zooms into a focused field under 16px (MEM-6). */
-  .app-ground .twc-input, .air .dir-search .twc-input, .air-compose-photos .twc-input, .air-compose-field { font-size: 16px; }
+  .air .dir-search .twc-input, .air-compose-photos .twc-input, .air-compose-field { font-size: 16px; }
 
   /* /feed's head: Write an article and the week's count on one line. */
   .air .air-feed-phd { grid-template-columns: auto minmax(0, 1fr); gap: 0 16px; align-items: center; }
@@ -549,7 +530,6 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-cell--wide .air-lbl { margin-bottom: 6px; }
   .air-cell--wide > dd { flex-wrap: nowrap; }
   .air-cell--wide > dd:has([role="alert"]) { flex-wrap: wrap; }
-  .air-tick { width: 20px; height: 20px; flex-shrink: 0; }
 
   /* /directory's filters, short enough that the first card shows under them: the search and the constellation the full
      width, then the neighborhoods in one sliding row out to the screen's edges, fading where there is more. */
@@ -605,9 +585,6 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-notify[data-required] > .air-notify-txt > :first-child { grid-area: 1 / 1; }
   .air-notify[data-required] > .air-notify-set > :first-child { grid-area: 1 / 2; }
 }
-/* ui-sdk popups on the internal pages (unlayered, so they beat the design system's utilities): square, a 1.5px ink
-   edge and the canvas's hard shadow. */
-.air :is([data-slot="select-content"], [data-slot="combobox-content"]) { border: 0; border-radius: 0; background: var(--bl-air-paper); color: var(--bl-air-navy); box-shadow: var(--bl-air-shadow-menu); }
 /* Every display face on the internal pages is the canvas's serif (unlayered, so it beats a `font-display` utility and
    its weight utilities: Instrument Serif has one weight). */
 .air .font-display { font-family: var(--font-serif); font-weight: 400; font-stretch: normal; letter-spacing: -0.01em; }

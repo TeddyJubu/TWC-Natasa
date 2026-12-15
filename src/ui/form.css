@@ -1,0 +1,40 @@
+/* FormAlert, ErrorSummary, StepProgress, FormSection, FormActions (src/ui/form.tsx). */
+@layer components {
+/* The sign-in pages' one-line failure (FormAlert, on Notice): its words in wine too. */
+.ui-notice--words { font-size: 15px; color: var(--color-sb-danger); }
+
+/* ---- The answers to fix: each leaves the list as it is fixed, and the count (Changing) rolls down ---- */
+.ui-summary { display: flex; flex-direction: column; }
+.ui-summary > li { padding-block: 5px; }
+.ui-summary a { text-underline-offset: 2px; text-decoration-line: underline; text-decoration-thickness: 1px; border-radius: 2px; }
+@media (hover: hover) { .ui-summary a:hover { text-decoration-thickness: 2px; } }
+.ui-summary a:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ui-summary small { display: block; font: 400 13px/1.45 var(--font-sans); color: var(--color-sb-danger); }
+
+/* ---- Step progress: a white bar with an ink rule, flush under the sticky header on every width (--twc-header-h, twc.css) ---- */
+.twc-fprogress { position: sticky; top: var(--twc-header-h); z-index: 30; margin-bottom: var(--twc-space-24); padding: 12px 0; background: var(--color-sb-paper); border-bottom: var(--twc-border-hairline) solid var(--color-sb-ink); }
+/* Phones: the bar runs edge to edge like the header above it, its text on the page's gutter */
+@media (max-width: 640px) { .twc-fprogress { margin-inline: calc(-1 * var(--twc-gut)); padding-inline: var(--twc-gut); } }
+/* A field reached with Tab stops clear of the bar, not under it (the page's scroll-padding keeps clear only of the header) */
+.twc-fprogress ~ * :is(input, textarea, select, button, a) { scroll-margin-top: 88px; }
+/* The bar of steps under it is Steps (steps.css). */
+
+/* ---- One numbered section: a rule, then its number, heading and words beside (from 1100px) or above its questions ---- */
+.twc-fsec { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 22px var(--twc-space-40); min-width: 0; margin: 0; padding: var(--twc-space-28) 0 0; border: 0; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); counter-reset: twc-q; }
+.twc-fsec__head { display: flex; flex-direction: column; gap: var(--twc-space-10); min-width: 0; }
+.twc-fsec__title { margin: 0; font: 800 condensed clamp(2rem, 3.4vw, 3rem)/0.95 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
+.twc-fsec__desc { margin: 0; max-width: 40ch; font-size: 15px; color: var(--color-sb-muted); }
+.twc-fsec__body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+@media (max-width: 1100px) { .twc-fsec { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- The form's last row ---- */
+.ui-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.ui-actions__status { font: 400 14px/1.45 var(--font-sans); color: var(--color-sb-muted); }
+.ui-actions__status > span { display: inline-block; animation: ui-status-in var(--ui-dur) var(--ui-ease); }
+@keyframes ui-status-in { from { opacity: 0; translate: 0 -0.5em; } }
+.ui-actions__note { flex-basis: 100%; max-width: 60ch; font: 400 13px/1.45 var(--font-sans); color: var(--color-sb-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-actions__status > span { animation: none; }
+}
+}
