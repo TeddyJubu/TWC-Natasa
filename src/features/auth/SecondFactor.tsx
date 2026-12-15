@@ -18,11 +18,15 @@ const GENERIC = "That didn’t work right now. Please try again in a minute.";
 
 function said(error: NonNullable<Answer["error"]>): string {
   if (unreachable(error)) return UNREACHABLE_TEXT;
+  if (error.code === "TOO_MANY_CODES") return "We’ve sent you several codes. Use the newest one, or wait a few minutes and send another.";
+  if (error.code === "CODE_NOT_SENT") return "We couldn’t send the email just now. Please try again in a minute.";
   if (error.status === 429) return TOO_MANY;
   if (error.code === "INVALID_CODE" || error.code === "INVALID_BACKUP_CODE" || error.code === "INVALID_TWO_FACTOR_AUTHENTICATION") return WRONG_CODE;
   if (error.code === "OTP_HAS_EXPIRED" || error.code === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE") return OLD_CODE;
   return GENERIC;
 }
+
+type SendState = "sending" | "sent" | "again" | "failed" | null;
 
 /** /auth, after her password: the code we email her (sent as the step opens, again on request), or a saved backup code. */
 export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => void; onRestart: () => void }) {
@@ -31,18 +35,23 @@ export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => 
   const [error, setError] = React.useState<string | null>(null);
   const [expired, setExpired] = React.useState(false);
   // "sending" until the first code is on its way; "again" once she asked for another; null while another is asked for.
-  const [sent, setSent] = React.useState<"sending" | "sent" | "again" | "failed" | null>("sending");
+  const [sent, setSentState] = React.useState<SendState>("sending");
+  // The same, for sendCode to read without being made again on each change.
+  const sentNow = React.useRef<SendState>("sending");
+  const setSent = React.useCallback((next: SendState) => { sentNow.current = next; setSentState(next); }, []);
   const field = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => field.current?.focus(), [backup]);
 
   const sendCode = React.useCallback(async (again: boolean) => {
+    const before = sentNow.current;
     setSent(again ? null : "sending"); setError(null);
     const { error } = await post("/two-factor/send-otp", {});
     if (!error) return setSent(again ? "again" : "sent");
-    setSent("failed");
-    if (error.code === "INVALID_TWO_FACTOR_COOKIE") setExpired(true);
+    // A refused resend leaves the code she already has working, so the line about it stays.
+    setSent(again && before !== "failed" ? before : "failed");
+    if (error.code === "INVALID_TWO_FACTOR_COOKIE" || error.code === "SIGN_IN_ENDING") setExpired(true);
     else setError(said(error));
-  }, []);
+  }, [setSent]);
   // Once per step: StrictMode's second effect run finds it already asked.
   const asked = React.useRef(false);
   React.useEffect(() => {

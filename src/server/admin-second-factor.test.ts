@@ -6,9 +6,14 @@ import { openDb, type DB } from "./db";
 import { viewer } from "@/features/auth/viewer.server";
 
 const sent = vi.hoisted(() => [] as { to: string; subject: string; text: string }[]);
+// Set to make the next mail fail, as Cloudflare refusing it would.
+const mailFails = vi.hoisted(() => ({ next: false }));
 vi.mock("./email", async (orig) => ({
   ...(await orig<object>()),
-  sendEmail: async (mail: { to: string; subject: string; text: string }) => (sent.push(mail), { sent: true }),
+  sendEmail: async (mail: { to: string; subject: string; text: string }) => {
+    if (mailFails.next) return (mailFails.next = false, { sent: false, reason: "send-failed" });
+    return (sent.push(mail), { sent: true });
+  },
 }));
 
 import { createAuth } from "./auth.server";
@@ -128,13 +133,55 @@ describe("admin second factor (audit A-23)", () => {
     expect((await call("/two-factor/verify-otp", { code }, again)).status).toBe(400);
   });
 
-  it("a code isn't sent past 5 an account in 15 minutes, from any address", async () => {
+  it("past 5 codes an account in 15 minutes, from any address, the next is refused before it is made", async () => {
     const ada = await admin();
     await enroll(await ada.signIn());
-    const before = sent.length;
-    for (let i = 0; i < 6; i++) expect((await call("/two-factor/send-otp", {}, await pendingSignIn())).status).toBe(200);
-    // One went at enrolment, so 4 more of these 6 are sent.
-    expect(sent.length - before).toBe(4);
+    const pending = await pendingSignIn();
+    // One went at enrolment, so 4 more go.
+    for (let i = 0; i < 4; i++) expect((await call("/two-factor/send-otp", {}, pending)).status).toBe(200);
+    const code = codeFor("ada@x.test");
+    const refused = await call("/two-factor/send-otp", {}, await pendingSignIn());
+    expect([refused.status, ((await refused.json()) as { code?: string }).code]).toEqual([429, "TOO_MANY_CODES"]);
+    expect(sent.filter((m) => m.subject === "Your sign-in code")).toHaveLength(5);
+    // The last code sent still works.
+    expect((await call("/two-factor/verify-otp", { code }, pending)).status).toBe(200);
+  });
+
+  it("a code whose email didn't go is refused, and the one before it still works", async () => {
+    const ada = await admin();
+    await enroll(await ada.signIn());
+    const pending = await pendingSignIn();
+    expect((await call("/two-factor/send-otp", {}, pending)).status).toBe(200);
+    const delivered = codeFor("ada@x.test");
+    mailFails.next = true;
+    const failed = await call("/two-factor/send-otp", {}, pending);
+    expect([failed.status, ((await failed.json()) as { code?: string }).code]).toEqual([503, "CODE_NOT_SENT"]);
+    expect((await call("/two-factor/verify-otp", { code: delivered }, pending)).status).toBe(200);
+  });
+
+  it("a code is sent only while the step after her password has a code's lifetime left", async () => {
+    const ada = await admin();
+    await enroll(await ada.signIn());
+    const pending = await pendingSignIn();
+    expect((await call("/two-factor/send-otp", {}, pending)).status).toBe(200);
+    db.prepare("update verification set expiresAt = ? where identifier like '2fa-%' and identifier not like '2fa-otp-%' and identifier not like '2fa-attempts-%'")
+      .run(new Date(Date.now() + 9 * 60_000).toISOString());
+    const late = await call("/two-factor/send-otp", {}, pending);
+    expect([late.status, ((await late.json()) as { code?: string }).code]).toEqual([401, "SIGN_IN_ENDING"]);
+  });
+
+  it("wrong codes count against her account across sign-ins, as wrong passwords do", async () => {
+    const ada = await admin();
+    await enroll(await ada.signIn());
+    for (let round = 0; round < 2; round++) {
+      const pending = await pendingSignIn();
+      expect((await call("/two-factor/send-otp", {}, pending)).status).toBe(200);
+      const wrong = codeFor("ada@x.test") === "000000" ? "111111" : "000000";
+      for (let i = 0; i < 5; i++) expect((await call("/two-factor/verify-otp", { code: wrong }, pending)).status).toBe(401);
+    }
+    // Ten wrong in 15 minutes: the account is locked, the right password and code alike.
+    const locked = await call("/sign-in/email", { email: "ada@x.test", password: "correct horse" });
+    expect(locked.status).toBe(429);
   });
 
   it("a backup code saved under the authenticator app still signs her in, once", async () => {

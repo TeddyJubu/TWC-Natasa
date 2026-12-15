@@ -1,5 +1,6 @@
 // Server-only: Better Auth on the app's SQLite database. Served at /api/auth/* (src/routes/api/auth/$.ts);
 // server functions read the session through src/server/context.server.ts.
+import { createHash } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
@@ -71,6 +72,26 @@ const OPEN_TWO_FACTOR_PATHS = new Set([...SECOND_FACTOR_PATHS, "/two-factor/send
 /** How long an emailed code works, in minutes, and how many a single account is sent at most per window. */
 export const SIGN_IN_CODE_MINUTES = 10;
 const CODES_PER_ACCOUNT = { max: 5, windowMs: 15 * 60_000 };
+/**
+ * How long the step after her password lasts (Better Auth's two-factor cookie and its record), in seconds. A code is
+ * sent only while at least a code's lifetime is left of it, so a code always works as long as its email says.
+ */
+const CHALLENGE_SECONDS = 30 * 60;
+/** How Better Auth stores a code (storeOTP "hashed"), so a code that was never delivered can be taken back. */
+const hashedCode = (code: string) => createHash("sha256").update(code).digest("base64url");
+
+type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
+
+/** The account in the step after her password (Better Auth's signed two-factor cookie), and when that step ends. */
+async function pendingSignIn(ctx: HookContext): Promise<{ id: string; email: string; endsAt: number } | null> {
+  const id = await ctx.getSignedCookie(ctx.context.createAuthCookie("two_factor").name, ctx.context.secret);
+  if (!id) return null;
+  const step = await ctx.context.internalAdapter.findVerificationValue(id);
+  const endsAt = step ? new Date(step.expiresAt).getTime() : 0;
+  if (!step || endsAt <= Date.now()) return null;
+  const user = await ctx.context.internalAdapter.findUserById(step.value);
+  return user ? { id: user.id, email: user.email, endsAt } : null;
+}
 
 export function createAuth(db: DB) {
   const base = appUrl();
@@ -80,8 +101,12 @@ export function createAuth(db: DB) {
   const context = (): Promise<Late> => auth.$context;
   // A reset that confirmed her address, by request, so the after-hook can sign her in on its answer.
   const confirmedByReset = new WeakMap<Request, string>();
-  // Per account, on top of the per-address limit (rateLimit below): a code past it is not sent (and logged).
+  // Per account, on top of the per-address limit (rateLimit below), checked before a code is made.
   const codesSent = rateLimit(CODES_PER_ACCOUNT.max, CODES_PER_ACCOUNT.windowMs);
+  // A send-otp whose email didn't go, by request, so the after-hook answers with an error instead of the plugin's ok.
+  const undelivered = new WeakSet<Request>();
+  // A code checked against her account's sign-in ceiling, by request, so the after-hook can give the count back.
+  const codeTries = new WeakMap<Request, string>();
   const auth = betterAuth({
     // Better Auth shares the app's one connection, so it must never hold a transaction across an `await` (it would
     // across a password hash): another request's write would join it and be rolled back with a failed sign-up.
@@ -152,13 +177,19 @@ export function createAuth(db: DB) {
     plugins: [twoFactor({
       issuer: "The Women’s Collective",
       totpOptions: { disable: true },
+      twoFactorCookieMaxAge: CHALLENGE_SECONDS,
       otpOptions: {
         storeOTP: "hashed",
         period: SIGN_IN_CODE_MINUTES,
         allowedAttempts: 5,
-        sendOTP: async ({ user, otp }) => {
-          if (!codesSent(user.id)) return console.warn(`two-step sign-in: code not sent, over the limit (user ${user.id})`);
-          await notifyNow({ kind: "account.sign_in_code", to: user.email, subject: "Your sign-in code", text: signInCodeText(otp, SIGN_IN_CODE_MINUTES) });
+        // Better Auth stores the new code before calling this, and answers ok whatever happens here: a code whose
+        // email didn't go is deleted, so the last delivered one still works, and the after-hook says it failed.
+        sendOTP: async ({ user, otp }, ctx) => {
+          const result = await notifyNow({ kind: "account.sign_in_code", to: user.email, subject: "Your sign-in code", text: signInCodeText(otp, SIGN_IN_CODE_MINUTES) });
+          if (result.sent) return;
+          db.prepare("delete from verification where identifier like '2fa-otp-%' and value = ?").run(`${hashedCode(otp)}:0`);
+          if (ctx?.request) undelivered.add(ctx.request);
+          console.warn(`two-step sign-in: code not sent (${result.reason}, user ${user.id})`);
         },
       },
     })],
@@ -239,6 +270,26 @@ export function createAuth(db: DB) {
               release(db, "sign-in", session.user.email);
             }
           }
+          // Whose code it is: her session's (setting it up) or the step after her password's. Without either the plugin
+          // answers for itself.
+          const who = session ? { id: session.user.id, email: session.user.email, endsAt: Infinity } : await pendingSignIn(ctx);
+          if (!who) return;
+          if (ctx.path === "/two-factor/send-otp") {
+            if (who.endsAt - Date.now() < SIGN_IN_CODE_MINUTES * 60_000) {
+              throw new APIError("UNAUTHORIZED", { code: "SIGN_IN_ENDING", message: "This sign-in is about to time out. Enter your password again." });
+            }
+            if (!codesSent(who.id)) {
+              throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_CODES", message: "We’ve sent several codes. Use the newest, or wait a few minutes." });
+            }
+          } else {
+            // A wrong code counts against her account like a wrong password, across sign-ins (the plugin counts only
+            // within one, or for an account with an authenticator record, which an emailed code never makes).
+            if (!reserve(db, "sign-in", who.email)) {
+              throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many wrong codes for this account. Please wait 15 minutes." });
+            }
+            if (ctx.request) codeTries.set(ctx.request, who.email);
+            else release(db, "sign-in", who.email);
+          }
         }
         if (ctx.path !== "/delete-user") return;
         const body = (ctx.body ?? {}) as { password?: unknown; token?: unknown };
@@ -254,6 +305,12 @@ export function createAuth(db: DB) {
       after: createAuthMiddleware(async (ctx) => {
         const returned = ctx.context.returned;
         if (ctx.path === "/sign-in/email" && !(returned instanceof APIError && returned.statusCode === 401)) release(db, "sign-in", signInEmail(ctx.body));
+        // A wrong code (401) keeps its count; any other answer gives it back.
+        const tried = ctx.request ? codeTries.get(ctx.request) : undefined;
+        if (tried !== undefined && !(returned instanceof APIError && returned.statusCode === 401)) release(db, "sign-in", tried);
+        if (ctx.path === "/two-factor/send-otp" && ctx.request && undelivered.has(ctx.request)) {
+          throw new APIError("SERVICE_UNAVAILABLE", { code: "CODE_NOT_SENT", message: "We couldn’t send the code just now. Please try again in a minute." });
+        }
         const confirmedId = ctx.path === "/reset-password" && ctx.request ? confirmedByReset.get(ctx.request) : undefined;
         if (confirmedId && !(returned instanceof APIError)) {
           const session = await ctx.context.internalAdapter.createSession(confirmedId);

@@ -654,6 +654,18 @@ describe("/auth two-step sign-in (audit A-23)", () => {
     expect(emitted).toEqual([]);
   });
 
+  it("a refused resend keeps the code she has, and says why; a sign-in near its end asks for the password again", async () => {
+    await toCodeStep();
+    auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "TOO_MANY_CODES", status: 429 } });
+    fireEvent.click(screen.getByRole("button", { name: /send a new code/i }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/sent you several codes/);
+    expect(screen.getByText(/emailed you a 6-digit code/i)).toBeTruthy();
+    auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "SIGN_IN_ENDING", status: 401 } });
+    fireEvent.click(screen.getByRole("button", { name: /send a new code/i }));
+    expect(await screen.findByText(/this sign-in timed out/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /start again/i })).toBeTruthy();
+  });
+
   it("says a wrong code plainly, and takes a backup code instead", async () => {
     await toCodeStep();
     auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "INVALID_CODE", status: 401 } });
