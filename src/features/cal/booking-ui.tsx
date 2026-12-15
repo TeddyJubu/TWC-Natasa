@@ -179,7 +179,8 @@ function CustomField({ field, value, error, onChange, draft, onDraft }: {
   // The form puts focus on the first answer it marked, so no error here is read out twice.
   const star = required && <span aria-hidden> *</span>;
   if (type === "boolean") {
-    return <Checkbox label={<>{label}{star}</>} checked={value === true} error={error} announce={false} onChange={(e) => onChange(e.target.checked)} />;
+    // The star is hidden from screen readers, so a required box says so itself (the form checks it, not the browser).
+    return <Checkbox label={<>{label}{star}</>} aria-required={required || undefined} checked={value === true} error={error} announce={false} onChange={(e) => onChange(e.target.checked)} />;
   }
   if (type === "radio" || type === "checkbox") {
     // The form checks "required" itself (it may say more than the browser would), so the group is told only its error.
