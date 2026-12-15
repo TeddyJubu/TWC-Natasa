@@ -57,7 +57,7 @@ describe("the events list", () => {
     expect(lines(first)).toEqual([["Thu, Jan 8, 2099", "block whitespace-nowrap"], ["9:00 AM – 10:30 AM EST", "block whitespace-nowrap"]]);
     // Past midnight: the start over the end.
     expect(lines(second)).toEqual([["Thu, Jan 8, 2099 · 10:00 PM –", "block whitespace-nowrap"], ["Fri, Jan 9, 2099 · 1:00 AM EST", "block whitespace-nowrap"]]);
-    expect(within(first).getAllByRole("cell")[2].textContent).toBe("3 / 12 going2 maybe · 1 waitingSpot open");
+    expect(within(first).getAllByRole("cell")[2].textContent).toBe("3\u202F/\u202F12 going2 maybe · 1 waitingSpot open");
     expect(within(first).getByRole("link", { name: "Open Coffee Connection" }).getAttribute("href")).toBe("/admin/events/evt1");
     expect(within(first).getByRole("button", { name: "Copy link to Coffee Connection" })).toBeTruthy();
     expect(table.className).not.toMatch(/min-w-\[46rem\]/);
@@ -77,7 +77,7 @@ describe("the events list", () => {
     expect(row.getByText("Scheduled")).toBeTruthy();
     // Every chip on one line, then the counts on the next.
     expect(row.getByText("Scheduled").parentElement!.textContent).toBe("ScheduledSpot open");
-    expect(rows[0].textContent).toContain("3 / 12 going · 2 maybe · 1 waiting");
+    expect(rows[0].textContent).toContain("3\u202F/\u202F12 going · 2 maybe · 1 waiting");
     expect(row.getByRole("link", { name: "Open Coffee Connection" })).toBeTruthy();
     expect(row.getByRole("button", { name: "Copy link to Coffee Connection" })).toBeTruthy();
     // Nothing forces a width, and the controls sit at the row's start.
