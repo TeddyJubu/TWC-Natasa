@@ -43,7 +43,8 @@
    shade under the head once it has moved, and over the foot until its end. Drawn by its own scroll; a browser without
    scroll timelines shows neither. `--scroll-pad` is its side padding. */
 .ui-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.ui-dialog__body.ui-scroll { min-height: min(7.5rem, 30dvh); }
+/* A form's body keeps room for a field however long its title; a short question keeps its own height. */
+.ui-dialog__form > .ui-dialog__body.ui-scroll { min-height: min(7.5rem, 30dvh); }
 .ui-scroll::before, .ui-scroll::after { content: ""; position: sticky; z-index: 1; display: block; flex: none; height: 14px; margin-inline: calc(-1 * var(--scroll-pad, 0px)); opacity: 0; pointer-events: none; }
 .ui-scroll::before { top: 0; margin-bottom: -14px; border-top: 1px solid color-mix(in srgb, var(--color-sb-ink) 30%, transparent); background: linear-gradient(color-mix(in srgb, var(--color-sb-ink) 9%, transparent), transparent); }
 .ui-scroll::after { bottom: 0; margin-top: -14px; border-bottom: 1px solid color-mix(in srgb, var(--color-sb-ink) 30%, transparent); background: linear-gradient(transparent, color-mix(in srgb, var(--color-sb-ink) 9%, transparent)); }
