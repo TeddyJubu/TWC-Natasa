@@ -78,7 +78,7 @@ beforeEach(async () => {
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   db = openDb(":memory:");
-  for (const [id, email, tier, name] of [[ROSA, "rosa@x.test", "member", "Rosa Diaz"], [BEA, "bea@x.test", "business", "Bea Biz"]]) {
+  for (const [id, email, tier, name] of [[ROSA, "rosa@x.test", "guest", "Rosa Diaz"], [BEA, "bea@x.test", "business", "Bea Biz"]]) {
     db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`).run(id, name, email, AT, AT);
     db.prepare("update profiles set status = 'approved', tier = ? where id = ?").run(tier, id);
   }
