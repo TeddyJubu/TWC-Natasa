@@ -10,6 +10,7 @@ import type { AppliedPlan } from "@/features/membership/plans";
 import type { SendAnswer } from "./mutations";
 import { FieldErrors, applyDraft, canStoreDrafts, clearDrafts, collectDraft, collectErrors, readDraft, saveDraft, type DraftValues, type FieldError } from "./form-state";
 import { Check, Choices, Field, Input, LongAnswer, Notice, Section, Select } from "./twc-fields";
+import { Button, FormSent, Honeypot, TextButton } from "@/ui";
 
 const yesNo = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
 
@@ -178,16 +179,12 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area, pla
 
 function Received({ onReset }: { onReset?: () => void }) {
   const t = useCopy();
-  const panel = React.useRef<HTMLDivElement>(null);
-  // The long form is gone, so move focus to the confirmation instead of leaving it on a removed button.
-  React.useEffect(() => panel.current?.focus(), []);
+  // The long form is gone: FormSent takes the focus instead of leaving it on a removed button.
   return (
-    <div ref={panel} tabIndex={-1} role="status" className="twc-fdone twc-c-butter motion-panel-in scroll-mt-28">
-      <p className="twc-fmono">{t("Application received")}</p>
-      <h2 className="twc-h3">{t("Thank you for introducing yourself.")}</h2>
+    <FormSent tone="butter" kicker={t("Application received")} title={t("Thank you for introducing yourself.")} className="scroll-mt-28">
       <p className="text-[17px]">{t("We are excited to learn more about you and your work. Your application will be reviewed, and we will contact you if we need anything else.")}</p>
-      {onReset && <button type="button" className="twc-btn mt-2" onClick={onReset}>Review another application</button>}
-    </div>
+      {onReset && <Button onClick={onReset}>Review another application</Button>}
+    </FormSent>
   );
 }
 
@@ -284,29 +281,19 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
     setDraftState((current) => (!ok ? "unavailable" : current === "restored" ? current : "saved"));
   };
 
-  // aria-disabled rather than disabled while sending: a disabled button would drop keyboard focus.
-  const pending = { "aria-disabled": busy || undefined, className: "aria-disabled:cursor-progress" };
-
   return (
     <FieldErrors.Provider value={errorsByField}>
     {/* noValidate: the browser would stop at the first problem; collectErrors reports them all. */}
     <form method="post" ref={form} noValidate className="twc-form" onSubmit={onSubmit} onChange={onFormChange} aria-busy={busy}>
-      <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
-        <label>Leave this field empty<input name={HONEYPOT} type="text" tabIndex={-1} autoComplete="off" /></label>
-      </div>
+      <Honeypot name={HONEYPOT} />
       <ApplicationProgress form={form} errorCount={errors.length} onShowErrors={() => summary.current?.focus()} />
       {drafts && (
         <div className="mb-10 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] leading-relaxed text-sb-muted">
           <p role="status" className="max-w-[56ch]">{DRAFT_NOTE[draftState]}</p>
           {(draftState === "saved" || draftState === "restored") && (
-            <button
-              type="button"
-              className="min-h-11 font-medium text-sb-blue-ink underline underline-offset-2"
-              onBlur={() => setConfirmingClear(false)}
-              onClick={() => (confirmingClear ? onClear() : setConfirmingClear(true))}
-            >
+            <TextButton onBlur={() => setConfirmingClear(false)} onClick={() => (confirmingClear ? onClear() : setConfirmingClear(true))}>
               {confirmingClear ? "Press again to erase all answers" : "Clear saved answers"}
-            </button>
+            </TextButton>
           )}
         </div>
       )}
@@ -388,11 +375,12 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
             <Notice titleAs="h3" ref={alert} tabIndex={-1} role="alert" tone="danger" title={failure.kind === "send" ? "We couldn’t send that yet" : failure.kind === "refused" ? "We couldn’t send that" : "One more thing"} className="scroll-mt-28 outline-none">
               <p>{failure.message}</p>
               {/* A second submit button: Retry re-reads and re-validates the form as it is now. */}
-              {failure.kind === "send" && <button type="submit" {...pending} className={`twc-btn twc-btn--sm self-start ${pending.className}`}>Retry</button>}
+              {/* busy keeps it focusable while it sends: a disabled button would drop keyboard focus. */}
+              {failure.kind === "send" && <Button type="submit" size="caps" busy={busy} className="self-start">Retry</Button>}
             </Notice>
           )}
           <div className="flex flex-wrap items-center gap-4">
-            <button type="submit" {...pending} className={`twc-btn ${pending.className}`}>{t("Submit application")} <Icon name="arrow" className="twc-arrow" /></button>
+            <Button type="submit" busy={busy}>{t("Submit application")} <Icon name="arrow" className="twc-arrow" /></Button>
             <p className="max-w-md text-[13px] leading-relaxed text-sb-muted">Leaving an optional question unanswered never counts as permission.</p>
           </div>
         </Section>

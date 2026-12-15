@@ -3,7 +3,7 @@ import membersGathering from "@/assets/photography/site/members-gathering.webp";
 import { membersGatheringSizes, membersGatheringSrcSet } from "@/app/responsive-images";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
-import { Chip } from "@/ui";
+import { ButtonLink, Chip, Img } from "@/ui";
 
 const TITLE = "The Fellowship — The Women’s Collective";
 const DESCRIPTION = "Membership in The Women’s Collective: a directory of women across Brooklyn, Queens and Manhattan, the events that bring them together, and a real person who reads every application.";
@@ -43,7 +43,7 @@ function FellowshipPage() {
             <p className="mt-6"><Chip look="tag" tone="outline"><Icon name="pin" />Brooklyn, Queens and Manhattan, New York</Chip></p>
           </div>
           <figure className="twc-phd__media twc-phd__media--wide">
-            <img src={membersGathering} srcSet={membersGatheringSrcSet} sizes={membersGatheringSizes} alt="Two women in conversation at a stylish indoor event, holding wine glasses" width={1600} height={1069} fetchPriority="high" className="twc-hardphoto aspect-[3/2]" />
+            <Img src={membersGathering} srcSet={membersGatheringSrcSet} sizes={membersGatheringSizes} alt="Two women in conversation at a stylish indoor event, holding wine glasses" width={1600} height={1069} fetchPriority="high" className="twc-hardphoto aspect-[3/2]" />
           </figure>
         </section>
 
@@ -107,8 +107,8 @@ function FellowshipPage() {
               <p className="twc-lede">If your question isn’t on the questions page, ask us directly. We’d rather answer it than have you guess.</p>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Link to="/faq" className="twc-btn twc-btn--outline">Read the questions <Icon name="arrow" className="twc-arrow" /></Link>
-              <Link to="/contact" className="twc-btn twc-btn--outline">Write to us <Icon name="arrow" className="twc-arrow" /></Link>
+              <ButtonLink to="/faq" variant="outline">Read the questions <Icon name="arrow" className="twc-arrow" /></ButtonLink>
+              <ButtonLink to="/contact" variant="outline">Write to us <Icon name="arrow" className="twc-arrow" /></ButtonLink>
             </div>
           </div>
         </section>
@@ -124,7 +124,7 @@ function FellowshipPage() {
             <p className="twc-eyebrow text-sb-ink">Brooklyn, Queens &amp; Manhattan</p>
             <h2>Prefer to see us first?</h2>
             <p className="copy">Come to something.</p>
-            <Link to="/events" className="twc-btn">Come to something first <Icon name="arrow" className="twc-arrow" /></Link>
+            <ButtonLink to="/events">Come to something first <Icon name="arrow" className="twc-arrow" /></ButtonLink>
           </div>
         </section>
       </main>

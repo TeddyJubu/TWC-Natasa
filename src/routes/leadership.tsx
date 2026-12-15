@@ -1,11 +1,11 @@
 import * as React from "react";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { rosterQuery, type Roster } from "@/features/roster/queries";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
-import { FilterPills } from "@/ui";
+import { ButtonLink, FilterPills } from "@/ui";
 
 const TITLE = "Leadership — The Women’s Collective";
 const DESCRIPTION = "Every constellation is led by two or three women from the neighborhood. A citywide Advisory Council helps shape where we go next.";
@@ -103,7 +103,7 @@ function LeadershipPage() {
                       <div className={cn("twc-port__ph", open || !p.name ? "bg-sb-cream" : fieldOf(p.name))} aria-hidden="true">{open ? "+" : p.name ? initials(p.name) : "✦"}</div>
                       <figcaption className="twc-port__cap">{p.role}{p.note && ` · ${p.note}`}</figcaption>
                       <h3>{p.name ?? (p.held ? "Name kept private" : "Open seat")}</h3>
-                      {open && <Link to="/contact" search={{ seat: `${p.role}, ${g.title}` }} className="twc-btn twc-btn--outline twc-btn--sm mt-2.5 self-start">Apply for this seat</Link>}
+                      {open && <ButtonLink to="/contact" search={{ seat: `${p.role}, ${g.title}` }} variant="outline" size="caps" className="mt-2.5 self-start">Apply for this seat</ButtonLink>}
                     </figure>
                   );
                 })}
