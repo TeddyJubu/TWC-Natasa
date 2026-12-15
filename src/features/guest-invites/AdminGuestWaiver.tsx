@@ -47,7 +47,7 @@ function WaiverForm({ saved, save }: { saved: { body: string; invited: number; a
     save.mutate(body);
   }
   return (
-    <form className="grid gap-3 py-3 sm:px-3.5" onSubmit={(e) => void submit(e)}>
+    <form className="grid gap-3 py-3" onSubmit={(e) => void submit(e)}>
       <p className={cn(meta, "text-sb-ink")}>
         {on ? "Bring a guest is on." : "Bring a guest is off until a waiver is saved."}
         {saved.invited > 0 && ` ${saved.invited} invitation${saved.invited === 1 ? "" : "s"} so far, ${saved.accepted} accepted.`}

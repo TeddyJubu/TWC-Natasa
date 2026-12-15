@@ -50,7 +50,8 @@ function LogoPicker({ id, label, of, hint, pick }: { id: string; label: string; 
 
 const colorField = "h-13 cursor-pointer p-1.5";
 /** A cream sub-panel inside a card: the add/edit forms. */
-const subpanel = "m-3 flex flex-col gap-5 rounded-md bg-app-sunken p-5 sm:m-5";
+// Its edges on the rows' own inset (`pad`), so the panel lines up with the names and fields under it.
+const subpanel = "m-3 flex flex-col gap-5 rounded-md bg-app-sunken p-5 sm:mx-7 sm:my-5";
 /** On phones a neighborhood's head is all that shows until it is opened; its fields stay mounted, so closing it loses nothing. */
 const foldBody = (open: boolean) => cn("flex flex-col gap-5", !open && "max-sm:hidden");
 
