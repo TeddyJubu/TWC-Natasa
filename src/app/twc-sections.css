@@ -185,7 +185,8 @@
 @layer components {
 .twc-arches { padding: var(--twc-space-60) var(--twc-gut) 0; background: var(--color-sb-cream); border-top: var(--twc-border-hairline) solid var(--color-sb-stone-rule); color: var(--color-sb-ink); }
 .twc-arches__head { margin-bottom: var(--twc-space-60); grid-template-columns: 1fr auto; } /* the canvas's .shead.wide stacks only on phones */
-@media (max-width: 720px) { .twc-arches__head { grid-template-columns: 1fr; } }
+.twc-arches__bill { text-align: right; }
+@media (max-width: 720px) { .twc-arches__head { grid-template-columns: 1fr; } .twc-arches__bill { text-align: left; } }
 .twc-arch-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 46px; padding: 0 20px; border-bottom: var(--twc-border-shelf) solid var(--color-sb-stone-shelf); }
 .twc-arch { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; min-height: 640px; padding: 190px 30px 40px; border-radius: var(--twc-radius-pill) var(--twc-radius-pill) 0 0; text-align: center; color: var(--color-sb-ink); box-shadow: inset 0 0 0 10px rgb(255 255 255 / 0.35), 0 0 0 1px #c2cbd6; }
 .twc-arch--white { background: var(--color-sb-paper); } .twc-arch--blush { background: var(--color-sb-blush); }
