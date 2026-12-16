@@ -70,7 +70,7 @@ export function useSetOnline(con: ConId) {
   });
 }
 
-/** While her switch is on and this page is open, says so every HEARTBEAT_MS; off in another tab, the switch here follows. */
+/** While her switch is on and this page is in a visible tab, says so every HEARTBEAT_MS; off in another tab, the switch here follows. */
 export function useHeartbeat(con: ConId | undefined, on: boolean) {
   const qc = useQueryClient();
   const { mutate } = useMutation({
@@ -79,8 +79,10 @@ export function useHeartbeat(con: ConId | undefined, on: boolean) {
   });
   React.useEffect(() => {
     if (!con || !on) return;
-    mutate(con);
-    const timer = setInterval(() => mutate(con), HEARTBEAT_MS);
-    return () => clearInterval(timer);
+    const beat = () => { if (!document.hidden) mutate(con); };
+    beat();
+    const timer = setInterval(beat, HEARTBEAT_MS);
+    document.addEventListener("visibilitychange", beat);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", beat); };
   }, [con, on, mutate]);
 }

@@ -9,6 +9,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { erasePerson } from "@/server/erase-person";
 import { CHANNELS, CON_IDS, MAX_DOTS, ONLINE_MS, isOpenChannel } from "./channels";
+import { mergeRoom } from "./queries";
 import { deleteMessage, earlierMessages, heartbeat, joinRoom, leaveRoom, room, rooms, sendMessage, setOnline, type Room } from "./rooms.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -111,6 +112,21 @@ describe("who may open a room", () => {
     run("update profiles set neighborhood = 'Yonkers' where id = ?", HOPE);
     expect(rooms(as(HOPE), {})).toMatchObject({ con: null, neighborhood: "Yonkers", cons: [] });
     run("update profiles set neighborhood = null where id = ?", HOPE);
+  });
+
+  it("goes by the area she applied through while she has picked no neighborhood, and by her neighborhood once she has", () => {
+    run("insert into applications (user_id, email, full_name, neighborhood, answers, status) values (?, 'hope@x.test', 'Hope', 'Fort Greene', ?, 'approved')", HOPE, JSON.stringify({ area: "Brownstone Brooklyn" }));
+    try {
+      expect(rooms(as(HOPE), {})).toMatchObject({ con: { id: "sb" }, cons: [{ id: "sb" }] });
+      run("update profiles set neighborhood = 'Astoria' where id = ?", HOPE);
+      expect(rooms(as(HOPE), {})).toMatchObject({ con: { id: "wq" }, cons: [{ id: "wq" }] });
+      run("update profiles set neighborhood = null where id = ?", HOPE);
+      run("update applications set status = 'pending' where user_id = ?", HOPE);
+      expect(rooms(as(HOPE), {}).con).toBeNull();
+    } finally {
+      run("delete from applications where user_id = ?", HOPE);
+      run("update profiles set neighborhood = null, status = 'approved' where id = ?", HOPE);
+    }
   });
 
   it("refuses a channel or constellation that isn't one", () => {
@@ -278,6 +294,20 @@ describe("messages", () => {
     expect(now.online).toBe(1);
     deleteMessage(as(BEA), { id: one });
     expect(open(CARA, { ...WQ, seen: now.seen }).messages).toEqual([]);
+  });
+
+  it("deleted further up go from a page that had loaded them", () => {
+    const ids = Array.from({ length: 60 }, (_, i) => seedMessage(BEA, `m${i}`));
+    const newest = open(CARA);
+    const had = { ...newest, ...earlierMessages(as(CARA), { ...WQ, before: newest.messages[0]!.id }), seen: newest.seen };
+    const loaded = { ...had, messages: [...had.messages, ...newest.messages] };
+    const first = open(CARA, { ...WQ, seen: loaded.seen, from: ids[0] });
+    expect(first.older).toHaveLength(10);
+    expect(room(as(CARA), { ...WQ, seen: first.seen, from: ids[0] })).toEqual({ same: true });
+    deleteMessage(as(BEA), { id: ids[3]! });
+    const after = mergeRoom(loaded, open(CARA, { ...WQ, seen: first.seen, from: ids[0] }));
+    expect(after.messages.map((m) => m.id)).toEqual(ids.filter((i) => i !== ids[3]));
+    expect(after).not.toHaveProperty("older");
   });
 
   it("disappear while their author isn't approved, with her dot", () => {

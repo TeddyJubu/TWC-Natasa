@@ -33,6 +33,8 @@ export const isCon = (v: unknown): v is ConId => (CON_IDS as readonly unknown[])
 export const MAX_MESSAGE = 1000;
 /** Messages a page: the newest ones, then as many again for each "Earlier messages". */
 export const MESSAGES = 50;
+/** Messages further up than this many are let go from an open page. */
+export const MAX_LOADED = 2_000;
 /** How often an open page in a visible tab asks for news, and says she is here. */
 export const POLL_MS = 6_000;
 export const HEARTBEAT_MS = 45_000;

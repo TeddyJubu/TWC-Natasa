@@ -12,11 +12,11 @@ export const roomsQuery = (con: ConId | null) => queryOptions({ queryKey: ["room
 
 export const roomKey = ({ con, channel }: RoomRef) => ["room", con, channel] as const;
 
-/** The newest messages laid under the older ones she has loaded; on their own when there is a gap between the two. */
-export function mergeRoom(had: Room | undefined, next: Room): Room {
+/** The newest messages laid under the older ones she has loaded and that are still there (`older`); on their own when there is a gap between the two. */
+export function mergeRoom(had: Room | undefined, { older: kept, ...next }: Room): Room {
   const first = next.messages[0]?.id;
   if (!had || !next.earlier || first === undefined || !had.messages.some((m) => m.id >= first)) return next;
-  const older = had.messages.filter((m) => m.id < first);
+  const older = had.messages.filter((m) => m.id < first && (!kept || kept.includes(m.id)));
   return older.length ? { ...next, messages: [...older, ...next.messages], earlier: had.earlier } : next;
 }
 
@@ -28,7 +28,7 @@ export const roomQuery = (ref: RoomRef) => queryOptions({
   queryKey: roomKey(ref),
   queryFn: async ({ client, queryKey }: { client: QueryClient; queryKey: ReturnType<typeof roomKey> }): Promise<Room> => {
     const had = client.getQueryData<Room>(queryKey);
-    const next = await roomFn({ data: { ...ref, seen: had?.seen ?? null } });
+    const next = await roomFn({ data: { ...ref, seen: had?.seen ?? null, from: had?.messages[0]?.id ?? null } });
     const now = client.getQueryData<Room>(queryKey) ?? had;
     return "same" in next ? now! : mergeRoom(now, next);
   },

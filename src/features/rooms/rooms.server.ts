@@ -12,10 +12,10 @@ import { AccessError, isAdmin, requireMember, type SignedIn } from "@/server/gua
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { conName, type ConId } from "@/features/directory/constellations";
-import { conOf } from "@/features/directory/people";
+import { conOf, conOfApplication } from "@/features/directory/people";
 import { ACTIVE, AUTHOR, author, avatarRule, type AuthorRow, type FeedAuthor } from "@/features/feed/feed.server";
 import {
-  CHANNELS, CHANNEL_IDS, CON_IDS, MAX_DOTS, MAX_MESSAGE, MESSAGES, ONLINE_MS, RECENT_DAYS, isPrivate, type ChannelId,
+  CHANNELS, CHANNEL_IDS, CON_IDS, MAX_DOTS, MAX_LOADED, MAX_MESSAGE, MESSAGES, ONLINE_MS, RECENT_DAYS, isPrivate, type ChannelId,
 } from "./channels";
 
 export type Constellation = { id: ConId; name: string };
@@ -37,18 +37,27 @@ export type RoomPerson = { name: string; slug?: string; online: boolean; me?: tr
 export type Room = {
   messages: RoomMessage[]; /** Older ones remain. */ earlier: boolean;
   people: RoomPerson[]; /** Dots past MAX_DOTS. */ more: number; online: number;
+  /** Of the messages she has loaded before these (`from` her oldest), the ids still there: one deleted goes from her page too. */
+  older?: number[];
   /** What this answer says, hashed: sent back with the next ask, which then answers `same` while nothing changed. */
   seen: string;
 };
 
 type Access = { me: SignedIn; admin: boolean; neighborhood: string | null; own: ConId | null; cons: readonly ConId[] };
 
+/** The constellation she applied through: hers until she picks a neighborhood, which the list may not have yet (the forming ones). */
+function appliedTo(db: Ctx["db"], me: string): ConId | undefined {
+  const row = db.prepare("select neighborhood, answers ->> '$.area' as area from applications where user_id = ? and status = 'approved' order by created_at desc, id desc limit 1")
+    .get(me) as { neighborhood: string; area: string | null } | undefined;
+  return row && conOfApplication(row.area, row.neighborhood);
+}
+
 /** Who she is here: a member whose tier has the rooms, and the constellations she may open, her own first asked. */
 function access({ db, actor }: Ctx): Access {
   const me = requireFeature(db, actor, "directory");
   const row = db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined;
   const neighborhood = row?.neighborhood ?? null;
-  const own = (neighborhood && conOf(neighborhood)) || null;
+  const own = (neighborhood ? conOf(neighborhood) : appliedTo(db, me.id)) ?? null;
   return { me, admin: isAdmin(db, me), neighborhood, own, cons: may(db, me, "citywideDirectory") ? CON_IDS : own ? [own] : [] };
 }
 
@@ -132,23 +141,32 @@ function people(c: Ctx, { me, con, channel }: Place, now: number): Pick<Room, "p
   };
 }
 
-function view(c: Ctx, place: Place, now: number): Room {
-  const said = { ...page(c, place, null), ...people(c, place, now) };
-  return { ...said, seen: createHash("sha256").update(JSON.stringify(said)).digest("base64url").slice(0, 22) };
+/** The ids from her oldest loaded message up to the newest page, the newest MAX_LOADED of them. */
+function olderIds(c: Ctx, { con, channel }: Place, from: number, first: number): number[] {
+  return (c.db.prepare(
+    `select m.id from room_messages m join profiles a on a.id = m.author_id
+     where m.constellation = ? and m.channel = ? and m.id >= ? and m.id < ? and ${ACTIVE} order by m.id desc limit ${MAX_LOADED}`,
+  ).all(con, channel, from, first) as { id: number }[]).map((r) => r.id);
 }
 
-/** The room's newest messages and its dots; `{ same: true }` when that is what she already has (`seen`). */
-export function room(c: Ctx, input: unknown, now = Date.now()): Room | { same: true } {
-  const place = enter(c, input);
-  const seen = (input as Record<string, unknown>).seen;
-  const got = view(c, place, now);
-  return seen != null && str(seen, "room", 64) === got.seen ? { same: true } : got;
+function view(c: Ctx, place: Place, now: number, from: number | null = null): Room {
+  const newest = page(c, place, null), first = newest.messages[0]?.id;
+  const said = { ...newest, ...people(c, place, now), ...(from !== null && first !== undefined && from < first && { older: olderIds(c, place, from, first) }) };
+  return { ...said, seen: createHash("sha256").update(JSON.stringify(said)).digest("base64url").slice(0, 22) };
 }
 
 const messageId = (v: unknown): number => {
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 1) throw bad("message");
   return v;
 };
+
+/** The room's newest messages and its dots; `{ same: true }` when that is what she already has (`seen`). */
+export function room(c: Ctx, input: unknown, now = Date.now()): Room | { same: true } {
+  const place = enter(c, input);
+  const { seen, from } = input as Record<string, unknown>;
+  const got = view(c, place, now, from == null ? null : messageId(from));
+  return seen != null && str(seen, "room", 64) === got.seen ? { same: true } : got;
+}
 
 /** The page of messages before one she has. */
 export function earlierMessages(c: Ctx, input: unknown): Pick<Room, "messages" | "earlier"> {

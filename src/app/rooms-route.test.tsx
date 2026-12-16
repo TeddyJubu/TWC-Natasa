@@ -85,7 +85,7 @@ describe("/rooms", () => {
     expect(chat.getAttribute("aria-label")).toBe("Messages in General chat");
     // Words are text, never markup.
     expect(within(chat).getByText("<b>Me!</b>")).toBeTruthy();
-    expect(called("roomFn")).toEqual([{ con: "wq", channel: "general", seen: null }]);
+    expect(called("roomFn")).toEqual([{ con: "wq", channel: "general", seen: null, from: null }]);
     // One constellation: nothing to choose.
     expect(screen.queryByRole("group", { name: "Constellation" })).toBeNull();
     expect(within(screen.getByRole("navigation", { name: "Members" })).getByRole("link", { name: "Rooms" }).getAttribute("aria-current")).toBe("page");
@@ -119,7 +119,7 @@ describe("/rooms", () => {
     await log();
     fireEvent.click(within(screen.getByRole("group", { name: "Constellation" })).getByRole("button", { name: "North Brooklyn" }));
     await screen.findByText("Rooms · North Brooklyn");
-    await waitFor(() => expect(called("roomFn")).toContainEqual({ con: "nb", channel: "general", seen: null }));
+    await waitFor(() => expect(called("roomFn")).toContainEqual({ con: "nb", channel: "general", seen: null, from: null }));
   });
 });
 
@@ -183,7 +183,7 @@ describe("the chat", () => {
     renderWithQueries(<Page />, seed());
     await screen.findByText("Anyone up for a walk?");
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2));
-    expect(called("roomFn").slice(1)).toContainEqual({ con: "wq", channel: "general", seen: "s1" });
+    expect(called("roomFn").slice(1)).toContainEqual({ con: "wq", channel: "general", seen: "s1", from: room().messages[0]!.id });
     expect(screen.getByText("Anyone up for a walk?")).toBeTruthy();
     now = room({ messages: [...room().messages, message(3, "Fresh")], seen: "s2" });
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2));
@@ -286,6 +286,20 @@ describe("Show me as online", () => {
     const sent = called("heartbeatFn").length;
     await act(() => vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2));
     expect(called("heartbeatFn")).toHaveLength(sent);
+  });
+
+  it("sends no heartbeat from a hidden tab, and one as soon as it is back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.on.roomsFn = () => rooms({ online: true });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    renderWithQueries(<Page />, seed());
+    await screen.findByRole("switch", { name: "Show me as online" });
+    await act(() => vi.advanceTimersByTimeAsync(HEARTBEAT_MS * 2));
+    expect(called("heartbeatFn")).toEqual([]);
+    hidden.mockReturnValue(false);
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitFor(() => expect(called("heartbeatFn")).toEqual([{ con: "wq" }]));
+    hidden.mockRestore();
   });
 
   it("turns itself off here when she turned it off in another tab", async () => {

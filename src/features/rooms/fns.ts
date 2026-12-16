@@ -16,7 +16,7 @@ export const roomsFn = createServerFn({ method: "POST" })
   });
 
 export const roomFn = createServerFn({ method: "POST" })
-  .validator(pass<RoomRef & { seen: string | null }>)
+  .validator(pass<RoomRef & { seen: string | null; from: number | null }>)
   .handler(async ({ data }) => {
     const [{ serve }, r] = await Promise.all([import("@/server/context.server"), import("./rooms.server")]);
     return serve((c) => r.room(c, data));
