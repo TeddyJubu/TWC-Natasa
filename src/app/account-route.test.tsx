@@ -555,11 +555,17 @@ describe("/account", () => {
       fireEvent.blur(website);
       expect(website.getAttribute("aria-invalid")).toBe("true");
       const error = document.getElementById(website.getAttribute("aria-describedby")!)!;
-      expect(error.textContent).toBe("Enter the full web address, starting with https://");
+      expect(error.textContent).toBe("Enter the full web address, starting with https:// or http://");
       expect(error.getAttribute("role")).toBe("alert");
+      // A web address to the browser, but not to the database's rule (http:// or https://): the error stays.
+      fireEvent.change(website, { target: { value: "https:diazbakery.com" } });
+      expect(website.getAttribute("aria-invalid")).toBe("true");
       fireEvent.change(website, { target: { value: "https://diazbakery.com" } });
       expect(website.getAttribute("aria-invalid")).toBeNull();
       expect(website.getAttribute("aria-describedby")).toBeNull();
+      fireEvent.change(website, { target: { value: "HTTP://diazbakery.com" } });
+      fireEvent.blur(website);
+      expect(website.getAttribute("aria-invalid")).toBeNull();
       fireEvent.change(website, { target: { value: "" } });
       fireEvent.blur(website);
       expect(website.getAttribute("aria-invalid")).toBeNull(); // it is optional

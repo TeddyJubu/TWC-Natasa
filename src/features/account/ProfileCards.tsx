@@ -83,7 +83,9 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
   );
 }
 
-export const WEBSITE_ERROR = "Enter the full web address, starting with https://";
+export const WEBSITE_ERROR = "Enter the full web address, starting with https:// or http://";
+/** The database's rule for a website (0001_init.sql): blank, or http:// or https:// in any case. `type="url"` alone lets `https:example.com` by. */
+const WEBSITE_PATTERN = "[Hh][Tt][Tt][Pp][Ss]?://.+";
 
 /**
  * The website: checked as she leaves it, not only on Save, so the rule shows while she is still there (ACC-10). The
@@ -97,7 +99,7 @@ function WebsiteInput({ row, value, onValue }: { row: TextRow; value: string; on
     <>
       <Input
         id={fieldId(row.key)} form={PROFILE_FORM} name={row.key} value={value} maxLength={row.max} placeholder={row.placeholder}
-        type={row.type} required={row.required} aria-invalid={wrong || undefined} aria-describedby={wrong ? errorId : undefined}
+        type={row.type} pattern={WEBSITE_PATTERN} required={row.required} aria-invalid={wrong || undefined} aria-describedby={wrong ? errorId : undefined}
         onChange={(e) => { onValue(e.currentTarget.value); if (wrong) check(e.currentTarget); }}
         onBlur={(e) => check(e.currentTarget)} onInvalid={(e) => check(e.currentTarget)}
       />
