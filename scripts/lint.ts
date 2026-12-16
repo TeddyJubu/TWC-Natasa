@@ -23,7 +23,11 @@ export const GROUPS: { name: string; args: string[] }[] = [
     args: ["src/features", ...["cal", "eve", "admin", "billing"].flatMap((dir) => ["--ignore-pattern", `src/features/${dir}/**`])],
   },
   { name: "src/app", args: ["src/app"] },
-  { name: "the rest of src", args: ["src", "--ignore-pattern", "src/features/**", "--ignore-pattern", "src/app/**"] },
+  { name: "src/routes and src/server", args: ["src/routes", "src/server"] },
+  {
+    name: "the rest of src",
+    args: ["src", ...["features", "app", "routes", "server"].flatMap((dir) => ["--ignore-pattern", `src/${dir}/**`])],
+  },
   { name: "e2e", args: ["e2e"] },
   { name: "everything outside src and e2e", args: [".", "--ignore-pattern", "src/**", "--ignore-pattern", "e2e/**"] },
 ];
