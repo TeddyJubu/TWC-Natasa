@@ -14,18 +14,26 @@ const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
 const addDays = (day: string, by: number) => new Date(utc(day) + by * 86_400_000).toISOString().slice(0, 10);
 const monthTitle = (month: string, locale: string) => new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "long", year: "numeric" }).format(utc(`${month}-15`));
 
-/** A day's event on the grid, in its category's colour (`kinds`, from `kindClasses`); a category that shares stone is named on the chip. */
+/**
+ * A day's event on the grid, in its category's colour (`kinds`, from `kindClasses`); a category that shares stone is named
+ * on the chip. Its words wrap to two lines at most (twc-public.css), since many titles share their start ("NBWC: …"), and
+ * the whole of them is its tooltip, for a mouse; a screen reader reads them all from the link's own text.
+ */
 export function CalendarEventPill({ event, locale, tabbable, business, going, kinds }: {
   event: CalEvent; locale: string; tabbable: boolean; business?: string; going?: boolean; kinds: ReadonlyMap<string, string>;
 }) {
   const time = formatTime({ iso: event.startTime, timeZone: event.timeZone, locale });
+  const cancelled = event.status === "CANCELLED" ? "Cancelled: " : "";
+  const mine = going ? "You’re going: " : "";
+  const kind = sharesNeutral(event.category, kinds) ? ` · ${event.category!.trim()}` : "";
   return (
     <Link
       to="/events/$slug" params={{ slug: event.slug }} {...(business ? { search: { business } } : {})} tabIndex={tabbable ? 0 : -1}
-      className={cn("twc-e", kindClass(event.category, kinds), event.status === "CANCELLED" && "line-through")}
+      title={`${cancelled}${mine}${time} ${event.title}${kind}`}
+      className={cn("twc-e", kindClass(event.category, kinds), cancelled && "line-through")}
     >
-      <span className="sr-only">{event.status === "CANCELLED" ? "Cancelled: " : ""}{going ? "You’re going: " : ""}</span><span className="twc-e__title">{going && <span aria-hidden>✓ </span>}{time} {event.title}</span>
-      {sharesNeutral(event.category, kinds) && <span className="twc-e__kind"> · {event.category!.trim()}</span>}
+      <span className="sr-only">{cancelled}{mine}</span><span className="twc-e__title">{going && <span aria-hidden>✓ </span>}{time} {event.title}</span>
+      {kind && <span className="twc-e__kind">{kind}</span>}
     </Link>
   );
 }
@@ -171,6 +179,18 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {hideTitle ? <p aria-live="polite" className="sr-only">{title}</p> : <h3 aria-live="polite" className="twc-cal-title">{title}</h3>}
+        {/* Above the grid, not under it (UX audit CAL-01): on a phone the grid fills the screen, and an empty grid with its
+            reason below the fold reads as broken. Beside the month's buttons where there is room, so nothing moves. */}
+        {empty && (
+          <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sb-ink">
+            <p className="max-sm:text-pretty">{next === null ? `No events in ${title}, and none announced after it yet.` : `No events in ${title}.`}</p>
+            {nextMonth && (
+              <Button variant="outline" size="caps" onClick={() => { setOpenDay(null); onMonthChange(nextMonth); }}>
+                Next event: {monthTitle(nextMonth, locale)}
+              </Button>
+            )}
+          </div>
+        )}
         <div className="twc-cal__bar">
           <ArrowButton dir="prev" label="Previous month" onClick={() => { setOpenDay(null); onMonthChange(shiftMonth(month, -1)); }} />
           <Button variant="outline" size="caps" onClick={goToday}>Today</Button>
@@ -196,16 +216,6 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
           ))}
         </tbody>
       </table>
-      {empty && (
-        <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sb-ink">
-          <p className="max-sm:text-pretty">{next === null ? `No events in ${title}, and none announced after it yet.` : `No events in ${title}.`}</p>
-          {nextMonth && (
-            <Button variant="outline" size="caps" onClick={() => { setOpenDay(null); onMonthChange(nextMonth); }}>
-              Next event: {monthTitle(nextMonth, locale)}
-            </Button>
-          )}
-        </div>
-      )}
       <KindLegend events={shown} kinds={kinds} />
       {openDay && (
         <section key={openDay} aria-labelledby="calendar-day" className="twc-cal-day flex scroll-my-4 flex-col gap-2 border border-sb-ink bg-sb-cream p-4">

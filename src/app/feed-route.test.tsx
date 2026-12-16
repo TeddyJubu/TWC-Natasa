@@ -327,6 +327,51 @@ describe("/feed", () => {
     expect(document.activeElement?.getAttribute("aria-label")).not.toMatch(/^Ask from Rosa/);
   });
 
+  describe("while it loads, nothing it draws moves when the answers land (FEED-CLS)", () => {
+    it("holds post-shaped skeletons where the posts go, the first with a photo's room, and says so once", async () => {
+      fake.results = [new Promise(() => {})]; // the feed never answers
+      const { container } = renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "feed"));
+      const skeleton = container.querySelector(".ui-skel")!;
+      expect(skeleton.querySelectorAll(".ui-skel__post")).toHaveLength(3);
+      // Under the composer and the filters, where the list will be.
+      expect(screen.getByRole("group", { name: "Filter the feed" }).compareDocumentPosition(skeleton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(await within(skeleton as HTMLElement).findByRole("status")).toBeTruthy();
+      await waitFor(() => expect(within(skeleton as HTMLElement).getByRole("status").textContent).toBe("Loading posts…"));
+      const css = readFileSync(`${process.cwd()}/src/ui/loading.css`, "utf8");
+      expect(css).toMatch(/\.ui-skel__post:first-of-type > i:nth-child\(6\) \{ display: block; \}/);
+      expect(css).toMatch(/\.ui-skel__post > i:nth-child\(6\) \{[^}]*aspect-ratio: 16 \/ 9;/);
+    });
+
+    it("keeps the page head's Write an article room, hidden and out of reach, until it knows who is looking", () => {
+      fake.results = [new Promise(() => {})]; // the viewer never answers
+      const { container } = renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "viewer"));
+      const write = container.querySelector(".air-feed-write")!;
+      expect(write.className).toContain("invisible");
+      expect(write.getAttribute("aria-hidden")).toBe("true");
+      expect(write.hasAttribute("inert")).toBe(true);
+      expect(screen.queryByRole("link", { name: "Write an article" })).toBeNull();
+    });
+
+    it("is a screen tall, so the footer is never in view to be pushed away", () => {
+      renderWithQueries(<Page />, seed());
+      expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
+      expect(screen.getByRole("link", { name: "Write an article" }).closest("p")!.className).not.toContain("invisible");
+    });
+
+    it("keeps every post photo's shape before it loads", () => {
+      const css = readFileSync(`${process.cwd()}/src/app/twc-app.css`, "utf8");
+      expect(css).toMatch(/\.air-entry-media img \{[^}]*width: 100%;[^}]*aspect-ratio: 4 \/ 3;/);
+      for (const n of ["is-1", "is-2"]) expect(css).toMatch(new RegExp(`\\.air-entry-media\\.${n} img \\{ aspect-ratio: `));
+    });
+
+    it("says so, with Try again, when the posts can't be read", async () => {
+      fake.results = [new Error("down"), new Error("down")];
+      renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "feed"));
+      expect(await screen.findByText("We couldn’t load posts right now.", {}, { timeout: 5000 })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    });
+  });
+
   it("is locked for anyone not yet welcomed in", () => {
     renderWithQueries(<Page />, seed({ signedIn: true, member: false, admin: false }));
     expect(screen.getByText("Unlocks once you’re welcomed in")).toBeTruthy();

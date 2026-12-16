@@ -173,18 +173,22 @@ test("/join draws with no console error or CSP violation", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-test("the month view draws its chips one line high in 11px type (C-7), with no console error or CSP violation", async ({ page }) => {
+test("the month view draws its chips at most two lines high in 11px type (C-7, CAL-02), with no console error or CSP violation", async ({ page }) => {
   const problems = await watch(page);
   await open(page, `/events?view=calendar&month=${cal.month}`);
   const chip = page.locator(".twc-cal .twc-e").first();
   await expect(chip).toBeVisible();
   const style = await chip.evaluate((el) => {
     const s = getComputedStyle(el);
-    return { fontSize: s.fontSize, fontWeight: s.fontWeight, whiteSpace: s.whiteSpace, display: s.display, overflow: s.overflow };
+    const title = getComputedStyle(el.querySelector(".twc-e__title")!);
+    return { fontSize: s.fontSize, fontWeight: s.fontWeight, display: s.display, overflow: s.overflow, clamp: title.webkitLineClamp, titleOverflow: title.overflow };
   });
-  expect(style).toEqual({ fontSize: "11px", fontWeight: "600", whiteSpace: "nowrap", display: "flex", overflow: "hidden" });
+  expect(style).toEqual({ fontSize: "11px", fontWeight: "600", display: "flex", overflow: "hidden", clamp: "2", titleOverflow: "hidden" });
+  // The stand-in Cal's first event has a title long enough to wrap: two lines (11px at 1.3, 3px padding), never three.
   const box = (await chip.boundingBox())!;
-  expect(box.height).toBeLessThan(24);
+  expect(box.height).toBeGreaterThan(24);
+  expect(box.height).toBeLessThan(40);
+  expect(await chip.getAttribute("title")).toMatch(/Supper club with a title long enough to be cut short on its chip$/);
   expect(problems).toEqual([]);
 });
 

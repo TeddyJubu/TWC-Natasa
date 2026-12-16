@@ -13,6 +13,10 @@ vi.mock("@tanstack/react-router", async (orig) => ({
   useRouter: () => router,
 }));
 
+vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/notifications/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+
 import { ErrorPage, NotFound, NotFoundPage } from "@/app/layout/StatusPages";
 import { rememberPreview } from "@/app/site-preview";
 
@@ -55,7 +59,7 @@ describe("NotFound for someone signed in (TWCN-21, MEM-9)", () => {
     window.history.replaceState(null, "", "/events/inner-circle");
     try {
       renderWithQueries(<NotFoundPage returnTo="/members/simone-brooks-7" />, signedIn);
-      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("We couldn’t find that page.");
+      expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("We couldn’t find that page.");
       const nav = screen.getByRole("navigation", { name: "Try instead" });
       await within(nav).findByRole("link", { name: "Back to your account" });
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Events", "/events"], ["Back to your account", "/account"]]);
@@ -82,6 +86,58 @@ describe("NotFound for someone signed in (TWCN-21, MEM-9)", () => {
       window.history.replaceState(null, "", "/");
     }
   });
+});
+
+describe("NotFound under a signed-in address (UX audit GLB-02)", () => {
+  const member: [readonly unknown[], unknown][] = [
+    [["viewer"], { signedIn: true, member: true, admin: false, declined: false }],
+    [["session"], { id: "u1", name: "Rosa Diaz", email: "rosa@x.test" }],
+    [["profile", "u1"], { profile: { full_name: "Rosa Diaz", status: "approved", catalogue_number: 11 }, hasApplication: true }],
+  ];
+  const at = async (path: string, run: () => Promise<void>) => {
+    window.history.replaceState(null, "", path);
+    try { await run(); } finally { window.history.replaceState(null, "", "/"); }
+  };
+
+  it("signed in, keeps her member frame: its header, her account menu and the footer, with the same words and her way back", () => at("/account/does-not-exist", async () => {
+    renderWithQueries(<NotFound />, member);
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("We couldn’t find that page.");
+    expect(screen.getByRole("navigation", { name: "Members" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Rosa Diaz/ })).toBeTruthy();
+    expect(within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Back to your account" }).getAttribute("href")).toBe("/account");
+    const mains = screen.getAllByRole("main");
+    expect(mains).toHaveLength(1);
+    expect(mains[0].id).toBe("main");
+    expect(screen.getByRole("navigation", { name: "Footer" })).toBeTruthy();
+  }));
+
+  it("signed in on any address, a public one too, gets the member frame", () => at("/no-such-page", async () => {
+    renderWithQueries(<NotFound />, member);
+    await screen.findByRole("heading", { level: 1 });
+    // AirShell is told no page of its own, so it marks none of its links (the router may still mark the one an address
+    // sits under, as My profile for /account/…).
+    expect(within(screen.getByRole("navigation", { name: "Members" })).queryAllByRole("link").filter((a) => a.getAttribute("aria-current"))).toEqual([]);
+  }));
+
+  it("signed out, gets the public 404, its header and Log in", () => at("/account/does-not-exist", async () => {
+    renderWithQueries(<NotFound />, [[["viewer"], { signedIn: false, member: false, admin: false, declined: false }]]);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("We couldn’t find that page.");
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Members" })).toBeNull();
+    expect(within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Log in" })).toBeTruthy();
+  }));
+
+  it("while nobody knows yet who is looking, a signed-in address shows the member frame's loading line, never the public header", () => at("/account/does-not-exist", async () => {
+    renderWithQueries(<NotFound />);
+    expect(screen.getByRole("status").textContent).toBe("Loading…");
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.getByRole("navigation", { name: "Members" })).toBeTruthy();
+    cleanup();
+    window.history.replaceState(null, "", "/no-such-page");
+    renderWithQueries(<NotFound />);
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+  }));
 });
 
 describe("NotFoundPage returnTo (a member's page)", () => {
