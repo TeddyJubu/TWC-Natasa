@@ -128,9 +128,11 @@ describe("NotFound under a signed-in address (UX audit GLB-02)", () => {
     expect(within(screen.getByRole("navigation", { name: "Try instead" })).getByRole("link", { name: "Log in" })).toBeTruthy();
   }));
 
-  it("while nobody knows yet who is looking, a signed-in address shows the member frame's loading line, never the public header", () => at("/account/does-not-exist", async () => {
-    renderWithQueries(<NotFound />);
-    expect(screen.getByRole("status").textContent).toBe("Loading…");
+  it("while nobody knows yet who is looking, a signed-in address shows the member frame saying the page is missing, never the public header", () => at("/account/does-not-exist", async () => {
+    const { container } = renderWithQueries(<NotFound />);
+    // What the server's HTML says too, so without JavaScript she still reads that the page is missing.
+    expect(screen.getByRole("status").textContent).toBe("We couldn’t find that page.");
+    expect(container.querySelector("noscript")).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
     expect(screen.getByRole("navigation", { name: "Members" })).toBeTruthy();
     cleanup();

@@ -109,8 +109,10 @@ export function NotFoundPage({ returnTo }: { returnTo?: string }) {
       </nav>
     </>
   );
-  if (signedIn) return <React.Suspense fallback={<MemberFrame />}><MemberNotFound {...words}>{acts}</MemberNotFound></React.Suspense>;
-  if (!known && isSignedInPage(pathname)) return <MemberFrame />;
+  // The frame's line says what is already known, that the page is missing: without JavaScript it is what stays (under
+  // the frame's links home, to the feed, the calendar and her profile, and the 404 status).
+  if (signedIn) return <React.Suspense fallback={<MemberFrame label={words.title} />}><MemberNotFound {...words}>{acts}</MemberNotFound></React.Suspense>;
+  if (!known && isSignedInPage(pathname)) return <MemberFrame label={words.title} />;
   return <StatusPage {...words}>{acts}</StatusPage>;
 }
 
