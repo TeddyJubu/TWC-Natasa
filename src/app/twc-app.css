@@ -173,6 +173,9 @@
 
 /* Where you belong: the neighborhood map in a 1.5px ink frame, and the home-post column */
 .air-where { display: grid; gap: 24px; }
+/* Its neighborhood picker, open in the card while she edits (owner's decision, 2026-12-16): Cancel at the label's end. */
+.air-where-pick { max-width: 420px; margin-bottom: 24px; }
+.air-where-pick:last-child { margin-bottom: 0; }
 .air-map { position: relative; isolation: isolate; height: 340px; overflow: hidden; border: 1.5px solid var(--bl-air-navy); background: var(--color-sb-map-water); }
 .air-map:fullscreen { height: 100%; border: 0; }
 .air-map-canvas { position: absolute; inset: 0; filter: grayscale(1) brightness(1.04) contrast(0.9); }

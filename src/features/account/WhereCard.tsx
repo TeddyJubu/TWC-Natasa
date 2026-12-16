@@ -1,18 +1,24 @@
+import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { cn, formatCatalogueNumber, initials } from "@/index";
-import { EditButton, Empty, Icon, Img, Section, TextButton } from "@/ui";
+import { EditButton, Empty, Field, Icon, Img, Section, Select, TextButton } from "@/ui";
 import type { Neighborhood } from "@/features/neighborhoods/queries";
+import { pickerNames } from "@/features/neighborhoods/options";
 import { PLACES, formatCoords } from "@/features/neighborhoods/places";
 import { areaOfPlace } from "@/features/applications/schema";
 import { eventsQuery } from "@/features/events/queries";
 import { introsQuery } from "@/features/members/queries";
-import type { ProfileEditor } from "./helpers";
+import { PROFILE_FORM, WHERE_PICKER_ID, editButtonId, type ProfileEditor } from "./helpers";
 import { NeighborhoodMap } from "./NeighborhoodMap";
+
+/** How much of the window's foot the sticky save bar (and its shadow) takes. */
+const SAVE_BAR_ROOM = 140;
 
 /**
  * Her pin on the collective's map: the neighborhood's centre (never an address), its post (ZIP, nearest stop), where
- * it gathers and how many listed neighbors live there. Shows what is saved; Edit opens the Directory card's neighborhood
- * picker, the one place it is chosen. Rows whose facts we don't have are dropped.
+ * it gathers and how many listed neighbors live there. Shows what is saved; Edit opens the neighborhood picker here, in
+ * the card (owner's decision, 2026-12-16), into the page's one draft: the Directory card's select is the same field, so
+ * the two never disagree, and the save bar saves it. Rows whose facts we don't have are dropped.
  */
 export function WhereCard({ editor, userId, hood, approved, avatar, hoodList }: {
   editor: ProfileEditor; userId: string; hood: string | null; approved: boolean; avatar?: string; hoodList: Neighborhood[];
@@ -28,24 +34,40 @@ export function WhereCard({ editor, userId, hood, approved, avatar, hoodList }: 
   // Introductions return at most four, so four means "four or more".
   const near = intros?.filter((m) => m.neighborhood === hood).length;
   const neighbors = near === undefined ? null : near === 0 ? "Just you, for now" : near >= 4 ? "4+ neighbors" : `${near} neighbor${near === 1 ? "" : "s"}`;
-  const edit = <EditButton card="neighborhood" editing={false} onClick={() => editor.add("directory", "neighborhood")} />;
   const work = [card.business, card.specialty].filter((s) => s.trim()).join(" · ");
+  const editing = editor.isEditing("where");
+  // Opening lands focus on the picker; Done and Cancel hand it back to Edit. `before` is her choice as the picker opened.
+  const [focus, setFocus] = React.useState<"picker" | "edit" | null>(null);
+  const before = React.useRef(card.neighborhood);
+  React.useLayoutEffect(() => {
+    if (!focus) return;
+    const el = document.getElementById(focus === "picker" ? WHERE_PICKER_ID : editButtonId("where"));
+    el?.focus();
+    // Opened low on the screen, the picker would sit under the save bar her choice brings up: bring it up to the middle.
+    if (focus === "picker" && el && el.getBoundingClientRect().bottom > window.innerHeight - SAVE_BAR_ROOM) el.scrollIntoView?.({ block: "center" });
+    setFocus(null);
+  }, [focus]);
+  const open = () => { before.current = card.neighborhood; if (!editing) editor.toggle("where"); setFocus("picker"); };
+  const close = () => { if (editor.isEditing("where")) editor.toggle("where"); setFocus("edit"); };
+  const cancel = () => { if (card.neighborhood !== before.current) editor.set({ neighborhood: before.current }); close(); };
+  const edit = <EditButton id={editButtonId("where")} card="where you belong" editing={editing} onClick={editing ? close : open} />;
+  const picker = editing && <Picker editor={editor} hood={hood} hoodList={hoodList} onCancel={cancel} />;
 
   if (!hood) {
     return (
       <Section id="where" title="Where you belong" subtitle="Your pin on the collective’s map of neighbors" action={edit}>
-        <Empty
-          icon="map-pin" title="No neighborhood yet"
-          action={<TextButton look="tool" onClick={() => editor.add("directory", "neighborhood")}>Choose your neighborhood</TextButton>}
-        >
-          {card.status === "declined" ? "Choose yours and your pin goes on the map." : "Choose yours and your pin goes on the map, next to the neighbors you’ll meet first."}
-        </Empty>
+        {picker || (
+          <Empty icon="map-pin" title="No neighborhood yet" action={<TextButton look="tool" onClick={open}>Choose your neighborhood</TextButton>}>
+            {card.status === "declined" ? "Choose yours and your pin goes on the map." : "Choose yours and your pin goes on the map, next to the neighbors you’ll meet first."}
+          </Empty>
+        )}
       </Section>
     );
   }
 
   return (
     <Section id="where" title="Where you belong" subtitle="Your pin on the collective’s map of neighbors" action={edit}>
+      {picker}
       <div className={cn("air-where", !place && "air-where--nomap")}>
         {place && (
           <NeighborhoodMap center={place.center} label={hood}>
@@ -84,5 +106,34 @@ export function WhereCard({ editor, userId, hood, approved, avatar, hoodList }: 
         </div>
       </div>
     </Section>
+  );
+}
+
+/**
+ * The neighborhood picker, in the card: the same draft field as the Directory card's select (one value, one save path).
+ * Escape (with its list shut) or Cancel puts back her choice from when it opened.
+ */
+function Picker({ editor, hood, hoodList, onCancel }: { editor: ProfileEditor; hood: string | null; hoodList: Neighborhood[]; onCancel: () => void }) {
+  const chosen = editor.card.neighborhood;
+  // Active neighborhoods, plus hers if an admin has since deactivated it (as the Directory card offers them).
+  const options = pickerNames(hoodList, chosen ?? []);
+  const hint = chosen === hood ? (hood ? "Choose another and your pin moves when you save." : "Your pin goes on the map when you save.")
+    : !chosen ? "Your pin comes off the map when you save." : hood ? `Your pin moves to ${chosen} when you save.` : `Your pin goes on the map in ${chosen} when you save.`;
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (e.key === "Escape" && t.id === WHERE_PICKER_ID && t.getAttribute("aria-expanded") !== "true") { e.preventDefault(); onCancel(); }
+  };
+  return (
+    <div className="air-where-pick" onKeyDown={onKeyDown}>
+      <Field
+        id={WHERE_PICKER_ID} label="Your neighborhood" hint={hint}
+        aside={<TextButton look="tool" className="twc-hit" onClick={onCancel}>Cancel<span className="sr-only"> choosing your neighborhood</span></TextButton>}
+      >
+        <Select form={PROFILE_FORM} value={chosen ?? ""} onValueChange={(next) => editor.set({ neighborhood: next || null })}>
+          <option value="">Choose your neighborhood</option>
+          {options.map((x) => <option key={x}>{x}</option>)}
+        </Select>
+      </Field>
+    </div>
   );
 }

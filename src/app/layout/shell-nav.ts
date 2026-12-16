@@ -8,16 +8,21 @@ export type ShellPage = "/account" | "/admin" | "/admin/forms" | "/admin/forms/e
 /** `members`: a card a declined account doesn't get (/account shows her only the head and Account settings). */
 export type NavItem = { label: string; icon: IconName; to: "/account"; hash?: string; members?: true };
 
-/** /account's cards, in page order. */
+/** /account's cards, in page order: every section the page draws for her (account-route.test.tsx checks each one is there). */
 export const MY_ACCOUNT: NavItem[] = [
   { label: "Profile", icon: "circle-user-round", to: "/account", hash: "profile" },
   { label: "Visibility", icon: "eye", to: "/account", hash: "visibility", members: true },
+  { label: "Where you belong", icon: "map-pin", to: "/account", hash: "where", members: true },
   { label: "Directory card", icon: "id-card", to: "/account", hash: "directory-card", members: true },
+  { label: "In your words", icon: "pencil", to: "/account", hash: "words", members: true },
   { label: "Membership", icon: "badge-check", to: "/account", hash: "membership", members: true },
   { label: "Your lexicon", icon: "notebook-pen", to: "/account", hash: "lexicon", members: true },
   { label: "This week’s question", icon: "circle-help", to: "/account", hash: "weekly", members: true },
+  { label: "Your market", icon: "tag", to: "/account", hash: "market", members: true },
   { label: "Headshot session", icon: "camera", to: "/account", hash: "headshot", members: true },
   { label: "Events", icon: "calendar-days", to: "/account", hash: "events", members: true },
+  { label: "Members’ calendar", icon: "calendar", to: "/account", hash: "calendar-feed", members: true },
+  { label: "Introductions", icon: "users", to: "/account", hash: "introductions", members: true },
   { label: "Guestbook", icon: "message-circle", to: "/account", hash: "guestbook", members: true },
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
 ];
@@ -119,7 +124,15 @@ export function useActiveSection(page: ShellPage) {
     const observer = new IntersectionObserver(
       (entries) => {
         if (atEnd()) return setActive(last!.id);
-        for (const e of entries) if (e.isIntersecting) setActive(e.target.id);
+        // Several crossing at once (a jump): the lowest one, the card she arrived at; of two side by side (In your words
+        // and Membership from lg) the first in page order.
+        const hits = entries.filter((e) => e.isIntersecting);
+        const here = hits.reduce<IntersectionObserverEntry | undefined>((a, e) => {
+          if (!a) return e;
+          const lower = e.boundingClientRect.top - a.boundingClientRect.top;
+          return lower > 1 || (lower > -1 && e.target.compareDocumentPosition(a.target) & Node.DOCUMENT_POSITION_FOLLOWING) ? e : a;
+        }, undefined);
+        if (here) setActive(here.target.id);
       },
       { rootMargin: "-25% 0px -65% 0px" },
     );
