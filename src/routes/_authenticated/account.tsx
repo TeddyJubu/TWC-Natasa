@@ -2,7 +2,7 @@ import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { MemberProfile } from "@/index";
-import { Button, FormAlert, Loading, LoadError, Section } from "@/ui";
+import { Button, FormAlert, LoadError, Section } from "@/ui";
 import { AppPage } from "@/app/layout/AppLayout";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useSignOut } from "@/app/layout/sign-out";
@@ -14,6 +14,7 @@ import { AccountHeader } from "@/features/account/AccountHeader";
 import { AccountSettings } from "@/features/account/AccountSettings";
 import { useSettledHash } from "@/features/account/settled-hash";
 import { AirShell } from "@/features/account/AirShell";
+import { MemberFrame } from "@/features/account/MemberFrame";
 import { AdminAccount } from "@/features/account/AdminAccount";
 import { DirectoryCard, MembershipCard, VisibilityCard, WordsCard } from "@/features/account/ProfileCards";
 import { GatheringsList } from "@/features/account/GatheringsList";
@@ -66,7 +67,8 @@ function AccountPage() {
 
   // The viewer too, so an admin never sees the member profile flash up first.
   if (profileState.isPending || viewer.isPending) {
-    return <main id="main" tabIndex={-1} className="app-ground air grid min-h-screen place-items-center outline-none"><Loading>Loading your profile…</Loading></main>;
+    // The frame the server drew, kept, so the header doesn't leave the screen while she loads (GLB-01).
+    return <MemberFrame label="Loading your profile…" />;
   }
 
   // Only when there is nothing to show: a failed background refetch keeps the cached profile (and unsaved edits).

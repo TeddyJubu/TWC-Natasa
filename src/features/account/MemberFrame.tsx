@@ -1,0 +1,74 @@
+// What a signed-in page is until it has its data (UX audit GLB-01): the `_authenticated` layout's pendingComponent, so
+// the server's HTML draws it (an `ssr: false` route's fallback) and the browser keeps it until the session is known.
+// AirShell's frame as it first draws, before anyone is known: the ground, the lockup, the links every account has
+// (Directory and Rooms wait for the viewer, as in AirShell), a blank bell and a blank avatar the size of hers, a loading
+// line in <main>, and the footer. Nothing here reads the session: the server sends this same frame to everyone, signed
+// in or not, so no name, portrait, flag or count can reach the HTML. An admin page gets only the ground and the line,
+// since its sidebar frame is another shape.
+// Kept light: a pendingComponent stays in the route tree every page loads, so this imports nothing AirShell brings in.
+import { Link, useLocation } from "@tanstack/react-router";
+import { LOCKUP, cn } from "@/index";
+import { Icon, Img, NavLink } from "@/ui";
+import { AppFooter, AppPage } from "@/app/layout/AppLayout";
+import { ring } from "@/app/layout/app-classes";
+
+/** AirShell's links that need no viewer, in its order (member-frame.test.tsx holds them to AirShell's). */
+export const FRAME_NAV = [
+  { to: "/feed", label: "Feed" },
+  { to: "/calendar", label: "Calendar" },
+  { to: "/account", label: "My profile" },
+] as const;
+
+/** The link AirShell marks for this address: the pages that pass AirShell another page's name. */
+const CURRENT: Record<string, string> = { "/zoom": "/calendar", "/my-articles": "/feed", "/account/billing": "/account" };
+
+const isAdminPath = (pathname: string) => pathname === "/admin" || pathname.startsWith("/admin/");
+
+/** The one line in <main>, drawn as the page's own loading lines are (`Loading`), but shown at once. */
+function Waiting({ label }: { label: string }) {
+  return (
+    <>
+      <p role="status" className="ui-loading">{label}</p>
+      <noscript><p className="ui-loading">This page needs JavaScript. Turn it on, then reload.</p></noscript>
+    </>
+  );
+}
+
+/** `label` is the loading line: a page that waits on its own data after the session says what it waits for. */
+export function MemberFrame({ label = "Loading…" }: { label?: string }) {
+  const { pathname } = useLocation();
+  if (isAdminPath(pathname)) {
+    return (
+      <AppPage trail={false}>
+        <div className="app-ground air min-h-screen">
+          <main id="main" tabIndex={-1} className="air-sec border-t-0 outline-none"><Waiting label={label} /></main>
+        </div>
+      </AppPage>
+    );
+  }
+  const current = CURRENT[pathname] ?? pathname;
+  return (
+    <AppPage trail={false}>
+      <div className="app-ground air min-h-screen">
+        <header className="air-top">
+          <Link to="/" aria-label="The Women’s Collective home" className={cn("air-brand", ring)}>
+            <Img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" />
+          </Link>
+          <nav aria-label="Members" className="air-nav">
+            {FRAME_NAV.map((l) => <NavLink key={l.to} to={l.to} current={l.to === current}>{l.label}</NavLink>)}
+          </nav>
+          {/* The bell and her avatar's places, empty until the page knows her. */}
+          <div aria-hidden className="air-acts">
+            <span className="air-bell"><Icon name="bell" className="size-5" /></span>
+            <span className="air-me-btn"><span className="ui-avatar ui-avatar--lg ui-avatar--stone" /></span>
+          </div>
+        </header>
+        {/* A screen tall, so the footer starts below the fold and nothing it holds moves when the page arrives. */}
+        <main id="main" tabIndex={-1} className="min-h-svh outline-none">
+          <section className="air-sec"><Waiting label={label} /></section>
+        </main>
+        <AppFooter />
+      </div>
+    </AppPage>
+  );
+}

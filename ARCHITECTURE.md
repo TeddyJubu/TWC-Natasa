@@ -190,7 +190,7 @@ src/
 flowchart TB
   root["__root — providers only<br/>(QueryClient, auth listener lazy-loaded)"]
   root --> pub["Public · SSR"]
-  root --> authed["_authenticated · ssr:false<br/>beforeLoad: session required → /auth"]
+  root --> authed["_authenticated · ssr:false<br/>beforeLoad: session required → /auth<br/>server HTML: MemberFrame, the same for everyone"]
   root --> show["Showcase · noindex<br/>/colors /typography /components"]
   pub --> home["/ — marketing + public-profile gallery"]
   pub --> members["/members — public profiles for visitors,<br/>full directory for approved members"]
@@ -204,6 +204,7 @@ flowchart TB
 - `/members` stays a public route with two audiences (§2.10):
   - visitors and pending members see only public profiles, plus "Sign in to see the full directory";
   - approved members see every listed member.
+- `_authenticated` is drawn only in the browser. Its `pendingComponent`, `MemberFrame` (`src/features/account/MemberFrame.tsx`), is what the server sends instead and the browser keeps until the session is known: the member header as AirShell first draws it, a loading line in `<main>` and the footer (an `/admin` address gets only the ground and the line). It reads no session, so no member's data reaches the HTML (UX audit GLB-01; `test-built/server.test.ts` "a signed-in page's first paint").
 - The `_admin` route guard is only for user experience; the actual security is the `is_admin()` checks in the database.
 - Keep `/` server-rendered. Its gallery reads only public profiles.
 
