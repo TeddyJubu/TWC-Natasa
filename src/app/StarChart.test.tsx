@@ -42,22 +42,37 @@ describe("StarChart", () => {
     }
   });
 
-  it("with nobody to show: hubs, route, names and legend only on a live constellation, no spark, tie, count or open seat", () => {
+  it("links each neighborhood to its nearest, so the route never zig-zags across the chart", () => {
+    const { hubs, links } = chartOf("SB", SB.hoods, false, []);
+    const at = (x: number, y: number) => hubs.find((h) => h.x === x && h.y === y)!.name;
+    expect(links.map(([a, b, c, d]) => `${at(a, b)} – ${at(c, d)}`)).toEqual(["DUMBO – Boerum Hill", "Boerum Hill – Fort Greene", "DUMBO – Brooklyn Heights", "Brooklyn Heights – Cobble Hill",
+      "Cobble Hill – Carroll Gardens", "Carroll Gardens – Red Hook", "Boerum Hill – Park Slope", "Park Slope – Prospect Heights", "Prospect Heights – Clinton Hill"]);
+  });
+
+  it("no open seat is drawn over a neighborhood's star", () => {
+    for (const c of CONSTELLATIONS.filter((x) => !x.live)) {
+      const { hubs } = chartOf(c.short, c.hoods, false, []);
+      for (const h of hubs) for (const o of hubs) expect(Math.hypot(h.seat!.x - o.x, h.seat!.y - o.y), `${h.name} seat, ${o.name}`).toBeGreaterThanOrEqual(26);
+    }
+  });
+
+  it("with nobody to show: hubs, route and names only on a live constellation, no spark, tie, count or open seat", () => {
     const svg = chart(NB);
     expect(svg.querySelectorAll(".sc-mem, .sc-tie, .sc-open, .sc-pick")).toHaveLength(0);
-    expect(subs(svg)).toEqual(["★ neighborhood · ✦ member"]);
+    expect(subs(svg)).toEqual([]); // what the stars mean is the band's key (canvas-pages.test.tsx)
     expect(svg.getAttribute("aria-label")).toBe("North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick");
   });
 
   it("a constellation not yet live draws an open seat in each neighborhood without a member, tied to its hub", () => {
     const svg = chart(SB);
     expect([...svg.querySelectorAll("path.sc-open title")].map((t) => t.textContent)).toEqual(
-      ["Red Hook", "Carroll Gardens", "Cobble Hill", "Boerum Hill", "Park Slope"].map((h) => `Open seat in ${h}: ambassador wanted`));
-    expect(svg.querySelectorAll("line.sc-tie")).toHaveLength(5);
-    expect(subs(svg)).toEqual([...Array(5).fill("Your star here"), "★ neighborhood · ✦ member · ☆ open seat"]);
+      ["DUMBO", "Brooklyn Heights", "Fort Greene", "Clinton Hill", "Cobble Hill", "Boerum Hill", "Prospect Heights", "Carroll Gardens", "Park Slope", "Red Hook"]
+        .map((h) => `Open seat in ${h}: your star here`));
+    expect(svg.querySelectorAll("line.sc-tie")).toHaveLength(10);
+    expect(subs(svg)).toEqual(Array(10).fill("Your star here"));
     // One member there: her neighborhood has her star and count instead.
     const one = chart(SB, [{ id: "sb-01", name: "Test Person", hood: "Park Slope", card: true }]);
-    expect(one.querySelectorAll("path.sc-open")).toHaveLength(4);
+    expect(one.querySelectorAll("path.sc-open")).toHaveLength(9);
     expect(subs(one)).toContain("1 member");
   });
 
@@ -80,7 +95,7 @@ describe("StarChart", () => {
     expect(svg.querySelectorAll("path.sc-mem.sc-named")).toHaveLength(5);
     expect(svg.querySelectorAll("line.sc-tie")).toHaveLength(5); // a spanning tree: one tie per spark
     expect(svg.querySelectorAll("path.sc-open")).toHaveLength(0); // live: Bushwick keeps just its hub
-    expect(subs(svg)).toEqual(["3 members", "2 members", "★ neighborhood · ✦ member"]);
+    expect(subs(svg)).toEqual(["3 members", "2 members"]);
     expect(svg.getAttribute("aria-label")).toBe("North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick, 5 members");
     expect([...svg.querySelectorAll("g.sc-pick title")].map((t) => t.textContent)).toEqual(
       ["Test Person 1, Greenpoint", "Test Person 2, Greenpoint", "Test Person 4, Greenpoint", "Test Person 3, Williamsburg", "Test Person 5, Williamsburg"]);

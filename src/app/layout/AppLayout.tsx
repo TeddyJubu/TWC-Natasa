@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcSet } from "@/index";
 import { viewerQuery } from "@/features/members/queries";
 import { previewOn } from "@/app/site-preview";
+import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { INSTAGRAM } from "@/app/social";
 import { ButtonAnchor, ButtonLink, Img, NavAnchor, NavLink, SkipLink } from "@/ui";
 import { JoinButton } from "./twc";
@@ -191,10 +192,8 @@ const FOOTER: SiteLink[] = [
   { label: "Contact", to: "/contact" },
 ];
 
-const CONSTELLATIONS = ["North Brooklyn", "Western Queens", "Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"];
-
 /** Site footer, the canvas's `.twc-footer`: a giant "find your people." over four Plex Mono columns (the serif wordmark
- *  with the club's Instagram accounts under it, opening in a new tab, the five constellations, the Collective's pages, the small print). No legal links until the pages exist again
+ *  with the club's Instagram accounts under it, opening in a new tab, the five constellations by their full names, the Collective's pages, the small print). No legal links until the pages exist again
  *  (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns become one aligned two-column list (twc.css).
  *  The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
  *  PIN, its links load from the server while the PIN is on: a router Link would draw the unpublished site in the
@@ -220,8 +219,8 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
         </div>
         <div className="twc-footer__cons">
           <p className="twc-footer__label">Constellations</p>
-          <p>{link("/constellations", CONSTELLATIONS.map((name, i) => (
-            <React.Fragment key={name}>{i > 0 && " "}<span>{name}{i < CONSTELLATIONS.length - 1 && <span className="twc-footer__dot"> ·</span>}</span></React.Fragment>
+          <p>{link("/constellations", CONSTELLATIONS.map(({ full }, i) => (
+            <React.Fragment key={full}>{i > 0 && " "}<span>{full}{i < CONSTELLATIONS.length - 1 && <span className="twc-footer__dot"> ·</span>}</span></React.Fragment>
           )))}</p>
         </div>
         <div>

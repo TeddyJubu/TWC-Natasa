@@ -279,7 +279,7 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
   });
 
   it("the home page's colour fields carry ink, and their labels are ink rather than muted", () => {
-    const home = readFileSync(`${process.cwd()}/src/routes/index.tsx`, "utf8") + readFileSync(`${process.cwd()}/src/app/canvas/Experiences.tsx`, "utf8");
+    const home = readFileSync(`${process.cwd()}/src/routes/index.tsx`, "utf8") + ["Experiences", "Duo", "EventOffers"].map((f) => readFileSync(`${process.cwd()}/src/app/canvas/${f}.tsx`, "utf8")).join("\n");
     const sections = readFileSync(`${process.cwd()}/src/app/twc-sections.css`, "utf8");
     const homeCss = readFileSync(`${process.cwd()}/src/app/twc-home.css`, "utf8") + readFileSync(`${process.cwd()}/src/app/canvas/constellations.ts`, "utf8");
     // Bands, experience tiles and the panels: ink on each; the incubator tile is paper on cobalt.

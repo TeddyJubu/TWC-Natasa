@@ -16,6 +16,8 @@ describe("constellationOfZip", () => {
     expect(constellationOfZip("11222")).toEqual({ kind: "in", zip: "11222", con: "nb", share: 1 });
     expect(constellationOfZip("11106")).toMatchObject({ kind: "in", con: "wq" });
     expect(constellationOfZip("11231")).toMatchObject({ kind: "in", con: "sb" });
+    for (const zip of ["11201", "11205", "11215", "11217", "11238"]) // Brownstone Brooklyn with Fort Greene, Clinton Hill and Prospect Heights
+      expect(constellationOfZip(zip), zip).toMatchObject({ kind: "in", con: "sb" });
     expect(constellationOfZip("10023")).toMatchObject({ kind: "in", con: "uptown" });
     expect(constellationOfZip("10014")).toMatchObject({ kind: "in", con: "downtown" });
   });

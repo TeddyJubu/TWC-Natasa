@@ -1,5 +1,6 @@
 // Monday Highlights (Tiers spec §2, Lexicon spec §6; task SYE-84): the shapes the admin picker reads. The site records
-// each Monday's pick and shows an admin the facts she stored; it sends nothing and shows nothing to members or visitors.
+// each Monday's pick and shows an admin the facts she stored; members see one thing of it, "Featured this week" on her
+// card that week (lexiconDirectory), visitors nothing, and nothing is sent.
 import type { ConId, ProfileStar, Visibility } from "@/features/lexicon/prompts";
 
 /** Months after which a Business member with no pick is overdue her yearly spotlight (Tiers §2, Business). */

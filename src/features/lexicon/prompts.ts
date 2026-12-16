@@ -162,6 +162,10 @@ export type LexiconCard = {
   back: { answers: AnswerView[]; lookingFor?: string; promotion?: string };
   /** The Guest tier's basic card (§8: photo, name, business): no back, no Currently. */
   basic?: true;
+  /** The directory's cards only: her specialty, which the search reads and no card draws. */
+  specialty?: string;
+  /** The directory's cards only: she is this week's Monday Highlights pick ("Featured this week"). */
+  featured?: true;
 };
 
 export type ProfileTab = { id: TabId; label: string; answers: AnswerView[] };

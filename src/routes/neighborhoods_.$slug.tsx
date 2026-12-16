@@ -134,7 +134,7 @@ function Hero({ hood }: { hood: Neighborhood }) {
   );
 }
 
-/** Whether her constellation is still looking for its ambassadors (the canvas's status, "Ambassador wanted"). */
+/** Whether her constellation is still looking for its ambassadors: its status says "Ambassador wanted" (none does since 2026-12-16). */
 const seatOpen = (hood: string) => {
   const con = conOf(hood);
   const name = con && CONS.find((c) => c.id === con)?.name;

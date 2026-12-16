@@ -34,6 +34,11 @@
 /* Values / gives as stepped cards: the card body under its condensed title */
 .twc-cards--values .twc-card p { margin: 18px 0 0; font-size: 15px; line-height: 1.5; }
 
+/* ---- The invite at the foot of /constellations (the prototype's .dir-invite); the last band's edge is its rule ---- */
+.twc-invite { display: grid; justify-items: center; gap: 16px; padding: 80px max(5vw, 16px); text-align: center; }
+.twc-invite h2 { max-width: 18ch; margin: 0; text-wrap: balance; }
+.twc-invite p { max-width: 46ch; margin: 0; font-size: 17px; }
+
 /* ---- A full-width colour panel closing a page (canvas .twc-panel, one across) ---- */
 .twc-panel--wide { min-height: 0; }
 .twc-panel--wide .twc-panel__acts { display: flex; flex-wrap: wrap; gap: 10px; }

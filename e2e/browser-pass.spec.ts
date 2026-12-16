@@ -57,6 +57,15 @@ async function open(page: Page, path: string) {
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
+test("a button that says what it is doing keeps its arrow beside its words (Sign me up)", async ({ page }) => {
+  await open(page, "/");
+  const button = page.getByRole("button", { name: "Sign me up" });
+  await button.scrollIntoViewIfNeeded();
+  const [box, arrow] = [await button.boundingBox(), await button.locator("svg").boundingBox()];
+  expect(Math.abs(box!.y + box!.height / 2 - (arrow!.y + arrow!.height / 2))).toBeLessThan(3);
+  expect(arrow!.x).toBeGreaterThan(box!.x + box!.width / 2);
+});
+
 test("the home page draws with no console error or CSP violation, and its scroll-padding is the sticky header's height (C-8)", async ({ page }) => {
   const problems = await watch(page);
   await open(page, "/");
@@ -121,7 +130,7 @@ test("on a phone the link row opens on the current page's link, and scrolls to i
   }
 });
 
-test("on a 320px phone the footer is two aligned columns, each link a 44px target and no name split", async ({ page }) => {
+test("on a 320px phone the footer is two aligned columns, each link a 44px target and each full name on two lines", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await open(page, "/faq");
   const footer = await page.locator(".twc-footer").evaluate((el) => {
@@ -133,7 +142,7 @@ test("on a 320px phone the footer is two aligned columns, each link a 44px targe
       pageFits: document.documentElement.scrollWidth <= window.innerWidth,
     };
   });
-  expect(footer).toEqual({ columns: 2, small: 0, names: [22, 22, 22, 22, 22], pageFits: true });
+  expect(footer).toEqual({ columns: 2, small: 0, names: [36, 36, 36, 36, 36], pageFits: true });
 });
 
 // The experience tiles are 3:4.1 until their words need more; the photo or tile beside a taller one used to stay short and

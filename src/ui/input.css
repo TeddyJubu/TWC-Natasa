@@ -62,6 +62,8 @@ input.twc-input[list]:is(:not([type]), [type="text"], [type="search"], [type="em
 
 /* Search: its glass on the left, and its own clear button (the browser's is hidden) that lands as the first letter does. */
 .ui-search .twc-input { padding-inline: 42px var(--ui-control-h); appearance: none; }
+/* Empty, there is nothing to clear: the placeholder takes that room, and ends in an ellipsis where it still can't fit. */
+.ui-search .twc-input:placeholder-shown { padding-inline-end: 16px; text-overflow: ellipsis; }
 .ui-search .twc-input::-webkit-search-cancel-button { display: none; }
 .ui-search .ui-inset__btn { animation: ui-mark-in var(--ui-dur) var(--ui-spring); }
 
