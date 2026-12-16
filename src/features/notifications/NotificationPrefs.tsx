@@ -6,6 +6,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Checkbox, Chip, FieldError, QueryGate, Select } from "@/ui";
 import { errorMessage } from "@/features/account/helpers";
+import { viewerQuery } from "@/features/members/queries";
 import { MondayEmail } from "@/features/weekly/WeeklyQuestion";
 import type { EmailMode } from "./catalogue";
 import { PushBox, PushSettings } from "./PushSettings";
@@ -52,10 +53,20 @@ const NEWSLETTER = {
   none: "You aren’t on the club’s newsletter list. It has its own sign-up and consent.",
 } as const;
 
+/**
+ * Skeleton rows (72px each) as tall as the groups that come, so nothing below moves when they land (SET-01): before she
+ * is a member three required groups and the newsletter; a member's six groups, the Monday email and the newsletter; an
+ * admin's own groups under those.
+ */
+const skeletonRows = (viewer: { member?: boolean; admin?: boolean; secondFactor?: unknown } | undefined) =>
+  viewer?.admin || viewer?.secondFactor !== undefined ? 19 : viewer?.member ? 11 : 7;
+
 export function NotificationPrefs() {
   const view = useQuery(notificationsQuery);
+  // Read already by the page's frame; only sizes the wait.
+  const viewer = useQuery(viewerQuery).data;
   return (
-    <QueryGate query={view} what="your notification settings" problem={view.isError ? errorMessage(view.error) : undefined}>
+    <QueryGate query={view} what="your notification settings" rows={skeletonRows(viewer)} problem={view.isError ? errorMessage(view.error) : undefined}>
       {(v) => <Prefs v={v} />}
     </QueryGate>
   );

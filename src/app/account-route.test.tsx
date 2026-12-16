@@ -890,10 +890,69 @@ describe("/account", () => {
       expect(where().textContent).not.toContain("Queens");
     });
 
-    it("without a neighborhood, offers to choose one in the directory card's picker", () => {
+    // ACC-08 (owner's decision, 2026-12-16): the picker opens in this card, never the Directory card below it.
+    const picker = () => within(where()).getByRole("combobox", { name: "Your neighborhood" });
+    const whereEdit = () => within(where()).getByRole("button", { name: /where you belong/ });
+
+    it("without a neighborhood, opens its own picker in the card, focused, and leaves the Directory card closed", () => {
       renderAccount({ neighborhood: null });
       fireEvent.click(within(where()).getByRole("button", { name: "Choose your neighborhood" }));
-      expect(document.activeElement).toBe(screen.getByRole("combobox", { name: /neighborhood/i }));
+      expect(document.activeElement).toBe(picker());
+      expect(whereEdit().textContent).toContain("Done editing");
+      expect(button("Edit directory card").textContent).toContain("Edit");
+      expect(within(screen.getByRole("region", { name: "Directory card" })).queryByRole("combobox")).toBeNull();
+      expect(selectOptions(picker())[0]!.textContent).toBe("Choose your neighborhood");
+    });
+
+    it("Edit opens the picker in the card; a choice goes into the page's one draft and the save bar saves it", async () => {
+      renderAccount({ neighborhood: "Astoria" });
+      expect(whereEdit().textContent).toContain("Edit");
+      fireEvent.click(whereEdit());
+      expect(document.activeElement).toBe(picker());
+      expect(whereEdit().textContent).toContain("Done editing");
+      expect(picker().textContent).toContain("Astoria");
+      expect(noSave()).toBe(true);
+      chooseValue(picker(), "Sunnyside");
+      expect(within(where()).getByText("Your pin moves to Sunnyside when you save.")).toBeTruthy();
+      // One field: the Directory card shows the same draft, and its own select agrees when it opens.
+      expect(within(screen.getByRole("region", { name: "Directory card" })).getByText("Sunnyside")).toBeTruthy();
+      editDirectoryCard();
+      expect(screen.getByRole("combobox", { name: "Neighborhood" }).textContent).toContain("Sunnyside");
+      expect(status()).toBe("Unsaved changes");
+      fake.results = [{ ...base, neighborhood: "Sunnyside" }];
+      fireEvent.click(save());
+      await waitFor(() => expect(fake.calls).toContainEqual(["saveProfileFn", { neighborhood: "Sunnyside" }]));
+      // The card she had open first on the page gets the focus back once Save takes the bar's buttons away.
+      await waitFor(() => expect(document.activeElement).toBe(whereEdit()));
+      expect(within(where()).queryByRole("combobox")).toBeNull();
+    });
+
+    it("Done editing closes the picker, keeps her choice and hands focus back to Edit", () => {
+      renderAccount({ neighborhood: "Astoria" });
+      fireEvent.click(whereEdit());
+      chooseValue(picker(), "Sunnyside");
+      fireEvent.click(whereEdit());
+      expect(within(where()).queryByRole("combobox")).toBeNull();
+      expect(document.activeElement).toBe(whereEdit());
+      expect(whereEdit().textContent).toContain("Edit");
+      expect(status()).toBe("Unsaved changes");
+    });
+
+    it("Cancel, or Escape on the shut picker, puts back her choice from when it opened and hands focus back to Edit", () => {
+      renderAccount({ neighborhood: "Astoria" });
+      fireEvent.click(whereEdit());
+      chooseValue(picker(), "Sunnyside");
+      fireEvent.click(within(where()).getByRole("button", { name: /^Cancel/ }));
+      expect(within(where()).queryByRole("combobox")).toBeNull();
+      expect(document.activeElement).toBe(whereEdit());
+      expect(noSave()).toBe(true);
+      fireEvent.click(whereEdit());
+      chooseValue(picker(), "");
+      expect(within(where()).getByText("Your pin comes off the map when you save.")).toBeTruthy();
+      fireEvent.keyDown(picker(), { key: "Escape" });
+      expect(within(where()).queryByRole("combobox")).toBeNull();
+      expect(document.activeElement).toBe(whereEdit());
+      expect(noSave()).toBe(true);
     });
   });
 
@@ -934,11 +993,13 @@ describe("/account", () => {
       renderAccount();
       fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
       const nav = screen.getByRole("navigation", { name: "My account" });
-      for (const name of ["Home", "Members", "Gatherings", "Introductions", "Admin"]) expect(within(nav).queryByRole("link", { name })).toBeNull();
-      // Every card worth jumping to, in page order (the directory is members-only, so it is the Directory card).
+      for (const name of ["Home", "Members", "Gatherings", "Admin"]) expect(within(nav).queryByRole("link", { name })).toBeNull();
+      // Every card on the page, in page order (NAV-02; the directory is members-only, so it is the Directory card).
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"], ["Your lexicon", "#lexicon"], ["This week’s question", "#weekly"],
-        ["Headshot session", "#headshot"], ["Events", "#events"], ["Guestbook", "#guestbook"], ["Account settings", "#settings"],
+        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Where you belong", "#where"], ["Directory card", "#directory-card"], ["In your words", "#words"],
+        ["Membership", "#membership"], ["Your lexicon", "#lexicon"], ["This week’s question", "#weekly"], ["Your market", "#market"],
+        ["Headshot session", "#headshot"], ["Events", "#events"], ["Members’ calendar", "#calendar-feed"], ["Introductions", "#introductions"],
+        ["Guestbook", "#guestbook"], ["Account settings", "#settings"],
         // Then her notification settings, a page of their own (TWCN-19).
         ["Notifications", "/account/notifications"],
       ]);
@@ -957,6 +1018,34 @@ describe("/account", () => {
       expect(screen.getByText("Member", { selector: ".twc-flag" })).toBeTruthy();
       expect(document.getElementById("events")).toBeTruthy();
       expect(document.getElementById("introductions")).toBeTruthy();
+    });
+
+    // NAV-02: the menu names every part of the page she can jump to, and only those, so the scroll tracker marks the right
+    // one: approved (every card), before approval with and without an application (the members' cards are the rows of
+    // the one Unlocks panel, each carrying its card's anchor) and declined (the head and Account settings).
+    it.each([
+      ["an approved member", {}, false, ["unlocks"]],
+      ["a member waiting for approval who hasn't applied", { status: "pending", catalogue_number: null }, false, []],
+      ["a member waiting for approval who has applied", { status: "pending", catalogue_number: null }, true, []],
+      ["a declined account", { status: "declined", catalogue_number: null }, true, ["unlocks"]],
+    ] as [string, Partial<Profile>, boolean, string[]][])("names every part of the page for %s, each one there, in page order", async (_who, over, applied, absent) => {
+      const profile = { ...base, ...over };
+      renderAccount(over, [], [], false, [[["profile", "u1"], { profile, avatarUrl: undefined, hasApplication: applied }]]);
+      fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
+      const nav = screen.getByRole("navigation", { name: "My account" });
+      const anchors = within(nav).getAllByRole("link").map((a) => a.getAttribute("href")!).filter((h) => h.startsWith("#")).map((h) => h.slice(1));
+      // The cards that load on their own (the Lexicon, the market) are drawn once their reads land.
+      await waitFor(() => expect(anchors.filter((id) => !document.getElementById(id))).toEqual([]));
+      const main = screen.getByRole("main");
+      expect([...main.querySelectorAll("[id]")].map((el) => el.id).filter((id) => anchors.includes(id))).toEqual(anchors);
+      // Every card on the page is in the menu; the Unlocks panel is reached through its rows' anchors.
+      const sections = [...main.querySelectorAll("section[id]")].map((el) => el.id).filter((id) => id !== "youre-in" && id !== "unlocks");
+      expect(sections.filter((id) => !anchors.includes(id))).toEqual([]);
+      for (const id of absent) expect(document.getElementById(id)).toBeNull();
+      if (over.status === "pending") {
+        const panel = document.getElementById("unlocks")!;
+        for (const id of ["weekly", "market", "headshot", "events", "calendar-feed", "introductions", "guestbook"]) expect(panel.contains(document.getElementById(id))).toBe(true);
+      }
     });
 
     it("on phones each member header link is a 44px tap target (A7)", () => {
