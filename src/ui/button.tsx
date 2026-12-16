@@ -42,7 +42,7 @@ export function Button({ variant, size, busy, busyLabel, done, className, onClic
       onClick={busy ? (e) => e.preventDefault() : onClick}
     >
       {busy ? <span className="ui-mark"><Spinner /></span> : done && <span className="ui-mark"><Tick /></span>}
-      {alt === undefined ? label : <span className="ui-btn-label" data-alt={alt} data-busy={busy || undefined}>{label}</span>}
+      {alt === undefined ? label : <span className="ui-btn-label" data-alt={alt} data-busy={busy || undefined}><span>{label}</span></span>}
     </button>
   );
 }
