@@ -4,7 +4,7 @@
 .ui-disc { flex: none; width: 14px; height: 14px; color: var(--color-sb-muted); transition: rotate var(--ui-dur) var(--ui-spring); }
 .ui-disc--quarter { rotate: -90deg; }
 :is([open] > summary, [aria-expanded="true"]) .ui-disc { rotate: 180deg; }
-:is([open] > summary, [aria-expanded="true"]) .ui-disc--quarter { rotate: 0deg; }
+:is([open] > summary, [aria-expanded="true"]) .ui-disc--quarter, .ui-details--fold[data-open] > .ui-fold__row > .ui-disc { rotate: 0deg; }
 /* A drawn +, not a letter: its two strokes cross exactly in the middle, so it turns on its own centre. */
 .ui-disc--plus { display: inline-block; width: 0.62em; height: 0.62em; color: inherit; background: linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat, linear-gradient(currentColor, currentColor) center / 1.5px 100% no-repeat; }
 :is([open] > summary, [aria-expanded="true"]) .ui-disc--plus { rotate: 45deg; }
@@ -15,17 +15,24 @@
 .ui-details > summary::-webkit-details-marker { display: none; }
 .ui-details > summary:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 /* It opens to its own height while the words fade in, and closes faster. Without ::details-content it just opens. */
-.ui-details::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-press) var(--ui-ease), content-visibility var(--ui-dur-fast) allow-discrete; }
-.ui-details[open]::details-content { block-size: auto; opacity: 1; transition-duration: var(--ui-dur), var(--ui-dur), var(--ui-dur); }
+.ui-details::details-content, .ui-fold__body::details-content { block-size: 0; overflow: clip; opacity: 0; transition: block-size var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-press) var(--ui-ease), content-visibility var(--ui-dur-fast) allow-discrete; }
+.ui-details[open]::details-content, .ui-fold__body[open]::details-content { block-size: auto; opacity: 1; transition-duration: var(--ui-dur), var(--ui-dur), var(--ui-dur); }
 
 /* Inside an admin card */
 .ui-details--tray { border-radius: var(--radius-md, 6px); background: var(--ui-tint); }
 .ui-details--tray > summary { gap: 6px; padding: 0 14px; border-radius: inherit; color: var(--color-sb-ink); font-size: 14px; font-weight: 500; }
 .ui-details--tray > summary > .ui-disc { width: 13px; height: 13px; }
 
-/* A section of a form */
-.ui-details--fold > summary { gap: 12px; border-radius: 2px; }
-.ui-details--fold > summary > .ui-disc { width: 15px; height: 15px; }
+/* A section of a form: a heading whose button opens the body. The button's ::after covers the row, so the mark, the
+   words beside the heading and the room between are all its to press, and its ring goes round the whole row. */
+.ui-fold__row { position: relative; display: flex; align-items: center; gap: 12px; min-height: var(--ui-control-h); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.ui-fold__row > .ui-disc { width: 15px; height: 15px; }
+.ui-fold__words { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; min-width: 0; }
+.ui-fold__row button { all: unset; cursor: pointer; overflow-wrap: anywhere; }
+.ui-fold__row button::after { content: ""; position: absolute; inset: 0; border-radius: 2px; }
+.ui-fold__row button:focus-visible::after { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+@media (hover: hover) { .ui-fold__row:hover > .ui-disc { color: var(--color-sb-ink); } }
+.ui-fold__body { interpolate-size: allow-keywords; }
 
 /* A line of a ruled list; the list draws the rules */
 .ui-details--row > summary { gap: 14px; transition: background-color var(--ui-dur-fast) var(--ui-ease); }
@@ -55,7 +62,7 @@
   .ui-disc, .ui-details__ring, .ui-details > summary { transition: none; }
   .ui-details__ring { scale: none !important; }
   /* Its full height at once; the words still fade in. */
-  .ui-details::details-content, .ui-details[open]::details-content { transition: opacity var(--ui-dur-fast) linear; }
+  .ui-details::details-content, .ui-details[open]::details-content, .ui-fold__body::details-content, .ui-fold__body[open]::details-content { transition: opacity var(--ui-dur-fast) linear; }
 }
 @media (forced-colors: active) { .ui-disc--plus { forced-color-adjust: none; color: CanvasText; } .ui-details__ring { border: 1px solid; } }
 }

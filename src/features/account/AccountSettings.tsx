@@ -20,11 +20,12 @@ export function AccountSettings({ email }: { email?: string }) {
     <Section id="settings" title="Account settings" subtitle="How you sign in, and your account">
       {/* An admin whose session can't open admin pages yet is sent here from them: this says why (ADM-2). */}
       {(secondFactor === "set-up" || secondFactor === "sign-in-again") && (
-        <Notice icon="shield-check" className="mb-4">
+        <Notice icon="shield-check" className="mb-4 max-w-3xl">
           {secondFactor === "set-up" ? "Admin pages need two-step sign-in. Set it up below." : "Admin pages need a sign-in with your password and the code we email you. Sign in again below."}
         </Notice>
       )}
-      <div className="air-rule">
+      {/* Each label stays near its action: the rows end at 720px, not at the window's edge (ACC-12). */}
+      <div className="air-rule max-w-3xl">
         {email && (
           <div className="air-mrow">
             <span className="air-lbl">Email</span>

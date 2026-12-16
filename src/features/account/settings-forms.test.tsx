@@ -32,3 +32,25 @@ describe("settings forms drawn twice", () => {
     expect(document.getElementById(field.getAttribute("aria-describedby")!.split(" ")[0]!)!.textContent).toContain("Wrong password");
   });
 });
+
+describe("what the settings forms say (UX audit 2026-12-16)", () => {
+  it("states the new password's rule before she submits, on the field's description (ACC-10)", () => {
+    const { container } = render(<PasswordForm busy={false} error={null} onSubmit={noop} onCancel={noop} />);
+    const field = within(container).getByLabelText("New password", { selector: "input" });
+    const said = field.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent).join(" ");
+    expect(said).toMatch(/^At least 8 characters\./);
+    expect(field.getAttribute("minlength")).toBe("8");
+  });
+
+  it("names what outlasts a deletion in plain words, never the tools' own names, in lines short enough to read (ACC-12, ACC-13)", () => {
+    const { container } = render(<DeleteAccountForm hasPassword busy={false} error={null} onSubmit={noop} onCancel={noop} />);
+    const text = container.textContent!;
+    // Owner's decision, 2026-12-16: "plain delete wording"; what is kept and for how long stays word for word.
+    expect(text).toContain("chats with our admin assistant end within 30 days");
+    expect(text).toContain("our event booking system keeps its record of the events you signed up for (your upcoming ones changed to “can’t go”)");
+    expect(text).toContain("our backups keep them for up to 30 days");
+    expect(text).toContain("the admins’ log of their own actions keeps an id, never your name or address");
+    expect(text).not.toMatch(/\bCal\b|assistant’s conversations|events system/);
+    for (const p of container.querySelectorAll("p")) expect(p.className).toMatch(/\bmax-w-prose\b/);
+  });
+});

@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
-import { ArrowButton, Changing, FilterPills, Pager, ShowMore, SideLink, SideNav, Steps, Tab, TabLink, TabLinks, TabList, TabPanel, TabPanels, Tabs, useScrollEnds } from "@/ui";
+import { ArrowButton, Changing, Disclosure, FilterPills, Pager, ShowMore, SideLink, SideNav, Steps, Tab, TabLink, TabLinks, TabList, TabPanel, TabPanels, Tabs, useScrollEnds } from "@/ui";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -138,5 +138,41 @@ describe("ShowMore, Count and Steps", () => {
   it("the steps say which one she is on", () => {
     render(<Steps label="Your application" names={["You", "Work", "Community"]} step={1} />);
     expect(document.querySelectorAll('[aria-current="step"]')).toHaveLength(1);
+  });
+});
+
+// ACC-16: a fold names a section, so its words are a heading a screen reader can list, with the button inside it.
+describe("Disclosure look=\"fold\"", () => {
+  it("is a heading holding a button that says whether it is open, and the row's end describes it", () => {
+    const { container } = render(
+      <Disclosure look="fold" label="My story" headingClassName="font-serif" aside={<span>All members</span>}><p>Her answers.</p></Disclosure>,
+    );
+    const heading = screen.getByRole("heading", { level: 3, name: "My story" });
+    const button = screen.getByRole("button", { name: "My story" });
+    expect(heading.contains(button)).toBe(true);
+    expect(heading.className).toBe("font-serif");
+    expect(container.querySelector("summary h3, summary [role=heading]")).toBeNull();
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById(button.getAttribute("aria-describedby")!)!.textContent).toBe("All members");
+    const body = document.getElementById(button.getAttribute("aria-controls")!) as HTMLDetailsElement;
+    expect(body.tagName).toBe("DETAILS");
+    expect(body.open).toBe(false);
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    expect(body.open).toBe(true);
+    expect(container.querySelector(".ui-details--fold")!.hasAttribute("data-open")).toBe(true);
+    fireEvent.click(button);
+    expect(body.open).toBe(false);
+  });
+
+  it("opens as the page says, takes its level and id, and follows the browser opening it (find in page)", async () => {
+    render(<Disclosure look="fold" open level={2} headingId="group-1" label="Wording"><p>Texts.</p></Disclosure>);
+    const button = screen.getByRole("button", { name: "Wording" });
+    expect(screen.getByRole("heading", { level: 2, name: "Wording" }).id).toBe("group-1");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    const body = document.getElementById(button.getAttribute("aria-controls")!) as HTMLDetailsElement;
+    body.open = false;
+    fireEvent(body, new Event("toggle"));
+    expect(button.getAttribute("aria-expanded")).toBe("false");
   });
 });
