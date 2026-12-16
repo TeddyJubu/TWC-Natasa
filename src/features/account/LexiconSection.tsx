@@ -341,7 +341,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
         : <label htmlFor={fid(id)} className="air-lbl">{label}</label>}
       {body}
       {onPick && (answered || picked) && id !== "looking_for" && v.kind !== "link" && (
-        <Checkbox id={fid(`${id}-pick`)} compact checked={picked} disabled={!picked && !canPick} onChange={onPick} label={`Show on my card${!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}`} />
+        <Checkbox compact checked={picked} id={fid(`${id}-pick`)} disabled={!picked && !canPick} onChange={onPick} label={`Show on my card${!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}`} />
       )}
     </div>
   );
