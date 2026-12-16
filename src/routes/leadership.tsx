@@ -31,12 +31,8 @@ type Seat = { name?: string; role: string; note?: string; held?: boolean; photo?
 type Group = { title: string; note?: string; people: Seat[] };
 const OPEN = (role: string): Seat => ({ role });
 
-/** The teams' titles: each constellation's full name as the owner's prototype writes it (2026-12-16).
- *  Kept here only until `full` lands in src/app/canvas/constellations.ts (another branch adds it): read it from there at the merge. */
-const FULL = {
-  nb: "North Brooklyn Women Collective", wq: "Western Queens Women’s Collective", sb: "Brownstone Brooklyn Women’s Collective",
-  uptown: "Uptown Manhattan Women’s Collective", downtown: "Downtown Manhattan Women’s Collective",
-} as const;
+/** A team's title: its constellation's full name. */
+const full = (short: string) => CONSTELLATIONS.find((c) => c.short === short)!.full;
 
 /** The canvas's teams. Every name comes from the roster (its leads and its founder, with their consent), never from
  *  this public repo; a seat nobody holds is the canvas's open seat. */
@@ -55,11 +51,11 @@ function groups(roster: Roster | undefined): Record<string, Group> {
       : founders.map((f) => ({ name: f.name, role: "Founder & CEO", photo: founderPortrait, note: CONSTELLATIONS.find((c) => c.short === f.constellation)?.name })) },
     council: { title: "Advisory Council", note: "Five to seven experienced women who advise the founder on programs, partners and growth. They give advice; the founder decides. One-year term.",
       people: [OPEN("Council Chair"), OPEN("Council member"), OPEN("Council member"), OPEN("Council member")] },
-    nb: { title: FULL.nb, people: [lead("NB"), OPEN("Programs Lead"), OPEN("Welcome Lead")] },
-    wq: { title: FULL.wq, people: [lead("WQ"), OPEN("Programs Lead"), OPEN("Welcome Lead")] },
-    sb: { title: FULL.sb, people: [lead("SB", { fallback: "Ambassador onboarding" }), OPEN("Programs Lead")] },
-    uptown: { title: FULL.uptown, people: [lead("UP", { taken: true }), OPEN("Programs Lead")] },
-    downtown: { title: FULL.downtown, people: [lead("DT", { taken: true }), OPEN("Programs Lead")] },
+    nb: { title: full("NB"), people: [lead("NB"), OPEN("Programs Lead"), OPEN("Welcome Lead")] },
+    wq: { title: full("WQ"), people: [lead("WQ"), OPEN("Programs Lead"), OPEN("Welcome Lead")] },
+    sb: { title: full("SB"), people: [lead("SB", { fallback: "Ambassador onboarding" }), OPEN("Programs Lead")] },
+    uptown: { title: full("UP"), people: [lead("UP", { taken: true }), OPEN("Programs Lead")] },
+    downtown: { title: full("DT"), people: [lead("DT", { taken: true }), OPEN("Programs Lead")] },
     emeritus: { title: "Emeritus Council", note: "Past leaders who stay connected, mentor new leads and are honored at the Awards.", people: [OPEN("Emeritus")] },
     awards: { title: "Awards Committee", note: "Selects one woman per constellation for the Collective Awards each autumn.", people: [OPEN("Committee Chair"), OPEN("Committee member")] },
   };
