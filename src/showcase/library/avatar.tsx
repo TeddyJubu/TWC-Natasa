@@ -1,7 +1,7 @@
 import { Avatar, Icon, Portrait, Stamp } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 import type { MemberProfile } from "@/index";
-import face from "@/assets/photography/home/xp-panel.webp";
+import face from "@/assets/photography/home/xp-zoom.webp";
 
 const person: MemberProfile = { id: "1", name: "Ada Example", role: "Founder", business: "", neighborhood: "Greenpoint", specialty: "Ceramics", bio: "", lookingFor: "", image: face, catalogueNumber: 7 };
 const people: MemberProfile[] = [

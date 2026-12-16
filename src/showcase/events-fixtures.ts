@@ -1,8 +1,8 @@
 // Showcase only: made-up events, RSVPs and bookings for the Events specimens (src/showcase/library/events-*.tsx), dated
 // from today so "upcoming" and "past" stay true. No member, no club address, no Cal: every person is invented and every
 // address is at example.com. Covers are this repository's own photographs, served from our origin (`coverSrc`).
-import coffee from "@/assets/photography/home/xp-coffee.webp";
-import workshop from "@/assets/photography/home/xp-workshop.webp";
+import coffee from "@/assets/photography/home/tile-coffee-group.webp";
+import workshop from "@/assets/photography/home/tile-group-garden.webp";
 import type { AdminCalEvent, CalEvent, OwnerRsvp, PublicBooking, PublicEventType, WaitlistEntry } from "@/features/cal/types";
 
 const DAY = 86_400_000;

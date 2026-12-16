@@ -1,8 +1,8 @@
 import * as React from "react";
 import { Button, Photo } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
-import coffee from "@/assets/photography/home/xp-coffee.webp";
-import workshop from "@/assets/photography/home/xp-workshop.webp";
+import coffee from "@/assets/photography/home/tile-coffee-group.webp";
+import workshop from "@/assets/photography/home/tile-group-garden.webp";
 
 /** Asked for afresh each time, so the arrival can be seen. */
 function ArriveDemo() {
