@@ -3,7 +3,8 @@
 // once and late, and an error keeps the button she pressed.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { Avatar, Button, Chip, Count, Empty, Img, Loading, LOADING_DELAY_MS, LoadError, Notice, Photo, QueryGate, Skeleton, Stat, Table } from "@/ui";
+import { readFileSync } from "node:fs";
+import { Avatar, Button, Chip, Count, Empty, Img, Loading, LOADING_DELAY_MS, LoadError, Notice, Photo, Portrait, QueryGate, Skeleton, Stamp, Stat, Table } from "@/ui";
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -60,6 +61,30 @@ describe("a picture", () => {
     expect(container.innerHTML).toBe("<b>No photo</b>");
     rerender(<Photo src={null} alt="" />);
     expect(container.querySelector(".twc-film")?.childElementCount).toBe(0);
+  });
+});
+
+describe("a member's card (Stamp)", () => {
+  const rosa = { id: "r", name: "Rosa Silva", specialty: "Ceramics", neighborhood: "Greenpoint", catalogueNumber: 3 } as Parameters<typeof Stamp>[0]["member"];
+  // UX audit (axe label-content-name-mismatch, WCAG 2.5.3): an aria-label over the card hid the name she reads from the
+  // name a voice command or a screen reader uses. The card is named by what it shows, her name first.
+  it("is named by her name as it shows, the line under it its description, with no aria-label over them", () => {
+    render(<Stamp member={rosa} />);
+    const card = screen.getByRole("button", { name: "Rosa Silva", description: "Ceramics · Greenpoint" });
+    expect(card.hasAttribute("aria-label")).toBe(false);
+    expect(card.querySelector("strong")!.closest("[aria-hidden]")).toBeNull();
+    // The number on the portrait is for the eye; so are the initials, drawn by CSS rather than as text.
+    expect(card.querySelector(".ui-portrait")!.getAttribute("aria-hidden")).toBe("true");
+    expect(card.textContent).toBe("nº 03Rosa SilvaCeramics · Greenpoint");
+    cleanup();
+    render(<Stamp member={{ ...rosa, specialty: "", neighborhood: "" }} />);
+    expect(screen.getByRole("button", { name: "Rosa Silva" }).hasAttribute("aria-describedby")).toBe(false);
+  });
+  it("draws a portrait's initials as a picture, not text", () => {
+    const { container } = render(<Portrait name="Rosa Silva" />);
+    expect(container.textContent).toBe("");
+    expect(container.querySelector(".ui-portrait__initials")!.getAttribute("data-initials")).toBe("RS");
+    expect(readFileSync(`${process.cwd()}/src/ui/avatar.css`, "utf8")).toMatch(/\.ui-portrait__initials::before \{ content: attr\(data-initials\); \}/);
   });
 });
 

@@ -51,6 +51,7 @@ describe("what the settings forms say (UX audit 2026-12-16)", () => {
     expect(text).toContain("our backups keep them for up to 30 days");
     expect(text).toContain("the admins’ log of their own actions keeps an id, never your name or address");
     expect(text).not.toMatch(/\bCal\b|assistant’s conversations|events system/);
-    for (const p of container.querySelectorAll("p")) expect(p.className).toMatch(/\bmax-w-prose\b/);
+    // 58ch keeps every line to about 80 characters in Archivo (65ch ran to 87 on a desktop: ACC-12 follow-up).
+    for (const p of container.querySelectorAll("p")) expect(p.className).toMatch(/\bmax-w-\[58ch\]/);
   });
 });

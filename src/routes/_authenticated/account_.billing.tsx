@@ -72,30 +72,33 @@ function BillingPage() {
               <h1>Your <i>membership</i> payments</h1>
             </div>
           </section>
-          <section className="air-sec flex max-w-[62ch] flex-col gap-6" aria-live="polite">
-            <QueryGate query={billing} what="your billing" problem={billing.isError ? errorMessage(billing.error) : undefined}>
-              {(b) => !b.enabled ? <p>Membership payments aren’t open yet. Nothing is charged.</p> : (
-                <>
-                  <dl className="air-rule">
-                    <div className="air-mrow"><dt className="air-lbl">Standing</dt><dd>{standing(b)}</dd></div>
-                    <div className="air-mrow"><dt className="air-lbl">Tier</dt><dd>{TIER[b.tier]}</dd></div>
-                    {b.price && <div className="air-mrow"><dt className="air-lbl">Price</dt><dd>{b.price}</dd></div>}
-                    {b.nextChargeAt && <div className="air-mrow"><dt className="air-lbl">Next charge</dt><dd>{day(b.nextChargeAt)}</dd></div>}
-                  </dl>
-                  {failed && <FormAlert>{errorMessage(failed)}</FormAlert>}
-                  {/* The one pressed turns until its answer is in; the others wait. */}
-                  <div className="flex flex-wrap gap-3">
-                    {b.payLink && <ButtonAnchor href={b.payLink}>Finish your payment details</ButtonAnchor>}
-                    {b.upgrade && <Button disabled={busy && !act.upgrade.isPending} busy={act.upgrade.isPending} onClick={() => void upgrade()}>Move to Business, {b.upgrade.price}</Button>}
-                    {b.portal && <Button variant="outline" disabled={busy && !act.portal.isPending} busy={act.portal.isPending} busyLabel="Opening Stripe…" onClick={() => act.portal.mutate()}>Card and invoices</Button>}
-                    {b.endsAt && <Button variant="outline" disabled={busy && !act.keep.isPending} busy={act.keep.isPending} onClick={() => act.keep.mutate()}>Keep my membership</Button>}
-                    {b.cancelFrom && <Button variant="outline" disabled={busy && !act.cancel.isPending} busy={act.cancel.isPending} onClick={() => void cancel()}>Cancel membership</Button>}
-                  </div>
-                  {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : ", the end of what you’ve paid for"}.</p>}
-                </>
-              )}
-            </QueryGate>
-            <BackLink to="/account">Back to your account</BackLink>
+          {/* The rule runs the page's width; the rows keep Account settings' (as /account/notifications does). */}
+          <section className="air-sec" aria-live="polite">
+            <div className="flex max-w-3xl flex-col gap-6">
+              <QueryGate query={billing} what="your billing" problem={billing.isError ? errorMessage(billing.error) : undefined}>
+                {(b) => !b.enabled ? <p>Membership payments aren’t open yet. Nothing is charged.</p> : (
+                  <>
+                    <dl className="air-rule">
+                      <div className="air-mrow"><dt className="air-lbl">Standing</dt><dd>{standing(b)}</dd></div>
+                      <div className="air-mrow"><dt className="air-lbl">Tier</dt><dd>{TIER[b.tier]}</dd></div>
+                      {b.price && <div className="air-mrow"><dt className="air-lbl">Price</dt><dd>{b.price}</dd></div>}
+                      {b.nextChargeAt && <div className="air-mrow"><dt className="air-lbl">Next charge</dt><dd>{day(b.nextChargeAt)}</dd></div>}
+                    </dl>
+                    {failed && <FormAlert>{errorMessage(failed)}</FormAlert>}
+                    {/* The one pressed turns until its answer is in; the others wait. */}
+                    <div className="flex flex-wrap gap-3">
+                      {b.payLink && <ButtonAnchor href={b.payLink}>Finish your payment details</ButtonAnchor>}
+                      {b.upgrade && <Button disabled={busy && !act.upgrade.isPending} busy={act.upgrade.isPending} onClick={() => void upgrade()}>Move to Business, {b.upgrade.price}</Button>}
+                      {b.portal && <Button variant="outline" disabled={busy && !act.portal.isPending} busy={act.portal.isPending} busyLabel="Opening Stripe…" onClick={() => act.portal.mutate()}>Card and invoices</Button>}
+                      {b.endsAt && <Button variant="outline" disabled={busy && !act.keep.isPending} busy={act.keep.isPending} onClick={() => act.keep.mutate()}>Keep my membership</Button>}
+                      {b.cancelFrom && <Button variant="outline" disabled={busy && !act.cancel.isPending} busy={act.cancel.isPending} onClick={() => void cancel()}>Cancel membership</Button>}
+                    </div>
+                    {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : ", the end of what you’ve paid for"}.</p>}
+                  </>
+                )}
+              </QueryGate>
+              <BackLink to="/account">Back to your account</BackLink>
+            </div>
           </section>
         </main>
       </AirShell>

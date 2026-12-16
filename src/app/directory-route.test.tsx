@@ -248,6 +248,8 @@ describe("/directory", () => {
     expect(screen.queryByText("Ada Roster")).toBeNull();
     expect(screen.queryByRole("link", { name: "Directory" })).toBeNull(); // nor is the directory in her nav
     expect(screen.getByText("Directory and chat rooms unlock once you’re welcomed in.")).toBeTruthy();
+    // A screen tall, as it was while it loaded, so the footer was never in view to be pushed (UX audit NEW-2).
+    expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
     // No application on file: the next step is to apply (UX audit LCK-01).
     expect(screen.getByRole("link", { name: /start your application/i }).getAttribute("href")).toBe("/join");
     await act(() => new Promise((r) => setTimeout(r, 20)));

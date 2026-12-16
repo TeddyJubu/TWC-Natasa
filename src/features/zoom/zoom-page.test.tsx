@@ -134,6 +134,8 @@ describe("/zoom", () => {
   it("tells a pending member and a guest why instead, and asks nothing for the first", async () => {
     open({ viewer: { signedIn: true, member: false, admin: false }, months: null });
     expect(screen.getByText("The Zoom calendar unlocks once you’re welcomed in.")).toBeTruthy();
+    // A screen tall, so the footer was never in view to be pushed by this slot (UX audit NEW-2).
+    expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
     expect(fake.calls).toEqual([]);
     cleanup();
     fake.results = [locked(), []];

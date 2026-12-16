@@ -109,14 +109,14 @@ export function DeleteAccountForm({ heading, hasPassword, busy, error, onSubmit,
   return (
     <form onSubmit={onSubmit} aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
       <h3 ref={heading} id={headingId} tabIndex={-1} className="air-lbl mb-1 font-semibold text-ink outline-none">Delete your account?</h3>
-      <p className="max-w-prose text-[14px]/[1.5] text-ink">
+      <p className="max-w-[58ch] text-[14px]/[1.5] text-ink">
         This deletes your account and everything we keep about you here, for good: your profile and card, your portrait
         and logo, your newsfeed posts, loves and replies, your chat messages, your RSVPs and waitlist places, your membership applications,
         any record imported from the old site, and the messages and form answers sent with your email address. It can’t
         be undone. We also ask our newsletter service to delete you from its list; an issue sent before that lands
         still has its unsubscribe link.
       </p>
-      <p className="max-w-prose text-[13px]/[1.5] text-app-muted">
+      <p className="max-w-[58ch] text-[13px]/[1.5] text-app-muted">
         Some copies outlast it: our backups keep them for up to 30 days, chats with our admin assistant end within 30 days,
         our event booking system keeps its record of the events you signed up for (your upcoming ones changed to “can’t
         go”), and the admins’ log of their own actions keeps an id, never your name or address.
@@ -127,7 +127,7 @@ export function DeleteAccountForm({ heading, hasPassword, busy, error, onSubmit,
             aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} />
         </Field>
       ) : (
-        <p className="max-w-prose text-[13px]/[1.5] text-app-muted">You sign in with Google: if that was more than a day ago, sign out and back in first.</p>
+        <p className="max-w-[58ch] text-[13px]/[1.5] text-app-muted">You sign in with Google: if that was more than a day ago, sign out and back in first.</p>
       )}
       {error && <FormAlert id={errorId}>{error}</FormAlert>}
       <div className="flex flex-wrap gap-3">

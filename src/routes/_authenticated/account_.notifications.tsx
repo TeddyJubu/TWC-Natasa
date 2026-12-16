@@ -48,9 +48,13 @@ function NotificationsPage() {
               <h1>What we <i>tell</i> you</h1>
             </div>
           </section>
-          <section className="air-sec flex max-w-[62ch] flex-col gap-6" aria-live="polite">
-            <NotificationPrefs />
-            <BackLink to="/account">Back to your account</BackLink>
+          {/* The section's rule runs the page's width, as every member page's does; its rows keep Account settings'
+              width (UX audit SET-01 follow-up: at 834px a 62ch section left its rule and rows short of the right). */}
+          <section className="air-sec" aria-live="polite">
+            <div className="flex max-w-3xl flex-col gap-6">
+              <NotificationPrefs />
+              <BackLink to="/account">Back to your account</BackLink>
+            </div>
           </section>
         </main>
       </AirShell>
