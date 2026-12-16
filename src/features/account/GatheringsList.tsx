@@ -9,13 +9,14 @@ import { Button, buttonClass, Chip, DateBlock, Empty, FormAlert, Icon, LoadError
 import { placeName } from "@/app/canvas/program";
 import { OutsideRsvpLink } from "@/features/cal/ui";
 import { errorMessage, hoodStyle } from "./helpers";
+import { welcomedInWording } from "@/features/membership/plans";
 import { Locked } from "./shared";
 
 /** Upcoming events with her answers; applicants see what unlocks. */
 export function GatheringsList({ userId, approved, applied, declined, hoodList }: { userId: string; approved: boolean; applied: boolean; declined: boolean; hoodList: Neighborhood[] }) {
   return (
     <Section id="events" title="Events" subtitle={declined ? "For members of the collective" : "Save your seat at what’s coming up"}>
-      {approved ? <Events userId={userId} hoodList={hoodList} /> : <Locked applied={applied} declined={declined} />}
+      {approved ? <Events userId={userId} hoodList={hoodList} /> : <Locked applied={applied} declined={declined} line={welcomedInWording("Events", true)} />}
     </Section>
   );
 }

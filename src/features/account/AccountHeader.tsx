@@ -7,6 +7,7 @@ import { useRemovePortrait, useUploadAvatar } from "@/features/members/mutations
 import { bookingQuery, eventsQuery, plansQuery } from "@/features/events/queries";
 import { eventWhen } from "@/features/events/format";
 import { askConfirm } from "@/app/layout/confirm";
+import { JoinButton } from "@/app/layout/twc";
 import { dayParts, errorMessage } from "./helpers";
 
 const NY = "America/New_York";
@@ -71,7 +72,7 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
           <Flag>{approved ? "Verified member" : declined ? "Application not approved" : applied ? "Application under review" : "No application yet"}</Flag>
           {/* A declined account has no card to show anyone, so nothing to preview. */}
           {!declined && (
-            <Button variant="outline" size="compact" onClick={onPreview}>
+            <Button variant="outline" size="compact" onClick={onPreview} data-card-opener>
               View directory card <Icon name="arrow-right" />
             </Button>
           )}
@@ -96,6 +97,10 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
         <p className="air-waiting">
           {waiting}{declined && <> <TextLink look="tool" to="/contact">Have a question? Contact us</TextLink></>}
         </p>
+      )}
+      {/* The step that opens everything on this page, at its top (UX audit ACC-01); a declined account is offered none. */}
+      {!approved && !declined && !applied && (
+        <p className="mt-4"><JoinButton size="compact" arrow={false}>Start your application</JoinButton></p>
       )}
     </section>
   );

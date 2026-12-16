@@ -32,4 +32,20 @@ describe("/my-articles", () => {
     expect(screen.getByLabelText("Cover photo").closest("label")!.className.split(" ")).toEqual(expect.arrayContaining(["twc-btn", "ui-file"]));
     expect(screen.getByLabelText("Cover photo").closest("label")!.className).not.toMatch(/twc-btn--compact/);
   });
+  // UX audit LCK-01: before she is welcomed in, the page's one line and its next step, never a bare paragraph.
+  it.each([
+    ["no application", { declined: false }, false, true],
+    ["an application on file", { declined: false }, true, false],
+    ["declined", { declined: true }, false, false],
+  ] as const)("before approval (%s): the locked line, with /join only without an application", (_state, viewer, hasApplication, link) => {
+    search.mockReturnValue({} as never);
+    renderWithQueries(<Page />, [
+      [["viewer"], { signedIn: true, member: false, admin: false, ...viewer }],
+      [["profile", "u1"], { profile: { full_name: "Rosa", status: viewer.declined ? "declined" : "pending", catalogue_number: null }, avatarUrl: undefined, hasApplication }],
+    ]);
+    if (viewer.declined) expect(screen.getByText(/your application wasn’t approved/i)).toBeTruthy();
+    else expect(screen.getByText("Articles with a shareable link unlock once you’re welcomed in.")).toBeTruthy();
+    expect(!!screen.queryByRole("link", { name: /start your application/i })).toBe(link);
+    expect(screen.queryByRole("button", { name: "Write an article" })).toBeNull();
+  });
 });

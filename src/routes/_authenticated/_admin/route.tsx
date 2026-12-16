@@ -2,6 +2,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 import { viewerQuery } from "@/features/members/queries";
 import { EveLauncher } from "@/features/eve/EveLauncher";
+import { MemberFrame } from "@/features/account/MemberFrame";
 
 /** Asks the server about this session only; anything but exactly `true` (including an error) counts as no. */
 async function isAdmin(queryClient: QueryClient): Promise<boolean> {
@@ -17,6 +18,8 @@ async function isAdmin(queryClient: QueryClient): Promise<boolean> {
 
 // UX only: every admin read and write is checked again by requireAdmin in its server function.
 export const Route = createFileRoute("/_authenticated/_admin")({
+  // While the admin check runs: the ground and the loading line the server drew (MemberFrame on an /admin address).
+  pendingComponent: MemberFrame,
   beforeLoad: async ({ context }) => {
     // An admin whose session hasn't passed her second factor lands on its row in Account settings (audit A-23).
     if (!(await isAdmin(context.queryClient))) throw redirect({ to: "/account", hash: "settings" });

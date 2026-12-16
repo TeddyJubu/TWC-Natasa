@@ -327,6 +327,61 @@ describe("the built server", () => {
     expect(response.headers.get("x-robots-tag")).toBe("noindex");
   });
 
+  // UX audit GLB-01: a signed-in page's HTML was an empty body, a white screen until the app had loaded. The server now
+  // draws the member frame and a loading line, the same for everyone: no member's name, email, portrait or flag.
+  describe("a signed-in page's first paint", () => {
+    const member = { name: "Frame Member Zinnia", email: "frame-zinnia@example.test", password: randomPassword() };
+    let cookie = "";
+    beforeAll(async () => {
+      expect((await post(server, "/api/auth/sign-up/email", { Origin: APP_ORIGIN }, member)).status).toBe(200);
+      const db = new DatabaseSync(join(server.dataDir, "twc.db"));
+      try {
+        db.prepare(`update "user" set emailVerified = 1 where email = ?`).run(member.email);
+        db.prepare(`update profiles set status = 'approved', catalogue_number = 4242 where id = (select id from "user" where email = ?)`).run(member.email);
+      } finally {
+        db.close();
+      }
+      const signIn = await post(server, "/api/auth/sign-in/email", { Origin: APP_ORIGIN }, { email: member.email, password: member.password });
+      expect(signIn.status).toBe(200);
+      cookie = signIn.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      expect(cookie).toContain("session_token");
+    });
+    /** The body without what differs per response whoever asks: the nonce and the router's timestamps. */
+    const page = async (path: string, signedIn: boolean) => {
+      const response = await request(server, path, signedIn ? { headers: { Cookie: cookie } } : {});
+      const html = await response.text();
+      const nonce = nonceOf(response);
+      expect(nonce).toBeTruthy();
+      return { response, html, same: html.replaceAll(nonce!, "").replace(/\bu:\d+/g, "u:0") };
+    };
+
+    it.each(["/account", "/feed", "/calendar", "/directory", "/rooms", "/account/notifications"])("%s draws the frame and a loading line, and nothing of hers", async (path) => {
+      const visitor = await page(path, false);
+      const her = await page(path, true);
+      for (const { response, html } of [visitor, her]) {
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-robots-tag")).toBe("noindex");
+        expect(nonceProblems(html, response.headers.get("content-security-policy"))).toEqual([]);
+        expect(html).toContain('class="air-top"');
+        expect(html).toMatch(/<nav aria-label="Members" class="air-nav">/);
+        expect(html).toMatch(/<main id="main"[^>]*>[\s\S]*<p role="status" class="ui-loading">Loading…<\/p>/);
+        expect(html).toContain("find your people.");
+        for (const fact of [member.name, member.email, "Zinnia", "4242", "Member</", "Admin</"]) expect(html).not.toContain(fact);
+      }
+      // The same frame for her as for a visitor: nothing in it depends on who asks.
+      expect(her.same).toBe(visitor.same);
+    });
+
+    it("draws an admin page as the ground and the line only, without the members' header", async () => {
+      const { response, html } = await page("/admin", true);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-robots-tag")).toBe("noindex");
+      expect(html).toMatch(/<p role="status" class="ui-loading">Loading…<\/p>/);
+      expect(html).not.toContain('class="air-top"');
+      expect(html).not.toContain(member.name);
+    });
+  });
+
   // Audit A-61 (task S-7): what carries one person's data is never kept by a browser or a cache in between, and the
   // personal links' pages say noindex themselves instead of hiding behind robots.txt.
   describe("private answers", () => {

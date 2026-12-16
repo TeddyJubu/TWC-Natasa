@@ -70,7 +70,7 @@ describe("the sticky header's height", () => {
 
   it("keeps a linked section and a focused field out from under the header, and above the open save bar", () => {
     expect(rule(twc, "html")["scroll-padding-top"]).toBe("var(--twc-header-h)");
-    expect(rule(read("../ui/save-bar.css"), "html:has(.app-savebar:not([inert]))")["scroll-padding-bottom"]).toBe("var(--twc-savebar-h, 96px)");
+    expect(rule(read("../ui/save-bar.css"), "html:has(.app-savebar:not([data-away]))")["scroll-padding-bottom"]).toBe("var(--twc-savebar-h, 96px)");
   });
 
   it("is the one source for every bar and offset under the header", () => {

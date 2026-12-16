@@ -241,18 +241,51 @@ describe("/directory", () => {
   it("shows a pending account no member at all, only that the directory unlocks once she's welcomed in", async () => {
     renderWithQueries(<Page />, [
       [["viewer"], { signedIn: true, member: false, admin: false, declined: false }],
-      [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined }],
+      [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined, hasApplication: false }],
       // Even a roster already in the cache is never drawn here.
       [["roster"], { leads: {}, members: [{ name: "Ada Roster", hood: "Greenpoint", constellation: "NB", photo: "/media/roster/ada.webp" }] }],
     ]);
     expect(screen.queryByText("Ada Roster")).toBeNull();
     expect(screen.queryByRole("link", { name: "Directory" })).toBeNull(); // nor is the directory in her nav
-    expect(screen.getByText(/The directory is for members\. It unlocks once you’re welcomed in\./)).toBeTruthy();
+    expect(screen.getByText("Directory and chat rooms unlock once you’re welcomed in.")).toBeTruthy();
+    // No application on file: the next step is to apply (UX audit LCK-01).
+    expect(screen.getByRole("link", { name: /start your application/i }).getAttribute("href")).toBe("/join");
     await act(() => new Promise((r) => setTimeout(r, 20)));
     // No cards, no search, no map.
     expect(screen.queryByRole("list", { name: /Members, page/ })).toBeNull();
     expect(screen.queryByRole("searchbox")).toBeNull();
     expect(screen.queryByRole("img", { name: /Planning-style map/ })).toBeNull();
     expect(fake.calls).not.toContainEqual(["lexiconDirectoryFn"]);
+  });
+  it("a pending applicant (application on file) reads the same line with no /join link; a declined account gets none either", () => {
+    renderWithQueries(<Page />, [
+      [["viewer"], { signedIn: true, member: false, admin: false, declined: false }],
+      [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined, hasApplication: true }],
+    ]);
+    expect(screen.getByText("Directory and chat rooms unlock once you’re welcomed in.")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /start your application/i })).toBeNull();
+    cleanup();
+    renderWithQueries(<Page />, [
+      [["viewer"], { signedIn: true, member: false, admin: false, declined: true }],
+      [["profile", "u1"], { profile: { full_name: "Rosa", status: "declined", catalogue_number: null }, avatarUrl: undefined, hasApplication: false }],
+    ]);
+    expect(screen.queryByRole("link", { name: /start your application/i })).toBeNull();
+    expect(document.querySelector("a[href='/join']")).toBeNull();
+  });
+
+  // UX audit LCK-02: six skeleton cards folding into one line moved the page (CLS 0.16–0.24) for every non-member.
+  it("while it doesn't yet know who is looking, shows one quiet line, not the cards' skeleton", () => {
+    fake.results = [new Promise(() => {})]; // the viewer read never settles
+    const { container } = renderWithQueries(<Page />, [[["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined }]]);
+    expect(container.querySelector(".ui-skel")).toBeNull();
+    expect(container.querySelector(".ui-loading[role='status']")).toBeTruthy();
+    expect(fake.calls).toContainEqual(["viewerFn"]);
+  });
+
+  it("keeps the cards' skeleton for a member while her directory loads", () => {
+    fake.results = [new Promise(() => {}), new Promise(() => {})]; // the directory and badges never settle
+    const { container } = renderWithQueries(<Page />, seed.filter(([key]) => key[0] !== "lexicon"));
+    expect(container.querySelector(".ui-skel.dir-skel")).toBeTruthy();
+    expect(container.querySelector(".ui-loading")).toBeNull();
   });
 });

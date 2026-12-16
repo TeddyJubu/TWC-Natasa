@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // The logic in the library's overlays, with the browser's own part (focus, Escape, the page behind) left to ui-sdk: what
 // a dialog shows while it leaves, what may close one, how long a message stays, and which buttons a save bar still has.
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Button, ConfirmDialog, CopyButton, Dialog, DialogPresence, DialogShell, SaveBar, useToast, type SaveState } from "@/ui";
@@ -139,6 +140,36 @@ describe("SaveBar", () => {
     act(() => { vi.advanceTimersByTime(400); });
     expect(document.querySelector(".app-savebar .ui-savebar__acts")!.textContent).toBe("Save"); // rest's own buttons, still inert
     expect(document.querySelector(".app-savebar")!.hasAttribute("inert")).toBe(true);
+    expect(document.querySelector(".app-savebar")!.hasAttribute("data-away")).toBe(true);
+  });
+  it("floating: hides by its own data-away, never by inert, which a dialog over the page sets on it too (ACC-05)", () => {
+    // ui-sdk walls off the page behind a dialog but keeps live regions reachable, so the bar beside its status is made
+    // inert on its own. Hidden by that, it would still be invisible as the dialog closed, and focus couldn't go back to it.
+    const css = readFileSync(`${process.cwd()}/src/ui/save-bar.css`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).not.toMatch(/\[inert\]/);
+    expect(css).toMatch(/\.app-savebar\[data-away\] \{ visibility: hidden;/);
+    render(bar("dirty", "float"));
+    const shown = document.querySelector(".app-savebar") as HTMLElement;
+    shown.inert = true; // as an open dialog would
+    expect(shown.hasAttribute("data-away")).toBe(false);
+  });
+  it("floating: two open at once stack, the later one in the page at the foot, and the page keeps clear of both", () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ height: 60 } as DOMRect));
+    const two = (first: SaveState, second: SaveState) => <>{bar(first, "float")}{bar(second, "float")}</>;
+    const view = render(two("dirty", "rest"));
+    const [upper, lower] = [...document.querySelectorAll<HTMLElement>(".ui-savebar-strip")];
+    const below = (el: HTMLElement) => el.style.getPropertyValue("--ui-float-below");
+    const clear = () => document.documentElement.style.getPropertyValue("--twc-savebar-h");
+    expect([below(upper!), below(lower!), clear()]).toEqual(["0px", "", "84px"]);
+    view.rerender(two("dirty", "dirty"));
+    expect([below(upper!), below(lower!), clear()]).toEqual(["68px", "0px", "152px"]); // 60 + 8 apart; 60 + 8 + 60 + 24
+    view.rerender(two("rest", "dirty"));
+    expect([below(upper!), below(lower!), clear()]).toEqual(["", "0px", "84px"]);
+    view.rerender(two("rest", "rest"));
+    expect(clear()).toBe("");
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
   it("at a form's foot: floats with something to say, says Saved for a moment, then rests", () => {
     const floats = () => document.querySelector(".air-formbar")!.hasAttribute("data-floats");

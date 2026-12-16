@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { ErrorPage } from "@/app/layout/StatusPages";
 import { sessionFn } from "@/features/auth/fns";
+import { MemberFrame } from "@/features/account/MemberFrame";
 
 declare module "@tanstack/history" {
   interface HistoryState {
@@ -10,7 +11,11 @@ declare module "@tanstack/history" {
 }
 
 export const Route = createFileRoute("/_authenticated")({
+  // Drawn in the browser only: the session decides everything on these pages, and no member's data goes into the HTML.
   ssr: false,
+  // What the server's HTML draws instead, and the browser keeps until the session is known: the member frame and a
+  // loading line, the same for everyone (UX audit GLB-01: it was a blank white page until the app had loaded).
+  pendingComponent: MemberFrame,
   beforeLoad: async ({ context, location }) => {
     // Only the server's own answer, "nobody is signed in" (null), leads to sign-in. A call that fails (offline, a
     // server error, the preview PIN refusing it) rejects and shows the error page below: /auth would send a browser

@@ -121,10 +121,13 @@ export type Entitlements = {
   limits: Record<Limit, number | null>;
 };
 
+/** The one sentence for anything that waits on approval: "{Feature} unlocks once you’re welcomed in." (DESIGN.md "Locked features"). */
+export const welcomedInWording = (label: string, plural = false) => `${label} ${plural ? "unlock" : "unlocks"} once you’re welcomed in.`;
+
 /** How the UI words a locked feature: the plan that has it and the spec's button for it (Tiers §6). */
 export function lockedWording(standing: Entitlements["standing"], feature: Feature): string {
   const { from: needs, label, plural } = FEATURES[feature];
-  if (standing === "none") return `${label} ${plural ? "unlock" : "unlocks"} once you’re welcomed in.`;
+  if (standing === "none") return welcomedInWording(label, plural);
   const come = plural ? "come" : "comes";
   return needs === "business" ? `${label} ${come} with Business. Upgrade to Business.` : `${label} ${come} with Member. Become a Member.`;
 }

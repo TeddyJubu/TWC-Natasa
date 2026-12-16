@@ -2,7 +2,7 @@ import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { MemberProfile } from "@/index";
-import { Button, FormAlert, Loading, LoadError, Section } from "@/ui";
+import { Button, FormAlert, LoadError, Section } from "@/ui";
 import { AppPage } from "@/app/layout/AppLayout";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useSignOut } from "@/app/layout/sign-out";
@@ -14,6 +14,7 @@ import { AccountHeader } from "@/features/account/AccountHeader";
 import { AccountSettings } from "@/features/account/AccountSettings";
 import { useSettledHash } from "@/features/account/settled-hash";
 import { AirShell } from "@/features/account/AirShell";
+import { MemberFrame } from "@/features/account/MemberFrame";
 import { AdminAccount } from "@/features/account/AdminAccount";
 import { DirectoryCard, MembershipCard, VisibilityCard, WordsCard } from "@/features/account/ProfileCards";
 import { GatheringsList } from "@/features/account/GatheringsList";
@@ -28,7 +29,7 @@ import { GuestbookSection } from "@/features/guestbook/GuestbookSection";
 import { LeadsSection } from "@/features/leads/LeadsSection";
 import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import { MarketSection } from "@/features/market/MarketSection";
-import { Locked } from "@/features/account/shared";
+import { UnlocksPanel } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { PROFILE_FORM, changedFields, errorMessage, fieldId, landingAfterSave, type CardKey, type ProfileEditor } from "@/features/account/helpers";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -66,7 +67,8 @@ function AccountPage() {
 
   // The viewer too, so an admin never sees the member profile flash up first.
   if (profileState.isPending || viewer.isPending) {
-    return <main id="main" tabIndex={-1} className="app-ground air grid min-h-screen place-items-center outline-none"><Loading>Loading your profile…</Loading></main>;
+    // The frame the server drew, kept, so the header doesn't leave the screen while she loads (GLB-01).
+    return <MemberFrame label="Loading your profile…" />;
   }
 
   // Only when there is nothing to show: a failed background refetch keeps the cached profile (and unsaved edits).
@@ -188,8 +190,19 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
     });
   }
 
-  // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her Lexicon card.
-  const preview = () => setPassOpen(true);
+  // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her Lexicon card. Closing it
+  // hands focus back to the control that opened it, or to the head's button when that one has gone (ACC-05).
+  const opener = React.useRef<HTMLElement | null>(null);
+  // The pressed button itself: a click doesn't focus a button in every browser (Safari), so focus can't say who opened it.
+  const preview = (e?: React.MouseEvent<HTMLElement>) => {
+    opener.current = e?.currentTarget ?? (document.activeElement as HTMLElement | null);
+    setPassOpen(true);
+  };
+  const backToOpener = () => {
+    const from = opener.current;
+    const usable = from && from !== document.body && from.isConnected && !from.closest("[inert], [data-away]");
+    return usable ? from : document.querySelector<HTMLElement>("[data-card-opener]");
+  };
 
   // A declined account: the head (its honest message and the Contact link) and Account settings, nothing to fill in
   // for a directory she isn't in. Words only, as everywhere: what she may read is the server's to decide.
@@ -224,15 +237,20 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <WordsCard editor={editor} userId={userId} />
         <MembershipCard profile={profile} applied={applied} />
         <LexiconSection userId={userId} profile={profile} avatar={avatar} />
-        <WeeklySection locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
-        <MarketSection userId={userId} locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
-        <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
-        <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
-        <Section id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
-          {approved || admin ? <CalendarFeed userId={userId} /> : <Locked applied={applied} declined={false} />}
-        </Section>
-        <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
-        <GuestbookSection userId={userId} approved={approved} applied={applied} />
+        {/* Before approval, one panel in place of the seven members' cards (owner's decision, 2026-12-16: "one panel"). */}
+        {approved || admin ? (
+          <>
+            <WeeklySection />
+            <MarketSection userId={userId} />
+            <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
+            <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
+            <Section id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
+              <CalendarFeed userId={userId} />
+            </Section>
+            <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
+            <GuestbookSection userId={userId} approved={approved} applied={applied} />
+          </>
+        ) : <UnlocksPanel applied={applied} />}
         <AccountSettings email={email} />
         <LeadsSection userId={userId} approved={approved} />
         <SaveActions
@@ -242,7 +260,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         />
       </div>
       <MemberDialog member={openMember} onClose={() => setOpenMember(null)} />
-      <PassDialog open={passOpen} onClose={() => setPassOpen(false)} facts={{ ...card, approved, avatar }} />
+      <PassDialog open={passOpen} onClose={() => setPassOpen(false)} facts={{ ...card, approved, avatar }} finalFocus={backToOpener} />
     </main>
   );
 }

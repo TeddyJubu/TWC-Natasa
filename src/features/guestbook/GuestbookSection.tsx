@@ -49,7 +49,7 @@ export function GuestbookSection({ userId, approved, applied }: { userId: string
 
   return (
     <Section id="guestbook" title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
-      {!approved && <Locked applied={applied} declined={false} />}
+      {!approved && <Locked applied={applied} declined={false} line={lockedWording("none", "guestbook")} />}
       {approved && (
         <QueryGate query={state} what="your Guestbook">
           {(book) => !book.open ? <p className="text-sm text-app-muted"><LockedWording text={lockedWording("member", "guestbook")} /></p> : (

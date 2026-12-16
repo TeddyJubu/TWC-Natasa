@@ -11,8 +11,13 @@ import { introsQuery } from "@/features/members/queries";
 import { PROFILE_FORM, WHERE_PICKER_ID, editButtonId, type ProfileEditor } from "./helpers";
 import { NeighborhoodMap } from "./NeighborhoodMap";
 
-/** How much of the window's foot the sticky save bar (and its shadow) takes. */
+/** How much of the window's foot the profile's save bar (and its shadow) takes once her choice brings it up. */
 const SAVE_BAR_ROOM = 140;
+/**
+ * The room the picker needs clear at the window's foot: the floating save bars already up (the Lexicon's, stacked;
+ * `--twc-savebar-h`, which save-bar.tsx keeps) plus the profile's, which her choice brings up.
+ */
+const footRoom = () => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--twc-savebar-h")) || 0) + SAVE_BAR_ROOM;
 
 /**
  * Her pin on the collective's map: the neighborhood's centre (never an address), its post (ZIP, nearest stop), where
@@ -43,8 +48,11 @@ export function WhereCard({ editor, userId, hood, approved, avatar, hoodList }: 
     if (!focus) return;
     const el = document.getElementById(focus === "picker" ? WHERE_PICKER_ID : editButtonId("where"));
     el?.focus();
-    // Opened low on the screen, the picker would sit under the save bar her choice brings up: bring it up to the middle.
-    if (focus === "picker" && el && el.getBoundingClientRect().bottom > window.innerHeight - SAVE_BAR_ROOM) el.scrollIntoView?.({ block: "center" });
+    // Opened low on the screen, the picker would sit under the save bars: bring it up just clear of them.
+    if (focus === "picker" && el) {
+      const under = el.getBoundingClientRect().bottom - (window.innerHeight - footRoom());
+      if (under > 0) window.scrollBy({ top: under + 16 });
+    }
     setFocus(null);
   }, [focus]);
   const open = () => { before.current = card.neighborhood; if (!editing) editor.toggle("where"); setFocus("picker"); };
