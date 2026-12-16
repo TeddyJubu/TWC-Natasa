@@ -66,12 +66,10 @@ function FeedPage() {
   return (
     <AppPage trail={false}>
       <AirShell
-        page="/feed" admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={name} avatar={own?.avatarUrl}
+        page="/feed" waiting={viewer.isPending || (member && feed.isPending)} admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={name} avatar={own?.avatarUrl}
         catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}
       >
-        {/* A screen tall, as the member frame's (MemberFrame) is, so the footer never stands in view while the feed loads and
-            then drops away (FEED-CLS: the page shifted 0.45 on a desktop and 0.69 on a phone as the posts came). */}
-        <main id="main" tabIndex={-1} className="min-h-svh outline-none">
+        <main id="main" tabIndex={-1} className="outline-none">
           <section className="twc-phd air-feed-phd">
             <div>
               <span className="twc-eyebrow">{area ? area.name : "Members"} · {today}</span>

@@ -156,6 +156,38 @@ describe("/calendar", () => {
     expect(screen.queryByText(/No events in/)).toBeNull();
   });
 
+  // UX audit, 2026-12-16: on a phone the categories came as three wrapped rows of pills into 72px kept for one, and the
+  // grid below moved (CLS 0.066). Now the room is one row's, and on a phone the pills keep one line that slides.
+  it("keeps the category filter's room until its categories come, and on a phone the pills keep one sliding line", () => {
+    fake.results = Array.from({ length: 6 }, () => new Promise(() => {}));
+    const { container } = renderWithQueries(<Page />, seed.slice(0, 3));
+    const room = container.querySelector<HTMLElement>(".air-cal .mb-6")!;
+    expect(room.className).toMatch(/\bmin-h-18\b/);
+    expect(room.className).toMatch(/\bmax-sm:min-h-20\b/);
+    expect(room.childElementCount).toBe(0);
+    cleanup();
+    renderWithQueries(<Page />, seed);
+    const pills = screen.getByText("Browse by category").parentElement!.querySelector(".ui-picks")!;
+    expect(pills.className).toMatch(/\bui-picks--scrolls\b/);
+    expect(pills.closest(".mb-6")!.className).not.toMatch(/min-h-/);
+  });
+
+  // The Zoom tab, a member's only, came in over a grid already drawn and pushed it down (CLS 0.11 at 834px).
+  it("until it knows who is looking, draws only a waiting line under the head, and then the tabs, filter and grid at once", async () => {
+    fake.results = [new Promise(() => {})]; // the viewer never answers
+    const { container } = renderWithQueries(<Page />, seed.slice(1, 3));
+    const section = container.querySelector(".air-cal")!;
+    expect(section.querySelector("table")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Calendars" })).toBeNull();
+    expect(section.querySelector('[role="status"].ui-loading')).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("December, 2026");
+    cleanup();
+    fake.reset();
+    renderWithQueries(<Page />, seed);
+    expect(screen.getByRole("navigation", { name: "Calendars" })).toBeTruthy();
+    expect(screen.getByRole("grid", { name: "December 2026" })).toBeTruthy();
+  });
+
   it("when the calendar isn't answering, says so at the first failed try, with no silent retries", async () => {
     installDomStubs();
     // The app's own client, with its default of three retries.

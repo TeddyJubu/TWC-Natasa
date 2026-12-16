@@ -14,7 +14,7 @@ import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { isCon, isOpenChannel, isPrivate, type ChannelId } from "@/features/rooms/channels";
 import { useHeartbeat, useSetOnline } from "@/features/rooms/mutations";
-import { roomsQuery } from "@/features/rooms/queries";
+import { chatPlace, roomKey, roomsQuery } from "@/features/rooms/queries";
 import { ConstellationPills, RoomsPanel } from "@/features/rooms/RoomsPanel";
 import { Empty, FormAlert, LoadError, Loading, Notice, QueryGate, TextLink, Toggle } from "@/ui";
 
@@ -45,6 +45,11 @@ function RoomsPage() {
   const rooms = useQuery({ ...roomsQuery(search.con ?? null), enabled: member, placeholderData: keepPreviousData });
   const [closed, setClosed] = React.useState<ChannelId | null>(null);
   const con = rooms.data?.con ?? null;
+  const channel = closed ?? search.channel ?? "general";
+  // The open room's chat, read here only to know when it has come (RoomChat asks for it): until then the footer waits
+  // under its placeholder, which is shorter than the chat (AirShell's `waiting`).
+  const place = rooms.data ? chatPlace(rooms.data, channel) : null;
+  const chat = useQuery({ queryKey: place ? roomKey(place) : ["room", null, null], enabled: false });
   useHeartbeat(con?.id, member && rooms.data?.online === true);
 
   const go = (next: Search) => void navigate({ search: { con: search.con, channel: search.channel, ...next }, replace: true, resetScroll: false });
@@ -57,12 +62,10 @@ function RoomsPage() {
   return (
     <AppPage trail={false}>
       <AirShell
-        page="/rooms" admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={own?.profile.full_name || user.name || user.email}
+        page="/rooms" waiting={viewer.isPending || (member && (rooms.isPending || (place !== null && chat.isPending)))} admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={own?.profile.full_name || user.name || user.email}
         avatar={own?.avatarUrl} catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}
       >
-        {/* A screen tall, as /feed and the member frame are, so the footer is never in view while "Loading…" gives way to
-            the locked slot or the page (UX audit NEW-2: the footer moved, CLS up to 0.10 on a phone). */}
-        <main id="main" tabIndex={-1} className="min-h-svh outline-none">
+        <main id="main" tabIndex={-1} className="outline-none">
           <section className="twc-phd air-feed-phd">
             <div>
               <span className="twc-eyebrow">Rooms{con && ` · ${con.name}`}</span>
@@ -92,7 +95,7 @@ function RoomsPage() {
                 {(data) => (
                   <>
                     <ConstellationPills rooms={data} onCon={(next) => go({ con: next })} />
-                    {data.con ? <RoomsPanel rooms={{ ...data, con: data.con }} channel={closed ?? search.channel ?? "general"} onChannel={pick} /> : data.cons.length > 0 ? (
+                    {data.con ? <RoomsPanel rooms={{ ...data, con: data.con }} channel={channel} onChannel={pick} /> : data.cons.length > 0 ? (
                       <Empty title="Pick a constellation">Each one has its own rooms. Choose your neighborhood on <TextLink to="/account" hash="where">your profile</TextLink> and yours opens first.</Empty>
                     ) : data.neighborhood ? (
                       <Empty title="No rooms where you are yet">The rooms are in our five constellations, and {data.neighborhood} isn’t in one of them yet.</Empty>

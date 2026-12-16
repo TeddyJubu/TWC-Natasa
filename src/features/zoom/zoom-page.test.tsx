@@ -134,8 +134,9 @@ describe("/zoom", () => {
   it("tells a pending member and a guest why instead, and asks nothing for the first", async () => {
     open({ viewer: { signedIn: true, member: false, admin: false }, months: null });
     expect(screen.getByText("The Zoom calendar unlocks once you’re welcomed in.")).toBeTruthy();
-    // A screen tall, so the footer was never in view to be pushed by this slot (UX audit NEW-2).
-    expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
+    // The locked slot is what she sees, so the footer is drawn; main takes no height of its own (member-pages-layout.test.tsx).
+    expect(document.querySelector(".air")!.classList.contains("air-unsettled")).toBe(false);
+    expect(screen.getByRole("main").className).not.toMatch(/\bmin-h-/);
     expect(fake.calls).toEqual([]);
     cleanup();
     fake.results = [locked(), []];

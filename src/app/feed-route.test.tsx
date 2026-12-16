@@ -352,9 +352,10 @@ describe("/feed", () => {
       expect(screen.queryByRole("link", { name: "Write an article" })).toBeNull();
     });
 
-    it("is a screen tall, so the footer is never in view to be pushed away", () => {
+    it("draws the footer once the posts are in, and main takes no height of its own (member-pages-layout.test.tsx)", () => {
       renderWithQueries(<Page />, seed());
-      expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
+      expect(document.querySelector(".air")!.classList.contains("air-unsettled")).toBe(false);
+      expect(screen.getByRole("main").className).not.toMatch(/\bmin-h-/);
       expect(screen.getByRole("link", { name: "Write an article" }).closest("p")!.className).not.toContain("invisible");
     });
 

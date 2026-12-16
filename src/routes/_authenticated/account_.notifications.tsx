@@ -7,6 +7,7 @@ import { AirShell } from "@/features/account/AirShell";
 import { AppShell, TopBar } from "@/app/layout/AppShell";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { NotificationPrefs } from "@/features/notifications/NotificationPrefs";
+import { notificationsQuery } from "@/features/notifications/queries";
 import { BackLink } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/account_/notifications")({
@@ -18,6 +19,8 @@ function NotificationsPage() {
   const { user } = Route.useRouteContext();
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
+  // NotificationPrefs' own read, shared: until it answers, the footer waits (AirShell's `waiting`).
+  const prefs = useQuery(notificationsQuery);
   const name = own?.profile.full_name || user.name || user.email;
   // An admin's account pages are in the admin frame (AdminAccount.tsx), her notifications too.
   if (viewer.data?.secondFactor !== undefined) {
@@ -38,7 +41,7 @@ function NotificationsPage() {
   return (
     <AppPage trail={false}>
       <AirShell
-        page="/account/notifications" admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={name} avatar={own?.avatarUrl}
+        page="/account/notifications" waiting={prefs.isPending} admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={name} avatar={own?.avatarUrl}
         catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}
       >
         <main id="main" tabIndex={-1} className="outline-none">

@@ -5,7 +5,7 @@ import { channelOf, type ChannelId } from "./channels";
 import type { ConId } from "@/features/directory/constellations";
 import { JoinRoom } from "./JoinRoom";
 import { RoomChat } from "./RoomChat";
-import type { Rooms } from "./queries";
+import { chatPlace, type Rooms } from "./queries";
 
 export function ConstellationPills({ rooms, onCon }: { rooms: Rooms; onCon: (con: ConId) => void }) {
   if (rooms.cons.length < 2) return null;
@@ -28,7 +28,7 @@ export function RoomsPanel({ rooms, channel, onChannel }: { rooms: Rooms & { con
         </Field>
       </div>
       <div className="min-w-0">
-        {open.private && !rooms.channels.find((c) => c.id === channel)?.joined
+        {!chatPlace(rooms, channel)
           ? <JoinRoom key={key} place={place} conName={rooms.con.name} channel={open} />
           : <RoomChat key={key} place={place} channel={open} />}
       </div>

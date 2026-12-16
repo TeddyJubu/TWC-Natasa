@@ -1,9 +1,9 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { canRetry } from "@/app/refusal";
 import type { ConId } from "@/features/directory/constellations";
-import { POLL_MS } from "./channels";
+import { channelOf, POLL_MS, type ChannelId } from "./channels";
 import { roomFn, roomsFn, type RoomRef } from "./fns";
-import type { Room } from "./rooms.server";
+import type { Room, Rooms } from "./rooms.server";
 
 export type { Room, RoomChannel, RoomMessage, RoomPerson, Rooms } from "./rooms.server";
 
@@ -11,6 +11,12 @@ export type { Room, RoomChannel, RoomMessage, RoomPerson, Rooms } from "./rooms.
 export const roomsQuery = (con: ConId | null) => queryOptions({ queryKey: ["rooms", con], queryFn: () => roomsFn({ data: { con } }) });
 
 export const roomKey = ({ con, channel }: RoomRef) => ["room", con, channel] as const;
+
+/** The room whose chat RoomsPanel shows for `channel`, or null when it shows the Join step (a private room she isn't in). */
+export function chatPlace(rooms: Rooms, channel: ChannelId): RoomRef | null {
+  if (!rooms.con) return null;
+  return channelOf(channel).private && !rooms.channels.find((c) => c.id === channel)?.joined ? null : { con: rooms.con.id, channel };
+}
 
 /** The newest messages laid under the older ones she has loaded and that are still there (`older`); on their own when there is a gap between the two. */
 export function mergeRoom(had: Room | undefined, { older: kept, ...next }: Room): Room {

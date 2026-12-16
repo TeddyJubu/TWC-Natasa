@@ -113,6 +113,24 @@ describe("/rooms", () => {
     expect(address.search.channel).toBe("jobs");
   });
 
+  // The chat comes after the channels, taller than its placeholder: a footer drawn with the channels was pushed down
+  // (0.03 at 834px). It waits for the room, and once drawn it stays while another room loads.
+  it("draws the footer once the open room's chat is in, and keeps it while another room loads", async () => {
+    let answer: ((r: Room) => void) | undefined;
+    server.on.roomFn = () => new Promise<Room>((resolve) => { answer = resolve; });
+    const { container } = renderWithQueries(<Page />, seed());
+    await screen.findByRole("group", { name: "Channels" });
+    await waitFor(() => expect(answer).toBeDefined()); // the room is asked for (slowly on a slow server), not answered
+    const frame = container.querySelector(".air")!;
+    expect(frame.classList.contains("air-unsettled")).toBe(true);
+    await act(async () => answer!(room()));
+    await log();
+    expect(frame.classList.contains("air-unsettled")).toBe(false);
+    pick(/^Food/);
+    await waitFor(() => expect(called("roomFn")).toContainEqual({ con: "wq", channel: "food", seen: null, from: null }));
+    expect(frame.classList.contains("air-unsettled")).toBe(false);
+  });
+
   it("lets Business open another constellation's rooms", async () => {
     server.on.roomsFn = ({ con }: { con: string | null }) => rooms({ cons: [NB, WQ], con: con === "nb" ? NB : WQ });
     renderWithQueries(<Page />, seed());
@@ -323,8 +341,9 @@ describe("who can't chat yet", () => {
   it("someone not approved yet reads what unlocks it, and someone declined the members' notice", () => {
     renderWithQueries(<Page />, seed({ signedIn: true, member: false, admin: false }, { hasApplication: false }));
     expect(screen.getByText("Unlocks once you’re welcomed in")).toBeTruthy();
-    // A screen tall, so the footer was never in view to be pushed by this slot (UX audit NEW-2).
-    expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
+    // The locked slot is what she sees, so the footer is drawn; main takes no height of its own (member-pages-layout.test.tsx).
+    expect(document.querySelector(".air")!.classList.contains("air-unsettled")).toBe(false);
+    expect(screen.getByRole("main").className).not.toMatch(/\bmin-h-/);
     expect(screen.getByRole("link", { name: /Start your application/ }).getAttribute("href")).toBe("/join");
     cleanup();
     renderWithQueries(<Page />, seed({ signedIn: true, member: false, admin: false, declined: true }));
