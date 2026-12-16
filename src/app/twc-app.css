@@ -102,21 +102,31 @@
    control, BackToTop.tsx keeps it away. */
 .air-totop { display: none; }
 @media (max-width: 1100px) {
+  /* The fixed box never moves, so what BackToTop measures under it is where the disc rests; only the disc inside
+     slides in and out (Devin, PR 348). */
   .air-totop {
     position: fixed; right: var(--twc-gut); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 20; display: block;
-    visibility: hidden; opacity: 0; translate: 0 12px;
-    transition: opacity var(--ui-dur-fast) var(--ui-ease-exit), translate var(--ui-dur-fast) var(--ui-ease-exit), visibility var(--ui-dur-fast);
+    visibility: hidden; opacity: 0;
+    transition: opacity var(--ui-dur-fast) var(--ui-ease-exit), visibility var(--ui-dur-fast);
   }
-  .air-totop[data-shown] { visibility: visible; opacity: 1; translate: none; transition-duration: var(--ui-dur); transition-timing-function: var(--ui-ease); }
+  .air-totop > * { translate: 0 12px; transition: translate var(--ui-dur-fast) var(--ui-ease-exit); }
+  .air-totop[data-shown] { visibility: visible; opacity: 1; transition-duration: var(--ui-dur); transition-timing-function: var(--ui-ease); }
+  .air-totop[data-shown] > * { translate: none; transition-duration: var(--ui-dur); transition-timing-function: var(--ui-ease); }
   html:has(:is(input:not([type="hidden"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"]):focus) .air-totop,
   html:has(.app-savebar:not([data-away])) .air-totop,
   html:has(.air-formbar[data-floats]) .air-totop {
-    visibility: hidden; opacity: 0; translate: 0 12px; transition-duration: var(--ui-dur-fast); transition-timing-function: var(--ui-ease-exit);
+    visibility: hidden; opacity: 0; transition-duration: var(--ui-dur-fast); transition-timing-function: var(--ui-ease-exit);
+  }
+  html:has(:is(input:not([type="hidden"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"]):focus) .air-totop > *,
+  html:has(.app-savebar:not([data-away])) .air-totop > *,
+  html:has(.air-formbar[data-floats]) .air-totop > * {
+    translate: 0 12px; transition-duration: var(--ui-dur-fast); transition-timing-function: var(--ui-ease-exit);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .air-top { transition: none; }
-  .air-totop, .air-totop[data-shown] { translate: none; transition: opacity var(--ui-dur-press) linear, visibility var(--ui-dur-press); }
+  .air-totop, .air-totop[data-shown] { transition: opacity var(--ui-dur-press) linear, visibility var(--ui-dur-press); }
+  .air-totop > *, .air-totop[data-shown] > * { translate: none; transition: none; }
 }
 /* Five links on the narrowest phones still share one line. */
 @media (max-width: 350px) { .air-nav { gap: 0 4px; font-size: 13px; } }

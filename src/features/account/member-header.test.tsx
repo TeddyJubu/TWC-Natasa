@@ -323,7 +323,12 @@ describe("back to top (NAV-06)", () => {
     expect(hide).toContain("html:has(.app-savebar:not([data-away])) .air-totop");
     expect(hide).toContain("html:has(.air-formbar[data-floats]) .air-totop");
     expect(app).not.toMatch(/\.air-totop \{ bottom: var\(--twc-savebar-h/);
-    expect(app).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.air-totop, \.air-totop\[data-shown\] \{ translate: none;/);
+    expect(app).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.air-totop > \*, \.air-totop\[data-shown\] > \* \{ translate: none; transition: none;/);
+    // Only the disc slides: the fixed box BackToTop measures stays where the disc rests, shown or hidden.
+    const box = /@media \(max-width: 1100px\) \{\s*(?:\/\*[^]*?\*\/\s*)?\.air-totop \{([^}]*)\}/.exec(app)?.[1] ?? "";
+    expect(box).toContain("position: fixed;");
+    expect(box).not.toContain("translate");
+    expect(app).not.toMatch(/\.air-totop(\[data-shown\])? \{[^}]*translate/);
   });
 });
 
