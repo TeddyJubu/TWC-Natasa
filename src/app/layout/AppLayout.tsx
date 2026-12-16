@@ -232,7 +232,8 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
           <p className="twc-footer__label">Small print</p>
           {/* Owner's request, 2026-11-27 */}
           <p className="mt-2">Member headshots are the property of The Women’s Collective and may not be copied or used on any other platform without our written permission.</p>
-          <p className="sm:mt-2"><a href="/google-data">Google data in admin Mail</a></p>
+          {/* Named for a member, not the admin tool (owner's decision, 2026-12-16, UX audit GLB-03); the page keeps its own title. */}
+          <p className="sm:mt-2"><a href="/google-data">How we use Google data</a></p>
         </div>
       </div>
     </footer>

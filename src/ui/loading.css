@@ -20,6 +20,18 @@
 .ui-skel__card > i:first-child { aspect-ratio: 4 / 5; border-radius: 0; }
 .ui-skel__card > i:nth-child(2) { width: 70%; height: 20px; margin-top: 14px; }
 .ui-skel__card > i:nth-child(3) { width: 50%; height: 11px; margin-top: 9px; }
+/* A feed post (the feed's .air-entry): a face, her name and the line under it, two lines of words, Like and Comment; the
+   first with a 16:9 photo, as the newest post so often has one */
+.ui-skel__post { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; align-content: start; padding: 18px 0 20px; border-top: 1px solid var(--color-sb-stone-rule); }
+.ui-skel__post > i:first-child { grid-row: 1 / span 2; width: 44px; height: 44px; border-radius: 50%; }
+.ui-skel__post > i:nth-child(2) { width: min(200px, 50%); height: 18px; margin-top: 4px; }
+.ui-skel__post > i:nth-child(3) { width: min(320px, 70%); height: 10px; margin-top: 8px; }
+.ui-skel__post > i:nth-child(n + 4) { grid-column: 1 / -1; }
+.ui-skel__post > i:nth-child(4) { width: 92%; height: 14px; margin-top: 18px; }
+.ui-skel__post > i:nth-child(5) { width: 64%; height: 14px; margin-top: 10px; }
+.ui-skel__post > i:nth-child(6) { display: none; aspect-ratio: 16 / 9; margin-top: 14px; border-radius: 0; }
+.ui-skel__post:first-of-type > i:nth-child(6) { display: block; }
+.ui-skel__post > i:nth-child(7) { width: 132px; height: 14px; margin-top: 22px; }
 /* An event's strip */
 .ui-skel__strip { height: 112px; background: var(--color-sb-stone-shelf); }
 .ui-skel__strip + .ui-skel__strip { margin-top: 12px; }

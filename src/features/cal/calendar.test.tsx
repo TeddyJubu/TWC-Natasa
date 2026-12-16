@@ -52,6 +52,24 @@ describe("MonthCalendar", () => {
     expect(screen.getAllByRole("columnheader")[0].getAttribute("abbr")).toBe(first);
   });
 
+  it("lets a chip's title run to two lines, with the whole of it as its tooltip, in a day tall enough for both chips (CAL-02)", () => {
+    const at = "2026-12-05T23:00:00.000Z";
+    const long = "NBWC Listening Session: Small Business Saturday recap";
+    renderWithQueries(<MonthCalendar month="2026-12" events={[event("a", at, "America/New_York", long), { ...event("b", at, "America/New_York", "NBWC: Zoom coffee"), status: "CANCELLED" }]}
+      onMonthChange={() => {}} locale="en-US" going={new Set(["a"])} />);
+    const [mine, cancelled] = within(cell("2026-12-05")).getAllByRole("link");
+    expect(mine.getAttribute("title")).toBe(`You’re going: 6:00 PM ${long}`);
+    expect(cancelled.getAttribute("title")).toBe("Cancelled: 6:00 PM NBWC: Zoom coffee");
+    // The tooltip says what the link's own text says, so a screen reader hears nothing new from it.
+    expect(mine.textContent!.replace("✓ ", "")).toBe(mine.getAttribute("title"));
+    const css = readFileSync(`${process.cwd()}/src/app/twc-public.css`, "utf8");
+    expect(css).toMatch(/\.twc-cal \.twc-e__title \{[^}]*-webkit-line-clamp: 2;/);
+    expect(css).not.toMatch(/\.twc-cal \.twc-e \{[^}]*white-space: nowrap/);
+    // Two two-line chips (11px at 1.3, 3px padding, 2px apart), "+N more", the day's number and the cell's padding.
+    const height = Number(css.match(/\.twc-cal td \{[^}]*height: (\d+)px/)![1]);
+    expect(height).toBeGreaterThanOrEqual(12 + 30 + 2 * (2 + 6 + 2 * 11 * 1.3) + 16);
+  });
+
   it("collapses a busy day into +N more, which opens the whole day", () => {
     const at = (h: number) => `2026-12-10T${h}:00:00.000Z`;
     renderWithQueries(<Harness events={[15, 16, 17, 18].map((h) => event(`e${h}`, at(h), "UTC"))} />);
@@ -128,6 +146,15 @@ describe("an empty month", () => {
     expect(note.textContent).toContain("No events in December 2026.");
     fireEvent.click(within(note).getByRole("button", { name: "Next event: January 2027" }));
     expect(screen.getByRole("grid", { name: "January 2027" })).toBeTruthy();
+  });
+
+  it("says so above the grid, where a phone shows it, in one status region (CAL-01)", () => {
+    renderWithQueries(<Harness events={[]} next={january} />);
+    const [note] = screen.getAllByRole("status");
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(note.compareDocumentPosition(screen.getByRole("grid")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Beside the month's buttons, so where there is room the grid doesn't move when it shows.
+    expect(note.parentElement).toBe(screen.getByRole("button", { name: "Today" }).closest(".twc-cal__bar")!.parentElement);
   });
 
   it("with nothing after it, says so and offers no way on", () => {

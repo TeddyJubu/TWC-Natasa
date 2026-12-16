@@ -308,7 +308,7 @@ a.air-msg-n:hover { text-decoration: underline; }
 .air-feed-note { display: flex; align-items: center; gap: 9px; padding-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--bl-air-muted); white-space: nowrap; }
 .air-feed-write { margin-top: 20px; }
 .air-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-sb-tomato); }
-.air-feed-status, .air-feed-skel { margin-top: 32px; }
+.air-feed-status { margin-top: 32px; }
 .air-feed-filters { margin: 0 0 18px; }
 .twc-notice + .air-feed-filters { margin-top: 18px; } /* a Guest's locked line stands where the composer would */
 .air-feed-list { display: grid; }

@@ -31,6 +31,7 @@ const entry: Entry = {
         <State name='shape="row"' className="w-full"><Skeleton className="w-full" /></State>
         <State name='shape="card"' className="w-full"><Skeleton shape="card" count={4} className="air-sheet w-full" /></State>
         <State name='shape="strip"' className="w-full"><Skeleton shape="strip" count={2} className="w-full" /></State>
+        <State name='shape="post"' className="w-full"><Skeleton shape="post" count={2} className="w-full" /></State>
       </Stage>
       <Stage title="QueryGate: fails, then loads" on="app"><GateDemo /></Stage>
     </>

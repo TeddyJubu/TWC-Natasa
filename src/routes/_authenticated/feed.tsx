@@ -24,7 +24,7 @@ import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
 import { areaOfPlace } from "@/features/applications/schema";
 import type { FeedFilter } from "@/features/feed/kinds";
 import { LockedWording } from "@/features/membership/LockedWording";
-import { Avatar, ButtonLink, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, Section, ShowMore, Skeleton, TextLink } from "@/ui";
+import { Avatar, ButtonLink, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, QueryGate, Section, ShowMore, TextLink } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/feed")({
   head: () => ({
@@ -69,13 +69,20 @@ function FeedPage() {
         page="/feed" admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={name} avatar={own?.avatarUrl}
         catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}
       >
-        <main id="main" tabIndex={-1} className="outline-none">
+        {/* A screen tall, as the member frame's (MemberFrame) is, so the footer never stands in view while the feed loads and
+            then drops away (FEED-CLS: the page shifted 0.45 on a desktop and 0.69 on a phone as the posts came). */}
+        <main id="main" tabIndex={-1} className="min-h-svh outline-none">
           <section className="twc-phd air-feed-phd">
             <div>
               <span className="twc-eyebrow">{area ? area.name : "Members"} · {today}</span>
               <h1>The <i>feed</i></h1>
               <p className="twc-lede">News, asks, offers and events from members across Brooklyn, Queens and Manhattan.</p>
-              {member && <p className="air-feed-write"><ButtonLink to="/my-articles" variant="outline" size="caps">Write an article</ButtonLink></p>}
+              {/* Its room is kept while we learn who she is, so the page below doesn't move when it shows. */}
+              {(member || viewer.isPending) && (
+                <p className={cn("air-feed-write", !member && "invisible")} aria-hidden={!member || undefined} inert={!member || undefined}>
+                  <ButtonLink to="/my-articles" variant="outline" size="caps">Write an article</ButtonLink>
+                </p>
+              )}
             </div>
             {head && <p className="air-feed-note"><span aria-hidden className="air-dot" />{head.week ? `${head.week} new this week` : "Quiet this week"}</p>}
           </section>
@@ -99,17 +106,17 @@ function FeedPage() {
                 {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Composer name={name} />}
                 <FilterPills label="Filter the feed" size="xs" fills className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
                 {filter === "all" && <WeeklyFeedItem />}
-                {feed.isError && !feed.data ? (
-                  <LoadError message="We couldn’t load the feed right now." onRetry={() => feed.refetch()} />
-                ) : feed.isPending ? (
-                  <Skeleton count={3} label="Loading posts…" className="air-feed-skel" />
-                ) : posts.length === 0 ? (
-                  <Empty icon="newspaper" title={filter === "all" ? "Nothing posted yet" : "No posts here yet"}>
-                    {!viewer.data.locked?.feedPosts && (filter === "all" ? "Be the first: share a win, an ask or an offer." : "Try another filter, or post the first one.")}
-                  </Empty>
-                ) : (
-                  <div className="air-feed-list">{posts.map((p) => <FeedPost key={p.id} post={p} canReply={!viewer.data.locked?.feedPosts} />)}</div>
-                )}
+                {/* Post-shaped skeletons where the posts go, so nothing jumps when they land. An older page that fails says
+                    so under the list (below), not as the whole read failing. */}
+                <QueryGate query={{ data: feed.data, isError: feed.isError && !feed.isFetchNextPageError, refetch: () => feed.refetch() }} what="posts" rows={3} shape="post">
+                  {posts.length === 0 ? (
+                    <Empty icon="newspaper" title={filter === "all" ? "Nothing posted yet" : "No posts here yet"}>
+                      {!viewer.data.locked?.feedPosts && (filter === "all" ? "Be the first: share a win, an ask or an offer." : "Try another filter, or post the first one.")}
+                    </Empty>
+                  ) : (
+                    <div className="air-feed-list">{posts.map((p) => <FeedPost key={p.id} post={p} canReply={!viewer.data.locked?.feedPosts} />)}</div>
+                  )}
+                </QueryGate>
                 {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}
                 {posts.length > 0 && (feed.hasNextPage ? (
                   <ShowMore size="compact" className="mt-6" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>

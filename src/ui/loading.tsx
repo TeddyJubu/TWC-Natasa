@@ -27,18 +27,22 @@ export function Loading({ children = "Loading…", className }: { children?: Rea
   return <p role="status" className={cn("ui-loading", className)}>{late && <span><Spinner />{children}</span>}</p>;
 }
 
+/** How many stone bars each shape draws (loading.css places them). */
+const PARTS = { row: 3, card: 3, strip: 0, post: 7 } as const;
+export type SkeletonShape = keyof typeof PARTS;
+
 /**
  * Stone shapes in the place of a list on its way, as many and as tall as what comes, so nothing jumps when it lands.
- * `row` is a line of a list with a face, `card` a directory card, `strip` an event's. `label` is read out once. Put them
- * where the list goes: `className` takes its grid.
+ * `row` is a line of a list with a face, `card` a directory card, `strip` an event's, `post` a feed post (the first with a
+ * photo). `label` is read out once. Put them where the list goes: `className` takes its grid.
  */
-export function Skeleton({ shape = "row", count = 3, label = "Loading…", className }: { shape?: "row" | "card" | "strip"; count?: number; label?: string; className?: string }) {
+export function Skeleton({ shape = "row", count = 3, label = "Loading…", className }: { shape?: SkeletonShape; count?: number; label?: string; className?: string }) {
   const late = useLate(true, LOADING_DELAY_MS);
   return (
     <div className={cn("ui-skel", className)}>
       <p role="status" className="sr-only">{late && label}</p>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} aria-hidden className={`ui-skel__${shape}`}>{shape !== "strip" && <><i /><i /><i /></>}</div>
+        <div key={i} aria-hidden className={`ui-skel__${shape}`}>{Array.from({ length: PARTS[shape] }, (_, j) => <i key={j} />)}</div>
       ))}
     </div>
   );
@@ -47,12 +51,13 @@ export function Skeleton({ shape = "row", count = 3, label = "Loading…", class
 type Read<T> = { data: T | undefined; isError: boolean; refetch: () => unknown };
 
 /**
- * What a read shows until its data is in: a quiet line (`rows`: that many skeleton rows), then "We couldn’t load …" with a
- * Try again that keeps its place, and the focus, while it tries. A refresh that fails keeps the data and says so above it.
- * `children` may be a function of the data. `problem` is the server's own sentence, when the page shows that instead.
+ * What a read shows until its data is in: a quiet line (`rows`: that many skeleton rows, in `shape`), then "We couldn’t
+ * load …" with a Try again that keeps its place, and the focus, while it tries. A refresh that fails keeps the data and
+ * says so above it. `children` may be a function of the data. `problem` is the server's own sentence, when the page shows
+ * that instead.
  */
-export function QueryGate<T>({ query, what, problem, rows, children }: {
-  query: Read<T>; what: string; problem?: string; rows?: number; children: React.ReactNode | ((data: T) => React.ReactNode);
+export function QueryGate<T>({ query, what, problem, rows, shape, children }: {
+  query: Read<T>; what: string; problem?: string; rows?: number; shape?: SkeletonShape; children: React.ReactNode | ((data: T) => React.ReactNode);
 }) {
   // A retry turns the read from failed to pending: remembered, so the button she pressed isn't swapped for "Loading…".
   const [failed, setFailed] = React.useState(false);
@@ -60,7 +65,7 @@ export function QueryGate<T>({ query, what, problem, rows, children }: {
   const error = (latest: string) => <LoadError message={problem ?? `We couldn’t load ${latest}${what} right now.`} onRetry={() => query.refetch()} />;
   if (query.data === undefined) {
     if (failed || query.isError) return error("");
-    return rows ? <Skeleton count={rows} label={`Loading ${what}…`} /> : <Loading className="py-4">Loading {what}…</Loading>;
+    return rows ? <Skeleton shape={shape} count={rows} label={`Loading ${what}…`} /> : <Loading className="py-4">Loading {what}…</Loading>;
   }
   return <>{query.isError && error("the latest ")}{typeof children === "function" ? children(query.data) : children}</>;
 }
