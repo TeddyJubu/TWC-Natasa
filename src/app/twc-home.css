@@ -67,7 +67,7 @@
   .twc-pf-card__job span { font-size: 12px; }
 }
 
-/* The member strip (canvas .twc-members): eight portraits, then "The women behind the / collective" */
+/* The members (canvas .twc-members): eight portraits, then "The women behind the / collective"; with nobody to show, the words, then the prototype's group photo */
 .twc-members { padding: var(--twc-space-90) var(--twc-gut) 70px; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
 .twc-strip { display: grid; grid-template-columns: repeat(8, 1fr); align-items: start; margin: 0; padding: 0; list-style: none; }
 .twc-strip__item { display: block; min-width: 0; }
@@ -93,9 +93,9 @@
   .twc-members__words { min-width: 0; }
 }
 @media (max-width: 640px) { .twc-members { padding-block: var(--twc-space-40); } .twc-members__words { margin-top: var(--twc-space-40); } }
-/* While the roster loads the strip keeps roughly its height, so nothing jumps when it arrives */
-.twc-members--pending { min-height: 560px; }
-@media (max-width: 600px) { .twc-members--pending { min-height: 1300px; } }
+.twc-members__words:first-child { margin-top: 0; }
+.twc-members__photo { width: 100%; max-height: 640px; margin-top: var(--twc-space-40); aspect-ratio: 604 / 430; border: var(--twc-border-control) solid var(--color-sb-ink); box-shadow: 8px 8px 0 var(--color-sb-ink); }
+.twc-members__photo > img { object-position: 50% 40%; }
 @media (prefers-reduced-motion: reduce) {
   .twc-starchart .sc-mem, .twc-pf-card, .twc-pf-card__ph img { transition: none; }
   .twc-starchart .sc-tw { animation: none; }

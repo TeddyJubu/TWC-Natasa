@@ -51,9 +51,9 @@ describe("/ (home): members come only from the roster", () => {
     expect(fake.calls).not.toContainEqual(["directoryFn"]);
   });
 
-  it("an empty roster: no member strip; open seats only where a constellation isn't live, and no card row or placeholder lead on a live one", () => {
+  it("an empty roster: no portraits; open seats only where a constellation isn't live, and no card row or placeholder lead on a live one", () => {
     const { container } = renderWithQueries(<Page />, withRoster({ members: [], leads: {} }));
-    expect(container.querySelector(".twc-members")).toBeNull();
+    expect(container.querySelector(".twc-strip")).toBeNull();
     expect(container.querySelectorAll(".sc-pick")).toHaveLength(0);
     const bands = bandsOf(container);
     for (const d of bands.slice(0, 2)) { // North Brooklyn and Western Queens are live
@@ -161,12 +161,20 @@ describe("/ (home): members come only from the roster", () => {
     expect(strip.textContent).not.toMatch(/Fay Founder/);
   });
 
-  it("while the roster loads the strip keeps its space; with an empty roster there is no strip", () => {
-    const pending = renderWithQueries(<Page />);
-    expect(pending.container.querySelector(".twc-members--pending")).toBeTruthy();
-    pending.unmount();
-    const empty = renderWithQueries(<Page />, withRoster({ members: [], leads: {} }));
-    expect(empty.container.querySelector(".twc-members")).toBeNull();
+  // Owner's prototype, 2026-12-16: the section is there for everyone; a visitor's roster names no member.
+  it.each([["a visitor's roster", [{ name: "Fay Founder", constellation: "NB", hood: "", photo: "", founder: true }]], ["an empty roster", []], ["no roster yet", null]])(
+    "%s: the section still shows, with the group photo and no portraits", (_case, members) => {
+      renderWithQueries(<Page />, members ? withRoster({ members, leads: {} }) : undefined);
+      const section = screen.getByRole("heading", { name: "The women behind the collective", level: 2 }).closest("section")!;
+      expect(within(section).getAllByRole("img").map((i) => i.getAttribute("alt"))).toEqual(["Seven members of the Collective smiling together in a lounge"]);
+      expect(section.querySelector(".twc-strip")).toBeNull();
+      expect(section.textContent).not.toMatch(/Fay Founder/);
+      expect(within(section).getByRole("link", { name: /Open the directory/ }).getAttribute("href")).toBe("/directory");
+    });
+
+  it("members see the portraits in place of the group photo", () => {
+    renderWithQueries(<Page />, withRoster(ROSTER));
+    expect(screen.queryByAltText(/Seven members/)).toBeNull();
   });
 
   it("no real member's name is in the source: the roster lives only on the server", () => {
@@ -250,7 +258,7 @@ describe("/ (home) structure", () => {
     expect(charts[4].textContent).toMatch(/Your star here/);
   });
 
-  it("seven experience tiles describe the ways to take part (not links), with five uncaptioned photos between them", () => {
+  it("seven experience tiles describe the ways to take part (not links), with five photos between them, the club's own captioned", () => {
     const { container } = renderWithQueries(<Page />);
     const grid = container.querySelector(".twc-grid6")!;
     const tiles = [...grid.querySelectorAll("article.twc-tile")];
@@ -258,8 +266,40 @@ describe("/ (home) structure", () => {
       "Expert Panels", "Hands-on Workshops", "Incubator Growth Sessions", "Happy Hours"]);
     expect(grid.querySelectorAll("a")).toHaveLength(0);
     expect(grid.querySelectorAll(".twc-tile--photo img")).toHaveLength(5);
-    expect(grid.querySelectorAll(".twc-tile--photo span, figcaption")).toHaveLength(0);
+    // The Zoom photo is stock, so it has no caption: the prototype's shows people's full names.
+    expect([...grid.querySelectorAll("figure.twc-tile--photo")].map((f) => f.querySelector("figcaption")?.textContent ?? null)).toEqual(
+      [null, "Coffee, Greenpoint", "Volleyball League", "Milk & Roses, Greenpoint", "Halloween, Williamsburg"]);
+    for (const img of grid.querySelectorAll("img")) expect(img.alt).not.toBe("");
     expect(grid.children).toHaveLength(12);
+  });
+
+  it("after the program, the two event panels open the same pages as /events' do, without Bring a guest", () => {
+    renderWithQueries(<Page />);
+    const panels = screen.getByRole("region", { name: "Ideas and hosts" });
+    expect(within(panels).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Propose an event", "Host an event"]);
+    expect(within(panels).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/events/propose", "/events/host"]);
+    const letter = document.getElementById("letter")!;
+    expect(panels.compareDocumentPosition(letter) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("beside the letter, the partner card leads to the packages; no member quotes until there are real ones", () => {
+    renderWithQueries(<Page />);
+    const letter = document.getElementById("letter")!;
+    expect(within(letter).getByRole("form", { name: "Newsletter sign-up" })).toBeTruthy();
+    const card = within(letter).getByRole("complementary", { name: "Your brand here" });
+    expect(within(card).getByRole("link", { name: "See packages" }).getAttribute("href")).toBe("/partnerships#packages");
+    expect(document.body.textContent).not.toMatch(/Hear from members|Placeholder/);
+  });
+
+  it("closes on the pair of panels: one seat open in each Manhattan constellation, applied for through /contact, and the packages' prices", () => {
+    renderWithQueries(<Page />);
+    const duo = within(screen.getByRole("region", { name: "Lead or partner" }));
+    expect(duo.getByRole("link", { name: "Apply to be an ambassador" }).getAttribute("href")).toBe("/contact?seat=Ambassador");
+    expect(duo.getByRole("link", { name: "Ways to partner" }).getAttribute("href")).toBe("/partnerships");
+    const text = screen.getByRole("region", { name: "Lead or partner" }).textContent;
+    expect(text).toMatch(/Uptown and Downtown Manhattan have their ambassadors and are each looking for a programs lead\./);
+    const facts = [...document.querySelectorAll(".twc-duo .twc-panel__info p")].map((p) => p.textContent);
+    expect(facts).toEqual(["Uptown One seat open", "Downtown One seat open", "Term One year", "Event $500–1,500", "Letter From $150 an issue", "Founding From $7,500 a year"]);
   });
 
   it("the program shows up to eight upcoming public events as the canvas's cards, titled by the first one's month, each linking to its page", () => {
@@ -363,31 +403,20 @@ describe("/ (home) structure", () => {
     expect(h1.parentElement!.textContent).toMatch(/A local-first network of women in business, one neighborhood at a time/);
   });
 
-  it("the letter has its own email signup at #letter, and no placeholder partner card", () => {
+  it("the letter has its own email signup at #letter", () => {
     const { container } = renderWithQueries(<Page />);
     const letter = container.querySelector("section#letter")!;
     expect(within(letter as HTMLElement).getByRole("heading", { name: "The Collective letter", level: 2 })).toBeTruthy();
     expect(within(letter as HTMLElement).getByRole("textbox", { name: /email/i })).toBeTruthy();
-    expect(container.textContent).not.toMatch(/Your brand here/i);
-    expect(screen.queryByRole("link", { name: /See packages/ })).toBeNull();
     // The Guest arch's "Start free" (Tiers spec §6) stays on this page, at this letter.
     expect(screen.getByRole("link", { name: "Start free" }).getAttribute("href")).toBe("#letter");
     expect(container.querySelectorAll("#letter")).toHaveLength(1);
   });
 
-  it("lead or partner: ambassadors write through /contact, partners see /partnerships and the canvas's price ranges", () => {
+  // The site says events; the only gatherings are the owner's own sentences on two tiles and the partner card (2026-12-16).
+  it("says gathering only where the owner's prototype does and, without a roster, names no member beyond the founder", () => {
     const { container } = renderWithQueries(<Page />);
-    const partner = screen.getByRole("heading", { name: "Partner with us" }).closest(".twc-panel")!;
-    expect([...partner.querySelectorAll(".twc-panel__info p")].map((p) => p.textContent)).toEqual(
-      ["Event $500–1,500", "Letter $150–500 an issue", "Founding $7,500–10,000 a year"]);
-    expect(container.textContent).toMatch(/Uptown.?Two seats open/);
-    expect(screen.getByRole("link", { name: "Apply to be an ambassador" }).getAttribute("href")).toBe("/contact");
-    expect(screen.getByRole("link", { name: /Ways to partner/ }).getAttribute("href")).toBe("/partnerships");
-  });
-
-  it("never says gathering (the word is events) and, without a roster, names no member beyond the founder", () => {
-    const { container } = renderWithQueries(<Page />);
-    expect(container.textContent).not.toMatch(/gathering/i);
+    expect(container.textContent.match(/[\w-]+ gathering\b/gi)).toEqual(["coffee gathering", "in-person gathering", "every gathering"]);
     expect(container.textContent).not.toMatch(/Shauna/);
   });
 
