@@ -4,6 +4,7 @@ import type { PageAnswer } from "./loader-outcome";
 import { appUrl, googleSignInOn, pinOpenHome, sitePinOn } from "@/server/config";
 import { PIN_FRONT_PAGES, gatePath } from "@/server/pin-open";
 import { hasPinCookie } from "@/server/pin-token";
+import { isSignedInPage } from "./signed-in-pages";
 
 /**
  * The enforced CSP. Everything the app loads or fetches is same-origin: pages, server functions, /api/auth and
@@ -73,10 +74,8 @@ export function withSecurityHeaders(response: Response): Response {
 
 // The signed-in pages render client-side only (`_authenticated` is ssr: false), so their own robots meta never
 // reaches a crawler; the header does. Not a robots.txt Disallow, which would hide this header from Google.
-// Case-insensitive like the router, so /Account is noindex too.
-// Every route under `_authenticated` must match (src/app/route-walk.test.ts walks them).
-const SIGNED_IN_PAGES = /^\/(account|directory|feed|rooms|calendar|zoom|my-articles|admin)(\/|$)/i;
-export const isSignedInPage = (pathname: string) => SIGNED_IN_PAGES.test(pathname);
+// Case-insensitive like the router, so /Account is noindex too (src/app/signed-in-pages.ts).
+export { isSignedInPage };
 
 // A manage link holds a private booking id, member pages are members-only (owner decision, 2026-11-24), and a review or
 // Spotlight link's token opens one member's prefilled form: never indexed. The header, not a robots.txt Disallow, which

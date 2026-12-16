@@ -32,9 +32,11 @@ export const monthYear = (iso: string | null) =>
 export const PROFILE_FORM = "account-profile";
 export const fieldId = (key: keyof Profile) => `account-${key}`;
 
-export type CardKey = "directory" | "words";
+export type CardKey = "where" | "directory" | "words";
 /** A card's Edit button, where focus lands after Save or Discard closes the card (MEM-1). */
 export const editButtonId = (key: CardKey) => `account-edit-${key}`;
+/** Where you belong's own neighborhood picker: the same draft field as the Directory card's select, with its own id. */
+export const WHERE_PICKER_ID = "account-where-neighborhood";
 
 const WORDS: string[] = ["bio", "looking_for"] satisfies (keyof Profile)[];
 
@@ -46,10 +48,12 @@ const WORDS: string[] = ["bio", "looking_for"] satisfies (keyof Profile)[];
 export function landingAfterSave(editing: Partial<Record<CardKey, boolean>>, changes: ProfilePatch) {
   const keys = Object.keys(changes);
   const changed: Record<CardKey, boolean> = {
+    // The neighborhood is in both Where you belong and the Directory card: one field, two places to pick it.
+    where: keys.includes("neighborhood"),
     directory: keys.some((k) => k !== "directory_visible" && !WORDS.includes(k)),
     words: keys.some((k) => WORDS.includes(k)),
   };
-  const order: CardKey[] = ["directory", "words"];
+  const order: CardKey[] = ["where", "directory", "words"];
   const card = order.find((k) => editing[k] && changed[k]) ?? order.find((k) => changed[k]) ?? order.find((k) => editing[k]) ?? null;
   return () => (card ? document.getElementById(editButtonId(card)) : document.querySelector<HTMLElement>('#visibility [role="switch"]'));
 }

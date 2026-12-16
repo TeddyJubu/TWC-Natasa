@@ -430,6 +430,7 @@ describe("/account", () => {
   describe("visibility", () => {
     const directorySwitch = () => screen.getByRole("switch", { name: /^show me in the member directory/i }) as HTMLButtonElement;
     const visibility = () => screen.getByRole("region", { name: "Visibility" });
+    const describedBy = (el: Element) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
 
     it("offers only the member directory switch, and no public page or link", () => {
       renderAccount({ directory_visible: true, public_profile: true });
@@ -448,8 +449,9 @@ describe("/account", () => {
       expect(within(visibility()).getByText("Only members of the collective can see your card.")).toBeTruthy();
       cleanup();
       renderAccount({ status: "pending", catalogue_number: null, member_since: null });
-      expect(within(visibility()).getByText(/stays private until you’re welcomed in/)).toBeTruthy();
-      expect(within(visibility()).getByText(/choices you make now are saved/i)).toBeTruthy();
+      // Once in the head is enough (ACC-11): the subtitle says only when her choice counts.
+      expect(within(visibility()).getByText("Saved now, used from the day you’re welcomed in.")).toBeTruthy();
+      expect(within(visibility()).queryByText(/stays private/)).toBeNull();
     });
 
     it("saves only the directory switch", async () => {
@@ -460,9 +462,21 @@ describe("/account", () => {
       await waitFor(() => expect(fake.calls[0]).toEqual(["saveProfileFn", { directory_visible: true }]));
     });
 
-    it("tells pending members a saved choice takes effect after approval", () => {
+    it("tells pending members a saved choice takes effect after approval, and never tells a member she isn't one yet", () => {
       renderAccount({ status: "pending", directory_visible: true });
-      expect(directorySwitch().closest("label")?.textContent).toMatch(/if this is on then/i);
+      expect(describedBy(directorySwitch())).toBe("Once you’re a member, signed-in members can find you.");
+      cleanup();
+      renderAccount({ directory_visible: true });
+      expect(describedBy(directorySwitch())).toBe("Signed-in members can find you and your card.");
+      expect(within(visibility()).queryByText(/once you’re a member/i)).toBeNull();
+    });
+
+    // ACC-14: a short name, then the rest as its description, and the words still switch it.
+    it("names the switch by its label alone and describes it by the line under it", () => {
+      renderAccount({ directory_visible: false });
+      expect(screen.getByRole("switch", { name: "Show me in the member directory" })).toBe(directorySwitch());
+      fireEvent.click(within(visibility()).getByText("Show me in the member directory"));
+      expect(directorySwitch().getAttribute("aria-checked")).toBe("true");
     });
   });
 
@@ -522,6 +536,41 @@ describe("/account", () => {
   });
 
   describe("editing and saving", () => {
+    // ACC-09: an example that looks filled in gets skipped, so each starts "e.g.", as the lexicon's do.
+    it("starts every example in the Directory card and In your words with e.g., so none reads as an answer", () => {
+      renderAccount();
+      editDirectoryCard();
+      fireEvent.click(button("Edit in your words"));
+      const examples = ["role_title", "specialty", "website", "looking_for"].map((key) => document.getElementById(`account-${key}`)?.getAttribute("placeholder"));
+      expect(examples).toEqual(["e.g. Founder & Designer", "e.g. Food & hospitality", "e.g. https://yourstudio.com", "e.g. Retail partners and fellow makers"]);
+    });
+
+    // ACC-10: the website's rule shows as she leaves the field, not only when she presses Save.
+    it("checks the website as she leaves it and says what is wrong under it, until it is a web address", () => {
+      renderAccount();
+      editDirectoryCard();
+      const website = screen.getByLabelText("Website") as HTMLInputElement;
+      fireEvent.change(website, { target: { value: "not a url" } });
+      expect(website.getAttribute("aria-invalid")).toBeNull(); // not while she types
+      fireEvent.blur(website);
+      expect(website.getAttribute("aria-invalid")).toBe("true");
+      const error = document.getElementById(website.getAttribute("aria-describedby")!)!;
+      expect(error.textContent).toBe("Enter the full web address, starting with https:// or http://");
+      expect(error.getAttribute("role")).toBe("alert");
+      // A web address to the browser, but not to the database's rule (http:// or https://): the error stays.
+      fireEvent.change(website, { target: { value: "https:diazbakery.com" } });
+      expect(website.getAttribute("aria-invalid")).toBe("true");
+      fireEvent.change(website, { target: { value: "https://diazbakery.com" } });
+      expect(website.getAttribute("aria-invalid")).toBeNull();
+      expect(website.getAttribute("aria-describedby")).toBeNull();
+      fireEvent.change(website, { target: { value: "HTTP://diazbakery.com" } });
+      fireEvent.blur(website);
+      expect(website.getAttribute("aria-invalid")).toBeNull();
+      fireEvent.change(website, { target: { value: "" } });
+      fireEvent.blur(website);
+      expect(website.getAttribute("aria-invalid")).toBeNull(); // it is optional
+    });
+
     it("there is no Save, Discard or status until something has changed", () => {
       renderAccount();
       expect(noSave()).toBe(true);
@@ -745,11 +794,51 @@ describe("/account", () => {
     });
   });
 
+  describe("Your lexicon's tabs (ACC-15, ACC-16)", () => {
+    const lexicon = () => document.getElementById("lexicon")!;
+    const whoSees = async (tab: string) => {
+      await waitFor(() => expect(document.getElementById(`lexicon-vis-${tab}`)).toBeTruthy());
+      return selectOptions(document.getElementById(`lexicon-vis-${tab}`)!).map((o) => [o.dataset.value, o.textContent]);
+    };
+
+    it("each tab's name is a heading with its button inside, never a heading inside a summary", async () => {
+      renderAccount();
+      await waitFor(() => expect(within(lexicon()).getByRole("heading", { level: 3, name: "Favorites" })).toBeTruthy());
+      const heading = within(lexicon()).getByRole("heading", { level: 3, name: "Favorites" });
+      const button = within(heading).getByRole("button", { name: "Favorites" });
+      expect(button.getAttribute("aria-expanded")).toBe("false");
+      expect(document.getElementById(button.getAttribute("aria-describedby")!)!.textContent).toBe("All members");
+      expect(lexicon().querySelector("summary h3")).toBeNull();
+      fireEvent.click(button);
+      expect(button.getAttribute("aria-expanded")).toBe("true");
+      expect((document.getElementById(button.getAttribute("aria-controls")!) as HTMLDetailsElement).open).toBe(true);
+      expect(document.getElementById("lexicon-vis-favorites")).toBeTruthy();
+    });
+
+    // Owner's decision, 2026-12-16: "hide Everyone". While public profiles are off it reaches the same people as All members.
+    it("offers Everyone only to a tab that already holds it, under its own name, and saves nothing on its own", async () => {
+      renderAccount();
+      expect(await whoSees("story")).toEqual([["members", "All members"], ["constellation", "My constellation only"], ["hidden", "Hidden"]]);
+      const business = await whoSees("business");
+      expect(business[0]).toEqual(["everyone", "Everyone (members, for now)"]);
+      expect(document.getElementById("lexicon-vis-business")!.textContent).toContain("Everyone (members, for now)");
+      expect(within(lexicon()).queryByRole("button", { name: "Save lexicon" })).toBeNull();
+    });
+
+    it("keeps Everyone in reach on a tab that held it until she saves another choice", async () => {
+      renderAccount();
+      await whoSees("business");
+      chooseValue(document.getElementById("lexicon-vis-business")!, "members");
+      expect(within(lexicon()).getByRole("button", { name: "Save lexicon" })).toBeTruthy();
+      expect((await whoSees("business")).map(([v]) => v)).toEqual(["everyone", "members", "constellation", "hidden"]);
+    });
+  });
+
   describe("Your lexicon's save bar (ACC-06, ACC-07)", () => {
     const lexicon = () => document.getElementById("lexicon")!;
     const field = async (id: string) => { await waitFor(() => expect(document.getElementById(`lexicon-${id}`)).toBeTruthy()); return document.getElementById(`lexicon-${id}`) as HTMLTextAreaElement; };
     const lexiconBar = () => lexicon().querySelector(".app-savebar") as HTMLElement;
-    const fold = (name: string) => [...lexicon().querySelectorAll("details")].find((d) => d.querySelector("summary h3")?.textContent === name)!;
+    const fold = (name: string) => [...lexicon().querySelectorAll(".ui-details--fold")].find((d) => d.querySelector("h3")?.textContent === name)!.querySelector("details")!;
 
     it("floats at the window's foot while she has unsaved changes, like the profile's, and is out of sight otherwise", async () => {
       renderAccount();
@@ -890,10 +979,69 @@ describe("/account", () => {
       expect(where().textContent).not.toContain("Queens");
     });
 
-    it("without a neighborhood, offers to choose one in the directory card's picker", () => {
+    // ACC-08 (owner's decision, 2026-12-16): the picker opens in this card, never the Directory card below it.
+    const picker = () => within(where()).getByRole("combobox", { name: "Your neighborhood" });
+    const whereEdit = () => within(where()).getByRole("button", { name: /where you belong/ });
+
+    it("without a neighborhood, opens its own picker in the card, focused, and leaves the Directory card closed", () => {
       renderAccount({ neighborhood: null });
       fireEvent.click(within(where()).getByRole("button", { name: "Choose your neighborhood" }));
-      expect(document.activeElement).toBe(screen.getByRole("combobox", { name: /neighborhood/i }));
+      expect(document.activeElement).toBe(picker());
+      expect(whereEdit().textContent).toContain("Done editing");
+      expect(button("Edit directory card").textContent).toContain("Edit");
+      expect(within(screen.getByRole("region", { name: "Directory card" })).queryByRole("combobox")).toBeNull();
+      expect(selectOptions(picker())[0]!.textContent).toBe("Choose your neighborhood");
+    });
+
+    it("Edit opens the picker in the card; a choice goes into the page's one draft and the save bar saves it", async () => {
+      renderAccount({ neighborhood: "Astoria" });
+      expect(whereEdit().textContent).toContain("Edit");
+      fireEvent.click(whereEdit());
+      expect(document.activeElement).toBe(picker());
+      expect(whereEdit().textContent).toContain("Done editing");
+      expect(picker().textContent).toContain("Astoria");
+      expect(noSave()).toBe(true);
+      chooseValue(picker(), "Sunnyside");
+      expect(within(where()).getByText("Your pin moves to Sunnyside when you save.")).toBeTruthy();
+      // One field: the Directory card shows the same draft, and its own select agrees when it opens.
+      expect(within(screen.getByRole("region", { name: "Directory card" })).getByText("Sunnyside")).toBeTruthy();
+      editDirectoryCard();
+      expect(screen.getByRole("combobox", { name: "Neighborhood" }).textContent).toContain("Sunnyside");
+      expect(status()).toBe("Unsaved changes");
+      fake.results = [{ ...base, neighborhood: "Sunnyside" }];
+      fireEvent.click(save());
+      await waitFor(() => expect(fake.calls).toContainEqual(["saveProfileFn", { neighborhood: "Sunnyside" }]));
+      // The card she had open first on the page gets the focus back once Save takes the bar's buttons away.
+      await waitFor(() => expect(document.activeElement).toBe(whereEdit()));
+      expect(within(where()).queryByRole("combobox")).toBeNull();
+    });
+
+    it("Done editing closes the picker, keeps her choice and hands focus back to Edit", () => {
+      renderAccount({ neighborhood: "Astoria" });
+      fireEvent.click(whereEdit());
+      chooseValue(picker(), "Sunnyside");
+      fireEvent.click(whereEdit());
+      expect(within(where()).queryByRole("combobox")).toBeNull();
+      expect(document.activeElement).toBe(whereEdit());
+      expect(whereEdit().textContent).toContain("Edit");
+      expect(status()).toBe("Unsaved changes");
+    });
+
+    it("Cancel, or Escape on the shut picker, puts back her choice from when it opened and hands focus back to Edit", () => {
+      renderAccount({ neighborhood: "Astoria" });
+      fireEvent.click(whereEdit());
+      chooseValue(picker(), "Sunnyside");
+      fireEvent.click(within(where()).getByRole("button", { name: /^Cancel/ }));
+      expect(within(where()).queryByRole("combobox")).toBeNull();
+      expect(document.activeElement).toBe(whereEdit());
+      expect(noSave()).toBe(true);
+      fireEvent.click(whereEdit());
+      chooseValue(picker(), "");
+      expect(within(where()).getByText("Your pin comes off the map when you save.")).toBeTruthy();
+      fireEvent.keyDown(picker(), { key: "Escape" });
+      expect(within(where()).queryByRole("combobox")).toBeNull();
+      expect(document.activeElement).toBe(whereEdit());
+      expect(noSave()).toBe(true);
     });
   });
 
@@ -907,7 +1055,7 @@ describe("/account", () => {
     it("offers Help me write it beside her business description, story and bio only while the server says it is on", async () => {
       renderAccount();
       const lexicon = document.getElementById("lexicon")!;
-      await waitFor(() => expect(lexicon.querySelectorAll("summary").length).toBeGreaterThan(0));
+      await waitFor(() => expect(lexicon.querySelectorAll(".ui-fold__row").length).toBeGreaterThan(0));
       await waitFor(() => expect(helper.read).toBeGreaterThan(0));
       await act(async () => {});
       expect(within(lexicon).queryByRole("button", { name: /Help me write it/ })).toBeNull();
@@ -927,18 +1075,21 @@ describe("/account", () => {
     it("opens each Your lexicon tab from a 44px row", async () => {
       renderAccount();
       const lexicon = document.getElementById("lexicon")!;
-      await waitFor(() => expect(lexicon.querySelectorAll("summary").length).toBeGreaterThan(0));
-      for (const row of lexicon.querySelectorAll("summary")) expect(row.closest(".ui-details--fold, .ui-details--row, .ui-details--tray")).toBeTruthy(); // 44px in ui/disclosure.css (tap-targets.test.ts)
+      await waitFor(() => expect(lexicon.querySelectorAll(".ui-fold__row").length).toBeGreaterThan(0));
+      // 44px in ui/disclosure.css (tap-targets.test.ts); no other summary a finger has to find.
+      for (const row of lexicon.querySelectorAll("summary:not([hidden])")) expect(row.closest(".ui-details--row, .ui-details--tray")).toBeTruthy();
     });
     it("tabs anchor this page's account cards; sign out sits beside her name", () => {
       renderAccount();
       fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
       const nav = screen.getByRole("navigation", { name: "My account" });
-      for (const name of ["Home", "Members", "Gatherings", "Introductions", "Admin"]) expect(within(nav).queryByRole("link", { name })).toBeNull();
-      // Every card worth jumping to, in page order (the directory is members-only, so it is the Directory card).
+      for (const name of ["Home", "Members", "Gatherings", "Admin"]) expect(within(nav).queryByRole("link", { name })).toBeNull();
+      // Every card on the page, in page order (NAV-02; the directory is members-only, so it is the Directory card).
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Directory card", "#directory-card"], ["Membership", "#membership"], ["Your lexicon", "#lexicon"], ["This week’s question", "#weekly"],
-        ["Headshot session", "#headshot"], ["Events", "#events"], ["Guestbook", "#guestbook"], ["Account settings", "#settings"],
+        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Where you belong", "#where"], ["Directory card", "#directory-card"], ["In your words", "#words"],
+        ["Membership", "#membership"], ["Your lexicon", "#lexicon"], ["This week’s question", "#weekly"], ["Your market", "#market"],
+        ["Headshot session", "#headshot"], ["Events", "#events"], ["Members’ calendar", "#calendar-feed"], ["Introductions", "#introductions"],
+        ["Guestbook", "#guestbook"], ["Account settings", "#settings"],
         // Then her notification settings, a page of their own (TWCN-19).
         ["Notifications", "/account/notifications"],
       ]);
@@ -979,6 +1130,41 @@ describe("/account", () => {
       renderAccount();
       const settings = screen.getByRole("region", { name: "Account settings" });
       expect(within(settings).getByRole("link", { name: "Notification settings" }).getAttribute("href")).toBe("/account/notifications");
+    });
+
+    // NAV-02: the menu names every part of the page she can jump to, and only those, so the scroll tracker marks the right
+    // one: approved (every card), before approval with and without an application (the members' cards are the rows of
+    // the one Unlocks panel, each carrying its card's anchor) and declined (the head and Account settings).
+    it.each([
+      ["an approved member", {}, false, ["unlocks"]],
+      ["a member waiting for approval who hasn't applied", { status: "pending", catalogue_number: null }, false, []],
+      ["a member waiting for approval who has applied", { status: "pending", catalogue_number: null }, true, []],
+      ["a declined account", { status: "declined", catalogue_number: null }, true, ["unlocks"]],
+      // A Business member's messages (#leads, after Account settings) join the menu while the page draws them.
+      ["a Business member", { tier: "business" }, false, ["unlocks"], true],
+    ] as [string, Partial<Profile>, boolean, string[], boolean?][])("names every part of the page for %s, each one there, in page order", async (_who, over, applied, absent, leads = false) => {
+      const profile = { ...base, ...over };
+      renderAccount(over, [], [], false, [
+        [["profile", "u1"], { profile, avatarUrl: undefined, hasApplication: applied }],
+        ...(leads ? [[["leads", "own", "u1"], { open: true, leads: [] }], [["leads", "stats", "u1"], { open: false }]] as [unknown[], unknown][] : []),
+      ]);
+      if (leads) await screen.findByRole("region", { name: "Messages and profile stats" });
+      fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
+      const nav = screen.getByRole("navigation", { name: "My account" });
+      const anchors = within(nav).getAllByRole("link").map((a) => a.getAttribute("href")!).filter((h) => h.startsWith("#")).map((h) => h.slice(1));
+      // The cards that load on their own (the Lexicon, the market) are drawn once their reads land.
+      await waitFor(() => expect(anchors.filter((id) => !document.getElementById(id))).toEqual([]));
+      const main = screen.getByRole("main");
+      expect([...main.querySelectorAll("[id]")].map((el) => el.id).filter((id) => anchors.includes(id))).toEqual(anchors);
+      // Every card on the page is in the menu; the Unlocks panel is reached through its rows' anchors.
+      const sections = [...main.querySelectorAll("section[id]")].map((el) => el.id).filter((id) => id !== "youre-in" && id !== "unlocks");
+      expect(sections.filter((id) => !anchors.includes(id))).toEqual([]);
+      for (const id of absent) expect(document.getElementById(id)).toBeNull();
+      expect(anchors.includes("leads")).toBe(leads);
+      if (over.status === "pending") {
+        const panel = document.getElementById("unlocks")!;
+        for (const id of ["weekly", "market", "headshot", "events", "calendar-feed", "introductions", "guestbook"]) expect(panel.contains(document.getElementById(id))).toBe(true);
+      }
     });
 
     it("on phones each member header link is a 44px tap target (A7)", () => {
@@ -1358,6 +1544,17 @@ describe("/account", () => {
 
   describe("account settings (A3)", () => {
     const settings = () => within(screen.getByRole("region", { name: "Account settings" }));
+
+    it("keeps each label near its action and the delete step's lines short (ACC-12)", () => {
+      renderAccount();
+      const rows = screen.getByRole("region", { name: "Account settings" }).querySelector(".air-rule")!;
+      expect(rows.className).toMatch(/\bmax-w-3xl\b/);
+      expect(within(rows as HTMLElement).getByText("Password")).toBeTruthy();
+      fireEvent.click(settings().getByRole("button", { name: "Delete my account" }));
+      for (const p of within(rows as HTMLElement).getByRole("form", { name: "Delete your account?" }).querySelectorAll("p")) expect(p.className).toMatch(/\bmax-w-prose\b/);
+      fireEvent.click(settings().getByRole("button", { name: "Cancel" }));
+      expect(settings().getByRole("button", { name: "Delete my account" })).toBeTruthy();
+    });
 
     it("tells an admin without two-step why admin pages sent her here (ADM-2)", async () => {
       const admin = (secondFactor?: string) => [["viewer"], { signedIn: true, member: true, admin: false, ...(secondFactor ? { secondFactor } : {}) }] as [unknown[], unknown];

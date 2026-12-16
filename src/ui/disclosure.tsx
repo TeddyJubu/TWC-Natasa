@@ -22,25 +22,74 @@ export type DisclosureProps = Omit<React.ComponentProps<"details">, "children"> 
   label: React.ReactNode;
   /** `faq` only: what stands before the question (its number). */
   lead?: React.ReactNode;
-  /** The summary's own room in a list or a form that sets it. */
+  /** The summary's own room in a list or a form that sets it (`fold`: its row's). */
   summaryClassName?: string;
+  /** `fold` only: the heading's level (3 unless said), its words' look, and its id for a region to name itself by. */
+  level?: 2 | 3 | 4;
+  headingClassName?: string;
+  headingId?: string;
+  /** `fold` only: what stands at the row's end (who sees it, a count), read after the heading as the button's description. */
+  aside?: React.ReactNode;
   children: React.ReactNode;
 };
 
-/** Open and closed are the browser's own (find in page opens it; `name` closes its siblings); the height is eased where a browser can. */
-export function Disclosure({ look = "tray", label, lead, className, summaryClassName, children, ...rest }: DisclosureProps) {
+/**
+ * Open and closed are the browser's own (find in page opens it; `name` closes its siblings); the height is eased where a
+ * browser can. `fold` names a section, so its words are a real heading with the button inside it (below).
+ */
+export function Disclosure(props: DisclosureProps) {
+  if (props.look === "fold") return <Fold {...props} />;
+  const { look = "tray", label, lead, className, summaryClassName, level: _level, headingClassName: _hc, headingId: _hid, aside: _aside, children, ...rest } = props;
   // A + never starts a line of its own: it is tied to the last word.
   const last = typeof label === "string" ? label.lastIndexOf(" ") + 1 : 0;
   return (
     <details {...rest} className={cn("group ui-details", `ui-details--${look}`, className)}>
       <summary className={summaryClassName}>
-        {(look === "tray" || look === "fold") && <><DisclosureMark className="ui-disc--quarter" />{label}</>}
+        {look === "tray" && <><DisclosureMark className="ui-disc--quarter" />{label}</>}
         {look === "row" && <>{label}<DisclosureMark /></>}
         {look === "faq" && <>{lead}<span className="ui-details__q">{label}</span><span className="ui-details__ring"><DisclosureMark look="plus" /></span></>}
         {look === "line" && <span>{typeof label === "string" ? <>{label.slice(0, last)}<span className="whitespace-nowrap">{label.slice(last)}<DisclosureMark look="plus" /></span></> : label}</span>}
       </summary>
       {children}
     </details>
+  );
+}
+
+/**
+ * A section of a long form that folds away: the WAI-ARIA disclosure pattern, `<h3><button aria-expanded>`, since a heading
+ * inside a `<summary>` drops out of some screen readers' list of headings (it is read as part of the button). The button
+ * opens a `<details>` whose own summary is hidden, so the browser still opens and closes the body: find in page opens it,
+ * `name` closes its siblings, the height eases as every Disclosure's does, and `details:not([open])` still finds a
+ * closed one. The whole row is the button's to press (its `::after` covers it); what stands at its end is its description.
+ */
+function Fold({ label, level = 3, headingClassName, headingId, aside, className, summaryClassName, open: given, onToggle, lead: _lead, look: _look, children, ...rest }: DisclosureProps) {
+  const [open, setOpen] = React.useState(!!given);
+  // Like the attribute on a native <details>: a new `open` from the page wins; her own presses stand until then.
+  const [was, setWas] = React.useState(given);
+  if (given !== was) { setWas(given); setOpen(!!given); }
+  const id = React.useId();
+  const bodyId = `${id}-body`;
+  const asideId = aside ? `${id}-aside` : undefined;
+  const Heading = `h${level}` as "h2" | "h3" | "h4";
+  return (
+    <div className={cn("group ui-details ui-details--fold", className)} data-open={open || undefined}>
+      <div className={cn("ui-fold__row", summaryClassName)}>
+        <DisclosureMark className="ui-disc--quarter" />
+        <span className="ui-fold__words">
+          <Heading id={headingId} className={headingClassName}>
+            <button type="button" aria-expanded={open} aria-controls={bodyId} aria-describedby={asideId} onClick={() => setOpen((o) => !o)}>{label}</button>
+          </Heading>
+          {aside && <span id={asideId}>{aside}</span>}
+        </span>
+      </div>
+      <details
+        {...rest} id={bodyId} open={open} className="ui-fold__body"
+        onToggle={(e) => { setOpen(e.currentTarget.open); onToggle?.(e); }}
+      >
+        <summary hidden tabIndex={-1} />
+        {children}
+      </details>
+    </div>
   );
 }
 

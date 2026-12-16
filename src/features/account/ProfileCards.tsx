@@ -19,12 +19,12 @@ type TextRow = {
   key: "full_name" | "role_title" | "business" | "specialty" | "website"; label: string; icon?: IconName; empty: string; max: number;
   placeholder?: string; type?: string; required?: boolean;
 };
-const WEBSITE: TextRow = { key: "website", label: "Website", icon: "globe", empty: "Optional", max: 200, placeholder: "https://", type: "url" };
+const WEBSITE: TextRow = { key: "website", label: "Website", icon: "globe", empty: "Optional", max: 200, placeholder: "e.g. https://yourstudio.com", type: "url" };
 const CARD_ROWS: TextRow[] = [
   { key: "full_name", label: "Full name", empty: "Add your name", max: NAME_MAX, required: true },
-  { key: "role_title", label: "Role", empty: "No role added", max: 80, placeholder: "Founder & Designer" },
+  { key: "role_title", label: "Role", empty: "No role added", max: 80, placeholder: "e.g. Founder & Designer" },
   { key: "business", label: "Business", icon: "briefcase", empty: "No business added", max: 80 },
-  { key: "specialty", label: "Specialty", icon: "utensils", empty: "No specialty added", max: 60, placeholder: "Food & hospitality" },
+  { key: "specialty", label: "Specialty", icon: "utensils", empty: "No specialty added", max: 60, placeholder: "e.g. Food & hospitality" },
 ];
 
 /** Name, work, neighborhood, website and logo: how neighbors see her in the directory. */
@@ -45,10 +45,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
         add={!editing && !value.trim() && row.key !== "full_name" ? { field: row.label.toLowerCase(), onClick: () => add("directory", row.key) } : undefined}
       >
         {editing ? row.type ? (
-          <Input
-            id={fieldId(row.key)} form={PROFILE_FORM} name={row.key} value={value} maxLength={row.max} placeholder={row.placeholder}
-            type={row.type} required={row.required} onChange={(e) => set({ [row.key]: e.currentTarget.value })}
-          />
+          <WebsiteInput row={row} value={value} onValue={(next) => set({ [row.key]: next })} />
         ) : (
           <LineField
             id={fieldId(row.key)} form={PROFILE_FORM} name={row.key} value={value} maxLength={row.max} placeholder={row.placeholder}
@@ -83,6 +80,31 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
       <LogoRow userId={userId} path={logoPath} url={logoUrl} business={card.business || card.full_name} />
       </dl>
     </Section>
+  );
+}
+
+export const WEBSITE_ERROR = "Enter the full web address, starting with https:// or http://";
+/** The database's rule for a website (0001_init.sql): blank, or http:// or https:// in any case. `type="url"` alone lets `https:example.com` by. */
+const WEBSITE_PATTERN = "[Hh][Tt][Tt][Pp][Ss]?://.+";
+
+/**
+ * The website: checked as she leaves it, not only on Save, so the rule shows while she is still there (ACC-10). The
+ * error stays until what she types is a web address again, and Save's own check (the browser's) still stands.
+ */
+function WebsiteInput({ row, value, onValue }: { row: TextRow; value: string; onValue: (next: string) => void }) {
+  const [wrong, setWrong] = React.useState(false);
+  const errorId = `${fieldId(row.key)}-error`;
+  const check = (el: HTMLInputElement) => setWrong(!el.validity.valid && el.value.trim() !== "");
+  return (
+    <>
+      <Input
+        id={fieldId(row.key)} form={PROFILE_FORM} name={row.key} value={value} maxLength={row.max} placeholder={row.placeholder}
+        type={row.type} pattern={WEBSITE_PATTERN} required={row.required} aria-invalid={wrong || undefined} aria-describedby={wrong ? errorId : undefined}
+        onChange={(e) => { onValue(e.currentTarget.value); if (wrong) check(e.currentTarget); }}
+        onBlur={(e) => check(e.currentTarget)} onInvalid={(e) => check(e.currentTarget)}
+      />
+      <FieldError id={errorId}>{wrong && WEBSITE_ERROR}</FieldError>
+    </>
   );
 }
 
@@ -131,7 +153,7 @@ export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: s
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const editing = editor.isEditing("words");
   return (
-    <Section span={7} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
+    <Section id="words" span={7} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
       <div className="air-letter air-rule">
         <div className="min-w-0">
           {editing ? (
@@ -154,7 +176,7 @@ export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: s
           {editing ? (
             <>
               <label htmlFor={fieldId("looking_for")} className="air-lbl">Looking to meet</label>
-              <LineField id={fieldId("looking_for")} form={PROFILE_FORM} value={card.looking_for} maxLength={160} placeholder="Retail partners and fellow makers" className="sm:mt-2" onValue={(looking_for) => set({ looking_for })} />
+              <LineField id={fieldId("looking_for")} form={PROFILE_FORM} value={card.looking_for} maxLength={160} placeholder="e.g. Retail partners and fellow makers" className="sm:mt-2" onValue={(looking_for) => set({ looking_for })} />
             </>
           ) : (
             <>
@@ -236,7 +258,7 @@ export function VisibilityCard({ editor, profile }: { editor: ProfileEditor; pro
   const audience = declined
     ? "Only you and the collective’s admins can see your card."
     : !approved
-      ? "Your card stays private until you’re welcomed in. Choices you make now are saved and take effect that day."
+      ? "Saved now, used from the day you’re welcomed in."
       : listed
         ? "Only members of the collective can see your card."
         : "Only you and the collective’s admins can see your card.";
@@ -248,7 +270,7 @@ export function VisibilityCard({ editor, profile }: { editor: ProfileEditor; pro
         label="Show me in the member directory"
         description={declined
           ? "The directory is for members, so your card isn’t listed."
-          : approved ? "Signed-in members can find you and your card." : "Signed-in members can find you once you’re approved — if this is on then."}
+          : approved ? "Signed-in members can find you and your card." : "Once you’re a member, signed-in members can find you."}
         checked={listed}
         onCheckedChange={(on) => set({ directory_visible: on })}
       />

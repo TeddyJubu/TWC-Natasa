@@ -371,6 +371,12 @@ describe("AppFooter", () => {
     expect(screen.getByRole("link", { name: "Instagram: North Brooklyn" })).toBe(ig[1]);
   });
 
+  it("names the Google data page for a member, not the admin tool (owner's decision, 2026-12-16, UX audit GLB-03)", () => {
+    render(<AppFooter />);
+    expect(screen.getByRole("link", { name: "How we use Google data" }).getAttribute("href")).toBe("/google-data");
+    expect(screen.queryByText(/admin Mail/)).toBeNull();
+  });
+
   it("carries no legal links while the legal pages are removed", () => {
     render(<AppFooter />);
     expect(screen.queryByRole("navigation", { name: "Legal" })).toBeNull();

@@ -20,6 +20,14 @@ describe("landingAfterSave (MEM-1): the Edit button Save and Discard hand focus 
     expect(land({ words: true }, {})).toBe("account-edit-words");
     expect(land({}, { directory_visible: true })).toBe('#visibility [role="switch"]');
   });
+  it("a neighborhood chosen in Where you belong lands on its Edit; one chosen in the open Directory card on that card's", () => {
+    expect(land({ where: true }, { neighborhood: "Astoria" })).toBe("account-edit-where");
+    expect(land({ directory: true }, { neighborhood: "Astoria" })).toBe("account-edit-directory");
+    expect(land({ where: true, directory: true }, { neighborhood: "Astoria" })).toBe("account-edit-where");
+    expect(land({ where: true }, { business: "Studio" })).toBe("account-edit-directory");
+    expect(land({}, { neighborhood: null })).toBe("account-edit-where");
+    expect(land({ where: true }, {})).toBe("account-edit-where");
+  });
 });
 
 describe("errorMessage", () => {

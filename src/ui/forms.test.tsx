@@ -170,6 +170,17 @@ it("Toggle is switched by its words, and while its change is being saved it says
   expect(change).toHaveBeenCalledTimes(1);
 });
 
+it("Toggle is named by its label and described by its line, so a screen reader hears a short name first (ACC-14)", () => {
+  const change = vi.fn();
+  render(<Toggle label="Show me in the member directory" description="Signed-in members can find you." checked={false} onCheckedChange={change} aria-describedby="also" />);
+  const control = screen.getByRole("switch", { name: "Show me in the member directory" });
+  const ids = control.getAttribute("aria-describedby")!.split(" ");
+  expect(document.getElementById(ids[0]!)!.textContent).toBe("Signed-in members can find you.");
+  expect(ids[1]).toBe("also");
+  fireEvent.click(screen.getByText("Signed-in members can find you."));
+  expect(change).toHaveBeenCalledTimes(1);
+});
+
 describe("files", () => {
   const drop = (el: Element, files: File[]) => fireEvent.drop(el, { dataTransfer: { files, types: ["Files"] } });
   it("FileButton gives what was chosen, and can't be opened twice while busy", () => {

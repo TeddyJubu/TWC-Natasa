@@ -198,6 +198,9 @@
 
 /* Where you belong: the neighborhood map in a 1.5px ink frame, and the home-post column */
 .air-where { display: grid; gap: 24px; }
+/* Its neighborhood picker, open in the card while she edits (owner's decision, 2026-12-16): Cancel at the label's end. */
+.air-where-pick { max-width: 420px; margin-bottom: 24px; }
+.air-where-pick:last-child { margin-bottom: 0; }
 .air-map { position: relative; isolation: isolate; height: 340px; overflow: hidden; border: 1.5px solid var(--bl-air-navy); background: var(--color-sb-map-water); }
 .air-map:fullscreen { height: 100%; border: 0; }
 .air-map-canvas { position: absolute; inset: 0; filter: grayscale(1) brightness(1.04) contrast(0.9); }
@@ -330,7 +333,7 @@ a.air-msg-n:hover { text-decoration: underline; }
 .air-feed-note { display: flex; align-items: center; gap: 9px; padding-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--bl-air-muted); white-space: nowrap; }
 .air-feed-write { margin-top: 20px; }
 .air-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-sb-tomato); }
-.air-feed-status, .air-feed-skel { margin-top: 32px; }
+.air-feed-status { margin-top: 32px; }
 .air-feed-filters { margin: 0 0 18px; }
 .twc-notice + .air-feed-filters { margin-top: 18px; } /* a Guest's locked line stands where the composer would */
 .air-feed-list { display: grid; }
@@ -634,8 +637,8 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-lexicon > fieldset { gap: 28px; }
   .air-folds { gap: 0; border-bottom: 1px solid var(--bl-air-line); }
   .air-fold { padding-top: 0; }
-  .air-fold > summary { min-height: 56px; padding-block: 6px; }
-  .air-fold > fieldset { margin-top: 8px; padding-bottom: 28px; }
+  .air-fold > .ui-fold__row { min-height: 56px; padding-block: 6px; }
+  .air-fold > details > fieldset { margin-top: 8px; padding-bottom: 28px; }
 }
 /* Phones, /account/notifications. Unlayered: the wider screens' row is utilities. */
 @media (max-width: 640px) {

@@ -63,6 +63,19 @@ describe("Account → Notifications", () => {
     expect(screen.getAllByRole("checkbox", { name: "Show on the bell" })).toHaveLength(2);
   });
 
+  // SET-01: the groups arrive after the page paints, so skeleton rows hold their room, as many as a reader of her kind gets.
+  it.each([
+    ["before she is a member", { signedIn: true, member: false, admin: false, declined: false }, 7],
+    ["for a member", { signedIn: true, member: true, admin: false, declined: false }, 11],
+    ["for an admin", { signedIn: true, member: true, admin: true, declined: false }, 19],
+  ])("holds the groups' room with skeleton rows while they load, %s", async (_who, viewer, rows) => {
+    fake.results.push(new Promise(() => {}) as never);
+    const { container } = renderWithQueries(<NotificationPrefs />, [[["viewer"], viewer]]);
+    expect(container.querySelectorAll(".ui-skel__row")).toHaveLength(rows);
+    expect(await screen.findByText("Loading your notification settings…")).toBeTruthy();
+    expect(screen.queryByText(DEFAULTS.security.label)).toBeNull();
+  });
+
   it("tells a pending account she gets only what's needed", async () => {
     fake.results.push(view({ member: false, groups: [row("security")] }));
     renderWithQueries(<NotificationPrefs />);

@@ -200,15 +200,16 @@ export function WordingForm({ form, current, save }: { form: CopyForm; current: 
         const changed = inGroup.filter((f) => draft[f.text].trim() && draft[f.text] !== f.text).length;
         const headingId = `wording-${form}-group-${gi}`;
         return (
-          <Disclosure key={group} look="fold" open={gi === 0} className="border-b border-app-rule" summaryClassName="min-h-14 sm:px-7" label={(
-            <>
-              <h3 id={headingId} className="text-base font-medium text-ink">{group}</h3>
+          <Disclosure
+            key={group} look="fold" open={gi === 0} className="border-b border-app-rule" summaryClassName="min-h-14 sm:px-7"
+            label={group} headingId={headingId} headingClassName="text-base font-medium text-ink"
+            aside={(
               <span className="ml-auto flex items-center gap-3">
                 {changed > 0 && <Chip tone="pending">{changed} changed</Chip>}
                 <span className={cn(meta, "max-sm:hidden")}>{inGroup.length} {inGroup.length === 1 ? "text" : "texts"}</span>
               </span>
-            </>
-          )}>
+            )}
+          >
             <section aria-labelledby={headingId} className="flex flex-col gap-4 pb-6 sm:px-7">
               {inGroup.map((f) => {
                 const id = `wording-${form}-field-${fields.indexOf(f)}`;

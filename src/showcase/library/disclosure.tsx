@@ -33,7 +33,7 @@ const entry: Entry = {
         <State name="open" className="w-72"><Disclosure className="w-full" label="Notes (2)" open><p className="px-3.5 pb-3">Called her on Tuesday.</p></Disclosure></State>
       </Stage>
       <Stage title='look="fold" and look="row"' on="app" className="block">
-        <Disclosure look="fold" className="border-t border-ink/15" label={<h3 className="font-serif text-2xl">Favorites</h3>}><p className="pb-4">Her answers.</p></Disclosure>
+        <Disclosure look="fold" className="border-t border-ink/15" label="Favorites" headingClassName="font-serif text-2xl" aside={<span className="text-xs text-sb-muted">All members</span>}><p className="pb-4">Her answers.</p></Disclosure>
         <Disclosure look="row" className="border-y border-app-rule" summaryClassName="min-h-16" label={<span className="flex-1">Ada Example</span>}><p className="pb-4">What she answered.</p></Disclosure>
       </Stage>
       <Stage title="A button’s mark, and ShowMore" on="app">

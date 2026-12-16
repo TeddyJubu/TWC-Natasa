@@ -98,7 +98,7 @@ describe("a read that failed", () => {
 
 describe("QueryGate", () => {
   type Read = { data: string[] | undefined; isError: boolean };
-  const gate = (read: Read, rest: { problem?: string; rows?: number } = {}) => (
+  const gate = (read: Read, rest: { problem?: string; rows?: number; shape?: "post" } = {}) => (
     <QueryGate query={{ ...read, refetch: () => new Promise(() => {}) }} what="your neighbors" {...rest}>{(names) => <p>{names.join(", ")}</p>}</QueryGate>
   );
   const pending: Read = { data: undefined, isError: false }, failed: Read = { data: undefined, isError: true };
@@ -110,6 +110,14 @@ describe("QueryGate", () => {
     rerender(gate({ data: ["Ada"], isError: false }, { rows: 2 }));
     expect(container.innerHTML).toBe("<p>Ada</p>");
   });
+  it("draws its skeleton rows in the shape asked for: a feed post has a face, her name and line, two lines, a photo and its actions", () => {
+    const { container } = render(gate(pending, { rows: 2, shape: "post" }));
+    const posts = container.querySelectorAll(".ui-skel__post");
+    expect(posts).toHaveLength(2);
+    expect([...posts].map((p) => p.querySelectorAll("i").length)).toEqual([7, 7]);
+    expect(container.querySelector(".ui-skel__row")).toBeNull();
+  });
+
   it("keeps the button she pressed, and the focus, while a failed read is asked again", () => {
     const { rerender } = render(gate(pending));
     rerender(gate(failed));

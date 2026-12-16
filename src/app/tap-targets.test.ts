@@ -53,7 +53,8 @@ describe("tap targets on phones (390px)", () => {
     ["../ui/filter.css", ".ui-pill--sm", "min-height"], // the admin's filters (36px)
     ["../ui/filter.css", ".ui-pill--xs", "min-height"], // /directory's neighborhoods and /feed's filters (32px, SYE-76)
     ["../ui/filter.css", ".ui-picks--list > .ui-word", "min-height"], // /leadership's Meet the team (39px, TWCN-21 PUB-4)
-    ["../ui/disclosure.css", ".ui-details > summary", "min-height"], // the arches' benefit lines, every question and fold
+    ["../ui/disclosure.css", ".ui-details > summary", "min-height"], // the arches' benefit lines, every question
+    ["../ui/disclosure.css", ".ui-fold__row", "min-height"], // every fold: Your lexicon's tabs, a form's wording groups
     ["../ui/tabs.css", ".ui-tab", "min-height"], // every row of tabs
     ["../ui/pager.css", ".ui-back", "min-height"], // every way back
     ["../ui/button.css", ".twc-btn--compact", "min-height"], // /account's small pills (36px), the zoomed map's way back (31px before)
