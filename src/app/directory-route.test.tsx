@@ -43,6 +43,7 @@ const seed: [unknown[], unknown][] = [
 const sheet = () => screen.getByRole("list", { name: /Members, page/ });
 const map = () => screen.getByRole("img", { name: /Planning-style map/ });
 const star = (name: string) => [...map().querySelectorAll<SVGGElement>(".mk")].find((g) => g.querySelector("title")?.textContent?.startsWith(name))!;
+const SEARCH = "Search the directory by name, business, or specialty";
 const conSelect = () => screen.getByRole("combobox", { name: "Constellation" });
 // ponytail: every name here is invented; the repository is public, so no real member ever appears in a test.
 
@@ -165,10 +166,10 @@ describe("/directory", () => {
     fireEvent.click(screen.getByRole("button", { name: "Woodside 1" }));
     expect(within(sheet()).getAllByRole("article")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "All 13" }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search members" }), { target: { value: "lucia" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "lucia" } });
     expect(within(sheet()).getAllByRole("heading").map((h) => h.textContent)).toEqual(["Lucía Ferreira"]);
     expect(screen.getByText("1 of 13 match")).toBeTruthy();
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search members" }), { target: { value: "" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "" } });
     // North Brooklyn has none of them; the map's constellation and the select agree.
     fireEvent.click(map().querySelector('[data-con="nb"]')!);
     expect(conSelect().textContent).toBe("North Brooklyn");
@@ -177,13 +178,49 @@ describe("/directory", () => {
     expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
   });
 
+  it("says what the search reads, and finds a member by her specialty, which no card draws", () => {
+    renderWithQueries(<Page />, [...seed.slice(0, 2), [["lexicon", "directory"], [member(40, "Bea Baker", "Astoria", { specialty: "Catering" }), ...MEMBERS]]] as [unknown[], unknown][]);
+    expect(screen.getByText("Search members in all five constellations: a designer in North Brooklyn, a wellness practitioner in Western Queens.")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Search by name, business, or specialty")).toBe(screen.getByRole("searchbox", { name: SEARCH }));
+    expect(screen.queryByText(/Catering/)).toBeNull();
+    fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "catering" } });
+    expect(within(sheet()).getAllByRole("article").map((a) => a.getAttribute("aria-label"))).toEqual(["Bea Baker"]);
+  });
+
+  it("marks this week's pick on her card, in her place, and on the card her star opens", () => {
+    renderWithQueries(<Page />, [...seed.slice(0, 2), [["lexicon", "directory"], MEMBERS.map((m) => (m.key === "catalogue-3" ? { ...m, featured: true } : m))]] as [unknown[], unknown][]);
+    const marks = screen.getAllByText("Featured this week");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest("article")!.getAttribute("aria-label")).toBe("Lucía Ferreira");
+    fireEvent.click(star("Lucía Ferreira"));
+    expect(within(screen.getByRole("dialog", { name: "Lucía Ferreira" })).getByText("Featured this week")).toBeTruthy();
+  });
+
+  it("marks nobody when no one is picked", () => {
+    renderWithQueries(<Page />, seed);
+    expect(screen.queryByText("Featured this week")).toBeNull();
+  });
+
+  it("ends the last page with \"More members joining\", never an earlier page or a search", () => {
+    renderWithQueries(<Page />, seed);
+    const more = () => screen.queryByRole("heading", { level: 2, name: "More members joining" });
+    expect(more()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(sheet().lastElementChild!.textContent).toBe("+More members joiningProfiles on the way. New members are added as they finish their headshots and profiles.");
+    expect(more()).toBeTruthy();
+    fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "lucia" } });
+    expect(within(sheet()).getAllByRole("article")).toHaveLength(1);
+    expect(more()).toBeNull();
+  });
+
   it("offers a way back from a search nobody matches", () => {
     renderWithQueries(<Page />, seed);
     fireEvent.click(screen.getByRole("button", { name: "Woodside 1" }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search members" }), { target: { value: "nobody-here" } });
+    fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "nobody-here" } });
     expect(screen.getByText("No members match yet.")).toBeTruthy();
+    expect(screen.getByText("Try another name, specialty or neighborhood.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show everyone" }));
-    expect((screen.getByRole("searchbox", { name: "Search members" }) as HTMLInputElement).value).toBe("");
+    expect((screen.getByRole("searchbox", { name: SEARCH }) as HTMLInputElement).value).toBe("");
     expect(screen.getByRole("button", { name: "All 13" }).getAttribute("aria-pressed")).toBe("true");
   });
 

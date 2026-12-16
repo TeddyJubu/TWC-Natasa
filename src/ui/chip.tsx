@@ -5,12 +5,12 @@ import { Changing } from "./change";
 
 /**
  * What a chip's colour says, the same everywhere: `pending` waits on someone (butter), `ok` is settled (ink), `no` is a
- * refusal (wine), `open` takes answers now (lime), `always` never closes (mint). The rest is a plain fact: `muted` on
- * white, `outline` on whatever it sits on.
+ * refusal (wine), `open` takes answers now (lime), `always` never closes (mint), `featured` is the one picked out this
+ * week (butter). The rest is a plain fact: `muted` on white, `outline` on whatever it sits on.
  */
-export type ChipTone = "pending" | "ok" | "no" | "open" | "always" | "muted" | "outline";
+export type ChipTone = "pending" | "ok" | "no" | "open" | "always" | "featured" | "muted" | "outline";
 const TONE: Record<ChipTone, string> = {
-  pending: "twc-chip--pending", ok: "twc-chip--ok", no: "twc-chip--no", open: "twc-chip--open", always: "twc-chip--always", muted: "", outline: "twc-chip--ring",
+  pending: "twc-chip--pending", ok: "twc-chip--ok", no: "twc-chip--no", open: "twc-chip--open", always: "twc-chip--always", featured: "twc-chip--featured", muted: "", outline: "twc-chip--ring",
 };
 
 /** `status` is the tracked capitals of a row's state; `tag` is a sentence-case fact ("Coffee", "60 min", "Cancelled"). */
