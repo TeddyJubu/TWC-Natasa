@@ -13,6 +13,7 @@ import { may, placedFirst, readsDirectory } from "@/server/entitlements";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { tierHas } from "@/features/membership/plans";
 import { conOf } from "@/features/directory/people";
+import { mondayOf } from "@/features/weekly/weekly";
 import { matchKeys, type MatchKey } from "./normalise";
 import { syncLookingFor } from "@/features/feed/looking-for.server";
 import { summaryState } from "@/features/lexicon-ai/summary.server";
@@ -25,7 +26,7 @@ import {
 
 type Row = {
   id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; bio: string;
-  looking_for: string; website: string; avatar_path: string | null; business_logo_url: string | null; status: string;
+  looking_for: string; website: string; specialty: string; avatar_path: string | null; business_logo_url: string | null; status: string;
   directory_visible: number; catalogue_number: number | null; member_since: string | null;
   tier: Tier; founding: number; ambassador: number; currently: string; card_prompts: string;
 };
@@ -181,14 +182,21 @@ function cardOf(p: Person, reader: Reader | null): LexiconCard {
 
 /**
  * Cards for the directory: listed members, those placed first in search (Business and Nonprofit) ahead, each group in
- * catalogue order; [] for anyone who may not read members. The page's filters keep this order.
+ * catalogue order; [] for anyone who may not read members. The page's filters keep this order. Each carries what the
+ * directory alone needs: her specialty for the search, and the mark of the member an admin picked for this week's
+ * Monday Highlights (a pick who is no longer listed, or whose tier can't be picked, marks nobody).
  */
-export function lexiconDirectory(c: Ctx): LexiconCard[] {
+export function lexiconDirectory(c: Ctx, now = new Date()): LexiconCard[] {
   requireSession(c.actor);
   const reader = readerOf(c);
   if (!reader || !readsDirectory(c.db, c.actor)) return [];
   const people = load(c.db, listedRows(c.db));
-  const cards = [...people.values()].map((p) => cardOf(p, reader));
+  const pick = (c.db.prepare("select member_id from monday_highlights where week = ?").get(mondayOf(now)) as { member_id: string } | undefined)?.member_id;
+  const cards = [...people.values()].map((p): LexiconCard => ({
+    ...cardOf(p, reader),
+    ...(full(p.row) && p.row.specialty.trim() && { specialty: p.row.specialty.trim() }),
+    ...(p.row.id === pick && tierHas(p.row.tier, "mondayHighlights") && { featured: true as const }),
+  }));
   return cards.sort((a, b) => Number(placedFirst(b.tier)) - Number(placedFirst(a.tier)));
 }
 

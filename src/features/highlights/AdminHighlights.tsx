@@ -1,7 +1,7 @@
 // /admin/highlights: the Monday Highlights picker (Tiers §2, Lexicon §6; task SYE-84). An admin picks one member for
 // this Monday or a later one from those who may be picked (a listed Member or Business member with a full star),
-// Business ones overdue their yearly spotlight first, and copies the facts she stored. The site sends nothing and shows
-// nothing: where the highlight runs and in what words is decided outside it.
+// Business ones overdue their yearly spotlight first, and copies the facts she stored. The site sends nothing; the
+// week's pick marks her card in the members' directory, and where else the highlight runs is decided outside it.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CopyButton, Disclosure, Field, FormAlert, LoadError, Loading, Select, TextButton } from "@/ui";
@@ -34,7 +34,7 @@ export function HighlightsPanel() {
     clear.mutate({ week: chosen });
   }
   return (
-    <Card id="highlights" title="Monday Highlights" subtitle="Pick who is highlighted each Monday. The site records the pick only: it sends nothing and shows nothing.">
+    <Card id="highlights" title="Monday Highlights" subtitle="Pick who is highlighted each Monday. That week her card in the members’ directory says “Featured this week”. Nothing is sent.">
       {data.isError ? <LoadError message={errorMessage(data.error)} onRetry={() => data.refetch()} />
         : !h ? <Loading className="px-3.5 py-3.5">Loading Monday Highlights…</Loading>
         : (

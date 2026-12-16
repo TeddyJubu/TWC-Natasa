@@ -13,7 +13,7 @@ import { conName, type ConId } from "@/features/directory/constellations";
 import { DirectoryFilters } from "@/features/directory/DirectoryFilters";
 import { DirectoryMap } from "@/features/directory/DirectoryMap";
 import { CardDialog } from "@/features/directory/directory-people";
-import { CardDeck, LexiconCard } from "@/features/directory/LexiconCard";
+import { CardDeck, LexiconCard, MoreMembersCard } from "@/features/directory/LexiconCard";
 import { badgesOf } from "@/features/directory/lexicon-text";
 import { memberBadgesQuery } from "@/features/badges/queries";
 import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
@@ -60,7 +60,7 @@ function DirectoryPage() {
   const count = (name: string) => inCon.filter((p) => p.neighborhood === name).length;
   const hoods = [...new Set(inCon.map((p) => p.neighborhood).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const shown = inCon.filter((p) => (hood === "All" || p.neighborhood === hood)
-    && matchesSearch(query, [p.name, p.role, p.business, p.neighborhood, p.constellation && conName(p.constellation), p.currently, p.back.lookingFor, p.back.promotion, ...p.back.answers.map((a) => a.text)]));
+    && matchesSearch(query, [p.name, p.role, p.business, p.specialty, p.neighborhood, p.constellation && conName(p.constellation), p.currently, p.back.lookingFor, p.back.promotion, ...p.back.answers.map((a) => a.text)]));
   const pages = Math.max(1, Math.ceil(shown.length / SHEET_SIZE));
   const sheet = shown.slice(page * SHEET_SIZE, page * SHEET_SIZE + SHEET_SIZE);
   const open = all.find((p) => p.key === openKey) ?? null;
@@ -70,7 +70,7 @@ function DirectoryPage() {
   const loading = viewer.isPending || (member && list.isPending);
   const failed = viewer.isError || list.isError;
   const lead = member
-    ? `Search ${all.length || "no"} ${all.length === 1 ? "member" : "members"} across Brooklyn, Queens and Manhattan: a designer in Greenpoint, a bookkeeper in Astoria.`
+    ? "Search members in all five constellations: a designer in North Brooklyn, a wellness practitioner in Western Queens."
     : "The women of the Collective, across Brooklyn, Queens and Manhattan.";
 
   return (
@@ -115,11 +115,13 @@ function DirectoryPage() {
                   {sheet.length === 0 ? (
                     <Empty title={all.length === 0 ? "No one is listed yet." : "No members match yet."}
                       action={all.length > 0 && <Button variant="outline" size="compact" onClick={() => filter(() => { setCon("all"); setHood("All"); setQuery(""); })}>Show everyone</Button>}>
-                      {all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, business or neighborhood."}
+                      {all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, specialty or neighborhood."}
                     </Empty>
                   ) : (
                     <CardDeck key={page} label={`Members, page ${page + 1}`}>
                       {sheet.map((p) => <LexiconCard key={p.key} card={p} headingLevel={2} badges={badgesOf(badges, p.key)} />)}
+                      {/* The canvas's closing card, at the end of the last page; a search shows only who it found. */}
+                      {page === pages - 1 && !query.trim() && <MoreMembersCard />}
                     </CardDeck>
                   )}
                   {pages > 1 && (

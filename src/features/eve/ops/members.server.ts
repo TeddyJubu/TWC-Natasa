@@ -62,7 +62,7 @@ function highlightWeek(v: unknown): string {
   return week;
 }
 const pickOf = (db: DB, week: string) => (db.prepare("select member_id from monday_highlights where week = ?").get(week) as { member_id: string } | undefined)?.member_id ?? null;
-const NOTHING_SENT = "Nothing is sent and nothing is shown on the site: the pick is the admins’ record of whom the Monday highlight is about.";
+const NOTHING_SENT = "Nothing is sent. For that week, the picked member’s card in the members’ directory says “Featured this week”.";
 
 // The weekly question (weekly.server.ts)
 type Question = { question: string; tab: WeeklyTab; choices: string };

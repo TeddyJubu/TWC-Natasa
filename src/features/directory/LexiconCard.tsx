@@ -15,7 +15,7 @@ import { BadgeStickers } from "@/features/badges/BadgeStickers";
 import { PROMPTS } from "@/features/lexicon/prompts";
 import { tierHas } from "@/features/membership/plans";
 import type { BadgeId } from "@/features/badges/rules";
-import { ButtonLink, Img, Photo } from "@/ui";
+import { ButtonLink, Chip, Img, Photo } from "@/ui";
 import { enteredMoving } from "./pointer-track";
 
 
@@ -49,13 +49,14 @@ function Tab({ con, number, ambassador }: { con?: ConId; number: number; ambassa
   );
 }
 
-export function Polaroid({ card, sizes = "260px", eager = false, className }: { card: Pick<Card, "name" | "image" | "imageAlt" | "catalogueNumber">; sizes?: string; eager?: boolean; className?: string }) {
+export function Polaroid({ card, sizes = "260px", eager = false, mark, className }: { card: Pick<Card, "name" | "image" | "imageAlt" | "catalogueNumber">; sizes?: string; eager?: boolean; /** A chip on the photo's corner. */ mark?: React.ReactNode; className?: string }) {
   return (
     <figure className={cn("lex-polaroid", className)} data-tilt={tiltOf(card.catalogueNumber)}>
       <Photo
         src={card.image} alt={card.imageAlt ?? ""} sizes={sizes} loading={eager ? "eager" : "lazy"} decoding="async" className="lex-photo"
         fallback={<div className="lex-photo lex-mat" aria-hidden><span>{initials(card.name)}</span></div>}
       />
+      {mark && <div className="lex-mark">{mark}</div>}
     </figure>
   );
 }
@@ -156,7 +157,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           <Tab con={card.constellation} number={card.catalogueNumber} ambassador={card.ambassador} />
           {business && <span className="lex-ribbon" role="img" aria-label="Business member"><span aria-hidden>★</span></span>}
           <CornerStickers card={card} badges={badges} />
-          <Polaroid card={card} sizes={lead ? "300px" : "240px"} />
+          <Polaroid card={card} sizes={lead ? "300px" : "240px"} mark={card.featured && <Chip tone="featured">Featured this week</Chip>} />
           <H className="lex-name">{card.name}</H>
           {(work || card.logo) && <p className="lex-work"><BusinessLogo card={card} />{work}</p>}
           {(card.neighborhood || card.starFull) && (
@@ -262,6 +263,17 @@ export function EmptySeatCard({ con, headingLevel = 3, className }: { con?: ConI
         <ButtonLink to="/contact" size="caps" className="lex-seat-btn">Apply<span className="sr-only"> to lead {con ? conName(con) : "this constellation"}</span></ButtonLink>
       </div>
     </article>
+  );
+}
+
+/** The last card of the directory (the canvas's `.dcard-more`): a dashed frame with a plus, and why it is there. */
+export function MoreMembersCard() {
+  return (
+    <div className="lex-more">
+      <div className="lex-more-ph" aria-hidden><span>+</span></div>
+      <h2>More members joining</h2>
+      <p>Profiles on the way. <span>New members are added as they finish their headshots and profiles.</span></p>
+    </div>
   );
 }
 
