@@ -74,6 +74,7 @@ describe("Activity's sentences", () => {
     expect(say("member.cohort", { from: null, to: "wq12" }, ["member", "gone"])).toBe(`put ${REMOVED_ACCOUNT} in the first 12 Western Queens cohort`);
     expect(say("member.removed", {}, ["member", "gone"])).toBe("removed a member for good");
     expect(say("guestbook.remove", { owner: "u1", writer: "u2", status: "approved" }, ["guestbook_note", "7"])).toBe("removed a guestbook note from Ana Ruiz to Rosa Diaz");
+    expect(say("room.message_removed", { author: "u2" }, ["room_message", "7"])).toBe("removed a chat message by Ana Ruiz");
     expect(say("review.handled", { member: "gone" }, ["member_review", "r1"])).toBe("marked a removed account’s review handled");
   });
 

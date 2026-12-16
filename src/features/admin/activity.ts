@@ -116,6 +116,7 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "gmail.disconnected": return "disconnected the club’s Gmail from admin Mail";
     case "market.item-removed": return `took down ${whose(d.member)} market listing${typeof d.kind === "string" && MARKET[d.kind] ? ` (${MARKET[d.kind]})` : ""}`;
     case "article.removed": return `removed an article by ${person(d.author)}`;
+    case "room.message_removed": return `removed a chat message by ${person(d.author)}`;
     case "article.limit-lifted": return `lifted ${whose(subject)} article limit for ${String(d.month)}`;
     case "event.created": return "created an event";
     case "event.updated": return `edited an event${typeof d.fields === "string" && d.fields ? ` (fields: ${d.fields.split(",").join(", ")})` : ""}`;

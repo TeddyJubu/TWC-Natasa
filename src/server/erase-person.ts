@@ -2,7 +2,7 @@
 // keyed by her address). One transaction over the app's own tables, so she is either wholly gone or not touched.
 // Her account row goes inside it; with the account go her profile, roles, sessions, sign-in methods, second factor,
 // RSVPs, headshot bookings, requests to host a Zoom, calendar link, member links, reviews, Spotlight answers, newsfeed posts, loves and replies,
-// and her email automation runs with their steps (`on delete cascade`). Notes and logged actions on her applications go with the applications, and so do the cards
+// chat messages, the private rooms she joined, her online status, and her email automation runs with their steps (`on delete cascade`). Notes and logged actions on her applications go with the applications, and so do the cards
 // saved on them (`billing_setups`). Her Stripe customer, subscriptions, billing jobs and tickets stay as rows that name no one
 // (`on delete set null`): only Stripe's ids, so a cancellation still finds her subscription. Her upload folders
 // are files, removed after the commit (`eraseUploads`), and so is a portrait still waiting on her imported record (0074):

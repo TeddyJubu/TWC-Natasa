@@ -19,6 +19,7 @@ const ERASED = [
   "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "zoom_hosts", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off", "notification_prefs", "notifications", "notification_digest", "event_reminders", "push_subscriptions", "push_outbox",
   "event_tickets", "gmail_messages",
   "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges", "automation_runs", "automation_steps",
+  "room_messages", "room_members", "room_presence",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -112,6 +113,9 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into lexicon_answers (user_id, prompt, value) values (?, 'book', '{"kind":"title","title":"Middlemarch"}')`, id);
   run(`insert into lexicon_keys (user_id, prompt, key, shown) values (?, 'book', 'title:middlemarch', 'Middlemarch')`, id);
   run(`insert into lexicon_tabs (user_id, tab, visibility) values (?, 'story', 'hidden')`, id);
+  run(`insert into room_messages (constellation, channel, author_id, body) values ('wq', 'general', ?, 'hi')`, id);
+  run(`insert into room_members (constellation, channel, user_id) values ('wq', 'moms', ?)`, id);
+  run(`insert into room_presence (user_id, constellation, seen_at) values (?, 'wq', 0)`, id);
   // A note left on her page, and one she left on another member's: either account's deletion takes the note.
   const pen = `pen-${id}`;
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'P', ?, 1, ?, ?)`, pen, `${pen}@x.test`, AT, AT);

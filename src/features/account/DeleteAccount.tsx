@@ -111,7 +111,7 @@ export function DeleteAccountForm({ heading, hasPassword, busy, error, onSubmit,
       <h3 ref={heading} id={headingId} tabIndex={-1} className="air-lbl mb-1 font-semibold text-ink outline-none">Delete your account?</h3>
       <p className="text-[14px]/[1.5] text-ink">
         This deletes your account and everything we keep about you here, for good: your profile and card, your portrait
-        and logo, your newsfeed posts, loves and replies, your RSVPs and waitlist places, your membership applications,
+        and logo, your newsfeed posts, loves and replies, your chat messages, your RSVPs and waitlist places, your membership applications,
         any record imported from the old site, and the messages and form answers sent with your email address. It can’t
         be undone. We also ask our newsletter service to delete you from its list; an issue sent before that lands
         still has its unsubscribe link.
