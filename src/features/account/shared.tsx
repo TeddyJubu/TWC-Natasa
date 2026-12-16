@@ -49,12 +49,22 @@ const UNLOCKS: readonly { id: string; name: string; line: string }[] = [
  * her application is being reviewed instead, the fact her Membership card already states.
  */
 export function UnlocksPanel({ applied }: { applied: boolean }) {
+  // Arriving at a card's link (#headshot from the account menu or a Membership benefit): the shell scrolls to its row,
+  // and, as it does for a card's own h2, a reader lands on its heading unless something already has focus.
+  React.useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!UNLOCKS.some((u) => u.id === id)) return;
+    const heading = document.getElementById(id)?.querySelector<HTMLElement>("h3");
+    if (!heading || (document.activeElement && document.activeElement !== document.body)) return;
+    heading.setAttribute("tabindex", "-1");
+    heading.focus({ preventScroll: true });
+  }, []);
   return (
     <Section
       id="unlocks" rows title="Unlocks once you’re welcomed in"
       subtitle={applied ? "Your application is being reviewed. These open on your page the day you’re welcomed in." : "Membership opens these on your page."}
     >
-      {UNLOCKS.map((u) => <Row key={u.id} id={u.id} label={u.name}>{u.line}</Row>)}
+      {UNLOCKS.map((u) => <Row key={u.id} id={u.id} heading label={u.name}>{u.line}</Row>)}
       {!applied && <p className="pt-4"><ApplyLink /></p>}
     </Section>
   );

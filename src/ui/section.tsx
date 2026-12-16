@@ -50,9 +50,9 @@ const AddButton = ({ add }: { add: Add }) => <TextButton onClick={add.onClick} c
 
 /** A label and its value on one line of a `rows` section; stacked below 1024px. `htmlFor` makes the label a real one while
  *  she edits, `empty` greys what isn't set, `add` ends it with "Add", `top` lines the label up with a tall value. `id`
- *  makes the line a link's target. */
-export function Row({ id, label, htmlFor, icon, empty, add, top, children }: Fact & { id?: string; top?: boolean }) {
-  const Label = htmlFor ? "label" : "span";
+ *  makes the line a link's target, and `heading` its label an h3 for a reader to land on. */
+export function Row({ id, heading, label, htmlFor, icon, empty, add, top, children }: Fact & { id?: string; heading?: boolean; top?: boolean }) {
+  const Label = htmlFor ? "label" : heading ? "h3" : "span";
   return (
     <div id={id} className={cn("ui-row", top && "ui-row--top")}>
       <Label htmlFor={htmlFor} className="air-lbl">{label}</Label>

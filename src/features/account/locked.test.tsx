@@ -67,4 +67,13 @@ describe("UnlocksPanel", () => {
     expect(screen.getByText(/your application is being reviewed/i)).toBeTruthy();
     expect(screen.queryByRole("link")).toBeNull();
   });
+  it("arriving at a card's link, a reader lands on its row's heading", () => {
+    window.history.replaceState(null, "", "#headshot");
+    try {
+      renderWithQueries(<UnlocksPanel applied />);
+      expect(document.activeElement).toBe(within(document.getElementById("headshot")!).getByRole("heading", { level: 3, name: "Headshot session" }));
+    } finally {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  });
 });
