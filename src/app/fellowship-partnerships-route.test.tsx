@@ -86,15 +86,19 @@ describe("/fellowship", () => {
 });
 
 describe("/partnerships", () => {
-  // The design canvas's partner page (owner decision, 2026-11-26): its three ways, its packages and its questions.
-  it("shows the canvas's ways and packages, and no invented partner stories or current-partners block", () => {
+  // The owner's prototype's partner page (2026-12-16): its three ways, its five packages with their prices, its questions.
+  it("shows the prototype's ways and packages, and no invented partner stories or current-partners block", () => {
     show(Partnerships);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ways to partner");
     for (const way of ["Sponsor", "Collaborator", "Supporter"]) expect(screen.getByRole("heading", { level: 2, name: way })).toBeTruthy();
-    for (const pkg of ["Event sponsor", "Newsletter sponsor", "Constellation partner", "Founding partner"]) expect(screen.getByRole("heading", { level: 3, name: pkg })).toBeTruthy();
+    const packages = [...document.querySelectorAll("#packages .twc-pkg")].map((p) => [p.querySelector("h3")!.textContent, p.querySelector(".twc-pkg__amt")!.textContent]);
+    expect(packages).toEqual([["Newsletter sponsor", "$150 per issue or $400 for three"], ["Event sponsor", "$500–1,500"],
+      ["Fund memberships", "$85 for one or $425 for five"], ["Constellation partner", "$3,000 a year"], ["Founding partner", "From $7,500 a year"]]);
+    expect(main().textContent).toContain("$85 funds one membership. $425 funds five.");
     expect(screen.getByRole("heading", { name: "Talk to us" })).toBeTruthy();
     expect(main().textContent).not.toMatch(/in great company|who we work with|credit union|Partnership in action/i);
-    expect(href(/Apply to be an ambassador/)).toBe("/contact");
+    expect(href(/Apply to be an ambassador/)).toBe("/contact?seat=Ambassador");
+    expect(href("Ways to partner")).toBe("#packages");
   });
 
   const picked = () => screen.getAllByRole<HTMLInputElement>("radio").filter((r) => r.checked).map((r) => r.value);

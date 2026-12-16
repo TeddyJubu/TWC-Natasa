@@ -100,6 +100,35 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
       run("update profiles set tier = 'member' where id in (?, ?)", BEA, CORA);
     }
   });
+  it("marks the member picked for this week's Monday Highlights, from her Monday to the Sunday after, in her place", () => {
+    const picked = (at: string) => lexiconDirectory(as(BEA), new Date(at)).filter((c) => c.featured).map((c) => c.name);
+    run("insert into monday_highlights (week, member_id) values ('2026-12-14', ?)", CORA);
+    try {
+      expect(picked("2026-12-14T15:00:00Z")).toEqual(["Cora"]);
+      expect(picked("2026-12-21T03:00:00Z")).toEqual(["Cora"]); // still Sunday in New York
+      expect(picked("2026-12-13T15:00:00Z")).toEqual([]);
+      expect(picked("2026-12-21T15:00:00Z")).toEqual([]);
+      expect(lexiconDirectory(as(BEA), new Date("2026-12-14T15:00:00Z")).map((c) => c.name)).toEqual(["Ana", "Bea", "Cora"]);
+      run("update profiles set tier = 'guest' where id = ?", CORA); // no longer one who can be picked
+      expect(picked("2026-12-14T15:00:00Z")).toEqual([]);
+      run("update monday_highlights set member_id = ?", DORA); // unlisted
+      expect(picked("2026-12-14T15:00:00Z")).toEqual([]);
+    } finally {
+      run("delete from monday_highlights");
+      run("update profiles set tier = 'member' where id = ?", CORA);
+    }
+  });
+  it("sends her specialty for the directory's search, never on a Guest's basic card", () => {
+    run("update profiles set specialty = ' Catering ' where id = ?", ANA);
+    const of = () => lexiconDirectory(as(BEA)).map((c) => c.specialty);
+    try {
+      expect(of()).toEqual(["Catering", undefined, undefined]);
+      run("update profiles set tier = 'guest' where id = ?", ANA);
+      expect(of()).toEqual([undefined, undefined, undefined]);
+    } finally {
+      run("update profiles set specialty = '', tier = 'member' where id = ?", ANA);
+    }
+  });
   it("lets her open her own page while she is unlisted", () => {
     expect(lexiconProfile(as(DORA), slug(DORA))!.own).toBe(true);
   });

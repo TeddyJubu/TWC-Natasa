@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
-import { PanelFacts } from "@/app/canvas/PanelFacts";
-import { Icon } from "@/app/layout/twc";
+import { Duo } from "@/app/canvas/Duo";
 import { PartnershipForm } from "@/features/contact/PartnershipForm";
 import type { Interest } from "@/features/contact/partnership";
 import { FormCopyProvider } from "@/features/form-copy/FormCopy";
 import { loadFormCopy } from "@/features/form-copy/queries";
-import { ButtonAnchor, ButtonLink } from "@/ui";
+import { PRICE, usd } from "@/features/membership/plans";
+import { ButtonAnchor } from "@/ui";
 
 const TITLE = "Partnerships — The Women’s Collective";
 const DESCRIPTION = "Sponsor, collaborate or support: ways to partner with The Women’s Collective that fit your goals and budget.";
@@ -27,23 +27,25 @@ export const Route = createFileRoute("/partnerships")({
   component: PartnershipsPage,
 });
 
-// The prototype's partner page (partner(); owner, 2026-12-14), its packages and prices still the design canvas's: the
-// prototype's own prices and promises wait for the owner's word. Its "Partnership in action" stories are flagged there as
-// examples to replace with real ones, so they are left out until real ones exist.
+// The prototype's partner page (partner(); owner, 2026-12-14), with its packages and prices (owner, 2026-12-16). Its
+// "Partnership in action" stories are flagged there as examples to replace with real ones, so they are left out until real
+// ones exist. What a funded membership costs follows the Member price (plans.ts).
 // `action` is the card's button: to the packages, or to the form with `interest` already chosen.
+const FUND_ONE = usd(PRICE.member.year), FUND_FIVE = usd(PRICE.member.year * 5);
 const WAYS: { title: string; field: string; text: string; items: string[]; action: string; interest?: Interest }[] = [
-  { title: "Sponsor", field: "twc-c-butter", text: "Put your business in front of our community through the Collective letter or an in-person event.",
-    items: ["Logo on events, pages and the letter", "Speaking slot and reserved seats", "Packages shaped around your goals"], action: "View sponsor packages" },
-  { title: "Collaborator", field: "twc-c-lilac", text: "Co-create a coffee, panel or workshop with The Women’s Collective. Bring a venue, a product or expertise you’d like to share.",
-    items: ["Agree on the event and what each of us will contribute", "In-kind: venue, catering, product", "Meet members and take part in the event"], action: "Pitch a collaboration", interest: "Co-creating an event" },
+  { title: "Sponsor", field: "twc-c-butter", text: "Put your business in front of our community through The Collective Letter or an in-person event.",
+    items: ["Newsletter sponsorship from $150 per issue", "Your logo or image, a short message, and a link", "Event packages can include on-site recognition and reserved seats"], action: "View sponsor packages" },
+  { title: "Collaborator", field: "twc-c-lilac", text: "Co-create a coffee, panel, or workshop with The Women’s Collective. Bring a venue, a product, or expertise you’d like to share.",
+    items: ["Agree on the event and what each of us will contribute", "Be credited as a co-host on the event listing and promotion", "Meet members and take part in the event"], action: "Pitch a collaboration", interest: "Co-creating an event" },
   { title: "Supporter", field: "twc-c-lime", text: "Help a woman join The Women’s Collective by covering her annual membership.",
-    items: ["$200 funds one year of membership", "$395 funds an Incubator seat", "Thanked by name at the event"], action: "Fund a membership", interest: "Funding a membership" },
+    items: [`${FUND_ONE} funds one membership. ${FUND_FIVE} funds five.`, "We match the memberships you fund with applicants", "Choose to be thanked in The Collective Letter or support anonymously"], action: "Fund a membership", interest: "Funding a membership" },
 ];
 const PACKAGES = [
-  ["Event sponsor", "$500–1,500", "One panel or workshop: welcome the room, take a table, attendee opt-in list."],
-  ["Newsletter sponsor", "$150–500 an issue", "One slot in the weekly Collective letter."],
-  ["Constellation partner", "$3,000 a year", "One neighborhood page, one event a quarter, a member perk."],
-  ["Founding partner", "$7,500–10,000 a year", "Homepage slot, Awards night naming, every constellation, Incubator scholarships."],
+  ["Newsletter sponsor", "$150 per issue or $400 for three", "One labeled placement in The Collective Letter with an image or logo, a short message, and a link."],
+  ["Event sponsor", "$500–1,500", "At $500: logo on the event listing, a thank-you at the event, and two reserved seats. At $1,500: add a short welcome, a sponsor table where the venue allows, and a sponsor QR code for guests who choose to hear from you."],
+  ["Fund memberships", `${FUND_ONE} for one or ${FUND_FIVE} for five`, "Cover annual memberships for applicants, with an optional thank-you in The Collective Letter."],
+  ["Constellation partner", "$3,000 a year", "Recognition on one neighborhood page for 12 months, sponsorship of four scheduled events, and space to offer a perk to members."],
+  ["Founding partner", "From $7,500 a year", "A custom proposal with agreed homepage visibility, named events, and a defined number of funded memberships or scholarships."],
 ];
 const QUESTIONS = [
   ["What does partnering mean?", "You support the Collective with money, space or expertise, and reach our members in a way that fits your goals."],
@@ -106,22 +108,7 @@ function PartnershipsPage() {
           </div>
         </section>
 
-        <section className="twc-duo" aria-label="Lead or partner">
-          <div className="twc-panel twc-c-sky">
-            <span className="twc-eyebrow text-sb-ink!">Ambassadors</span>
-            <h2>Lead a <i>constellation</i></h2>
-            <p className="copy">Every neighborhood is led by two or three women who live there. Uptown and Downtown Manhattan are waiting for theirs.</p>
-            <ButtonLink to="/contact">Apply to be an ambassador <Icon name="arrow" className="twc-arrow" /></ButtonLink>
-            <PanelFacts facts={[["Uptown", "Two seats open"], ["Downtown", "Two seats open"], ["Term", "One year"]]} />
-          </div>
-          <div className="twc-panel twc-c-blush">
-            <span className="twc-eyebrow text-sb-ink!">Partners</span>
-            <h2>Partner <i>with</i> us</h2>
-            <p className="copy">Bring a space, a product or a budget, and meet the women who run businesses and households in our neighborhoods.</p>
-            <ButtonAnchor href="#packages" variant="outline">Ways to partner <Icon name="arrow" className="twc-arrow" /></ButtonAnchor>
-            <PanelFacts facts={[["Event", "$500–1,500"], ["Letter", "$150–500 an issue"], ["Founding", "$7,500–10,000 a year"]]} />
-          </div>
-        </section>
+        <Duo packagesHere />
       </main>
       <AppFooter bare />
     </AppPage>

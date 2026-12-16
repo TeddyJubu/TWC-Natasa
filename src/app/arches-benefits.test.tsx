@@ -18,24 +18,24 @@ import { isSignedInPage } from "./security-headers";
 /** Each tier's lines in order, and where the words in each line's sentence lead. */
 const LINES: Record<string, [line: string, links: [words: string, href: string][]][]> = {
   Guest: [
-    ["Newsletter and public calendar", [["The letter", "#letter"], ["the calendar", "/events"]]],
+    ["Newsletter and public calendar", [["the letter", "#letter"], ["the calendar", "/events"]]],
     ["Basic profile: name, photo, business", [["your account", "/account"]]],
     ["One free Coffee Connection or happy hour, by member invite", [["what’s coming up", "/events"]]],
     ["Workshops and panels at guest price", [["any panel or workshop", "/events"]]],
     ["Headshot at 67 West, $20", [["ask us", "/contact"]]], // a newsletter-only Guest has no approved account to book from
   ],
   Member: [
-    ["Full profile and card in the directory", [["Fill in your profile", "/account"]]],
+    ["Full profile and card in the directory", [["fill in your profile", "/account"]]],
     ["Professional headshot included", [["ask for it", "/account#headshot"]]],
     ["Your constellation’s directory, chat rooms and feed", [["directory", "/directory"], ["the chat rooms", "/rooms"], ["the news feed", "/feed"]]],
     ["Monthly Constellation Zoom, complimentary", [["ask to host", "/zoom"]]],
     ["Coffee Connections, happy hours and meetups included", [["Every social", "/events"], ["ask to host one", "/events/host"]]],
     ["One shareable article a month", [["an article", "/my-articles?edit=new"]]],
     ["Member spotlight on rotation", [["profile", "/account#lexicon"]]],
-    ["Member price on workshops and panels", [["panels and workshops", "/events"]]],
-    ["Apply to speak, host or pitch an idea", [["panel topic or a workshop", "/events/propose"], ["offer your space", "/events/host"]]],
+    ["Member price on workshops and panels", [["panels and hands-on workshops", "/events"]]],
+    ["Apply to speak, host or pitch an idea", [["panel topic or a workshop", "/events/propose"], ["host an event", "/events/host"]]],
     ["Member perks and selling in the Market", [["your market", "/account#market"]]],
-    ["Bring a guest to a Coffee Connection or Happy Hour", [["Invite", "/calendar"]]],
+    ["Bring a guest to a Coffee Connection or Happy Hour", [["Invite a friend", "/calendar"]]],
   ],
   Business: [
     ["Everything in Member, in every constellation", [["see what’s on", "/events"]]],
@@ -45,7 +45,7 @@ const LINES: Record<string, [line: string, links: [words: string, href: string][
     ["Two articles a month, plus one newsletter feature each quarter", [["two articles", "/my-articles?edit=new"]]],
     ["Your yearly spotlight, on the date you choose", [["the contact form", "/contact"], ["your profile", "/account#lexicon"]]],
     ["Four free workshop tickets a year", [["ask us", "/contact"]]],
-    ["One headshot refresh a year", [["Ask for a session", "/account#headshot"]]],
+    ["One headshot refresh a year", [["ask for a session", "/account#headshot"]]],
     ["Post your own offers, plus 15% off Collective Services", [["your market", "/account#market"]]],
     ["Priority to speak or host", [["pitches", "/events/propose"], ["offers to host", "/events/host"]]],
     ["A path to leadership", [["the leadership page", "/leadership"], ["the contact form", "/contact"]]],
@@ -87,6 +87,16 @@ describe("the arches' benefit lines", () => {
 
   it("states no price in a sentence, and none of the prototype's claims the site doesn't keep", () => {
     for (const p of document.querySelectorAll(".twc-arch details p")) expect(p.textContent).not.toMatch(/\$|Google|non-refundable/i);
+  });
+});
+
+describe("the arches' own words (the owner's prototype, 2026-12-16)", () => {
+  it("says who each tier is for, marks Business, and that plans are billed yearly, with the refund promise left alone", () => {
+    expect(screen.getByText("Membership 2027")).toBeTruthy();
+    expect([...document.querySelectorAll(".twc-arch__k")].map((k) => k.textContent)).toEqual(["Curious? Start here", "Your constellation", "The whole city"]);
+    expect([...document.querySelectorAll(".twc-arch__badge")].map((b) => [b.textContent, b.closest(".twc-arch")!.querySelector("h3")!.textContent])).toEqual([["Most promotion", "Business"]]);
+    expect(screen.getByText("Billed yearly")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/refundable/i);
   });
 });
 

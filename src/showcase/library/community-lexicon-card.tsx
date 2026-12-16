@@ -1,6 +1,6 @@
 // The Lexicon card in every version, with fictional members (src/showcase/lexicon-fixtures.ts). Hover (a fine pointer),
 // a tap or Enter turns one over; Escape or the round arrow turns it back.
-import { CardDeck, EmptySeatCard, LexiconCard } from "@/features/directory/LexiconCard";
+import { CardDeck, EmptySeatCard, LexiconCard, MoreMembersCard } from "@/features/directory/LexiconCard";
 import { lexAmbassador, lexBusiness, lexMember, lexNoPhoto, lexUptown, lexVisitor } from "@/showcase/lexicon-fixtures";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
@@ -23,8 +23,11 @@ const entry: Entry = {
           <EmptySeatCard con="uptown" />
           <LexiconCard card={lexVisitor} version="visitor" />
           <LexiconCard card={{ ...lexMember, key: "basic", basic: true, currently: undefined }} />
+          <LexiconCard card={{ ...lexMember, key: "featured", featured: true }} />
+          <LexiconCard card={{ ...lexBusiness, key: "featured-business", featured: true }} />
+          <MoreMembersCard />
         </CardDeck>
-        <State name="open seat · visitor (built, not shown yet) · the Guest tier’s basic card"><span /></State>
+        <State name="open seat · visitor (built, not shown yet) · the Guest tier’s basic card · featured this week, Member and Business · the directory’s closing card"><span /></State>
       </Stage>
     </>
   ),

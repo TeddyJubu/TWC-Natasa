@@ -5,13 +5,14 @@
    Real data only (owner's standing decision): the members are the roster's (rosterQuery; never a member in this public
    repository) and each count is theirs, nothing invented. Only a constellation not yet live draws an open seat ("Your
    star here") where a neighborhood has nobody; a live one draws just the hub. Each spark is a button that shows her
-   card. Seeded with the canvas's own ids and nothing else, so it lays out the same on the server and the browser. */
+   card; what the stars mean is the band's key (Bands.tsx). Seeded with the canvas's own ids and nothing else, so it lays out the same on the server and the browser. */
 import { LABEL_INK, H, W, chartOf, f, plural, sparkPath, starPath, type ChartMember, type Line } from "./star-chart";
 
-export function StarChart({ id, name, hoods, live, members, hl, onPick }: {
+export function StarChart({ id, name, hoods, live, members, hl, onPick, seatNote = "your star here" }: {
   id: string; name: string; hoods: string; live: boolean; members: ChartMember[];
   /** The highlighted member's id (her spark grows in her neighborhood's colour). */ hl?: string | null;
   /** A spark was clicked: show her card. */ onPick?: (id: string) => void;
+  /** What an open seat's star says after its neighborhood. */ seatNote?: string;
 }) {
   const { names, hubs, links, ties, onChart } = chartOf(id, hoods, live, members);
   const line = ([x1, y1, x2, y2]: Line, cls: string, key: number) => <line key={key} x1={f(x1)} y1={f(y1)} x2={f(x2)} y2={f(y2)} className={cls} />;
@@ -38,7 +39,7 @@ export function StarChart({ id, name, hoods, live, members, hl, onPick }: {
               </g>
             );
           })}
-          {h.seat && <path className="sc-open" d={starPath(h.seat.x, h.seat.y, 9)}><title>{`Open seat in ${h.name}: ambassador wanted`}</title></path>}
+          {h.seat && <path className="sc-open" d={starPath(h.seat.x, h.seat.y, 9)}><title>{`Open seat in ${h.name}: ${seatNote}`}</title></path>}
           <path className="sc-hub" d={starPath(h.x, h.y, 15)} />
         </g>
       ))}
@@ -54,7 +55,6 @@ export function StarChart({ id, name, hoods, live, members, hl, onPick }: {
           </g>
         );
       })}
-      <text x={W - 4} y={H - 6} textAnchor="end" className="sc-sub">★ neighborhood · ✦ member{live ? "" : " · ☆ open seat"}</text>
     </svg>
   );
 }

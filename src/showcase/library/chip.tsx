@@ -2,7 +2,7 @@ import * as React from "react";
 import { Button, Chip, Count, Flag, Icon, Stat, type ChipTone } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
-const TONES: [ChipTone, string][] = [["pending", "Pending"], ["ok", "Approved"], ["no", "Declined"], ["open", "Open"], ["always", "Always on"], ["muted", "Draft"], ["outline", "Ended"]];
+const TONES: [ChipTone, string][] = [["pending", "Pending"], ["ok", "Approved"], ["no", "Declined"], ["open", "Open"], ["always", "Always on"], ["featured", "Featured this week"], ["muted", "Draft"], ["outline", "Ended"]];
 const STEPS: [ChipTone, string][] = [["pending", "Pending"], ["ok", "Approved"], ["no", "Declined"]];
 
 /** The status, the count and the figure change while she looks. */

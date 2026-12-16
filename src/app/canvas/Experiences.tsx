@@ -1,34 +1,36 @@
 // The design canvas's inline headline and experience tiles (docs/design-canvas/, inlineHead() + tiles()): seven ways to
-// take part as colour tiles, with film photos between them (12 cells: 6 / 3 / 2 across). Stock photos
-// (src/assets/photography/home/CREDITS.md), uncaptioned: they are not our events. The tiles are descriptions, not links (the
-// calendar is one link under them on the home page, and /events is where they sit).
+// take part as colour tiles, in the owner's prototype's words, with film photos between them (12 cells: 6 / 3 / 2 across).
+// The photos are the club's own, captioned as the prototype has them (owner's request, 2026-12-16), but for the Zoom one:
+// the prototype's shows people's full names, so a stock photo stands there, uncaptioned
+// (src/assets/photography/home/CREDITS.md). The tiles are descriptions, not links (the calendar is one link under them on
+// the home page, and /events is where they sit).
 import xpZoom from "@/assets/photography/home/xp-zoom.webp";
-import xpCoffee from "@/assets/photography/home/xp-coffee.webp";
-import xpPanel from "@/assets/photography/home/xp-panel.webp";
-import xpWorkshop from "@/assets/photography/home/xp-workshop.webp";
-import xpEvening from "@/assets/photography/home/xp-evening.webp";
+import coffeeGroup from "@/assets/photography/home/tile-coffee-group.webp";
+import volleyball from "@/assets/photography/home/tile-volleyball2.webp";
+import garden from "@/assets/photography/home/tile-group-garden.webp";
+import halloween from "@/assets/photography/home/tile-halloween.webp";
 import { Photo } from "@/ui";
 
 const XP = [
   { k: "Constellation Zooms", h: "A monthly call with your own Constellation to share updates, ask for introductions, and follow up on what you’re working on.", a: ["Included in membership", "Your Constellation"], field: "bg-sb-ev-green" },
-  { k: "Coffee Connections", h: "A small neighborhood coffee where there’s time for a real conversation. New dates posted as they’re announced.", a: ["Included in membership", "First visit complimentary for invited guests", "Drinks purchased separately"], field: "bg-sb-ev-mint" },
-  { k: "Constellation Meetups", h: "A larger, in-person meetup for each Constellation, with time for introductions and member spotlights.", a: ["Included in membership", "Your Constellation"], field: "bg-sb-ev-peri" },
+  { k: "Coffee Connections", h: "A small neighborhood coffee gathering where there’s time for a real conversation. New dates posted as they’re announced.", a: ["Included in membership", "First visit complimentary for invited guests", "Drinks purchased separately"], field: "bg-sb-ev-mint" },
+  { k: "Constellation Meetups", h: "A larger, in-person gathering for each Constellation, with time for introductions and member spotlights.", a: ["Included in membership", "Your Constellation"], field: "bg-sb-ev-peri" },
   { k: "Expert Panels", h: "A focused conversation with two or three women who have firsthand experience with the topic, followed by audience Q&A.", a: ["Ticketed", "Member pricing", "Open to guests"], field: "bg-sb-ev-violet" },
   { k: "Hands-on Workshops", h: "A guided working session where you leave with something you can use, such as a revised pitch or a plan for your next launch.", a: ["Ticketed", "Member pricing", "Guest access by event"], field: "bg-sb-ev-sea" },
   { k: "Incubator Growth Sessions", h: "A small group that meets over several sessions to work through a specific business goal and follow up on progress.", a: ["Members only", "Separate paid program"], field: "bg-sb-cobalt twc-tile--dark" },
   { k: "Happy Hours", h: "An informal evening to meet members in your neighborhood. New dates posted as they’re announced.", a: ["Included in membership", "First visit complimentary for invited guests", "Drinks purchased separately"], field: "bg-sb-sky" },
 ] as const;
-const PHOTOS = {
+const PHOTOS: Record<"zoom" | "coffee" | "volleyball" | "garden" | "halloween", { src: string; alt: string; caption?: string }> = {
   zoom: { src: xpZoom, alt: "A woman waving on a video call on a laptop" },
-  coffee: { src: xpCoffee, alt: "Two women talking over coffee at a café table" },
-  panel: { src: xpPanel, alt: "A woman speaking into a microphone on a panel" },
-  workshop: { src: xpWorkshop, alt: "Two women drawing at a workshop table" },
-  evening: { src: xpEvening, alt: "A hand lighting a candle on a long table" },
-} as const;
+  coffee: { src: coffeeGroup, alt: "A big group of members smiling around a café table at a Coffee Connection", caption: "Coffee, Greenpoint" },
+  volleyball: { src: volleyball, alt: "Members of the NBWC volleyball league with a ball on an indoor court", caption: "Volleyball League" },
+  garden: { src: garden, alt: "A large group of Collective members together in a garden under string lights", caption: "Milk & Roses, Greenpoint" },
+  halloween: { src: halloween, alt: "Two members in colorful wigs smiling at the NBWC Halloween party", caption: "Halloween, Williamsburg" },
+};
 type Cell = { tile: number } | { photo: keyof typeof PHOTOS };
 const GRID: Cell[] = [
   { tile: 0 }, { photo: "zoom" }, { tile: 1 }, { photo: "coffee" }, { tile: 2 }, { tile: 3 },
-  { photo: "panel" }, { tile: 4 }, { photo: "workshop" }, { tile: 5 }, { tile: 6 }, { photo: "evening" },
+  { photo: "volleyball" }, { tile: 4 }, { photo: "garden" }, { tile: 5 }, { tile: 6 }, { photo: "halloween" },
 ];
 const no = (i: number) => String(i + 1).padStart(2, "0");
 
@@ -44,7 +46,12 @@ export function Experiences({ heading: H = "h2" }: { heading?: "h1" | "h2" }) {
         {GRID.map((cell) => {
           if ("photo" in cell) {
             const p = PHOTOS[cell.photo];
-            return <Photo key={cell.photo} src={p.src} alt={p.alt} loading="lazy" decoding="async" className="twc-tile twc-tile--photo" />;
+            return (
+              <figure key={cell.photo} className="twc-tile twc-tile--photo">
+                <Photo src={p.src} alt={p.alt} loading="lazy" decoding="async" className="twc-tile__film" />
+                {p.caption && <figcaption>{p.caption}</figcaption>}
+              </figure>
+            );
           }
           const x = XP[cell.tile];
           return (

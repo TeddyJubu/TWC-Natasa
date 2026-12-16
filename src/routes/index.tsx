@@ -3,18 +3,19 @@ import { useQuery } from "@tanstack/react-query";
 import { calProgramQuery } from "@/features/cal/queries";
 import { rosterQuery } from "@/features/roster/queries";
 import { stripMembers } from "@/app/canvas/strip";
-import { PanelFacts } from "@/app/canvas/PanelFacts";
+import { Duo } from "@/app/canvas/Duo";
+import { EventOffers } from "@/app/canvas/EventOffers";
 import { ProgramCards } from "@/app/canvas/ProgramCards";
 import { Experiences } from "@/app/canvas/Experiences";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Arches } from "@/app/canvas/Arches";
 import { Bands } from "@/app/canvas/Bands";
 import { FindConstellation } from "@/app/canvas/FindConstellation";
-// The weekly letter at #letter; the canvas's partner card beside it waits until there is a partner to show.
 import { Letter } from "@/app/canvas/Letter";
 import { jsonLdScript, organizationLd, parseSiteUrl } from "@/app/seo";
 import { siteUrl } from "@/app/site-url";
 import { AccountDeletedNotice } from "@/features/account/account-deleted";
+import membersGroup from "@/assets/photography/home/members-group.webp";
 import { Photo } from "@/ui";
 
 export const Route = createFileRoute("/")({
@@ -55,7 +56,8 @@ function HomePage() {
         <Members />
         <Experiences />
         <Program />
-        <Letter />
+        <EventOffers />
+        <Letter partner />
         <Arches />
         <Duo />
       </main>
@@ -91,24 +93,24 @@ function Constellations() {
   );
 }
 
-/** The canvas's member strip (.twc-members): real roster portraits only, so there is none without a roster. While the
- *  roster loads the strip keeps its space, so the page doesn't jump when it arrives. */
+/** "The women behind the collective", for everyone: a member sees the roster's portraits (.twc-strip); whoever the roster
+ *  shows nobody (a visitor, or while it loads) sees the prototype's group photo, which names no one. */
 function Members() {
-  const { data, isPending } = useQuery(rosterQuery);
-  if (isPending) return <div className="twc-members twc-members--pending" aria-hidden />;
+  const { data } = useQuery(rosterQuery);
   const members = stripMembers(data?.members ?? []);
-  if (!members.length) return null;
   return (
     <section className="twc-members" aria-labelledby="members-title">
-      <ul className="twc-strip" role="list">
-        {members.map((m) => (
-          <li key={m.photo} className="twc-strip__item">
-            <Photo src={m.photo} alt="" loading="lazy" decoding="async" className="twc-strip__ph" />
-            <p className="twc-strip__n">{m.name}</p>
-            <span className="twc-strip__who">{[m.role, m.hood].filter(Boolean).join(" · ")}</span>
-          </li>
-        ))}
-      </ul>
+      {members.length > 0 && (
+        <ul className="twc-strip" role="list">
+          {members.map((m) => (
+            <li key={m.photo} className="twc-strip__item">
+              <Photo src={m.photo} alt="" loading="lazy" decoding="async" className="twc-strip__ph" />
+              <p className="twc-strip__n">{m.name}</p>
+              <span className="twc-strip__who">{[m.role, m.hood].filter(Boolean).join(" · ")}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="twc-members__words">
         <h2 id="members-title" className="twc-members__title">
           <span className="twc-members__stagger">The women behind the</span>
@@ -117,6 +119,7 @@ function Members() {
         <p className="twc-members__aside">A constellation of talent, ambition, and local connections. Meet the women shaping our community.<br />
           <Link to="/directory" className="twc-hit">Open the directory <span aria-hidden>→</span></Link></p>
       </div>
+      {!members.length && <Photo src={membersGroup} alt="Seven members of the Collective smiling together in a lounge" loading="lazy" decoding="async" className="twc-members__photo" />}
     </section>
   );
 }
@@ -144,27 +147,6 @@ function Program() {
       </div>
       <ProgramCards events={events} />
       <p className="twc-prog__more"><Link to="/events" className="twc-btn">See the calendar</Link></p>
-    </section>
-  );
-}
-
-function Duo() {
-  return (
-    <section aria-label="Lead or partner" className="twc-duo">
-      <div className="twc-panel twc-c-sky">
-        <span className="twc-eyebrow text-sb-ink!">Ambassadors</span>
-        <h2>Lead a <i>constellation</i></h2>
-        <p className="copy">Every neighborhood is led by two or three women who live there. Uptown and Downtown Manhattan are waiting for theirs.</p>
-        <Link to="/contact" className="twc-btn">Apply to be an ambassador</Link>
-        <PanelFacts facts={[["Uptown", "Two seats open"], ["Downtown", "Two seats open"], ["Term", "One year"]]} />
-      </div>
-      <div className="twc-panel twc-c-blush">
-        <span className="twc-eyebrow text-sb-ink!">Partners</span>
-        <h2>Partner <i>with</i> us</h2>
-        <p className="copy">Bring a space, a product or a budget, and meet the women who run businesses and households in our neighborhoods.</p>
-        <Link to="/partnerships" className="twc-btn twc-btn--outline">Ways to partner <span aria-hidden>→</span></Link>
-        <PanelFacts facts={[["Event", "$500–1,500"], ["Letter", "$150–500 an issue"], ["Founding", "$7,500–10,000 a year"]]} />
-      </div>
     </section>
   );
 }

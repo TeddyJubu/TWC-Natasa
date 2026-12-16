@@ -1,16 +1,17 @@
-// The design canvas's five constellation bands (docs/design-canvas/, bands()), shared by `/` and `/constellations`: a
-// native <details> folder whose white sheet holds the words, the star chart and the sliding profile cards. Members and
+// The design canvas's five constellation bands (docs/design-canvas/, bands(); the prototype's words and extras, owner,
+// 2026-12-16), shared by `/` and `/constellations`: a native <details> folder whose white sheet holds the words, her
+// constellation's status and the star key, the star chart and the sliding profile cards. Members and
 // the leads' names come only from the roster (rosterQuery: real data that never enters this public repository, no
 // member of it for a visitor). Every member it shows has a card, so each of her chart's sparks is a named one. Only a
 // constellation not yet live draws open seats; a live one with no members to show (the roster loading, hidden, or
-// naming nobody there) has no card row at all.
+// naming nobody there) has no card row at all. "View profile" is on a card only when the server sent her page's address.
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { rosterQuery, type RosterMember } from "@/features/roster/queries";
 import { JoinButton } from "@/app/layout/twc";
 import { StarChart } from "@/app/StarChart";
 import { CONSTELLATIONS } from "./constellations";
-import { ArrowButton, ButtonLink, DisclosureMark, Img, useScrollEnds } from "@/ui";
+import { ArrowButton, ButtonLink, DisclosureMark, Img, TextLink, useScrollEnds } from "@/ui";
 
 type Con = (typeof CONSTELLATIONS)[number];
 /** Each band's join-form area: "Join <constellation>" opens the join flow with it already chosen (Tiers spec §6). */
@@ -132,15 +133,18 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
     }
   };
   const by = lead ?? c.led; // "" (a lead who hasn't agreed to be named) draws no line
+  const seats = c.live ? 0 : c.seat?.open ?? 0;
+  const cards = members.length ? members.length + 1 : seats; // her members and "More members", or the open seats
   return (
     <details className={`twc-cband ${c.field}`} onToggle={(e) => focus.onToggle(e.currentTarget)}>
       <summary onClick={focus.onTab}>
         <span className="twc-cband__no" aria-hidden="true">Nº{no}<b>{c.short}</b></span>
-        <span className="twc-cband__name">{c.name}</span>
+        <span className="twc-cband__name">{c.full}</span>
         <span className="twc-cband__st">{c.status}<DisclosureMark look="plus" className="twc-cband__cue" /></span>
       </summary>
       <div className="twc-cband__more" onMouseOver={(e) => setHl((e.target as Element).closest<HTMLElement>("[data-m]")?.dataset.m ?? null)} onMouseLeave={() => setHl(null)}>
         <div>
+          {c.head && <p className="twc-cband__head">{c.head}</p>}
           <p className="body">{c.body}</p>
           {c.live
             ? <JoinButton area={JOIN_AREA[c.short]} arrow={false}>Join {c.name}</JoinButton>
@@ -151,33 +155,51 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
               </span>}
         </div>
         <div className="twc-cband__chart">
-          <StarChart id={c.short} name={c.name} hoods={c.hoods} live={c.live} hl={hl} onPick={show}
+          <StarChart id={c.short} name={c.name} hoods={c.hoods} live={c.live} hl={hl} onPick={show} seatNote={c.seat?.role === "Ambassador" ? "ambassador wanted" : undefined}
             members={members.map((m, i) => ({ id: ids[i], name: m.name, hood: m.hood, job: [m.role, m.business].filter(Boolean).join(" · "), card: true }))} />
         </div>
-        {(members.length > 0 || !c.live) && <div className="twc-pf">
-          {members.length !== 1 && <div className="twc-pf__head">
+        {cards > 0 && <div className="twc-pf">
+          {cards > 1 && <div className="twc-pf__head">
             <ArrowButton dir="prev" label="Previous profiles" end={ends.start} onClick={() => slider.current?.scrollBy({ left: -slider.current.clientWidth * 0.8, behavior: behavior() })} />
             <ArrowButton dir="next" label="Next profiles" end={ends.end} onClick={() => slider.current?.scrollBy({ left: slider.current.clientWidth * 0.8, behavior: behavior() })} />
           </div>}
           <div ref={slider} className="twc-pslide" tabIndex={0} role="region" aria-label={`${c.name} member profiles`} {...dragScroll}>
-            {members.length ? members.map((m, i) => (
+            {members.map((m, i) => (
               <article key={ids[i]} data-m={ids[i]} className={`twc-pf-card${hl === ids[i] ? " is-hl" : ""}`}>
                 <H className="twc-pf-card__name">{breakFirst(m.name)}<sup>{String(i + 1).padStart(2, "0")}</sup></H>
                 <figure className="twc-pf-card__ph"><Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} /></figure>
                 {m.role && <p className="twc-pf-card__job">{m.role}{m.business && <span>{m.business}</span>}</p>}
-                <span className="twc-pf-card__tag">{m.hood}</span>
+                {m.line && <p className="twc-pf-card__desc">{m.line}</p>}
+                <div className="twc-pf-card__foot">
+                  <span className="twc-pf-card__tag">{m.hood}</span>
+                  {m.profile && <TextLink to="/members/$slug" params={{ slug: m.profile }} className="twc-hit" draggable={false}>View profile<span className="sr-only"> of {m.name}</span> <span aria-hidden>→</span></TextLink>}
+                </div>
               </article>
-            )) : [1, 2].map((n) => (
+            ))}
+            {members.length > 0 ? (
+              <article className="twc-pf-card is-open">
+                <H className="twc-pf-card__name">More<br />members<sup aria-hidden>+</sup></H>
+                <figure className="twc-pf-card__ph" aria-hidden><span>+</span></figure>
+                <p className="twc-pf-card__line">More {c.name} members are joining. Profiles are added as they finish their headshots.</p>
+                <div className="twc-pf-card__foot"><span className="twc-pf-card__tag">Coming soon</span></div>
+              </article>
+            ) : Array.from({ length: seats }, (_, i) => i + 1).map((n) => (
               <article key={n} className="twc-pf-card is-open">
                 <H className="twc-pf-card__name">Your<br />name here<sup>0{n}</sup></H>
                 <figure className="twc-pf-card__ph" aria-hidden><span>☆</span></figure>
                 <p className="twc-pf-card__line">Every constellation is led by two or three women who live there. This seat is open.</p>
-                <span className="twc-pf-card__tag">Ambassador</span>
+                <div className="twc-pf-card__foot"><span className="twc-pf-card__tag">{c.seat!.role}</span></div>
               </article>
             ))}
           </div>
         </div>}
-        {by && <p className="twc-meta twc-cband__facts">Led by<br />{by}</p>}
+        <div className="twc-cband__facts">
+          <p className="twc-meta">Status<br />{c.status}</p>
+          {by && <p className="twc-meta">Led by<br />{by}</p>}
+          <p className="twc-cband__key">
+            <span><b aria-hidden>★</b> Neighborhood</span> <span><b aria-hidden>✦</b> Member</span>{!c.live && <> <span><b aria-hidden>☆</b> Open seat</span></>}
+          </p>
+        </div>
       </div>
     </details>
   );
