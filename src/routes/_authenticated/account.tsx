@@ -191,7 +191,11 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her Lexicon card. Closing it
   // hands focus back to the control that opened it, or to the head's button when that one has gone (ACC-05).
   const opener = React.useRef<HTMLElement | null>(null);
-  const preview = () => { opener.current = document.activeElement as HTMLElement | null; setPassOpen(true); };
+  // The pressed button itself: a click doesn't focus a button in every browser (Safari), so focus can't say who opened it.
+  const preview = (e?: React.MouseEvent<HTMLElement>) => {
+    opener.current = e?.currentTarget ?? (document.activeElement as HTMLElement | null);
+    setPassOpen(true);
+  };
   const backToOpener = () => {
     const from = opener.current;
     const usable = from && from !== document.body && from.isConnected && !from.closest("[inert], [data-away]");

@@ -680,6 +680,18 @@ describe("/account", () => {
       expect(document.activeElement).toBe(preview);
     });
 
+    it("goes back to Preview when a click opened it without focusing it (Safari)", async () => {
+      renderAccount({ status: "pending", catalogue_number: null });
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Head Baker" } });
+      const preview = button(/preview card/i);
+      (document.activeElement as HTMLElement | null)?.blur();
+      fireEvent.click(preview);
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close your directory card" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(document.activeElement).toBe(preview);
+    });
+
     it("goes to the head's View directory card when Preview has gone meanwhile", async () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
       editDirectoryCard();
@@ -759,6 +771,19 @@ describe("/account", () => {
       fireEvent.click(discard);
       expect(document.activeElement).toBe(within(lexicon()).getByRole("heading", { level: 2, name: "Your lexicon" }));
       expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it("a changed Show on my card lands on its box", async () => {
+      const { queryClient } = renderAccount();
+      await field("currently");
+      // A saved answer, so its box shows.
+      act(() => { queryClient.setQueryData(["lexicon", "own", "u1"], (own: Record<string, unknown>) => ({ ...own, answers: { spot: { kind: "name", name: "Kinship Coffee" } } })); });
+      await waitFor(() => expect(document.getElementById("lexicon-spot-pick")).toBeTruthy());
+      fireEvent.click(document.getElementById("lexicon-spot-pick")!);
+      const discard = screen.getByRole("button", { name: "Discard lexicon changes" });
+      discard.focus();
+      fireEvent.click(discard);
+      expect(document.activeElement).toBe(document.getElementById("lexicon-spot-pick"));
     });
 
     it("Save lands on the first changed field too, and says Saved. for a moment", async () => {

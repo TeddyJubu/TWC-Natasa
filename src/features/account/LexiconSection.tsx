@@ -39,20 +39,26 @@ const STAR_LABELS: Record<StarPoint, string> = {
 };
 
 /**
- * Where focus lands when Save or Discard takes the bar's buttons away (ACC-07): the first field she changed, in the
+ * Where focus lands when Save or Discard takes the bar's buttons away (ACC-07): the first control she changed, in the
  * page's order, that can take focus (not in a folded tab), else the lexicon's heading; never the page's body, and never
- * a field a long way from where she was typing.
+ * a field a long way from where she was typing. A changed answer lands on its prompt's first control (an answer is one
+ * value, title and author together); a changed "Show on my card" on its box, else (gone with its answer) on the answer.
  */
 function changedFieldLanding(changes: LexiconPatch, picks: PromptId[]): () => HTMLElement | null {
-  const ids = [
-    ...(changes.currently === undefined ? [] : [fid("currently")]),
-    ...Object.keys(changes.answers ?? {}), ...picks,
-  ].map((id) => (id.startsWith("lexicon-") ? id : fid(id))).concat(Object.keys(changes.visibility ?? {}).map((t) => fid(`vis-${t}`)));
+  const groups: string[][] = [
+    ...(changes.currently === undefined ? [] : [[fid("currently")]]),
+    ...Object.keys(changes.answers ?? {}).map((id) => [fid(id)]),
+    ...picks.map((id) => [fid(`${id}-pick`), fid(id)]),
+    ...Object.keys(changes.visibility ?? {}).map((t) => [fid(`vis-${t}`)]),
+  ];
   return () => {
     const form = document.getElementById(FORM);
-    const fields = ids.length ? [...(form?.querySelectorAll<HTMLElement>(ids.map((id) => `#${id}, [name="${id}"]`).join(", ")) ?? [])] : [];
-    const field = fields.find((el) => !el.closest("details:not([open])") && !(el as HTMLInputElement).disabled);
-    if (field) return field;
+    const usable = (el: HTMLElement | null | undefined) => !!el && !el.closest("details:not([open])") && !(el as HTMLInputElement).disabled;
+    const found = groups
+      .map((ids) => ids.map((id) => form?.querySelector<HTMLElement>(`#${id}, [name="${id}"]`)).find(usable))
+      .filter((el): el is HTMLElement => !!el)
+      .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    if (found[0]) return found[0];
     const heading = document.querySelector<HTMLElement>("#lexicon h2");
     if (heading && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
     return heading;
@@ -335,7 +341,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
         : <label htmlFor={fid(id)} className="air-lbl">{label}</label>}
       {body}
       {onPick && (answered || picked) && id !== "looking_for" && v.kind !== "link" && (
-        <Checkbox compact checked={picked} disabled={!picked && !canPick} onChange={onPick} label={`Show on my card${!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}`} />
+        <Checkbox id={fid(`${id}-pick`)} compact checked={picked} disabled={!picked && !canPick} onChange={onPick} label={`Show on my card${!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}`} />
       )}
     </div>
   );
