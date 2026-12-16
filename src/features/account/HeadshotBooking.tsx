@@ -8,6 +8,7 @@ import { localDateISO } from "@/features/events/format";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Button, DateBlock, FactCell, FormAlert, Icon, Input, LineField, LoadError, Notice, Section, Select, TextButton } from "@/ui";
 import { dayParts, errorMessage } from "./helpers";
+import { welcomedInWording } from "@/features/membership/plans";
 import { Locked } from "./shared";
 
 /** What the member sees for each headshot booking status (the database allows only these three). */
@@ -27,7 +28,7 @@ const STANDING_ID = "headshot-standing";
 export function HeadshotBooking({ userId, approved, applied, declined }: { userId: string; approved: boolean; applied: boolean; declined: boolean }) {
   return (
     <Section id="headshot" title="Headshot session" subtitle="Your portrait, professionally done">
-      {approved ? <Booking userId={userId} /> : <Locked applied={applied} declined={declined} />}
+      {approved ? <Booking userId={userId} /> : <Locked applied={applied} declined={declined} line={welcomedInWording("Your headshot session")} />}
     </Section>
   );
 }

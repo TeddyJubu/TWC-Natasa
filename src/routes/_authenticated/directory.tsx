@@ -20,7 +20,9 @@ import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
-import { Button, Empty, LoadError, Notice, Pager, Skeleton, TextLink } from "@/ui";
+import { lockedWording } from "@/features/membership/plans";
+import { Locked } from "@/features/account/shared";
+import { Button, Empty, Loading, LoadError, Notice, Pager, Skeleton } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/directory")({
   head: () => ({
@@ -92,17 +94,17 @@ function DirectoryPage() {
             {outsider && (
               locked ? (
                 <Notice icon="lock" className="mb-8 text-sm"><p><LockedWording text={locked} /></p></Notice>
-              ) : viewer.data.declined ? (
-                <Notice className="mb-8 text-sm">
-                  <p>The directory is for members, and your application wasn’t approved.</p>
-                  <TextLink to="/contact" className="twc-hit self-start">Have a question? Contact us</TextLink>
-                </Notice>
               ) : (
-                <Notice icon="lock" className="mb-8 text-sm"><p>The directory is for members. It unlocks once you’re welcomed in.</p></Notice>
+                // Before she is welcomed in: the one locked slot, with /join only when she has no application (UX audit LCK-01).
+                <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={lockedWording("none", "directory")} />
               )
             )}
             {failed ? (
               <LoadError message="We couldn’t load the member directory right now." onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
+            ) : viewer.isPending ? (
+              // Until we know who is looking, one quiet line: the cards' skeleton only for a member, so a non-member's
+              // page doesn't draw six cards and then fold them into one line (UX audit LCK-02).
+              <Loading>Loading the directory…</Loading>
             ) : loading ? (
               <Skeleton shape="card" count={6} label="Loading members…" className="dir-skel" />
             ) : outsider ? null : (

@@ -220,7 +220,7 @@ describe("/account", () => {
     const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
     await withApplication(queryClient);
     await waitFor(() => expect(screen.getByText("Application under review")).toBeTruthy());
-    expect(screen.getByText(/being reviewed/i)).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Membership" })).getByText(/being reviewed/i)).toBeTruthy();
   });
 
   // Live check, 2026-12-07: an account made at /auth with no application on file said "Application under review".
@@ -229,7 +229,25 @@ describe("/account", () => {
     expect(screen.getByText("No application yet")).toBeTruthy();
     expect(screen.queryByText(/under review|being reviewed|while you wait/i)).toBeNull();
     expect(screen.getByText(/stays private until you apply/)).toBeTruthy();
-    expect(within(screen.getByRole("region", { name: "Membership" })).getByText("You haven’t applied yet")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Membership" })).getByText(/You haven’t applied yet/)).toBeTruthy();
+  });
+
+  // UX audit ACC-01 (P1): the step that opens everything sits at the top, and again beside her Membership status.
+  it("a pending account with no application is offered the application in the head and on Membership", () => {
+    renderAccount({ status: "pending", catalogue_number: null, member_since: null });
+    const head = screen.getByRole("region", { name: "Rosa Diaz" });
+    const pill = within(head).getByRole("link", { name: "Start your application" });
+    expect(pill.getAttribute("href")).toBe("/join");
+    expect(pill.className.split(" ")).toContain("twc-btn"); // JoinButton, the one join pill (AGENTS.md)
+    expect(within(screen.getByRole("region", { name: "Membership" })).getByRole("link", { name: "Start your application" }).getAttribute("href")).toBe("/join");
+  });
+
+  it("an applicant waiting on review is offered no application, in the head or on Membership", async () => {
+    const { queryClient } = renderAccount({ status: "pending", catalogue_number: null, member_since: null });
+    await withApplication(queryClient);
+    await waitFor(() => expect(screen.getByText("Application under review")).toBeTruthy());
+    expect(screen.queryByRole("link", { name: /start your application/i })).toBeNull();
+    expect(document.querySelector("a[href='/join']")).toBeNull();
   });
 
   it("a pending member sees the review state: honest subline, no verified badge, membership card agrees", async () => {
@@ -268,25 +286,44 @@ describe("/account", () => {
   });
 
   describe("before approval", () => {
-    const locked = () => screen.getAllByText("Unlocks once you’re welcomed in");
+    const panel = () => screen.getByRole("region", { name: "Unlocks once you’re welcomed in" });
     const joinLinks = () => screen.queryAllByRole("link", { name: /start your application/i });
+    const MEMBERS_CARDS = ["weekly", "market", "headshot", "events", "calendar-feed", "introductions", "guestbook"];
 
-    it("gatherings, headshot, the members' calendar, introductions, this week's question, the Guestbook and her market show the locked panel, pointing at /join when she hasn't applied", () => {
+    // Owner's decision, 2026-12-16 ("one panel"; UX audit ACC-03): one panel in place of the seven locked cards.
+    it("one panel stands in for the seven members' cards, a line each, and every card's link lands on its line", () => {
       renderAccount({ status: "pending", catalogue_number: null });
-      expect(locked()).toHaveLength(7);
-      for (const id of ["weekly", "events", "headshot", "calendar-feed", "introductions", "guestbook", "market"]) {
-        expect(within(document.getElementById(id)!).getByText("Unlocks once you’re welcomed in")).toBeTruthy();
+      expect(screen.getAllByText("Unlocks once you’re welcomed in")).toHaveLength(1);
+      const ids = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
+      for (const id of MEMBERS_CARDS) {
+        expect(ids).not.toContain(id);
+        // The account menu's #weekly, #events… still land: on the panel's line for that card.
+        expect(panel().contains(document.getElementById(id))).toBe(true);
       }
+      expect(within(panel()).getAllByText(/^(This week’s question|Your market|Headshot session|Events|Members’ calendar|Introductions|Guestbook)$/).map((e) => e.textContent))
+        .toEqual(["This week’s question", "Your market", "Headshot session", "Events", "Members’ calendar", "Introductions", "Guestbook"]);
+      expect(ids.indexOf("unlocks")).toBe(ids.indexOf("lexicon") + 1);
       expect(screen.queryByRole("button", { name: /subscribe to the members’ calendar/i })).toBeNull();
-      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join", "/join", "/join", "/join", "/join"]);
       expect(screen.queryByRole("button", { name: /request my session/i })).toBeNull();
+      // One way to apply in the panel, beside the head's and Membership's.
+      expect(within(panel()).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/join"]);
+      expect(joinLinks().map((a) => a.getAttribute("href"))).toEqual(["/join", "/join", "/join"]);
     });
 
-    it("a pending applicant (application on file) gets no /join link", async () => {
+    it("a pending applicant (application on file) reads that it is being reviewed, with no /join link", async () => {
       const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
       await act(async () => { queryClient.setQueryData(["profile", "u1"], (d: object) => ({ ...d, hasApplication: true })); });
       await waitFor(() => expect(joinLinks()).toHaveLength(0));
-      expect(locked()).toHaveLength(7);
+      expect(within(panel()).getByText(/your application is being reviewed/i)).toBeTruthy();
+      expect(within(panel()).queryByRole("link")).toBeNull();
+    });
+
+    it("an approved member sees the real cards and no panel", () => {
+      renderAccount();
+      expect(screen.queryByRole("region", { name: "Unlocks once you’re welcomed in" })).toBeNull();
+      const ids = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
+      for (const id of MEMBERS_CARDS) expect(ids).toContain(id);
+      expect(joinLinks()).toHaveLength(0);
     });
   });
 

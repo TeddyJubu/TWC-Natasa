@@ -29,7 +29,7 @@ import { GuestbookSection } from "@/features/guestbook/GuestbookSection";
 import { LeadsSection } from "@/features/leads/LeadsSection";
 import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import { MarketSection } from "@/features/market/MarketSection";
-import { Locked } from "@/features/account/shared";
+import { UnlocksPanel } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { PROFILE_FORM, changedFields, errorMessage, fieldId, landingAfterSave, type CardKey, type ProfileEditor } from "@/features/account/helpers";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -237,15 +237,20 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <WordsCard editor={editor} userId={userId} />
         <MembershipCard profile={profile} applied={applied} />
         <LexiconSection userId={userId} profile={profile} avatar={avatar} />
-        <WeeklySection locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
-        <MarketSection userId={userId} locked={approved || admin ? undefined : <Locked applied={applied} declined={false} />} />
-        <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
-        <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
-        <Section id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
-          {approved || admin ? <CalendarFeed userId={userId} /> : <Locked applied={applied} declined={false} />}
-        </Section>
-        <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
-        <GuestbookSection userId={userId} approved={approved} applied={applied} />
+        {/* Before approval, one panel in place of the seven members' cards (owner's decision, 2026-12-16: "one panel"). */}
+        {approved || admin ? (
+          <>
+            <WeeklySection />
+            <MarketSection userId={userId} />
+            <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
+            <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
+            <Section id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
+              <CalendarFeed userId={userId} />
+            </Section>
+            <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
+            <GuestbookSection userId={userId} approved={approved} applied={applied} />
+          </>
+        ) : <UnlocksPanel applied={applied} />}
         <AccountSettings email={email} />
         <LeadsSection userId={userId} approved={approved} />
         <SaveActions
