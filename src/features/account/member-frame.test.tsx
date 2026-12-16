@@ -9,16 +9,21 @@ import { renderToString } from "react-dom/server";
 import { renderWithQueries } from "@/test/dom";
 
 vi.mock("@/features/notifications/Bell", () => ({ NotificationBell: () => null }));
-vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
+// The router's Link marks itself, so a test can tell it from a plain anchor (both are <a href>).
+vi.mock("@tanstack/react-router", async (orig) => {
+  const stubs = (await import("@/test/dom")).routerStubs;
+  return { ...(await orig<object>()), ...stubs, Link: (props: Parameters<typeof stubs.Link>[0]) => <stubs.Link {...props} data-router="" /> };
+});
 
 import { Route } from "@/routes/_authenticated/route";
 import { Route as AdminRoute } from "@/routes/_authenticated/_admin/route";
 import { AirShell } from "./AirShell";
 import { FRAME_NAV, MemberFrame } from "./MemberFrame";
+import { rememberPreview } from "@/app/site-preview";
 
 const at = (path: string) => window.history.replaceState(null, "", path);
 const linksOf = (nav: HTMLElement) => within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("aria-current")]);
-afterEach(() => { cleanup(); at("/"); });
+afterEach(() => { cleanup(); at("/"); rememberPreview(undefined); });
 
 describe("the signed-in pages' first paint", () => {
   it("is the _authenticated layout's pending component, so the server draws it in place of the page", () => {
@@ -74,6 +79,25 @@ describe("the signed-in pages' first paint", () => {
     // carries a pending component).
     const src = readFileSync(resolve(process.cwd(), "src/features/account/MemberFrame.tsx"), "utf8");
     expect(src).not.toMatch(/useQuery|useRouteContext|useRouterState|sessionFn|viewerQuery|features\/(members|auth|notifications)|from "\.\/AirShell"/);
+  });
+
+  // Devin Review on #343: the frame shows before the session check, so a browser without the PIN (one sent on from
+  // /verified) could follow a router link past the gate to an unpublished page. While the PIN is on, none is a router link.
+  it("links only with plain anchors while the PIN is on, so every link meets the gate", () => {
+    at("/feed");
+    rememberPreview(true);
+    const { container } = renderWithQueries(<MemberFrame />);
+    expect(container.querySelectorAll("a").length).toBeGreaterThan(5);
+    expect(container.querySelectorAll("a[data-router]").length).toBe(0);
+    expect(screen.getByRole("link", { current: "page" }).textContent).toBe("Feed");
+  });
+
+  it("uses the router's links once the site is public", () => {
+    at("/feed");
+    rememberPreview(false);
+    const { container } = renderWithQueries(<MemberFrame />);
+    expect(within(screen.getByRole("banner")).getAllByRole("link").every((a) => a.hasAttribute("data-router"))).toBe(true);
+    expect(container.querySelectorAll("footer a[data-router]").length).toBeGreaterThan(0);
   });
 
   it("draws an admin page as the ground and the line, without the members' header", () => {

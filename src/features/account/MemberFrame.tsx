@@ -5,12 +5,16 @@
 // line in <main>, and the footer. Nothing here reads the session: the server sends this same frame to everyone, signed
 // in or not, so no name, portrait, flag or count can reach the HTML. An admin page gets only the ground and the line,
 // since its sidebar frame is another shape.
+// While the PIN is on, every link here is a plain anchor (and the footer bare), as on the pages the PIN leaves open: the
+// frame shows before the session check, so a browser without the PIN (from /verified, say) must meet the gate on any
+// link it follows, never a page the router draws past it.
 // Kept light: a pendingComponent stays in the route tree every page loads, so this imports nothing AirShell brings in.
 import { Link, useLocation } from "@tanstack/react-router";
 import { LOCKUP, cn } from "@/index";
-import { Icon, Img, NavLink } from "@/ui";
+import { Icon, Img, NavAnchor, NavLink } from "@/ui";
 import { AppFooter, AppPage } from "@/app/layout/AppLayout";
 import { ring } from "@/app/layout/app-classes";
+import { previewOn } from "@/app/site-preview";
 
 /** AirShell's links that need no viewer, in its order (member-frame.test.tsx holds them to AirShell's). */
 export const FRAME_NAV = [
@@ -47,15 +51,21 @@ export function MemberFrame({ label = "Loading…" }: { label?: string }) {
     );
   }
   const current = CURRENT[pathname] ?? pathname;
+  const plain = previewOn();
+  const lockup = <Img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" />;
   return (
     <AppPage trail={false}>
       <div className="app-ground air min-h-screen">
         <header className="air-top">
-          <Link to="/" aria-label="The Women’s Collective home" className={cn("air-brand", ring)}>
-            <Img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" />
-          </Link>
+          {plain ? (
+            <a href="/" aria-label="The Women’s Collective home" className={cn("air-brand", ring)}>{lockup}</a>
+          ) : (
+            <Link to="/" aria-label="The Women’s Collective home" className={cn("air-brand", ring)}>{lockup}</Link>
+          )}
           <nav aria-label="Members" className="air-nav">
-            {FRAME_NAV.map((l) => <NavLink key={l.to} to={l.to} current={l.to === current}>{l.label}</NavLink>)}
+            {FRAME_NAV.map((l) => plain
+              ? <NavAnchor key={l.to} href={l.to} aria-current={l.to === current ? "page" : undefined}>{l.label}</NavAnchor>
+              : <NavLink key={l.to} to={l.to} current={l.to === current}>{l.label}</NavLink>)}
           </nav>
           {/* The bell and her avatar's places, empty until the page knows her. */}
           <div aria-hidden className="air-acts">
@@ -67,7 +77,7 @@ export function MemberFrame({ label = "Loading…" }: { label?: string }) {
         <main id="main" tabIndex={-1} className="min-h-svh outline-none">
           <section className="air-sec"><Waiting label={label} /></section>
         </main>
-        <AppFooter />
+        <AppFooter bare />
       </div>
     </AppPage>
   );
