@@ -5,7 +5,7 @@ import { LIMITS, emptyGraph, nextOf, parseGraph, problems, type Graph } from "./
 import {
   HISTORY_LIMIT, NODE_H, NODE_W, STEP_KINDS, addStep, boundsOf, clampPoint, connect, disconnect, freeSpot, joinRefusal, moveBy, moveNode,
   newId, nodeAt, nodeName, outline, portAnchor, readingOrder, record, redo, removeNode, replacePresent, sameGraph, setConfig, startHistory,
-  summary, targetsFor, undo, wirePath, arrowTip, arrowPath, ZOOM_MAX, ZOOM_MIN, clampZoom, fitZoom, roomOf,
+  summary, targetsFor, undo, wirePath, arrowTip, arrowPath, ZOOM_MAX, ZOOM_MIN, clampZoom, fitZoom, roomOf, arrange, place,
 } from "./edit";
 
 /** parseGraph reads it back as it is: nothing dropped, nothing moved, nothing refused. */
@@ -330,5 +330,69 @@ describe("a finger's canvas", () => {
     const room = roomOf(two);
     expect([room.width - b.x - b.width, room.height - b.y - b.height]).toEqual([120, 120]);
     expect(roomOf(moveNode(two, "condition-1", { x: LIMITS.width, y: LIMITS.height }))).toEqual({ width: LIMITS.width, height: LIMITS.height });
+  });
+});
+
+describe("laying out a graph written in words", () => {
+  /** Trigger → welcome → wait → ask: Yes → photo-thanks, No → nudge → (merges into) end-note. Every card at 0,0. */
+  const words = (): Graph => parseGraph({
+    nodes: [
+      { id: "trigger", kind: "trigger", config: { trigger: "member.approved" } },
+      { id: "welcome", kind: "email", config: { subject: "Welcome", body: "Hi {{first_name}}" } },
+      { id: "pause", kind: "wait", config: { amount: 3, unit: "days" } },
+      { id: "ask", kind: "condition", config: { field: "has_photo", value: "" } },
+      { id: "thanks", kind: "email", config: { subject: "Thanks", body: "Lovely photo" } },
+      { id: "nudge", kind: "email", config: { subject: "Add a photo", body: "Please" } },
+      { id: "end-note", kind: "email", config: { subject: "See you", body: "Bye" } },
+    ],
+    edges: [
+      { from: "trigger", port: "next", to: "welcome" }, { from: "welcome", port: "next", to: "pause" }, { from: "pause", port: "next", to: "ask" },
+      { from: "ask", port: "yes", to: "thanks" }, { from: "ask", port: "no", to: "nudge" }, { from: "thanks", port: "next", to: "end-note" }, { from: "nudge", port: "next", to: "end-note" },
+    ],
+  })!;
+  const at = (g: Graph, id: string) => { const n = g.nodes.find((x) => x.id === id)!; return { x: n.x, y: n.y }; };
+
+  it("reads top to bottom: Then and Yes straight below, No in the next column, a merge under both branches", () => {
+    const g = valid(arrange(words()));
+    expect(at(g, "trigger")).toEqual({ x: 80, y: 80 });
+    expect(at(g, "welcome").x).toBe(80);
+    expect(at(g, "welcome").y).toBeGreaterThan(at(g, "trigger").y);
+    expect(at(g, "thanks").x).toBe(at(g, "ask").x);
+    expect(at(g, "nudge").x).toBeGreaterThan(at(g, "ask").x);
+    expect(at(g, "nudge").y).toBe(at(g, "thanks").y);
+    expect(at(g, "end-note").y).toBeGreaterThan(at(g, "nudge").y);
+    // No two cards overlap, and the steps and arrows are the ones it was given.
+    for (const a of g.nodes) for (const b of g.nodes) if (a !== b) expect(Math.abs(a.x - b.x) >= NODE_W || Math.abs(a.y - b.y) >= NODE_H).toBe(true);
+    expect(g.edges).toEqual(words().edges);
+    expect(g.nodes.map((n) => n.config)).toEqual(words().nodes.map((n) => n.config));
+  });
+
+  it("a flow too long for the canvas fills its grid instead, every card inside it and apart", () => {
+    const nodes = [{ id: "trigger", kind: "trigger", config: { trigger: "manual" } }, ...Array.from({ length: LIMITS.nodes - 1 }, (_, i) => ({ id: `e${i}`, kind: "email", config: { subject: "S", body: "B" } }))];
+    const edges = nodes.slice(1).map((n, i) => ({ from: nodes[i]!.id, port: "next", to: n.id }));
+    const g = valid(arrange(parseGraph({ nodes, edges })!));
+    for (const n of g.nodes) {
+      expect(n.x).toBeLessThanOrEqual(LIMITS.width - NODE_W);
+      expect(n.y).toBeLessThanOrEqual(LIMITS.height - NODE_H);
+    }
+    expect(new Set(g.nodes.map((n) => `${n.x},${n.y}`)).size).toBe(g.nodes.length);
+  });
+
+  it("place: a graph with nothing kept is laid out whole", () => {
+    expect(place(words(), new Set())).toEqual(arrange(words()));
+  });
+
+  it("place: cards already on the canvas stay, a card sent with its place keeps it, and a new one goes under the step before it", () => {
+    const stored = arrange(words());
+    const moved = { ...stored, nodes: stored.nodes.map((n) => (n.id === "welcome" ? { ...n, x: 1200, y: 1200 } : n)) };
+    const extra = parseGraph({
+      nodes: [...moved.nodes, { id: "late", kind: "email", config: { subject: "Late", body: "Words" } }],
+      edges: [...moved.edges, { from: "end-note", port: "next", to: "late" }],
+    })!;
+    const g = valid(place(extra, new Set(["welcome"]), stored));
+    expect(at(g, "welcome")).toEqual({ x: 1200, y: 1200 });
+    for (const id of ["trigger", "pause", "ask", "thanks", "nudge", "end-note"]) expect(at(g, id)).toEqual(at(stored, id));
+    expect(at(g, "late").y).toBeGreaterThan(at(g, "end-note").y);
+    expect(g.nodes.filter((n) => n.id !== "late").every((n) => Math.abs(n.x - at(g, "late").x) >= NODE_W || Math.abs(n.y - at(g, "late").y) >= NODE_H)).toBe(true);
   });
 });

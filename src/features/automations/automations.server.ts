@@ -119,12 +119,16 @@ function insert(db: DB, name: string, graph: Graph, by: string, now: number): st
   return id;
 }
 
-/** A new draft with only its trigger. Answers its id. */
+/**
+ * A new draft: with only its trigger (the builder's New automation), or with the `graph` it is sent (Eve's, drawn in
+ * words), which may have problems like any draft. Answers its id.
+ */
 export function createAutomation({ db, actor }: Ctx, input: unknown): { id: string } {
   const me = requireAdmin(db, actor);
   const name = nameOf(isObject(input) ? input.name : undefined);
+  const graph = isObject(input) && input.graph !== undefined ? graphFrom(input.graph) : emptyGraph();
   return tx(db, () => {
-    const id = insert(db, name, emptyGraph(), me.id, Date.now());
+    const id = insert(db, name, graph, me.id, Date.now());
     logAudit(db, { actor: me.id, kind: "automation.created", subject: { type: "automation", id }, detail: { name } });
     return { id };
   });

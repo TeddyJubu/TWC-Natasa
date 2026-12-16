@@ -185,6 +185,82 @@ export function readingOrder(graph: Graph): GraphNode[] {
   return order;
 }
 
+// ---------- Laying out a graph drawn in words (Eve), not by hand ----------
+
+/** Fills the canvas's free cells in reading order, from its top-left: the fallback when the tidy layout won't fit. */
+function gridOf(graph: Graph): Graph {
+  let placed: GraphNode[] = [];
+  for (const node of readingOrder(graph)) {
+    const at = freeSpot({ nodes: placed, edges: [] });
+    placed = [...placed, { ...node, ...at }];
+  }
+  const where = new Map(placed.map((n) => [n.id, n]));
+  return { nodes: graph.nodes.map((n) => ({ ...n, x: where.get(n.id)!.x, y: where.get(n.id)!.y })), edges: graph.edges };
+}
+
+/**
+ * Every card placed for reading top to bottom: a step one row under the furthest step that leads to it, the first
+ * way out (Then, or Yes) straight below and each other one in the next free column to the right. A graph too long or
+ * too wide for the canvas fills its grid in reading order instead. Positions only: the steps and arrows are unchanged.
+ */
+export function arrange(graph: Graph): Graph {
+  const order = readingOrder(graph);
+  // A row each: one under the furthest step that leads to it (a merge sits below both branches). A loop is cut off
+  // after as many passes as there are steps.
+  const row = new Map(order.map((n) => [n.id, 0]));
+  for (let pass = 0; pass < graph.nodes.length; pass++) {
+    let moved = false;
+    for (const e of graph.edges) {
+      const next = row.get(e.from)! + 1;
+      if (next > row.get(e.to)! && next < graph.nodes.length) { row.set(e.to, next); moved = true; }
+    }
+    if (!moved) break;
+  }
+  const column = new Map<string, number>();
+  const taken = new Set<string>();
+  let columns = 0;
+  for (const node of order) {
+    const into = graph.edges.find((e) => e.to === node.id && column.has(e.from) && portsOf(nodeById(graph, e.from)!.kind)[0] === e.port);
+    const below = into ? column.get(into.from)! : -1;
+    let col = below >= 0 && !taken.has(`${row.get(node.id)}:${below}`) ? below : columns;
+    while (taken.has(`${row.get(node.id)}:${col}`)) col++;
+    column.set(node.id, col);
+    taken.add(`${row.get(node.id)}:${col}`);
+    columns = Math.max(columns, col + 1);
+  }
+  const at = (n: GraphNode): Point => ({ x: 80 + column.get(n.id)! * (NODE_W + GAP_X), y: 80 + row.get(n.id)! * (NODE_H + GAP_Y) });
+  if (graph.nodes.some((n) => { const p = at(n); return p.x > LIMITS.width - NODE_W || p.y > LIMITS.height - NODE_H; })) return gridOf(graph);
+  return { nodes: graph.nodes.map((n) => ({ ...n, ...at(n) })), edges: graph.edges };
+}
+
+/**
+ * Where each card of a graph written in words goes. A card sent with its own place (`given`) keeps it; one that was
+ * already on the canvas (by id in `stored`) stays where it was; the rest are new. With nothing kept, the whole graph is
+ * laid out (`arrange`); otherwise each new card goes to a free spot under the step that leads to it.
+ */
+export function place(graph: Graph, given: ReadonlySet<string>, stored?: Graph): Graph {
+  const before = new Map((stored?.nodes ?? []).map((n) => [n.id, n]));
+  const kept = new Set<string>();
+  const nodes = graph.nodes.map((n) => {
+    if (given.has(n.id)) { kept.add(n.id); return n; }
+    const was = before.get(n.id);
+    if (!was) return n;
+    kept.add(n.id);
+    return { ...n, x: was.x, y: was.y };
+  });
+  if (!kept.size) return arrange({ nodes, edges: graph.edges });
+  let out: Graph = { nodes, edges: graph.edges };
+  for (const node of readingOrder(out)) {
+    if (kept.has(node.id)) continue;
+    const settled: Graph = { nodes: out.nodes.filter((n) => kept.has(n.id)), edges: out.edges };
+    const from = out.edges.find((e) => e.to === node.id && kept.has(e.from));
+    const spot = freeSpot(settled, from ? nodeById(out, from.from) : undefined);
+    out = { nodes: out.nodes.map((n) => (n.id === node.id ? { ...n, ...spot } : n)), edges: out.edges };
+    kept.add(node.id);
+  }
+  return out;
+}
+
 /** The neighborhoods a condition can name: value (slug) and label. */
 export type Choice = { value: string; label: string };
 
