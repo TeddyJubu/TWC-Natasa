@@ -44,13 +44,14 @@ export function EventsViewToggle({ view, onChange }: { view: GatheringsView; onC
   );
 }
 
-export function CategoryFilter({ categories, value, onChange }: { categories: string[]; value?: string; onChange: (category?: string) => void }) {
+/** `scrolls`: on a phone the pills keep one line that slides sideways, so the filter's height is known before its categories are. */
+export function CategoryFilter({ categories, value, onChange, scrolls }: { categories: string[]; value?: string; onChange: (category?: string) => void; scrolls?: boolean }) {
   const id = React.useId();
   if (!categories.length) return null;
   return (
     <div className="flex flex-col gap-3">
       <span id={id} className="twc-eyebrow text-sb-ink">Browse by category</span>
-      <FilterPills<string | undefined> labelledBy={id} value={value || undefined} onChange={onChange}
+      <FilterPills<string | undefined> labelledBy={id} value={value || undefined} onChange={onChange} scrolls={scrolls}
         options={[{ value: undefined, label: "All" }, ...categories.map((c) => ({ value: c, label: c }))]} />
     </div>
   );

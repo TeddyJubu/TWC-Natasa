@@ -68,7 +68,8 @@ export function MemberFrame({ label = "Loading…" }: { label?: string }) {
   const lockup = <Img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" />;
   return (
     <AppPage trail={false}>
-      <div className="app-ground air min-h-screen">
+      {/* Waiting: its footer is drawn only without JavaScript, as the page it stands for draws it only once it has come. */}
+      <div className="app-ground air air-unsettled">
         <header className="air-top">
           {plain ? (
             <a href="/" aria-label="The Women’s Collective home" className={cn("air-brand", ring)}>{lockup}</a>
@@ -86,8 +87,7 @@ export function MemberFrame({ label = "Loading…" }: { label?: string }) {
               : <NavLink key={l.to} to={l.to} current={l.to === current}>{l.label}</NavLink>)}
           </nav>
         </header>
-        {/* A screen tall, so the footer starts below the fold and nothing it holds moves when the page arrives. */}
-        <main id="main" tabIndex={-1} className="min-h-svh outline-none">
+        <main id="main" tabIndex={-1} className="outline-none">
           <section className="air-sec"><Waiting label={label} missing={missing} /></section>
         </main>
         <AppFooter bare />

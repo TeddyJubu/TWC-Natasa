@@ -37,11 +37,16 @@ const NAV_OF: Partial<Record<AirPage, AirPage>> = { "/zoom": "/calendar", "/acco
  * `page` is where she is: the menu's sections are in-page anchors on /account itself and links back to it from every other
  * page (billing and notifications included). `declined` leaves out the cards /account doesn't show a declined account, and
  * `leads` adds her Business messages (`#leads`) while /account draws them: both choose links, never access.
+ * `waiting`: the page is still waiting for what its main will show (who is looking, its list), so the footer isn't drawn
+ * yet: under a loading line it would be in view, and pushed down by whatever came (twc-app.css, `.air-unsettled`). Once
+ * drawn it stays: a later wait (another month, another room) never takes it away again.
  */
-export function AirShell({ page = "/account", admin, declined = false, leads = false, name, avatar, catalogueNumber, children }: {
-  page?: AirPage; admin: boolean; declined?: boolean; leads?: boolean; name: string; avatar?: string; catalogueNumber: number | null; children: React.ReactNode;
+export function AirShell({ page = "/account", admin, declined = false, leads = false, waiting = false, name, avatar, catalogueNumber, children }: {
+  page?: AirPage; admin: boolean; declined?: boolean; leads?: boolean; waiting?: boolean; name: string; avatar?: string; catalogueNumber: number | null; children: React.ReactNode;
 }) {
   const { signOut, error } = useSignOut();
+  const [settled, setSettled] = React.useState(!waiting);
+  if (!waiting && !settled) setSettled(true);
   const active = useActiveSection("/account");
   const header = React.useRef<HTMLElement>(null);
   const edge = React.useRef<HTMLSpanElement>(null);
@@ -50,7 +55,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   // Her flag says only what is true: an admin, or an approved member (who has a number). Nothing otherwise.
   const flag = admin ? "Admin" : catalogueNumber !== null ? "Member" : null;
   return (
-    <div className="app-ground air min-h-screen">
+    <div className={cn("app-ground air", waiting && !settled && "air-unsettled")}>
       <ConfirmHost />
       {/* Scrolled past, the header has stuck under the window's top: it gets its edge (UX audit ACC-17). */}
       <span ref={edge} aria-hidden className="air-top-edge" />

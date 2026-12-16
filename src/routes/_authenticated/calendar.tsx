@@ -3,8 +3,9 @@
 // the same server function /events uses), drawn
 // inside the member frame; approved members and admins also get members-only events (listMemberEvents), and anyone else
 // signed in keeps the public list. The month lives in the URL; without one it opens where the next event is. Members and
-// admins also get the members' calendar card (src/features/calendar-feed/) under the month. While it waits, the head, the
-// filter and the grid keep their places (a quiet placeholder each), so nothing moves when the month arrives; a month
+// admins also get the members' calendar card (src/features/calendar-feed/) under the month. Until it knows who is looking
+// it shows a waiting line; then the head, the filter and the grid keep their places (a quiet placeholder each), so nothing
+// moves when the month arrives; a month
 // with no events says so and points at the month of the next event after it; a failed read says so at once (Cal reads are tried once).
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
@@ -12,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { Letter } from "@/app/layout/app-ui";
+import { Loading } from "@/ui";
 import { AirShell } from "@/features/account/AirShell";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { MonthCalendar, MonthCalendarPlaceholder } from "@/features/cal/calendar";
@@ -83,7 +85,7 @@ function CalendarPage() {
   return (
     <AppPage trail={false}>
       <AirShell
-        page="/calendar" admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={own?.profile.full_name || user.name || user.email}
+        page="/calendar" waiting={!known || cal.isPending} admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={own?.profile.full_name || user.name || user.email}
         avatar={own?.avatarUrl} catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}
       >
         <main id="main" tabIndex={-1} className="outline-none">
@@ -98,18 +100,29 @@ function CalendarPage() {
             </div>
           </section>
           <section className="air-sec air-cal">
-            {canRsvp && <CalendarTabs page="/calendar" />}
-            {cal.isError && <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => cal.refetch()} className="mb-6" />}
-            <div className={cn("mb-6", !categories && !cal.isError && "min-h-18", categories?.length === 0 && "max-sm:hidden")}><CategoryFilter categories={categories ?? []} value={category} onChange={setCategory} /></div>
-            {month
-              ? <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle categories={categories} next={loaded && ahead.data ? ahead.data.events[0] ?? null : undefined} />
-              : <MonthCalendarPlaceholder month={thisMonth} />}
-            {cal.isPending ? <p role="status" className="mt-8 text-sm text-app-muted">Loading events…</p>
-              : events.length > 0 && <div className="mt-10"><h2 className="sr-only">This month’s events</h2><EventList events={events} going={going} /></div>}
-            {canRsvp && (
-              <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app" className="mt-14 max-w-3xl max-sm:mt-8">
-                <CalendarFeed userId={user.id} />
-              </Letter>
+            {/* Until we know who is looking, a waiting line alone: a member's Zoom tab would come in over a grid already
+                drawn and push it down (0.11 at 834px). Drawn whole once she is known, it moves nothing in view, and the footer
+                waits for the month (AirShell's `waiting`). */}
+            {!known ? <Loading /> : (
+              <>
+                {canRsvp && <CalendarTabs page="/calendar" />}
+                {cal.isError && <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => cal.refetch()} className="mb-6" />}
+                {/* Its room is kept until the categories come: one row of pills (on a phone, one line that slides), so the grid
+                    under it doesn't move when they do (UX audit: 0.066 on a phone, where three wrapped rows pushed it down). */}
+                <div className={cn("mb-6", !categories && !cal.isError && "min-h-18 max-sm:min-h-20", categories?.length === 0 && "max-sm:hidden")}>
+                  <CategoryFilter categories={categories ?? []} value={category} onChange={setCategory} scrolls />
+                </div>
+                {month
+                  ? <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle categories={categories} next={loaded && ahead.data ? ahead.data.events[0] ?? null : undefined} />
+                  : <MonthCalendarPlaceholder month={thisMonth} />}
+                {cal.isPending ? <p role="status" className="mt-8 text-sm text-app-muted">Loading events…</p>
+                  : events.length > 0 && <div className="mt-10"><h2 className="sr-only">This month’s events</h2><EventList events={events} going={going} /></div>}
+                {canRsvp && (
+                  <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app" className="mt-14 max-w-3xl max-sm:mt-8">
+                    <CalendarFeed userId={user.id} />
+                  </Letter>
+                )}
+              </>
             )}
           </section>
         </main>

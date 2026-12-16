@@ -49,17 +49,20 @@ describe("/my-articles", () => {
     expect(screen.queryByRole("button", { name: "Write an article" })).toBeNull();
   });
 
-  // UX audit NEW-2: the footer moved 0.10 on a phone as "Loading…" gave way to the locked slot.
-  it("is a screen tall while it waits and once locked, so the footer is never in view to be pushed", () => {
+  // UX audit NEW-2: the footer moved 0.10 on a phone as "Loading…" gave way to the locked slot. Now it isn't drawn while
+  // the page waits, and comes once the slot is there (member-pages-layout.test.tsx); main takes no height of its own (NEW-3).
+  it("draws no footer while it waits, and the footer once locked; no screen-tall main", () => {
     search.mockReturnValue({} as never);
     renderWithQueries(<Page />, []);
-    expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
+    expect(document.querySelector(".air")!.classList.contains("air-unsettled")).toBe(true);
+    expect(screen.getByRole("main").className).not.toMatch(/\bmin-h-/);
     cleanup();
     renderWithQueries(<Page />, [
       [["viewer"], { signedIn: true, member: false, admin: false, declined: false }],
       [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined, hasApplication: true }],
     ]);
     expect(screen.getByText("Articles with a shareable link unlock once you’re welcomed in.")).toBeTruthy();
-    expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
+    expect(document.querySelector(".air")!.classList.contains("air-unsettled")).toBe(false);
+    expect(screen.getByRole("main").className).not.toMatch(/\bmin-h-/);
   });
 });
