@@ -62,16 +62,16 @@ export function MemberFrame({ label = "Loading…" }: { label?: string }) {
           ) : (
             <Link to="/" aria-label="The Women’s Collective home" className={cn("air-brand", ring)}>{lockup}</Link>
           )}
+          {/* The bell and her avatar's places, empty until the page knows her: after the lockup, as AirShell has them (NAV-05). */}
+          <div aria-hidden className="air-acts">
+            <span className="air-bell"><Icon name="bell" className="size-5" /></span>
+            <span className="air-me-btn"><span className="ui-avatar ui-avatar--lg ui-avatar--stone" /></span>
+          </div>
           <nav aria-label="Members" className="air-nav">
             {FRAME_NAV.map((l) => plain
               ? <NavAnchor key={l.to} href={l.to} aria-current={l.to === current ? "page" : undefined}>{l.label}</NavAnchor>
               : <NavLink key={l.to} to={l.to} current={l.to === current}>{l.label}</NavLink>)}
           </nav>
-          {/* The bell and her avatar's places, empty until the page knows her. */}
-          <div aria-hidden className="air-acts">
-            <span className="air-bell"><Icon name="bell" className="size-5" /></span>
-            <span className="air-me-btn"><span className="ui-avatar ui-avatar--lg ui-avatar--stone" /></span>
-          </div>
         </header>
         {/* A screen tall, so the footer starts below the fold and nothing it holds moves when the page arrives. */}
         <main id="main" tabIndex={-1} className="min-h-svh outline-none">

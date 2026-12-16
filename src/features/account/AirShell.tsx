@@ -2,10 +2,12 @@
 // header — the lockup on the left; Feed, Rooms, Directory, Calendar and My profile on the right, then her round avatar and
 // her flag (Member, or Admin) opening the account menu (on a phone these sit beside the lockup, over the links) — the
 // page, and the canvas footer. The admin pages keep AppShell's sidebar.
+// In the DOM the bell and her avatar come straight after the lockup, so a phone's Tab follows its two rows; CSS `order`
+// puts them after the links where the header is one row (UX audit NAV-05). MemberFrame draws the same order.
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
-import { LOCKUP, cn } from "@/index";
-import { Avatar, Flag, FormAlert, Icon, Img, menuRowClass, NavLink, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
+import { LOCKUP, cn, initials } from "@/index";
+import { Avatar, Flag, FormAlert, Icon, Img, menuRowClass, moveAlong, NavLink, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
 import { AppFooter } from "@/app/layout/AppLayout";
 import { accountItems, useActiveSection } from "@/app/layout/shell-nav";
 import { ring } from "@/app/layout/app-classes";
@@ -13,13 +15,14 @@ import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
 import { NotificationBell } from "@/features/notifications/Bell";
+import { BackToTop } from "./BackToTop";
 
 /** The signed-in pages on this frame. */
 /** Where she is; "/members" is a member's profile page, which no nav link names, and "/zoom" is the Calendar link's other tab. */
-export type AirPage = "/account" | "/account/notifications" | "/feed" | "/rooms" | "/directory" | "/calendar" | "/zoom" | "/members";
+export type AirPage = "/account" | "/account/notifications" | "/account/billing" | "/feed" | "/rooms" | "/directory" | "/calendar" | "/zoom" | "/members";
 
 /** The canvas's member nav (Rooms and Directory for members and admins only). Upgrade is left out: the plans are on /membership. */
-const NAV: { to: Exclude<AirPage, "/members" | "/zoom" | "/account/notifications">; label: string }[] = [
+const NAV: { to: Exclude<AirPage, "/members" | "/zoom" | "/account/notifications" | "/account/billing">; label: string }[] = [
   { to: "/feed", label: "Feed" },
   { to: "/rooms", label: "Rooms" },
   { to: "/directory", label: "Directory" },
@@ -27,72 +30,101 @@ const NAV: { to: Exclude<AirPage, "/members" | "/zoom" | "/account/notifications
   { to: "/account", label: "My profile" },
 ];
 
+/** The nav link a page marks: the pages that are part of another one's. */
+const NAV_OF: Partial<Record<AirPage, AirPage>> = { "/zoom": "/calendar", "/account/billing": "/account" };
+
 /**
- * `page` is where she is: the menu's sections are in-page anchors on /account and links back to it elsewhere.
- * `declined` leaves out the cards /account doesn't show a declined account (it chooses links, never access).
+ * `page` is where she is: the menu's sections are in-page anchors on /account itself and links back to it from every other
+ * page (billing and notifications included). `declined` leaves out the cards /account doesn't show a declined account, and
+ * `leads` adds her Business messages (`#leads`) while /account draws them: both choose links, never access.
  */
-export function AirShell({ page = "/account", admin, declined = false, name, avatar, catalogueNumber, children }: {
-  page?: AirPage; admin: boolean; declined?: boolean; name: string; avatar?: string; catalogueNumber: number | null; children: React.ReactNode;
+export function AirShell({ page = "/account", admin, declined = false, leads = false, name, avatar, catalogueNumber, children }: {
+  page?: AirPage; admin: boolean; declined?: boolean; leads?: boolean; name: string; avatar?: string; catalogueNumber: number | null; children: React.ReactNode;
 }) {
   const { signOut, error } = useSignOut();
   const active = useActiveSection("/account");
+  const header = React.useRef<HTMLElement>(null);
+  const edge = React.useRef<HTMLSpanElement>(null);
+  useStuckEdge(header, edge);
   useButtonSparkles();
   // Her flag says only what is true: an admin, or an approved member (who has a number). Nothing otherwise.
   const flag = admin ? "Admin" : catalogueNumber !== null ? "Member" : null;
   return (
     <div className="app-ground air min-h-screen">
       <ConfirmHost />
-      <header className="air-top">
+      {/* Scrolled past, the header has stuck under the window's top: it gets its edge (UX audit ACC-17). */}
+      <span ref={edge} aria-hidden className="air-top-edge" />
+      <header ref={header} className="air-top">
         <Link to="/" aria-label="The Women’s Collective home" className={cn("air-brand", ring)}>
           <Img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" />
         </Link>
-        <nav aria-label="Members" className="air-nav">
-          {NAV.filter((l) => (l.to !== "/directory" && l.to !== "/rooms") || flag).map((l) => (
-            <NavLink key={l.to} to={l.to} current={l.to === (page === "/zoom" ? "/calendar" : page)}>{admin && l.to === "/account" ? "My account" : l.label}</NavLink>
-          ))}
-        </nav>
         <div className="air-acts">
           <NotificationBell />
           <AccountMenu
-            page={page} admin={admin} declined={declined} active={page === "/account" ? active : null} name={name} avatar={avatar} flag={flag}
+            page={page} admin={admin} declined={declined} leads={leads} active={page === "/account" ? active : null} name={name} avatar={avatar} flag={flag}
             onSignOut={signOut}
           />
         </div>
+        <nav aria-label="Members" className="air-nav">
+          {NAV.filter((l) => (l.to !== "/directory" && l.to !== "/rooms") || flag).map((l) => (
+            <NavLink key={l.to} to={l.to} current={l.to === (NAV_OF[page] ?? page)}>{admin && l.to === "/account" ? "My account" : l.label}</NavLink>
+          ))}
+        </nav>
       </header>
       {error && <FormAlert className="mx-4 mb-3 lg:mx-10">{error}</FormAlert>}
       {children}
+      <BackToTop header={header} />
       <AppFooter />
     </div>
   );
 }
 
+/** A section link from another page is "active" only on that very address (never, since /account itself uses anchors). */
+const EXACT = { exact: true, includeHash: true } as const;
+
+/** A moment's rest on her avatar before the menu opens, so a pointer passing by (to the bell, into the page) leaves it shut (UX audit NAV-04). */
+export const MENU_HOVER_DELAY = 150;
+
+/** The menu's list runs down: ↑ and ↓ move along it and wrap at its ends, Home and End go to its first and last (UX audit NAV-03). */
+const moveDown = (e: React.KeyboardEvent<HTMLElement>) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") moveAlong(e, true);
+};
+
 /**
- * Her avatar and flag open the account menu: on hover with a mouse, and on click or Enter for touch and keyboard.
- * Escape, a click outside or picking an item closes it.
+ * Her avatar and flag open the account menu: on hover with a mouse (after a moment's rest), and on click or Enter for touch
+ * and keyboard. The arrow keys move along it; Escape (back to her avatar), a click outside or picking an item closes it.
  */
-function AccountMenu({ page, admin, declined, active, name, avatar, flag, onSignOut }: {
-  page: AirPage; admin: boolean; declined: boolean; active: string | null; name: string; avatar?: string; flag: string | null; onSignOut: () => void;
+function AccountMenu({ page, admin, declined, leads, active, name, avatar, flag, onSignOut }: {
+  page: AirPage; admin: boolean; declined: boolean; leads: boolean; active: string | null; name: string; avatar?: string; flag: string | null; onSignOut: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
   const close = () => setOpen(false);
   return (
-    <Popover open={open} onOpenChange={setOpen} openOnHover delay={0} closeDelay={120}>
+    <Popover open={open} onOpenChange={setOpen} openOnHover delay={MENU_HOVER_DELAY} closeDelay={120}>
     <div className="air-me" data-open={open || undefined}>
+      {/* Named by her name and flag (the flag's word is drawn too). The initials on her avatar repeat her name for the eye:
+          aria-hidden, and drawn by CSS rather than as text, so the button shows no words that its name leaves out (WCAG
+          2.5.3, UX audit NAV-07: axe counts aria-hidden text that is on screen). */}
       <PopoverTrigger aria-label={`${name || "Your account"}${flag ? `, ${flag}` : ""}, account menu`} className={cn("air-me-btn", ring)}>
-        <Avatar name={name} src={avatar} />
+        <Avatar name={name} src={avatar}>
+          <i className="air-me-initials" data-initials={initials(name)} />
+          <Img src={avatar} alt="" loading="lazy" />
+        </Avatar>
         {flag && <Flag aria-hidden>{flag}</Flag>}
       </PopoverTrigger>
       <PopoverPanel keepMounted className="air-menu">
-      <nav aria-label="My account">
+      <nav aria-label="My account" onKeyDown={moveDown}>
         <ul>
-          {accountItems(declined, admin).map((item) => (
+          {accountItems(declined, admin, leads).map((item) => (
             <li key={item.hash}>
               {page === "/account" ? (
                 <a href={`#${item.hash}`} aria-current={item.hash === active ? "location" : undefined} onClick={close} className={menuRowClass()}>
                   <Icon name={item.icon} className="size-4" />{item.label}
                 </a>
               ) : (
-                <Link to="/account" hash={item.hash} onClick={close} className={menuRowClass()}><Icon name={item.icon} className="size-4" />{item.label}</Link>
+                // Exact, hash and all: the router would otherwise call /account "active" on /account/billing and
+                // /account/notifications and mark every section there aria-current (drawn as the current row).
+                <Link to="/account" hash={item.hash} activeOptions={EXACT} onClick={close} className={menuRowClass()}><Icon name={item.icon} className="size-4" />{item.label}</Link>
               )}
             </li>
           ))}
@@ -107,4 +139,18 @@ function AccountMenu({ page, admin, declined, active, name, avatar, flag, onSign
     </div>
     </Popover>
   );
+}
+
+/**
+ * Marks the header `data-stuck` once the page has scrolled under it: `edge` is a pixel at the top of the page, and the
+ * header sticks (above 1100px) as soon as that pixel leaves the window. The edge itself is a box-shadow, so nothing moves.
+ */
+function useStuckEdge(header: React.RefObject<HTMLElement | null>, edge: React.RefObject<HTMLElement | null>) {
+  React.useEffect(() => {
+    const top = header.current, mark = edge.current;
+    if (!top || !mark || typeof IntersectionObserver === "undefined") return undefined;
+    const watch = new IntersectionObserver(([e]) => { if (e) top.toggleAttribute("data-stuck", !e.isIntersecting); });
+    watch.observe(mark);
+    return () => watch.disconnect();
+  }, [header, edge]);
 }

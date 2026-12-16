@@ -27,6 +27,7 @@ import { YoureIn } from "@/features/account/YoureIn";
 import { LexiconSection } from "@/features/account/LexiconSection";
 import { GuestbookSection } from "@/features/guestbook/GuestbookSection";
 import { LeadsSection } from "@/features/leads/LeadsSection";
+import { showsLeads, useOwnLeads } from "@/features/leads/queries";
 import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import { MarketSection } from "@/features/market/MarketSection";
 import { UnlocksPanel } from "@/features/account/shared";
@@ -61,6 +62,8 @@ function AccountPage() {
   const profile = profileState.data?.profile;
   const avatar = profileState.data?.avatarUrl;
   useSettledHash(!!profile);
+  // Her Business messages (#leads) join the account menu while the page draws them: LeadsSection's own read, shared.
+  const leads = showsLeads(useOwnLeads(user.id, profile?.status === "approved").own);
 
   // The not-found screen's own Sign out; the shell has its own.
   const { signOut, error: signOutError } = useSignOut();
@@ -105,7 +108,7 @@ function AccountPage() {
   return (
     <AppPage trail={false}>
       <AirShell
-        admin={admin} declined={profile.status === "declined"} name={profile.full_name} avatar={avatar}
+        admin={admin} declined={profile.status === "declined"} leads={leads} name={profile.full_name} avatar={avatar}
         catalogueNumber={profile.status === "approved" ? profile.catalogue_number : null}
       >
         <ProfileEditorPage

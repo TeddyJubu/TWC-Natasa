@@ -133,7 +133,11 @@ describe("the member header on phones", () => {
   it("is two rows: the lockup with the bell and her avatar, then the links from gutter to gutter", () => {
     expect(value("twc-app.css", ".air-top", "flex-wrap", true)).toBe("wrap");
     expect(value("twc-app.css", ".air-nav", "flex", true)).toBe("1 0 100%");
-    expect(value("twc-app.css", ".air-nav", "order", true)).toBe("1"); // after the bell and avatar, which follow it in the page
+    // The bell and avatar follow the lockup in the page (UX audit NAV-05): on phones they keep the DOM's order, so Tab goes
+    // along the two rows; where the header is one row, `order` puts them after the links.
+    expect(value("twc-app.css", ".air-acts", "order", true)).toBe("0");
+    expect(value("twc-app.css", ".air-acts", "order", false)).toBe("1");
+    expect(value("twc-app.css", ".air-nav", "order", true)).toBeUndefined();
   });
   it("keeps its account menu and the bell's panel inside the screen, scrolling past it", () => {
     // Both are the library's PopoverPanel.

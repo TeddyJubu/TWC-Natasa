@@ -1110,6 +1110,28 @@ describe("/account", () => {
       expect(document.getElementById("introductions")).toBeTruthy();
     });
 
+    // Review of #342: her Business messages (#leads) are in the menu exactly while the page draws them (one read, shared).
+    it("names her Business messages in the menu only while the page draws them", async () => {
+      const leads = (own: object) => [[["leads", "own", "u1"], own], [["leads", "stats", "u1"], { open: false }]] as [unknown[], unknown][];
+      const menuLinks = () => {
+        fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
+        return within(screen.getByRole("navigation", { name: "My account" })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
+      };
+      renderAccount({}, [], [], false, leads({ open: true, leads: [] }));
+      expect(await screen.findByRole("region", { name: "Messages and profile stats" })).toBeTruthy();
+      expect(menuLinks()).toContainEqual(["Messages and profile stats", "#leads"]);
+      cleanup();
+      renderAccount({}, [], [], false, leads({ open: false, leads: [] })); // a tier without the lead form, and nothing left from one
+      expect(document.getElementById("leads")).toBeNull();
+      expect(menuLinks().map(([label]) => label)).not.toContain("Messages and profile stats");
+    });
+
+    it("Account settings leads to Notification settings, the bell's name for that page too (NAV-08)", () => {
+      renderAccount();
+      const settings = screen.getByRole("region", { name: "Account settings" });
+      expect(within(settings).getByRole("link", { name: "Notification settings" }).getAttribute("href")).toBe("/account/notifications");
+    });
+
     // NAV-02: the menu names every part of the page she can jump to, and only those, so the scroll tracker marks the right
     // one: approved (every card), before approval with and without an application (the members' cards are the rows of
     // the one Unlocks panel, each carrying its card's anchor) and declined (the head and Account settings).
@@ -1118,9 +1140,15 @@ describe("/account", () => {
       ["a member waiting for approval who hasn't applied", { status: "pending", catalogue_number: null }, false, []],
       ["a member waiting for approval who has applied", { status: "pending", catalogue_number: null }, true, []],
       ["a declined account", { status: "declined", catalogue_number: null }, true, ["unlocks"]],
-    ] as [string, Partial<Profile>, boolean, string[]][])("names every part of the page for %s, each one there, in page order", async (_who, over, applied, absent) => {
+      // A Business member's messages (#leads, after Account settings) join the menu while the page draws them.
+      ["a Business member", { tier: "business" }, false, ["unlocks"], true],
+    ] as [string, Partial<Profile>, boolean, string[], boolean?][])("names every part of the page for %s, each one there, in page order", async (_who, over, applied, absent, leads = false) => {
       const profile = { ...base, ...over };
-      renderAccount(over, [], [], false, [[["profile", "u1"], { profile, avatarUrl: undefined, hasApplication: applied }]]);
+      renderAccount(over, [], [], false, [
+        [["profile", "u1"], { profile, avatarUrl: undefined, hasApplication: applied }],
+        ...(leads ? [[["leads", "own", "u1"], { open: true, leads: [] }], [["leads", "stats", "u1"], { open: false }]] as [unknown[], unknown][] : []),
+      ]);
+      if (leads) await screen.findByRole("region", { name: "Messages and profile stats" });
       fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
       const nav = screen.getByRole("navigation", { name: "My account" });
       const anchors = within(nav).getAllByRole("link").map((a) => a.getAttribute("href")!).filter((h) => h.startsWith("#")).map((h) => h.slice(1));
@@ -1132,6 +1160,7 @@ describe("/account", () => {
       const sections = [...main.querySelectorAll("section[id]")].map((el) => el.id).filter((id) => id !== "youre-in" && id !== "unlocks");
       expect(sections.filter((id) => !anchors.includes(id))).toEqual([]);
       for (const id of absent) expect(document.getElementById(id)).toBeNull();
+      expect(anchors.includes("leads")).toBe(leads);
       if (over.status === "pending") {
         const panel = document.getElementById("unlocks")!;
         for (const id of ["weekly", "market", "headshot", "events", "calendar-feed", "introductions", "guestbook"]) expect(panel.contains(document.getElementById(id))).toBe(true);

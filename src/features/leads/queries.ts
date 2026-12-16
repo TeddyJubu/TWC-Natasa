@@ -1,4 +1,4 @@
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { deleteLeadFn, leadFormFn, markLeadFn, ownLeadsFn, profileStatsFn, recordViewFn, sendLeadFn } from "./fns";
 import type { LeadForm, OwnLeads, ProfileStats } from "./types";
 
@@ -11,6 +11,18 @@ export const leadFormQuery = (slug: string) =>
 /** Her own leads (keyed by her id; the server reads the session, never a passed id). */
 export const ownLeadsQuery = (userId: string) =>
   queryOptions({ queryKey: ["leads", "own", userId], queryFn: (): Promise<OwnLeads> => ownLeadsFn() });
+
+/** Whether /account draws her messages (`#leads`): her tier has the lead form, or messages are left from when it did. */
+export const showsLeads = (own: OwnLeads | undefined): own is OwnLeads => !!own && (own.open || own.leads.length > 0);
+
+/**
+ * Her own leads, read only once she is approved: LeadsSection's read, and the account menu's (one read in the cache, so
+ * the menu names `#leads` exactly while the section is there).
+ */
+export function useOwnLeads(userId: string, approved: boolean) {
+  const state = useQuery({ ...ownLeadsQuery(userId), ...(approved ? {} : { enabled: false }) });
+  return { state, own: approved ? state.data : undefined };
+}
 
 /** Her own profile stats. */
 export const profileStatsQuery = (userId: string) =>

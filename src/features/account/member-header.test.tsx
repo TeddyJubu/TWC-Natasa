@@ -1,0 +1,294 @@
+// @vitest-environment jsdom
+// The member header (AirShell) after the UX audit of 2026-12-16: the account menu's current row, its arrow keys and hover
+// delay, the phone's focus order, back to top, the trigger's name, the menu's links from every page, her Business
+// messages, and the stuck header's edge (NAV-01, NAV-03, NAV-04, NAV-05, NAV-06, NAV-07, NAV-08, ACC-17).
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { renderWithQueries } from "@/test/dom";
+
+vi.mock("@/features/notifications/Bell", () => ({ NotificationBell: () => <button type="button" className="air-bell">Notifications</button> }));
+// The router's Link says how it decides it is "active", so a test can read it (the stub draws a plain anchor).
+vi.mock("@tanstack/react-router", async (orig) => {
+  const stubs = (await import("@/test/dom")).routerStubs;
+  type Props = Parameters<typeof stubs.Link>[0] & { activeOptions?: { exact?: boolean; includeHash?: boolean } };
+  return { ...(await orig<object>()), ...stubs, Link: ({ activeOptions, ...props }: Props) => <stubs.Link {...props} data-exact={activeOptions?.exact && activeOptions.includeHash ? "" : undefined} /> };
+});
+
+import { AirShell, MENU_HOVER_DELAY, type AirPage } from "./AirShell";
+import { MemberFrame } from "./MemberFrame";
+
+const css = (file: string) => readFileSync(resolve(process.cwd(), file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+const at = (path: string) => window.history.replaceState(null, "", path);
+
+function shell(props: { page?: AirPage; declined?: boolean; leads?: boolean; admin?: boolean; name?: string; number?: number | null } = {}) {
+  const { page, declined, leads, admin = false, name = "Rosa Diaz", number = 12 } = props;
+  return renderWithQueries(
+    <AirShell page={page} admin={admin} declined={declined} leads={leads} name={name} catalogueNumber={number}>
+      <main id="main" tabIndex={-1}><section id="profile"><h2>Profile</h2></section></main>
+    </AirShell>,
+  );
+}
+const trigger = () => screen.getByRole("button", { name: /account menu/ });
+const menu = () => screen.getByRole("navigation", { name: "My account", hidden: true });
+const rows = () => [...menu().querySelectorAll<HTMLElement>("a[href], button")];
+const open = () => { fireEvent.click(trigger()); return rows(); };
+const key = (el: Element, k: string) => fireEvent.keyDown(el, { key: k });
+
+afterEach(() => { cleanup(); at("/"); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe("the account menu's current row (NAV-01)", () => {
+  it("is marked by aria-current, which menu.css draws as a 2px ink bar, keeping the tint for the pointer alone", () => {
+    shell();
+    const current = open().find((a) => a.getAttribute("aria-current") === "location");
+    expect(current?.textContent).toBe("Profile");
+    const menuCss = css("src/ui/menu.css");
+    const rule = /\.ui-menu-row\[aria-current\] \{([^}]*)\}/.exec(menuCss)?.[1] ?? "";
+    expect(rule).toMatch(/box-shadow: inset 2px 0 0 var\(--color-sb-ink\)/);
+    expect(rule).not.toMatch(/background/); // no fill: the fill is the pointer's
+    // The pointer's tint reaches every row, the current one too, and nothing else fills a row.
+    expect(menuCss).toMatch(/@media \(hover: hover\) \{ li > \.ui-menu-row:hover \{ background: var\(--ui-tint\); \} \}/);
+    expect(menuCss).not.toMatch(/:not\(\[aria-current\]\)|var\(--ui-fill\)/);
+  });
+});
+
+describe("the account menu's keys (NAV-03)", () => {
+  it("↓ and ↑ move along it and wrap at its ends; Home and End go to the first and last; ← and → do nothing", () => {
+    shell();
+    const all = open();
+    expect(all.map((r) => r.textContent).at(-1)).toBe("Sign out");
+    all[0]!.focus();
+    key(all[0]!, "ArrowDown");
+    expect(document.activeElement).toBe(all[1]);
+    key(all[1]!, "ArrowUp");
+    expect(document.activeElement).toBe(all[0]);
+    key(all[0]!, "ArrowUp");
+    expect(document.activeElement).toBe(all.at(-1));
+    key(all.at(-1)!, "ArrowDown");
+    expect(document.activeElement).toBe(all[0]);
+    key(all[0]!, "End");
+    expect(document.activeElement).toBe(all.at(-1));
+    key(all.at(-1)!, "Home");
+    expect(document.activeElement).toBe(all[0]);
+    key(all[0]!, "ArrowRight");
+    key(all[0]!, "ArrowLeft");
+    expect(document.activeElement).toBe(all[0]);
+  });
+
+  it("Escape closes it and puts focus back on her avatar", async () => {
+    shell();
+    const all = open();
+    all[2]!.focus();
+    key(all[2]!, "Escape");
+    await waitFor(() => expect(trigger().getAttribute("aria-expanded")).toBe("false"));
+    await waitFor(() => expect(document.activeElement).toBe(trigger()));
+  });
+});
+
+describe("the account menu on hover (NAV-04)", () => {
+  // jsdom has no PointerEvent; ui-sdk's hover opening reads one.
+  class Pointer extends MouseEvent {
+    pointerType: string; pointerId = 1;
+    constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerType = init.pointerType ?? "mouse"; }
+  }
+  it("waits a moment's rest on her avatar before it opens, and still opens on hover", async () => {
+    vi.stubGlobal("PointerEvent", globalThis.PointerEvent ?? Pointer);
+    vi.useFakeTimers();
+    expect(MENU_HOVER_DELAY).toBe(150);
+    shell();
+    fireEvent.pointerEnter(trigger(), { pointerType: "mouse" });
+    await act(async () => { vi.advanceTimersByTime(MENU_HOVER_DELAY - 20); });
+    expect(trigger().getAttribute("aria-expanded")).toBe("false"); // a pointer passing by leaves it shut
+    await act(async () => { vi.advanceTimersByTime(40); });
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("the header's order (NAV-05)", () => {
+  // The phone's two rows: the lockup with the bell and her avatar, then the links. Tab follows the DOM.
+  const order = (header: HTMLElement) => [...header.children].filter((c) => !c.matches("[aria-hidden='true'].air-top-edge")).map((c) => c.className.split(" ").find((n) => /^air-(brand|acts|nav)$/.test(n)));
+
+  it("puts the bell and her avatar right after the lockup, before the links", () => {
+    shell();
+    expect(order(screen.getByRole("banner"))).toEqual(["air-brand", "air-acts", "air-nav"]);
+    // Tab: the lockup, the bell, her avatar, then Feed.
+    const stops = [...screen.getByRole("banner").querySelectorAll<HTMLElement>("a[href], button")].filter((e) => !e.closest("[aria-label='My account']"));
+    expect(stops.slice(0, 4).map((e) => e.getAttribute("aria-label") ?? e.textContent)).toEqual(["The Women’s Collective home", "Notifications", "Rosa Diaz, Member, account menu", "Feed"]);
+  });
+
+  it("is the server's frame's order too, so nothing moves when the page arrives", () => {
+    at("/feed");
+    renderWithQueries(<MemberFrame />);
+    expect(order(screen.getByRole("banner"))).toEqual(["air-brand", "air-acts", "air-nav"]);
+  });
+
+  it("draws them after the links where the header is one row, and in the DOM's order on phones", () => {
+    const app = css("src/app/twc-app.css");
+    expect(app).toMatch(/\n\.air-acts \{ order: 1;/);
+    expect(app).toMatch(/@media \(max-width: 640px\) \{[^@]*\.air-acts \{ order: 0;/);
+  });
+});
+
+describe("back to top (NAV-06)", () => {
+  let scrollTo: ReturnType<typeof vi.fn>;
+  const reduced = (on: boolean) => {
+    window.matchMedia = ((q: string) => ({ matches: on && q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  };
+  const scrollBy = async (y: number) => {
+    Object.defineProperty(window, "scrollY", { configurable: true, value: y });
+    await act(async () => { window.dispatchEvent(new Event("scroll")); await new Promise((r) => requestAnimationFrame(r)); });
+  };
+  beforeEach(() => {
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    scrollTo = vi.fn();
+    window.scrollTo = scrollTo as unknown as typeof window.scrollTo;
+  });
+  afterEach(() => { Object.defineProperty(window, "scrollY", { configurable: true, value: 0 }); });
+
+  const button = () => screen.getByRole("button", { name: "Back to top", hidden: true });
+  const shown = () => button().closest(".air-totop")!.hasAttribute("data-shown");
+
+  it("shows only once she is a screen down, and is out of reach until then", async () => {
+    reduced(false);
+    shell();
+    expect(shown()).toBe(false);
+    expect(button().closest("[inert]")).toBeTruthy();
+    await scrollBy(799);
+    expect(shown()).toBe(false);
+    await scrollBy(1200);
+    expect(shown()).toBe(true);
+    expect(button().closest("[inert]")).toBeNull();
+    await scrollBy(100);
+    expect(shown()).toBe(false);
+  });
+
+  it("glides back to the top and moves focus to the header, where the bell and her menu are next", async () => {
+    reduced(false);
+    shell();
+    await scrollBy(2400);
+    fireEvent.click(button());
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+    expect(document.activeElement).toBe(screen.getByRole("banner"));
+    expect(screen.getByRole("banner").getAttribute("tabindex")).toBe("-1");
+  });
+
+  it("jumps with no glide under reduced motion", async () => {
+    reduced(true);
+    shell();
+    await scrollBy(2400);
+    fireEvent.click(button());
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
+    expect(document.activeElement).toBe(screen.getByRole("banner"));
+  });
+
+  it("is a 44px ink disc, only below 1101px, above any open save bar, and still under reduced motion", () => {
+    const app = css("src/app/twc-app.css");
+    const src = readFileSync(resolve(process.cwd(), "src/features/account/BackToTop.tsx"), "utf8");
+    expect(src).toMatch(/<IconButton look="solid" label="Back to top"/); // the library's 44px button (--ui-control-h)
+    expect(app).toMatch(/\.air-totop \{ display: none; \}\s*@media \(max-width: 1100px\) \{\s*\.air-totop \{[^}]*position: fixed;[^}]*display: block;/);
+    expect(app).toMatch(/html:has\(\.app-savebar:not\(\[data-away\]\)\) \.air-totop \{ bottom: var\(--twc-savebar-h, 96px\); \}/);
+    expect(app).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.air-totop, \.air-totop\[data-shown\] \{ translate: none;/);
+  });
+});
+
+describe("the menu's trigger (NAV-07)", () => {
+  it("is named by her name, never the initials drawn on it, which are hidden from the name", () => {
+    shell({ name: "Ursula Ames", number: null });
+    const t = trigger();
+    expect(t.getAttribute("aria-label")).toBe("Ursula Ames, account menu");
+    // Her initials are drawn by CSS from data-initials, inside the avatar's aria-hidden: no text node in the button.
+    const drawn = t.querySelector<HTMLElement>(".air-me-initials")!;
+    expect(drawn.dataset.initials).toBe("UA");
+    expect(drawn.closest("[aria-hidden='true']")).toBeTruthy();
+    expect(t.textContent).toBe("");
+    expect(css("src/app/twc-app.css")).toMatch(/\.air-me-initials::before \{ content: attr\(data-initials\); \}/);
+    cleanup();
+    // With a flag, the only words on it are the flag's, and they are in its name.
+    shell({ name: "Ursula Ames", number: 12 });
+    expect(trigger().textContent).toBe("Member");
+    expect(trigger().getAttribute("aria-label")).toBe("Ursula Ames, Member, account menu");
+  });
+});
+
+describe("the menu's links from every page (NAV-08 and #342's review)", () => {
+  it("names Notifications so in the menu", () => {
+    shell();
+    expect(open().some((r) => r.textContent === "Notifications" && r.getAttribute("href") === "/account/notifications")).toBe(true);
+  });
+
+  it("are in-page anchors on /account itself", () => {
+    at("/account");
+    shell({ page: "/account" });
+    expect(open().find((r) => r.textContent === "Visibility")?.getAttribute("href")).toBe("#visibility");
+  });
+
+  it.each(["/account/billing", "/account/notifications", "/feed", "/directory", "/calendar"] as const)("lead to /account#… from %s", (page) => {
+    at(page);
+    shell({ page });
+    const sections = open().filter((r) => r.tagName === "A" && !["Notifications"].includes(r.textContent ?? ""));
+    expect(sections.length).toBeGreaterThan(3);
+    for (const a of sections) {
+      expect(a.getAttribute("href")).toMatch(/^\/account#[\w-]+$/);
+      // Not "active" under /account/…: the router would mark every section there aria-current.
+      expect(a.hasAttribute("data-exact"), a.textContent!).toBe(true);
+    }
+    expect(menu().querySelector("[aria-current='location']")).toBeNull(); // no card of this page is "here"
+  });
+
+  it("marks My profile in the member nav on billing, as on /account", () => {
+    at("/account/billing");
+    shell({ page: "/account/billing" });
+    expect(within(screen.getByRole("navigation", { name: "Members" })).getByRole("link", { current: "page" }).textContent).toBe("My profile");
+  });
+});
+
+describe("her Business messages in the menu (#342's review)", () => {
+  const leadsRow = () => rows().find((r) => r.textContent === "Messages and profile stats");
+
+  it("are there only while /account draws them, after Account settings", () => {
+    shell({ leads: true });
+    const all = open().map((r) => r.textContent);
+    expect(all.indexOf("Messages and profile stats")).toBe(all.indexOf("Account settings") + 1);
+    cleanup();
+    at("/feed");
+    shell({ page: "/feed", leads: true });
+    open();
+    expect(leadsRow()?.getAttribute("href")).toBe("/account#leads");
+  });
+
+  it("are not offered to a member without them, nor to a declined account", () => {
+    shell();
+    open();
+    expect(leadsRow()).toBeUndefined();
+    cleanup();
+    shell({ declined: true, leads: true, number: null });
+    open();
+    expect(leadsRow()).toBeUndefined();
+  });
+});
+
+describe("the stuck header's edge (ACC-17)", () => {
+  it("marks the header stuck once the pixel at the page's top has left the window, and draws a hairline then, with no layout change", () => {
+    let notify: (entries: Partial<IntersectionObserverEntry>[]) => void = () => {};
+    const watched: Element[] = [];
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(cb: (e: Partial<IntersectionObserverEntry>[]) => void) { notify = cb; }
+      observe(el: Element) { watched.push(el); }
+      unobserve() {}
+      disconnect() {}
+    });
+    shell();
+    const header = screen.getByRole("banner");
+    expect(watched.some((el) => el.classList.contains("air-top-edge"))).toBe(true);
+    act(() => notify([{ isIntersecting: false }]));
+    expect(header.hasAttribute("data-stuck")).toBe(true);
+    act(() => notify([{ isIntersecting: true }]));
+    expect(header.hasAttribute("data-stuck")).toBe(false);
+    vi.unstubAllGlobals();
+    const app = css("src/app/twc-app.css");
+    expect(app).toMatch(/@media \(min-width: 1101px\) \{ \.air-top\[data-stuck\] \{ box-shadow: 0 1px 0 var\(--bl-air-navy\); \} \}/);
+    expect(app).toMatch(/\.air-top-edge \{ position: absolute;/);
+  });
+});

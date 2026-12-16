@@ -5,8 +5,11 @@ import type { IconName } from "./icons";
 
 /** The internal pages. `/admin/forms/edit` stands for any one form's edit page, `/admin/automations/edit` for any one automation's builder. */
 export type ShellPage = "/account" | "/admin" | "/admin/forms" | "/admin/forms/edit" | "/admin/automations/edit" | `/admin/${AdminSection}`;
-/** `members`: a card a declined account doesn't get (/account shows her only the head and Account settings). */
-export type NavItem = { label: string; icon: IconName; to: "/account"; hash?: string; members?: true };
+/**
+ * `members`: a card a declined account doesn't get (/account shows her only the head and Account settings). `business`: a
+ * card /account draws only for a Business member (or one who still has messages from when she was), named by AirShell's `leads`.
+ */
+export type NavItem = { label: string; icon: IconName; to: "/account"; hash?: string; members?: true; business?: true };
 
 /** /account's cards, in page order: every section the page draws for her (account-route.test.tsx checks each one is there). */
 export const MY_ACCOUNT: NavItem[] = [
@@ -25,6 +28,7 @@ export const MY_ACCOUNT: NavItem[] = [
   { label: "Introductions", icon: "users", to: "/account", hash: "introductions", members: true },
   { label: "Guestbook", icon: "message-circle", to: "/account", hash: "guestbook", members: true },
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
+  { label: "Messages and profile stats", icon: "inbox", to: "/account", hash: "leads", members: true, business: true },
 ];
 /** /account's cards for an admin (src/features/account/AdminAccount.tsx: her own account, not a member profile). */
 export const ADMIN_ACCOUNT: NavItem[] = [
@@ -32,9 +36,12 @@ export const ADMIN_ACCOUNT: NavItem[] = [
   { label: "Members’ calendar", icon: "calendar-days", to: "/account", hash: "calendar-feed" },
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
 ];
-/** The account menu's items for her: an admin's are her account's cards, a declined account gets only the cards she is shown. */
-export const accountItems = (declined: boolean, admin = false) =>
-  admin ? ADMIN_ACCOUNT : declined ? MY_ACCOUNT.filter((i) => !i.members) : MY_ACCOUNT;
+/**
+ * The account menu's items for her: an admin's are her account's cards, a declined account gets only the cards she is
+ * shown, and her Business messages are there only while /account draws them (`leads`).
+ */
+export const accountItems = (declined: boolean, admin = false, leads = false) =>
+  admin ? ADMIN_ACCOUNT : MY_ACCOUNT.filter((i) => (!declined || !i.members) && (leads || !i.business));
 
 /** Renamed /account anchors: an old link (in a sent email, a bookmark) still lands on its card. */
 export const LEGACY_ANCHORS: Record<string, string> = { "public-card": "directory-card" };

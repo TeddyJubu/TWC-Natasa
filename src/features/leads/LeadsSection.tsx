@@ -1,22 +1,20 @@
 // Her Business extras on /account (SYE-78): the messages members sent through her profile's lead form, each marked read
 // or unread and deleted, and her profile stats. A tier without the lead form keeps the messages already sent.
-import { useQuery } from "@tanstack/react-query";
 import { Letter } from "@/app/layout/app-ui";
 import { Button, Empty, FormAlert, TextLink } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { errorMessage } from "@/features/account/helpers";
-import { ownLeadsQuery, useDeleteLead, useMarkLead } from "./queries";
+import { showsLeads, useDeleteLead, useMarkLead, useOwnLeads } from "./queries";
 import { ProfileStats } from "./ProfileStats";
 
 const when = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
 export function LeadsSection({ userId, approved }: { userId: string; approved: boolean }) {
-  const state = useQuery({ ...ownLeadsQuery(userId), ...(approved ? {} : { enabled: false }) });
+  const { own } = useOwnLeads(userId, approved);
   const mark = useMarkLead(userId);
   const remove = useDeleteLead(userId);
-  const own = approved ? state.data : undefined;
   // Only a Business member's, or one who still has messages from when she was: nothing for anyone else, locked or not.
-  if (!own || (!own.open && own.leads.length === 0)) return null;
+  if (!showsLeads(own)) return null;
   return (
     <Letter id="leads" title="Messages and profile stats" subtitle="What members send through the lead form on your profile, and how often they visit it.">
       {(
