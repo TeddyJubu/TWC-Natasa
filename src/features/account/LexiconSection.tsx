@@ -3,6 +3,7 @@
 // three answers her card's back shows, and her profile star. One draft; Save sends only what changed. What anyone
 // else reads of it is the server's to decide (lexicon.server.ts).
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Checkbox, Counter, Disclosure, Empty, Input, LineField, QueryGate, Radio, SaveBar, Section, Select, Textarea, TextButton } from "@/ui";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
@@ -113,6 +114,13 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
     setDone(false);
     setDraft((d) => ({ ...d, cardPrompts: d.cardPrompts.includes(id) ? d.cardPrompts.filter((p) => p !== id) : [...d.cardPrompts, id] }));
   };
+  // The saved answers are drawn back first, so where focus lands is picked from the page as it will be: a box the reset
+  // turns off (three picks again) is never chosen, even when the click left focus on the body (Safari).
+  function discard() {
+    const after = landing();
+    flushSync(() => { save.reset(); setDraft(saved); });
+    land(after);
+  }
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!dirty) return;
@@ -215,7 +223,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
         status={save.isPending ? "Saving…" : dirty ? "Unsaved lexicon changes" : done ? "Saved." : ""}
       >
         {dirty && (
-          <Button variant="outline" size="compact" onClick={() => { land(landing()); save.reset(); setDraft(saved); }}>
+          <Button variant="outline" size="compact" onClick={discard}>
             Discard<span className="sr-only"> lexicon changes</span>
           </Button>
         )}

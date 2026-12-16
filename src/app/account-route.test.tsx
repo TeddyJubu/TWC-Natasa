@@ -786,6 +786,27 @@ describe("/account", () => {
       expect(document.activeElement).toBe(document.getElementById("lexicon-spot-pick"));
     });
 
+    it("Discard after swapping a card pick never lands on a box the reset turns off, even from a click that left focus on the body", async () => {
+      const { queryClient } = renderAccount();
+      await field("currently");
+      act(() => {
+        queryClient.setQueryData(["lexicon", "own", "u1"], (own: Record<string, unknown>) => ({
+          ...own,
+          answers: { live_now: { kind: "place", place: "Astoria" }, what_i_do: { kind: "line", text: "Bread" }, spot: { kind: "name", name: "Kinship Coffee" }, book: { kind: "title", title: "Middlemarch" } },
+          cardPrompts: ["what_i_do", "spot", "book"],
+        }));
+      });
+      const box = (id: string) => document.getElementById(`lexicon-${id}-pick`) as HTMLInputElement;
+      await waitFor(() => expect(box("book")?.checked).toBe(true));
+      fireEvent.click(box("book")); // off
+      fireEvent.click(box("live_now")); // on: three picks again, so the saved ones come back with live_now's box off
+      (document.activeElement as HTMLElement | null)?.blur();
+      fireEvent.click(screen.getByRole("button", { name: "Discard lexicon changes" }));
+      expect(box("live_now").disabled).toBe(true);
+      // Its box is off now, so focus goes to its answer, beside it, the first change in the page's order.
+      expect(document.activeElement).toBe(document.getElementById("lexicon-live_now"));
+    });
+
     it("Save lands on the first changed field too, and says Saved. for a moment", async () => {
       renderAccount();
       const currently = await field("currently");
