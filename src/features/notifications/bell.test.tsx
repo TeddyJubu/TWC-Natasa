@@ -37,7 +37,7 @@ describe("the bell", () => {
     expect(first.getAttribute("href")).toBe("/account#events");
     expect(first.textContent).toContain("(unread)");
     expect(screen.getByRole("link", { name: /new message through your profile/ }).getAttribute("href")).toBe("/account#leads");
-    expect(screen.getByRole("link", { name: "Choose what you’re told" }).getAttribute("href")).toBe("/account/notifications");
+    expect(screen.getByRole("link", { name: "Notification settings" }).getAttribute("href")).toBe("/account/notifications");
   });
 
   it("marks one read when she opens it, and the rest with Mark all read", async () => {

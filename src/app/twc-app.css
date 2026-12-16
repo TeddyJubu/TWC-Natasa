@@ -68,25 +68,48 @@
 
 /* ---- Member header (AirShell): the canvas's Programme header — the lockup left, the member nav right, ending on the
    bell, her round avatar and dashed flag (the account menu's trigger). Sticky from 1101px; below, it scrolls away: one row
-   with the site header's smaller lockup, and on phones a second one, the links across the width. ---- */
-.air-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 20px; padding: var(--twc-header-pad-top) var(--twc-gut) var(--twc-header-pad-bottom); background: var(--color-sb-ground); }
+   with the site header's smaller lockup, and on phones a second one, the links across the width. In the DOM the bell and
+   avatar follow the lockup (a phone's Tab goes along its rows); `order` puts them after the links on one row (NAV-05). ---- */
+.air-top { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 20px; padding: var(--twc-header-pad-top) var(--twc-gut) var(--twc-header-pad-bottom); background: var(--color-sb-ground); transition: box-shadow var(--ui-dur-fast) var(--ui-ease); }
+.air-top:focus { outline: none; } /* Back to top lands here (BackToTop.tsx): the header itself is what she sees again */
+/* A pixel at the page's top (AirShell's useStuckEdge): once it has left the window the header is stuck, and gets the
+   sections' hairline ink rule, as a shadow so nothing moves (ACC-17). */
+.air-top-edge { position: absolute; top: 0; left: 0; width: 1px; height: 1px; pointer-events: none; }
+@media (min-width: 1101px) { .air-top[data-stuck] { box-shadow: 0 1px 0 var(--bl-air-navy); } }
 .air-brand { display: block; flex-shrink: 0; border-radius: 2px; }
 .air-brand img { display: block; width: auto; height: var(--twc-header-lockup); }
 .air-nav { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 20px; margin-left: auto; font-size: 14px; }
 .air-nav > a { min-height: 32px; display: inline-flex; align-items: center; }
-.air-acts { display: flex; flex-shrink: 0; align-items: center; gap: 20px; }
+.air-acts { order: 1; display: flex; flex-shrink: 0; align-items: center; gap: 20px; }
 @media (max-width: 1100px) {
   .air-top { position: static; padding-block: var(--twc-header-pad-compact); }
   .air-brand img { height: var(--twc-header-lockup-narrow); }
   .air-nav > a { min-width: 44px; min-height: 44px; justify-content: center; } /* tap targets, as the public header's are */
 }
 /* Phones: the bell and her avatar end the lockup's row, and the links run from gutter to gutter under it
-   (they wrap only when her text is enlarged). */
+   (they wrap only when her text is enlarged). The DOM's own order. */
 @media (max-width: 640px) {
   .air-top { flex-wrap: wrap; gap: 4px 12px; padding-bottom: 4px; }
-  .air-acts { gap: 10px; margin-left: auto; }
-  .air-nav { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 0 8px; }
+  .air-acts { order: 0; gap: 10px; margin-left: auto; }
+  .air-nav { flex: 1 0 100%; justify-content: space-between; gap: 0 8px; }
   .air-nav > a:first-child { justify-content: flex-start; }
+}
+/* Back to top (BackToTop.tsx; owner's decision, 2026-12-16): only where the header scrolls away, in the window's corner
+   once she is a screen down, and above any open save bar (12px clear of the top one: --twc-savebar-h counts them all). */
+.air-totop { display: none; }
+@media (max-width: 1100px) {
+  .air-totop {
+    position: fixed; right: var(--twc-gut); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 20; display: block;
+    visibility: hidden; opacity: 0; translate: 0 12px;
+    transition: opacity var(--ui-dur-fast) var(--ui-ease-exit), translate var(--ui-dur-fast) var(--ui-ease-exit), visibility var(--ui-dur-fast);
+  }
+  .air-totop[data-shown] { visibility: visible; opacity: 1; translate: none; transition-duration: var(--ui-dur); transition-timing-function: var(--ui-ease); }
+  html:has(.app-savebar:not([data-away])) .air-totop { bottom: var(--twc-savebar-h, 96px); }
+  html:has(.air-formbar[data-floats]) .air-totop { bottom: var(--twc-savebar-h, 160px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .air-top { transition: none; }
+  .air-totop, .air-totop[data-shown] { translate: none; transition: opacity var(--ui-dur-press) linear, visibility var(--ui-dur-press); }
 }
 /* Five links on the narrowest phones still share one line. */
 @media (max-width: 350px) { .air-nav { gap: 0 4px; font-size: 13px; } }
@@ -94,6 +117,8 @@
 .air-menu { min-width: 240px; }
 .air-me-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; border-radius: var(--twc-radius-pill); }
 .air-me-btn .ui-avatar { transition: box-shadow var(--twc-press-dur) var(--twc-ease); }
+.air-me-initials { font-style: normal; }
+.air-me-initials::before { content: attr(data-initials); } /* her initials as a picture, not text in the button (AirShell: NAV-07) */
 .air-me-btn:hover .ui-avatar, .air-me[data-open] .ui-avatar { box-shadow: 0 0 0 1.5px var(--color-sb-ground), 0 0 0 3px var(--bl-air-navy); }
 /* The bell (TWCN-19): a round button with her unread count, and a popover of her newest notifications. */
 .air-bell { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--bl-air-navy); transition: background-color var(--twc-press-dur); }
@@ -109,7 +134,7 @@
 .air-bell-panel li a[data-unread] { font-weight: 600; box-shadow: inset 3px 0 0 var(--bl-air-navy); }
 .air-bell-panel time { font-size: 12px; font-weight: 400; }
 .air-bell-note { padding: 14px 16px; font-size: 14px; }
-.air-bell-foot { display: flex; flex-shrink: 0; align-items: center; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--bl-air-rule); font-size: 14px; text-decoration: underline; text-underline-offset: 4px; }
+.air-bell-foot { display: flex; flex-shrink: 0; align-items: center; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--bl-air-rule); color: var(--color-app-accent); font-size: 14px; text-decoration: underline; text-underline-offset: 4px; } /* cobalt, as every link on paper (NAV-08) */
 
 /* Buttons are the component library's: src/ui/button.css. */
 

@@ -69,7 +69,7 @@ export function NotificationBell({ className }: { className?: string }) {
               ))}
             </ul>
           )}
-        <Link to="/account/notifications" onClick={close} className={cn("air-bell-foot", ring)}>Choose what you’re told</Link>
+        <Link to="/account/notifications" onClick={close} className={cn("air-bell-foot", ring)}>Notification settings</Link>
       </PopoverPanel>
     </Popover>
   );

@@ -12,6 +12,8 @@ export * from "./toast";
 export * from "./save-bar";
 export * from "./use-toast";
 export * from "./menu-class";
+// The arrow keys along a row or a list of links a page draws itself (the account menu): the library's own rows use it too.
+export { moveAlong } from "./slide";
 export * from "./tabs";
 export * from "./filter";
 export * from "./disclosure";

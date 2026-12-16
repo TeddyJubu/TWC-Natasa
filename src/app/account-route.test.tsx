@@ -959,6 +959,28 @@ describe("/account", () => {
       expect(document.getElementById("introductions")).toBeTruthy();
     });
 
+    // Review of #342: her Business messages (#leads) are in the menu exactly while the page draws them (one read, shared).
+    it("names her Business messages in the menu only while the page draws them", async () => {
+      const leads = (own: object) => [[["leads", "own", "u1"], own], [["leads", "stats", "u1"], { open: false }]] as [unknown[], unknown][];
+      const menuLinks = () => {
+        fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
+        return within(screen.getByRole("navigation", { name: "My account" })).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]);
+      };
+      renderAccount({}, [], [], false, leads({ open: true, leads: [] }));
+      expect(await screen.findByRole("region", { name: "Messages and profile stats" })).toBeTruthy();
+      expect(menuLinks()).toContainEqual(["Messages and profile stats", "#leads"]);
+      cleanup();
+      renderAccount({}, [], [], false, leads({ open: false, leads: [] })); // a tier without the lead form, and nothing left from one
+      expect(document.getElementById("leads")).toBeNull();
+      expect(menuLinks().map(([label]) => label)).not.toContain("Messages and profile stats");
+    });
+
+    it("Account settings leads to Notification settings, the bell's name for that page too (NAV-08)", () => {
+      renderAccount();
+      const settings = screen.getByRole("region", { name: "Account settings" });
+      expect(within(settings).getByRole("link", { name: "Notification settings" }).getAttribute("href")).toBe("/account/notifications");
+    });
+
     it("on phones each member header link is a 44px tap target (A7)", () => {
       const css = readFileSync(resolve(process.cwd(), "src/app/twc-app.css"), "utf8");
       const phone = /@media \(max-width: 1100px\) \{\s*\.air-top \{[^@]*?\.air-nav > a \{([^}]*)\}/.exec(css)?.[1] ?? ""; // landscape phones too

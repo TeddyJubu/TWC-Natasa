@@ -36,7 +36,7 @@ export function AccountSettings({ email }: { email?: string }) {
         )}
         <div className="air-mrow">
           <span className="air-lbl">Notifications</span>
-          <TextLink look="tool" to="/account/notifications">Choose what we email you</TextLink>
+          <TextLink look="tool" to="/account/notifications">Notification settings</TextLink>
         </div>
         <ChangePassword />
         {secondFactor && <TwoStepSettings state={secondFactor} email={email} onSignOut={() => void signOut()} signOutError={signOutError} />}
