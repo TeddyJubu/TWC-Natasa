@@ -546,10 +546,10 @@ describe("plain /join", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({} as never);
     renderSignedOut();
     expect(screen.getByRole("heading", { name: "Which area is yours?", level: 2 })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /^North Brooklyn(?! ·)/ })).toBeTruthy(); // not the footer's constellations line
+    expect(screen.getByRole("link", { name: /^North Brooklyn(?! Women)/ })).toBeTruthy(); // not the footer's constellations line
     expect(screen.getByRole("link", { name: /^Queens/ })).toBeTruthy();
     for (const name of ["Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"]) {
-      expect(screen.getByRole("link", { name: new RegExp(`^${name}(?! ·)`) }).getAttribute("href")).toContain("area=");
+      expect(screen.getByRole("link", { name: new RegExp(`^${name}(?! Women)`) }).getAttribute("href")).toContain("area=");
     }
     expect(document.querySelector("input[name=area]")).toBeNull();
     expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();

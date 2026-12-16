@@ -1,7 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
+import { JoinButton } from "@/app/layout/twc";
 import { Bands } from "@/app/canvas/Bands";
 import { FindConstellation } from "@/app/canvas/FindConstellation";
+import { viewerQuery } from "@/features/members/queries";
 
 const TITLE = "Constellations — The Women’s Collective";
 const DESCRIPTION = "One collective, five local worlds: North Brooklyn, Western Queens, Brownstone Brooklyn, Uptown and Downtown Manhattan.";
@@ -20,7 +23,8 @@ export const Route = createFileRoute("/constellations")({
   component: ConstellationsPage,
 });
 
-/** The design canvas's constellations page: its page head, the zip code search (Tiers spec §6), then the five bands. */
+/** The design canvas's constellations page: its page head, the zip code search (Tiers spec §6), then the five bands
+ *  and, for a visitor, the prototype's invite to be listed (owner, 2026-12-16). */
 function ConstellationsPage() {
   return (
     <AppPage>
@@ -38,8 +42,23 @@ function ConstellationsPage() {
         </section>
         <FindConstellation />
         <Bands cardHeading="h2" />
+        <Invite />
       </main>
       <AppFooter />
     </AppPage>
+  );
+}
+
+/** Shown to a visitor, the server's HTML included; a signed-in woman has applied or can from her account. It shows no
+ *  member: the directory itself is members-only (owner's decision, 2026-11-24). */
+function Invite() {
+  const viewer = useQuery(viewerQuery).data;
+  if (viewer?.signedIn) return null;
+  return (
+    <section className="twc-invite" aria-labelledby="invite-title">
+      <h2 id="invite-title" className="twc-h2">Want to be listed in the <i>Collective Directory?</i></h2>
+      <p>Apply to join the Collective and introduce your work to women across our neighborhoods.</p>
+      <JoinButton arrow={false}>Apply for membership</JoinButton>
+    </section>
   );
 }

@@ -182,7 +182,7 @@ html { scroll-padding-top: var(--twc-header-h); }
   .twc-footer__cols p { text-wrap: pretty; }
   .twc-footer__label { color: var(--color-sb-muted); }
   .twc-footer__ig a, .twc-footer__cons a { padding-block: 11px; line-height: 22px; }
-  .twc-footer__cons a { flex-direction: column; align-items: flex-start; }
+  .twc-footer__cons a { flex-direction: column; align-items: flex-start; gap: 8px; line-height: 18px; } /* each full name runs to two lines: the gap tells them apart */
   .twc-footer__dot { display: none; }
 }
 

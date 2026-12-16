@@ -611,7 +611,8 @@ The canvas pages' member charts, cards and strips read the club's real members f
 follows the member it names (the owner's answer to question 29, audit A-30): `email` is her account's address here, and
 the entry shows, with its photo, only while that account is an approved member listed in the directory. Declined,
 unlisted, deleted or with no `email`, she is off every chart, card and strip, and a lead's seat says only that it is
-taken; nothing in the file needs editing when she leaves. The email itself never leaves the server. It is
+taken; nothing in the file needs editing when she leaves. The email itself never leaves the server. Her `line` shows on
+her card, and a member whose tier reads the directory also gets a "View profile" link there. It is
 member data, so it is **never committed** (this repository is public) and never under `public/` or `src/`: on the
 VPS it lives beside the database, and its photos are served only by `/media/roster/<file>`, typed by their bytes
 with `nosniff` as uploads are (a file that is no PNG, JPEG or WebP is a 404). Only approved
