@@ -1,5 +1,5 @@
-// The members' frame for /feed, /directory, /calendar, /zoom and /account (DESIGN.md "Member pages"): the canvas's member
-// header — the lockup on the left; Feed, Directory, Calendar and My profile on the right, then her round avatar and
+// The members' frame for /feed, /rooms, /directory, /calendar, /zoom and /account (DESIGN.md "Member pages"): the canvas's member
+// header — the lockup on the left; Feed, Rooms, Directory, Calendar and My profile on the right, then her round avatar and
 // her flag (Member, or Admin) opening the account menu (on a phone these sit beside the lockup, over the links) — the
 // page, and the canvas footer. The admin pages keep AppShell's sidebar.
 import * as React from "react";
@@ -16,11 +16,12 @@ import { NotificationBell } from "@/features/notifications/Bell";
 
 /** The signed-in pages on this frame. */
 /** Where she is; "/members" is a member's profile page, which no nav link names, and "/zoom" is the Calendar link's other tab. */
-export type AirPage = "/account" | "/account/notifications" | "/feed" | "/directory" | "/calendar" | "/zoom" | "/members";
+export type AirPage = "/account" | "/account/notifications" | "/feed" | "/rooms" | "/directory" | "/calendar" | "/zoom" | "/members";
 
-/** The canvas's member nav (Directory for members and admins only). Rooms and Upgrade are left out: there is no chat and no paid tier behind them. */
+/** The canvas's member nav (Rooms and Directory for members and admins only). Upgrade is left out: the plans are on /membership. */
 const NAV: { to: Exclude<AirPage, "/members" | "/zoom" | "/account/notifications">; label: string }[] = [
   { to: "/feed", label: "Feed" },
+  { to: "/rooms", label: "Rooms" },
   { to: "/directory", label: "Directory" },
   { to: "/calendar", label: "Calendar" },
   { to: "/account", label: "My profile" },
@@ -46,7 +47,7 @@ export function AirShell({ page = "/account", admin, declined = false, name, ava
           <Img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" />
         </Link>
         <nav aria-label="Members" className="air-nav">
-          {NAV.filter((l) => l.to !== "/directory" || flag).map((l) => (
+          {NAV.filter((l) => (l.to !== "/directory" && l.to !== "/rooms") || flag).map((l) => (
             <NavLink key={l.to} to={l.to} current={l.to === (page === "/zoom" ? "/calendar" : page)}>{admin && l.to === "/account" ? "My account" : l.label}</NavLink>
           ))}
         </nav>

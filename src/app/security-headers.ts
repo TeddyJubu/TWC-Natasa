@@ -75,7 +75,7 @@ export function withSecurityHeaders(response: Response): Response {
 // reaches a crawler; the header does. Not a robots.txt Disallow, which would hide this header from Google.
 // Case-insensitive like the router, so /Account is noindex too.
 // Every route under `_authenticated` must match (src/app/route-walk.test.ts walks them).
-const SIGNED_IN_PAGES = /^\/(account|directory|feed|calendar|zoom|my-articles|admin)(\/|$)/i;
+const SIGNED_IN_PAGES = /^\/(account|directory|feed|rooms|calendar|zoom|my-articles|admin)(\/|$)/i;
 export const isSignedInPage = (pathname: string) => SIGNED_IN_PAGES.test(pathname);
 
 // A manage link holds a private booking id, member pages are members-only (owner decision, 2026-11-24), and a review or

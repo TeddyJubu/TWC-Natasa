@@ -1,8 +1,9 @@
 // The members' newsfeed (DESIGN.md "Newsfeed"), the canvas's feed(): its page head, the composer, filters and the posts,
-// newest first, with the side column (her constellation, what's coming up, neighbors to meet, her card). Approved
+// newest first, with the side column (her constellation, what's coming up, her channels in the rooms, neighbors to meet,
+// her card, and for a Member what Business adds). Approved
 // members and admins only.
 import * as React from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { cn, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
@@ -18,6 +19,7 @@ import { Composer } from "@/features/feed/Composer";
 import { FeedPost } from "@/features/feed/FeedPost";
 import { ProfileLinks } from "@/features/feed/profile-links";
 import { feedQuery } from "@/features/feed/queries";
+import { OPEN_CHANNELS } from "@/features/rooms/channels";
 import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
 import { areaOfPlace } from "@/features/applications/schema";
 import type { FeedFilter } from "@/features/feed/kinds";
@@ -38,12 +40,16 @@ export const Route = createFileRoute("/_authenticated/feed")({
 const no4 = (n: number) => String(n).padStart(4, "0");
 /** Gatherings in the side column. */
 const COMING_UP = 4;
+/** Channels in the side column, the prototype's six. */
+const CHANNELS_SHOWN = 6;
 
 function FeedPage() {
   const { user } = Route.useRouteContext();
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   const member = viewer.data?.member === true || viewer.data?.admin === true;
+  // The chat rooms come with the directory (Tiers §2): not on the guest tier.
+  const rooms = member && !viewer.data?.locked?.directory;
   const name = own?.profile.full_name || user.name || user.email;
   const hood = own?.profile.neighborhood ?? null;
   const area = areaOfPlace(hood);
@@ -116,11 +122,14 @@ function FeedPage() {
             <aside aria-label="Your constellation and what’s coming up" className="air-side">
               <Section side title="Your constellation">
                 <p className="text-app-muted">{[hood, area?.name].filter(Boolean).join(" · ") || "Choose your neighborhood on your profile."}</p>
-                <p className="mt-2"><TextLink to="/directory" className="inline-flex min-h-11 items-center">Who’s in the directory →</TextLink></p>
+                {rooms && <p className="mt-2"><TextLink to="/rooms" className="inline-flex min-h-11 items-center">Who’s online →</TextLink></p>}
+                <p className={rooms ? undefined : "mt-2"}><TextLink to="/directory" className="inline-flex min-h-11 items-center">Who’s in the directory →</TextLink></p>
               </Section>
               <ComingUp userId={user.id} />
+              {rooms && <Channels />}
               <Neighbors userId={user.id} hood={hood} onOpen={setOpenMember} />
               <FeedPass own={own} name={name} mine={head?.mine} />
+              {rooms && !viewer.data?.admin && own?.profile.tier === "member" && <Upgrade />}
               <p className="air-feed-why">Keep it neighborly: wins, asks, offers and events. Cold sales pitches get returned to sender.</p>
             </aside>
           )}
@@ -130,6 +139,28 @@ function FeedPage() {
         </main>
       </AirShell>
     </AppPage>
+  );
+}
+
+/** The first of her constellation's open channels; the rest, the private ones among them, are on /rooms. */
+function Channels() {
+  return (
+    <Section side title="Your channels">
+      <ul className="air-feed-chans">
+        {OPEN_CHANNELS.slice(0, CHANNELS_SHOWN).map((c) => <li key={c.id}><Link to="/rooms" search={{ channel: c.id }} className={ring}>{c.name}</Link></li>)}
+      </ul>
+    </Section>
+  );
+}
+
+/** What Business adds for a Member, in the words of what the site does for it today. */
+function Upgrade() {
+  return (
+    <section aria-labelledby="feed-upgrade" className="air-feed-up">
+      <h2 id="feed-upgrade">Reach every <i>constellation</i></h2>
+      <p>Business members use the chat rooms of all five constellations, come first in directory search and post their own offers.</p>
+      <ButtonLink to="/membership" variant="on-cobalt" size="caps">Upgrade to Business</ButtonLink>
+    </section>
   );
 }
 

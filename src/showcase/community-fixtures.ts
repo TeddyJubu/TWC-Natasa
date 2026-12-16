@@ -3,6 +3,8 @@
 // ones in ./assets.
 import type { FeedAuthor, FeedPost } from "@/features/feed/queries";
 import type { OwnGuestbook } from "@/features/guestbook/types";
+import { CHANNELS } from "@/features/rooms/channels";
+import type { Room, Rooms } from "@/features/rooms/queries";
 import type { OwnMarket } from "@/features/market/market";
 import type { WeeklyQuestion } from "@/features/weekly/weekly";
 import type { MapPin } from "@/features/directory/DirectoryMap";
@@ -62,6 +64,29 @@ export const weeklyQuestions = {
   guest: { ...week, choices: [], mine: null, canAnswer: false, answers },
   admin: { ...week, choices: [], mine: null, canAnswer: true, answers: answers.map((a) => ({ ...a, removable: true })) },
 } satisfies Record<string, WeeklyQuestion>;
+
+/** The chat rooms: a Member's own constellation and a Business member's five, then a room with talk in it and a quiet one. */
+const conRooms = { con: { id: "wq", name: "Western Queens" }, neighborhood: "Astoria", online: true, cons: [{ id: "wq", name: "Western Queens" }], channels: CHANNELS.map((c) => ({ ...c, ...("private" in c && { joined: false }) })) } satisfies Rooms;
+export const chatRooms = {
+  member: conRooms,
+  business: { ...conRooms, cons: [{ id: "nb", name: "North Brooklyn" }, { id: "wq", name: "Western Queens" }, { id: "sb", name: "Brownstone Brooklyn" }, { id: "uptown", name: "Uptown Manhattan" }, { id: "downtown", name: "Downtown Manhattan" }] },
+  inMoms: { ...conRooms, channels: conRooms.channels.map((c) => (c.id === "moms" ? { ...c, joined: true } : c)) },
+} satisfies Record<string, Rooms>;
+export const chatRoom = {
+  busy: {
+    seen: "", earlier: true, more: 4, online: 3,
+    messages: [
+      { id: 1, author: ines, body: "Morning! The kiln is warm until four if anyone has greenware.", createdAt: hoursAgo(5), canDelete: false },
+      { id: 2, author: priyaS, body: "Bringing two bowls over at noon.", createdAt: hoursAgo(4), canDelete: false },
+      { id: 3, author: { name: "Ada Example", line: "", neighborhood: "Astoria" }, body: "Saving you both a coffee.", createdAt: hoursAgo(1), canDelete: true },
+    ],
+    people: [
+      { name: "Ada Example", online: true, me: true }, { name: ines.name, slug: ines.slug, online: true }, { name: priyaS.name, slug: priyaS.slug, online: true },
+      { name: marisol.name, slug: marisol.slug, online: false }, { name: "Noor Haddad", online: false },
+    ],
+  },
+  quiet: { seen: "", earlier: false, more: 0, online: 0, messages: [], people: [] },
+} satisfies Record<string, Room>;
 
 /** Her market on /account: a listing of each kind she may keep, and an empty one. */
 export const ownMarkets = {

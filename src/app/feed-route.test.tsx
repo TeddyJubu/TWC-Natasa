@@ -110,6 +110,30 @@ describe("/feed", () => {
     expect(screen.getByRole("link", { name: /Who’s in the directory/ }).className).toMatch(/\bmin-h-11\b/);
   });
 
+  it("leads to the rooms from the side column, and offers Business to a Member only", () => {
+    const own = (tier: string) => ({ profile: { full_name: "Rosa", status: "approved", catalogue_number: 11, neighborhood: "Astoria", card_color: "rose", tier }, hasApplication: true });
+    const at = (tier: string, viewer?: object) => renderWithQueries(<Page />, seed(viewer as never).map(([k, v]) => (k[0] === "profile" ? [k, own(tier)] : [k, v])) as [unknown[], unknown][]);
+    at("member");
+    const side = within(screen.getByRole("complementary"));
+    expect(side.getByRole("link", { name: /Who’s online/ }).getAttribute("href")).toBe("/rooms");
+    const channels = within(side.getByRole("region", { name: "Your channels" })).getAllByRole("link");
+    expect(channels.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["General chat", "/rooms?channel=general"], ["Buy, sell & swap", "/rooms?channel=buysell"], ["Recommendations", "/rooms?channel=recs"],
+      ["Business & side hustles", "/rooms?channel=business"], ["Jobs & collaborations", "/rooms?channel=jobs"], ["Finance & wealth", "/rooms?channel=finance"],
+    ]);
+    const up = side.getByRole("region", { name: "Reach every constellation" });
+    expect(within(up).getByRole("link", { name: "Upgrade to Business" }).getAttribute("href")).toBe("/membership");
+    for (const [tier, viewer] of [["business", undefined], ["nonprofit", undefined], ["member", { signedIn: true, member: true, admin: true }]] as const) {
+      cleanup();
+      at(tier, viewer);
+      expect(screen.getByRole("region", { name: "Your channels" })).toBeTruthy();
+      expect(screen.queryByRole("region", { name: "Reach every constellation" })).toBeNull();
+    }
+    cleanup();
+    at("guest", { signedIn: true, member: true, admin: false, locked: { directory: "Directory and chat rooms come with Member. Become a Member." } });
+    expect(screen.queryAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/rooms") && !a.closest("header"))).toEqual([]);
+  });
+
   it("names each neighbor to meet by what her row shows, as a 44px button that opens her card (WCAG 2.5.3)", () => {
     const lena = { id: "m9", name: "Lena Ortiz", role: "Florist", neighborhood: "Astoria" };
     renderWithQueries(<Page />, seed().map(([k, v]) => (k[0] === "intros" ? [k, [lena]] : [k, v])) as [unknown[], unknown][]);

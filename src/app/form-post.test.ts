@@ -10,7 +10,7 @@ const SRC = new URL("../", import.meta.url);
 // answer from the server): with no JavaScript there is no form to send. A form anywhere else needs its method.
 const SIGNED_IN = [
   /^ui\/dialog\.tsx$/, // a dialog is only ever opened by a click
-  /^routes\/_authenticated\//, /^features\/(account|admin|coffee|eve|feed|guestbook|introductions|leads|lexicon-ai|mail|market|weekly|zoom)\//,
+  /^routes\/_authenticated\//, /^features\/(account|admin|coffee|eve|feed|guestbook|introductions|leads|lexicon-ai|mail|market|rooms|weekly|zoom)\//,
   /^features\/(cal\/admin-ui|forms\/FormEditor|guest-invites\/AdminGuestWaiver)\.tsx$/,
 ];
 const files = (readdirSync(SRC, { recursive: true }) as string[]).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".tsx") && !f.endsWith(".test.tsx"));

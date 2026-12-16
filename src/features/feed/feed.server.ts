@@ -38,21 +38,21 @@ export type FeedPost = PostLoves & {
 /** `next` is the cursor for older posts (null at the end). `week`: posts in the last seven days; `mine`: her own tally. */
 export type FeedPage = { posts: FeedPost[]; next: string | null; neighborhood: string | null; week: number; mine: { posts: number; loves: number } };
 
-type AuthorRow = {
+export type AuthorRow = {
   author_id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; avatar_path: string | null;
   directory_visible: number; status: string; catalogue_number: number | null;
 };
 type PostRow = AuthorRow & { id: string; kind: FeedKind; body: string; photos: string; created_at: string; looking_for: number; article_slug: string | null; article_title: string | null; article_body: string | null };
 type ReplyRow = AuthorRow & { id: string; body: string; created_at: string };
 
-const AUTHOR = "a.full_name, a.role_title, a.business, a.neighborhood, a.avatar_path, a.directory_visible, a.status, a.catalogue_number";
+export const AUTHOR = "a.full_name, a.role_title, a.business, a.neighborhood, a.avatar_path, a.directory_visible, a.status, a.catalogue_number";
 /** The author (alias `a`) is still in: approved, or an admin. */
-const ACTIVE = "(a.status = 'approved' or exists (select 1 from user_roles r where r.user_id = a.id and r.role = 'admin'))";
+export const ACTIVE = "(a.status = 'approved' or exists (select 1 from user_roles r where r.user_id = a.id and r.role = 'admin'))";
 const GONE = () => new AccessError("That post has been removed.", 404);
 
 /** Whether the reader may see an author's portrait, asked once per author for one request. */
 type Avatars = (authorId: string) => boolean;
-function avatarRule(c: Ctx): Avatars {
+export function avatarRule(c: Ctx): Avatars {
   const seen = new Map<string, boolean>();
   return (id) => {
     if (!seen.has(id)) seen.set(id, canSeeAvatarFolder(c.db, c.actor, id));
@@ -60,7 +60,7 @@ function avatarRule(c: Ctx): Avatars {
   };
 }
 
-function author(row: AuthorRow, avatars: Avatars): FeedAuthor {
+export function author(row: AuthorRow, avatars: Avatars): FeedAuthor {
   const listed = row.status === "approved" && row.directory_visible === 1 && row.catalogue_number !== null;
   return {
     name: row.full_name || "A member",

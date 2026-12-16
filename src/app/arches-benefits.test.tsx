@@ -27,7 +27,7 @@ const LINES: Record<string, [line: string, links: [words: string, href: string][
   Member: [
     ["Full profile and card in the directory", [["fill in your profile", "/account"]]],
     ["Professional headshot included", [["ask for it", "/account#headshot"]]],
-    ["Your constellation’s directory, chat rooms and feed", [["directory", "/directory"], ["the news feed", "/feed"]]],
+    ["Your constellation’s directory, chat rooms and feed", [["directory", "/directory"], ["the chat rooms", "/rooms"], ["the news feed", "/feed"]]],
     ["Monthly Constellation Zoom, complimentary", [["ask to host", "/zoom"]]],
     ["Coffee Connections, happy hours and meetups included", [["Every social", "/events"], ["ask to host one", "/events/host"]]],
     ["One shareable article a month", [["an article", "/my-articles?edit=new"]]],
@@ -39,7 +39,7 @@ const LINES: Record<string, [line: string, links: [words: string, href: string][
   ],
   Business: [
     ["Everything in Member, in every constellation", [["see what’s on", "/events"]]],
-    ["Citywide directory search and all chat rooms", [["the whole directory", "/directory"]]],
+    ["Citywide directory search and all chat rooms", [["the whole directory", "/directory"], ["the chat rooms", "/rooms"]]],
     ["Gold ribbon, placed first in search, lead form, profile stats", [["your account", "/account#leads"]]],
     ["Quarterly All-Constellation Zoom", [["the members’ calendar", "/calendar"]]],
     ["Two articles a month, plus one newsletter feature each quarter", [["two articles", "/my-articles?edit=new"]]],
@@ -117,7 +117,7 @@ describe("where the words lead", () => {
   // ask that needs no account is open without it; the rest answer with the PIN page (src/app/router/open-home.test.tsx).
   it("asks a visitor to sign in only where the page is the members', and leaves the asks open before launch", () => {
     const paths = [...new Set(hrefs.filter((href) => !href.startsWith("#")).map((href) => urlOf(href).pathname))];
-    expect(paths.filter(isSignedInPage).sort()).toEqual(["/account", "/calendar", "/directory", "/feed", "/my-articles", "/zoom"]);
+    expect(paths.filter(isSignedInPage).sort()).toEqual(["/account", "/calendar", "/directory", "/feed", "/my-articles", "/rooms", "/zoom"]);
     expect(paths.filter(isPinOpen).sort()).toEqual(["/contact", "/events/host", "/events/propose"]);
   });
 });
