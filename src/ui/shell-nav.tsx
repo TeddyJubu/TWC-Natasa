@@ -10,9 +10,17 @@ import { useSlide } from "./slide";
 /** `current` is for a header that says itself which page it is on; without it the router does. */
 type NavLook = { current?: boolean; className?: string; children?: React.ReactNode };
 
+/** Where the header says itself, the router may still mark a link only on its very own address: by default it calls
+ *  /account "active" on /account/does-not-exist and /account/notifications too, and an active link always gets
+ *  aria-current="page", whatever `current` said (UX audit GLB-02's re-check). */
+const OWN_ADDRESS = { exact: true } as const;
+
 /** A word in a header, typed as the router's `Link`. The line is as long as the word, however wide the tap target. */
 export const NavLink = (({ current, className, children, ...rest }: NavLook & Record<string, unknown>) => (
-  <Link {...(rest as React.ComponentProps<typeof Link>)} {...(current !== undefined && { "aria-current": current ? "page" : undefined })} className={cn("ui-navlink", className)}><span>{children}</span></Link>
+  <Link
+    {...(current !== undefined && { activeOptions: OWN_ADDRESS })} {...(rest as React.ComponentProps<typeof Link>)}
+    {...(current !== undefined && { "aria-current": current ? "page" : undefined })} className={cn("ui-navlink", className)}
+  ><span>{children}</span></Link>
 )) as unknown as LinkComponent<(props: NavLook & React.ComponentProps<"a">) => React.ReactNode>;
 
 /** The same for a page the server must answer itself (a plain anchor). */

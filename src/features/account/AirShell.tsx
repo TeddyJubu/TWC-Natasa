@@ -9,7 +9,7 @@ import { Link } from "@tanstack/react-router";
 import { LOCKUP, cn, initials } from "@/index";
 import { Avatar, Flag, FormAlert, Icon, Img, menuRowClass, moveAlong, NavLink, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
 import { AppFooter } from "@/app/layout/AppLayout";
-import { accountItems, useActiveSection } from "@/app/layout/shell-nav";
+import { accountItems, focusSectionHeading, useActiveSection } from "@/app/layout/shell-nav";
 import { ring } from "@/app/layout/app-classes";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
@@ -84,6 +84,43 @@ const EXACT = { exact: true, includeHash: true } as const;
 
 /** A moment's rest on her avatar before the menu opens, so a pointer passing by (to the bell, into the page) leaves it shut (UX audit NAV-04). */
 export const MENU_HOVER_DELAY = 150;
+/** How far the pointer may drift on her avatar and still count as resting there. */
+export const MENU_REST_SLOP = 6;
+
+/**
+ * The rest is a rest, not a time since arrival: ui-sdk starts its open timer when the pointer enters the trigger and never
+ * looks at it again, so a pointer crossing her avatar slowly would open the menu on its way past (UX audit NAV-04, the
+ * production re-check). While the pointer is still travelling over it, this tells ui-sdk it has just arrived, which starts
+ * that timer over; the menu opens MENU_HOVER_DELAY after the pointer stops. Touch has no hover and is left alone.
+ */
+function useRestingHover(open: boolean) {
+  // Where the pointer last counted as still. `armed` until the menu opens, and again only once the pointer has left, so a
+  // nudge after Escape or a click shuts it doesn't bring it back.
+  const from = React.useRef<{ x: number; y: number } | null>(null);
+  const armed = React.useRef(false);
+  React.useEffect(() => { if (open) armed.current = false; }, [open]);
+  return {
+    onPointerEnter: (e: React.PointerEvent<HTMLElement>) => {
+      armed.current = !open;
+      from.current = { x: e.clientX, y: e.clientY };
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      if (!armed.current || e.pointerType === "touch") return;
+      const at = from.current;
+      if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) < MENU_REST_SLOP) return;
+      from.current = { x: e.clientX, y: e.clientY };
+      e.currentTarget.dispatchEvent(new PointerEvent("pointerenter", { pointerType: e.pointerType, pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY }));
+    },
+    onPointerLeave: () => { armed.current = false; from.current = null; },
+  };
+}
+
+/**
+ * Picking a section of /account from the menu while on it: the browser follows the anchor and scrolls, and the reader
+ * lands on the section's heading (focused without a second scroll), as a fresh load of /account#… does. Once the menu
+ * has shut, so nothing takes it back to her avatar or leaves it on the page's body.
+ */
+const landOn = (hash = "") => requestAnimationFrame(() => focusSectionHeading(document.getElementById(hash)));
 
 /** The menu's list runs down: ↑ and ↓ move along it and wrap at its ends, Home and End go to its first and last (UX audit NAV-03). */
 const moveDown = (e: React.KeyboardEvent<HTMLElement>) => {
@@ -91,7 +128,7 @@ const moveDown = (e: React.KeyboardEvent<HTMLElement>) => {
 };
 
 /**
- * Her avatar and flag open the account menu: on hover with a mouse (after a moment's rest), and on click or Enter for touch
+ * Her avatar and flag open the account menu: on hover with a mouse (once it rests there), and on click or Enter for touch
  * and keyboard. The arrow keys move along it; Escape (back to her avatar), a click outside or picking an item closes it.
  */
 function AccountMenu({ page, admin, declined, leads, active, name, avatar, flag, onSignOut }: {
@@ -99,13 +136,14 @@ function AccountMenu({ page, admin, declined, leads, active, name, avatar, flag,
 }) {
   const [open, setOpen] = React.useState(false);
   const close = () => setOpen(false);
+  const resting = useRestingHover(open);
   return (
     <Popover open={open} onOpenChange={setOpen} openOnHover delay={MENU_HOVER_DELAY} closeDelay={120}>
     <div className="air-me" data-open={open || undefined}>
       {/* Named by her name and flag (the flag's word is drawn too). The initials on her avatar repeat her name for the eye:
           aria-hidden, and drawn by CSS rather than as text, so the button shows no words that its name leaves out (WCAG
           2.5.3, UX audit NAV-07: axe counts aria-hidden text that is on screen). */}
-      <PopoverTrigger aria-label={`${name || "Your account"}${flag ? `, ${flag}` : ""}, account menu`} className={cn("air-me-btn", ring)}>
+      <PopoverTrigger aria-label={`${name || "Your account"}${flag ? `, ${flag}` : ""}, account menu`} className={cn("air-me-btn", ring)} {...resting}>
         <Avatar name={name} src={avatar}>
           <i className="air-me-initials" data-initials={initials(name)} />
           <Img src={avatar} alt="" loading="lazy" />
@@ -118,7 +156,7 @@ function AccountMenu({ page, admin, declined, leads, active, name, avatar, flag,
           {accountItems(declined, admin, leads).map((item) => (
             <li key={item.hash}>
               {page === "/account" ? (
-                <a href={`#${item.hash}`} aria-current={item.hash === active ? "location" : undefined} onClick={close} className={menuRowClass()}>
+                <a href={`#${item.hash}`} aria-current={item.hash === active ? "location" : undefined} onClick={() => { close(); landOn(item.hash); }} className={menuRowClass()}>
                   <Icon name={item.icon} className="size-4" />{item.label}
                 </a>
               ) : (

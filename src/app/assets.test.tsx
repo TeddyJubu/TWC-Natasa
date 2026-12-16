@@ -62,6 +62,21 @@ describe("fonts", () => {
     ]);
   });
 
+  // The re-check's GLB-01: on a slow line the member header drew in the system's sans (DejaVu Sans on Linux, 15% wider)
+  // and its links moved about 14px when Archivo arrived. Its stand-in is Arial (or its metric twin) sized to Archivo.
+  it("Archivo's stand-in while it loads is Arial sized to its width and line box, second in both stacks, on Archivo's letters only", () => {
+    const face = faces.find((f) => f.includes('font-family: "Archivo Fallback";'));
+    expect(face).toBeDefined();
+    expect(face).toMatch(/src: local\("Arial"\), local\("ArialMT"\), local\("Liberation Sans"\), local\("LiberationSans"\), local\("Arimo"\);/);
+    expect(face).toMatch(/size-adjust: 98\.4%;\s*ascent-override: 89\.4%;\s*descent-override: 21\.3%;\s*line-gap-override: 0%;/);
+    expect(face).not.toMatch(/url\(/); // nothing to fetch: a font already on the machine
+    const archivo = faces.find((f) => f.includes("archivo-latin-wdth-normal."))!;
+    for (const char of ["a", "é", "š", "—"]) expect([char, covers(face!, char)]).toEqual([char, covers(archivo, char) || covers(faces.find((f) => f.includes("archivo-latin-ext-wdth-normal."))!, char)]);
+    expect(covers(face!, "Ж")).toBe(false); // Cyrillic still falls through to system-ui, as before
+    expect(theme).toMatch(/--font-display: "Archivo", "Archivo Fallback", system-ui, sans-serif;/);
+    expect(theme).toMatch(/--font-sans: "Archivo", "Archivo Fallback", system-ui, sans-serif;/);
+  });
+
   // Names such as Nataša and Michał are set in the serif and the mono (audit A-75): each face has a Latin Extended file
   // for the letters past Latin-1, split by unicode-range so a page fetches it only when it uses them.
   const styles = readFileSync(`${cwd}/src/styles.css`, "utf8");

@@ -9,12 +9,13 @@
 // frame shows before the session check, so a browser without the PIN (from /verified, say) must meet the gate on any
 // link it follows, never a page the router draws past it.
 // Kept light: a pendingComponent stays in the route tree every page loads, so this imports nothing AirShell brings in.
-import { Link, useLocation } from "@tanstack/react-router";
+import { Link, useLocation, useMatches } from "@tanstack/react-router";
 import { LOCKUP, cn } from "@/index";
 import { Icon, Img, NavAnchor, NavLink } from "@/ui";
 import { AppFooter, AppPage } from "@/app/layout/AppLayout";
 import { ring } from "@/app/layout/app-classes";
 import { previewOn } from "@/app/site-preview";
+import { isNotFound } from "@/app/seo";
 
 /** AirShell's links that need no viewer, in its order (member-frame.test.tsx holds them to AirShell's). */
 export const FRAME_NAV = [
@@ -28,11 +29,20 @@ const CURRENT: Record<string, string> = { "/zoom": "/calendar", "/my-articles": 
 
 const isAdminPath = (pathname: string) => pathname === "/admin" || pathname.startsWith("/admin/");
 
-/** The one line in <main>, drawn as the page's own loading lines are (`Loading`), but shown at once. */
-function Waiting({ label }: { label: string }) {
+/** What the frame says at an address no page answers: the server knows it (and answers 404) before any script runs. */
+export const MISSING_LINE = "We couldn’t find that page.";
+
+/**
+ * The one line in <main>, drawn as the page's own loading lines are (`Loading`), but shown at once. Without JavaScript a
+ * waiting line would wait for ever, so it is hidden (`.air-wait`, `@media (scripting: none)`) and the <noscript> line says
+ * what is true: the page needs JavaScript. At a missing address the line is the 404's own words, true either way, and
+ * stays (UX audit GLB-02, #345's review).
+ */
+function Waiting({ label, missing }: { label: string; missing: boolean }) {
+  if (missing) return <p role="status" className="ui-loading">{MISSING_LINE}</p>;
   return (
     <>
-      <p role="status" className="ui-loading">{label}</p>
+      <p role="status" className="ui-loading air-wait">{label}</p>
       <noscript><p className="ui-loading">This page needs JavaScript. Turn it on, then reload.</p></noscript>
     </>
   );
@@ -41,16 +51,19 @@ function Waiting({ label }: { label: string }) {
 /** `label` is the loading line: a page that waits on its own data after the session says what it waits for. */
 export function MemberFrame({ label = "Loading…" }: { label?: string }) {
   const { pathname } = useLocation();
+  // Not who is looking (nothing here reads the session): only whether any route answers this address.
+  const missing = useMatches({ select: isNotFound });
   if (isAdminPath(pathname)) {
     return (
       <AppPage trail={false}>
         <div className="app-ground air min-h-screen">
-          <main id="main" tabIndex={-1} className="air-sec border-t-0 outline-none"><Waiting label={label} /></main>
+          <main id="main" tabIndex={-1} className="air-sec border-t-0 outline-none"><Waiting label={label} missing={missing} /></main>
         </div>
       </AppPage>
     );
   }
-  const current = CURRENT[pathname] ?? pathname;
+  // A missing page is none of theirs: no link is marked (GLB-02's re-check).
+  const current = missing ? null : CURRENT[pathname] ?? pathname;
   const plain = previewOn();
   const lockup = <Img src={LOCKUP.src} width={LOCKUP.width} height={LOCKUP.height} alt="" />;
   return (
@@ -75,7 +88,7 @@ export function MemberFrame({ label = "Loading…" }: { label?: string }) {
         </header>
         {/* A screen tall, so the footer starts below the fold and nothing it holds moves when the page arrives. */}
         <main id="main" tabIndex={-1} className="min-h-svh outline-none">
-          <section className="air-sec"><Waiting label={label} /></section>
+          <section className="air-sec"><Waiting label={label} missing={missing} /></section>
         </main>
         <AppFooter bare />
       </div>

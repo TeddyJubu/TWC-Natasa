@@ -94,8 +94,12 @@
   .air-nav { flex: 1 0 100%; justify-content: space-between; gap: 0 8px; }
   .air-nav > a:first-child { justify-content: flex-start; }
 }
+/* MemberFrame's waiting line, which would wait for ever without JavaScript: its <noscript> line says so instead. */
+@media (scripting: none) { .air-wait { display: none; } }
 /* Back to top (BackToTop.tsx; owner's decision, 2026-12-16): only where the header scrolls away, in the window's corner
-   once she is a screen down, and above any open save bar (12px clear of the top one: --twc-savebar-h counts them all). */
+   once she is a screen down. Gone while she edits, a field focused or a save bar open (the bars are her way on then): in
+   the corner it sat over the end of the fields and the rows' values (UX audit NAV-06's re-check). At rest over any other
+   control, BackToTop.tsx keeps it away. */
 .air-totop { display: none; }
 @media (max-width: 1100px) {
   .air-totop {
@@ -104,8 +108,11 @@
     transition: opacity var(--ui-dur-fast) var(--ui-ease-exit), translate var(--ui-dur-fast) var(--ui-ease-exit), visibility var(--ui-dur-fast);
   }
   .air-totop[data-shown] { visibility: visible; opacity: 1; translate: none; transition-duration: var(--ui-dur); transition-timing-function: var(--ui-ease); }
-  html:has(.app-savebar:not([data-away])) .air-totop { bottom: var(--twc-savebar-h, 96px); }
-  html:has(.air-formbar[data-floats]) .air-totop { bottom: var(--twc-savebar-h, 160px); }
+  html:has(:is(input:not([type="hidden"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"]):focus) .air-totop,
+  html:has(.app-savebar:not([data-away])) .air-totop,
+  html:has(.air-formbar[data-floats]) .air-totop {
+    visibility: hidden; opacity: 0; translate: 0 12px; transition-duration: var(--ui-dur-fast); transition-timing-function: var(--ui-ease-exit);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .air-top { transition: none; }
