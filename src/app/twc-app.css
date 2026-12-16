@@ -612,8 +612,8 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-lexicon > fieldset { gap: 28px; }
   .air-folds { gap: 0; border-bottom: 1px solid var(--bl-air-line); }
   .air-fold { padding-top: 0; }
-  .air-fold > summary { min-height: 56px; padding-block: 6px; }
-  .air-fold > fieldset { margin-top: 8px; padding-bottom: 28px; }
+  .air-fold > .ui-fold__row { min-height: 56px; padding-block: 6px; }
+  .air-fold > details > fieldset { margin-top: 8px; padding-bottom: 28px; }
 }
 /* Phones, /account/notifications. Unlayered: the wider screens' row is utilities. */
 @media (max-width: 640px) {

@@ -25,6 +25,14 @@ const fid = (key: string) => `lexicon-${key}`;
 
 /** "Everyone" reads as members while the server's switch is off. */
 const seenBy = (v: Visibility) => (v === "everyone" ? "Everyone (members, for now)" : VISIBILITY_LABELS[v]);
+/**
+ * What "Who sees" offers (ACC-15, owner's decision, 2026-12-16: "hide Everyone"): while public profiles are off,
+ * "Everyone" reaches the same people as "All members", so it is offered only to a tab that already holds it (saved, or
+ * picked since), still under its own name. A stored "everyone" is never shown as something else or rewritten: once the
+ * public switch exists it means more than members, and she should see that her tab says so.
+ */
+const offered = (saved: Visibility, draft: Visibility) =>
+  VISIBILITIES.filter((v) => v !== "everyone" || saved === "everyone" || draft === "everyone");
 
 const EMPTY_TAB: Record<Exclude<TabId, "month">, string> = {
   story: "Your My story page is empty. Add 3 and light up a point of your star.",
@@ -181,13 +189,12 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
         const hasSaved = ids.some((id) => filled(saved.answers[id]));
         return (
           // Each tab folds away so the page stays short; one with answers starts open.
-          <Disclosure key={tab.id} look="fold" open={hasSaved || undefined} className="air-fold border-t border-ink/15 pt-5" label={(
-            // A long name and who sees it share the line while they fit; on a narrow phone the second drops under the first.
-            <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
-              <h3 className="font-serif text-2xl">{tab.label}</h3>
-              <span className="text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>
-            </span>
-          )}>
+          // A long name and who sees it share the line while they fit; on a narrow phone the second drops under the first.
+          <Disclosure
+            key={tab.id} look="fold" open={hasSaved || undefined} className="air-fold border-t border-ink/15 pt-5"
+            label={tab.label} headingClassName="font-serif text-2xl"
+            aside={<span className="text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>}
+          >
           <fieldset className="mt-4 grid gap-4">
             <legend className="sr-only">{tab.label}</legend>
             <div className="flex flex-wrap items-end justify-end gap-3">
@@ -197,7 +204,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
                   id={fid(`vis-${tab.id}`)} value={draft.visibility[tab.id]}
                   onValueChange={(v) => { setDone(false); setDraft((d) => ({ ...d, visibility: { ...d.visibility, [tab.id]: v as Visibility } })); }}
                 >
-                  {VISIBILITIES.map((v) => <option key={v} value={v}>{seenBy(v)}</option>)}
+                  {offered(saved.visibility[tab.id], draft.visibility[tab.id]).map((v) => <option key={v} value={v}>{seenBy(v)}</option>)}
                 </Select>
               </div>
             </div>

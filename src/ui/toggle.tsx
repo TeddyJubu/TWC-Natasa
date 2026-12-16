@@ -21,18 +21,26 @@ export function Switch({ compact, busy, readOnly, className, ...control }: Switc
 }
 
 /**
- * A switch with its words, named by the whole label. With `compact` they sit on one line, the switch first; otherwise it
- * is a settings row, the switch at its end.
+ * A switch with its words. With `compact` they sit on one line, the switch first; otherwise it is a settings row, the
+ * switch at its end. The label names it and the description describes it (`aria-labelledby`, `aria-describedby`), so a
+ * screen reader hears a short name, then the rest; the wrapping `<label>` keeps a click on any of the words switching it.
  */
 export function Toggle({ label, description, compact, className, ...control }: SwitchProps & { label: React.ReactNode; description?: React.ReactNode }) {
-  if (compact) return <label className={cn("ui-toggle ui-toggle--sm", className)}><Switch {...control} compact />{label}</label>;
+  const id = React.useId();
+  const labelId = `${id}-label`;
+  const moreId = description ? `${id}-more` : undefined;
+  const named = {
+    "aria-labelledby": [labelId, control["aria-labelledby"]].filter(Boolean).join(" "),
+    "aria-describedby": [moreId, control["aria-describedby"]].filter(Boolean).join(" ") || undefined,
+  };
+  if (compact) return <label className={cn("ui-toggle ui-toggle--sm", className)}><Switch {...control} {...named} compact /><span id={labelId}>{label}</span></label>;
   return (
     <label className={cn("ui-toggle ui-toggle--row", className)}>
       <span className="ui-toggle__words">
-        <span className="ui-toggle__label">{label}</span>
-        {description && <span className="ui-toggle__more">{description}</span>}
+        <span id={labelId} className="ui-toggle__label">{label}</span>
+        {description && <span id={moreId} className="ui-toggle__more">{description}</span>}
       </span>
-      <Switch {...control} />
+      <Switch {...control} {...named} />
     </label>
   );
 }
