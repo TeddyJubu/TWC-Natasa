@@ -69,7 +69,7 @@ export const weeklyQuestions = {
 const conRooms = { con: { id: "wq", name: "Western Queens" }, neighborhood: "Astoria", online: true, cons: [{ id: "wq", name: "Western Queens" }], channels: CHANNELS.map((c) => ({ ...c, ...("private" in c && { joined: false }) })) } satisfies Rooms;
 export const chatRooms = {
   member: conRooms,
-  business: { ...conRooms, cons: [{ id: "nb", name: "North Brooklyn" }, { id: "wq", name: "Western Queens" }, { id: "sb", name: "Brownstone Brooklyn" }, { id: "uptown", name: "Uptown" }, { id: "downtown", name: "Downtown" }] },
+  business: { ...conRooms, cons: [{ id: "nb", name: "North Brooklyn" }, { id: "wq", name: "Western Queens" }, { id: "sb", name: "Brownstone Brooklyn" }, { id: "uptown", name: "Uptown Manhattan" }, { id: "downtown", name: "Downtown Manhattan" }] },
   inMoms: { ...conRooms, channels: conRooms.channels.map((c) => (c.id === "moms" ? { ...c, joined: true } : c)) },
 } satisfies Record<string, Rooms>;
 export const chatRoom = {

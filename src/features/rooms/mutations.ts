@@ -65,7 +65,7 @@ export function useSetOnline(con: ConId) {
     mutationFn: (on: boolean) => setOnlineFn({ data: { con, on } }),
     onSuccess: ({ online }) => {
       patchRooms(qc, (r) => ({ ...r, online }));
-      return qc.invalidateQueries({ queryKey: ["room"] });
+      void qc.invalidateQueries({ queryKey: ["room"] }); // not waited on: the switch has its answer
     },
   });
 }

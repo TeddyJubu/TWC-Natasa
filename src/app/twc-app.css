@@ -85,9 +85,11 @@
 @media (max-width: 640px) {
   .air-top { flex-wrap: wrap; gap: 4px 12px; padding-bottom: 4px; }
   .air-acts { gap: 10px; margin-left: auto; }
-  .air-nav { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 0 12px; }
+  .air-nav { order: 1; flex: 1 0 100%; justify-content: space-between; gap: 0 8px; }
   .air-nav > a:first-child { justify-content: flex-start; }
 }
+/* Five links on the narrowest phones still share one line. */
+@media (max-width: 350px) { .air-nav { gap: 0 4px; font-size: 13px; } }
 .air-me { position: relative; }
 .air-menu { min-width: 240px; }
 .air-me-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; border-radius: var(--twc-radius-pill); }
@@ -261,7 +263,7 @@
 }
 /* The dots, scattered by place in the list (nothing about a person decides where hers is), their names under them. */
 .air-room { display: grid; align-content: center; min-height: 240px; padding: 26px 18px; background: var(--color-sb-cream); }
-.air-room ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px 4px; }
+.air-room ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 10px 4px; }
 .air-room li { display: grid; justify-items: center; min-width: 0; }
 .air-room li:nth-child(3n + 2) { translate: 6px 12px; }
 .air-room li:nth-child(4n + 3) { translate: -8px -9px; }
@@ -287,6 +289,7 @@
 .air-chat-new { position: absolute; left: 50%; bottom: 76px; translate: -50% 0; background: var(--bl-air-paper); }
 .air-chat-in { display: flex; align-items: flex-end; gap: 8px; }
 .air-chat-in > .twc-input { flex: 1; min-width: 0; max-height: 160px; overflow-y: auto; }
+.air-chat-in > .twc-input:placeholder-shown { white-space: nowrap; }
 .air-chat-in > .twc-btn { min-height: 44px; }
 .air-msg { display: flex; align-items: flex-start; gap: 10px; }
 .air-msg-h { display: flex; flex-wrap: wrap; gap: 0 8px; font: 500 11px/1.5 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
@@ -391,7 +394,7 @@ a.air-entry-name:hover { text-decoration: underline; }
 .air-card .air-evlist-m { margin-top: 2px; font-size: 12px; color: var(--bl-air-muted); }
 .air-evlist li { font-size: 14px; }
 /* Her channels in the rooms, and the Business panel (canvas .field-c on cobalt, paper text). */
-.air-feed-chans li + li { border-top: 1px solid var(--bl-air-line); }
+.air-card--side .air-feed-chans li { padding: 0; }
 .air-feed-chans a { display: flex; align-items: center; min-height: 44px; font-size: 14px; text-underline-offset: 4px; }
 .air-feed-chans a:hover { text-decoration: underline; }
 .air-feed-up { --ui-focus: var(--color-sb-paper); padding: var(--twc-space-24); background: var(--color-sb-cobalt); color: var(--color-sb-paper); }

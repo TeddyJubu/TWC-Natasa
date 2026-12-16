@@ -177,17 +177,20 @@ describe("the chat", () => {
 
   it("asks for news while the tab is visible, handing over what it has, and draws nothing new for `same`", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    let n = 0;
-    server.on.roomFn = () => [room(), { same: true }, room({ messages: [...room().messages, message(3, "Fresh")], seen: "s2" })][n++] ?? { same: true };
+    // What the server holds; like the real one, it answers `same` to whoever already has it.
+    let now = room();
+    server.on.roomFn = ({ seen }: { seen: string | null }) => (seen === now.seen ? { same: true } : now);
     renderWithQueries(<Page />, seed());
-    await log();
-    await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
-    expect(called("roomFn")[1]).toEqual({ con: "wq", channel: "general", seen: "s1" });
+    await screen.findByText("Anyone up for a walk?");
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2));
+    expect(called("roomFn").slice(1)).toContainEqual({ con: "wq", channel: "general", seen: "s1" });
     expect(screen.getByText("Anyone up for a walk?")).toBeTruthy();
-    await act(() => vi.advanceTimersByTimeAsync(POLL_MS + 100));
+    now = room({ messages: [...room().messages, message(3, "Fresh")], seen: "s2" });
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 2));
     expect(await screen.findByText("Fresh")).toBeTruthy();
     const asked = called("roomFn").length;
     const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS * 4));
     expect(called("roomFn")).toHaveLength(asked);
     hidden.mockRestore();
@@ -277,6 +280,7 @@ describe("Show me as online", () => {
     const beats = called("heartbeatFn");
     expect(beats.length).toBeGreaterThan(0);
     expect(new Set(beats.map((b) => JSON.stringify(b)))).toEqual(new Set(['{"con":"wq"}'])); // never which channel
+    await waitFor(() => expect(online.getAttribute("aria-busy")).toBeNull());
     fireEvent.click(online);
     await waitFor(() => expect(online.getAttribute("aria-checked")).toBe("false"));
     const sent = called("heartbeatFn").length;

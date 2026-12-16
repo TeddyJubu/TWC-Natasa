@@ -85,7 +85,7 @@ function Chat({ place, channel, room }: { place: RoomRef; channel: Channel; room
       {unseen && <Button variant="outline" size="compact" className="air-chat-new" onClick={toFoot}><Icon name="arrow-down" />New messages</Button>}
       <form className="air-chat-in" onSubmit={submit}>
         <LineField value={text} onValue={setText} maxLength={MAX_MESSAGE} aria-label="Message" placeholder={`Message ${channel.name}`} autoComplete="off" enterKeyHint="send" />
-        <Button type="submit" size="compact" busy={send.isPending} busyLabel="Sending…">Send</Button>
+        <Button type="submit" size="compact" busy={send.isPending}>Send</Button>
       </form>
       {send.isError && <FormAlert>{errorMessage(send.error)}</FormAlert>}
     </div>
