@@ -235,7 +235,7 @@ test("a short member page's footer meets the window's foot, and a phone's follow
         const footer = document.querySelector(".air > footer.twc-footer")!.getBoundingClientRect();
         const main = document.querySelector("main")!.getBoundingClientRect();
         return {
-          top: footer.top + scrollY, height: footer.height, page: document.documentElement.scrollHeight,
+          top: footer.top + scrollY, height: footer.height, page: document.documentElement.scrollHeight, wrapper: getComputedStyle(document.querySelector(".twc-page")!).minHeight,
           content: main.top + scrollY + [...document.querySelector("main")!.children].reduce((end, el) => Math.max(end, el.getBoundingClientRect().bottom - main.top), 0),
         };
       });
@@ -243,6 +243,8 @@ test("a short member page's footer meets the window's foot, and a phone's follow
       // Within a pixel: scrollHeight is whole pixels, the boxes fractional.
       const near = (actual: number, expected: number, what: string) => expect(Math.abs(actual - expected), `${where}: ${what} (${actual} vs ${expected})`).toBeLessThanOrEqual(1);
       near(at.page, at.top + at.height, "the page ends with the footer");
+      // The frame alone sets the height (100dvh); the page's 100vh, taller behind a phone's browser bars, stands down.
+      expect(at.wrapper, `${where}: the page wrapper leaves the height to the frame`).toBe("0px");
       if (at.content + at.height <= height) near(at.page, height, "a short page is the window's height");
       else near(at.top, Math.max(at.content, height - at.height), "a tall footer follows the content");
     }

@@ -69,6 +69,9 @@ describe("a short member page", () => {
     const css = readFileSync(`${process.cwd()}/src/app/twc-app.css`, "utf8");
     expect(css).toContain(".air:has(> .twc-footer) { display: flex; flex-direction: column; min-height: 100dvh; }");
     expect(css).toContain(".air:has(> .twc-footer) > main { flex: 1 0 auto; }");
+    // AppPage's own 100vh minimum stands down round it: behind a phone's browser bars 100vh is taller than the window
+    // (100dvh) and left ground under the footer.
+    expect(readFileSync(`${process.cwd()}/src/app/layout/AppLayout.tsx`, "utf8")).toContain('"twc-page min-h-screen overflow-x-clip has-[>.air>.twc-footer]:min-h-0"');
   });
 
   // In view under a loading line, the footer was pushed down by whatever came: 0.3 to 0.6 on an approved member's feed,

@@ -116,13 +116,14 @@ describe("/rooms", () => {
   // The chat comes after the channels, taller than its placeholder: a footer drawn with the channels was pushed down
   // (0.03 at 834px). It waits for the room, and once drawn it stays while another room loads.
   it("draws the footer once the open room's chat is in, and keeps it while another room loads", async () => {
-    let answer!: (r: Room) => void;
+    let answer: ((r: Room) => void) | undefined;
     server.on.roomFn = () => new Promise<Room>((resolve) => { answer = resolve; });
     const { container } = renderWithQueries(<Page />, seed());
     await screen.findByRole("group", { name: "Channels" });
+    await waitFor(() => expect(answer).toBeDefined()); // the room is asked for (slowly on a slow server), not answered
     const frame = container.querySelector(".air")!;
     expect(frame.classList.contains("air-unsettled")).toBe(true);
-    await act(async () => answer(room()));
+    await act(async () => answer!(room()));
     await log();
     expect(frame.classList.contains("air-unsettled")).toBe(false);
     pick(/^Food/);

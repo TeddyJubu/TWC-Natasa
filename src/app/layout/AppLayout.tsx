@@ -18,8 +18,10 @@ import { JoinButton } from "./twc";
  * pages, which pass `trail={false}`.
  */
 export function AppPage({ children, className, trail = true }: { children: React.ReactNode; className?: string; trail?: boolean }) {
+  // Round a member frame (the one ending with the site footer, twc-app.css) the frame alone is the window's height: its
+  // 100dvh is the visible window, where 100vh can be the taller one behind a phone's browser bars, under the footer.
   return (
-    <div className={cn("twc-page min-h-screen overflow-x-clip", className)}>
+    <div className={cn("twc-page min-h-screen overflow-x-clip has-[>.air>.twc-footer]:min-h-0", className)}>
       <SkipLink />
       {children}
       {trail && <ImageTrail />}
