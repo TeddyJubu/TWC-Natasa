@@ -46,6 +46,11 @@
 .air ::selection { background: var(--color-sb-lime); color: var(--bl-air-navy); }
 /* Colour fields keep ink text, so muted copy and links on one turn ink too (muted and cobalt miss AA on some). */
 .air [class*="twc-c-"]:not(.twc-c-ink), .air [class*="pass--"] { --color-sb-muted: var(--bl-air-navy); --bl-app-muted: var(--bl-air-navy); --color-app-muted: var(--bl-air-navy); --bl-air-muted: var(--bl-air-navy); --bl-app-accent: var(--bl-air-navy); --color-app-accent: var(--bl-air-navy); --ui-focus: var(--bl-air-navy); }
+/* A member frame (AirShell, MemberFrame: the ones that end with the site footer) is a column at least a screen tall whose
+   main takes the room left, so a short page's white footer meets the window's foot with no ground under it (UX audit
+   NEW-3). Layout only: a long page is as it was. */
+.air:has(> .twc-footer) { display: flex; flex-direction: column; }
+.air:has(> .twc-footer) > main { flex: 1 0 auto; }
 .air-wrap { max-width: 1200px; margin-inline: auto; padding: 0 16px 40px; }
 /* The canvas's page frame: a head (`twc-phd`) then sections (`.sec`), each under a full-width hairline ink rule. */
 .air-sec { border-top: 1px solid var(--bl-air-navy); padding: var(--twc-space-40) var(--twc-gut) var(--twc-space-60); }

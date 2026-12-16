@@ -48,4 +48,18 @@ describe("/my-articles", () => {
     expect(!!screen.queryByRole("link", { name: /start your application/i })).toBe(link);
     expect(screen.queryByRole("button", { name: "Write an article" })).toBeNull();
   });
+
+  // UX audit NEW-2: the footer moved 0.10 on a phone as "Loading…" gave way to the locked slot.
+  it("is a screen tall while it waits and once locked, so the footer is never in view to be pushed", () => {
+    search.mockReturnValue({} as never);
+    renderWithQueries(<Page />, []);
+    expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
+    cleanup();
+    renderWithQueries(<Page />, [
+      [["viewer"], { signedIn: true, member: false, admin: false, declined: false }],
+      [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined, hasApplication: true }],
+    ]);
+    expect(screen.getByText("Articles with a shareable link unlock once you’re welcomed in.")).toBeTruthy();
+    expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
+  });
 });

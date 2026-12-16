@@ -15,23 +15,28 @@ export function Avatar({ name, src, size = "lg", tone, className, children }: {
   );
 }
 
-/** Her portrait as the directory crops it, 4:5, over her initials. Decorative, as Avatar is. */
+/** Her portrait as the directory crops it, 4:5, over her initials. Decorative, as Avatar is: the initials are drawn by CSS
+ *  (`data-initials`), not text, so a button or link holding a portrait shows no words its name leaves out (WCAG 2.5.3). */
 export function Portrait({ name, src, tone, className, children }: { name: string; src?: string | null; tone?: "stone"; className?: string; children?: React.ReactNode }) {
   return (
     <span aria-hidden className={cn("ui-portrait", tone && `ui-portrait--${tone}`, className)}>
-      <span className="ui-portrait__initials">{initials(name)}</span><Img src={src} alt="" loading="lazy" />{children}
+      <span className="ui-portrait__initials" data-initials={initials(name)} /><Img src={src} alt="" loading="lazy" />{children}
     </span>
   );
 }
 
 /** A member as the canvas's directory card: her portrait with her number on it, her name, then her craft (else her role)
- *  and where, only what is set. A button named by `label` that opens her card. */
-export function Stamp({ member: m, label, className, ...rest }: { member: MemberProfile; label: string } & Omit<React.ComponentProps<"button">, "aria-label" | "children">) {
+ *  and where, only what is set. A button that opens her card, named by her name as it shows on the card, never an
+ *  aria-label over it, so the name she reads is the one a voice command or a screen reader uses (WCAG 2.5.3, axe
+ *  label-content-name-mismatch); the line under it is its description. The portrait and its number are for the eye. */
+export function Stamp({ member: m, className, ...rest }: { member: MemberProfile } & Omit<React.ComponentProps<"button">, "aria-label" | "aria-labelledby" | "aria-describedby" | "children">) {
   const n = m.catalogueNumber;
+  const line = [m.specialty || m.role, m.neighborhood].filter(Boolean).join(" · ");
+  const lineId = React.useId();
   return (
-    <button {...rest} type="button" aria-label={label} className={cn("ui-stamp", className)}>
+    <button {...rest} type="button" aria-describedby={line ? lineId : undefined} className={cn("ui-stamp", className)}>
       <Portrait name={m.name} src={m.image}>{n !== undefined && <b>nº {String(n).padStart(2, "0")}</b>}</Portrait>
-      <span aria-hidden className="ui-stamp__foot"><strong>{m.name}</strong><small>{[m.specialty || m.role, m.neighborhood].filter(Boolean).join(" · ")}</small></span>
+      <span className="ui-stamp__foot"><strong>{m.name}</strong>{line && <small id={lineId} aria-hidden>{line}</small>}</span>
     </button>
   );
 }

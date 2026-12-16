@@ -50,11 +50,14 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
   // The phone's count wears its day's one category, as the chips do; a day of several is plain.
   const oneKind = new Set(events.map((e) => e.category?.trim() ?? "")).size === 1;
   return (
+    // Named by what it shows, never an aria-label over it (UX audit NEW-2, axe label-content-name-mismatch, WCAG 2.5.3):
+    // the date and its count in words (the number she sees among them), then the chips and "+N more" in their own words.
     <td
-      role="gridcell" data-day={day} tabIndex={active ? 0 : -1} aria-label={`${label}${count}`} aria-current={today ? "date" : undefined}
+      role="gridcell" data-day={day} tabIndex={active ? 0 : -1} aria-current={today ? "date" : undefined}
       onFocus={(e) => { if (e.target === e.currentTarget) onFocusDay(day); }}
       className={cn(outside && "is-outside")}
     >
+      <span className="sr-only">{label}{count}</span>
       <span aria-hidden className={cn("twc-cal__num", today && "is-today")}>
         {Number(day.slice(8))}
       </span>
@@ -69,7 +72,7 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
           className={cn("twc-cal__more after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-sb-ink sm:after:hidden", hidden <= 0 && "sm:hidden")}
         >
           <span className={cn("twc-cal__count sm:hidden", oneKind && kindClass(events[0]!.category, kinds))}>{events.length}</span>
-          <span className="hidden sm:inline">+{Math.max(hidden, 0)} more</span>
+          {hidden > 0 && <span className="hidden sm:inline">+{hidden} more</span>}
           <span className="sr-only"> on {label}</span>
         </button>
       )}

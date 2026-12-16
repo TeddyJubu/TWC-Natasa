@@ -189,6 +189,12 @@ test("the month view draws its chips at most two lines high in 11px type (C-7, C
   expect(box.height).toBeGreaterThan(24);
   expect(box.height).toBeLessThan(40);
   expect(await chip.getAttribute("title")).toMatch(/Supper club with a title long enough to be cut short on its chip$/);
+  // Chrome's own name for the day holds what it shows: the date and count in words, then the chips (UX audit NEW-2, axe
+  // label-content-name-mismatch), and no day carries "+0 more".
+  const day = chip.locator("xpath=ancestor::td[@role='gridcell']");
+  expect(await day.getAttribute("aria-label")).toBeNull();
+  await expect(day).toHaveAccessibleName(/^\w+day, \w+ \d+, \d+ events? .*Supper club with a title long enough/);
+  expect(await page.locator(".twc-cal").textContent()).not.toContain("+0 more");
   expect(problems).toEqual([]);
 });
 

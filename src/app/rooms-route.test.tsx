@@ -323,6 +323,8 @@ describe("who can't chat yet", () => {
   it("someone not approved yet reads what unlocks it, and someone declined the members' notice", () => {
     renderWithQueries(<Page />, seed({ signedIn: true, member: false, admin: false }, { hasApplication: false }));
     expect(screen.getByText("Unlocks once you’re welcomed in")).toBeTruthy();
+    // A screen tall, so the footer was never in view to be pushed by this slot (UX audit NEW-2).
+    expect(screen.getByRole("main").className).toMatch(/\bmin-h-svh\b/);
     expect(screen.getByRole("link", { name: /Start your application/ }).getAttribute("href")).toBe("/join");
     cleanup();
     renderWithQueries(<Page />, seed({ signedIn: true, member: false, admin: false, declined: true }));
