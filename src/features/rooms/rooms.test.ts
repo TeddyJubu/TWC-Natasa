@@ -159,6 +159,17 @@ describe("the private channels", () => {
     expect(all("select * from room_members")).toEqual([]);
   });
 
+  it("let her go from the ones she can no longer open once she moves, and keep the ones she can", () => {
+    joinRoom(as(CARA), MOMS);
+    joinRoom(as(FAY), MOMS);
+    run("update profiles set neighborhood = 'Greenpoint' where id = ?", CARA);
+    try {
+      rooms(as(CARA), {});
+      rooms(as(FAY), {});
+      expect(all("select user_id from room_members")).toEqual([{ user_id: FAY }]);
+    } finally { run("update profiles set neighborhood = 'Sunnyside' where id = ?", CARA); }
+  });
+
   it("are the only ones to join", () => {
     expect(refusal(() => joinRoom(as(CARA), WQ)).status).toBe(400);
   });

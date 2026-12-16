@@ -83,6 +83,8 @@ function enter(c: Ctx, input: unknown, { join = true } = {}): Place {
 /** The channels of a constellation and her own switches. A Private channel she isn't in is its name and nothing more. */
 export function rooms(c: Ctx, input: unknown): Rooms {
   const a = access(c);
+  // After a move or a smaller plan she can no longer open, so no longer leave, a Private room elsewhere: she is out of it.
+  c.db.prepare("delete from room_members where user_id = ? and constellation not in (select value from json_each(?))").run(a.me.id, JSON.stringify(a.cons));
   const con = conFor(a, isObject(input) ? input.con : undefined);
   return {
     con: con && { id: con, name: conName(con) },

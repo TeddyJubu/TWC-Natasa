@@ -256,6 +256,37 @@ test("the guest tier: the directory and the feed's composer are locked, in the w
   await expect(page.getByRole("button", { name: /^Comment/ })).toHaveCount(0);
 });
 
+test("two members talk in a chat room: a message arrives by itself, online is opt-in, and a private room opens only to who joined", async ({ browser }) => {
+  const [a, b] = [world.member(1), world.member(2)];
+  for (const m of [a, b]) world.sql("update profiles set tier = 'member', neighborhood = 'Greenpoint' where id = ?", m.id);
+  const [anna, bea] = [await as(browser, "owner"), await as(browser, "reader")];
+  await go(anna, "/rooms");
+  await go(bea, "/rooms");
+  await expect(bea.getByRole("log", { name: "Messages in General chat" })).toContainText("Nothing here yet.");
+  await anna.getByRole("textbox", { name: "Message" }).fill("Anyone for coffee on Friday?");
+  await anna.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(anna.getByRole("log")).toContainText("Anyone for coffee on Friday?");
+  await expect(bea.getByRole("log")).toContainText("Anyone for coffee on Friday?", { timeout: 20_000 });
+  expect(world.sql("select count(*) as n from room_presence")).toEqual([{ n: 0 }]);
+  await anna.getByRole("switch", { name: "Show me as online" }).click();
+  await expect.poll(() => world.sql("select user_id from room_presence")).toEqual([{ user_id: a.id }]);
+
+  for (const page of [anna, bea]) {
+    await page.getByRole("group", { name: "Channels" }).getByRole("button", { name: /^Moms/ }).click();
+    await expect(page.getByRole("button", { name: "Join this room" })).toBeVisible();
+    expect(page.url()).not.toContain("moms");
+  }
+  await anna.getByRole("button", { name: "Join this room" }).click();
+  await anna.getByRole("alertdialog").getByRole("button", { name: "Join this room" }).click();
+  await anna.getByRole("textbox", { name: "Message" }).fill("Only for this room");
+  await anna.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(anna.getByRole("log", { name: "Messages in Moms" })).toContainText("Only for this room");
+  await go(bea, "/rooms");
+  await bea.getByRole("group", { name: "Channels" }).getByRole("button", { name: /^Moms/ }).click();
+  await expect(bea.getByRole("button", { name: "Join this room" })).toBeVisible();
+  await expect(bea.getByText("Only for this room")).toHaveCount(0);
+});
+
 test("a visitor gets the 404 for a member's page, signs in from it, and lands back on that page", async ({ browser }) => {
   const owner = world.member(1);
   const reader = world.member(5);
