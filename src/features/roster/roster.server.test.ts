@@ -43,13 +43,15 @@ afterEach(() => vi.unstubAllEnvs());
 const actor = (id: string) => ({ id, email: "x@x.test" });
 const FOUNDER = { name: "Fay Example", hood: "Williamsburg", constellation: "NB", photo: "/media/roster/fay.webp", founder: true };
 const PHOTO = "/media/roster/ann.webp";
+/** Her page's address: her account's name ("N") and catalogue number. */
+const page = (id: string) => `n-${(db.prepare("select catalogue_number as n from profiles where id = ?").get(id) as { n: number }).n}`;
 
 describe("the roster (real members) lives on the server and is for members only", () => {
   it("reads roster.json from DATA_DIR: photo URLs under /media/roster, leads, and no file name that leaves the folder", () => {
     vi.stubEnv("SITE_PIN", "1234");
     expect(roster({ db, actor: actor(MEMBER) })).toEqual({
       leads: { NB: "Fay Example", WQ: "" }, // A Lead has no entry keyed to a listed member, so her seat is only known to be taken
-      members: [{ name: "Ann Example", hood: "Greenpoint", constellation: "NB", photo: PHOTO, role: "Florist", business: "Stems" }, FOUNDER],
+      members: [{ name: "Ann Example", hood: "Greenpoint", constellation: "NB", photo: PHOTO, role: "Florist", business: "Stems", profile: page(ANN) }, { ...FOUNDER, profile: page(FAY) }],
     });
   });
 
@@ -143,9 +145,33 @@ describe("an entry follows her account: approved and listed, or not shown", () =
       ],
     }));
     const seen = roster({ db, actor: actor(MEMBER) });
-    expect(seen).toEqual({ leads: { NB: "Fay Example", WQ: "" }, members: [FOUNDER] });
+    expect(seen).toEqual({ leads: { NB: "Fay Example", WQ: "" }, members: [{ ...FOUNDER, profile: page(FAY) }] });
     expect(JSON.stringify(seen)).not.toContain("@");
     expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(404); // only the unshown entries name it
+  });
+
+  // "View profile" on a band's card: only an address this reader can open.
+  it("sends a page's address only to a reader who can open it: a member on the guest tier gets none but her own", () => {
+    const pagesFor = (id: string) => Object.fromEntries(roster({ db, actor: actor(id) }).members.map((m) => [m.name, m.profile]));
+    expect(pagesFor(MEMBER)).toEqual({ "Ann Example": page(ANN), "Fay Example": page(FAY) });
+    const tier = (t: string) => db.prepare("update profiles set tier = ? where id in (?, ?)").run(t, MEMBER, ANN);
+    tier("guest");
+    try {
+      expect(pagesFor(MEMBER)).toEqual({ "Ann Example": undefined, "Fay Example": undefined });
+      expect(pagesFor(ANN)).toEqual({ "Ann Example": page(ANN), "Fay Example": undefined });
+    } finally {
+      tier("member");
+    }
+  });
+
+  it("never sends a page's address to a visitor or a pending account, nor one typed into the file", () => {
+    writeFileSync(join(dir, "roster", "roster.json"), JSON.stringify({
+      consent: ["Fay Example"], leads: { NB: "Fay Example" },
+      members: [{ name: "Fay Example", hood: "Williamsburg", constellation: "NB", file: "fay.webp", founder: true, email: "fay@x.test", profile: "typed-99", line: "Her line" }],
+    }));
+    for (const who of [null, actor(PENDING)])
+      expect(roster({ db, actor: who }).members).toEqual([{ name: "Fay Example", hood: "", constellation: "NB", photo: "", founder: true }]);
+    expect(roster({ db, actor: actor(MEMBER) }).members).toEqual([{ ...FOUNDER, line: "Her line", profile: page(FAY) }]);
   });
 
   it("a lead who switched her listing off is a taken seat, even to a visitor she agreed to be named to", () => {

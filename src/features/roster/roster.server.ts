@@ -7,12 +7,15 @@
 // Each entry follows the member it names (owner's answer to question 29, audit A-30): it carries her account's `email`,
 // and shows only while that account is an approved member listed in the directory. Declined, unlisted, deleted or
 // never keyed, she is off every chart, card and seat, and her photo is a 404, with no edit to the file.
+// A reader who may open her page (/members/:slug: the directory on her tier, or her own) also gets its address.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Ctx } from "@/server/context.server";
 import { dataDir, type DB } from "@/server/db";
+import { readsDirectory } from "@/server/entitlements";
 import { isAdmin, isMember, type Actor } from "@/server/guard";
 import { imageResponse, notFound, notModified } from "@/server/media";
+import { memberSlug } from "@/features/members/map";
 
 export type Constellation = "NB" | "WQ" | "SB" | "UP" | "DT";
 export type RosterMember = {
@@ -26,10 +29,12 @@ export type RosterMember = {
   business?: string;
   founder?: boolean;
   line?: string;
+  /** Her page's address (/members/:slug), only for a reader who can open it. Read from her account, never from roster.json. */
+  profile?: string;
 };
 export type Roster = { members: RosterMember[]; /** Who leads each constellation, by name; "" for a taken seat whose holder hasn't agreed to be named to this viewer. */ leads: Partial<Record<Constellation, string>> };
 
-type Stored = { consent?: unknown; leads?: Roster["leads"]; members?: (Omit<RosterMember, "photo"> & { file: string; email?: unknown })[] };
+type Stored = { consent?: unknown; leads?: Roster["leads"]; members?: (Omit<RosterMember, "photo" | "profile"> & { file: string; email?: unknown })[] };
 const FILE = /^[a-z0-9-]+\.webp$/;
 const dir = () => join(dataDir(), "roster");
 
@@ -59,9 +64,25 @@ function shown(db: DB, s: Stored): { entries: NonNullable<Stored["members"]>; le
   return { entries, leads: Object.fromEntries(Object.entries(s.leads ?? {}).map(([con, name]) => [con, name && names.has(name) && !hidden.has(name) ? name : ""])) };
 }
 
-export function readRoster(db: DB, s = stored()): Roster {
+function readRoster(db: DB, s: Stored, open = new Map<string, string>()): Roster {
   const { entries, leads } = shown(db, s);
-  return { members: entries.map(({ file, email: _email, ...m }) => ({ ...m, photo: `/media/roster/${file}` })), leads };
+  return {
+    members: entries.map(({ file, email, ...m }) => {
+      const { profile: _typed, ...entry } = m as typeof m & { profile?: unknown }; // a hand-typed one is never sent
+      const page = open.get(String(email).trim().toLowerCase());
+      return { ...entry, photo: `/media/roster/${file}`, ...(page && { profile: page }) };
+    }),
+    leads,
+  };
+}
+
+/** Each listed member's page address by her account's address, lower case: the pages this reader can open (as
+ *  `lexiconProfile` decides: every listed member's with the directory, else only her own). */
+function pages(db: DB, actor: Actor): Map<string, string> {
+  const all = readsDirectory(db, actor);
+  const rows = db.prepare(`select p.id, lower(u.email) as email, p.full_name as name, p.catalogue_number as n from "user" u join profiles p on p.id = u.id
+    where p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null`).all() as { id: string; email: string; name: string; n: number }[];
+  return new Map(rows.filter((r) => all || r.id === actor?.id).map((r) => [r.email, memberSlug({ name: r.name, catalogueNumber: r.n })!]));
 }
 
 /** Approved members and admins only, behind the PIN or not. */
@@ -71,8 +92,8 @@ export function canSeeRoster(db: DB, actor: Actor): boolean {
 
 export function roster({ db, actor }: Ctx): Roster {
   const s = stored();
+  if (canSeeRoster(db, actor)) return readRoster(db, s, pages(db, actor));
   const { members, leads } = readRoster(db, s);
-  if (canSeeRoster(db, actor)) return { members, leads };
   const agreed = new Set<unknown>(Array.isArray(s.consent) ? s.consent : []);
   return {
     members: members.filter((m) => m.founder && agreed.has(m.name)).map(({ name, constellation }) => ({ name, constellation, hood: "", photo: "", founder: true })),
