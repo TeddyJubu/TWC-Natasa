@@ -60,7 +60,8 @@
 @keyframes ui-draw { from { stroke-dashoffset: 1; } }
 /* Busy and back without a jump: the label's box is as wide as the label it turns into (an unseen line of no height), the
    spinner and its gap allowed for both ways, so "Save changes" and "Saving…" take one width. */
-.ui-btn-label { --btn-mark: calc(1.1em + 8px); display: inline-grid; }
+.ui-btn-label { --btn-mark: calc(1.1em + 8px); display: inline-grid; column-gap: inherit; }
+.ui-btn-label > span { display: inline-flex; align-items: center; justify-content: center; gap: inherit; } /* its words and its arrow, side by side */
 .twc-btn--compact > .ui-btn-label { --btn-mark: 23px; } /* its spinner is 15px */
 .ui-btn-label::before { content: attr(data-alt); height: 0; overflow: hidden; visibility: hidden; padding-inline-start: var(--btn-mark); }
 .ui-btn-label[data-busy]::before { padding-inline-start: 0; margin-inline-end: calc(-1 * var(--btn-mark)); }

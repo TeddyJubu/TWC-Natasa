@@ -57,6 +57,15 @@ async function open(page: Page, path: string) {
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
+test("a button that says what it is doing keeps its arrow beside its words (Sign me up)", async ({ page }) => {
+  await open(page, "/");
+  const button = page.getByRole("button", { name: "Sign me up" });
+  await button.scrollIntoViewIfNeeded();
+  const [box, arrow] = [await button.boundingBox(), await button.locator("svg").boundingBox()];
+  expect(Math.abs(box!.y + box!.height / 2 - (arrow!.y + arrow!.height / 2))).toBeLessThan(3);
+  expect(arrow!.x).toBeGreaterThan(box!.x + box!.width / 2);
+});
+
 test("the home page draws with no console error or CSP violation, and its scroll-padding is the sticky header's height (C-8)", async ({ page }) => {
   const problems = await watch(page);
   await open(page, "/");
