@@ -90,6 +90,18 @@ export const areaOf = (page: ShellPage) =>
   ADMIN_AREAS.find((a) => a.sections.some((s) => page === `/admin/${s}` || page.startsWith(`/admin/${s}/`)) || (a.forms && page.startsWith("/admin/forms")));
 
 /**
+ * Puts a reader on an in-page section's heading (its first h1–h3, or the target itself when it is one), made focusable,
+ * without scrolling: the anchor (or the caller) has already scrolled it into place. False when there is no heading.
+ */
+export function focusSectionHeading(target: HTMLElement | null) {
+  const heading = target?.matches("h1, h2, h3") ? target : target?.querySelector<HTMLElement>("h1, h2, h3");
+  if (!heading) return false;
+  if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+  heading.focus({ preventScroll: true });
+  return true;
+}
+
+/**
  * This page's anchored card nearest the top of the viewport, or the one the URL hash names. One instance per page
  * (in AppShell), so opening the drawer never re-runs the arrival scroll.
  */

@@ -22,6 +22,8 @@ export const routerStubs = {
   useLocation: () => ({ pathname: window.location.pathname, href: `${window.location.pathname}${window.location.search}${window.location.hash}` }),
   // No router, so nothing to block (/account's unsaved-changes guard; account-route.test.tsx checks its options).
   useBlocker: () => ({ status: "idle" }),
+  // No router, so no matches: every address is answered (MemberFrame asks whether its address is a missing page).
+  useMatches: ({ select }: { select?: (matches: never[]) => unknown } = {}) => (select ? select([]) : []),
 };
 
 // Reduced motion keeps motion components static; IntersectionObserver never fires.

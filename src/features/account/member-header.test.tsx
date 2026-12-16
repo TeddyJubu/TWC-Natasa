@@ -17,6 +17,7 @@ vi.mock("@tanstack/react-router", async (orig) => {
 });
 
 import { AirShell, MENU_HOVER_DELAY, type AirPage } from "./AirShell";
+import { SETTLE_MS } from "./BackToTop";
 import { MemberFrame } from "./MemberFrame";
 
 const css = (file: string) => readFileSync(resolve(process.cwd(), file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -104,6 +105,94 @@ describe("the account menu on hover (NAV-04)", () => {
     expect(trigger().getAttribute("aria-expanded")).toBe("true");
     vi.unstubAllGlobals();
   });
+
+  // The production re-check: a pointer that crosses her avatar slowly was there for the whole delay, and the timer ui-sdk
+  // starts on arrival opened the menu on its way past. A rest is the pointer staying still, not a time since it came.
+  const arrive = (x: number) => {
+    fireEvent.pointerOver(trigger(), { pointerType: "mouse", clientX: x, clientY: 20 }); // React's own enter
+    fireEvent.pointerEnter(trigger(), { pointerType: "mouse", clientX: x, clientY: 20 }); // ui-sdk's
+  };
+  const moveTo = (x: number) => fireEvent.pointerMove(trigger(), { pointerType: "mouse", clientX: x, clientY: 20 });
+  const wait = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
+  const expanded = () => trigger().getAttribute("aria-expanded");
+
+  it("stays shut for a pointer that crosses her avatar slowly, and opens once the pointer stops on it", async () => {
+    vi.stubGlobal("PointerEvent", globalThis.PointerEvent ?? Pointer);
+    vi.useFakeTimers();
+    shell();
+    arrive(0);
+    // Across the button over 0.6 s, four times the delay, 8px every 50ms.
+    for (let x = 8; x <= 96; x += 8) { moveTo(x); await wait(50); }
+    expect(expanded()).toBe("false");
+    // Stopped at 96 50ms ago; a tremble of a few pixels since is still a rest.
+    moveTo(98);
+    await wait(MENU_HOVER_DELAY - 50 - 20);
+    expect(expanded()).toBe("false");
+    await wait(40);
+    expect(expanded()).toBe("true");
+    vi.unstubAllGlobals();
+  });
+
+  it("doesn't come back on a nudge after Escape shut it, until the pointer has left and come back", async () => {
+    vi.stubGlobal("PointerEvent", globalThis.PointerEvent ?? Pointer);
+    vi.useFakeTimers();
+    shell();
+    arrive(10);
+    await wait(MENU_HOVER_DELAY + 20);
+    expect(expanded()).toBe("true");
+    key(menu(), "Escape");
+    await wait(MENU_HOVER_DELAY);
+    expect(expanded()).toBe("false");
+    moveTo(30);
+    await wait(MENU_HOVER_DELAY * 3);
+    expect(expanded()).toBe("false");
+    fireEvent.pointerLeave(trigger(), { pointerType: "mouse", clientX: 200, clientY: 20 });
+    fireEvent.pointerOut(trigger(), { pointerType: "mouse", clientX: 200, clientY: 20 });
+    await wait(300);
+    arrive(12);
+    await wait(MENU_HOVER_DELAY + 20);
+    expect(expanded()).toBe("true");
+    vi.unstubAllGlobals();
+  });
+
+  it("leaves touch alone: a tap opens it, no hover", async () => {
+    vi.stubGlobal("PointerEvent", globalThis.PointerEvent ?? Pointer);
+    vi.useFakeTimers();
+    shell();
+    fireEvent.pointerOver(trigger(), { pointerType: "touch", clientX: 0, clientY: 20 });
+    fireEvent.pointerEnter(trigger(), { pointerType: "touch", clientX: 0, clientY: 20 });
+    fireEvent.pointerMove(trigger(), { pointerType: "touch", clientX: 30, clientY: 20 });
+    await wait(MENU_HOVER_DELAY * 3);
+    expect(expanded()).toBe("false");
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("picking a section from the menu on /account (the re-check's focus on BODY)", () => {
+  it("lands the reader on that section's heading, without a second scroll, and shuts the menu", async () => {
+    at("/account");
+    const scrolls = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+    renderWithQueries(
+      <AirShell page="/account" admin={false} name="Rosa Diaz" catalogueNumber={12}>
+        <main id="main" tabIndex={-1}>
+          <section id="profile"><h1>Rosa Diaz</h1></section>
+          <section id="visibility"><h2>Visibility</h2><p>Who sees you</p></section>
+          <section id="unlocks"><h2>Unlocks</h2><div id="weekly"><h3>This week’s question</h3></div></section>
+        </main>
+      </AirShell>,
+    );
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    fireEvent.click(open().find((r) => r.textContent === "Visibility")!);
+    const heading = screen.getByRole("heading", { name: "Visibility" });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(heading.getAttribute("tabindex")).toBe("-1");
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true }); // the anchor scrolls; focus doesn't scroll again
+    expect(scrolls).not.toHaveBeenCalled();
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    // A row of the panel that stands in for a members' card: its h3.
+    fireEvent.click(open().find((r) => r.textContent === "This week’s question")!);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "This week’s question" })));
+  });
 });
 
 describe("the header's order (NAV-05)", () => {
@@ -136,16 +225,21 @@ describe("back to top (NAV-06)", () => {
   const reduced = (on: boolean) => {
     window.matchMedia = ((q: string) => ({ matches: on && q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   };
-  const scrollBy = async (y: number) => {
+  // It decides once the page is still (SETTLE_MS after the last scroll), so it never blinks as rows pass under it.
+  const scrollBy = async (y: number, settle = true) => {
     Object.defineProperty(window, "scrollY", { configurable: true, value: y });
-    await act(async () => { window.dispatchEvent(new Event("scroll")); await new Promise((r) => requestAnimationFrame(r)); });
+    await act(async () => { window.dispatchEvent(new Event("scroll")); vi.advanceTimersByTime(settle ? SETTLE_MS + 20 : 20); });
   };
   beforeEach(() => {
+    vi.useFakeTimers();
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
     scrollTo = vi.fn();
     window.scrollTo = scrollTo as unknown as typeof window.scrollTo;
   });
-  afterEach(() => { Object.defineProperty(window, "scrollY", { configurable: true, value: 0 }); });
+  afterEach(() => {
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+    delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
+  });
 
   const button = () => screen.getByRole("button", { name: "Back to top", hidden: true });
   const shown = () => button().closest(".air-totop")!.hasAttribute("data-shown");
@@ -161,6 +255,41 @@ describe("back to top (NAV-06)", () => {
     expect(shown()).toBe(true);
     expect(button().closest("[inert]")).toBeNull();
     await scrollBy(100);
+    expect(shown()).toBe(false);
+  });
+
+  it("shows once she stops scrolling, and goes at once back near the top", async () => {
+    reduced(false);
+    shell();
+    await scrollBy(1200, false);
+    expect(shown()).toBe(false); // still scrolling
+    await act(async () => { vi.advanceTimersByTime(SETTLE_MS); });
+    expect(shown()).toBe(true);
+    await scrollBy(300, false);
+    expect(shown()).toBe(false); // at once, no wait
+  });
+
+  // The re-check: at rest in the corner it sat on the end of a fold's row, a field or a select. Whatever the page has
+  // under the corner when it comes to rest decides.
+  it("steps aside when the page comes to rest with a control under its corner, and comes back when that has scrolled on", async () => {
+    reduced(false);
+    shell();
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 700, top: 1100, right: 744, bottom: 1144, width: 44, height: 44, x: 700, y: 1100, toJSON() {} } as DOMRect);
+    const disc = button().closest(".air-totop")!;
+    const row = document.createElement("button"); // a fold's row, its button stretched over it
+    const words = document.createElement("p");
+    let under: Element = row;
+    const seen: [number, number][] = [];
+    document.elementsFromPoint = (x: number, y: number) => { seen.push([x, y]); return [button(), disc, under, document.body]; };
+    await scrollBy(2000);
+    expect(shown()).toBe(false);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const [x, y] of seen) { expect(x).toBeGreaterThanOrEqual(700); expect(x).toBeLessThanOrEqual(744); expect(y).toBeGreaterThanOrEqual(1100); expect(y).toBeLessThanOrEqual(1144); }
+    under = words;
+    await scrollBy(2100);
+    expect(shown()).toBe(true);
+    under = document.createElement("input");
+    await scrollBy(2200);
     expect(shown()).toBe(false);
   });
 
@@ -183,13 +312,23 @@ describe("back to top (NAV-06)", () => {
     expect(document.activeElement).toBe(screen.getByRole("banner"));
   });
 
-  it("is a 44px ink disc, only below 1101px, above any open save bar, and still under reduced motion", () => {
+  it("is a 44px ink disc, only below 1101px, hidden while she edits, and still under reduced motion", () => {
     const app = css("src/app/twc-app.css");
     const src = readFileSync(resolve(process.cwd(), "src/features/account/BackToTop.tsx"), "utf8");
     expect(src).toMatch(/<IconButton look="solid" label="Back to top"/); // the library's 44px button (--ui-control-h)
     expect(app).toMatch(/\.air-totop \{ display: none; \}\s*@media \(max-width: 1100px\) \{\s*\.air-totop \{[^}]*position: fixed;[^}]*display: block;/);
-    expect(app).toMatch(/html:has\(\.app-savebar:not\(\[data-away\]\)\) \.air-totop \{ bottom: var\(--twc-savebar-h, 96px\); \}/);
-    expect(app).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.air-totop, \.air-totop\[data-shown\] \{ translate: none;/);
+    // Gone while she edits: a field focused or any save bar up, so it never sits on a field's end or a row's value (re-check).
+    const hide = /(html:has\([^{]+\) \.air-totop,?\s*)+\{\s*visibility: hidden; opacity: 0;/.exec(app)?.[0] ?? "";
+    expect(hide).toContain("html:has(:is(input:not([type=\"hidden\"]), textarea, select, [contenteditable]:not([contenteditable=\"false\"]), [role=\"combobox\"]):focus) .air-totop");
+    expect(hide).toContain("html:has(.app-savebar:not([data-away])) .air-totop");
+    expect(hide).toContain("html:has(.air-formbar[data-floats]) .air-totop");
+    expect(app).not.toMatch(/\.air-totop \{ bottom: var\(--twc-savebar-h/);
+    expect(app).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.air-totop > \*, \.air-totop\[data-shown\] > \* \{ translate: none; transition: none;/);
+    // Only the disc slides: the fixed box BackToTop measures stays where the disc rests, shown or hidden.
+    const box = /@media \(max-width: 1100px\) \{\s*(?:\/\*[^]*?\*\/\s*)?\.air-totop \{([^}]*)\}/.exec(app)?.[1] ?? "";
+    expect(box).toContain("position: fixed;");
+    expect(box).not.toContain("translate");
+    expect(app).not.toMatch(/\.air-totop(\[data-shown\])? \{[^}]*translate/);
   });
 });
 

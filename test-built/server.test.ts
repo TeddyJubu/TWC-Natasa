@@ -364,7 +364,8 @@ describe("the built server", () => {
         expect(nonceProblems(html, response.headers.get("content-security-policy"))).toEqual([]);
         expect(html).toContain('class="air-top"');
         expect(html).toMatch(/<nav aria-label="Members" class="air-nav">/);
-        expect(html).toMatch(/<main id="main"[^>]*>[\s\S]*<p role="status" class="ui-loading">Loading…<\/p>/);
+        // Without JavaScript the waiting line is hidden (.air-wait, @media (scripting: none)) and the <noscript> line says why.
+        expect(html).toMatch(/<main id="main"[^>]*>[\s\S]*<p role="status" class="ui-loading air-wait">Loading…<\/p><noscript><p class="ui-loading">This page needs JavaScript\. Turn it on, then reload\.<\/p><\/noscript>/);
         expect(html).toContain("find your people.");
         for (const fact of [member.name, member.email, "Zinnia", "4242", "Member</", "Admin</"]) expect(html).not.toContain(fact);
       }
@@ -376,9 +377,27 @@ describe("the built server", () => {
       const { response, html } = await page("/admin", true);
       expect(response.status).toBe(200);
       expect(response.headers.get("x-robots-tag")).toBe("noindex");
-      expect(html).toMatch(/<p role="status" class="ui-loading">Loading…<\/p>/);
+      expect(html).toMatch(/<p role="status" class="ui-loading air-wait">Loading…<\/p><noscript>/);
       expect(html).not.toContain('class="air-top"');
       expect(html).not.toContain(member.name);
+    });
+
+    // #345's review and the re-check's GLB-02: a missing address under a signed-in one was a frame that said "Loading…"
+    // for ever without JavaScript, with My profile marked as where she was.
+    it("says a missing page under /account is missing, with or without JavaScript, and marks no link", async () => {
+      const { response, html } = await page("/account/does-not-exist", true);
+      expect(response.status).toBe(404);
+      expect(html).toContain('<p role="status" class="ui-loading">We couldn’t find that page.</p>');
+      expect(html).not.toMatch(/Loading…|<noscript|air-wait/);
+      const nav = /<nav aria-label="Members" class="air-nav">([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? "";
+      expect(nav).toContain("My profile");
+      expect(nav).not.toMatch(/aria-current|data-status/);
+    });
+
+    it("draws its stylesheet's rule that hides the waiting line without JavaScript", async () => {
+      const css = /<link rel="stylesheet" href="(\/assets\/styles-[^"]+\.css)"/.exec((await page("/feed", false)).html)?.[1];
+      expect(css).toBeTruthy();
+      expect(await (await request(server, css!)).text()).toContain("@media (scripting:none){.air-wait{display:none}");
     });
   });
 
