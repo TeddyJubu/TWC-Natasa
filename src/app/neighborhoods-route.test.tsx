@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, screen, within } from "@testing-library/react";
 import { QueryClient } from "@tanstack/react-query";
 import { isNotFound } from "@tanstack/react-router";
+import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import type { LexiconCard } from "@/features/lexicon/queries";
 import { NEIGHBORHOOD_SEED, type Neighborhood } from "@/features/neighborhoods/queries";
 import { renderWithQueries } from "@/test/dom";
@@ -172,13 +173,23 @@ describe("/neighborhoods/:slug", () => {
     expect(cards.map((c) => c.getAttribute("aria-label"))).toEqual(["Mae Member", "Bea Business", "Nia Nonprofit", "Rosa Diaz"]);
   });
 
-  it("offers an empty ambassador seat where her constellation is still looking for one, and nowhere else", () => {
+  it("offers an empty ambassador seat only where her constellation's status says it is still looking for one: none does now", () => {
     const uws: Neighborhood = { slug: "upper-west-side", name: "Upper West Side", color: "#f8de6e", logoUrl: null, active: true };
     withLoaderData(SlugRoute, { hood: uws });
     renderWithQueries(<SlugPage />, [member, [DIR, []], [["events"], []]]);
-    const seat = within(screen.getByRole("list", { name: "Members in Upper West Side" })).getByRole("article");
-    expect(within(seat).getByText("Ambassador wanted")).toBeTruthy();
+    expect(screen.queryByText("Ambassador wanted")).toBeNull(); // Uptown has its ambassador (owner, 2026-12-16)
+    expect(screen.getByText(/No one from Upper West Side is listed in the directory yet/)).toBeTruthy();
     cleanup();
+    const uptown = CONSTELLATIONS.find((c) => c.short === "UP")!, status = uptown.status;
+    uptown.status = "Ambassador wanted";
+    try {
+      renderWithQueries(<SlugPage />, [member, [DIR, []], [["events"], []]]);
+      const seat = within(screen.getByRole("list", { name: "Members in Upper West Side" })).getByRole("article");
+      expect(within(seat).getByText("Ambassador wanted")).toBeTruthy();
+    } finally {
+      uptown.status = status;
+      cleanup();
+    }
     withLoaderData(SlugRoute, { hood: astoria });
     renderWithQueries(<SlugPage />, [member, [DIR, [card("Rosa Diaz", "Astoria")]], [["events"], []]]);
     expect(screen.queryByText("Ambassador wanted")).toBeNull();

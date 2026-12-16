@@ -352,7 +352,7 @@ describe("AppFooter", () => {
 
   it("links the constellations line and gives the club's email", () => {
     render(<AppFooter />);
-    expect(screen.getByRole("link", { name: "North Brooklyn · Western Queens · Brownstone Brooklyn · Uptown Manhattan · Downtown Manhattan" }).getAttribute("href")).toBe("/constellations");
+    expect(screen.getByRole("link", { name: "North Brooklyn Women Collective · Western Queens Women’s Collective · Brownstone Brooklyn Women’s Collective · Uptown Manhattan Women’s Collective · Downtown Manhattan Women’s Collective" }).getAttribute("href")).toBe("/constellations");
     expect(screen.getByRole("link", { name: "info@thewomenscollective.club" }).getAttribute("href")).toBe("mailto:info@thewomenscollective.club");
   });
 

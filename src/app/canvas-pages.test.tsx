@@ -50,7 +50,7 @@ describe("/constellations", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Five Constellations");
     const bands = [...main().querySelectorAll("details.twc-cband")];
     expect(bands.map((b) => b.querySelector(".twc-cband__name")!.textContent)).toEqual(
-      ["North Brooklyn", "Western Queens", "Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"]);
+      ["North Brooklyn Women Collective", "Western Queens Women’s Collective", "Brownstone Brooklyn Women’s Collective", "Uptown Manhattan Women’s Collective", "Downtown Manhattan Women’s Collective"]);
     // The index and short code ("Nº1NB") are drawn, never read out as letters before the band's name (PUB-14).
     for (const b of bands) expect(b.querySelector(".twc-cband__no")!.getAttribute("aria-hidden")).toBe("true");
     const nb = within(bands[0] as HTMLElement);
@@ -69,13 +69,48 @@ describe("/constellations", () => {
 
   it("with no roster draws open seats only where a constellation isn't live, and names nobody", () => {
     show(Constellations);
-    expect(main().querySelectorAll(".twc-pf-card.is-open")).toHaveLength(6);
+    expect(main().querySelectorAll(".twc-pf-card.is-open")).toHaveLength(4); // two ambassadors, then a programs lead each
     expect(main().querySelector(".twc-pf-card:not(.is-open)")).toBeNull();
     expect(main().querySelector("img[src^='/media/roster/']")).toBeNull();
     const charts = [...main().querySelectorAll("svg.twc-starchart")];
     expect(charts.map((s) => s.querySelectorAll(".sc-mem").length)).toEqual([0, 0, 0, 0, 0]);
-    expect(charts.map((s) => s.querySelectorAll(".sc-open").length)).toEqual([0, 0, 5, 5, 5]);
+    expect(charts.map((s) => s.querySelectorAll(".sc-open").length)).toEqual([0, 0, 10, 5, 5]);
     expect(charts.some((s) => /\d+ members?/.test(s.textContent ?? ""))).toBe(false);
+  });
+
+  it("names the two Manhattan constellations as led and launching, and no one by name", () => {
+    show(Constellations);
+    const bands = [...main().querySelectorAll("details.twc-cband")];
+    expect(bands.slice(3).map((b) => [b.querySelector(".twc-cband__st")!.textContent, b.querySelector("p.body")!.textContent])).toEqual([
+      ["Launching", "Led by its own ambassador. The first Uptown events are being planned now."],
+      ["Launching", "Led by its own ambassador. The first Downtown events are being planned now."]]);
+    for (const b of bands.slice(3)) {
+      expect(b.querySelector(".twc-cband__facts")!.textContent).toBe("StatusLaunchingLed byIts own ambassador · Programs lead seat open★ Neighborhood ✦ Member ☆ Open seat");
+      expect(b.textContent).not.toMatch(/ambassador wanted|looking for/i);
+    }
+  });
+
+  it("a member's card has her own line and a link to her page when the server sent them; the row ends with More members", () => {
+    show(Constellations, { leads: {}, members: [{ ...ROSTER.members[1], line: "Hand-thrown tableware.", profile: "cleo-sample-12" }, ROSTER.members[2]] });
+    const [nb, wq, sb] = [...main().querySelectorAll<HTMLElement>("details.twc-cband")];
+    expect(within(nb).getByText("Hand-thrown tableware.")).toBeTruthy();
+    expect(within(nb).getByRole("link", { name: /^View profile of Cleo Sample/ }).getAttribute("href")).toBe("/members/cleo-sample-12");
+    expect(within(wq).queryByRole("link", { name: /View profile/ })).toBeNull();
+    const last = (b: HTMLElement) => [...b.querySelectorAll(".twc-pf-card")].at(-1)!.textContent;
+    expect(last(nb)).toBe("Moremembers++More North Brooklyn members are joining. Profiles are added as they finish their headshots.Coming soon");
+    expect(last(wq)).toMatch(/^Moremembers/);
+    expect(sb.textContent).not.toMatch(/Moremembers/);
+  });
+
+  it("invites a visitor to be listed, and not a signed-in woman; it shows no directory", () => {
+    show(Constellations);
+    const invite = screen.getByRole("region", { name: "Want to be listed in the Collective Directory?" });
+    expect(invite.textContent).toContain("Apply to join the Collective and introduce your work to women across our neighborhoods.");
+    expect(within(invite).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Apply for membership", "/join"]]);
+    cleanup();
+    const Page = Constellations.options.component as React.ComponentType;
+    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: false, admin: false }], [["roster"], EMPTY]]);
+    expect(screen.queryByText(/Want to be listed/)).toBeNull();
   });
 
   // Owner's request, 2026-11-30: an opened band takes the screen, just under the header; closing it goes back.

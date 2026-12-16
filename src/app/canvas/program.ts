@@ -25,7 +25,7 @@ function constellationOf(e: Pick<CalEvent, "title" | "location" | "mode">) {
   return named(e.title) ?? named(place ?? "") ?? (online ? ("all" as const) : undefined);
 }
 
-// Canvas EV_FIELD; it has no event in the two constellations not yet led, so those take the plain fields left over.
+// Canvas EV_FIELD; it has no event in the two Manhattan constellations, so those take the plain fields left over.
 const FIELD = { NB: "twc-c-ev-mint", WQ: "twc-c-lilac", SB: "twc-c-ev-sky", UP: "twc-c-butter", DT: "twc-c-blush" } as const;
 
 /**
