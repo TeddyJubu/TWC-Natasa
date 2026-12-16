@@ -33,7 +33,7 @@ const TIERS: Tier[] = [
     f: [
       ["Full profile and card in the directory", <><Link to="/account">Fill in your profile</Link> with your work, your links and your answers, and choose what other members see.</>],
       ["Professional headshot included", <>One session a year is on us: <Link to="/account" hash="headshot">ask for it</Link> in your account.</>],
-      ["Your constellation’s directory, chat rooms and feed", <>Find the women near you in the members-only <Link to="/directory">directory</Link>, and talk with them in <Link to="/feed">the news feed</Link>.</>],
+      ["Your constellation’s directory, chat rooms and feed", <>Find the women near you in the members-only <Link to="/directory">directory</Link>, and talk with them in <Link to="/rooms">the chat rooms</Link> and <Link to="/feed">the news feed</Link>.</>],
       ["Monthly Constellation Zoom, complimentary", <>Meet your constellation on Zoom each month, free, and if you’d like to lead one, pick a month and <Link to="/zoom">ask to host</Link>.</>],
       ["Coffee Connections, happy hours and meetups included", <><Link to="/events">Every social</Link> in your constellation is included, you pay only for your drinks, and if you have a space you can <Link to="/events/host">ask to host one</Link>.</>],
       ["One shareable article a month", <>Once a month, publish <Link to="/my-articles" search={{ edit: "new" }}>an article</Link> with its own link to share.</>],
@@ -47,7 +47,7 @@ const TIERS: Tier[] = [
     cta: "Go Business", plan: "business", feat: true,
     f: [
       ["Everything in Member, in every constellation", <>Coffees, happy hours, meetups and Zooms in every constellation, not only your own: <Link to="/events">see what’s on</Link>.</>],
-      ["Citywide directory search and all chat rooms", <>Search <Link to="/directory">the whole directory</Link> by name, business or neighborhood, across all five constellations.</>],
+      ["Citywide directory search and all chat rooms", <>Search <Link to="/directory">the whole directory</Link> by name, business or neighborhood, across all five constellations, and join <Link to="/rooms">the chat rooms</Link> of every one.</>],
       ["Gold ribbon, placed first in search, lead form, profile stats", <>Your card stands out and comes first, members can write to you from your page, and <Link to="/account" hash="leads">your account</Link> keeps their messages and your weekly views.</>],
       ["Quarterly All-Constellation Zoom", <>One Zoom a quarter brings every constellation together; look for its date on <Link to="/calendar">the members’ calendar</Link>.</>],
       ["Two articles a month, plus one newsletter feature each quarter", <>Publish <Link to="/my-articles" search={{ edit: "new" }}>two articles</Link> a month, and once a quarter we feature one in the letter.</>],

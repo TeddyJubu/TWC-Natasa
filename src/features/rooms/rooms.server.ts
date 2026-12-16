@@ -14,7 +14,6 @@ import { bad, isObject, oneOf, str } from "@/server/validate";
 import { conName, type ConId } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
 import { ACTIVE, AUTHOR, author, avatarRule, type AuthorRow, type FeedAuthor } from "@/features/feed/feed.server";
-import { lockedWording } from "@/features/membership/plans";
 import {
   CHANNELS, CHANNEL_IDS, CON_IDS, MAX_DOTS, MAX_MESSAGE, MESSAGES, ONLINE_MS, RECENT_DAYS, isPrivate, type ChannelId,
 } from "./channels";
@@ -33,8 +32,8 @@ export type Rooms = {
   online: boolean;
 };
 export type RoomMessage = { id: number; author: FeedAuthor; body: string; createdAt: string; canDelete: boolean };
-/** A dot: online now (filled), or someone who wrote here lately. `slug` and `image` only as the feed gives an author's. */
-export type RoomPerson = { name: string; image?: string; slug?: string; online: boolean; me?: true };
+/** A dot: online now (filled), or someone who wrote here lately. `slug` only as the feed gives an author's. */
+export type RoomPerson = { name: string; slug?: string; online: boolean; me?: true };
 export type Room = {
   messages: RoomMessage[]; /** Older ones remain. */ earlier: boolean;
   people: RoomPerson[]; /** Dots past MAX_DOTS. */ more: number; online: number;
@@ -53,11 +52,14 @@ function access({ db, actor }: Ctx): Access {
   return { me, admin: isAdmin(db, me), neighborhood, own, cons: may(db, me, "citywideDirectory") ? CON_IDS : own ? [own] : [] };
 }
 
+/** As `lockedWording` words a locked feature, for `LockedWording` to link. */
+const ELSEWHERE = "Chat rooms in other constellations come with Business. Upgrade to Business.";
+
 /** The constellation asked for, when it is one of hers; with none asked, her own (an admin's account may have none: the first). */
 function conFor({ own, cons, admin }: Access, asked: unknown): ConId | null {
   if (asked === undefined || asked === null) return own ?? (admin ? CON_IDS[0] : null);
   const con = oneOf(asked, CON_IDS, "constellation");
-  if (!cons.includes(con)) throw new AccessError(lockedWording("member", "citywideDirectory"), 403, "TIER_LOCKED");
+  if (!cons.includes(con)) throw new AccessError(ELSEWHERE, 403, "TIER_LOCKED");
   return con;
 }
 
@@ -122,8 +124,8 @@ function people(c: Ctx, { me, con, channel }: Place, now: number): Pick<Room, "p
     more: rows.length ? rows[0].total - rows.length : 0,
     online: rows.length ? rows[0].here : 0,
     people: rows.map((r) => {
-      const { name, image, slug } = author(r, avatars);
-      return { name, image, slug, online: r.online === 1, ...(r.author_id === me.id && { me: true as const }) };
+      const { name, slug } = author(r, avatars);
+      return { name, slug, online: r.online === 1, ...(r.author_id === me.id && { me: true as const }) };
     }),
   };
 }

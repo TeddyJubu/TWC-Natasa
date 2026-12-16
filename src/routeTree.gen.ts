@@ -50,6 +50,7 @@ import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedDirectoryRouteImport } from './routes/_authenticated/directory'
 import { Route as AuthenticatedFeedRouteImport } from './routes/_authenticated/feed'
 import { Route as AuthenticatedMyArticlesRouteImport } from './routes/_authenticated/my-articles'
+import { Route as AuthenticatedRoomsRouteImport } from './routes/_authenticated/rooms'
 import { Route as AuthenticatedZoomRouteImport } from './routes/_authenticated/zoom'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiApplicationsRouteImport } from './routes/api/applications'
@@ -312,6 +313,11 @@ const AuthenticatedFeedRoute = AuthenticatedFeedRouteImport.update({
 const AuthenticatedMyArticlesRoute = AuthenticatedMyArticlesRouteImport.update({
   id: '/my-articles',
   path: '/my-articles',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedRoomsRoute = AuthenticatedRoomsRouteImport.update({
+  id: '/rooms',
+  path: '/rooms',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedZoomRoute = AuthenticatedZoomRouteImport.update({
@@ -661,6 +667,7 @@ export interface FileRoutesByFullPath {
   '/directory': typeof AuthenticatedDirectoryRoute
   '/feed': typeof AuthenticatedFeedRoute
   '/my-articles': typeof AuthenticatedMyArticlesRoute
+  '/rooms': typeof AuthenticatedRoomsRoute
   '/zoom': typeof AuthenticatedZoomRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
@@ -761,6 +768,7 @@ export interface FileRoutesByTo {
   '/directory': typeof AuthenticatedDirectoryRoute
   '/feed': typeof AuthenticatedFeedRoute
   '/my-articles': typeof AuthenticatedMyArticlesRoute
+  '/rooms': typeof AuthenticatedRoomsRoute
   '/zoom': typeof AuthenticatedZoomRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
@@ -864,6 +872,7 @@ export interface FileRoutesById {
   '/_authenticated/directory': typeof AuthenticatedDirectoryRoute
   '/_authenticated/feed': typeof AuthenticatedFeedRoute
   '/_authenticated/my-articles': typeof AuthenticatedMyArticlesRoute
+  '/_authenticated/rooms': typeof AuthenticatedRoomsRoute
   '/_authenticated/zoom': typeof AuthenticatedZoomRoute
   '/api/$': typeof ApiSplatRoute
   '/api/applications': typeof ApiApplicationsRoute
@@ -966,6 +975,7 @@ export interface FileRouteTypes {
     | '/directory'
     | '/feed'
     | '/my-articles'
+    | '/rooms'
     | '/zoom'
     | '/api/$'
     | '/api/applications'
@@ -1066,6 +1076,7 @@ export interface FileRouteTypes {
     | '/directory'
     | '/feed'
     | '/my-articles'
+    | '/rooms'
     | '/zoom'
     | '/api/$'
     | '/api/applications'
@@ -1168,6 +1179,7 @@ export interface FileRouteTypes {
     | '/_authenticated/directory'
     | '/_authenticated/feed'
     | '/_authenticated/my-articles'
+    | '/_authenticated/rooms'
     | '/_authenticated/zoom'
     | '/api/$'
     | '/api/applications'
@@ -1603,6 +1615,13 @@ declare module '@tanstack/react-router' {
       path: '/my-articles'
       fullPath: '/my-articles'
       preLoaderRoute: typeof AuthenticatedMyArticlesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/rooms': {
+      id: '/_authenticated/rooms'
+      path: '/rooms'
+      fullPath: '/rooms'
+      preLoaderRoute: typeof AuthenticatedRoomsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/zoom': {
@@ -2059,6 +2078,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDirectoryRoute: typeof AuthenticatedDirectoryRoute
   AuthenticatedFeedRoute: typeof AuthenticatedFeedRoute
   AuthenticatedMyArticlesRoute: typeof AuthenticatedMyArticlesRoute
+  AuthenticatedRoomsRoute: typeof AuthenticatedRoomsRoute
   AuthenticatedZoomRoute: typeof AuthenticatedZoomRoute
   AuthenticatedAccountBillingRoute: typeof AuthenticatedAccountBillingRoute
   AuthenticatedAccountNotificationsRoute: typeof AuthenticatedAccountNotificationsRoute
@@ -2071,6 +2091,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDirectoryRoute: AuthenticatedDirectoryRoute,
   AuthenticatedFeedRoute: AuthenticatedFeedRoute,
   AuthenticatedMyArticlesRoute: AuthenticatedMyArticlesRoute,
+  AuthenticatedRoomsRoute: AuthenticatedRoomsRoute,
   AuthenticatedZoomRoute: AuthenticatedZoomRoute,
   AuthenticatedAccountBillingRoute: AuthenticatedAccountBillingRoute,
   AuthenticatedAccountNotificationsRoute:

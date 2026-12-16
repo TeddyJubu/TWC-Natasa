@@ -296,7 +296,7 @@ export type Answer = { status: number; headers: Headers; body: string };
 
 /** Pages a crawler may fetch only to be told not to index them: never in the sitemap, never disallowed in robots.txt
  * (a Disallow would keep it from ever reading their noindex). Matched with their sub-pages. */
-export const NOINDEX_PATHS = ["/account", "/my-articles", "/directory", "/feed", "/calendar", "/admin", "/guest", "/booking", "/members", "/review", "/spotlight"];
+export const NOINDEX_PATHS = ["/account", "/my-articles", "/directory", "/feed", "/rooms", "/calendar", "/admin", "/guest", "/booking", "/members", "/review", "/spotlight"];
 
 const covers = (path: string) => NOINDEX_PATHS.find((p) => path.toLowerCase() === p || path.toLowerCase().startsWith(`${p}/`));
 const statusIs = (a: Answer, want: number) => (a.status === want ? [] : [`status ${a.status}, want ${want}`]);

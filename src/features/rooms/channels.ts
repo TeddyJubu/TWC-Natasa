@@ -24,6 +24,7 @@ export const channelOf = (id: ChannelId): Channel => CHANNELS.find((c) => c.id =
 export const isPrivate = (id: ChannelId): boolean => channelOf(id).private === true;
 /** The channels a link may name. A Private one never goes in an address, which browsers and servers keep. */
 export const isOpenChannel = (v: unknown): v is ChannelId => CHANNELS.some((c) => c.id === v && !("private" in c));
+export const OPEN_CHANNELS = CHANNELS.filter((c) => !isPrivate(c.id));
 
 /** The five constellations, by id (constellations.ts has their names; rooms.test.ts holds the two together). */
 export const CON_IDS = ["nb", "wq", "sb", "uptown", "downtown"] as const satisfies readonly ConId[];
