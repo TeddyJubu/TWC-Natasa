@@ -1,5 +1,6 @@
 // Account-only pieces; the shared kit is src/app/layout/app-ui.tsx (DESIGN.md "Internal tools").
-import { Empty, TextLink } from "@/ui";
+import * as React from "react";
+import { Empty, Row, Section, TextLink } from "@/ui";
 
 /** What a declined account reads where members' things would be: the plain answer, no promise, and who to ask. */
 export function DeclinedSlot() {
@@ -10,18 +11,51 @@ export function DeclinedSlot() {
   );
 }
 
+/** The one way to apply from a locked slot: plain /join, as every join link is (AGENTS.md). */
+export const ApplyLink = () => <TextLink look="tool" to="/join">Haven’t applied yet? Start your application</TextLink>;
+
 /**
- * Card body before approval: gatherings, headshots and introductions open once she is welcomed in. The /join link
- * shows only to someone who hasn't applied; a pending applicant already has, and a declined one gets DeclinedSlot.
+ * A part that waits on approval (DESIGN.md "Locked features"): its own line, "{Feature} unlocks once you’re welcomed
+ * in." (`welcomedInWording`, or `lockedWording("none", …)` where the feature has one), then a fact as its own line when
+ * there is one. The /join link shows only to someone who hasn't applied; a pending applicant already has, and a
+ * declined one gets DeclinedSlot.
  */
-export function Locked({ applied, declined }: { applied: boolean; declined: boolean }) {
+export function Locked({ applied, declined, line, children }: { applied: boolean; declined: boolean; line: string; children?: React.ReactNode }) {
   if (declined) return <DeclinedSlot />;
   return (
-    <Empty
-      icon="shield-check" title="Unlocks once you’re welcomed in"
-      action={!applied && <TextLink look="tool" to="/join">Haven’t applied yet? Start your application</TextLink>}
-    >
-      Members see events, headshot booking, and personal introductions here.
+    <Empty icon="shield-check" title={line} action={!applied && <ApplyLink />}>
+      {children}
     </Empty>
+  );
+}
+
+/**
+ * What membership opens on /account, one line each, in the order the cards stand once she's in. `id` is the card's own,
+ * so the account menu's link to it (#weekly, #events…) lands on its line while the card isn't drawn.
+ */
+const UNLOCKS: readonly { id: string; name: string; line: string }[] = [
+  { id: "weekly", name: "This week’s question", line: "A new question every Monday. Your answer shows on your profile and in the feed." },
+  { id: "market", name: "Your market", line: "Things to sell, swap or give away, and offers just for members." },
+  { id: "headshot", name: "Headshot session", line: "Ask for a date for your portrait, professionally done." },
+  { id: "events", name: "Events", line: "Save your seat at what’s coming up." },
+  { id: "calendar-feed", name: "Members’ calendar", line: "Our events in your own calendar app." },
+  { id: "introductions", name: "Introductions", line: "Neighbors from your constellation, introduced to you." },
+  { id: "guestbook", name: "Guestbook", line: "Notes other members leave on your page, shown once you approve them." },
+];
+
+/**
+ * Before approval, one panel in place of the seven members' cards (owner's decision, 2026-12-16: "one panel"): what
+ * each one is, on hairline rows, and a single way to apply when she has no application. A pending applicant reads that
+ * her application is being reviewed instead, the fact her Membership card already states.
+ */
+export function UnlocksPanel({ applied }: { applied: boolean }) {
+  return (
+    <Section
+      id="unlocks" rows title="Unlocks once you’re welcomed in"
+      subtitle={applied ? "Your application is being reviewed. These open on your page the day you’re welcomed in." : "Membership opens these on your page."}
+    >
+      {UNLOCKS.map((u) => <Row key={u.id} id={u.id} label={u.name}>{u.line}</Row>)}
+      {!applied && <p className="pt-4"><ApplyLink /></p>}
+    </Section>
   );
 }

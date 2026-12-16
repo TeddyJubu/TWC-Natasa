@@ -201,7 +201,8 @@ export function MembershipCard({ profile, applied }: { profile: Profile; applied
           <dd>
             {approved
               ? <>Approved <Chip tone="ok" look="tag" className="ml-1.5">Verified</Chip></>
-              : declined ? "Your application wasn’t approved" : applied ? "Your application is being reviewed" : "You haven’t applied yet"}
+              : declined ? "Your application wasn’t approved" : applied ? "Your application is being reviewed"
+              : <>You haven’t applied yet. <TextLink to="/join">Start your application</TextLink></>}
           </dd>
         </div>
         <div className="air-mrow">

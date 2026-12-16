@@ -2,15 +2,15 @@
 // each one's Zoom, and the way to ask to host. Apart from the events at /calendar, which are Cal's. Members whose tier
 // may host and admins only (the server decides); anyone else signed in reads why instead, with her own standing requests
 // when her plan no longer has it.
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
-import { ring } from "@/app/layout/app-classes";
 import { InlineError } from "@/app/layout/app-ui";
 import { AirShell } from "@/features/account/AirShell";
+import { Locked } from "@/features/account/shared";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
+import { welcomedInWording } from "@/features/membership/plans";
 import { CalendarTabs } from "@/features/zoom/CalendarTabs";
 import { MyZooms, ZoomCalendar } from "@/features/zoom/ZoomCalendar";
 import { zoomCalendarQuery } from "@/features/zoom/queries";
@@ -49,12 +49,8 @@ function ZoomPage() {
           <section className="air-sec">
             <CalendarTabs page="/zoom" />
             {viewer.isSuccess && !member ? (
-              viewer.data.declined ? (
-                <div className="twc-notice text-sm">
-                  <p>The Zoom calendar is for members, and your application wasn’t approved.</p>
-                  <Link to="/contact" className={cn("air-link self-start", ring)}>Have a question? Contact us</Link>
-                </div>
-              ) : <p className="twc-notice text-sm">The Zoom calendar is for members. It unlocks once you’re welcomed in.</p>
+              // The one locked slot, with /join only when she has no application (UX audit LCK-01).
+              <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={welcomedInWording("The Zoom calendar")} />
             ) : viewer.isError || (months.isError && !months.data) ? (
                 <InlineError message="We couldn’t load the Zoom calendar right now." onRetry={() => (viewer.isError ? viewer.refetch() : months.refetch())} />
               ) : !months.data ? <p role="status" className="text-sm text-app-muted">Loading the Zoom calendar…</p>

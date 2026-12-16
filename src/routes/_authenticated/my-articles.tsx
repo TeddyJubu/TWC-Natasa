@@ -9,6 +9,8 @@ import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { AirShell } from "@/features/account/AirShell";
 import { errorMessage } from "@/features/account/helpers";
+import { Locked } from "@/features/account/shared";
+import { lockedWording } from "@/features/membership/plans";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { FORMAT_HELP } from "@/features/articles/ArticleBody";
 import { MAX_BODY, MAX_TITLE, type MyArticles } from "@/features/articles/format";
@@ -61,7 +63,7 @@ function MyArticlesPage() {
           <section className="air-sec flex flex-col gap-8">
             {viewer.isPending || (member && mine.isPending) ? <Loading />
               : viewer.isError ? <LoadError message="We couldn’t check your membership right now." onRetry={() => viewer.refetch()} />
-              : !member ? <p>Articles are for members. They open once you’re welcomed in.</p>
+              : !member ? <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={lockedWording("none", "articles")} />
               : mine.isError ? <LoadError message="We couldn’t load your articles right now." onRetry={() => mine.refetch()} />
               : edit && edit !== "new" && !editing ? <p>That article isn’t there. <TextLink to="/my-articles">Back to my articles</TextLink></p>
               : edit ? <Editor key={edit} article={editing ?? undefined} onDone={() => open()} onClose={() => open()} />

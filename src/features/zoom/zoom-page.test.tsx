@@ -133,7 +133,7 @@ describe("/zoom", () => {
 
   it("tells a pending member and a guest why instead, and asks nothing for the first", async () => {
     open({ viewer: { signedIn: true, member: false, admin: false }, months: null });
-    expect(screen.getByText(/unlocks once you’re welcomed in/)).toBeTruthy();
+    expect(screen.getByText("The Zoom calendar unlocks once you’re welcomed in.")).toBeTruthy();
     expect(fake.calls).toEqual([]);
     cleanup();
     fake.results = [locked(), []];
@@ -240,5 +240,14 @@ describe("/admin/zoom", () => {
     expect(ana.getByRole("button", { name: /Save the day/ })).toBeTruthy();
     const cora = within(screen.getByRole("article", { name: "Cora, November 2026" }));
     expect(cora.getAllByRole("button").map((b) => b.textContent)).toEqual(["Decline"]);
+  });
+  // UX audit LCK-01: the locked line carries the next step only for an account with no application.
+  it.each([[false, true], [true, false]] as const)("before approval, hasApplication %s: /join shown %s", (hasApplication, link) => {
+    renderWithQueries(<Page />, [
+      [["viewer"], { signedIn: true, member: false, admin: false, declined: false }],
+      [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined, hasApplication }],
+    ]);
+    expect(screen.getByText("The Zoom calendar unlocks once you’re welcomed in.")).toBeTruthy();
+    expect(!!screen.queryByRole("link", { name: /start your application/i })).toBe(link);
   });
 });
