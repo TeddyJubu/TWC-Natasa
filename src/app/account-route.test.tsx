@@ -515,12 +515,16 @@ describe("/account", () => {
       expect(sheet.getByText("nº 40")).toBeTruthy();
       expect(sheet.getByText("nº 41")).toBeTruthy();
       expect(sheet.getAllByRole("button").map((b) => b.getAttribute("aria-pressed"))).toEqual([null, null]);
+      // Each is named by her name as it shows, never an aria-label over it (axe label-content-name-mismatch).
+      expect(sheet.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([null, null]);
+      expect(sheet.getByRole("button", { name: "Lena Ortiz", description: "Maker · Astoria" })).toBeTruthy();
+      expect(sheet.getByRole("button", { name: "Mei Chen", description: "Maker · Astoria" })).toBeTruthy();
     });
 
     it("open a card into a dialog with that member's bio", () => {
       renderAccount({}, [{ ...card("Lena Ortiz", 40), bio: "Lena paints murals." }, card("Mei Chen", 41)]);
       expect(screen.queryByRole("dialog")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "View Lena Ortiz’s profile" }));
+      fireEvent.click(screen.getByRole("button", { name: "Lena Ortiz" }));
       const dialog = screen.getByRole("dialog", { name: "Lena Ortiz, member profile" });
       expect(within(dialog).getByText("Lena paints murals.")).toBeTruthy();
       fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
@@ -1551,7 +1555,7 @@ describe("/account", () => {
       expect(rows.className).toMatch(/\bmax-w-3xl\b/);
       expect(within(rows as HTMLElement).getByText("Password")).toBeTruthy();
       fireEvent.click(settings().getByRole("button", { name: "Delete my account" }));
-      for (const p of within(rows as HTMLElement).getByRole("form", { name: "Delete your account?" }).querySelectorAll("p")) expect(p.className).toMatch(/\bmax-w-prose\b/);
+      for (const p of within(rows as HTMLElement).getByRole("form", { name: "Delete your account?" }).querySelectorAll("p")) expect(p.className).toMatch(/\bmax-w-\[58ch\]/);
       fireEvent.click(settings().getByRole("button", { name: "Cancel" }));
       expect(settings().getByRole("button", { name: "Delete my account" })).toBeTruthy();
     });

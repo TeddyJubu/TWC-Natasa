@@ -52,7 +52,9 @@ function MyArticlesPage() {
         page="/feed" admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={name} avatar={own?.avatarUrl}
         catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}
       >
-        <main id="main" tabIndex={-1} className="outline-none">
+        {/* A screen tall, as /feed and the member frame are, so the footer is never in view while "Loading…" gives way to
+            the locked slot or the page (UX audit NEW-2: the footer moved, CLS up to 0.10 on a phone). */}
+        <main id="main" tabIndex={-1} className="min-h-svh outline-none">
           <section className="twc-phd">
             <div>
               <span className="twc-eyebrow">Members · Articles</span>

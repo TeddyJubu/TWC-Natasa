@@ -24,8 +24,8 @@ function GroupRow({ g }: { g: GroupView }) {
     <div className="air-mrow air-notify flex flex-wrap items-start justify-between gap-3" data-required={g.required ? "" : undefined}>
       <div className="air-notify-txt flex min-w-0 flex-1 flex-col gap-1">
         <span id={id} className="font-semibold text-ink">{g.label}</span>
-        <span className="text-sm font-normal text-app-muted">{g.about}</span>
-        {g.required && <span className="text-sm font-normal text-app-muted">{g.required}</span>}
+        <span className="max-w-[65ch] text-sm font-normal text-app-muted">{g.about}</span>
+        {g.required && <span className="max-w-[65ch] text-sm font-normal text-app-muted">{g.required}</span>}
         <FieldError>{set.isError && errorMessage(set.error)}</FieldError>
         <FieldError>{bell.isError && errorMessage(bell.error)}</FieldError>
       </div>
@@ -77,7 +77,7 @@ function Prefs({ v }: { v: NotificationsView }) {
     <div className="flex flex-col gap-8">
       <section aria-labelledby="notify-member" className="flex flex-col gap-3">
         <h2 id="notify-member" className="air-lbl">Emails and the bell</h2>
-        {!v.member && <p>Until you’re a member, we send you only what’s needed for your account and your application.</p>}
+        {!v.member && <p className="max-w-[65ch]">Until you’re a member, we send you only what’s needed for your account and your application.</p>}
         <div className="air-rule">{v.groups.map((g) => <GroupRow key={g.group} g={g} />)}</div>
         {v.member && <MondayEmail />}
       </section>
@@ -85,7 +85,7 @@ function Prefs({ v }: { v: NotificationsView }) {
       {v.admin && (
         <section aria-labelledby="notify-admin" className="flex flex-col gap-3">
           <h2 id="notify-admin" className="air-lbl">As an admin</h2>
-          <p>{v.admin.clubInbox
+          <p className="max-w-[65ch]">{v.admin.clubInbox
             ? "The club inbox gets every admin alert. These are your own copies, off unless you turn them on."
             : "No club inbox is set, so every admin gets these. Money and system alerts can’t be turned off."}</p>
           <div className="air-rule">{v.admin.groups.map((g) => <GroupRow key={g.group} g={g} />)}</div>
@@ -93,7 +93,7 @@ function Prefs({ v }: { v: NotificationsView }) {
       )}
       <section aria-labelledby="notify-newsletter" className="flex flex-col gap-3">
         <h2 id="notify-newsletter" className="air-lbl">Newsletter</h2>
-        <p>{NEWSLETTER[v.newsletter]}</p>
+        <p className="max-w-[65ch]">{NEWSLETTER[v.newsletter]}</p>
       </section>
     </div>
   );

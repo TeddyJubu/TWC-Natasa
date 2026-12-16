@@ -31,7 +31,7 @@ export function IntroductionsSection({
           ) : intros.length > 0 && (
             // The strip has no ground of its own, so one introduction is one card, never a lone card in an empty panel.
             <div className="air-sheet air-sheet--strip">
-              {intros.map((m) => <Stamp key={m.id} member={m} label={`View ${m.name}’s profile`} onClick={() => onOpen(m)} />)}
+              {intros.map((m) => <Stamp key={m.id} member={m} onClick={() => onOpen(m)} />)}
             </div>
           )}
         </>

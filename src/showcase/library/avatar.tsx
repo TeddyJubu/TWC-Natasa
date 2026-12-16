@@ -24,7 +24,7 @@ const entry: Entry = {
         <State name="photo that fails"><Avatar size="xl" name="Bo Li" src="/missing.webp" /></State>
       </Stage>
       <Stage title="Stamp" on="app">
-        <div className="air-sheet w-full">{people.map((m) => <Stamp key={m.id} member={m} label={`View ${m.name}’s profile`} />)}</div>
+        <div className="air-sheet w-full">{people.map((m) => <Stamp key={m.id} member={m} />)}</div>
       </Stage>
       <Stage title="Portrait" on="app">
         <State name="photo"><Portrait name="Ada Example" src={face} className="w-28" /></State>

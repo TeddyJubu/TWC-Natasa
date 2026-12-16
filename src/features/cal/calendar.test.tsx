@@ -81,6 +81,18 @@ describe("MonthCalendar", () => {
     expect(document.activeElement?.id).toBe("calendar-day");
   });
 
+  // UX audit NEW-2 (axe label-content-name-mismatch, WCAG 2.5.3): an aria-label over the cell hid the chips' words and the
+  // day's number from its name, and a one-event day carried a hidden "+0 more".
+  it("names each day by what it shows, the date and its count in words, never an aria-label over them", () => {
+    const at = (d: number, h: number) => `2026-12-${String(d).padStart(2, "0")}T${h}:00:00.000Z`;
+    renderWithQueries(<Harness events={[event("one", at(7, 15), "UTC", "Supper club"), ...[15, 16, 17].map((h) => event(`busy${h}`, at(10, h), "UTC", `Talk ${h}`))]} />);
+    for (const c of document.querySelectorAll('[role="gridcell"]')) expect(c.hasAttribute("aria-label")).toBe(false);
+    expect(screen.getByRole("gridcell", { name: /^Monday, December 7, 1 event\b.*3:00 PM Supper club/ })).toBe(cell("2026-12-07"));
+    expect(cell("2026-12-07").textContent).not.toMatch(/more/);
+    expect(screen.getByRole("gridcell", { name: /^Thursday, December 10, 3 events\b.*Talk 15.*Talk 16.*\+1 more on Thursday, December 10$/ })).toBe(cell("2026-12-10"));
+    expect(screen.getByRole("gridcell", { name: "Friday, December 11" })).toBe(cell("2026-12-11"));
+  });
+
   it("moves prev, next and back to Today", () => {
     renderWithQueries(<Harness events={[]} />);
     // The arrows are 44px wide, not just tall (SYE-76, ui/button.css).
