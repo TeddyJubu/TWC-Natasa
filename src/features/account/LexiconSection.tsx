@@ -3,6 +3,7 @@
 // three answers her card's back shows, and her profile star. One draft; Save sends only what changed. What anyone
 // else reads of it is the server's to decide (lexicon.server.ts).
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Checkbox, Counter, Disclosure, Empty, Input, LineField, QueryGate, Radio, SaveBar, Section, Select, Textarea, TextButton } from "@/ui";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
@@ -11,7 +12,7 @@ import type { Profile } from "@/features/members/queries";
 import { ownLexiconQuery, useSaveLexicon } from "@/features/lexicon/queries";
 import {
   CHOICES, LIMITS, PROMPTS, PROMPT_ORDER, REQUIRED_PROMPTS, STAR_POINTS, TABS, VISIBILITIES, VISIBILITY_LABELS,
-  type AnswerValue, type Choice, type OwnLexicon, type Place, type PromptId, type StarPoint, type TabId, type Visibility,
+  type AnswerValue, type Choice, type LexiconPatch, type OwnLexicon, type Place, type PromptId, type StarPoint, type TabId, type Visibility,
 } from "@/features/lexicon/prompts";
 import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
 import { isHelpPrompt } from "@/features/lexicon-ai/help";
@@ -38,6 +39,33 @@ const STAR_LABELS: Record<StarPoint, string> = {
   favorites: "Favorites: 3 answers", looking: "Looking for",
 };
 
+/**
+ * Where focus lands when Save or Discard takes the bar's buttons away (ACC-07): the first control she changed, in the
+ * page's order, that can take focus (not in a folded tab), else the lexicon's heading; never the page's body, and never
+ * a field a long way from where she was typing. A changed answer lands on its prompt's first control (an answer is one
+ * value, title and author together); a changed "Show on my card" on its box, else (gone with its answer) on the answer.
+ */
+function changedFieldLanding(changes: LexiconPatch, picks: PromptId[]): () => HTMLElement | null {
+  const groups: string[][] = [
+    ...(changes.currently === undefined ? [] : [[fid("currently")]]),
+    ...Object.keys(changes.answers ?? {}).map((id) => [fid(id)]),
+    ...picks.map((id) => [fid(`${id}-pick`), fid(id)]),
+    ...Object.keys(changes.visibility ?? {}).map((t) => [fid(`vis-${t}`)]),
+  ];
+  return () => {
+    const form = document.getElementById(FORM);
+    const usable = (el: HTMLElement | null | undefined) => !!el && !el.closest("details:not([open])") && !(el as HTMLInputElement).disabled;
+    const found = groups
+      .map((ids) => ids.map((id) => form?.querySelector<HTMLElement>(`#${id}, [name="${id}"]`)).find(usable))
+      .filter((el): el is HTMLElement => !!el)
+      .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+    if (found[0]) return found[0];
+    const heading = document.querySelector<HTMLElement>("#lexicon h2");
+    if (heading && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+    return heading;
+  };
+}
+
 export function LexiconSection({ userId, profile, avatar }: { userId: string; profile: Profile; avatar?: string }) {
   const state = useQuery(ownLexiconQuery(userId));
   return (
@@ -58,15 +86,25 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
     setBase(saved);
     setDraft((d) => rebaseDraft(base, saved, d));
   }
-  const [done, setDone] = React.useState(false);
+  // "Saved." stays up for a moment after a save, then the bar leaves.
+  const [done, setDoneState] = React.useState(false);
+  const doneFlash = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => { if (doneFlash.current) clearTimeout(doneFlash.current); }, []);
+  const setDone = (on: boolean) => {
+    if (doneFlash.current) clearTimeout(doneFlash.current);
+    setDoneState(on);
+    if (on) doneFlash.current = setTimeout(() => setDoneState(false), 2500);
+  };
   const save = useSaveLexicon(userId);
   const changes = lexiconChanges(saved, draft);
   const dirty = Object.keys(changes).length > 0;
   useUnsavedGuard(dirty, "your lexicon");
   const land = useFocusLanding();
-  const savedNote = React.useRef<HTMLParagraphElement>(null);
-  // Like the profile's save bar, this one is there only while there is something to say.
+  // Like the profile's save bar, this one floats at the window's foot only while there is something to say (ACC-06).
   const open = dirty || save.isPending || save.isError;
+  const landing = () => changedFieldLanding(changes, [
+    ...draft.cardPrompts.filter((p) => !saved.cardPrompts.includes(p)), ...saved.cardPrompts.filter((p) => !draft.cardPrompts.includes(p)),
+  ]);
 
   const setAnswer = (id: PromptId, v: AnswerValue | undefined) => {
     setDone(false);
@@ -76,10 +114,18 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
     setDone(false);
     setDraft((d) => ({ ...d, cardPrompts: d.cardPrompts.includes(id) ? d.cardPrompts.filter((p) => p !== id) : [...d.cardPrompts, id] }));
   };
+  // The saved answers are drawn back first, so where focus lands is picked from the page as it will be: a box the reset
+  // turns off (three picks again) is never chosen, even when the click left focus on the body (Safari).
+  function discard() {
+    const after = landing();
+    flushSync(() => { save.reset(); setDraft(saved); });
+    land(after);
+  }
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!dirty) return;
-    save.mutate(changes, { onSuccess: (next) => { land(() => savedNote.current); setDraft(next); setDone(true); } });
+    const after = landing();
+    save.mutate(changes, { onSuccess: (next) => { land(after); setDraft(next); setDone(true); } });
   }
 
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
@@ -171,20 +217,18 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
       </div>
 
       </fieldset>
-      {(open || done) && (
-        <SaveBar
-          place="end" statusRef={savedNote} error={save.isError && errorMessage(save.error)}
-          state={save.isPending ? "saving" : save.isError ? "failed" : dirty ? "dirty" : "saved"}
-          status={save.isPending ? "Saving…" : dirty ? "Unsaved changes" : done ? "Saved." : undefined}
-        >
-          {dirty && (
-            <Button variant="outline" size="compact" onClick={() => { land(() => document.querySelector<HTMLElement>(`#${FORM} details:last-of-type > summary`)); save.reset(); setDraft(saved); }}>
-              Discard
-            </Button>
-          )}
-          {open && <Button type="submit" disabled={!dirty} busy={save.isPending} busyLabel="Saving…">Save lexicon</Button>}
-        </SaveBar>
-      )}
+      <SaveBar
+        place="float" error={save.isError && errorMessage(save.error)}
+        state={save.isPending ? "saving" : save.isError ? "failed" : dirty ? "dirty" : done ? "saved" : "rest"}
+        status={save.isPending ? "Saving…" : dirty ? "Unsaved lexicon changes" : done ? "Saved." : ""}
+      >
+        {dirty && (
+          <Button variant="outline" size="compact" onClick={discard}>
+            Discard<span className="sr-only"> lexicon changes</span>
+          </Button>
+        )}
+        {open && <Button type="submit" disabled={!dirty} busy={save.isPending} busyLabel="Saving…">Save lexicon</Button>}
+      </SaveBar>
     </form>
   );
 }
@@ -305,7 +349,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
         : <label htmlFor={fid(id)} className="air-lbl">{label}</label>}
       {body}
       {onPick && (answered || picked) && id !== "looking_for" && v.kind !== "link" && (
-        <Checkbox compact checked={picked} disabled={!picked && !canPick} onChange={onPick} label={`Show on my card${!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}`} />
+        <Checkbox compact checked={picked} id={fid(`${id}-pick`)} disabled={!picked && !canPick} onChange={onPick} label={`Show on my card${!picked && !canPick ? ` (up to ${LIMITS.cardAnswers})` : ""}`} />
       )}
     </div>
   );

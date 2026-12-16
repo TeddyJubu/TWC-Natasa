@@ -71,7 +71,7 @@ export function AccountHeader({ userId, profile, avatar, onPreview, applied }: {
           <Flag>{approved ? "Verified member" : declined ? "Application not approved" : applied ? "Application under review" : "No application yet"}</Flag>
           {/* A declined account has no card to show anyone, so nothing to preview. */}
           {!declined && (
-            <Button variant="outline" size="compact" onClick={onPreview}>
+            <Button variant="outline" size="compact" onClick={onPreview} data-card-opener>
               View directory card <Icon name="arrow-right" />
             </Button>
           )}

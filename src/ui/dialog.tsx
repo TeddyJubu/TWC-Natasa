@@ -47,6 +47,8 @@ export type DialogShellProps<P = unknown> = {
   dismissible?: boolean;
   onDismissAttempt?: () => void;
   initialFocus?: React.ComponentProps<typeof PlainContent>["initialFocus"];
+  /** Where focus goes as it closes, when that isn't back to what had it before (that control may have gone meanwhile). */
+  finalFocus?: React.ComponentProps<typeof PlainContent>["finalFocus"];
   /** Where it is put in the page: out of a form it would nest another in. */
   container?: Element | null;
   ref?: React.Ref<HTMLDivElement>;
@@ -57,7 +59,7 @@ export type DialogShellProps<P = unknown> = {
 
 /** The sheet itself: where it sits, its edge, the dimmed page and how it comes and goes. `Dialog` fills it. */
 export function DialogShell<P = unknown>({
-  open = true, onClose, size = "md", alert = false, label, closeOnOutsidePress, dismissible, onDismissAttempt, initialFocus, container, ref, controller, children,
+  open = true, onClose, size = "md", alert = false, label, closeOnOutsidePress, dismissible, onDismissAttempt, initialFocus, finalFocus, container, ref, controller, children,
 }: DialogShellProps<P>) {
   const presence = React.useContext(Presence);
   const shown = open && (presence?.open ?? true);
@@ -75,7 +77,7 @@ export function DialogShell<P = unknown>({
       </Presence.Provider></Alert.Provider>
     );
   };
-  const content = { ref, initialFocus, "aria-label": label, className: cn("ui-dialog", `ui-dialog--${size}`) };
+  const content = { ref, initialFocus, finalFocus, "aria-label": label, className: cn("ui-dialog", `ui-dialog--${size}`) };
   return alert
     ? <AlertRoot {...root} {...(controller ? { controller } : { open: shown })}><AlertContent {...content}>{fill}</AlertContent></AlertRoot>
     : <DialogRoot {...root} open={shown} closeOnOutsidePress={closeOnOutsidePress}><PlainContent {...content}>{fill}</PlainContent></DialogRoot>;

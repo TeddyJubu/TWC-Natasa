@@ -16,10 +16,13 @@
 .ui-save-mark > span { display: grid; place-items: center; animation: ui-mark-in var(--ui-dur) var(--ui-spring); }
 .ui-save-mark svg { width: 12px; height: 12px; }
 
-/* float: out of sight (and inert) until there is something to save, then it rises into place. */
+/* float: out of sight (and inert) until there is something to save, then it rises into place. It hides by its own
+   data-away, never by the inert attribute, which a dialog over the page sets too. Two open at once stack: each is lifted
+   by the ones after it in the page (--ui-float-below, from save-bar.tsx). */
+.ui-savebar-strip { bottom: calc(12px + var(--ui-float-below, 0px)); }
 .app-savebar { transition: opacity var(--ui-dur) var(--ui-ease), translate var(--ui-dur) var(--ui-ease), visibility var(--ui-dur); }
-.app-savebar[inert] { visibility: hidden; opacity: 0; translate: 0 12px; transition-duration: var(--ui-dur-fast); transition-timing-function: var(--ui-ease-exit); }
-html:has(.app-savebar:not([inert])) { scroll-padding-bottom: var(--twc-savebar-h, 96px); }
+.app-savebar[data-away] { visibility: hidden; opacity: 0; translate: 0 12px; transition-duration: var(--ui-dur-fast); transition-timing-function: var(--ui-ease-exit); }
+html:has(.app-savebar:not([data-away])) { scroll-padding-bottom: var(--twc-savebar-h, 96px); }
 
 /* foot: it sticks to the window's foot from lg. Below lg, where a form is long and the screen short, it rests at the form's
    end and floats, clear of the foot by its shadow, only while it has something to say. */
@@ -43,11 +46,11 @@ html:has(.air-formbar[data-floats]) { scroll-padding-bottom: var(--twc-savebar-h
   .ui-savebar__acts { gap: 8px; }
   .ui-savebar__acts:has(.twc-btn ~ .twc-btn, .twc-link ~ .twc-btn) { flex: 1 1 100%; }
   .ui-savebar__acts:has(.twc-btn ~ .twc-btn, .twc-link ~ .twc-btn) .twc-btn { flex: 1 1 auto; padding-inline: 10px; }
-  .app-savebar[inert] { position: absolute; inset: auto 0 0; }
+  .app-savebar[data-away] { position: absolute; inset: auto 0 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-savebar, .app-savebar[inert] { translate: none; transition: opacity var(--ui-dur-press) linear, visibility var(--ui-dur-press); }
+  .app-savebar, .app-savebar[data-away] { translate: none; transition: opacity var(--ui-dur-press) linear, visibility var(--ui-dur-press); }
   .air-formbar, .ui-save-mark { transition: none; }
   .ui-save-mark > span, .ui-savebar__error, .ui-savebar--end { animation: none; }
 }

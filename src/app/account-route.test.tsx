@@ -113,7 +113,7 @@ const save = () => button(/save changes/i);
 /** The save bar holds no buttons until something changed. */
 const noSave = () => screen.queryByRole("button", { name: /save changes/i }) === null;
 /** The save bar's own words (other parts of the page have theirs: a loading line, a field's counter, "Password changed"). */
-const status = () => within(document.querySelector(".app-savebar")!.parentElement!).getByRole("status").textContent;
+const status = () => within(document.getElementById("account-profile")!.closest(".ui-savebar-strip") as HTMLElement).getByRole("status").textContent;
 const editDirectoryCard = () => fireEvent.click(button("Edit directory card"));
 
 describe("/account", () => {
@@ -612,15 +612,212 @@ describe("/account", () => {
     });
   });
 
-  describe("card preview before approval", () => {
-    it("says her card is drawn once she's welcomed in, instead of waiting on a card she doesn't have yet", () => {
+  describe("card preview before approval: her draft card (ACC-04, owner's decision, 2026-12-16)", () => {
+    const pending = { status: "pending" as const, catalogue_number: null };
+    const draftDialog = () => screen.getByRole("dialog", { name: "Your draft directory card" });
+
+    it("Preview draws her draft card from her unsaved facts: name, role · business, neighborhood, initials, Star #— and the Draft stamp", () => {
+      renderAccount(pending);
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^full name/i), { target: { value: "Rosa M. Diaz" } });
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Head Baker" } });
+      fireEvent.click(button(/preview card/i));
+      const card = within(draftDialog()).getByRole("article", { name: "Rosa M. Diaz, draft card" });
+      expect(within(card).getByRole("heading", { level: 2, name: "Rosa M. Diaz" })).toBeTruthy();
+      expect(within(card).getByText("Head Baker · Diaz Bakery")).toBeTruthy();
+      expect(card.querySelector(".lex-pill")!.textContent).toBe("Astoria");
+      expect(card.querySelector(".lex-mat")!.textContent).toBe("RM");
+      expect(card.querySelector(".lex-tab")!.textContent).toContain("Star #—");
+      expect(card.querySelector(".lex-tab")!.textContent).not.toMatch(/Star #\d/);
+      expect(within(card).getByText("Draft").closest("p")!.textContent).toBe("Draft — drawn for real once you’re welcomed in");
+      // No colour swatches (they save card_color, a member's), no turning over, no link to a page she doesn't have yet.
+      expect(within(draftDialog()).queryByRole("radio")).toBeNull();
+      expect(within(draftDialog()).queryByRole("link")).toBeNull();
+      expect(within(draftDialog()).queryByRole("button", { name: /turn over/i })).toBeNull();
+      expect(within(draftDialog()).queryByText(/Loading/)).toBeNull();
+      expect(fake.calls).toEqual([]);
+    });
+
+    it("draws only the facts she has set: no business, no neighborhood, no name means none on the card, nothing put in their place", () => {
+      renderAccount({ ...pending, full_name: "", business: "", neighborhood: null as unknown as string });
+      fireEvent.click(screen.getByRole("button", { name: "View directory card" }));
+      const card = within(draftDialog()).getByRole("article", { name: "Your draft card" });
+      expect(within(card).queryByRole("heading")).toBeNull();
+      expect(card.querySelector(".lex-work")!.textContent).toBe("Founder");
+      expect(card.querySelector(".lex-pill")).toBeNull();
+      expect(card.querySelector(".lex-tab")!.textContent).toBe("Star #—No star number yet");
+      expect(card.textContent).not.toMatch(/Your name|Diaz|Astoria/);
+      expect(within(card).getByText("Draft")).toBeTruthy();
+    });
+
+    it("the head's View directory card opens the same draft, her portrait on it when she has one", () => {
+      renderWithQueries(<PassDialog open onClose={() => {}} facts={{ full_name: "Rosa Diaz", role_title: "", business: "Diaz Bakery", neighborhood: "Astoria", catalogue_number: null, approved: false, avatar: "/media/avatars/u1.webp" }} />);
+      const card = screen.getByRole("article", { name: "Rosa Diaz, draft card" });
+      expect(within(card).getAllByAltText("Rosa Diaz’s portrait").length).toBeGreaterThan(0);
+      expect(card.querySelector(".lex-work")!.textContent).toBe("Diaz Bakery");
+    });
+
+    it("an approved member still gets her real card, with no Draft stamp", async () => {
+      renderAccount();
+      fireEvent.click(screen.getByRole("button", { name: "View directory card" }));
+      const pass = screen.getByRole("dialog", { name: "Rosa Diaz" });
+      await within(pass).findByRole("article", { name: "Rosa Diaz" });
+      expect(within(pass).queryByText("Draft")).toBeNull();
+      expect(pass.querySelector(".lex-card--draft")).toBeNull();
+    });
+  });
+
+  describe("focus after the card dialog closes (ACC-05)", () => {
+    it("goes back to Preview, the control that opened it", async () => {
       renderAccount({ status: "pending", catalogue_number: null });
       editDirectoryCard();
       fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Head Baker" } });
-      fireEvent.click(button(/preview card/i));
-      const dialog = screen.getByRole("dialog", { name: "Your directory card" });
-      expect(within(dialog).getByText(/drawn once you’re welcomed in/)).toBeTruthy();
-      expect(within(dialog).queryByText(/Loading/)).toBeNull();
+      const preview = button(/preview card/i);
+      preview.focus();
+      fireEvent.click(preview);
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close your directory card" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(document.activeElement).toBe(preview);
+    });
+
+    it("goes back to Preview when a click opened it without focusing it (Safari)", async () => {
+      renderAccount({ status: "pending", catalogue_number: null });
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Head Baker" } });
+      const preview = button(/preview card/i);
+      (document.activeElement as HTMLElement | null)?.blur();
+      fireEvent.click(preview);
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close your directory card" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(document.activeElement).toBe(preview);
+    });
+
+    it("goes to the head's View directory card when Preview has gone meanwhile", async () => {
+      const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Head Baker" } });
+      const preview = button(/preview card/i);
+      preview.focus();
+      fireEvent.click(preview);
+      // Her edit arrives from another tab while the card is open: nothing is unsaved any more, so the bar and its Preview go.
+      act(() => { queryClient.setQueryData(["profile", "u1"], { profile: { ...base, status: "pending", catalogue_number: null, role_title: "Head Baker" }, avatarUrl: undefined }); });
+      await waitFor(() => expect(preview.isConnected).toBe(false));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Close your directory card" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "View directory card" }));
+    });
+  });
+
+  describe("Your lexicon's save bar (ACC-06, ACC-07)", () => {
+    const lexicon = () => document.getElementById("lexicon")!;
+    const field = async (id: string) => { await waitFor(() => expect(document.getElementById(`lexicon-${id}`)).toBeTruthy()); return document.getElementById(`lexicon-${id}`) as HTMLTextAreaElement; };
+    const lexiconBar = () => lexicon().querySelector(".app-savebar") as HTMLElement;
+    const fold = (name: string) => [...lexicon().querySelectorAll("details")].find((d) => d.querySelector("summary h3")?.textContent === name)!;
+
+    it("floats at the window's foot while she has unsaved changes, like the profile's, and is out of sight otherwise", async () => {
+      renderAccount();
+      const currently = await field("currently");
+      expect(lexiconBar().closest(".ui-savebar-strip")!.className).toMatch(/\bsticky\b/);
+      expect(lexiconBar().hasAttribute("data-away")).toBe(true);
+      expect(within(lexicon()).queryByRole("button", { name: "Save lexicon" })).toBeNull();
+      fireEvent.change(currently, { target: { value: "launching my spring menu" } });
+      expect(lexiconBar().hasAttribute("data-away")).toBe(false);
+      // Named apart from the profile's, since the two can be open at once.
+      expect(within(lexiconBar()).getByText("Unsaved lexicon changes")).toBeTruthy();
+      expect(within(lexicon()).getByRole("button", { name: "Save lexicon" })).toBeTruthy();
+    });
+
+    it("with both forms unsaved, both bars are open, each with its own Save and Discard", async () => {
+      renderAccount();
+      fireEvent.change(await field("currently"), { target: { value: "launching my spring menu" } });
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Owner" } });
+      const open = [...document.querySelectorAll(".app-savebar:not([data-away])")];
+      expect(open).toHaveLength(2);
+      expect(within(open[0] as HTMLElement).getByRole("button", { name: "Save lexicon" })).toBeTruthy();
+      expect(within(open[1] as HTMLElement).getByRole("button", { name: /save changes/i })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Discard lexicon changes" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Discard changes" })).toBeTruthy();
+    });
+
+    it("Discard lands focus on the first field she changed, in the page's order", async () => {
+      renderAccount();
+      await field("currently");
+      fold("Favorites").open = true;
+      fireEvent.change(await field("book"), { target: { value: "Middlemarch" } });
+      fireEvent.change(await field("currently"), { target: { value: "launching my spring menu" } });
+      const discard = screen.getByRole("button", { name: "Discard lexicon changes" });
+      discard.focus();
+      fireEvent.click(discard);
+      expect(document.activeElement).toBe(await field("currently"));
+      expect((await field("currently")).value).toBe("");
+    });
+
+    it("Discard lands on a changed field in an open tab, and on the lexicon's heading when that tab has been folded away", async () => {
+      renderAccount();
+      await field("currently");
+      const favorites = fold("Favorites");
+      favorites.open = true;
+      fireEvent.change(await field("book"), { target: { value: "Middlemarch" } });
+      let discard = screen.getByRole("button", { name: "Discard lexicon changes" });
+      discard.focus();
+      fireEvent.click(discard);
+      expect(document.activeElement).toBe(await field("book"));
+
+      fireEvent.change(await field("book"), { target: { value: "Middlemarch" } });
+      favorites.open = false;
+      discard = screen.getByRole("button", { name: "Discard lexicon changes" });
+      discard.focus();
+      fireEvent.click(discard);
+      expect(document.activeElement).toBe(within(lexicon()).getByRole("heading", { level: 2, name: "Your lexicon" }));
+      expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it("a changed Show on my card lands on its box", async () => {
+      const { queryClient } = renderAccount();
+      await field("currently");
+      // A saved answer, so its box shows.
+      act(() => { queryClient.setQueryData(["lexicon", "own", "u1"], (own: Record<string, unknown>) => ({ ...own, answers: { spot: { kind: "name", name: "Kinship Coffee" } } })); });
+      await waitFor(() => expect(document.getElementById("lexicon-spot-pick")).toBeTruthy());
+      fireEvent.click(document.getElementById("lexicon-spot-pick")!);
+      const discard = screen.getByRole("button", { name: "Discard lexicon changes" });
+      discard.focus();
+      fireEvent.click(discard);
+      expect(document.activeElement).toBe(document.getElementById("lexicon-spot-pick"));
+    });
+
+    it("Discard after swapping a card pick never lands on a box the reset turns off, even from a click that left focus on the body", async () => {
+      const { queryClient } = renderAccount();
+      await field("currently");
+      act(() => {
+        queryClient.setQueryData(["lexicon", "own", "u1"], (own: Record<string, unknown>) => ({
+          ...own,
+          answers: { live_now: { kind: "place", place: "Astoria" }, what_i_do: { kind: "line", text: "Bread" }, spot: { kind: "name", name: "Kinship Coffee" }, book: { kind: "title", title: "Middlemarch" } },
+          cardPrompts: ["what_i_do", "spot", "book"],
+        }));
+      });
+      const box = (id: string) => document.getElementById(`lexicon-${id}-pick`) as HTMLInputElement;
+      await waitFor(() => expect(box("book")?.checked).toBe(true));
+      fireEvent.click(box("book")); // off
+      fireEvent.click(box("live_now")); // on: three picks again, so the saved ones come back with live_now's box off
+      (document.activeElement as HTMLElement | null)?.blur();
+      fireEvent.click(screen.getByRole("button", { name: "Discard lexicon changes" }));
+      expect(box("live_now").disabled).toBe(true);
+      // Its box is off now, so focus goes to its answer, beside it, the first change in the page's order.
+      expect(document.activeElement).toBe(document.getElementById("lexicon-live_now"));
+    });
+
+    it("Save lands on the first changed field too, and says Saved. for a moment", async () => {
+      renderAccount();
+      const currently = await field("currently");
+      fireEvent.change(currently, { target: { value: "launching my spring menu" } });
+      // The save re-reads her profile and introductions (the Lexicon's Looking for is her Looking to meet).
+      fake.results = [{ profile: base, avatarUrl: undefined }, []];
+      const save = screen.getByRole("button", { name: "Save lexicon" });
+      save.focus();
+      fireEvent.click(save);
+      await waitFor(() => expect(within(lexiconBar().parentElement!).getByRole("status").textContent).toBe("Saved."));
+      expect(document.activeElement).toBe(currently);
     });
   });
 

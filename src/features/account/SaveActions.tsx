@@ -8,7 +8,7 @@ import { Button, Icon, SaveBar, TextButton } from "@/ui";
  */
 export function SaveActions({ formId, dirty, pending, saved, error, onSubmit, onDiscard, onPreview }: {
   formId: string; dirty: boolean; pending: boolean; saved: boolean; error: string | null;
-  onSubmit: (e: React.FormEvent<HTMLFormElement>) => void; onDiscard: () => void; onPreview: () => void;
+  onSubmit: (e: React.FormEvent<HTMLFormElement>) => void; onDiscard: () => void; onPreview: (e: React.MouseEvent<HTMLElement>) => void;
 }) {
   return (
     <SaveBar

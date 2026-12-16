@@ -188,8 +188,19 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
     });
   }
 
-  // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her Lexicon card.
-  const preview = () => setPassOpen(true);
+  // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her Lexicon card. Closing it
+  // hands focus back to the control that opened it, or to the head's button when that one has gone (ACC-05).
+  const opener = React.useRef<HTMLElement | null>(null);
+  // The pressed button itself: a click doesn't focus a button in every browser (Safari), so focus can't say who opened it.
+  const preview = (e?: React.MouseEvent<HTMLElement>) => {
+    opener.current = e?.currentTarget ?? (document.activeElement as HTMLElement | null);
+    setPassOpen(true);
+  };
+  const backToOpener = () => {
+    const from = opener.current;
+    const usable = from && from !== document.body && from.isConnected && !from.closest("[inert], [data-away]");
+    return usable ? from : document.querySelector<HTMLElement>("[data-card-opener]");
+  };
 
   // A declined account: the head (its honest message and the Contact link) and Account settings, nothing to fill in
   // for a directory she isn't in. Words only, as everywhere: what she may read is the server's to decide.
@@ -242,7 +253,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         />
       </div>
       <MemberDialog member={openMember} onClose={() => setOpenMember(null)} />
-      <PassDialog open={passOpen} onClose={() => setPassOpen(false)} facts={{ ...card, approved, avatar }} />
+      <PassDialog open={passOpen} onClose={() => setPassOpen(false)} facts={{ ...card, approved, avatar }} finalFocus={backToOpener} />
     </main>
   );
 }
