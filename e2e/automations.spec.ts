@@ -195,7 +195,10 @@ test("the steps with the mouse: a ready-made start, a tile dragged into a gap, a
   await expect(admin.locator(".aut-ghost")).toHaveCount(1);
   await admin.keyboard.press("Escape");
   await expect(admin.locator(".aut-ghost")).toHaveCount(0);
+  // Escape held down repeats; that is still the same key, and the release opens nothing.
+  await admin.locator("body").dispatchEvent("keydown", { key: "Escape", repeat: true });
   await admin.mouse.up();
+  await expect(admin.getByRole("dialog")).toHaveCount(0);
 
   await admin.getByRole("button", { name: "Save", exact: true }).click();
   await expect(admin.getByText("All changes saved.")).toBeVisible();

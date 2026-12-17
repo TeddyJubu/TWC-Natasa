@@ -122,9 +122,10 @@ function useDrag(root: React.RefObject<HTMLElement | null>, allowed: (held: Held
       if (to) live.current.drop(held, readSlot(to));
     };
     // A drag let go with Escape still has its button down: the click that comes with it is swallowed, however late it
-    // comes, until the next press or key, which can only be a new act of hers.
+    // comes, until the next press or key (not a held key repeating), which can only be a new act of hers.
     const swallow = (c: MouseEvent) => { c.preventDefault(); c.stopPropagation(); };
-    const unswallow = () => {
+    const unswallow = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.repeat) return; // Escape still held down is not a new key
       window.removeEventListener("click", swallow, true);
       window.removeEventListener("pointerdown", unswallow, true);
       window.removeEventListener("keydown", unswallow, true);
