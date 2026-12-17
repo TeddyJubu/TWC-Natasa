@@ -276,6 +276,7 @@ describe("a photo for an approved applicant who hasn't signed up", () => {
     const nell = w.signUp(EMAIL);
     expect([listed(), adminMembers(w.admin()).find((m) => m.id === nell)?.waiting_photos]).toEqual([[], [{ application: app, path }]]);
     expect([ownProfile(as(nell))!.waitingPhoto, sees(nell, path)]).toEqual([path, true]);
+    expect(serveMedia(w.db, as(nell).actor, `/media/avatars/${path}`).headers.get("Cache-Control")).toBe("private, no-store");
     says(nell, true);
     expect([stored(own(nell)!), waits(app), folders()]).toEqual([true, null, [nell]]);
     expect((w.db.prepare("select directory_visible as d from profiles where id = ?").get(nell) as { d: number }).d).toBe(0);

@@ -198,11 +198,18 @@ describe("/admin/photos", () => {
 
   it("takes a photo for an approved applicant who hasn't signed up, says what happens to it, and lists no other application", async () => {
     const application = (id: string, full_name: string, over: object = {}) => ({ id, full_name, email: `${id}@x.test`, status: "approved", photo_path: null, awaits_account: true, ...over });
-    server.applications.push(application("a1", "Gia Holt"), application("a2", "Ida Lane", { photo_path: "waiting-2/avatar-1.png" }), application("a3", "Pia Pending", { status: "pending", awaits_account: false }));
+    server.applications.push(application("a1", "Gia Holt"), application("a2", "Ida Lane", { photo_path: "waiting-2/avatar-1.png" }), application("a3", "Pia Pending", { status: "pending", awaits_account: false }),
+      application("a4", "Dot Declined", { status: "declined", photo_path: "waiting-4/avatar-1.png" }));
     await open();
     expect(screen.queryByRole("heading", { name: "Pia Pending" })).toBeNull();
     expect(within(row("Gia Holt")).getByText("Not signed up yet")).toBeTruthy();
-    choose("gia-holt.png");
+    // No longer approved, so only to take away: nothing can be chosen for her, from her row or the list.
+    expect(within(row("Dot Declined")).getByRole("button", { name: "Remove Dot Declined’s photo" })).toBeTruthy();
+    expect(within(row("Dot Declined")).queryByLabelText(/Replace/)).toBeNull();
+    choose("gia-holt.png", "dot-declined.png");
+    const dot = await item("dot-declined.png");
+    expect(within(dot).queryByRole("button", { name: /^Yes/ })).toBeNull();
+    fireEvent.click(within(dot).getByRole("button", { name: "Leave out dot-declined.png" }));
     const li = await item("gia-holt.png");
     fireEvent.click(within(li).getByRole("button", { name: "Yes, Gia Holt" }));
     expect(within(li).getByText(/Then her account page asks her if it is her/)).toBeTruthy();

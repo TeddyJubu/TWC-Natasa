@@ -204,6 +204,7 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   // An article's cover (SYE-61) shows only while it is published, except to its author and admins.
   const cover = bucket === "feed" && isArticleCover(rest.join("/"));
   if (file && cover && !canSeeArticleCover(db, actor, rest.join("/"))) file = null;
+  const waits = bucket === "avatars" && rest[0]!.startsWith("waiting-");
   // Only neighborhood logos are for anyone; every member file is private.
   const open = bucket === "neighborhood-logos";
   if (!file) return notFound();
@@ -215,8 +216,9 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   }
   const mtime = Math.floor(stat.mtimeMs);
   const cache = {
-    // A cover goes dark the moment its article is unpublished: no browser keeps one.
-    "Cache-Control": open ? "public, max-age=60" : cover ? "private, no-store" : "private, max-age=3600",
+    // A cover goes dark the moment its article is unpublished, and a photo waiting for someone the moment she says it
+    // isn't her: no browser keeps one.
+    "Cache-Control": open ? "public, max-age=60" : cover || waits ? "private, no-store" : "private, max-age=3600",
     ETag: `W/"${stat.size.toString(16)}-${mtime.toString(16)}-${stat.ino.toString(16)}"`,
     "Last-Modified": new Date(mtime).toUTCString(),
   };

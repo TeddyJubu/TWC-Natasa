@@ -130,7 +130,7 @@ export function PhotosPanel() {
           <ul role="list" aria-label="Photos to save">
             {queue.map((d) => {
               const taken = new Set(drafts.filter((o) => o.id !== d.id && o.person).map((o) => o.person));
-              const open = people.filter((p) => !taken.has(p.key));
+              const open = people.filter((p) => !p.closed && !taken.has(p.key));
               return (
                 <li key={d.id} className={cn(pad, "flex flex-col gap-3 py-5 sm:flex-row sm:gap-5")}>
                   <Preview draft={d} person={d.person ? byKey.get(d.person) : undefined} />
@@ -265,13 +265,16 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
         <div className="flex min-w-0 flex-1 flex-col gap-2 max-sm:gap-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 className="text-base font-medium text-ink">{person.name}</h3>
-            {person.waits ? <Chip>Not signed up yet</Chip> : person.status === "approved" ? null : <StatusChip status={person.status} />}
+            {person.waits && <Chip>Not signed up yet</Chip>}
+            {person.waits && !person.closed ? null : person.status === "approved" ? null : <StatusChip status={person.status} />}
           </div>
           <p className={cn(meta, "break-all")}>{person.email}</p>
           <div className="flex flex-wrap gap-2 max-sm:gap-x-6">
             {/* One per row of a long list: on phones, underlined words, still a 44px target. */}
-            <FileButton variant="outline-quiet" label={person.photo ? "Replace" : "Add photo"} of={person.name} accept={AVATAR_TYPES.join(",")} ref={picker} disabled={saving}
-              onFiles={([file]) => onPick(person, file!)} />
+            {!person.closed && (
+              <FileButton variant="outline-quiet" label={person.photo ? "Replace" : "Add photo"} of={person.name} accept={AVATAR_TYPES.join(",")} ref={picker} disabled={saving}
+                onFiles={([file]) => onPick(person, file!)} />
+            )}
             {person.photo && (
               <Button variant="danger-quiet" size="compact" busy={remove.isPending} disabled={saving} aria-label={`Remove ${person.name}’s photo`}
                 onClick={() => takeAway(ask, person.of)}>

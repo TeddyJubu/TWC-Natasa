@@ -202,6 +202,20 @@ describe("imported records and messages", () => {
     expect(get("select 1 from legacy_members where legacy_id = 'L1'")).toBeUndefined();
   });
 
+  it("never removes an application or an imported record with a photo put up since its card", async () => {
+    run("insert into applications (id, email, full_name, status, photo_path) values ('nia', 'nia@x.test', 'Nia', 'approved', 'waiting-3/avatar-1.png')");
+    run("insert into legacy_members (legacy_id, email, full_name) values ('L1', 'old@x.test', 'Olga Old')");
+    run("insert into applications (id, email, full_name, answers, status, legacy_id, photo_path) values ('app-L1', 'old@x.test', 'Olga Old', '{}', 'approved', 'app-L1', 'waiting-4/avatar-1.png')");
+    for (const [operation, input, app] of [["remove_application", { id: "nia" }, "nia"], ["remove_imported_member", { id: "L1" }, "app-L1"]] as const) {
+      const stale = await cardFor(operation, input);
+      run("update applications set photo_path = replace(photo_path, '-1.png', '-2.png') where id = ?", app);
+      await expect(confirm(stale)).rejects.toMatchObject({ status: 409 });
+      expect(get<{ p: string }>("select photo_path as p from applications where id = ?", app).p).toContain("-2.png");
+      await confirm(await cardFor(operation, input));
+      expect(get("select 1 from applications where id = ?", app)).toBeUndefined();
+    }
+  });
+
   it("takes a member's photo away on her card, never unseen: a new one since the card needs a new card", async () => {
     await refusedWith("remove_member_photo", { member: ROSA }, 409);
     run("insert into legacy_members (legacy_id, email, full_name) values ('L1', 'old@x.test', 'Olga Old')");

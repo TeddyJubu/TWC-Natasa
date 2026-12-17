@@ -4,16 +4,17 @@ import { postApi } from "@/app/api";
 import { removeMemberPhotoFn } from "./fns";
 import type { AdminApplication, AdminMember, ImportedMember } from "./queries";
 
-/** Someone a photo can be for: a member's account, or an imported record or approved application nobody has claimed (`waits`: no account yet). */
+/** Someone a photo can be for: a member's account, or an imported record or approved application nobody has claimed (`waits`: no account yet).
+ * `closed`: an applicant not approved any more, listed only to take away the photo that still waits for her. */
 type Of = { member: string } | { imported: string } | { application: string };
-export type Person = { key: string; of: Of; name: string; email: string; waits: boolean; status: string; photo?: string; waiting: WaitingPhoto[] };
+export type Person = { key: string; of: Of; name: string; email: string; waits: boolean; status: string; closed?: boolean; photo?: string; waiting: WaitingPhoto[] };
 /** One put up before she had an account, until she says whether it is her; only to take away, by what it waits on. */
 export type WaitingPhoto = { of: Of; url: string };
 
 const photoUrl = (path: string | null) => (path ? `/media/avatars/${path}` : undefined);
 
 /** Everyone a photo can be for, by name. A declined account is left out, unless it has a photo to take away. */
-export function photoPeople(members: AdminMember[], imported: ImportedMember[], applications: Pick<AdminApplication, "id" | "full_name" | "email" | "photo_path" | "awaits_account">[] = []): Person[] {
+export function photoPeople(members: AdminMember[], imported: ImportedMember[], applications: Pick<AdminApplication, "id" | "full_name" | "email" | "status" | "photo_path" | "awaits_account">[] = []): Person[] {
   return [
     ...members.filter((m) => m.status !== "declined" || m.avatar_path || m.waiting_photos.length).map((m): Person => ({
       key: `member:${m.id}`, of: { member: m.id }, name: m.full_name.trim() || "Unnamed member", email: m.email ?? "", waits: false, status: m.status, photo: photoUrl(m.avatar_path),
@@ -23,7 +24,7 @@ export function photoPeople(members: AdminMember[], imported: ImportedMember[], 
       key: `imported:${m.id}`, of: { imported: m.id }, name: m.full_name.trim() || "Unnamed member", email: m.email, waits: true, status: "", photo: photoUrl(m.avatar_path), waiting: [],
     })),
     ...applications.filter((a) => a.awaits_account).map((a): Person => ({
-      key: `application:${a.id}`, of: { application: a.id }, name: a.full_name.trim() || "Unnamed applicant", email: a.email, waits: true, status: "", photo: photoUrl(a.photo_path), waiting: [],
+      key: `application:${a.id}`, of: { application: a.id }, name: a.full_name.trim() || "Unnamed applicant", email: a.email, waits: true, status: a.status, closed: a.status !== "approved", photo: photoUrl(a.photo_path), waiting: [],
     })),
   ].sort((a, b) => a.name.localeCompare(b.name));
 }
