@@ -108,6 +108,11 @@ describe("Activity's sentences", () => {
     expect(say("member.photo_removed")).toBe("removed Rosa Diaz’s photo");
     expect(say("import.photo_set", { replaced: false }, ["legacy_member", "l1"])).toBe("added a photo for an imported member, who hadn’t signed up yet");
     expect(say("import.photo_set", { replaced: true }, ["legacy_member", "u2"])).toBe("replaced the photo waiting for Ana Ruiz, who hadn’t signed up yet");
+    expect(say("application.photo_set", { replaced: false }, ["application", "a1"])).toBe("added a photo for an approved applicant, who hadn’t signed up yet");
+    expect(say("application.photo_set", { replaced: true }, ["application", "a1"])).toBe("replaced the photo waiting for an approved applicant, who hadn’t signed up yet");
+    expect(say("application.photo_removed", {}, ["application", "a1"])).toBe("removed the photo waiting for an approved applicant");
+    expect(say("member.photo_confirmed")).toBe("said the photo waiting for her account is her, so it is her portrait now");
+    expect(say("member.photo_refused")).toBe("said the photo waiting for her account is not her, so it was deleted");
     expect(say("import.photo_removed", {}, ["legacy_member", "l1"])).toBe("removed the photo waiting for an imported member");
     expect(say("inbox.message-removed", { kind: "partnership" }, ["inbox", "m1"])).toBe("removed a partnership inquiry for good");
     expect(say("inbox.message-removed", { kind: "event_proposal" }, ["inbox", "m1"])).toBe("removed an event idea for good");

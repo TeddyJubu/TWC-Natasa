@@ -6,13 +6,14 @@ import { renderWithQueries } from "@/test/dom";
 import { serverAnswer } from "@/test/fake-fns";
 import type { AdminMember, ImportedMember } from "./queries";
 
-const server = vi.hoisted(() => ({ members: [] as unknown[], imported: [] as unknown[], sent: [] as Record<string, string>[], removed: [] as unknown[], fail: new Set<string>() }));
+const server = vi.hoisted(() => ({ members: [] as unknown[], imported: [] as unknown[], applications: [] as unknown[], sent: [] as Record<string, string>[], removed: [] as unknown[], fail: new Set<string>() }));
 const guard = vi.hoisted(() => vi.fn<(dirty: boolean, what: string) => void>());
 const { confirm } = vi.hoisted(() => ({ confirm: vi.fn((_message: string) => true) }));
 vi.mock("./fns", async (orig) => ({
   ...(await orig<object>()),
   adminMembersFn: async () => { await serverAnswer(); return structuredClone(server.members); },
   adminImportedMembersFn: async () => { await serverAnswer(); return structuredClone(server.imported); },
+  adminApplicationsFn: async () => { await serverAnswer(); return structuredClone(server.applications); },
   removeMemberPhotoFn: async ({ data }: { data: Record<string, unknown> }) => {
     server.removed.push(data);
     await serverAnswer();
@@ -52,6 +53,7 @@ beforeEach(() => {
   Object.assign(URL, { createObjectURL: () => `blob:${++n}`, revokeObjectURL: (url: string) => { revoked.push(url); } });
   server.members = [member("u1", "Ana Ruiz"), member("u2", "Bea Cole", { avatar_path: "u2/avatar-1.png" }), member("u3", "Cam Doe", { status: "pending" }), member("u4", "Dee Gone", { status: "declined" })];
   server.imported = [imported("L1", "Eve Old")];
+  server.applications = [];
   server.sent = []; server.removed = []; server.fail.clear();
   confirm.mockClear(); guard.mockClear();
 });
@@ -192,6 +194,24 @@ describe("/admin/photos", () => {
     await waitFor(() => expect(within(row("Fay Moss")).queryByRole("group")).toBeNull());
     expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Remove the photo waiting for Fay Moss?"));
     expect(server.removed).toEqual([{ imported: "L9", confirm: true }]);
+  });
+
+  it("takes a photo for an approved applicant who hasn't signed up, says what happens to it, and lists no other application", async () => {
+    const application = (id: string, full_name: string, over: object = {}) => ({ id, full_name, email: `${id}@x.test`, status: "approved", photo_path: null, awaits_account: true, ...over });
+    server.applications.push(application("a1", "Gia Holt"), application("a2", "Ida Lane", { photo_path: "waiting-2/avatar-1.png" }), application("a3", "Pia Pending", { status: "pending", awaits_account: false }));
+    await open();
+    expect(screen.queryByRole("heading", { name: "Pia Pending" })).toBeNull();
+    expect(within(row("Gia Holt")).getByText("Not signed up yet")).toBeTruthy();
+    choose("gia-holt.png");
+    const li = await item("gia-holt.png");
+    fireEvent.click(within(li).getByRole("button", { name: "Yes, Gia Holt" }));
+    expect(within(li).getByText(/Then her account page asks her if it is her/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save 1 photo" }));
+    expect(await screen.findByText("Saved Gia Holt’s photo.")).toBeTruthy();
+    expect(server.sent).toEqual([{ path: "/api/images", kind: "member-photo", file: "gia-holt.png", application: "a1" }]);
+    fireEvent.click(within(row("Ida Lane")).getByRole("button", { name: "Remove Ida Lane’s photo" }));
+    expect(await screen.findByText("Removed Ida Lane’s photo.")).toBeTruthy();
+    expect(server.removed).toEqual([{ application: "a2", confirm: true }]);
   });
 
   it("finds people by search and by whether they have a photo", async () => {

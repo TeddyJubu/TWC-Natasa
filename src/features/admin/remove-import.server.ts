@@ -12,7 +12,7 @@ export const IMPORT_CLAIMED = "This record belongs to an account now (she has si
 
 /**
  * Removes one imported member record that no account holds, the rows All members lists as "Not signed up yet": the
- * record and any portrait waiting on it, the Spotlight answers imported under it and the old site's applications
+ * record and any portrait waiting on it or on those applications, the Spotlight answers imported under it and the old site's applications
  * imported with its address (the import's own copy of her approval: `app-<her old id>`, or any imported one under that
  * address), so a later sign-up
  * with the address is no longer decided by the import. An application sent on this site stays: an admin decided it. A record an account has claimed, or one an account with its address is about to (unverified), is refused
@@ -23,7 +23,7 @@ export function removeImportedMember({ db, actor }: Ctx, input: unknown): void {
   if (!isObject(input) || input.confirm !== true) throw bad("imported member");
   // An audit_log subject id is at most 128 characters; the importer's ids are old record ids or `m-<hash>`.
   const id = str(input.id, "imported member", 128);
-  const photo = tx(db, () => {
+  const photos = tx(db, () => {
     const row = db.prepare(`select l.user_id, l.photo_path, exists (select 1 from "user" u where lower(u.email) = l.email) as account
       from legacy_members l where l.legacy_id = ?`).get(id) as { user_id: string | null; photo_path: string | null; account: number } | undefined;
     if (!row) throw noSuch("imported member");
@@ -34,10 +34,11 @@ export function removeImportedMember({ db, actor }: Ctx, input: unknown): void {
     // The notes and logged actions admins wrote on those applications go with them (the confirm says so); counted here.
     const on = (table: string) => (db.prepare(`select count(*) as n from ${table} where application_id in (${imported})`).get({ id }) as { n: number }).n;
     const [notes, actions] = [on("admin_notes"), on("logged_actions")];
+    const onApplications = (db.prepare(`select photo_path as path from applications where photo_path is not null and id in (${imported})`).all({ id }) as { path: string }[]).map((r) => r.path);
     const applications = db.prepare(`delete from applications where id in (${imported})`).run({ id }).changes as number;
     db.prepare("delete from legacy_members where legacy_id = ?").run(id);
     logAudit(db, { actor: me.id, kind: "import.removed", subject: { type: "legacy_member", id }, detail: { spotlight_answers: answers, applications, notes, logged_actions: actions } });
-    return row.photo_path;
+    return [...(row.photo_path ? [row.photo_path] : []), ...onApplications];
   });
-  if (photo) dropWaitingPhotos(db, [photo]);
+  dropWaitingPhotos(db, photos);
 }

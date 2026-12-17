@@ -23,6 +23,7 @@ import { IntroductionsSection } from "@/features/account/IntroductionsSection";
 import { WhereCard } from "@/features/account/WhereCard";
 import { SaveActions } from "@/features/account/SaveActions";
 import { PassDialog } from "@/features/account/MemberPass";
+import { PhotoQuestion } from "@/features/account/PhotoQuestion";
 import { YoureIn } from "@/features/account/YoureIn";
 import { LexiconSection } from "@/features/account/LexiconSection";
 import { GuestbookSection } from "@/features/guestbook/GuestbookSection";
@@ -100,7 +101,7 @@ function AccountPage() {
   if (adminRole) {
     return (
       <AppPage trail={false}>
-        <AdminAccount userId={user.id} email={user.email} profile={profile} avatar={avatar} proven={admin}>{refreshFailed}</AdminAccount>
+        <AdminAccount userId={user.id} email={user.email} profile={profile} avatar={avatar} waitingPhoto={profileState.data?.waitingPhoto} proven={admin}>{refreshFailed}</AdminAccount>
       </AppPage>
     );
   }
@@ -113,7 +114,7 @@ function AccountPage() {
       >
         <ProfileEditorPage
           userId={user.id} email={user.email} profile={profile} avatar={avatar} logoUrl={profileState.data?.logoUrl} hoodList={hoodList}
-          applied={profileState.data?.hasApplication === true}
+          applied={profileState.data?.hasApplication === true} waitingPhoto={profileState.data?.waitingPhoto}
         >
           {refreshFailed}
         </ProfileEditorPage>
@@ -133,8 +134,8 @@ function RetryButton({ onRetry }: { onRetry: () => Promise<unknown> }) {
  * The page column. Edits collect in one draft over the saved profile; Save sends only the fields that changed
  * (edits go live at once, as before). Portrait, logo and headshot requests save on their own, as they always have.
  */
-function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, applied, children }: {
-  userId: string; email?: string; profile: Profile; avatar?: string; logoUrl?: string; hoodList: Neighborhood[]; applied: boolean;
+function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, applied, waitingPhoto, children }: {
+  userId: string; email?: string; profile: Profile; avatar?: string; logoUrl?: string; hoodList: Neighborhood[]; applied: boolean; waitingPhoto?: string;
   children: React.ReactNode;
 }) {
   const save = useSaveProfile(userId);
@@ -231,6 +232,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
     <main id="main" tabIndex={-1} className="air-sec outline-none">
       {children}
       <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} applied={applied} />
+      <PhotoQuestion userId={userId} path={waitingPhoto} className="mt-8" />
       {approved && welcome && <YoureIn userId={userId} profile={profile} avatar={avatar} />}
       <div className="air-grid">
         {/* Visibility first: turning it on is the step that makes her findable. */}

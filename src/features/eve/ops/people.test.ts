@@ -186,8 +186,10 @@ describe("imported records and messages", () => {
     const file = (path: string) => existsSync(mediaFile("avatars", path)!);
     run("insert into legacy_members (legacy_id, email, full_name, photo_path) values ('L1', 'old@x.test', 'Olga Old', 'waiting-1/avatar-1.png'), ('L2', 'older@x.test', 'Pola Old', 'waiting-2/avatar-1.png')");
     run("update profiles set avatar_path = ? where id = ?", `${ROSA}/avatar-1.png`, ROSA);
+    run("insert into applications (id, email, full_name, status, photo_path) values ('nia', 'nia@x.test', 'Nia', 'approved', 'waiting-3/avatar-1.png'), ('ola', 'ola@x.test', 'Ola', 'approved', 'waiting-4/avatar-1.png')");
     for (const [operation, input, path] of [
       ["remove_imported_member", { id: "L1" }, "waiting-1/avatar-1.png"], ["remove_member_photo", { imported: "L2" }, "waiting-2/avatar-1.png"], ["remove_member_photo", { member: ROSA }, `${ROSA}/avatar-1.png`],
+      ["remove_member_photo", { application: "nia" }, "waiting-3/avatar-1.png"], ["remove_application", { id: "ola" }, "waiting-4/avatar-1.png"],
     ] as const) {
       writeMedia("avatars", path, TINY.png);
       const cancelled = await cardFor(operation, input);
@@ -214,7 +216,7 @@ describe("imported records and messages", () => {
       const card = await cardFor("remove_member_photo", of);
       expect(card).toMatchObject("member" in of
         ? { target: "Member: Rosa Member <rosa@x.test>", rows: [{ label: "Photo", before: "On her profile", after: "Removed" }] }
-        : { target: "Imported member: Olga Old <old@x.test>", rows: [{ label: "Photo", before: "Waiting for her first sign-in", after: "Removed" }] });
+        : { target: "Imported member: Olga Old <old@x.test>", rows: [{ label: "Photo", before: "Waiting for her to say it is her", after: "Removed" }] });
       await confirm(card);
       expect(photo()).toBeNull();
     }

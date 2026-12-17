@@ -21,7 +21,7 @@ describe("database", () => {
 
   it("migrates a fresh database to the newest user_version, with foreign keys on", () => {
     const db = openDb(":memory:");
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(79);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(80);
     expect(one<{ foreign_keys: number }>(db, "pragma foreign_keys").foreign_keys).toBe(1);
     expect(one<{ busy_timeout?: number; timeout?: number }>(db, "pragma busy_timeout")).toEqual({ timeout: 5000 });
   });
@@ -41,11 +41,11 @@ describe("database", () => {
     const db = openDb(":memory:");
     const dir = mkdtempSync(join(tmpdir(), "twc-mig-"));
     for (const name of readdirSync(MIGRATIONS_DIR)) copyFileSync(join(MIGRATIONS_DIR, name), join(dir, name));
-    writeFileSync(join(dir, "0080_bad.sql"), "create table half (id integer); select * from missing_table;");
-    expect(() => migrate(db, dir)).toThrow(/migration 0080_bad\.sql failed: no such table: missing_table/);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(79);
+    writeFileSync(join(dir, "0081_bad.sql"), "create table half (id integer); select * from missing_table;");
+    expect(() => migrate(db, dir)).toThrow(/migration 0081_bad\.sql failed: no such table: missing_table/);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(80);
     expect(one(db, "select name from sqlite_master where name = 'half'")).toBeUndefined();
-    expect(() => migrate(db, dir)).toThrow(/migration 0080_bad\.sql failed/);
+    expect(() => migrate(db, dir)).toThrow(/migration 0081_bad\.sql failed/);
   });
 
   it("0057 gives a ticketed event's price label its cents when the label is exactly an amount, and leaves any other text a label", () => {
@@ -195,7 +195,7 @@ describe("database", () => {
     migrate(db, upTo41);
     db.exec(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('u1', 'Ana', 'ana@x.test', 1, '2026-01-01', '2026-01-01')`);
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(79);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(80);
     expect({ ...one<Record<string, unknown>>(db, "select tier, founding, ambassador, currently, card_prompts from profiles where id = 'u1'") })
       .toEqual({ tier: "member", founding: 0, ambassador: 0, currently: "", card_prompts: "[]" });
     expect(() => db.exec("update profiles set tier = 'gold' where id = 'u1'")).toThrow(/CHECK/);
@@ -243,7 +243,7 @@ describe("database", () => {
     tab.run("c", "business", "hidden"); tab.run("c", "story", "hidden");     // narrowed, no link: the tab keeps its default
     tab.run("d", "business", "everyone"); link.run("d", "instagram");        // not narrowed: nothing to carry
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(79);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(80);
     expect(db.prepare("select user_id, tab, visibility from lexicon_tabs order by user_id, tab").all().map((r) => ({ ...r }))).toEqual([
       { user_id: "a", tab: "articles", visibility: "hidden" }, { user_id: "a", tab: "business", visibility: "hidden" },
       { user_id: "b", tab: "articles", visibility: "constellation" }, { user_id: "b", tab: "business", visibility: "constellation" },
@@ -273,7 +273,7 @@ describe("database", () => {
     insert.run(13, "newsletter", "fe@x.test", "newsletter", "{}", "failed", 6, null, "send-failed", null);
     const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(79);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(80);
     expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before.map((r) => ({ ...r, headers: null, look: null }))); // 0068 and 0072 add the headers and look columns, empty on each row
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
       .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
@@ -303,7 +303,7 @@ describe("database", () => {
     insert.run(11, "unsubscribe", "di@x.test", "erase_queued", 0, null, null, null, null, null);
     const before = db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }));
     migrate(db);
-    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(79);
+    expect(one<{ user_version: number }>(db, "pragma user_version").user_version).toBe(80);
     expect(db.prepare("select * from outbox order by id").all().map((r) => ({ ...r }))).toEqual(before);
     expect((db.prepare("select name from sqlite_master where type = 'index' and tbl_name = 'outbox' order by name").all() as { name: string }[]).map((r) => r.name))
       .toEqual(["outbox_due", "outbox_recipient", "outbox_topic"]);
@@ -324,6 +324,20 @@ describe("database", () => {
     migrate(db);
     expect({ ...one<Record<string, unknown>>(db, "select legacy_id, full_name, photo_path from legacy_members") }).toEqual({ legacy_id: "L1", full_name: "Olga", photo_path: null });
     const set = (path: string) => db.prepare("update legacy_members set photo_path = ?").run(path);
+    expect(() => set("some-account/avatar-1.png")).toThrow(/CHECK/);
+    expect(set("waiting-ab12/avatar-1.png").changes).toBe(1);
+  });
+
+  it("0080 keeps every application, with no photo, and takes only a waiting folder's path", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("pragma foreign_keys = on");
+    const upTo79 = mkdtempSync(join(tmpdir(), "twc-mig-"));
+    for (const name of readdirSync(MIGRATIONS_DIR)) if (Number(name.slice(0, 4)) <= 79) copyFileSync(join(MIGRATIONS_DIR, name), join(upTo79, name));
+    migrate(db, upTo79);
+    db.prepare("insert into applications (id, email, full_name, status) values ('a1', 'nia@x.test', 'Nia', 'approved')").run();
+    migrate(db);
+    expect({ ...one<Record<string, unknown>>(db, "select id, full_name, status, photo_path from applications") }).toEqual({ id: "a1", full_name: "Nia", status: "approved", photo_path: null });
+    const set = (path: string) => db.prepare("update applications set photo_path = ?").run(path);
     expect(() => set("some-account/avatar-1.png")).toThrow(/CHECK/);
     expect(set("waiting-ab12/avatar-1.png").changes).toBe(1);
   });

@@ -13,7 +13,7 @@ import { matchesSearch } from "./format";
 import { hasPhoto, photoPeople, refreshPhotos, saveMemberPhoto, suggestPerson, useRemoveMemberPhoto, type Person } from "./member-photos";
 import { AdminSearch, FilterSelect, StatusChip } from "./kit";
 import { meta, pad } from "./kit-shared";
-import { adminImportedMembersQuery, adminMembersQuery } from "./queries";
+import { adminApplicationsQuery, adminImportedMembersQuery, adminMembersQuery } from "./queries";
 import { usePage } from "./use-page";
 import { Button, Chip, ComboField, FileButton, FormAlert, LoadError, Loading, Portrait, TextButton } from "@/ui";
 
@@ -65,7 +65,9 @@ const photos = (n: number) => (n === 1 ? "1 photo" : `${n} photos`);
 export function PhotosPanel() {
   const members = useQuery(adminMembersQuery);
   const imported = useQuery(adminImportedMembersQuery);
-  const people = React.useMemo(() => photoPeople(members.data ?? [], imported.data ?? []), [members.data, imported.data]);
+  // Approved applicants who haven't signed up yet can have one waiting too.
+  const applications = useQuery(adminApplicationsQuery);
+  const people = React.useMemo(() => photoPeople(members.data ?? [], imported.data ?? [], applications.data), [members.data, imported.data, applications.data]);
   const byKey = React.useMemo(() => new Map(people.map((p) => [p.key, p])), [people]);
   const { drafts, now, add, patch, drop } = useDrafts();
   const qc = useQueryClient();
@@ -110,9 +112,9 @@ export function PhotosPanel() {
     if (document.activeElement === document.body) outcomeRef.current?.focus();
   }));
 
-  if (members.isPending || imported.isPending) return <Loading>Loading members…</Loading>;
-  if (!members.data || !imported.data) {
-    const broken = members.data ? imported : members;
+  if (members.isPending || imported.isPending || applications.isPending) return <Loading>Loading members…</Loading>;
+  if (!members.data || !imported.data || !applications.data) {
+    const broken = !members.data ? members : !imported.data ? imported : applications;
     return <Card id="photos" title="Photos"><LoadError message="We couldn’t load members right now." onRetry={() => broken.refetch()} /></Card>;
   }
 
@@ -190,7 +192,7 @@ function Fate({ person }: { person?: Person }) {
   if (!person) return null;
   const says = [
     person.photo ? "Replaces the photo she has now." : person.waiting.length ? "Used instead of the photo waiting for her." : "",
-    person.waits ? "She hasn’t signed up yet: only admins see it until she signs up with her email, and then it is on her profile." : "",
+    person.waits ? "She hasn’t signed up yet: only admins see it until she signs up with her email. Then her account page asks her if it is her, and it is on her profile when she says yes." : "",
   ].filter(Boolean);
   return says.length ? <p className={meta}>{says.join(" ")}</p> : null;
 }
@@ -281,10 +283,10 @@ function PersonRow({ person, draft, saving, onPick, onSave, onDrop, onRemoved }:
         </div>
       </div>
       {person.waiting.map((w) => (
-        <div key={w.of.imported} role="group" aria-label={`Photo waiting for ${person.name}`} className="flex items-center gap-4 bg-app-sunken p-4">
+        <div key={w.url} role="group" aria-label={`Photo waiting for ${person.name}`} className="flex items-center gap-4 bg-app-sunken p-4">
           <Portrait tone="stone" src={w.url} name={person.name} className="w-14" />
           <div className="flex min-w-0 flex-col gap-2">
-            <p className={meta}>Added before she had an account. It goes on her profile when she confirms her email and signs in, unless she has a photo by then.</p>
+            <p className={meta}>Added before she had an account. Her account page asks her if it is her. It goes on her profile when she says yes, unless she has a photo by then.</p>
             <Button variant="danger-quiet" size="compact" className="w-fit" busy={remove.isPending} disabled={saving} aria-label={`Remove the photo waiting for ${person.name}`} onClick={() => takeAway(askWaiting, w.of)}>Remove</Button>
           </div>
         </div>

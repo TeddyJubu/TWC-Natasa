@@ -1,9 +1,9 @@
 // Uploaded images under `${DATA_DIR}/uploads/<bucket>/…` and the visibility rules of the old storage policies.
 // Buckets: `avatars/<owner id>/<kind>-<ts>.<ext>` (portraits and business logos, private; `avatars/waiting-<hash>/…` is a
-// portrait waiting for an imported member's account, admins only, features/members/claim-photo.ts),
+// portrait waiting for someone without an account, features/members/claim-photo.ts),
 // `feed/<author id>/<post id>-<n>.<ext>` (newsfeed photos, members only) and `neighborhood-logos/<slug>.<ext>` (public brand assets).
 import { randomBytes } from "node:crypto";
-import { closeSync, copyFileSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { dataDir, type DB } from "./db.ts";
@@ -93,6 +93,12 @@ export function copyMedia(bucket: Bucket, from: string, to: string): boolean {
   }
 }
 
+/** Whether a stored file is there. */
+export function hasMedia(bucket: Bucket, name: string): boolean {
+  const file = mediaFile(bucket, name);
+  return !!file && existsSync(file);
+}
+
 /** Deletes a stored file; a missing one is fine. */
 export function removeMedia(bucket: Bucket, name: string): void {
   const file = mediaFile(bucket, name);
@@ -148,10 +154,15 @@ export function removeMediaFolder(bucket: "avatars" | "feed", folder: string): v
 /**
  * The old "Avatar read" policy without its public branch (the directory is members-only, owner decision 2026-11-24):
  * the owner, admins, and approved members while the owner is approved and listed. Hiding from the directory hides
- * every file in her folder.
+ * every file in her folder. A portrait waiting for someone (`waiting-<hash>`, 0074 and 0080) is for admins, and for her
+ * once the record or application it waits on is linked to her account, when her account page asks whether it is her.
  */
 export function canSeeAvatarFolder(db: DB, actor: Actor, ownerId: string): boolean {
   if (actor?.id === ownerId || isAdmin(db, actor)) return true;
+  if (ownerId.startsWith("waiting-")) {
+    return !!actor && !!db.prepare(`select 1 from legacy_members where user_id = :id and instr(photo_path, :folder) = 1
+      union all select 1 from applications where user_id = :id and instr(photo_path, :folder) = 1`).get({ id: actor.id, folder: `${ownerId}/` });
+  }
   return isMember(db, actor?.id)
     && !!db.prepare("select 1 from profiles where id = ? and status = 'approved' and directory_visible = 1").get(ownerId);
 }

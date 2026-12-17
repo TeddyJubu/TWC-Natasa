@@ -1,5 +1,6 @@
 // An admin sets or removes a member's portrait (/admin/photos), on her account or on an imported record she has not
-// claimed yet, where it waits until she signs up (migration 0074, claimPhoto).
+// claimed yet, or an approved application without an account, where it waits until she signs up and says it is her
+// (migrations 0074 and 0080, answerWaitingPhoto).
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,12 +9,14 @@ import { tx } from "@/server/db";
 import { mediaFile, serveMedia } from "@/server/media";
 import { purgeUnverified, UNVERIFIED_DAYS } from "@/server/purge-unverified";
 import { beforeAccountDelete } from "@/server/account-delete";
-import { claimPhoto, waitingFolder } from "@/features/members/claim-photo";
-import { uploadImage, uploadImageRequest } from "@/features/members/members.server";
+import { settleWaitingPhotos, waitingFolder, waitingPhoto } from "@/features/members/claim-photo";
+import { answerWaitingPhoto, PHOTO_CHANGED } from "@/features/members/waiting-photo.server";
+import { ownProfile, uploadImage, uploadImageRequest } from "@/features/members/members.server";
 import { world } from "@/features/members/lifecycle/world";
 import { TINY } from "@/test/images";
-import { adminImportedMembers, adminMembers } from "./admin.server";
-import { NO_PHOTO, removeMemberPhoto, setMemberPhoto, SIGNED_UP_SINCE } from "./member-photo.server";
+import { adminApplications, adminImportedMembers, adminMembers } from "./admin.server";
+import { NO_PHOTO, NOT_APPROVED, removeMemberPhoto, setMemberPhoto, SIGNED_UP_SINCE } from "./member-photo.server";
+import { removeApplication } from "./remove-application.server";
 import { removeImportedMember } from "./remove-import.server";
 
 const EMAIL = "nell@lifecycle.test";
@@ -35,8 +38,10 @@ const waiting = (id = OLD) => (w.db.prepare("select photo_path as path from lega
 const log = () => w.db.prepare("select kind, subject_type, subject_id, detail from audit_log order by id").all().map((r) => ({ ...r }));
 const stored = (path: string) => existsSync(mediaFile("avatars", path)!);
 const sees = (who: string | null, path: string) => serveMedia(w.db, as(who).actor, `/media/avatars/${path}`).status === 200;
+/** "Is this you?", about the photo /account shows her. */
+const says = (id: string, mine: boolean) => answerWaitingPhoto(as(id), { path: waitingPhoto(w.db, id), mine });
 const folders = () => { try { return readdirSync(join(dir, "uploads", "avatars")); } catch { return []; } };
-const upload = async (who: string | null, fields: { member?: string; imported?: string }) => {
+const upload = async (who: string | null, fields: { member?: string; imported?: string; application?: string }) => {
   const form = new FormData();
   form.set("kind", "member-photo");
   for (const [k, v] of Object.entries(fields)) form.set(k, v);
@@ -139,7 +144,7 @@ describe("who may", () => {
 describe("a photo for an imported member who hasn't signed up", () => {
   beforeEach(() => { w.importMember(EMAIL); });
 
-  it("waits on her record, seen by admins only, and is hers at her first sign-in", async () => {
+  it("waits on her record, seen by admins only, then by her too, and is hers once she says it is her", async () => {
     expect((await upload(w.admin().actor!.id, { imported: OLD })).status).toBe(200);
     const path = waiting()!;
     expect(path).toMatch(new RegExp(`^${waitingFolder(OLD)}/avatar-\\d+\\.png$`));
@@ -148,39 +153,45 @@ describe("a photo for an imported member who hasn't signed up", () => {
     expect(log()).toEqual([{ kind: "import.photo_set", subject_type: "legacy_member", subject_id: OLD, detail: JSON.stringify({ replaced: false }) }]);
 
     const nell = w.signUp(EMAIL);
-    claimPhoto(w.db, nell);
+    settleWaitingPhotos(w.db, nell); // a sign-in gives her nothing unasked
+    expect([own(nell), ownProfile(as(nell))!.waitingPhoto, sees(nell, path), sees(member, path)]).toEqual([null, path, true, false]);
+    says(nell, true);
     expect(own(nell)).toMatch(new RegExp(`^${nell}/avatar-\\d+\\.png$`));
     expect([stored(own(nell)!), waiting(), folders()]).toEqual([true, null, [nell]]);
     expect((w.db.prepare("select directory_visible as d from profiles where id = ?").get(nell) as { d: number }).d).toBe(0);
-    const mine = own(nell);
-    claimPhoto(w.db, nell);
-    expect(own(nell)).toBe(mine);
+    expect(ownProfile(as(nell))!.waitingPhoto).toBeUndefined();
+    expect(log().at(-1)).toEqual({ kind: "member.photo_confirmed", subject_type: "member", subject_id: nell, detail: "{}" });
+    expect(() => answerWaitingPhoto(as(nell), { path, mine: true })).toThrow(expect.objectContaining({ message: PHOTO_CHANGED, status: 409 }));
   });
 
   it("is never given to an account that hasn't confirmed the address, or to anyone else", () => {
     setMemberPhoto(w.admin(), { imported: OLD }, TINY.png);
     const typed = w.signUp(EMAIL, { verified: false });
-    claimPhoto(w.db, typed);
-    claimPhoto(w.db, member);
-    expect([own(typed), own(member), waiting() !== null]).toEqual([null, null, true]);
+    const path = waiting()!;
+    for (const id of [typed, member]) {
+      expect([waitingPhoto(w.db, id), sees(id, path)]).toEqual([null, false]);
+      for (const mine of [true, false]) expect(() => answerWaitingPhoto(as(id), { path, mine })).toThrow(expect.objectContaining({ status: 409 }));
+    }
+    expect(() => answerWaitingPhoto(as(null), { path, mine: true })).toThrow(expect.objectContaining({ status: 401 }));
+    expect([own(typed), own(member), waiting(), stored(path)]).toEqual([null, null, path, true]);
     w.verify(typed);
-    claimPhoto(w.db, typed);
+    says(typed, true);
     expect([own(typed) !== null, waiting()]).toEqual([true, null]);
   });
 
-  it("never replaces a portrait she has already put up, and a file that has gone missing leaves her without one", () => {
+  it("never replaces a portrait she has already put up, and a file that has gone missing is never asked about", () => {
     setMemberPhoto(w.admin(), { imported: OLD }, TINY.png);
     const nell = w.signUp(EMAIL);
     uploadImage(as(nell), "avatar", TINY.webp);
     const hers = own(nell);
-    claimPhoto(w.db, nell);
+    expect(waitingPhoto(w.db, nell)).toBeNull(); // nothing left to ask
+    settleWaitingPhotos(w.db, nell);
     expect([own(nell), waiting(), folders()]).toEqual([hers, null, [nell]]);
 
     w.importMember("lost@lifecycle.test");
     w.db.prepare("update legacy_members set photo_path = 'waiting-gone/avatar-1.png' where email = 'lost@lifecycle.test'").run();
     const lost = w.signUp("lost@lifecycle.test");
-    claimPhoto(w.db, lost);
-    expect([own(lost), waiting("m-lost@lifecycle.test")]).toEqual([null, null]);
+    expect([waitingPhoto(w.db, lost), own(lost)]).toEqual([null, null]);
   });
 
   it("is refused once an account has her address: the photo goes on the account", () => {
@@ -189,7 +200,7 @@ describe("a photo for an imported member who hasn't signed up", () => {
     expect([waiting(), folders()]).toEqual([null, []]);
   });
 
-  it("stays in sight and removable until she claims it: her account made, then confirmed, not signed in yet", () => {
+  it("stays in sight and removable until she answers: her account made, then confirmed", () => {
     for (const verified of [false, true]) {
       const email = `${verified}@lifecycle.test`;
       const record = `m-${email}`;
@@ -205,8 +216,7 @@ describe("a photo for an imported member who hasn't signed up", () => {
       expect([waiting(record), stored(path)]).toEqual([null, false]);
       expect(adminMembers(w.admin()).find((m) => m.id === id)?.waiting_photos).toEqual([]);
       w.verify(id);
-      claimPhoto(w.db, id);
-      expect(own(id)).toBeNull();
+      expect([waitingPhoto(w.db, id), own(id)]).toEqual([null, null]);
       expect(() => removeMemberPhoto(w.admin(), { imported: record, confirm: true })).toThrow(expect.objectContaining({ message: NO_PHOTO, status: 409 }));
     }
   });
@@ -247,5 +257,87 @@ describe("a photo for an imported member who hasn't signed up", () => {
     expect(waiting()).not.toBeNull();
     beforeAccountDelete(w.db, { id: nell, email: EMAIL });
     expect([waiting(), folders()]).toEqual([undefined, []]);
+  });
+});
+
+describe("a photo for an approved applicant who hasn't signed up", () => {
+  const listed = () => adminApplications(w.admin()).filter((a) => a.awaits_account).map((a) => a.id);
+  const waits = (id: string) => (w.db.prepare("select photo_path as path from applications where id = ?").get(id) as { path: string | null } | undefined)?.path;
+  let app: string;
+  beforeEach(() => { app = w.apply(EMAIL); w.decide(app, "approved"); });
+
+  it("waits on her application, and her new account is asked: yes makes it her portrait", async () => {
+    expect(listed()).toEqual([app]);
+    expect((await upload(w.admin().actor!.id, { application: app })).status).toBe(200);
+    const path = waits(app)!;
+    expect(path).toMatch(new RegExp(`^${waitingFolder(app)}/avatar-\\d+\\.png$`));
+    expect([sees(w.admin().actor!.id, path), sees(member, path), sees(null, path)]).toEqual([true, false, false]);
+    expect(log().at(-1)).toEqual({ kind: "application.photo_set", subject_type: "application", subject_id: app, detail: JSON.stringify({ replaced: false }) });
+    const nell = w.signUp(EMAIL);
+    expect([listed(), adminMembers(w.admin()).find((m) => m.id === nell)?.waiting_photos]).toEqual([[], [{ application: app, path }]]);
+    expect([ownProfile(as(nell))!.waitingPhoto, sees(nell, path)]).toEqual([path, true]);
+    says(nell, true);
+    expect([stored(own(nell)!), waits(app), folders()]).toEqual([true, null, [nell]]);
+    expect((w.db.prepare("select directory_visible as d from profiles where id = ?").get(nell) as { d: number }).d).toBe(0);
+  });
+
+  it("no deletes it, puts nothing on her profile, is logged, and asks about the next one that waits", () => {
+    w.importMember(EMAIL);
+    setMemberPhoto(w.admin(), { application: app }, TINY.png);
+    setMemberPhoto(w.admin(), { imported: OLD }, TINY.jpg);
+    const nell = w.signUp(EMAIL);
+    const [first, second] = [waiting()!, waits(app)!];
+    expect(waitingPhoto(w.db, nell)).toBe(first);
+    says(nell, false);
+    expect([own(nell), stored(first), waitingPhoto(w.db, nell)]).toEqual([null, false, second]);
+    expect(log().at(-1)).toEqual({ kind: "member.photo_refused", subject_type: "member", subject_id: nell, detail: "{}" });
+    expect(() => answerWaitingPhoto(as(nell), { path: first, mine: true })).toThrow(expect.objectContaining({ status: 409 }));
+    for (const mine of [undefined, "yes"]) expect(() => answerWaitingPhoto(as(nell), { path: second, mine })).toThrow(expect.objectContaining({ status: 400 }));
+    says(nell, false);
+    expect([own(nell), waitingPhoto(w.db, nell), folders()]).toEqual([null, null, []]);
+  });
+
+  it("is for an approved one only, once per address, and never where an account or an imported record is the place for it", () => {
+    const pending = w.apply("pia@lifecycle.test");
+    expect(() => setMemberPhoto(w.admin(), { application: pending }, TINY.png)).toThrow(expect.objectContaining({ message: NOT_APPROVED, status: 409 }));
+    expect(() => setMemberPhoto(w.admin(), { application: "nobody" }, TINY.png)).toThrow(expect.objectContaining({ status: 404 }));
+    w.db.prepare("insert into applications (id, email, full_name, status, created_at) values ('again', 'Nell@Lifecycle.test', 'Nell', 'approved', '2000-01-01T00:00:00.000Z')").run();
+    expect(listed()).toEqual([app]);
+    setMemberPhoto(w.admin(), { application: "again" }, TINY.png); // the one her photo waits on is the one shown
+    expect(listed()).toEqual(["again"]);
+    w.importMember(EMAIL);
+    expect(listed()).toEqual(["again"]); // still in sight, to take away
+    removeMemberPhoto(w.admin(), { application: "again", confirm: true });
+    expect([listed(), folders(), log().at(-1)?.kind]).toEqual([[], [], "application.photo_removed"]);
+    w.signUp(EMAIL, { verified: false });
+    expect(() => setMemberPhoto(w.admin(), { application: app }, TINY.png)).toThrow(expect.objectContaining({ message: SIGNED_UP_SINCE, status: 409 }));
+  });
+
+  it("goes with the application, with the imported record it came with, and with her account", () => {
+    setMemberPhoto(w.admin(), { application: app }, TINY.png);
+    tx(w.db, () => { removeApplication(w.admin(), { id: app, confirm: true }); return null; }, "rollback");
+    expect(stored(waits(app)!)).toBe(true);
+    removeApplication(w.admin(), { id: app, confirm: true });
+    expect(folders()).toEqual([]);
+
+    w.importMember("old@lifecycle.test");
+    w.db.prepare("insert into applications (id, email, full_name, status, legacy_id) values ('came', 'old@lifecycle.test', 'Old', 'approved', 'app-m-old@lifecycle.test')").run();
+    setMemberPhoto(w.admin(), { application: "came" }, TINY.png);
+    removeImportedMember(w.admin(), { id: "m-old@lifecycle.test", confirm: true });
+    expect([waits("came"), folders()]).toEqual([undefined, []]);
+
+    const next = w.apply(EMAIL);
+    w.decide(next, "approved");
+    setMemberPhoto(w.admin(), { application: next }, TINY.png);
+    const nell = w.signUp(EMAIL);
+    beforeAccountDelete(w.db, { id: nell, email: EMAIL });
+    expect([waits(next), folders()]).toEqual([undefined, []]);
+  });
+
+  it("a declined account is asked nothing", () => {
+    setMemberPhoto(w.admin(), { application: app }, TINY.png);
+    const nell = w.signUp(EMAIL);
+    w.decideMember(nell, "declined");
+    expect([waitingPhoto(w.db, nell), waits(app) !== null]).toEqual([null, true]);
   });
 });

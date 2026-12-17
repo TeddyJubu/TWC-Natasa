@@ -2,7 +2,7 @@ import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-q
 import type { Profile, ProfileData } from "./queries";
 import { postApi } from "@/app/api";
 import { LOGO_RESIZE, PORTRAIT_RESIZE, resizeImage } from "@/app/resize-image";
-import { removeLogoFn, removePortraitFn, saveProfileFn } from "./fns";
+import { answerWaitingPhotoFn, removeLogoFn, removePortraitFn, saveProfileFn } from "./fns";
 import type { ProfilePatch } from "./members.server";
 
 export type { ProfilePatch };
@@ -72,6 +72,12 @@ export const useRemoveLogo = (id: string) => {
 export const useRemovePortrait = (id: string) => {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (): Promise<Profile> => removePortraitFn(), onSuccess: () => refreshImages(qc, id) });
+};
+
+/** "Is this you?": yes makes the waiting photo her portrait, no deletes it. A refusal (it changed since) reads again what is there. */
+export const useAnswerWaitingPhoto = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (answer: { path: string; mine: boolean }) => answerWaitingPhotoFn({ data: answer }), onSettled: () => refreshImages(qc, id) });
 };
 
 export const useSaveProfile = (id: string) => useMutation(saveProfileMutation(useQueryClient(), id));

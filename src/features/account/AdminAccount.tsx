@@ -19,6 +19,7 @@ import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { EveLauncher } from "@/features/eve/EveLauncher";
 import { AccountSettings } from "./AccountSettings";
 import { errorMessage } from "./helpers";
+import { PhotoQuestion } from "./PhotoQuestion";
 
 const TITLE = "My Account — The Women’s Collective";
 
@@ -26,8 +27,8 @@ const TITLE = "My Account — The Women’s Collective";
  * `proven`: her session has passed two-step sign-in, so the admin pages open (viewer.admin). Until then her admin pages
  * send her here, to Account settings, and Eve and the calendar feed (admin- or member-only reads) stay out.
  */
-export function AdminAccount({ userId, email, profile, avatar, proven, children }: {
-  userId: string; email?: string; profile: Profile; avatar?: string; proven: boolean; children?: React.ReactNode;
+export function AdminAccount({ userId, email, profile, avatar, waitingPhoto, proven, children }: {
+  userId: string; email?: string; profile: Profile; avatar?: string; waitingPhoto?: string; proven: boolean; children?: React.ReactNode;
 }) {
   // The route's head names the member profile; this page is hers as an admin.
   React.useEffect(() => { document.title = TITLE; }, []);
@@ -37,6 +38,7 @@ export function AdminAccount({ userId, email, profile, avatar, proven, children 
         <TopBar title="My account" heading />
         <div className="flex max-w-250 flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
           {children}
+          <PhotoQuestion userId={userId} path={waitingPhoto} />
           <AdminProfile userId={userId} profile={profile} avatar={avatar} />
           {proven && (
             <Section id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
