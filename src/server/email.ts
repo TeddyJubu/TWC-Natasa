@@ -4,6 +4,8 @@
 // Each mail goes as its plain text, as written, and as the same words in the club's HTML layout (email-layout.ts),
 // with the logo as an inline attachment (email-logo.ts): the club's, or a constellation address's own (TWCN-27).
 
+import { firstAddress } from "@/features/mail/club";
+import { senderName } from "@/features/mail/senders";
 import { appUrl } from "./config";
 import { emailHtml, type Look } from "./email-layout";
 import { emailLogo } from "./email-logo";
@@ -18,7 +20,7 @@ export type EmailAttachment = { filename: string; type: string; content: string 
 /** `look`: what the HTML layout knows of it besides its words (its kind, the person it is about); none renders it plain.
  *  `moreTo`, `cc` and `attachments` are admin Mail's alone: a new message or forward to several, Reply all, a forward's files. */
 /** A sender other than EMAIL_FROM, with its display name: admin Mail's alone (one of the club's addresses, chosen and
- *  checked by the Mail server, TWCN-25); every other mail goes out as EMAIL_FROM. */
+ *  checked by the Mail server, TWCN-25); every other mail goes out as EMAIL_FROM, under the club's name (senderName). */
 export type EmailSender = { address: string; name?: string };
 export type Email = {
   to: string; moreTo?: string[]; cc?: string[]; subject: string; text: string; headers?: EmailHeaders; look?: Look; attachments?: EmailAttachment[];
@@ -33,6 +35,12 @@ const env = (name: string) => process.env[name] || undefined;
 
 /** The From line of the site's own mail (EMAIL_FROM), and admin Mail's when no club address decides it. */
 export const siteFrom = () => env("EMAIL_FROM") ?? "info@thewomenscollective.club";
+
+/** The site's own sender as inboxes show it: "The Women's Collective", never the bare address. */
+const siteSender = (): EmailSender => {
+  const address = firstAddress(siteFrom()) || siteFrom();
+  return { address, name: senderName(address) };
+};
 
 // Read by name at runtime: the bundler must not inline the build's NODE_ENV.
 const isProduction = () => env("NODE_ENV") === "production";
@@ -75,10 +83,11 @@ export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, 
     if (!isProduction()) console.info(`[email] not sent (Cloudflare email isn't set up)\nTo: ${[to, ...(moreTo ?? [])].join(", ")}\nSubject: ${subject}\n\n${text}`);
     return { sent: false, reason: "not-configured" };
   }
+  const sender = from ?? siteSender();
   // The layout never stops a mail: if it fails, the plain text goes alone.
   let html: string | undefined;
   try {
-    html = emailHtml({ to, subject, text, look, ...(from ? { contact: from.address, sender: from.address } : {}) });
+    html = emailHtml({ to, subject, text, look, contact: sender.address, ...(from ? { sender: from.address } : {}) });
   } catch {
     html = undefined;
   }
@@ -88,7 +97,7 @@ export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, 
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: from ? { address: from.address, ...(from.name ? { name: from.name } : {}) } : siteFrom(), to: [to, ...(moreTo ?? [])], ...(cc?.length ? { cc } : {}), subject, text, ...(html ? { html } : {}),
+        from: { address: sender.address, ...(sender.name ? { name: sender.name } : {}) }, to: [to, ...(moreTo ?? [])], ...(cc?.length ? { cc } : {}), subject, text, ...(html ? { html } : {}),
         ...(headers && Object.keys(headers).length ? { headers } : {}),
         ...(html || attachments?.length ? { attachments: [...(html ? [logoAttachment(from?.address)] : []), ...(attachments ?? []).map((a) => ({ ...a, disposition: "attachment" }))] } : {}),
       }),
