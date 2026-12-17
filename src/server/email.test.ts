@@ -30,7 +30,7 @@ describe("sendEmail", () => {
     expect(init.headers).toEqual({ Authorization: "Bearer cf-secret-token", "Content-Type": "application/json" });
     const body = JSON.parse(init.body as string) as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual(["attachments", "from", "html", "subject", "text", "to"]);
-    expect(body).toMatchObject({ from: "info@thewomenscollective.club", to: ["rosa@x.test"], subject: "Hello", text: mail.text });
+    expect(body).toMatchObject({ from: { address: "info@thewomenscollective.club", name: "The Women's Collective" }, to: ["rosa@x.test"], subject: "Hello", text: mail.text });
     expect(body.html).toContain('<a href="https://example.test/link"');
     expect(body.html).toContain('src="cid:twc-logo"');
     expect(body.attachments).toEqual([{ content: expect.stringMatching(/^iVBORw0KGgo/), content_id: "twc-logo", disposition: "inline", filename: "the-womens-collective.png", type: "image/png" }]);
@@ -93,11 +93,11 @@ describe("sendEmail", () => {
     expect(bodies[2]!.attachments).toEqual([{ content: EMAIL_LOGO_PNG_BASE64, content_id: "twc-logo", disposition: "inline", filename: "the-womens-collective.png", type: "image/png" }]);
   });
 
-  it("uses EMAIL_FROM when set", async () => {
-    vi.stubEnv("EMAIL_FROM", "hello@thewomenscollective.club");
+  it.each(["hello@thewomenscollective.club", "Club <hello@thewomenscollective.club>"])("uses EMAIL_FROM when set (%s), under the club's name", async (from) => {
+    vi.stubEnv("EMAIL_FROM", from);
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));
     await sendEmail(mail);
-    expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).from).toBe("hello@thewomenscollective.club");
+    expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).from).toEqual({ address: "hello@thewomenscollective.club", name: "The Women's Collective" });
   });
 
   it("returns not-configured in production without the Cloudflare settings, sending and logging nothing", async () => {
