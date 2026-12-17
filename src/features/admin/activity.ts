@@ -92,6 +92,10 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "member.photo_set": return d.replaced === true ? `replaced ${whose(subject)} photo` : `added a photo for ${person(subject)}`;
     case "member.photo_removed": return `removed ${whose(subject)} photo`;
     case "import.photo_set": return `${d.replaced === true ? "replaced the photo waiting for" : "added a photo for"} ${names(row.subject_id) ?? "an imported member"}, who hadn’t signed up yet`;
+    case "application.photo_set": return `${d.replaced === true ? "replaced the photo waiting for" : "added a photo for"} an approved applicant, who hadn’t signed up yet`;
+    case "application.photo_removed": return "removed the photo waiting for an approved applicant";
+    case "member.photo_confirmed": return "said the photo waiting for her account is her, so it is her portrait now";
+    case "member.photo_refused": return "said the photo waiting for her account is not her, so it was deleted";
     case "import.photo_removed": return `removed the photo waiting for ${names(row.subject_id) ?? "an imported member"}`;
     case "application.removed": return `removed ${d.status === "approved" || d.status === "declined" ? `${d.status === "approved" ? "an" : "a"} ${d.status}` : "a pending"} application for good`;
     case "import.removed": return "removed an imported member’s record for good";

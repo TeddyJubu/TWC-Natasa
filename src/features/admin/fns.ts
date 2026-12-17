@@ -29,7 +29,7 @@ export const removeImportedMemberFn = createServerFn({ method: "POST" })
 
 /** Take a member's portrait away (/admin/photos); adding one is a file, so it goes to /api/images. The page confirms first. */
 export const removeMemberPhotoFn = createServerFn({ method: "POST" })
-  .validator(pass<({ member: string } | { imported: string }) & { confirm: true }>)
+  .validator(pass<({ member: string } | { imported: string } | { application: string }) & { confirm: true }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./member-photo.server")]);
     return serve((c) => m.removeMemberPhoto(c, data));

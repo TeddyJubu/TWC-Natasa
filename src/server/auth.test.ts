@@ -174,7 +174,7 @@ describe("email + password", () => {
     });
   });
 
-  it("signing in brings her the portrait an admin put on her imported record, not before her address is confirmed (0074)", async () => {
+  it("signing in leaves the photo waiting for her to answer about, and lets it go when she has a portrait of her own (0074, 0080)", async () => {
     vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-auth-photo-")));
     db.prepare("insert into legacy_members (legacy_id, email, full_name, photo_path) values ('m-1', 'rosa@x.test', 'Rosa', 'waiting-1/avatar-1.png')").run();
     writeMedia("avatars", "waiting-1/avatar-1.png", TINY.png);
@@ -184,14 +184,18 @@ describe("email + password", () => {
     expect(photo()).toBeNull();
     await confirm(linkIn(sent[0].text));
     expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
-    expect(photo()).toMatch(new RegExp(`^${id}/avatar-\\d+\\.png$`));
-    expect([existsSync(mediaFile("avatars", photo()!)!), existsSync(mediaFile("avatars", "waiting-1/avatar-1.png")!)]).toEqual([true, false]);
-    expect(row("select photo_path from legacy_members")).toEqual({ photo_path: null });
+    const waits = () => [row<{ p: string | null }>("select photo_path as p from legacy_members").p, existsSync(mediaFile("avatars", "waiting-1/avatar-1.png")!)];
+    expect([photo(), ...waits()]).toEqual([null, "waiting-1/avatar-1.png", true]);
+    db.prepare("update profiles set avatar_path = ? where id = ?").run(`${id}/avatar-1.png`, id);
+    expect((await signIn("rosa@x.test", "correct horse")).status).toBe(200);
+    expect([photo(), ...waits()]).toEqual([`${id}/avatar-1.png`, null, false]);
   });
 
   it("a claim that fails never fails the sign-in, and logs no address", async () => {
-    await signUp("rosa@x.test");
+    const id = await signUp("rosa@x.test");
     await confirm(linkIn(sent[0].text));
+    // With a portrait of her own, what waits for her is looked up to be let go.
+    db.prepare("update profiles set avatar_path = ? where id = ?").run(`${id}/avatar-1.png`, id);
     db.exec("drop table legacy_members");
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
 

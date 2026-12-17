@@ -54,9 +54,9 @@ export function handBackFacts(db: DB, id: string, tier: string): { rows: CardRow
 /** As standing.server.ts's memberId and toChange read her: a confirmed account only. */
 export const standingOf = (db: DB, i: In): ReturnType<typeof toChange> => toChange(db, str(i.id, "member", 64));
 
-type Application = { name: string; email: string; status: string; user_id: string | null; closed_as: string | null; created_at: string };
+type Application = { name: string; email: string; status: string; user_id: string | null; closed_as: string | null; created_at: string; photo_path: string | null };
 function applicationOf(db: DB, id: string): Application {
-  const row = db.prepare("select full_name as name, email, status, user_id, closed_as, created_at from applications where id = ?").get(id) as Application | undefined;
+  const row = db.prepare("select full_name as name, email, status, user_id, closed_as, created_at, photo_path from applications where id = ?").get(id) as Application | undefined;
   if (!row) throw missing("application");
   return row;
 }
@@ -115,12 +115,14 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           { label: "Application", before: `${a.status}${a.closed_as ? ", closed as a duplicate" : ""}, sent ${day(a.created_at)}`, after: "Removed, with its answers" },
           ...(notes ? [{ label: "Notes on it", before: String(notes), after: "Deleted" }] : []),
           ...(actions ? [{ label: "Logged actions on it", before: String(actions), after: "Deleted" }] : []),
+          ...(a.photo_path ? [{ label: "Photo waiting for her", before: "Uploaded", after: "Deleted" }] : []),
           ...(mails.length ? [{ label: "Decision emails", before: plural(mails.length, "email") + (waiting ? `, ${waiting} still waiting to be sent` : ""), after: waiting ? "Deleted; the waiting one is never sent" : "Deleted" }] : []),
         ], { notes: [
           "Its answers, notes, logged actions and decision email history are deleted, and a decision email still waiting to be sent is cancelled; her account and membership don’t change.",
           a.status === "approved" && !a.user_id && "It is approved and not yet claimed, so signing up with its address will no longer let her in.",
           card_saved && "The card saved with it at Join is let go.",
           "This can’t be undone.",
+          a.photo_path && revision("photo", id, a.photo_path),
         ] });
       },
     },
@@ -140,38 +142,43 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
         const imported = `select id from applications where user_id is null and legacy_id is not null
           and (legacy_id = 'app-' || :id or lower(trim(email)) = (select email from legacy_members where legacy_id = :id))`;
         const n = (sql: string) => (db.prepare(sql).get({ id }) as { n: number }).n;
+        // Every photo that goes, hers and those on the applications: another one since the card needs a new card.
+        const photos = [row.photo, ...(db.prepare(`select photo_path as path from applications where photo_path is not null and id in (${imported}) order by id`).all({ id }) as { path: string }[]).map((r) => r.path)]
+          .filter((path) => path !== null);
         const answers = n("select count(*) as n from spotlight_answers where legacy_member_id = :id");
         const applications = n(`select count(*) as n from (${imported})`);
         const notes = n(`select count(*) as n from admin_notes where application_id in (${imported})`);
         const actions = n(`select count(*) as n from logged_actions where application_id in (${imported})`);
         return card(`Imported member: ${who(row.name, row.email)}`, [
           { label: "Record", before: "Not signed up yet", after: "Removed" },
-          ...(row.photo ? [{ label: "Photo waiting for her", before: "Uploaded", after: "Deleted" }] : []),
+          ...(photos.length ? [{ label: "Photo waiting for her", before: "Uploaded", after: "Deleted" }] : []),
           ...([["Spotlight answers", answers], ["Old-site applications", applications], ["Notes on them", notes], ["Logged actions on them", actions]] as const)
             .filter(([, k]) => k > 0).map(([label, k]) => ({ label, before: String(k), after: "Deleted" })),
         ], { notes: [
           "It and the Spotlight answers and old-site applications imported with it are deleted, with any notes and logged actions on those applications, so signing up with this email is no longer decided by the import.",
           "This can’t be undone.",
+          photos.length > 0 && revision("photo", id, photos.join(" ")),
         ] });
       },
     },
   }),
 
   // Adding one is a file from the admin's own device (EVE_EXCEPTIONS); taking one away needs none.
-  remove_member_photo: write("people", "Remove a member's photo", "{ member } (her id from list_members) or { imported } (a record's id from list_imported_members, or from a member's waiting_photos: a photo waiting until she signs in); avatar_path there is null when she has none",
+  remove_member_photo: write("people", "Remove a member's photo", "{ member } (her id from list_members) or { imported } (a record's id from list_imported_members, or from a member's waiting_photos: a photo waiting until she says it is her) or { application } (an approved application's id from list_applications, or from waiting_photos; photo_path there); avatar_path there is null when she has none",
     (c, i) => removeMemberPhoto(c, confirmed(i)), {
       destructive: true,
       card: {
-        keys: ["member", "imported"],
+        keys: ["member", "imported", "application"],
         describe: ({ db }, i) => {
           const target = photoTarget(db, i);
           if (!target.photo) throw new AccessError(NO_PHOTO, 409);
-          const imported = target.kind === "imported"
-            ? db.prepare("select full_name as name, email from legacy_members where legacy_id = ?").get(target.id) as { name: string; email: string } : null;
-          return card(imported ? `Imported member: ${who(imported.name, imported.email)}` : memberLabel(memberRow(db, target.id)), [
-            { label: "Photo", before: imported ? "Waiting for her first sign-in" : "On her profile", after: "Removed" },
+          const waits = target.kind !== "member";
+          const from = waits && db.prepare(target.kind === "imported" ? "select full_name as name, email from legacy_members where legacy_id = ?" : "select full_name as name, email from applications where id = ?")
+            .get(target.id) as { name: string; email: string };
+          return card(from ? `${target.kind === "imported" ? "Imported member:" : "Application from"} ${who(from.name, from.email)}` : memberLabel(memberRow(db, target.id)), [
+            { label: "Photo", before: waits ? "Waiting for her to say it is her" : "On her profile", after: "Removed" },
           ], { notes: [
-            imported ? "Her record stays as it is, without the photo." : "Her initials show instead. Nothing else on her profile changes, and she can add a photo herself.",
+            waits ? "The rest of her record stays as it is." : "Her initials show instead. Nothing else on her profile changes, and she can add a photo herself.",
             "The photo can’t be restored from here.",
             revision("photo", target.id, target.photo),
           ] });
