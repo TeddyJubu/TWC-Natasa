@@ -121,7 +121,25 @@ function useDrag(root: React.RefObject<HTMLElement | null>, allowed: (held: Held
       settle();
       if (to) live.current.drop(held, readSlot(to));
     };
-    const escape = (k: KeyboardEvent) => { if (k.key === "Escape" && moving) { k.stopPropagation(); end(); window.addEventListener("pointerup", settle, { once: true }); } }; // its click is still to come, with the button
+    // A drag let go with Escape still has its button down: the click that comes with it is swallowed, however late it
+    // comes, until the next press or key, which can only be a new act of hers.
+    const swallow = (c: MouseEvent) => { c.preventDefault(); c.stopPropagation(); };
+    const unswallow = () => {
+      window.removeEventListener("click", swallow, true);
+      window.removeEventListener("pointerdown", unswallow, true);
+      window.removeEventListener("keydown", unswallow, true);
+      dragged.current = false;
+    };
+    const escape = (k: KeyboardEvent) => {
+      if (k.key !== "Escape" || !moving) return;
+      k.stopPropagation();
+      end();
+      window.addEventListener("click", swallow, true);
+      setTimeout(() => {
+        window.addEventListener("pointerdown", unswallow, true);
+        window.addEventListener("keydown", unswallow, true);
+      });
+    };
     const cancel = (c: PointerEvent) => { if (c.pointerId === pointer) { end(); settle(); } };
     stop.current = end;
     window.addEventListener("pointermove", move);
