@@ -2,18 +2,20 @@
 // welcome with a second one from the browser, so a closed tab, or a caller that never made the second call, left an
 // approved applicant who was never told.
 import type { Ctx } from "@/server/context.server";
+import { welcomeEmailPaused } from "@/server/config";
 import { requireAdmin } from "@/server/guard";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { noSuch, reviewApplication, setMemberStatus } from "./admin.server";
-import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
+import { queueApprovalEmail, ringWelcome, type ApprovalEmailResult } from "./approval-email.server";
 
 /**
  * Fixed codes. Every one but `already-approved` means this call made the approval. `queued` means the welcome is an
- * outbox row (task M-7b): whether it went is its delivery state (decisionMails), not this answer.
+ * outbox row (task M-7b): whether it went is its delivery state (decisionMails), not this answer. `paused`: approved
+ * while the owner has the welcome switched off (welcomeEmailPaused), so no email was queued; her bell still says she is in.
  */
 export type WelcomeResult =
   | { queued: true }
-  | { queued: false; reason: "already-approved" | "no-application" | Exclude<ApprovalEmailResult, { queued: true }>["reason"] };
+  | { queued: false; reason: "already-approved" | "no-application" | "paused" | Exclude<ApprovalEmailResult, { queued: true }>["reason"] };
 
 /**
  * What the command did. `applicationId` is the application the welcome is written to (null when she has none on
@@ -27,7 +29,8 @@ export type ApproveAndWelcomeResult = { applicationId: string | null; welcome: W
  * again, so she gets no second welcome). Only a real change sends, so a double click or a replay can't email twice.
  * Nothing awaits between the status read and the write, so two requests can't both see the change. The welcome is
  * queued in the approval's own transaction (reviewApplication's claim keeps its own, before it, so it outlives a
- * refused decision), and a failed send shows on its outbox row with Send it again.
+ * refused decision), and a failed send shows on its outbox row with Send it again. While the welcome is paused the
+ * approval and its notice on her bell are the same and no email is queued, then or when the pause ends.
  */
 // Async for its callers (the page's server function, Eve, the lifecycle suite), though nothing in it waits now.
 export async function approveAndWelcome(c: Ctx, input: unknown): Promise<ApproveAndWelcomeResult> {
@@ -44,7 +47,12 @@ export async function approveAndWelcome(c: Ctx, input: unknown): Promise<Approve
   if (kind === "application" && before.status === "approved") return { applicationId: id, welcome: { queued: false, reason: "already-approved" } };
   // The welcome is queued inside the approval's transaction: both land, or neither does.
   let welcome: WelcomeResult | undefined;
-  const queue = (applicationId: string | null) => { if (applicationId) welcome = queueApprovalEmail(c.db, applicationId); };
+  const paused = welcomeEmailPaused();
+  const queue = (applicationId: string | null) => {
+    if (!applicationId) return;
+    if (paused) ringWelcome(c.db, applicationId);
+    welcome = paused ? { queued: false, reason: "paused" } : queueApprovalEmail(c.db, applicationId);
+  };
   let applicationId: string | null = id;
   if (kind === "application") reviewApplication(c, { id, status: "approved" }, () => queue(id));
   else applicationId = setMemberStatus(c, { id, status: "approved" }, queue);

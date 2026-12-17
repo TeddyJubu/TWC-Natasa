@@ -104,6 +104,7 @@ launch day") lists every one the server reads, with its value on the live server
 | `CLIENT_IP_HEADER` | No | The one request header that names the visitor's address for every rate limit; default `cf-connecting-ip`, which Cloudflare sets. Set it only if the proxy in front changes. |
 | `LEXICON_EVERYONE` | No | `on` lets a profile tab set to "Everyone" count as public. Off (unset) by default: "Everyone" is read as "All members" (owner decision 2026-11-24), and no visitor read of a member exists yet either way. |
 | `WEEKLY_EMAIL` | No | `on` sends the weekly question's Monday email (from Monday 09:00 New York time, through the outbox; a member not reached that day is reached later in the week, until Sunday 20:00) to approved members with a confirmed address who have not answered it, have not switched it off on `/account` and have not said no to collective email (a newsletter consent of 0). At most half of `OUTBOX_PER_HOUR` of it waits at a time, so other mail never queues behind it; turning it off drops what has not gone yet. Off (unset) by default: nothing is sent and the checkbox is not shown. |
+| `WELCOME_EMAIL` | No | `off` pauses the welcome email: approving an application or a member (on `/admin` or through Eve) still approves, queues no welcome, and the page says so. Nobody approved meanwhile is written to when it is lifted; their welcomes are sent on purpose. A welcome an admin sends herself still goes. Unset: every approval queues its welcome. |
 | `NOTIFY_NEW` | No | `on` sends the notifications new with TWCN-19 and the daily and weekly summaries (from 09:00 New York time, hourly sweep; `docs/agents/notifications.md`). Off until the owner approves their wording in `src/features/notifications/texts.ts`. |
 | `NODE_ENV` | On the server | `production`: without Cloudflare email settings, emails are skipped (not printed) and the server warns once at startup. |
 | `HOST`, `PORT` | No | Where `bun run start` listens; default `127.0.0.1:8788`. |
@@ -130,7 +131,7 @@ launch day") lists every one the server reads, with its value on the live server
 
 Emails (all through `sendEmail()` in `src/server/email.ts`, Cloudflare Email Sending): the email-verification link
 on sign-up, the password-reset link, and the welcome email when an admin approves an application (or a member,
-via her newest application). A decline sends a kind email only when the admin picks **Decline and send email** in
+via her newest application), unless `WELCOME_EMAIL=off` pauses it. A decline sends a kind email only when the admin picks **Decline and send email** in
 the decline dialog, which shows the exact message; **Decline without email** and undo-decline send nothing, and a
 failed send keeps the decline and tells the admin the person hasn’t been told. Without the two `CF_EMAIL_*` values
 nothing is sent and `/admin` says so ("Approved — email not sent (email isn’t set up)"). Every admin also gets an email when a contact message, a

@@ -39,6 +39,7 @@ export function decisionText(name: string, decision: Decision): DecisionText {
   if (welcome.queued) return told(`Approved ${name}. The welcome email is on its way; whether it went shows on the row.`);
   switch (welcome.reason) {
     case "already-approved": return told(`${name} was already approved, so no email was sent.`);
+    case "paused": return told(`Approved ${name}. The welcome email is paused, so this person hasn’t been emailed.`);
     case "no-application": return untold(`Approved ${name}. There is no application on file to write to, so no welcome email was sent and this person hasn’t been told.`);
     case "not-approved": return untold(`The welcome email to ${name} was not sent: the application isn’t approved.`);
   }

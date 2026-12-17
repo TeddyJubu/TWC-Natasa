@@ -4,6 +4,7 @@
 // input, so the card names the row the change would really land on; it throws what that function would throw for a
 // target that isn't there, and such a change gets no card.
 import type { Ctx } from "@/server/context.server";
+import { welcomeEmailPaused } from "@/server/config";
 import type { DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
 import { tx } from "@/server/db";
@@ -83,6 +84,7 @@ const ok = <T,>(result: CheckResult<T>): T => {
 };
 const who = (name: string | null | undefined, email: string | null | undefined) => [name?.trim() || "No name", email ? `<${email}>` : ""].filter(Boolean).join(" ");
 const NO_EMAIL = "No email is sent by this change.";
+const WELCOME_PAUSED = "The welcome email is paused, so none is sent.";
 const STATUSES = ["pending", "approved", "declined"];
 const statusOf = (value: unknown): string => {
   if (typeof value !== "string" || !STATUSES.includes(value)) throw bad("status");
@@ -346,13 +348,14 @@ export const CARDS = {
         return (db.prepare("select status from profiles where id = ?").get(owner) as { status: string }).status;
       }, "rollback") : null;
       const moves = profile && becomes !== profile.status;
-      // approveAndWelcome writes the welcome to this application's address only when this approval is new.
-      const welcome = a.status !== status && status === "approved";
+      // approveAndWelcome writes the welcome to this application's address only when this approval is new, and not while it is paused.
+      const approves = a.status !== status && status === "approved";
+      const welcome = approves && !welcomeEmailPaused();
       return card(applicationLabel(a), [
         { label: "Status", before: a.status, after: status },
         ...(profile && moves && becomes ? [{ label: `Her membership, ${who(profile.name, profile.email)}`, before: profile.status, after: becomes }] : []),
       ], { emails: welcome ? `${who(a.name, a.email)}: the welcome email, with a link to create her account` : "", notes: [
-        a.status === status ? "It already has this status: nothing changes." : !welcome && NO_EMAIL,
+        a.status === status ? "It already has this status: nothing changes." : !welcome && (approves ? WELCOME_PAUSED : NO_EMAIL),
         owner && !a.user_id && "It was sent signed out from her account’s address, so it is linked to her account first.",
         a.status !== status && status === "approved" && a.user_id && draftNote(db, a.user_id, id, (source) => (source === "this" ? "this application" : "her newest approved application, not this one")),
       ] });
@@ -368,14 +371,15 @@ export const CARDS = {
       const status = statusOf(i.status);
       const changed = m.status !== status;
       const newest = newestApplication(db, id);
-      // approveAndWelcome writes the welcome to her newest application only when this approval is new.
-      const welcome = changed && status === "approved";
+      // approveAndWelcome writes the welcome to her newest application only when this approval is new, and not while it is paused.
+      const approves = changed && status === "approved";
+      const welcome = approves && !welcomeEmailPaused();
       return card(memberLabel(m), [
         { label: "Status", before: m.status, after: status },
         // setMemberStatus gives her newest application the same decision.
         ...(changed && newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: status }] : []),
       ], { emails: welcome && newest ? `${who(newest.name, newest.email)}: the welcome email, with a link to create her account` : "", notes: [
-        !changed ? "She already has this status: nothing changes." : welcome ? !newest && "She has no application on file that isn’t closed as a duplicate, so no welcome email is sent and she isn’t told." : NO_EMAIL,
+        !changed ? "She already has this status: nothing changes." : !approves ? NO_EMAIL : !newest ? "She has no application on file that isn’t closed as a duplicate, so no welcome email is sent and she isn’t told." : !welcome && WELCOME_PAUSED,
         changed && status === "approved" && newest && draftNote(db, id, newest.id, () => "her newest application"),
       ] });
     },

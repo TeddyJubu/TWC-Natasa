@@ -207,7 +207,7 @@ export const ownLeads: OwnLeads = {
 };
 
 /** The counts the sidebar and Home read, as the lists above would give them. */
-export const adminCounts = { inbox: 3, applications: 2, reviews: 1, bookings: 1, zoom: 1, mail: true };
+export const adminCounts = { inbox: 3, applications: 2, reviews: 1, bookings: 1, zoom: 1, mail: true, welcomePaused: false };
 
 /** Every admin read, seeded: a specimen draws a real panel without asking the server for anything. */
 export const adminSeeds: Seed[] = [

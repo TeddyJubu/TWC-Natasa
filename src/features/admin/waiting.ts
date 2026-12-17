@@ -28,6 +28,9 @@ export function useWaiting() {
 /** Admin Mail is set up: its tab and Reply by email show only then. */
 export const useMailOn = (): boolean => useQuery(adminCountsQuery).data?.mail === true;
 
+/** Whether approving sends no welcome email for now, as the server says (WELCOME_EMAIL=off). */
+export const useWelcomePaused = (): boolean => useQuery(adminCountsQuery).data?.welcomePaused === true;
+
 /** The sidebar's badges: null until the counts have loaded, so "not known yet" never reads as "nothing waiting". */
 export function useWaitingCounts(): Partial<Record<AdminSection, number | null>> {
   const counts = useQuery(adminCountsQuery).data;

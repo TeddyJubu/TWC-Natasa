@@ -1,5 +1,6 @@
 // Server-only: /admin. Every function starts with requireAdmin (the old is_admin() policies).
 import type { Ctx } from "@/server/context.server";
+import { welcomeEmailPaused } from "@/server/config";
 import { tx } from "@/server/db";
 import { AccessError, requireAdmin } from "@/server/guard";
 import { checkImage, removeMedia, writeMedia } from "@/server/media";
@@ -157,8 +158,9 @@ export function adminNeighborhoods(c: Ctx): AdminNeighborhood[] {
 }
 
 /** What waits on an admin, by section: the sidebar's badges, counted here instead of from four whole lists (audit A-44). */
-/** `mail`: admin Mail (Nataša's Gmail) is set up: the Inbox area's Mail tab and Reply by email show only then. */
-export type AdminCounts = { inbox: number; applications: number; reviews: number; bookings: number; zoom: number; mail: boolean };
+/** `mail`: admin Mail (Nataša's Gmail) is set up: the Inbox area's Mail tab and Reply by email show only then.
+ *  `welcomePaused`: approving sends no welcome email for now (welcomeEmailPaused), so Approve's question says so. */
+export type AdminCounts = { inbox: number; applications: number; reviews: number; bookings: number; zoom: number; mail: boolean; welcomePaused: boolean };
 
 /** The same rules as the lists' filters: a new message, a pending application not closed as a duplicate (`isWaiting`),
  *  a new member review, a requested booking, a request to host a Zoom. */
@@ -169,8 +171,8 @@ export function adminCounts({ db, actor }: Ctx): AdminCounts {
     (select count(*) from applications where status = 'pending' and closed_as is null) as applications,
     (select count(*) from member_reviews r join profiles p on p.id = r.member_id where r.status = 'new') as reviews,
     (select count(*) from headshot_bookings where status = 'requested') as bookings,
-    (select count(*) from zoom_hosts where status = 'requested') as zoom`).get() as Omit<AdminCounts, "mail">;
-  return { ...counts, mail: gmailOn() };
+    (select count(*) from zoom_hosts where status = 'requested') as zoom`).get() as Omit<AdminCounts, "mail" | "welcomePaused">;
+  return { ...counts, mail: gmailOn(), welcomePaused: welcomeEmailPaused() };
 }
 
 export function adminBookings({ db, actor }: Ctx): AdminBooking[] {

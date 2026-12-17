@@ -489,10 +489,10 @@ describe("/admin", () => {
       const apps = card("Applications");
       expect(within(apps).getByText("Notes (1)")).toBeTruthy();
       expect(within(apps).getByText("First call done")).toBeTruthy();
-      fake.results = ["n1", [], []];
+      fake.results = ["n1", [], [], countsOf({})];
       fireEvent.change(within(apps).getByLabelText(/Add a note about Pia Baker/), { target: { value: "Wants May salon" } });
       fireEvent.click(within(apps).getByRole("button", { name: "Add note" }));
-      await waitFor(() => expect(fake.calls).toEqual([["addNoteFn", { applicationId: "a1", body: "Wants May salon" }], ["adminNotesFn"], ["adminActivityFn", { query: "", pages: 1 }]]));
+      await waitFor(() => expect(fake.calls).toEqual([["addNoteFn", { applicationId: "a1", body: "Wants May salon" }], ["adminNotesFn"], ["adminActivityFn", { query: "", pages: 1 }], ["adminCountsFn"]]));
     });
 
     it("Download CSV asks the server for that card's export", async () => {
@@ -882,6 +882,15 @@ describe("/admin", () => {
       const said = await within(card("Applications")).findByRole("status");
       expect(said.textContent).toMatch(/^Approved Pia Pending\. The welcome email is on its way/);
       await waitFor(() => expect(document.activeElement).toBe(said));
+    });
+
+    it("while the welcome is paused, Approve's question and its outcome say none is sent", async () => {
+      const counts = { inbox: 0, applications: 1, reviews: 0, bookings: 0, zoom: 0, mail: false, welcomePaused: true };
+      renderAdmin({ applications: [application("a1", "Pia Pending")], counts });
+      fake.results = [{ applicationId: "a1", welcome: { queued: false, reason: "paused" } }, [application("a1", "Pia Pending", { status: "approved" })], members];
+      fireEvent.click(within(within(card("Applications")).getByRole("article")).getByRole("button", { name: "Approve Pia Pending" }));
+      expect(confirm).toHaveBeenCalledWith("Approve Pia Pending? The welcome email is paused, so none is sent.");
+      expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Approved Pia Pending. The welcome email is paused, so this person hasn’t been emailed.");
     });
 
     it("the outcome line leaves focus where she put it since", async () => {
