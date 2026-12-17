@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 
 export const HEAP_MB = 2048;
 export const BUDGET_MB = 1536;
+/** The first half of e2e: globs, so a file in neither half is linted with the second. */
+const E2E_FIRST = ["e2e/fake-*.ts", "e2e/admin-*.ts", "e2e/automations*.ts"];
 export const GROUPS: { name: string; args: string[] }[] = [
   { name: "src/features/cal", args: ["src/features/cal"] },
   { name: "src/features/eve", args: ["src/features/eve"] },
@@ -28,7 +30,8 @@ export const GROUPS: { name: string; args: string[] }[] = [
     name: "the rest of src",
     args: ["src", ...["features", "app", "routes", "server"].flatMap((dir) => ["--ignore-pattern", `src/${dir}/**`])],
   },
-  { name: "e2e", args: ["e2e"] },
+  { name: "e2e's stand-in servers and admin specs", args: E2E_FIRST },
+  { name: "the rest of e2e", args: ["e2e", ...E2E_FIRST.flatMap((glob) => ["--ignore-pattern", glob])] },
   { name: "everything outside src and e2e", args: [".", "--ignore-pattern", "src/**", "--ignore-pattern", "e2e/**"] },
 ];
 

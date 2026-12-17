@@ -38,13 +38,14 @@ describe("the gate's typecheck fits its unit's memory", () => {
     const own = GROUPS.slice(0, -1).flatMap(({ args }) => args.filter((arg, i) => !arg.startsWith("--") && args[i - 1] !== "--ignore-pattern"));
     expect(new Set(own).size).toBe(own.length);
     const ignoredBy = (args: string[]) => args.filter((_, i) => args[i - 1] === "--ignore-pattern");
-    // Each "the rest of" group names its directory and leaves out exactly the groups before it inside that directory.
+    // Each "the rest of" group names its directory and leaves out exactly the groups before it inside that directory (a
+    // directory, or the same file glob).
     for (const [i, { args }] of GROUPS.entries()) {
       const [root] = args;
       const inside = GROUPS.slice(0, i).flatMap((g) => g.args.filter((a, j) => !a.startsWith("--") && g.args[j - 1] !== "--ignore-pattern"))
         .filter((dir) => root === "." || dir.startsWith(`${root}/`));
       const covered = inside.filter((dir) => !inside.some((outer) => outer !== dir && dir.startsWith(`${outer}/`)));
-      if (ignoredBy(args).length) expect(ignoredBy(args).sort(), args.join(" ")).toEqual(covered.map((dir) => `${dir}/**`).sort());
+      if (ignoredBy(args).length) expect(ignoredBy(args).sort(), args.join(" ")).toEqual(covered.map((own) => (own.endsWith(".ts") ? own : `${own}/**`)).sort());
     }
     expect(GROUPS.at(-1)!.args[0]).toBe(".");
   });
