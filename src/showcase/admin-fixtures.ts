@@ -39,7 +39,7 @@ export const adminImported: ImportedMember[] = [
 const answers = { industry: ["Food"], business_practice: "A small bakery with a Saturday stall", why: "To meet the neighbors who make things.", plan: "member" };
 const application = (id: string, full_name: string, over: Partial<AdminApplication> = {}): AdminApplication => ({
   id, user_id: null, email: `${id}@example.com`, full_name, neighborhood: "Astoria", answers, status: "pending",
-  created_at: "2026-12-01T15:00:00Z", reviewed_at: null, reviewed_by: null, closed_as: null, closed_at: null, closed_by: null, duplicate: null, card: null, ...over,
+  created_at: "2026-12-01T15:00:00Z", reviewed_at: null, reviewed_by: null, closed_as: null, closed_at: null, closed_by: null, duplicate: null, card: null, photo_path: null, awaits_account: false, ...over,
 });
 export const adminApplications: AdminApplication[] = [
   application("a-dana", "Dana Okafor", { user_id: "m-dana", email: "dana@example.com" }),

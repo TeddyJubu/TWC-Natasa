@@ -36,6 +36,10 @@ export type AdminApplication = {
   status: MembershipStatus; created_at: string; reviewed_at: string | null; reviewed_by: string | null;
   /** Closed as a duplicate (0028): still `pending`, out of the list that waits on a decision, and takes none. */
   closed_as: "duplicate" | null; closed_at: string | null; closed_by: string | null;
+  /** The portrait waiting on it for her account (0080). */
+  photo_path: string | null;
+  /** A portrait for her waits here (/admin/photos): approved, with no account or imported record under its address, or one is waiting already. One per address. */
+  awaits_account: boolean;
   /** CRM-072/073: set on a pending application that isn't closed (see duplicatesOf). */
   duplicate: Duplicate | null;
   /**
@@ -56,8 +60,8 @@ export type AdminMember = Profile & {
   admin: boolean;
   /** The badges an admin has awarded her (Collaborator, Host, Wellness Champion; SYE-87). */
   awarded: AwardedBadge[];
-  /** Portraits an admin put on her imported record (its id) before she had this account, hers once she signs in (0074). */
-  waiting_photos: { imported: string; path: string }[];
+  /** Portraits an admin put on her imported record or application (its id) before she had this account, until she says whether they are her (0074, 0080). */
+  waiting_photos: ({ imported: string; path: string } | { application: string; path: string })[];
 };
 /** An old-site member (legacy_members, 0004) with no account here yet: read-only until she signs up. */
 /** `avatar_path`: the portrait waiting for her account (0074), named as a member's own is. */
@@ -84,15 +88,23 @@ function flagDuplicates<A extends Parameters<typeof duplicatesOf>[0][number]>(db
 
 export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   requireAdmin(db, actor);
-  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card"> & { answers: string; idempotency_key?: string | null })[];
+  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card" | "awaits_account"> & { answers: string; idempotency_key?: string | null })[];
   const duplicates = flagDuplicates(db, rows);
   const saved = paymentsEnabled() ? savedCards(db) : null;
   const waiting = saved ? waitingForTerms(db) : null;
+  const addresses = (sql: string) => new Set((db.prepare(sql).all() as { email: string }[]).map((r) => r.email));
+  const accounts = addresses(`select lower(trim(email)) as email from "user"`);
+  const imported = addresses("select lower(trim(email)) as email from legacy_members");
+  const address = (row: { email: string }) => row.email.trim().toLowerCase();
+  // One application per address: the one her photo already waits on, else the newest.
+  const awaiting = new Map<string, string>();
+  for (const row of rows.filter((r) => !r.user_id && !accounts.has(address(r)) && (r.photo_path || (r.status === "approved" && !imported.has(address(r)))))
+    .sort((a, b) => Number(!b.photo_path) - Number(!a.photo_path) || a.created_at.localeCompare(b.created_at))) awaiting.set(address(row), row.id);
   // The applicant's idempotency key (0033) is hers to replay a send with; it never leaves the server.
   return sortApplications(rows.map(({ idempotency_key: _key, ...row }) => {
     const answers = JSON.parse(row.answers) as { [key: string]: Json };
     const card = saved && isAppliedPlan(answers.plan) ? (waiting?.has(row.id) ? "reconfirm" : saved.has(row.id) ? "saved" : "none") : null;
-    return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card };
+    return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card, awaits_account: awaiting.get(address(row)) === row.id };
   }));
 }
 
@@ -106,9 +118,10 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
     .map((n) => [n.email, { consent: n.consent }]));
   const admins = new Set((db.prepare("select user_id from user_roles where role = 'admin'").all() as { user_id: string }[]).map((r) => r.user_id));
   const awarded = awardedByMember(db);
-  // As claimPhoto will find them once her address is confirmed: by the account the record is linked to, else its address.
-  const photos = db.prepare("select legacy_id as imported, photo_path as path, user_id, email from legacy_members where photo_path is not null order by member_since desc, legacy_id")
-    .all() as { imported: string; path: string; user_id: string | null; email: string }[];
+  // As she will be asked about them once her address is confirmed: by the account the row is linked to, else its address.
+  const photos = db.prepare(`select 'imported' as kind, legacy_id as id, photo_path as path, user_id, lower(trim(email)) as email from legacy_members where photo_path is not null
+    union all select 'application', id, photo_path, user_id, lower(trim(email)) from applications where photo_path is not null order by kind desc, id`)
+    .all() as { kind: "imported" | "application"; id: string; path: string; user_id: string | null; email: string }[];
   return attachEmails(profiles, emails).map(({ email: applied, ...m }) => {
     const signsInWith = accounts.get(m.id);
     const account = signsInWith?.toLowerCase();
@@ -119,7 +132,7 @@ export function adminMembers({ db, actor }: Ctx): AdminMember[] {
       ...m, email: signsInWith ?? applied, applicationEmail: signsInWith ? applicationEmail : null,
       newsletter: newsletter.get(account ?? "") ?? newsletter.get(applied?.toLowerCase() ?? "") ?? null, applications, admin: admins.has(m.id),
       awarded: awarded[m.id] ?? [],
-      waiting_photos: photos.filter((p) => (p.user_id ? p.user_id === m.id : p.email === account)).map(({ imported, path }) => ({ imported, path })),
+      waiting_photos: photos.filter((p) => (p.user_id ? p.user_id === m.id : p.email === account)).map(({ kind, id, path }) => (kind === "imported" ? { imported: id, path } : { application: id, path })),
     };
   }).sort((a, b) => a.full_name.localeCompare(b.full_name));
 }

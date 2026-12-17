@@ -324,6 +324,34 @@ test("photos: two chosen at once, each given to the person the admin says, saved
   expect(world.sql("select photo_path from legacy_members where legacy_id = 'old-olga'")).toEqual([{ photo_path: null }]);
 });
 
+test("photos: one waits for an approved applicant, and her new account is asked whether it is her", async ({ browser }) => {
+  const email = "nia@example.test";
+  world.sql("insert into applications (id, email, full_name, status) values ('app-nia', ?, 'Nia Newcomer', 'approved')", email);
+  const picture = readFileSync("src/showcase/assets/member-elena.jpg");
+  await go(admin, "/admin/photos");
+  await admin.getByLabel("Choose photos").setInputFiles([{ name: "nia-newcomer.jpg", mimeType: "image/jpeg", buffer: picture }]);
+  await admin.getByRole("button", { name: "Yes, Nia Newcomer" }).click();
+  await admin.getByRole("button", { name: "Save 1 photo" }).click();
+  await expect(admin.getByRole("status").filter({ hasText: "Saved Nia Newcomer’s photo." })).toBeVisible();
+
+  const signUp = await fetch(`${world.server.origin}/api/auth/sign-up/email`, {
+    method: "POST", headers: { "content-type": "application/json", origin: APP_ORIGIN }, body: JSON.stringify({ name: "Nia Newcomer", email, password: PASSWORD }),
+  });
+  expect(signUp.status).toBe(200);
+  world.sql('update "user" set emailVerified = 1 where email = ?', email); // as her confirmation link does
+  const nia = await world.signIn(browser, email);
+  extra.push(nia);
+  await go(nia, "/account");
+  const question = nia.getByRole("region", { name: "Is this you?" });
+  const photo = question.getByAltText("The photo the club has for you");
+  await expect(photo).toBeVisible();
+  expect(await photo.evaluate((img: HTMLImageElement) => img.decode().then(() => img.naturalWidth))).toBeGreaterThan(0);
+  await question.getByRole("button", { name: "Yes, that’s me" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(nia.getByRole("button", { name: "Remove portrait" })).toBeVisible();
+  expect(world.sql("select p.avatar_path like p.id || '/avatar-%' as hers, a.photo_path as waits from profiles p join applications a on a.user_id = p.id where a.id = 'app-nia'")).toEqual([{ hers: 1, waits: null }]);
+});
+
 test("admin activity lists what these flows did", async () => {
   await go(admin, "/admin/activity");
   const list = admin.getByRole("region", { name: "Admin activity" });

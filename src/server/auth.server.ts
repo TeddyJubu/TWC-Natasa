@@ -19,7 +19,7 @@ import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { startIfNewlyApproved, statusOf } from "@/features/automations/engine.server";
 import { claimForAccount } from "@/features/members/claim";
-import { claimPhoto } from "@/features/members/claim-photo";
+import { settleWaitingPhotos } from "@/features/members/claim-photo";
 import { NAME_MAX } from "@/features/members/profile-name";
 
 const env = (name: string) => process.env[name] || undefined;
@@ -59,8 +59,8 @@ function claimAtSignIn(db: DB, userId: string): void {
     console.error("[claim] failed at sign-in:", error instanceof Error ? error.name : "error");
   }
   try {
-    // A portrait an admin uploaded for her while she was only an imported record (0074).
-    claimPhoto(db, userId);
+    // A portrait an admin uploaded before she had an account (0074, 0080): with one of her own it is let go, else /account asks.
+    settleWaitingPhotos(db, userId);
   } catch (error) {
     console.error("[claim] photo failed at sign-in:", error instanceof Error ? error.name : "error");
   }

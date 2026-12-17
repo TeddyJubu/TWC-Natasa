@@ -217,6 +217,8 @@ describe("serveMedia", () => {
     "/media/../../etc/passwd",
     "/media/avatars/%2fetc%2fpasswd",
     "/media/avatars/%E0%A4%A",
+    "/media/avatars",
+    "/media/avatars/",
     "/media/uploads/avatars",
     "/media/secret.txt",
   ])("refuses path traversal and anything outside a bucket: %s", (path) => expect(get(path).status).toBe(404));

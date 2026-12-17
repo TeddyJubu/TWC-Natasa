@@ -44,6 +44,14 @@ export const removePortraitFn = createServerFn({ method: "POST" }).handler(async
   return serve(m.removePortrait);
 });
 
+/** Her answer to "Is this you?" about the photo waiting for her (its stored name, as `ownProfile` gave it). */
+export const answerWaitingPhotoFn = createServerFn({ method: "POST" })
+  .validator(pass<{ path: string; mine: boolean }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./waiting-photo.server")]);
+    return serve((c) => m.answerWaitingPhoto(c, data));
+  });
+
 export const removeLogoFn = createServerFn({ method: "POST" }).handler(async () => {
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./members.server")]);
   return serve(m.removeLogo);

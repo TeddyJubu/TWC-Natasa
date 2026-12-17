@@ -9,6 +9,7 @@ import { readsDirectory } from "@/server/entitlements";
 import { checkImage, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { bad, isObject, str } from "@/server/validate";
 import { checkSize, fileBytes, readForm, respond } from "@/server/request";
+import { waitingPhoto } from "./claim-photo";
 import { prefillProfileFromApplication } from "./prefill-from-application";
 import { toMemberProfile } from "./map";
 import { CARD_COLORS, type CardColor } from "./card-colors";
@@ -29,8 +30,11 @@ export type Profile = {
   currently: string;
 };
 
-/** `hasApplication`: she has applied (any status), so /account needn't point her at /join. */
-export type ProfileData = { profile: Profile; avatarUrl: string | undefined; logoUrl?: string; hasApplication: boolean };
+/**
+ * `hasApplication`: she has applied (any status), so /account needn't point her at /join. `waitingPhoto`: the stored name
+ * of a portrait put up before she had an account, which /account asks her about ("Is this you?", waiting-photo.server.ts).
+ */
+export type ProfileData = { profile: Profile; avatarUrl: string | undefined; logoUrl?: string; hasApplication: boolean; waitingPhoto?: string };
 type ProfileRow = Omit<Profile, "directory_visible" | "public_profile" | "founding" | "ambassador"> & {
   directory_visible: number; public_profile: number; founding: number; ambassador: number; card_prompts?: string; application_draft_at?: string | null;
 };
@@ -97,7 +101,7 @@ export function ownProfile({ db, actor }: Ctx): ProfileData | null {
     row = db.prepare("select * from profiles where id = ?").get(me.id) as ProfileRow;
   }
   const hasApplication = !!db.prepare("select 1 from applications where user_id = ? limit 1").get(me.id);
-  return { profile: toProfile(row), avatarUrl: avatar(row.avatar_path), logoUrl: avatar(row.business_logo_url), hasApplication };
+  return { profile: toProfile(row), avatarUrl: avatar(row.avatar_path), logoUrl: avatar(row.business_logo_url), hasApplication, waitingPhoto: waitingPhoto(db, me.id) ?? undefined };
 }
 
 const INTROS = 4;
@@ -219,11 +223,11 @@ export function uploadImageRequest(c: Ctx, request: Request): Promise<Response> 
       requireAdmin(c.db, c.actor);
       return { url: storeUploadedCover(await fileBytes(form)) };
     }
-    // A member's portrait set by an admin, who names her: `member` (an account) or `imported` (a record not claimed yet).
+    // A member's portrait set by an admin, who names her: `member` (an account) or `imported` (a record not claimed yet) or `application` (an approved one with no account).
     if (kind === "member-photo") {
       requireAdmin(c.db, c.actor);
       const { setMemberPhoto } = await import("@/features/admin/member-photo.server");
-      setMemberPhoto(c, Object.fromEntries(["member", "imported"].filter((key) => form.has(key)).map((key) => [key, form.get(key)])), await fileBytes(form));
+      setMemberPhoto(c, Object.fromEntries(["member", "imported", "application"].filter((key) => form.has(key)).map((key) => [key, form.get(key)])), await fileBytes(form));
       return { saved: true };
     }
     if (kind !== "avatar" && kind !== "logo") throw bad("upload");
