@@ -83,10 +83,11 @@ export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, 
     if (!isProduction()) console.info(`[email] not sent (Cloudflare email isn't set up)\nTo: ${[to, ...(moreTo ?? [])].join(", ")}\nSubject: ${subject}\n\n${text}`);
     return { sent: false, reason: "not-configured" };
   }
+  const sender = from ?? siteSender();
   // The layout never stops a mail: if it fails, the plain text goes alone.
   let html: string | undefined;
   try {
-    html = emailHtml({ to, subject, text, look, ...(from ? { contact: from.address, sender: from.address } : {}) });
+    html = emailHtml({ to, subject, text, look, contact: sender.address, ...(from ? { sender: from.address } : {}) });
   } catch {
     html = undefined;
   }
@@ -96,7 +97,7 @@ export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, 
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        from: from ? { address: from.address, ...(from.name ? { name: from.name } : {}) } : siteSender(), to: [to, ...(moreTo ?? [])], ...(cc?.length ? { cc } : {}), subject, text, ...(html ? { html } : {}),
+        from: { address: sender.address, ...(sender.name ? { name: sender.name } : {}) }, to: [to, ...(moreTo ?? [])], ...(cc?.length ? { cc } : {}), subject, text, ...(html ? { html } : {}),
         ...(headers && Object.keys(headers).length ? { headers } : {}),
         ...(html || attachments?.length ? { attachments: [...(html ? [logoAttachment(from?.address)] : []), ...(attachments ?? []).map((a) => ({ ...a, disposition: "attachment" }))] } : {}),
       }),

@@ -97,7 +97,9 @@ describe("sendEmail", () => {
     vi.stubEnv("EMAIL_FROM", from);
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));
     await sendEmail(mail);
-    expect(JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).from).toEqual({ address: "hello@thewomenscollective.club", name: "The Women's Collective" });
+    const body = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string) as { from: unknown; html: string };
+    expect(body.from).toEqual({ address: "hello@thewomenscollective.club", name: "The Women's Collective" });
+    expect(body.html).toContain('href="mailto:hello@thewomenscollective.club"');
   });
 
   it("returns not-configured in production without the Cloudflare settings, sending and logging nothing", async () => {
