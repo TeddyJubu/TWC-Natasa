@@ -17,6 +17,7 @@
 .ui-dialog { overflow-y: auto; overscroll-behavior: contain; }
 .ui-dialog--sm { --dialog-w: 440px; --dialog-title: 24px; }
 .ui-dialog--lg { --dialog-w: 672px; --dialog-title: 40px; }
+.ui-dialog--xl { --dialog-w: 960px; }
 .ui-dialog[data-keyboard] { max-height: calc(var(--visual-viewport-height, 100dvh) - 24px); }
 /* The fallbacks are for a browser whose ::backdrop doesn't read the page's tokens. */
 .ui-dialog::backdrop { background: var(--ui-scrim, rgb(0 0 0 / 0.5)); transition: opacity var(--ui-dur, 260ms) var(--ui-ease, ease-out); }

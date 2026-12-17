@@ -27,9 +27,9 @@ export const automationOptionsFn = createServerFn().handler(async () => {
   return serve(m.automationOptions);
 });
 
-/** A new draft with only its trigger. Answers its id. */
+/** A new draft, drawn as `graph` (a recipe's) or with only its trigger. Answers its id. */
 export const createAutomationFn = createServerFn({ method: "POST" })
-  .validator(pass<{ name: string }>)
+  .validator(pass<{ name: string; graph?: Graph }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     return serve((c) => m.createAutomation(c, data));

@@ -46,7 +46,7 @@ function useRefresh() {
 export function useCreateAutomation() {
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: async (name: string) => idOf(await createAutomationFn({ data: { name } })),
+    mutationFn: async (data: { name: string; graph: Graph }) => idOf(await createAutomationFn({ data })),
     onSuccess: () => refresh(),
   });
 }

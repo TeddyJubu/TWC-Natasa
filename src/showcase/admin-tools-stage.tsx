@@ -41,8 +41,8 @@ export function Staged({ data, failed = [], answer = REFUSE(SPECIMEN_SENDS_NOTHI
   /** Words typed into fields once they are drawn, by the field's id: what a press then sends. */
   fill?: Record<string, string>;
   /** The accessible name of a button to press once it is drawn, or a selector (`[data-node="x"]`): the state a press leads
-   *  to (busy, sent, refused, a step picked). */
-  press?: string;
+   *  to (busy, sent, refused, a step picked). Several are pressed one after the other. */
+  press?: string | readonly string[];
   children: React.ReactNode;
 }) {
   const [client] = React.useState(() => {
@@ -77,11 +77,14 @@ export function Staged({ data, failed = [], answer = REFUSE(SPECIMEN_SENDS_NOTHI
         field.dispatchEvent(new Event("input", { bubbles: true }));
       }
       if (!press) return;
-      pressing = setTimeout(() => {
+      const [first, ...rest] = typeof press === "string" ? [press] : press;
+      const pressOne = (press: string, rest: readonly string[]) => { pressing = setTimeout(() => {
         const button = press.startsWith("[") ? box.current?.querySelector<HTMLElement>(press) : [...(doc?.querySelectorAll<HTMLButtonElement>("button") ?? [])]
           .find((b) => (b.closest("[data-staged]") === box.current || b.closest("[role=dialog]")) && (b.getAttribute("aria-label") ?? b.textContent?.trim()) === press);
         button?.click();
-      }, 60);
+        if (rest[0]) pressOne(rest[0], rest.slice(1));
+      }, 60); };
+      if (first) pressOne(first, rest);
     }, 80);
     return () => { clearTimeout(t); clearTimeout(pressing); };
   }, [here]);

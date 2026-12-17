@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// The automation builder (/admin/automations/<id>): adding, joining, moving and deleting steps with the keyboard and
-// the inspector, the live problems, Save, undo and redo, the On switch, the unsaved guard, the Runs tab and a test send,
+// The automation builder (/admin/automations/<id>) beyond its Steps view (story-view.test.tsx): on the map, adding, joining, moving and deleting steps with the keyboard and
+// the inspector, the live problems, Save, undo and redo, the On switch, the unsaved guard, the People tab and a test send,
 // and that every control can be named by a screen reader. Dragging needs a real layout and is left to the browser; every
 // drag has a keyboard way that is tested here.
 import { readFileSync } from "node:fs";
@@ -58,13 +58,17 @@ const run = (over: Partial<AutomationRun> = {}): AutomationRun => ({
 });
 
 const onTab = vi.fn();
-function renderBuilder(a: Automation = automation(), runs: RunsPage = { runs: [], total: 0 }, tab: "build" | "runs" | "settings" = "build") {
+function renderBuilder(a: Automation = automation(), runs: RunsPage = { runs: [], total: 0 }, tab: "build" | "runs" | "settings" = "build", view: "map" | "steps" = "map") {
   server.answer.getAutomationFn = () => a;
   server.answer.automationOptionsFn = () => HOODS;
   server.answer.automationRunsFn = () => runs;
-  return renderWithQueries(<AutomationWorkspace id={a.id} tab={tab} onTab={onTab} />, [
+  const out = renderWithQueries(<AutomationWorkspace id={a.id} tab={tab} onTab={onTab} />, [
     [["admin", "automations", a.id], a], [["admin", "automation-options"], HOODS], [["admin", "automation-runs", a.id, 1], runs],
   ]);
+  // Build opens on the steps; a graph no story can tell is on the map already.
+  const toMap = view === "map" && tab === "build" && screen.queryByRole("button", { name: "Map" });
+  if (toMap) fireEvent.click(toMap);
+  return out;
 }
 
 beforeEach(() => { confirm.mockReturnValue(true); });
@@ -212,11 +216,11 @@ describe("the builder's canvas", () => {
     renderBuilder();
     fireEvent.click(screen.getByRole("button", { name: "Add Yes or no" }));
     await findCard(/^Yes or no: She has a portrait/);
-    chooseValue(screen.getByLabelText("Ask whether"), "neighborhood");
+    fireEvent.click(screen.getByRole("radio", { name: "Does she live in a certain neighborhood?" }));
     await waitFor(() => expect(problemTexts()).toContain("Yes or no: Her neighborhood is … (step 2): Choose a neighborhood."));
     chooseValue(screen.getByLabelText("Neighborhood"), "sunnyside");
     expect(await findCard(/^Yes or no: Her neighborhood is Sunnyside/)).toBeTruthy();
-    chooseValue(screen.getByLabelText("Ask whether"), "member_days");
+    fireEvent.click(screen.getByRole("radio", { name: "Has she been a member for a while?" }));
     fireEvent.change(await screen.findByLabelText("Days"), { target: { value: "30" } });
     expect(await findCard(/^Yes or no: She has been a member for at least 30 days/)).toBeTruthy();
     // Two ways out, each with its own "then go to".
@@ -282,7 +286,7 @@ describe("saving", () => {
     fireEvent.click(card(/^Send an email/));
     fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "" } });
     const save = screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
-    const why = "It’s on, so it can’t be saved with a problem. Fix it below, or switch it off in Settings first.";
+    const why = "It’s on, so it can’t be saved while something is missing. Finish it, or switch it off first.";
     await waitFor(() => expect(save.disabled).toBe(true));
     expect(screen.getByText(why)).toBeTruthy();
     expect(document.getElementById(save.getAttribute("aria-describedby")!)!.textContent).toBe(why);
@@ -352,19 +356,43 @@ describe("saving", () => {
 });
 
 describe("switching on", () => {
-  const onSwitch = () => screen.getByRole("switch", { name: /^On/ });
+  const onSwitch = () => screen.getByRole("switch", { name: /^Send these emails/ });
   const disabled = (el: HTMLElement) => el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true" || el.hasAttribute("data-disabled");
 
-  it("is disabled, with the reason, while the graph has problems or unsaved changes", async () => {
-    renderBuilder(automation({ problems: [{ node: null, message: "Add at least one email." }] }), undefined, "settings");
+  it("is disabled, with the reason, until nothing is left to do, and says what is left", () => {
+    renderBuilder(automation(), undefined, "build", "steps");
     expect(disabled(onSwitch())).toBe(true);
-    expect(onSwitch().closest("label")!.textContent).toContain("Fix the problem on the Build tab first.");
+    expect(onSwitch().closest("label")!.textContent).toContain("You can switch it on when the one thing left to do is done.");
+    expect(within(screen.getByRole("list", { name: "Left to do" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Add at least one email."]);
     cleanup();
-    renderBuilder(automation({ graph: READY }), undefined, "settings");
+    renderBuilder(automation({ graph: READY }), undefined, "build", "steps");
     expect(disabled(onSwitch())).toBe(false);
+    expect(screen.queryByRole("list", { name: "Left to do" })).toBeNull();
+  });
+
+  it("with unsaved changes it saves first, says so, and switches on only what was saved", async () => {
+    const saved = automation({ graph: READY, name: "Renamed", version: 2 });
+    server.answer.listAutomationsFn = () => [];
+    renderBuilder(automation({ graph: READY }), undefined, "settings");
+    server.answer.saveAutomationFn = () => { server.answer.getAutomationFn = () => saved; return saved; };
+    server.answer.setAutomationStatusFn = () => { server.answer.getAutomationFn = () => ({ ...saved, status: "on" }); return { ...saved, status: "on" }; };
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Renamed" } });
-    await waitFor(() => expect(disabled(onSwitch())).toBe(true));
-    expect(onSwitch().closest("label")!.textContent).toContain("Save your changes first.");
+    fireEvent.click(onSwitch());
+    await waitFor(() => expect(server.calls.some(([n]) => n === "setAutomationStatusFn")).toBe(true));
+    expect(confirm).toHaveBeenCalledWith("Switch on “Renamed”? Your changes are saved first. Each member approved from now on will get these emails. Members approved before now won’t.", "Save and switch on");
+    expect(server.calls.map(([n]) => n).filter((n) => /^(save|set)/.test(n))).toEqual(["saveAutomationFn", "setAutomationStatusFn"]);
+    await waitFor(() => expect(onSwitch().getAttribute("aria-checked")).toBe("true"));
+  });
+
+  it("a save that is refused on the way switches nothing on", async () => {
+    server.answer.saveAutomationFn = () => { throw new Refusal("That can’t be saved.", 400, "INVALID"); };
+    renderBuilder(automation({ graph: READY }), undefined, "settings");
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Renamed" } });
+    fireEvent.click(onSwitch());
+    expect((await screen.findByRole("alert")).textContent).toBe("That can’t be saved.");
+    await new Promise((r) => setTimeout(r, 20)); // proves nothing went out after the refusal
+    expect(server.calls.some(([n]) => n === "setAutomationStatusFn")).toBe(false);
+    expect(onSwitch().getAttribute("aria-checked")).toBe("false");
   });
 
   it("asks in plain words what will happen, then switches on", async () => {
@@ -375,7 +403,7 @@ describe("switching on", () => {
       return automation({ graph: READY, status: "on" });
     };
     fireEvent.click(onSwitch());
-    await waitFor(() => expect(screen.getAllByText("On: its trigger starts runs and their emails go out.").length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText("Emails go out on their own. Switch it off to pause everyone.").length).toBeGreaterThan(0));
     expect(confirm).toHaveBeenCalledWith("Switch on “Welcome”? Each member approved from now on will get these emails. Members approved before now won’t.", "Switch on");
     expect(server.calls.find(([n]) => n === "setAutomationStatusFn")![1]).toEqual({ id: "a1", on: true });
   });
@@ -393,7 +421,7 @@ describe("switching on", () => {
     renderBuilder(automation({ graph: manual, trigger: "manual" }), undefined, "settings");
     fireEvent.click(onSwitch());
     await waitFor(() => expect(confirm).toHaveBeenCalled());
-    expect(confirm.mock.calls[0]![0]).toBe("Switch on “Welcome”? Only the members you add on the Runs tab will get these emails. Nobody gets them until you add her.");
+    expect(confirm.mock.calls[0]![0]).toBe("Switch on “Welcome”? Only the members you add on the People tab will get these emails. Nobody gets them until you add her.");
   });
 
   it("Cancel switches nothing on", async () => {
@@ -413,24 +441,24 @@ describe("switching on", () => {
   });
 });
 
-describe("the Runs tab", () => {
+describe("the People tab", () => {
   it("lists each run with where she is, when she moves on and her steps, and stops a waiting one after asking", async () => {
     const page: RunsPage = { runs: [run(), run({ id: "r2", member: "Lu Smith", status: "done", node: null, dueAt: null, steps: [] })], total: 2 };
     let stopped = false;
     server.answer.stopRunFn = () => { stopped = true; return { id: "r1" }; };
     server.answer.listAutomationsFn = () => [];
     renderBuilder(automation({ graph: READY, status: "on", active: 1 }), page, "runs");
-    const runs = screen.getByRole("list", { name: "Runs" });
+    const runs = screen.getByRole("list", { name: "Who’s in it" });
     const rosa = within(runs).getAllByRole("listitem")[0]!;
     expect(rosa.textContent).toContain("Rosa Diaz");
-    expect(rosa.textContent).toContain("At Send an email: Welcome, {{first_name}}");
+    expect(rosa.textContent).toContain("At “Welcome, (her first name)”");
     expect(rosa.textContent).toContain("Moves on Dec 20, 10:00 AM");
-    expect(within(rosa).getByRole("list", { name: "Rosa Diaz’s steps" }).textContent).toContain("Started: Trigger: A member is approved");
-    expect(within(runs).queryByRole("button", { name: "Stop Lu Smith’s run" })).toBeNull();
+    expect(within(rosa).getByRole("list", { name: "Rosa Diaz’s steps" }).textContent).toContain("Started: A member is approved");
+    expect(within(runs).queryByRole("button", { name: "Stop the emails for Lu Smith" })).toBeNull();
     server.answer.automationRunsFn = () => (stopped ? { runs: [run({ status: "stopped" }), page.runs[1]], total: 2 } : page);
-    fireEvent.click(within(rosa).getByRole("button", { name: "Stop Rosa Diaz’s run" }));
-    await waitFor(() => expect(within(screen.getByRole("list", { name: "Runs" })).getAllByRole("listitem")[0]!.textContent).toContain("Stopped"));
-    expect(confirm.mock.calls[0]![0]).toBe("Stop Rosa Diaz’s run? She stays where she is and gets none of the emails still ahead of her. This can’t be undone.");
+    fireEvent.click(within(rosa).getByRole("button", { name: "Stop the emails for Rosa Diaz" }));
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Who’s in it" })).getAllByRole("listitem")[0]!.textContent).toContain("Stopped"));
+    expect(confirm.mock.calls[0]![0]).toBe("Stop these emails for Rosa Diaz? She gets none of the ones still ahead of her. This can’t be undone.");
     expect(server.calls.find(([n]) => n === "stopRunFn")![1]).toEqual({ runId: "r1" });
   });
 
@@ -441,13 +469,13 @@ describe("the Runs tab", () => {
     const items = within(screen.getByRole("list", { name: "Rosa Diaz’s steps" })).getAllByRole("listitem").map((li) => li.textContent!.replace(/^.*?(AM|PM)/, ""));
     expect(items).toEqual([
       "Started", "Email sent", "Not sent (her emails are off)", "Waited", "Answered yes", "Answered no", "Stopped", "Couldn’t run",
-    ].map((w) => `${w}: Send an email: Welcome, {{first_name}}`));
+    ].map((w) => `${w}: Welcome, (her first name)`));
   });
 
   it("pages through runs 25 at a time", async () => {
     renderBuilder(automation({ graph: READY, status: "on" }), { runs: [run()], total: 30 }, "runs");
     server.answer.automationRunsFn = (data) => ((data as { page: number }).page === 2 ? { runs: [run({ id: "r9", member: "Page Two" })], total: 30 } : { runs: [run()], total: 30 });
-    expect(screen.getByRole("navigation", { name: "Runs pages" }).textContent).toContain("Page 1 of 2");
+    expect(screen.getByRole("navigation", { name: "Pages of members" }).textContent).toContain("Page 1 of 2");
     fireEvent.click(screen.getByRole("button", { name: "Older" }));
     expect(await screen.findByText("Page Two")).toBeTruthy();
     expect(server.calls.find(([n]) => n === "automationRunsFn")![1]).toEqual({ id: "a1", page: 2 });
@@ -465,8 +493,8 @@ describe("the Runs tab", () => {
     fireEvent.click(await within(panel).findByRole("checkbox", { name: "Rosa Diaz" }));
     fireEvent.click(within(panel).getByRole("checkbox", { name: "Rosa Park" }));
     fireEvent.click(within(panel).getByRole("button", { name: "Add 2 members" }));
-    expect(await within(panel).findByText("Started 2 runs.")).toBeTruthy();
-    expect(confirm).toHaveBeenCalledWith("Add 2 members to “Welcome”? Each starts at the trigger now, and their first emails go out as the steps reach them.", "Add 2 members");
+    expect(await within(panel).findByText("Started 2 members.")).toBeTruthy();
+    expect(confirm).toHaveBeenCalledWith("Add 2 members to “Welcome”? They start at step 1 now, and their first emails can go out right away.", "Add 2 members");
     expect(server.calls.find(([n]) => n === "memberChoicesFn")![1]).toEqual({ q: "rosa" });
     expect(server.calls.find(([n]) => n === "enrollMembersFn")![1]).toEqual({ id: "a1", memberIds: ["u1", "u2"] });
   });
@@ -496,7 +524,7 @@ describe("the Runs tab", () => {
   it("a manual automation that is off says to switch it on first", () => {
     renderBuilder(automation({ trigger: "manual" }), undefined, "runs");
     expect(screen.queryByRole("region", { name: "Add members" })).toBeNull();
-    expect(screen.getByText(/Switch it on in Settings to add them/)).toBeTruthy();
+    expect(screen.getByText(/Switch it on at the top to add them/)).toBeTruthy();
   });
 });
 
@@ -534,7 +562,7 @@ describe("settings", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Changed" } });
     fireEvent.click(screen.getByRole("button", { name: "Delete automation" }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/admin/$section", params: { section: "automations" } }));
-    expect(confirm.mock.calls[0]![0]).toBe("Delete “Welcome” for good? Its 3 active runs stop, and emails not yet sent won’t go. Its history goes with it.");
+    expect(confirm.mock.calls[0]![0]).toBe("Delete “Welcome” for good? The 3 members part-way through stop, and emails not yet sent won’t go. Its history goes with it.");
     expect(guard).toHaveBeenLastCalledWith(false, "this automation");
   });
 
@@ -582,7 +610,7 @@ describe("access", () => {
       fireEvent.click(c);
       expect(unnamed(), c.getAttribute("aria-label")!).toEqual([]);
     }
-    for (const tab of ["Runs", "Settings"]) {
+    for (const tab of ["People", "Settings"]) {
       fireEvent.click(screen.getByRole("tab", { name: tab }));
       await waitFor(() => expect(screen.getByRole("tab", { name: tab }).getAttribute("aria-selected")).toBe("true"));
       expect(unnamed(), tab).toEqual([]);
@@ -624,7 +652,7 @@ describe("on a phone", () => {
     expect(screen.getByText("Step 2: Send an email")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Edit step" }));
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Send an email" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back to the canvas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the map" }));
     await waitFor(() => expect(document.activeElement).toBe(card(/^Send an email/)));
     fireEvent.click(screen.getByRole("button", { name: /^Arrow from Trigger/ }));
     expect(screen.getByText("Arrow from step 1 to step 2")).toBeTruthy();
@@ -723,7 +751,7 @@ describe("on a phone", () => {
     expect(screen.getByText(/^It’s on: members already part-way through/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add Wait" }));
     await waitFor(() => expect(bar.hasAttribute("data-floats")).toBe(true));
-    expect(within(bar as HTMLElement).getByText(/^It’s on, so it can’t be saved with/).textContent).not.toContain("below");
+    expect(within(bar as HTMLElement).getByText(/^It’s on, so it can’t be saved while/).textContent).not.toContain("below");
   });
 });
 

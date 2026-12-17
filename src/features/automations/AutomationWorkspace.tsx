@@ -1,18 +1,20 @@
 // One automation's builder at /admin/automations/<id> (lazy-loaded by its route, so none of it is in the chunk every
-// page loads): a summary, the save bar, then Build (the canvas, the inspector, problems and the outline), Runs and
-// Settings tabs (`?tab=`, all mounted, only hidden). The page edits a local draft — the name and the graph, with undo —
-// and Save sends both; the On switch waits until the saved graph has no problems.
+// page loads). First what it does in one sentence, the On switch and what is left to do before it can go on; then Build,
+// People and Settings tabs (`?tab=`, all mounted, only hidden). Build starts as Steps (StoryView.tsx: one under another,
+// joined up on their own, each opened in a dialog); Map is the same automation drawn freely on a canvas, for arrows no
+// story can tell. The page edits a local draft, the name and the graph, with undo, and Save sends both; switching on
+// saves first when there is something to save.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
-import { Button, Field, FormAlert, Icon, IconButton, Input, LoadError, Loading, SaveBar, TextButton, Toggle } from "@/ui";
+import { Button, DialogPresence, Field, FilterPills, FormAlert, Icon, IconButton, Input, LoadError, Loading, Notice, SaveBar, TextButton, Toggle } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { usePhone } from "@/app/layout/narrow";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { Card } from "@/app/layout/app-ui";
 import { errorMessage } from "@/features/account/helpers";
-import { LIMITS, NODE_LABELS, TRIGGERS, nextOf, problems as problemsOf, type GraphNode, type Port, type TriggerKind } from "./graph";
+import { LIMITS, NODE_LABELS, nextOf, problems as problemsOf, triggerOf, type GraphNode, type Port, type TriggerKind } from "./graph";
 import {
   addStep, connect, disconnect, moveBy, moveNode, nodeById, nodeName, outline, portName, readingOrder, record, redo, removeNode, replacePresent,
   sameGraph, setConfig, startHistory, undo, AUTOMATION_TABS, type AutomationTab, type Choice, type History, type Point, type StepKind,
@@ -21,12 +23,16 @@ import { automationOptionsQuery, automationQuery, useDeleteAutomation, useDuplic
 import { Canvas, type EdgeKey, type Zoomer } from "./Canvas";
 import { Inspector } from "./Inspector";
 import { RunsTab } from "./Runs";
+import { StepDialog } from "./StepDialog";
+import { StoryView } from "./StoryView";
+import { copyStep, dropStep, endSide, gist, insertStep, locate, moveStep, stepsIn, stepsUnder, toStory, type LaneId, type Slot } from "./story";
 import { CountLine, StatusChip } from "./StatusChip";
 import { useTouch } from "./touch";
+import { stopsFor } from "./words";
 import type { Automation } from "./types";
 import { Tab, TabList, TabPanel, Tabs } from "@/ui";
 
-const TAB_LABEL: Record<AutomationTab, string> = { build: "Build", runs: "Runs", settings: "Settings" };
+const TAB_LABEL: Record<AutomationTab, string> = { build: "Build", runs: "People", settings: "Settings" };
 
 const meta = "text-[13px]/[1.5] text-app-muted";
 const pad = "px-5 sm:px-7";
@@ -35,7 +41,7 @@ const pad = "px-5 sm:px-7";
 const SWITCH_ON: Record<TriggerKind, string> = {
   "member.approved": "Each member approved from now on will get these emails. Members approved before now won’t.",
   "event.going": "Each member who answers Going to an event from now on will get these emails. Answers given before now don’t count.",
-  manual: "Only the members you add on the Runs tab will get these emails. Nobody gets them until you add her.",
+  manual: "Only the members you add on the People tab will get these emails. Nobody gets them until you add her.",
 };
 
 /** Switching back on with runs that were waiting: they carry on, their waits moved on by the time it was off. */
@@ -43,8 +49,6 @@ const resumeLine = (active: number) => active === 0 ? "" : ` ${active === 1 ? "T
 
 /** Saving a live automation: what happens to the runs already in it. */
 const LIVE_SAVE = "It’s on: members already part-way through keep the version they started on; only members who start after you save get the new one.";
-
-const STATUS_LINE = { draft: "Never switched on: nothing is sent.", on: "On: its trigger starts runs and their emails go out.", off: "Off: nothing starts or moves on; waiting runs keep their place." } as const;
 
 /** Re-reads the same words in the live region: a zero-width mark alternates, so a repeated message is a change. */
 function useAnnouncer() {
@@ -88,6 +92,9 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   const [fit, setFit] = React.useState(0);
   const [showOutline, setShowOutline] = React.useState(false);
   const [current, setCurrent] = React.useState<AutomationTab>(tab);
+  /** Build's two views: the steps one under another (where it starts), or the map. `open`: the step in the dialog. */
+  const [wantsMap, setWantsMap] = React.useState(false);
+  const [open, setOpen] = React.useState<string | null>(null);
   const [gone, setGone] = React.useState(false);
   const [said, say] = useAnnouncer();
   const touch = useTouch();
@@ -116,12 +123,19 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   const hoods = neighborhoods ?? [];
   const list = problemsOf(graph, neighborhoods ? neighborhoods.map((h) => h.value) : undefined);
   const bad = new Set(list.flatMap((p) => (p.node ? [p.node] : [])));
-  const order = readingOrder(graph);
+  const story = toStory(graph);
+  // A graph no story can tell puts her on the map, and she stays there while she joins it up: never moved mid-drag.
+  if (!story && !wantsMap) setWantsMap(true);
+  const map = wantsMap || !story;
+  // Steps are numbered as they are read on the page: down the story, each question's Yes side before its No side.
+  const order: GraphNode[] = map || !story ? readingOrder(graph) : [story.trigger, ...stepsIn(story.lane)];
   const number = new Map(order.map((n, i) => [n.id, i + 1]));
   const nameOf = (n: GraphNode) => nodeName(n, hoods);
   const stepName = (n: GraphNode) => `step ${number.get(n.id)}, ${nameOf(n)}`;
   const labels = new Map(order.map((n, i) => [n.id, `${nameOf(n)}, step ${i + 1} of ${order.length}${bad.has(n.id) ? ", needs attention" : ""}`]));
   const node = nodeById(graph, selected);
+  const needs = new Map<string, string[]>();
+  for (const p of list) if (p.node) needs.set(p.node, [...(needs.get(p.node) ?? []), p.message]);
 
   const select = (tabName: AutomationTab) => { setCurrent(tabName); onTab(tabName); };
   const apply = (next: typeof graph, key: string | null = null) => setHist((h) => record(h, next, key));
@@ -167,6 +181,47 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
     say(`${NODE_LABELS[n.kind]} step removed.`);
   };
   const removeEdge = (edge: EdgeKey) => { join(edge.from, edge.port, ""); setSelectedEdge(null); };
+  // ---- The Steps view's edits: each keeps every step joined up (story.ts).
+  const insert = (slot: Slot, kind: StepKind) => {
+    const added = insertStep(graph, slot, kind);
+    if (!added) { say(`An automation has at most ${LIMITS.nodes} steps.`); return; }
+    apply(added.graph);
+    say("Step added.");
+    setOpen(added.id); // a new step is there to be filled in
+  };
+  const moveTo = (id: string, slot: Slot) => {
+    const next = moveStep(graph, id, slot);
+    if (next === graph) return;
+    apply(next);
+    focusOn(id);
+    say("Step moved.");
+  };
+  const copyOf = (id: string) => {
+    const copied = copyStep(graph, id);
+    if (!copied) return;
+    apply(copied.graph);
+    focusOn(copied.id);
+    say("Step copied.");
+  };
+  const drop = async (id: string) => {
+    const found = story && locate(story, id);
+    if (!found) return;
+    const inside = stepsUnder(found.block).length;
+    if (inside && !(await askConfirm(`Delete this question and the ${inside === 1 ? "step" : `${inside} steps`} inside it? Undo brings ${inside === 1 ? "it" : "them"} back.`, "Delete", true))) return;
+    const before = order[Math.max(0, order.findIndex((n) => n.id === id) - 1)];
+    apply(dropStep(graph, id));
+    if (before) focusOn(before.id);
+    say("Step deleted.");
+  };
+  const end = (lane: LaneId, stops: boolean) => {
+    apply(endSide(graph, lane, stops));
+    say(stops ? "This side stops here. The steps after the question are for the other side now." : "This side carries on to the next step.");
+  };
+  /** To what is still missing: the step's dialog in the Steps view, its card on the map. */
+  const goTo = (id: string) => {
+    if (current !== "build") select("build");
+    if (map) { setSelected(id); setSelectedEdge(null); focusOn(id); } else setOpen(id);
+  };
   const doUndo = () => { if (hist.past.length) { setHist(undo); say("Undone."); } };
   const doRedo = () => { if (hist.future.length) { setHist(redo); say("Redone."); } };
   const onKeys = (e: React.KeyboardEvent) => {
@@ -182,38 +237,42 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   // still says what was sent; an edit made meanwhile is kept, and stays unsaved against the new baseline. Each save
   // names the version its draft was written over and moves it on when it lands; if another tab or admin saved first,
   // the server refuses (409 AUTOMATION_CHANGED) and its sentence shows above Save while her draft stays as it is.
-  const onSave = () => {
+  const saveDraft = async (): Promise<boolean> => {
     const sent = { name: name.trim(), graph };
-    save.mutate({ id: a.id, ...sent, version: base.version }, {
-      onSuccess: (saved) => {
-        const next = saved && typeof saved === "object" && "graph" in saved ? saved : { ...base, ...sent, version: base.version + 1 };
-        setBase(next);
-        setName((n) => (n.trim() === sent.name ? next.name : n));
-        setHist((h) => (sameGraph(h.present, sent.graph) ? replacePresent(h, next.graph) : h));
-        say("Saved.");
-      },
-    });
+    try {
+      const saved = await save.mutateAsync({ id: a.id, ...sent, version: base.version });
+      const next = saved && typeof saved === "object" && "graph" in saved ? saved : { ...base, ...sent, version: base.version + 1 };
+      setBase(next);
+      setName((n) => (n.trim() === sent.name ? next.name : n));
+      setHist((h) => (sameGraph(h.present, sent.graph) ? replacePresent(h, next.graph) : h));
+      say("Saved.");
+      return true;
+    } catch {
+      return false; // the save bar says why
+    }
   };
 
   const isOn = a.status === "on";
   // The server refuses to save a live automation into problems (409 HAS_PROBLEMS): Save waits, and says why.
   const saveBlocked = isOn && dirty && list.length
-    ? `It’s on, so it can’t be saved with ${list.length === 1 ? "a problem" : "problems"}. Fix ${list.length === 1 ? "it" : "them"}${phone ? "" : " below"}, or switch it off in Settings first.`
+    ? `It’s on, so it can’t be saved while ${list.length === 1 ? "something is" : "things are"} missing. Finish ${list.length === 1 ? "it" : "them"}, or switch it off first.`
     : null;
   const saveNote = `automation-${a.id}-save-note`;
-  const reason = dirty ? "Save your changes first." : list.length ? `Fix ${list.length === 1 ? "the problem" : `the ${list.length} problems`} on the Build tab first.` : null;
+  const reason = list.length ? `You can switch it on when ${list.length === 1 ? "the one thing" : `the ${list.length} things`} left to do ${list.length === 1 ? "is" : "are"} done.` : !name.trim() ? "Give it a name in Settings first." : null;
   const switchTo = async (on: boolean) => {
     setStatus.reset();
-    // The saved automation's trigger and runs, never the draft's: switching on runs what was saved.
+    // What is switched on is what was saved, so unsaved changes are saved first, and the question is about them.
+    const unsaved = on && dirty;
+    const trigger = unsaved ? triggerOf(graph)?.config.trigger : a.trigger;
     const ok = on
-      ? await askConfirm(`Switch on “${base.name}”?${a.trigger ? ` ${SWITCH_ON[a.trigger]}` : ""}${a.status === "off" ? resumeLine(a.active) : ""}`, "Switch on")
-      : await askConfirm(`Switch off “${base.name}”? Nothing starts or moves on until you switch it back on. Waiting runs keep their place.`, "Switch off");
-    if (ok) setStatus.mutate({ id: a.id, on });
+      ? await askConfirm(`Switch on “${unsaved ? name.trim() : base.name}”?${unsaved ? " Your changes are saved first." : ""}${trigger ? ` ${SWITCH_ON[trigger]}` : ""}${a.status === "off" ? resumeLine(a.active) : ""}`, unsaved ? "Save and switch on" : "Switch on")
+      : await askConfirm(`Switch off “${base.name}”? Nothing more is sent until you switch it back on. Everyone part-way through keeps her place.`, "Switch off");
+    if (!ok || (unsaved && !(await saveDraft()))) return;
+    setStatus.mutate({ id: a.id, on });
   };
   const copy = () => duplicate.mutate(a.id, { onSuccess: (id) => void navigate({ to: "/admin/automations/$automationId", params: { automationId: id } }) });
   const confirmDelete = async () => {
-    const runs = a.active === 0 ? "" : ` ${a.active === 1 ? "Its 1 active run stops" : `Its ${a.active} active runs stop`}, and emails not yet sent won’t go.`;
-    if (!(await askConfirm(`Delete “${base.name}” for good?${runs} Its history goes with it.`, "Delete automation", true))) return;
+    if (!(await askConfirm(`Delete “${base.name}” for good?${stopsFor(a.active)} Its history goes with it.`, "Delete automation", true))) return;
     remove.mutate(a.id, { onSuccess: () => setGone(true) });
   };
   // Leaves once the guard has let go of the deleted draft.
@@ -247,49 +306,58 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
         : <p className="text-app-muted">{graph.nodes.length} of {LIMITS.nodes} steps. Tap one to change it.</p>}
     </div>
   );
-  // Save is the editors' shared bar (`SaveBar`): under the summary from sm, and on a phone, where the page is long, at
-  // its end, floating at the window's foot while there is something to save (what a live save does is then said above
-  // the tabs). Its button turns while the save is on its way; the bar's own mark says when it has landed.
+  // Save is the editors' shared bar (`SaveBar`) at the page's end, kept at the window's foot while there is something to
+  // save (on a phone, what a live save does is said above the tabs instead). Its button turns while the save is on its
+  // way; the bar's own mark says when it has landed.
   const saveButton = (
     <Button busy={save.isPending} busyLabel="Saving…" disabled={!save.isPending && (!dirty || !name.trim() || !!saveBlocked)}
-      aria-describedby={saveBlocked && !save.isError ? saveNote : undefined} onClick={onSave}>
+      aria-describedby={saveBlocked && !save.isError ? saveNote : undefined} onClick={() => void saveDraft()}>
       Save
     </Button>
   );
   const saveState = save.isError ? "failed" : save.isPending ? "saving" : dirty ? "dirty" : save.isSuccess ? "saved" : "rest";
-  const saveRow = phone ? (
-    <SaveBar state={saveState} error={save.isError ? errorMessage(save.error) : undefined}
-      status={!dirty ? "All changes saved." : saveBlocked ?? "Unsaved changes."} statusId={saveNote}>
-      {saveButton}
-    </SaveBar>
-  ) : (
-    <SaveBar place="end" state={saveState} error={save.isError ? errorMessage(save.error) : undefined} statusId={saveNote}
-      status={!dirty ? "All changes saved." : saveBlocked ?? (isOn ? `You have unsaved changes. ${LIVE_SAVE}` : "You have unsaved changes.")}>
+  const saveRow = (
+    <SaveBar state={saveState} error={save.isError ? errorMessage(save.error) : undefined} statusId={saveNote}
+      status={!dirty ? "All changes saved." : saveBlocked ?? (isOn && !phone ? `You have unsaved changes. ${LIVE_SAVE}` : "You have unsaved changes.")}>
       {saveButton}
     </SaveBar>
   );
   const nameId = `automation-${a.id}-name`;
   return (
     <>
-      <section aria-label="Summary" className="flex flex-col bg-app shadow-[inset_0_0_0_1px_var(--color-ink)] sm:flex-row">
-        <div className="flex min-w-0 flex-1 flex-col gap-3 p-5 sm:p-6">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <StatusChip status={a.status} />
-            <p className="text-[15px] text-ink max-sm:min-w-0 max-sm:flex-1 max-sm:basis-44">{STATUS_LINE[a.status]}</p>
-            <TextButton className="inline-flex min-h-11 items-center text-sm" onClick={() => select("settings")}>Change in Settings</TextButton>
+      <section aria-label="Summary" className={cn("aut-top", isOn && "is-on")}>
+        <div className="aut-top-words">
+          <StatusChip status={a.status} />
+          <p className="font-display text-[26px]/[1.2] text-pretty text-ink sm:text-[30px]/[1.15]">{gist(graph)}</p>
+          <p className="text-[14px] text-ink-muted">{a.status === "draft" ? "Nobody gets anything until you switch it on." : <CountLine a={a} />}</p>
+        </div>
+        <div className="aut-top-switch">
+          <Toggle label="Send these emails" checked={isOn} busy={setStatus.isPending} disabled={!setStatus.isPending && !isOn && !!reason}
+            description={!isOn && reason ? reason : isOn ? "Emails go out on their own. Switch it off to pause everyone." : "Ready when you are. You’ll be asked before anything goes out."}
+            onCheckedChange={(on, details) => {
+              // The switch shows the server's answer, not the press: it holds still through the question and the save.
+              details.cancel();
+              void switchTo(on);
+            }} />
+          {setStatus.isError && <FormAlert>{errorMessage(setStatus.error)}</FormAlert>}
+        </div>
+        {list.length > 0 && !(map && current === "build") && (
+          <div className="aut-todo">
+            <h2 className="text-[15px] font-semibold text-ink">{list.length === 1 ? "1 thing left to do" : `${list.length} things left to do`}</h2>
+            <ul aria-label="Left to do">
+              {list.map((p, i) => (
+                <li key={`${p.node ?? "graph"}-${i}`}>
+                  {p.node
+                    ? <TextButton className="text-left text-[15px] max-sm:min-h-11" onClick={() => goTo(p.node!)}>Step {number.get(p.node)}: {p.message}</TextButton>
+                    : <span className="text-[15px] text-ink">{p.message}</span>}
+                </li>
+              ))}
+            </ul>
           </div>
-          <p className="flex items-center gap-2 text-[15px] text-ink">
-            <Icon name="zap" className="size-4 text-ink-muted" />
-            <span><span className="sr-only">Starts when: </span>{a.trigger ? TRIGGERS[a.trigger].label : "No trigger yet"}</span>
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-col justify-center border-t border-ink px-5 py-4 text-[13px] text-app-muted max-sm:text-pretty sm:w-64 sm:border-t-0 sm:border-l sm:px-6 sm:py-6">
-          <CountLine a={a} />
-        </div>
+        )}
       </section>
 
       {phone && isOn && <p className={meta}>{LIVE_SAVE}</p>}
-      {!phone && saveRow}
 
       <Tabs value={current} onChange={select} className="contents">
         <TabList label="Automation">
@@ -298,26 +366,36 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
 
         {panel("build", (
           <div className="flex flex-col gap-5" onKeyDown={onKeys}>
-            <div role="toolbar" aria-label="Canvas tools" className="aut-tools">
+            <div className="aut-bar">
+            {story
+              ? <FilterPills label="How it’s shown" look="words" dots options={[{ value: "steps", label: "Steps" }, { value: "map", label: "Map" }]} value={map ? "map" : "steps"} onChange={(v) => { setWantsMap(v === "map"); setSelected(null); setSelectedEdge(null); setFocus(null); }} />
+              : <Notice>This one is shown on the map, because it can’t be read as simple steps: a step isn’t joined yet, or two ways cross.</Notice>}
+            <div role="toolbar" aria-label={map ? "Map tools" : "Steps tools"} className={cn("aut-tools", !map && "aut-tools--steps")}>
               <Button variant="outline" size="compact" disabled={!hist.past.length} onClick={doUndo} aria-keyshortcuts="Control+Z Meta+Z">
                 <Icon name="undo" className="size-4" /><span>Undo</span>
               </Button>
               <Button variant="outline" size="compact" disabled={!hist.future.length} onClick={doRedo} aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z">
                 <Icon name="redo" className="size-4" /><span>Redo</span>
               </Button>
-              {touch && <>
+              {map && touch && <>
                 <IconButton label="Zoom out" onClick={() => zoomBy(1 / 1.25)}><Icon name="minus" className="size-4" /></IconButton>
                 <IconButton label="Zoom in" onClick={() => zoomBy(1.25)}><Icon name="plus" className="size-4" /></IconButton>
               </>}
-              <Button variant="outline" size="compact" onClick={() => setFit((n) => n + 1)}>
+              {map && <><Button variant="outline" size="compact" onClick={() => setFit((n) => n + 1)}>
                 <Icon name="maximize" className="size-4" /><span>Fit</span>
               </Button>
               <Button variant="outline" size="compact" aria-expanded={showOutline} aria-controls="automation-outline" onClick={() => setShowOutline((s) => !s)}>
                 <Icon name="notebook-pen" className="size-4" /><span>Outline</span>
-              </Button>
-              {!touch && removeArrow}
-              {!touch && <p className={cn(meta, "ml-auto")}>{graph.nodes.length} of {LIMITS.nodes} steps</p>}
+              </Button></>}
+              {map && !touch && removeArrow}
+              {map && !touch && <p className={cn(meta, "ml-auto")}>{graph.nodes.length} of {LIMITS.nodes} steps</p>}
             </div>
+            </div>
+            {!map && story && (
+              <StoryView graph={graph} story={story} neighborhoods={hoods} numberOf={(id) => number.get(id) ?? 0} needs={needs} focus={focus}
+                onOpen={setOpen} onInsert={insert} onMove={moveTo} onCopy={copyOf} onDelete={(id) => void drop(id)} onEndSide={end} onSay={say} />
+            )}
+            {map && <>
             <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
               <Canvas graph={graph} order={order} labels={labels} neighborhoods={hoods} bad={bad} selected={selected} selectedEdge={selectedEdge}
                 focus={focus} fit={fit} touch={touch} chosen={chosen} zoomer={zoomer}
@@ -337,7 +415,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
             <section aria-labelledby="automation-problems" className="flex flex-col gap-2 border-t border-ink pt-3.5">
               <h2 id="automation-problems" className="font-display text-[24px]/[1.1] text-ink">{list.length ? `Problems (${list.length})` : "No problems"}</h2>
               {list.length === 0
-                ? <p className={meta}>{dirty ? "Ready to switch on once it’s saved." : "Ready to switch on in Settings."}</p>
+                ? <p className={meta}>Ready to switch on, at the top.</p>
                 : (
                   <ul aria-label="Problems" className="flex flex-col gap-1">
                     {list.map((p, i) => {
@@ -362,6 +440,13 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
                 {outline(graph, hoods).map((line, i) => <li key={order[i]?.id ?? i}>{line}</li>)}
               </ol>
             </section>
+            </>}
+            <DialogPresence when={open && nodeById(graph, open) ? open : null}>
+              {(id) => {
+                const opened = nodeById(graph, id);
+                return opened && <StepDialog node={opened} neighborhoods={neighborhoods} onClose={() => setOpen(null)} onChange={(patch, field) => apply(setConfig(graph, id, patch), `${id}:${field}`)} />;
+              }}
+            </DialogPresence>
             <p role="status" aria-live="polite" className="sr-only">{said}</p>
           </div>
         ))}
@@ -375,16 +460,6 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
                 <Input required maxLength={LIMITS.name} value={name} onChange={(e) => setName(e.currentTarget.value)} />
               </Field>
             </Card>
-            <Card title="On or off" subtitle="While it’s on, its trigger starts runs and their emails go out.">
-              <Toggle label="On" checked={isOn} busy={setStatus.isPending} disabled={!setStatus.isPending && !isOn && !!reason}
-                description={!isOn && reason ? reason : isOn ? "Switch it off to stop new runs and hold the waiting ones where they are." : "Switching on asks you first."}
-                onCheckedChange={(on, details) => {
-                  // The switch shows the server's answer, not the press: it holds still through the question and the save.
-                  details.cancel();
-                  void switchTo(on);
-                }} />
-              {setStatus.isError && <FormAlert className={cn(pad, "py-3")}>{errorMessage(setStatus.error)}</FormAlert>}
-            </Card>
             <Card title="Copy or delete">
               <div className={cn(pad, "flex flex-col gap-3 py-5")}>
                 <div className="flex flex-wrap gap-2.5">
@@ -395,14 +470,14 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
                     <Icon name="trash" className="size-4" />Delete automation
                   </Button>
                 </div>
-                <p className={cn(meta, "max-sm:text-pretty")}>A copy is a new draft with the saved steps and none of the runs.</p>
+                <p className={cn(meta, "max-sm:text-pretty")}>A copy is a new draft with the saved steps and nobody in it.</p>
                 {(duplicate.isError || remove.isError) && <FormAlert>{errorMessage(duplicate.error ?? remove.error)}</FormAlert>}
               </div>
             </Card>
           </>
         ))}
       </Tabs>
-      {phone && saveRow}
+      {saveRow}
     </>
   );
 }

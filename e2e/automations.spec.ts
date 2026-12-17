@@ -1,5 +1,6 @@
 // The email automation builder in a real browser (/admin/automations/<id>), on the built server with the demo community
-// seeded (e2e/demo-world.ts): every pointer gesture of the canvas made with the mouse as a person makes it (press, move in
+// seeded (e2e/demo-world.ts). First its Steps view, where everyone starts: a tile dragged into place, a step dragged to
+// another, all of it again with the keyboard alone, and with a finger. Then the map: every pointer gesture of the canvas made with the mouse as a person makes it (press, move in
 // steps, release) — a step dragged in from the palette, a card moved, arrows drawn from a way out to a card, an arrow
 // chosen and removed, the background panned — then Save, switching on, and a member's approval starting a run whose
 // first email reaches the outbox. A keyboard-only pass builds a join without the pointer, and a phone pass draws one with
@@ -140,15 +141,109 @@ const NODE_W = 240;
 /** The finished graph's places (each card's top-left): trigger, then a zigzag the 1440×900 viewport shows whole. */
 const PLACES = { "email-1": { x: 80, y: 240 }, "wait-1": { x: 384, y: 240 }, "condition-1": { x: 384, y: 400 }, "email-2": { x: 80, y: 544 } } as const;
 
+/** A new automation from one of the ready-made cards; answers its id. */
+async function create(page: Page, recipe: RegExp) {
+  await page.getByRole("button", { name: "New automation", exact: true }).click();
+  await page.getByRole("dialog", { name: "What should it do?" }).getByRole("button", { name: recipe }).click();
+  await page.waitForURL((u) => /^\/admin\/automations\/[^/]+$/.test(u.pathname));
+  await expect(page.getByRole("list", { name: "Steps" })).toBeVisible();
+  return new URL(page.url()).pathname.split("/").pop()!;
+}
+/** From the steps to the map. */
+const openMap = async (page: Page) => {
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(card(page, "trigger")).toBeVisible();
+};
+/** The steps as they read down the page: "Step 2, Wait: Wait 1 day". */
+const stepNames = (page: Page) => page.locator(".aut-step-open").evaluateAll((all) => all.map((s) => s.getAttribute("aria-label")));
+const step = (page: Page, n: number) => page.getByRole("button", { name: new RegExp(`^Step ${n}, `) });
+const savedSteps = (id: string) => {
+  const { graph } = world.sql("select graph from automations where id = ?", id)[0] as { graph: string };
+  const { nodes, edges } = JSON.parse(graph) as { nodes: { id: string }[]; edges: { from: string; port: string; to: string }[] };
+  return { nodes: nodes.length, edges: edges.map((e) => `${e.from}:${e.port}>${e.to}`).sort() };
+};
+
+test("the steps with the mouse: a ready-made start, a tile dragged into a gap, a step dragged onto a side, written and saved", async () => {
+  await go(admin, "/admin/automations");
+  const id = await create(admin, /^Ask for a photo/);
+  expect(await stepNames(admin)).toEqual(["Step 1, Start: An admin adds her", "Step 2, Ask yes or no: Does she have a photo?", "Step 3, Send an email: Add a photo, so members know it’s you. Right away"]);
+
+  const gap = (key: string) => admin.locator(`[data-slot="${key}"]`);
+  await drag(admin, await centre(admin.getByRole("button", { name: "Wait: add at the end" })), await centre(gap("main|0")));
+  const wait = admin.getByRole("dialog", { name: "How long should it wait?" });
+  await wait.getByRole("button", { name: "3 days" }).click();
+  await wait.getByRole("button", { name: "Done" }).click();
+  await expect(step(admin, 2)).toBeFocused();
+  expect((await stepNames(admin))[1]).toBe("Step 2, Wait: Wait 3 days");
+  await expect(admin.getByText("When you add a member, she gets up to 1 email after 3 days.")).toBeVisible();
+
+  // The wait, dragged by its card to the No side, above the email; the drag opens nothing.
+  await gap("main|1").evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await drag(admin, await centre(step(admin, 2)), await centre(admin.getByRole("region", { name: "No side of step 3" }).locator("[data-slot]").first()));
+  await expect.poll(async () => (await stepNames(admin)).map((s) => s!.split(":")[0])).toEqual(["Step 1, Start", "Step 2, Ask yes or no", "Step 3, Wait", "Step 4, Send an email"]);
+  await expect(admin.getByRole("dialog")).toHaveCount(0);
+  await expect(admin.locator(".aut-ghost")).toHaveCount(0);
+  // Escape lets go of a drag where it was.
+  const held = await centre(step(admin, 4));
+  await admin.mouse.move(held.x, held.y);
+  await admin.mouse.down();
+  await admin.mouse.move(held.x, held.y - 60, { steps: 5 });
+  await expect(admin.locator(".aut-ghost")).toHaveCount(1);
+  await admin.keyboard.press("Escape");
+  await expect(admin.locator(".aut-ghost")).toHaveCount(0);
+  await admin.mouse.up();
+
+  await admin.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(admin.getByText("All changes saved.")).toBeVisible();
+  expect(savedSteps(id)).toEqual({ nodes: 4, edges: ["has-photo:no>wait-1", "trigger:next>has-photo", "wait-1:next>photo"] });
+});
+
+test("the steps with the keyboard alone: one added with +, written, moved, and the focus always somewhere sensible", async () => {
+  const press = (key: string) => admin.keyboard.press(key);
+  await go(admin, "/admin/automations");
+  await admin.getByRole("button", { name: "New automation", exact: true }).focus();
+  await press("Enter");
+  await admin.getByRole("button", { name: /^Start from nothing/ }).focus();
+  await press("Enter");
+  await expect(admin.getByRole("list", { name: "Steps" })).toBeVisible();
+  await admin.getByRole("button", { name: "Add a step after the start" }).focus();
+  await press("Enter");
+  await expect(admin.getByRole("menuitem", { name: "Send an email" })).toBeFocused();
+  await press("Enter");
+  await expect(admin.getByRole("textbox", { name: "Subject" })).toBeFocused();
+  await admin.keyboard.type("Hello");
+  await admin.getByRole("textbox", { name: "Words" }).focus();
+  await admin.keyboard.type("So glad you’re here.");
+  await expect(admin.getByRole("figure", { name: "What she’ll see" })).toContainText("So glad you’re here.");
+  await press("Escape");
+  await expect(step(admin, 2)).toBeFocused();
+  await admin.getByRole("button", { name: "Add a step after the start" }).focus();
+  await press("Enter");
+  await expect(admin.getByRole("menuitem", { name: "Send an email" })).toBeFocused();
+  await press("ArrowDown");
+  await press("Enter");
+  await admin.getByRole("dialog", { name: "How long should it wait?" }).waitFor();
+  await press("Escape");
+  await expect(step(admin, 2)).toBeFocused();
+  await admin.getByRole("button", { name: "More for step 2" }).focus();
+  await press("Enter");
+  await expect(admin.getByRole("menuitem", { name: "Change" })).toBeFocused();
+  await press("ArrowDown");
+  await press("Enter");
+  await expect(admin.getByRole("button", { name: "Put it here, after step 3" })).toBeFocused();
+  await press("Enter");
+  await expect(step(admin, 3)).toBeFocused();
+  expect(await stepNames(admin)).toEqual(["Step 1, Start: A member is approved", "Step 2, Send an email: Hello. Right away", "Step 3, Wait: Wait 1 day"]);
+  await press("Control+z");
+  await expect.poll(async () => (await stepNames(admin))[1]).toBe("Step 2, Wait: Wait 1 day");
+  await admin.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(admin.getByText("All changes saved.")).toBeVisible();
+});
+
 test("an admin draws an automation with the mouse: steps dragged in, a card moved, arrows drawn, one removed and undone", async () => {
   await go(admin, "/admin/automations");
-  await admin.getByRole("button", { name: "New automation" }).click();
-  await admin.getByLabel("Name").fill("Welcome new members");
-  await admin.getByRole("button", { name: "Create automation" }).click();
-  await admin.waitForURL((u) => /^\/admin\/automations\/[^/]+$/.test(u.pathname));
-  automationId = new URL(admin.url()).pathname.split("/").pop()!;
-  await expect(admin.getByRole("heading", { level: 1, name: "Welcome new members" })).toBeVisible();
-  await expect(card(admin, "trigger")).toBeVisible();
+  automationId = await create(admin, /^Start from nothing/);
+  await openMap(admin);
   expect(await drawnAt(admin, "trigger")).toEqual({ x: 80, y: 80, w: 240, h: 96 });
   await showCanvas(admin);
 
@@ -213,7 +308,7 @@ test("the inspector fills both emails, the problems empty out, and Save keeps ev
   await expect(admin.getByRole("heading", { name: "Problems (2)" })).toBeVisible();
   await fill("email-2", "Your portrait looks great", "Thanks for adding it, {{first_name}}.");
   await expect(admin.getByRole("heading", { name: "No problems" })).toBeVisible();
-  await expect(admin.getByText("Ready to switch on once it’s saved.")).toBeVisible();
+  await expect(admin.getByText("Ready to switch on, at the top.")).toBeVisible();
 
   if (SHOTS) {
     await card(admin, "email-1").click();
@@ -224,6 +319,7 @@ test("the inspector fills both emails, the problems empty out, and Save keeps ev
   await admin.getByRole("button", { name: "Save", exact: true }).click();
   await expect(admin.getByText("All changes saved.")).toBeVisible();
   await go(admin, `/admin/automations/${automationId}`);
+  await openMap(admin);
   for (const [id, at] of Object.entries(PLACES)) expect(await drawnAt(admin, id), id).toEqual({ ...at, w: 240, h: 96 });
   await expect(wire(admin, "condition-1:yes")).toHaveCount(1);
   await expect(admin.getByRole("heading", { name: "No problems" })).toBeVisible();
@@ -244,10 +340,9 @@ test("the background pans with a drag, and Fit brings the cards back", async () 
 });
 
 test("switched on through the confirm, then approving an applicant starts her run and its first email reaches the outbox", async () => {
-  await admin.getByRole("tab", { name: "Settings" }).click();
-  await admin.getByRole("switch", { name: "On" }).click();
+  await admin.getByRole("switch", { name: "Send these emails" }).click();
   await confirm(admin, "Switch on");
-  await expect(admin.getByRole("switch", { name: "On" })).toBeChecked();
+  await expect(admin.getByRole("switch", { name: "Send these emails" })).toBeChecked();
   await expect(admin.getByRole("region", { name: "Summary" }).getByText("On", { exact: true })).toBeVisible();
 
   await go(admin, "/admin/applications");
@@ -268,16 +363,18 @@ test("switched on through the confirm, then approving an applicant starts her ru
   expect(mail[0]!.body).toContain("We’re glad you’re here.");
 
   await go(admin, `/admin/automations/${automationId}?tab=runs`);
-  const runs = admin.getByRole("list", { name: "Runs" });
+  const runs = admin.getByRole("list", { name: "Who’s in it" });
   await expect(runs.getByText("Stella Murphy (Demo)", { exact: true })).toBeVisible();
   const steps = runs.getByRole("list", { name: "Stella Murphy (Demo)’s steps" });
-  await expect(steps.getByRole("listitem")).toHaveText([/Started: Trigger: A member is approved/, /Email sent: Send an email: Welcome, \{\{first_name\}\}/]);
+  await expect(steps.getByRole("listitem")).toHaveText([/Started: A member is approved/, /Email sent: Welcome, \(her first name\)/]);
   await expect(runs.getByText("Waiting", { exact: true })).toBeVisible();
 });
 
 test("on a phone the builder still reaches the canvas, the cards and the inspector", async () => {
   await admin.setViewportSize({ width: 390, height: 844 });
   await go(admin, `/admin/automations/${automationId}`);
+  expect(await admin.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await openMap(admin);
   const viewport = admin.locator(".aut-viewport");
   await expect(viewport).toBeVisible();
   const box = (await viewport.boundingBox())!;
@@ -296,13 +393,10 @@ test("on a phone the builder still reaches the canvas, the cards and the inspect
   await admin.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("with the keyboard only: a step added with its button, joined through “Then go to”, moved with the arrow keys", async () => {
+test("the map with the keyboard only: a step added with its button, joined through “Then go to”, moved with the arrow keys", async () => {
   await go(admin, "/admin/automations");
-  await admin.getByRole("button", { name: "New automation" }).focus();
-  await admin.keyboard.press("Enter");
-  await admin.keyboard.type("Keyboard only");
-  await admin.keyboard.press("Enter");
-  await expect(admin.getByRole("heading", { level: 1, name: "Keyboard only" })).toBeVisible();
+  await create(admin, /^Start from nothing/);
+  await openMap(admin);
 
   await admin.getByRole("button", { name: "Add Send an email" }).focus();
   await admin.keyboard.press("Enter");
@@ -376,7 +470,7 @@ for (const width of [390, 320]) {
     const wrong = await watch(page);
     const finger = await fingers(page);
     const palette = page.getByRole("group", { name: "Add a step" });
-    const tools = page.getByRole("toolbar", { name: "Canvas tools" });
+    const tools = page.getByRole("toolbar", { name: "Map tools" });
     const x = (id: string) => card(page, id).evaluate((c) => [parseFloat(c.style.getPropertyValue("--x")), parseFloat(c.style.getPropertyValue("--y"))]);
     /** Whole in the window, clear of the sticky menu bar and of the bar Save is in. */
     const inSight = (target: Locator) => expect.poll(() => target.evaluate((el) => {
@@ -392,10 +486,33 @@ for (const width of [390, 320]) {
     })).toBe(true);
 
     await go(page, "/admin/automations");
-    await page.getByRole("button", { name: "New automation" }).tap();
-    await page.getByLabel("Name").fill(`By finger at ${width}`);
-    await page.getByRole("button", { name: "Create automation" }).tap();
-    await expect(page.getByRole("heading", { level: 1, name: `By finger at ${width}` })).toBeVisible();
+    const id = await create(page, /^Start from nothing/);
+
+    // The steps first: + adds under the finger, a swipe that starts on a card scrolls the page and moves nothing, and
+    // the six dots drag the step.
+    await page.getByRole("button", { name: "Add a step after the start" }).tap();
+    await page.getByRole("menuitem", { name: "Wait" }).tap();
+    await page.getByRole("button", { name: "Done" }).tap();
+    await page.getByRole("button", { name: "Add a step after step 2" }).tap();
+    await page.getByRole("menuitem", { name: "Send an email" }).tap();
+    await page.getByRole("textbox", { name: "Subject" }).fill("Hello");
+    await page.getByRole("button", { name: "Done" }).tap();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const order = async () => (await stepNames(page)).map((s) => s!.split(/[,:]/)[1]!.trim());
+    expect(await order()).toEqual(["Start", "Wait", "Send an email"]);
+    await step(page, 2).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const top0 = await page.evaluate(() => scrollY);
+    const onCard = await centre(step(page, 2));
+    await finger.drag(onCard, { x: onCard.x, y: onCard.y + 150 });
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(top0);
+    expect(await order()).toEqual(["Start", "Wait", "Send an email"]);
+    await step(page, 2).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await finger.drag(await centre(page.locator("[data-grip]").first()), await centre(page.locator('[data-slot="main|2"]')));
+    await expect.poll(order).toEqual(["Start", "Send an email", "Wait"]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    for (let n = 0; n < 4; n++) await page.getByRole("button", { name: "Undo", exact: true }).tap();
+    await expect.poll(order).toEqual(["Start"]);
+    await openMap(page);
 
     // Each step goes under the one chosen and is joined to it; the canvas brings it into the window.
     await card(page, "trigger").tap();
@@ -489,14 +606,14 @@ for (const width of [390, 320]) {
       await panel.getByLabel("Words").tap();
       await panel.getByLabel("Words").pressSequentially("Hello.");
       await page.setViewportSize({ width, height: 740 });
-      await page.getByRole("button", { name: "Back to the canvas" }).tap();
+      await page.getByRole("button", { name: "Back to the map" }).tap();
       await inSight(card(page, id));
     }
     await expect(page.getByRole("heading", { name: "No problems" })).toBeVisible();
     await page.getByRole("button", { name: "Save", exact: true }).tap();
     await expect(page.getByText("All changes saved.")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    const saved = world.sql("select graph from automations where name = ?", `By finger at ${width}`)[0] as { graph: string };
+    const saved = world.sql("select graph from automations where id = ?", id)[0] as { graph: string };
     expect((JSON.parse(saved.graph) as { nodes: unknown[]; edges: unknown[] }).nodes).toHaveLength(6);
     expect((JSON.parse(saved.graph) as { nodes: unknown[]; edges: unknown[] }).edges).toHaveLength(6);
     expect(wrong).toEqual([]);

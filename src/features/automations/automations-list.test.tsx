@@ -25,6 +25,7 @@ const confirm = vi.hoisted(() => vi.fn<(message: string, label: string) => boole
 vi.mock("@/app/layout/confirm", async (orig) => ({ ...(await orig<object>()), askConfirm: (message: string, label: string) => Promise.resolve(confirm(message, label)) }));
 
 import { AutomationsPanel } from "./AutomationsPanel";
+import { RECIPES } from "./recipes";
 
 const summary = (over: Partial<AutomationSummary> = {}): AutomationSummary => ({
   id: "a1", name: "Welcome", status: "on", trigger: "member.approved", active: 2, finished: 10, emails: 14, updatedAt: 1_765_000_000_000, ...over,
@@ -44,11 +45,11 @@ describe("the automations list", () => {
     expect(welcome.getByRole("link", { name: "Welcome" }).getAttribute("href")).toBe("/admin/automations/a1");
     expect(welcome.getByText("On")).toBeTruthy();
     expect(welcome.getByText("A member is approved")).toBeTruthy();
-    expect(card("Welcome").textContent).toContain("2 active runs · 10 finished · 14 emails sent");
+    expect(card("Welcome").textContent).toContain("2 on their way · 10 finished · 14 emails sent");
     const draft = within(card("Event reminder"));
     expect(draft.getByText("Draft")).toBeTruthy();
     expect(draft.getByText("No trigger yet")).toBeTruthy();
-    expect(card("Event reminder").textContent).toContain("0 active runs · 0 finished · 1 email sent");
+    expect(card("Event reminder").textContent).toContain("0 on their way · 0 finished · 1 email sent");
     expect(screen.queryByText("No automations yet")).toBeNull();
   });
 
@@ -59,29 +60,37 @@ describe("the automations list", () => {
     expect(screen.getByRole("button", { name: "New automation" })).toBeTruthy();
   });
 
-  it("New automation takes a name only, then opens the new draft's builder", async () => {
+  it("New automation offers ready-made ones, and the one pressed is made and opened in its builder", async () => {
     server.answer.createAutomationFn = () => ({ id: "new1" });
     server.answer.listAutomationsFn = () => LIST;
     renderList();
     fireEvent.click(screen.getByRole("button", { name: "New automation" }));
-    const form = screen.getByRole("form", { name: "New automation" });
-    const create = within(form).getByRole("button", { name: "Create automation" }) as HTMLButtonElement;
-    expect(create.disabled).toBe(true);
-    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "  Welcome new members " } });
-    fireEvent.click(create);
+    const dialog = await screen.findByRole("dialog", { name: "What should it do?" });
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(RECIPES.length);
+    const welcome = RECIPES.find((r) => r.id === "welcome")!;
+    fireEvent.click(within(dialog).getByRole("button", { name: new RegExp(`^${welcome.name}`) }));
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/admin/automations/$automationId", params: { automationId: "new1" } }));
-    expect(server.calls[0]).toEqual(["createAutomationFn", { name: "Welcome new members" }]);
-    expect(await screen.findByRole("button", { name: "New automation" })).toBeTruthy();
+    expect(server.calls[0]).toEqual(["createAutomationFn", { name: "Welcome new members", graph: welcome.graph }]);
   });
 
-  it("Delete asks first, naming the runs still active, and only then deletes", async () => {
+  it("a refused New automation is said in the dialog, which stays open to try again", async () => {
+    server.answer.createAutomationFn = () => { throw Object.assign(new Error("Only admins can do that."), { status: 403 }); };
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: "New automation" }));
+    const dialog = await screen.findByRole("dialog", { name: "What should it do?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Start from nothing/ }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe("Only admins can do that.");
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("Delete asks first, naming the members part-way through, and only then deletes", async () => {
     server.answer.deleteAutomationFn = () => ({ id: "a1" });
     server.answer.listAutomationsFn = () => LIST.slice(1);
     renderList();
     confirm.mockReturnValueOnce(false);
     fireEvent.click(screen.getByRole("button", { name: "Delete Welcome" }));
     await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-    expect(confirm.mock.calls[0]).toEqual(["Delete “Welcome” for good? Its 2 active runs stop, and emails not yet sent won’t go. Its history goes with it.", "Delete automation"]);
+    expect(confirm.mock.calls[0]).toEqual(["Delete “Welcome” for good? The 2 members part-way through stop, and emails not yet sent won’t go. Its history goes with it.", "Delete automation"]);
     await new Promise((r) => setTimeout(r, 20)); // proves nothing went out after Cancel
     expect(server.calls).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Delete Welcome" }));
@@ -90,7 +99,7 @@ describe("the automations list", () => {
     await vi.waitFor(() => expect(screen.queryByRole("article", { name: "Welcome" })).toBeNull());
   });
 
-  it("a draft with no active runs is deleted with no word about runs", async () => {
+  it("a draft with nobody in it is deleted with no word about members", async () => {
     server.answer.deleteAutomationFn = () => ({ id: "a2" });
     server.answer.listAutomationsFn = () => LIST.slice(0, 1);
     renderList();

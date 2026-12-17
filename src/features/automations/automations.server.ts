@@ -16,7 +16,7 @@ import { automationEmail, enroll, eventTopicOf, MANUAL_SUBJECT, tagValues, topic
 import { LIMITS, emptyGraph, isTriggerKind, parseGraph, problems, triggerOf, unknownTags, type Graph, type Problem, type TriggerKind } from "./graph";
 import type { Automation, AutomationOptions, AutomationRun, AutomationStatus, AutomationSummary, MemberChoice, RunsPage, RunStatus } from "./types";
 
-/** Runs a page of the Runs tab holds; members an enrolment may add at once; names a search answers. */
+/** Runs a page of the People tab holds; members an enrolment may add at once; names a search answers. */
 export const RUNS_PAGE = 25;
 export const ENROLL_MAX = 50;
 export const CHOICES_MAX = 20;

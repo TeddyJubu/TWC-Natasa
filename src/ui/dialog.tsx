@@ -36,8 +36,8 @@ export type DialogShellProps<P = unknown> = {
   open?: boolean;
   /** It wants to close: Escape, a press outside, or a close button. */
   onClose?: () => void;
-  /** `sm` asks a question (440px), `md` holds a form (560px), `lg` a profile (672px); `bare` is the whole window with no sheet, for a card that is its own. */
-  size?: "sm" | "md" | "lg" | "bare";
+  /** `sm` asks a question (440px), `md` holds a form (560px), `lg` a profile (672px), `xl` an editor beside its preview (960px); `bare` is the whole window with no sheet, for a card that is its own. */
+  size?: "sm" | "md" | "lg" | "xl" | "bare";
   /** A question that needs an answer: focus starts on its first close button, the safe answer. */
   alert?: boolean;
   /** Its accessible name, when it has no `title`. */
