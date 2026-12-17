@@ -1,6 +1,6 @@
 // Lifecycle family: the welcome (audit A-12). Approving and queueing her welcome is one command; the welcome is an
 // outbox row (task M-7b), sent by the worker (w.deliver), and one that did not go shows as failed, with Send it again.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Email, EmailResult } from "@/server/email";
 
 const mail = vi.hoisted(() => ({ sent: [] as Email[], failing: null as null | (() => Promise<EmailResult>) }));
@@ -66,6 +66,38 @@ describe("approving an application", () => {
     await expect(w.approve("application", "no-such-application")).rejects.toMatchObject({ status: 404 });
     await expect(w.approve("member", "no-such-member")).rejects.toMatchObject({ status: 404 });
     expect(mail.sent).toEqual([]);
+  });
+});
+
+describe("while the welcome is paused (WELCOME_EMAIL=off)", () => {
+  beforeEach(() => { vi.stubEnv("WELCOME_EMAIL", "off"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it("approving an application or a member approves as ever and queues nothing, then or once the pause ends", async () => {
+    const application = w.apply("nora@lifecycle.test");
+    const vera = w.signUp("vera@lifecycle.test");
+    const hers = w.apply("vera@lifecycle.test", vera);
+
+    expect(await w.approve("application", application)).toEqual({ applicationId: application, welcome: { queued: false, reason: "paused" } });
+    expect(await w.approve("member", vera)).toEqual({ applicationId: hers, welcome: { queued: false, reason: "paused" } });
+    expect([w.application(application).status, w.member(vera), w.application(hers).status]).toEqual(["approved", "approved", "approved"]);
+    expect(w.mails()).toEqual({});
+
+    // The pause lifted: nobody approved during it is written to by a replay or a sweep.
+    vi.stubEnv("WELCOME_EMAIL", "");
+    expect((await w.approve("application", application)).welcome).toEqual({ queued: false, reason: "already-approved" });
+    await w.deliver();
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("an admin's own send still goes, and an approval after the pause is welcomed again", async () => {
+    const application = w.apply("nora@lifecycle.test");
+    await w.approve("application", application);
+    expect(await w.resendWelcome(application)).toEqual({ queued: true });
+    vi.stubEnv("WELCOME_EMAIL", "");
+    expect((await w.approve("application", w.apply("olive@lifecycle.test"))).welcome).toEqual({ queued: true });
+    await w.deliver();
+    expect(to()).toEqual([["nora@lifecycle.test", WELCOME], ["olive@lifecycle.test", WELCOME]]);
   });
 });
 

@@ -318,6 +318,7 @@ describe("what waits on an admin, counted (the sidebar's badges, audit A-44)", (
         bookings: adminBookings(admin()).filter((b) => b.status === "requested").length,
         zoom: 0,
         mail: false,
+        welcomePaused: false,
       });
     } finally {
       db.prepare("delete from inbox_messages where email = 'vi@x.test'").run();

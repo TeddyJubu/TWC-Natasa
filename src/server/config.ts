@@ -107,3 +107,10 @@ export const lexiconEveryoneOn = (env: Env = process.env) => env.LEXICON_EVERYON
  * "on". Read at each sweep, so a restart flips it.
  */
 export const weeklyEmailOn = (env: Env = process.env) => env.WEEKLY_EMAIL === "on";
+
+/**
+ * True while approving someone sends no welcome email (owner's decision, 2026-12-17, until the owner lifts it):
+ * WELCOME_EMAIL is "off". Unset, every approval queues its welcome. Only the automatic one (approveAndWelcome) stops;
+ * an admin's own Send it again still goes. Read at each approval, so a restart flips it.
+ */
+export const welcomeEmailPaused = (env: Env = process.env) => env.WELCOME_EMAIL?.trim().toLowerCase() === "off";

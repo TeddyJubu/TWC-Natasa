@@ -163,10 +163,10 @@ const OPERATIONS: Record<string, EveOperation> = {
   list_member_reviews: read("people", "List member review answers", "{}", (c) => adminReviews(c)),
   list_spotlight_answers: read("people", "List Spotlight answers", "{}", (c) => adminSpotlights(c)),
   list_personal_link_states: read("people", "Show which members have active personal links", `{ purpose?: "review" | "spotlight" }`, (c, i) => reviewLinkStates(c, i)),
-  // Approving is the page's own command (M-4): the approval and the welcome email in one call, so it is never skipped.
-  review_application: write("people", "Set an application's status", `{ id, status: ${STATUS} } (approving sends the welcome email)`,
+  // Approving is the page's own command (M-4): the approval and the welcome email in one call, so only the owner's pause (welcomeEmailPaused) skips it.
+  review_application: write("people", "Set an application's status", `{ id, status: ${STATUS} } (approving sends the welcome email, unless the owner has it paused: the card and the outcome say)`,
     (c, i) => decide(c, "application", i), { notifies: true, outcome: (c, i, result) => decided(c, "application", i, result) }),
-  set_member_status: write("people", "Set a member's status", `{ id, status: ${STATUS} } (approving sends the welcome email)`,
+  set_member_status: write("people", "Set a member's status", `{ id, status: ${STATUS} } (approving sends the welcome email, unless the owner has it paused: the card and the outcome say)`,
     (c, i) => decide(c, "member", i), { notifies: true, outcome: (c, i, result) => decided(c, "member", i, result) }),
   decline_and_email: write("people", "Decline and send the decline email", `{ kind: "application" | "member", id }`, (c, i) => declineAndEmail(c, i as Parameters<typeof declineAndEmail>[1]),
     { notifies: true, outcome: (c, i, result) => said(decisionText(nameOf(c, i.kind === "member" ? "member" : "application", i.id), { did: "declined", email: emailOf(result as DeclineEmailResult) })) }),

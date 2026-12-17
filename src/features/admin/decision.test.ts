@@ -22,6 +22,11 @@ describe("the words for a decision's outcome", () => {
     }
   });
 
+  it("say the welcome is paused, calmly: nothing went wrong, and nobody was told", () => {
+    expect(decisionText("Rosa Diaz", approved({ queued: false, reason: "paused" })))
+      .toEqual({ ok: true, text: "Approved Rosa Diaz. The welcome email is paused, so none was sent and this person hasn’t been told." });
+  });
+
   it("never claim an approval for an application that isn't approved", () => {
     expect(decisionText("Rosa", approved({ queued: false, reason: "not-approved" }))).toMatchObject({ ok: false, text: "The welcome email to Rosa was not sent: the application isn’t approved." });
   });

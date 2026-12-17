@@ -16,6 +16,7 @@ import type { AdminNote, LoggedAction, MailState } from "./queries";
 import { decisionText, resendText, type Decision } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
 import { errorMessage, meta, pad, part, useKept, type Option, type PersonMails } from "./kit-shared";
+import { useWelcomePaused } from "./waiting";
 import { formatDate, humanizeKey, LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, type AnswerEntry, type LoggedActionKind } from "./format";
 
 
@@ -169,10 +170,12 @@ export function MailsError({ query }: { query: { isError: boolean; refetch: () =
 
 /**
  * Confirm copy for a decision (CRM-071). Undo-decline names the restore; everything else is "Label name?", and an
- * approval that writes a welcome says where it goes (ADM-7), as Decline's dialog shows its email.
+ * approval that writes a welcome says where it goes (ADM-7), as Decline's dialog shows its email, or that the welcome
+ * is paused and nobody is emailed.
  */
-function decisionConfirm(label: string, status: string, subject: string, welcomeTo?: string | null): string {
+function decisionConfirm(label: string, status: string, subject: string, welcomeTo: string | null | undefined, welcomePaused: boolean): string {
   if (status === "pending") return `Undo decline for ${subject}? She’ll go back to pending.`;
+  if (status === "approved" && welcomeTo && welcomePaused) return `${label} ${subject}? The welcome email is paused, so none is sent.`;
   if (status === "approved" && welcomeTo) return `${label} ${subject}? We’ll email the welcome to ${welcomeTo}.`;
   return `${label} ${subject}?`;
 }
@@ -190,6 +193,7 @@ export function Decisions<S extends string>({ current, options, subject, pending
   /** More buttons for the same row, after the decisions. */
   children?: React.ReactNode;
 }) {
+  const welcomePaused = useWelcomePaused();
   const [declining, setDeclining] = React.useState<S | null>(null);
   // The one pressed shows the work; the others wait with it.
   const [pressed, setPressed] = React.useState<S | null>(null);
@@ -205,7 +209,7 @@ export function Decisions<S extends string>({ current, options, subject, pending
           busy={pending && pressed === o.status}
           onClick={() => {
             if (declineTo && o.status === "declined") setDeclining(o.status);
-            else void askConfirm(decisionConfirm(o.label, o.status, subject, welcomeTo), o.status === "pending" ? "Undo decline" : o.label, o.status === "declined").then((yes) => { if (yes) { setPressed(o.status); onDecide(o.status); } });
+            else void askConfirm(decisionConfirm(o.label, o.status, subject, welcomeTo, welcomePaused), o.status === "pending" ? "Undo decline" : o.label, o.status === "declined").then((yes) => { if (yes) { setPressed(o.status); onDecide(o.status); } });
           }}
         >
           {o.label}
