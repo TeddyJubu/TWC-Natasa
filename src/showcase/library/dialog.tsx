@@ -33,7 +33,7 @@ function FormDemo() {
   );
 }
 
-function Plain({ size, long, words }: { size: "sm" | "md" | "lg"; long?: boolean; words: string }) {
+function Plain({ size, long, words }: { size: "sm" | "md" | "lg" | "xl"; long?: boolean; words: string }) {
   const [open, setOpen] = React.useState(false);
   return (
     <>
@@ -60,6 +60,7 @@ const entry: Entry = {
         <State name='size="sm"'><Plain size="sm" words="Small" /></State>
         <State name='size="md"'><Plain size="md" words="Medium" /></State>
         <State name='size="lg"'><Plain size="lg" words="Large" /></State>
+        <State name='size="xl"'><Plain size="xl" words="Extra large" /></State>
       </Stage>
       <Stage title="What it holds" on="app">
         <State name="a form: busy, refused, then sent"><FormDemo /></State>

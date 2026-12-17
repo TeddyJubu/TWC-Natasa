@@ -412,9 +412,13 @@ export function boundsOf(graph: Graph): { x: number; y: number; width: number; h
   return { x, y, width: Math.max(...xs) + NODE_W - x, height: Math.max(...ys) + NODE_H - y };
 }
 
-/** Whether two graphs say the same thing (as parseGraph reads them, so key order and stray keys don't count). */
+/** Whether two graphs say the same thing (as parseGraph reads them, so key order, stray keys and the arrows' order don't count). */
 export function sameGraph(a: Graph, b: Graph): boolean {
-  return JSON.stringify(parseGraph(a) ?? a) === JSON.stringify(parseGraph(b) ?? b);
+  const plain = (graph: Graph) => {
+    const g = parseGraph(graph) ?? graph;
+    return JSON.stringify([g.nodes, g.edges.map((e) => `${e.from}:${e.port}>${e.to}`).sort()]);
+  };
+  return plain(a) === plain(b);
 }
 
 // ---------- Undo and redo ----------

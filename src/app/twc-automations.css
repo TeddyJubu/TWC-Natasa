@@ -1,10 +1,136 @@
-/* The email automation builder (/admin/automations/<id>; src/features/automations/Canvas.tsx), on the internal pages'
+/* The email automation builder (/admin/automations/<id>; src/features/automations), on the internal pages' kit. First
+   its Steps view (StoryView.tsx), where everyone starts, and the page's top; then the map (Canvas.tsx), on the same
    kit (DESIGN.md "Internal tools"): a paper canvas in a 1px ink frame with a faint dot grid, step cards in the canvas's
    1.5px ink frame on paper with ink text, ink arrows behind them, cobalt for what is chosen and wine for a problem.
    A card's place comes from `--x`/`--y`, the palette's drag ghost from `--gx`/`--gy`: runtime values written through
    the CSSOM in a layout effect, never a style attribute (as sparkles.ts places its stars). No motion here moves on its
    own; the few colour and shadow transitions are off under reduced motion. Light only, like every internal page. */
 @layer components {
+/* ---------- The page's top: what it does in a sentence, the switch, what is left to do ---------- */
+.aut-top { display: grid; background: var(--color-app); box-shadow: inset 0 0 0 1px var(--color-ink); }
+.aut-top-words { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 24px; }
+.aut-top-switch { display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 8px 24px; border-top: 1px solid var(--color-ink); background: var(--color-air-tint); }
+.aut-top.is-on .aut-top-switch { background: var(--color-sb-lime); color: var(--color-ink); }
+.aut-top.is-on .aut-top-switch .ui-toggle__more { color: var(--color-ink); }
+.aut-todo { display: flex; flex-direction: column; gap: 6px; padding: 16px 24px; border-top: 1px solid var(--color-ink); background: var(--color-sb-butter); }
+.aut-todo ul { display: flex; flex-direction: column; gap: 4px; padding-left: 18px; list-style: disc; }
+@media (min-width: 768px) {
+  .aut-top { grid-template-columns: minmax(0, 1fr) minmax(280px, 22rem); }
+  .aut-top-switch { border-top: 0; border-left: 1px solid var(--color-ink); }
+  .aut-todo { grid-column: 1 / -1; }
+}
+
+/* ---------- Steps: one under another on one ink line ---------- */
+.aut-story { display: grid; gap: 24px; }
+.aut-story.is-dragging { cursor: grabbing; user-select: none; }
+.aut-story.is-dragging * { cursor: grabbing; }
+/* The kinds of step, to drag in: a column beside the steps on a wide screen; below it the + between steps is enough. */
+.aut-bank { display: none; }
+@media (min-width: 1024px) {
+  .aut-story { grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
+  .aut-bank { position: sticky; top: 96px; display: flex; flex-direction: column; gap: 10px; }
+}
+.aut-brick { display: flex; align-items: center; gap: 12px; padding: 12px; text-align: left; background: var(--color-air-paper); box-shadow: inset 0 0 0 1.5px var(--color-ink); cursor: grab; touch-action: none; user-select: none; transition: box-shadow var(--ui-dur-fast) var(--ui-ease), translate var(--ui-dur-fast) var(--ui-ease); }
+.aut-brick:disabled { opacity: var(--ui-disabled); cursor: not-allowed; }
+@media (hover: hover) { .aut-brick:hover:enabled { translate: -2px -2px; box-shadow: inset 0 0 0 1.5px var(--color-ink), 4px 4px 0 var(--color-ink); } }
+
+/* A kind's mark: the same colour wherever that kind is. */
+.aut-mark { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--color-ink); background: var(--color-air-tint); box-shadow: inset 0 0 0 1.5px var(--color-ink); }
+.aut-mark--trigger { background: var(--color-sb-lime); }
+.aut-mark--email { background: var(--color-sb-ev-sky); }
+.aut-mark--wait { background: var(--color-sb-butter); }
+.aut-mark--condition { background: var(--color-sb-lilac); }
+.aut-mark--recipe { background: var(--color-sb-butter); }
+
+.aut-lane { display: flex; flex-direction: column; width: 100%; margin: 0; padding: 0; list-style: none; }
+.aut-lane > li { display: flex; flex-direction: column; align-items: center; }
+.aut-step { position: relative; display: flex; align-items: flex-start; box-sizing: border-box; width: min(100%, 30rem); background: var(--color-air-paper); box-shadow: inset 0 0 0 1.5px var(--color-ink); cursor: grab; transition: box-shadow var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-fast) var(--ui-ease); }
+.aut-step--trigger { cursor: auto; }
+@media (hover: hover) { .aut-step:hover { box-shadow: inset 0 0 0 1.5px var(--color-ink), 4px 4px 0 var(--color-ink); } }
+.aut-step.is-bad { box-shadow: inset 0 0 0 1.5px var(--color-ink), inset 5px 0 0 var(--color-air-red); }
+.aut-step.is-held { opacity: 0.45; }
+.aut-step-open { display: flex; flex: 1; align-items: flex-start; gap: 14px; min-width: 0; padding: 14px 4px 14px 16px; text-align: left; color: var(--color-ink); cursor: pointer; user-select: none; }
+.aut-step--trigger .aut-step-open { padding-right: 16px; }
+.aut-grip + .aut-step-open { padding-left: 8px; }
+/* The handle: six dots, and all a finger drags by. */
+.aut-grip { align-self: stretch; flex: none; width: 28px; touch-action: none; cursor: grab; background: radial-gradient(circle, var(--color-app-muted) 1.5px, transparent 2px) center / 7px 7px no-repeat; background-size: 7px 7px; background-repeat: repeat; background-clip: content-box; padding: 0 7px; box-sizing: border-box; height: 28px; margin: auto 0; }
+.aut-step-menu { margin: 6px 6px 0 0; }
+.aut-step-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font: 500 12px/1.5 var(--font-sans); color: var(--color-app-muted); }
+.aut-step-when { padding: 0 8px; border-radius: 999px; color: var(--color-ink); background: var(--color-air-tint); }
+.aut-step-words { font: 400 21px/1.2 var(--font-serif); overflow-wrap: anywhere; }
+.aut-step-more { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 1; -webkit-box-orient: vertical; line-clamp: 1; font-size: 13px; line-height: 1.5; color: var(--color-app-muted); overflow-wrap: anywhere; }
+.aut-step-need { display: flex; align-items: flex-start; gap: 6px; margin-top: 2px; font-size: 14px; line-height: 1.4; color: var(--color-air-red); }
+
+/* A gap, always the same height: the line through it, and on it the +, "Put it here", or where a drag would land. */
+.aut-gap { position: relative; display: grid; grid-template-rows: 68px; place-items: center; width: min(100%, 30rem); height: 68px; }
+.aut-gap::before { content: ""; position: absolute; inset: 0 auto; left: calc(50% - 1px); width: 2px; background: var(--color-ink); }
+.aut-gap > * { position: relative; }
+.aut-plus.aut-plus { background: var(--color-air-paper); }
+@media (hover: hover) { .aut-plus.aut-plus:hover { background: var(--color-sb-lime); } }
+.aut-land { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 999px; font: 600 14px/1.2 var(--font-sans); color: var(--color-ink); }
+.aut-gap.is-open .aut-land { background: var(--color-air-paper); box-shadow: inset 0 0 0 2px var(--color-ink); }
+/* Its words at the left, clear of what is held over the middle. */
+.aut-gap.is-over .aut-land { justify-items: start; box-sizing: border-box; width: 100%; height: 48px; padding: 0 16px; border-radius: 0; background: var(--color-sb-lime); box-shadow: none; outline: 2px dashed var(--color-ink); outline-offset: -2px; }
+.aut-menu { min-width: 250px; }
+.aut-menu .ui-menu-row { padding-block: 10px; }
+.aut-moving { position: sticky; top: 76px; z-index: 5; display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 12px 16px; font-size: 15px; color: var(--color-ink); background: var(--color-sb-lime); box-shadow: inset 0 0 0 1.5px var(--color-ink); }
+.aut-end { padding: 6px 18px; border-radius: 999px; font: 500 14px/1.4 var(--font-sans); color: var(--color-app); background: var(--color-ink); }
+.aut-ghost.aut-ghost--step { max-width: 300px; padding: 12px 16px; font-size: 15px; }
+
+/* A question's two sides: one under the other in a narrow place, side by side (and wired to the question) in a wide one. */
+.aut-forks-room { container-type: inline-size; width: 100%; }
+.aut-forks { position: relative; display: grid; gap: 14px; width: 100%; padding-top: 22px; }
+.aut-forks::before { content: ""; position: absolute; top: 0; left: calc(50% - 1px); width: 2px; height: 22px; background: var(--color-ink); }
+.aut-side { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 14px 12px 12px; box-shadow: inset 0 0 0 1.5px var(--color-ink); }
+.aut-side--yes { background: color-mix(in srgb, var(--color-sb-lime) 34%, var(--color-app)); }
+.aut-side--no { background: color-mix(in srgb, var(--color-sb-blush) 40%, var(--color-app)); }
+.aut-side-name { padding: 3px 18px; border-radius: 999px; font: 600 15px/1.5 var(--font-sans); color: var(--color-ink); background: var(--color-air-paper); box-shadow: inset 0 0 0 1.5px var(--color-ink); }
+/* The shorter side's line runs down to its last words. */
+.aut-side > .aut-lane { flex: 1; }
+.aut-side > .aut-lane > li:last-child { flex: 1; }
+.aut-side > .aut-lane > li:last-child > .aut-gap { flex: 1 0 auto; }
+.aut-side-end { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 1.5; text-align: center; color: var(--color-ink); }
+@container (min-width: 620px) {
+  .aut-forks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding-top: 44px; }
+  .aut-forks.goes-on { padding-bottom: 22px; }
+  .aut-forks::after { content: ""; position: absolute; top: 20px; left: calc(25% - 5px); right: calc(25% - 5px); height: 2px; background: var(--color-ink); }
+  .aut-side::before { content: ""; position: absolute; top: -24px; left: calc(50% - 1px); width: 2px; height: 24px; background: var(--color-ink); }
+  /* The sides that carry on come back together under the question. */
+  .aut-side.is-through::after { content: ""; position: absolute; top: 100%; height: 22px; border-bottom: 2px solid var(--color-ink); }
+  .aut-side--yes.is-through::after { left: calc(50% - 1px); right: -11px; border-left: 2px solid var(--color-ink); }
+  .aut-side--no.is-through::after { left: -11px; right: calc(50% - 1px); border-right: 2px solid var(--color-ink); }
+}
+
+/* ---------- Writing an email: the fields beside what she'll see ---------- */
+.aut-write { display: grid; gap: 28px; }
+.aut-mail { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; }
+.aut-mail-sheet { display: flex; flex-direction: column; gap: 14px; padding: 22px; font-size: 15px; line-height: 1.6; color: var(--color-ink); background: var(--color-app); box-shadow: inset 0 0 0 1px var(--color-ink); overflow-wrap: anywhere; }
+.aut-mail-sheet > :first-child { margin-top: 0; }
+.aut-mail-subject { font: 400 27px/1.15 var(--font-serif); }
+.aut-mail-btn { display: block; width: fit-content; margin: 4px 0; padding: 11px 22px; border-radius: 999px; font-weight: 600; line-height: 1.3; color: var(--color-app); background: var(--color-ink); }
+.aut-mail-link { display: block; width: fit-content; color: var(--color-app-accent); text-decoration: underline; text-underline-offset: 3px; }
+@media (min-width: 860px) {
+  .aut-write { grid-template-columns: minmax(0, 1fr) minmax(0, 23rem); }
+  .aut-mail { position: sticky; top: 8px; align-self: start; }
+}
+
+/* ---------- New automation: a ready-made one per card ---------- */
+.aut-recipe { display: flex; flex: 1; align-items: flex-start; gap: 14px; padding: 16px; text-align: left; background: var(--color-app); box-shadow: inset 0 0 0 1.5px var(--color-ink); cursor: pointer; transition: box-shadow var(--ui-dur-fast) var(--ui-ease), translate var(--ui-dur-fast) var(--ui-ease); }
+.aut-recipe--blank { box-shadow: none; outline: 1.5px dashed var(--color-ink); outline-offset: -1.5px; }
+.aut-recipe--blank .aut-mark { background: var(--color-air-paper); }
+@media (hover: hover) { .aut-recipe:not([aria-disabled]):hover { translate: -2px -2px; box-shadow: inset 0 0 0 1.5px var(--color-ink), 4px 4px 0 var(--color-ink); } }
+@media (max-width: 640px) {
+  .aut-top-words { padding: 18px; }
+  .aut-top-switch, .aut-todo { padding-inline: 18px; }
+  .aut-side { padding-inline: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aut-brick, .aut-step, .aut-recipe { transition: none; }
+  .aut-brick:hover:enabled, .aut-recipe:hover { translate: none; }
+}
+@media (forced-colors: active) { .aut-step, .aut-side, .aut-brick, .aut-recipe, .aut-top { border: 1.5px solid CanvasText; } }
+
+/* ---------- The map ---------- */
 /* The scrolling viewport: the whole canvas (graph.ts LIMITS, 4000 × 3000 units) inside it, panned by scroll. */
 .aut-viewport {
   position: relative; height: min(70vh, 640px); overflow: auto; overscroll-behavior: contain; cursor: grab;
@@ -84,6 +210,9 @@
 .aut-inspector { display: flex; flex-direction: column; gap: 16px; align-self: start; padding: 20px; background: var(--color-air-paper); box-shadow: inset 0 0 0 1px var(--color-ink); }
 
 /* The rows above the canvas. */
+/* Steps or Map, then the tools: one row where both fit. */
+.aut-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.aut-bar > .aut-tools:not(.aut-tools--steps) { flex: 1 1 100%; }
 .aut-palette, .aut-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* A run's steps: a thin ink line with a dot per step. */
@@ -132,8 +261,8 @@
   .aut-timeline li { flex-direction: column; gap: 2px; }
 }
 @media (min-width: 375px) and (max-width: 640px) {
-  .aut-tools > button:last-child { width: auto; margin-left: auto; padding: 0 14px; }
-  .aut-tools > button:last-child > span { position: static; width: auto; height: auto; clip-path: none; }
+  .aut-tools:not(.aut-tools--steps) > button:last-child { width: auto; margin-left: auto; padding: 0 14px; }
+  .aut-tools:not(.aut-tools--steps) > button:last-child > span { position: static; width: auto; height: auto; clip-path: none; }
 }
 @media (max-width: 374px) { .aut-tools { gap: 0; justify-content: space-between; } .aut-tile svg { display: none; } }
 

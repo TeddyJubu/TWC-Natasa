@@ -10,7 +10,7 @@ import { tx } from "@/server/db";
 import { erasePerson } from "@/server/erase-person";
 import {
   automationOptions, automationRuns, createAutomation, deleteAutomation, duplicateAutomation, enrollMembers, getAutomation, listAutomations, memberChoices,
-  AUTOMATION_CHANGED, GRAPH_MAX_JSON, saveAutomation, sendTestEmail, setAutomationStatus, stopRun, TESTS_PER_10_MIN,
+  AUTOMATION_CHANGED, SWITCHED_CHANGED, GRAPH_MAX_JSON, saveAutomation, sendTestEmail, setAutomationStatus, stopRun, TESTS_PER_10_MIN,
 } from "./automations.server";
 import { advanceRuns, APPROVED_SUBJECT, eventTopicOf, startAutomations, startRuns, stopAutomations, topicOf } from "./engine.server";
 import type { Graph } from "./graph";
@@ -153,6 +153,20 @@ describe("the admin's functions", () => {
     // A neighborhood that isn't active is a problem.
     const hood = make({ nodes: [T, cond("c", "neighborhood", "atlantis"), email("e", "Hi")], edges: [edge("t", "c"), edge("c", "e", "yes")] } as unknown as Graph, { on: false });
     expect(() => setAutomationStatus(admin(), { id: hood, on: true })).toThrow(expect.objectContaining({ status: 409 }));
+  });
+
+  it("switches on only the version the admin was shown: a save in between is refused and stays off", () => {
+    const { id: aid } = createAutomation(admin(), { name: "W" });
+    const mine = saveAutomation(admin(), { id: aid, version: v(aid), name: "W", graph: welcome() }).version;
+    saveAutomation(admin(), { id: aid, version: mine, name: "Someone else’s", graph: welcome() });
+    expect(() => setAutomationStatus(admin(), { id: aid, on: true, version: mine }))
+      .toThrow(expect.objectContaining({ status: 409, code: "AUTOMATION_CHANGED", message: SWITCHED_CHANGED }));
+    expect(getAutomation(admin(), { id: aid }).status).toBe("draft");
+    expect(audit("automation.switched_on")).toHaveLength(0);
+    expect(() => setAutomationStatus(admin(), { id: aid, on: true, version: "2" })).toThrow(expect.objectContaining({ status: 400 }));
+    expect(setAutomationStatus(admin(), { id: aid, on: true, version: v(aid) }).status).toBe("on");
+    // Off never needs a version.
+    expect(setAutomationStatus(admin(), { id: aid, on: false, version: 1 }).status).toBe("off");
   });
 
   it("saves only at the version the draft was read at: of two saves from one version the second is refused and the first stands", () => {

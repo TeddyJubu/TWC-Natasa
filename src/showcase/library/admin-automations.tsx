@@ -1,4 +1,4 @@
-import { AutomationsPanel } from "@/features/automations/AutomationsPanel";
+import { AutomationsPanel, RecipeCards } from "@/features/automations/AutomationsPanel";
 import { automationsQuery } from "@/features/automations/queries";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 import { HANG, REFUSE, Staged, type Answer } from "@/showcase/admin-tools-stage";
@@ -14,7 +14,7 @@ const at = (name: string, opts: { data?: ReturnType<typeof listSeeds>; failed?: 
 
 const entry: Entry = {
   id: "admin-automations", name: "Automations: the list", group: "Admin", source: "src/features/automations/AutomationsPanel.tsx",
-  use: "Every email automation on /admin/automations, as cards with their counts, and the panel that starts a new one.",
+  use: "Every email automation on /admin/automations, as cards with their counts, and the ready-made ones a new one starts from.",
   render: () => (
     <>
       <Stage title="AutomationsPanel" on="app" className="grid grid-cols-1 gap-y-10">
@@ -26,7 +26,8 @@ const entry: Entry = {
         {at("loading", { data: [] })}
       </Stage>
       <Stage title="New automation" on="app" className="grid grid-cols-1 gap-y-10">
-        {at("the panel open", { press: "New automation" })}
+        <State name="what it may start from (in a dialog on the page)" className="w-full"><div className="w-full max-w-160"><RecipeCards making={null} onStart={() => {}} /></div></State>
+        <State name="the one pressed, being made" className="w-full"><div className="w-full max-w-160"><RecipeCards making="welcome" onStart={() => {}} /></div></State>
       </Stage>
     </>
   ),

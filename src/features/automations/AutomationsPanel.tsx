@@ -1,14 +1,17 @@
-// /admin/automations: every email automation as a card that opens its builder, a New automation panel (a name, then
-// the builder), and each card's Duplicate and Delete. Rules and data live in ./queries and ./graph; this only renders.
+// /admin/automations: every email automation as a card that opens its builder, New automation (a dialog of ready-made
+// ones to start from, recipes.ts; one press makes the draft and opens it), and each card's Duplicate and Delete. Rules
+// and data live in ./queries and ./graph; this only renders.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { askConfirm } from "@/app/layout/confirm";
 import { ring } from "@/app/layout/app-classes";
-import { Button, Empty, Field, FormAlert, Icon, IconButton, Input, QueryGate, useToast } from "@/ui";
+import { Dialog, DialogPresence, Empty, FormAlert, Icon, IconButton, QueryGate, Spinner, useToast } from "@/ui";
 import { errorMessage } from "@/features/account/helpers";
-import { LIMITS, TRIGGERS } from "./graph";
+import { TRIGGERS } from "./graph";
+import { RECIPES, nameFor, type Recipe } from "./recipes";
+import { stopsFor } from "./words";
 import { automationsQuery, useCreateAutomation, useDeleteAutomation, useDuplicateAutomation } from "./queries";
 import type { AutomationSummary } from "./types";
 import { CountLine, StatusChip } from "./StatusChip";
@@ -53,38 +56,46 @@ function AutomationCard({ a, onDuplicate, onDelete, busy, working }: {
   );
 }
 
-/** A name only; the automation is made as a draft with its trigger alone, then opens in the builder. */
-function NewAutomationPanel({ onClose }: { onClose: () => void }) {
+/** What a new automation may start from, a card each; `making`: the one being made. */
+export function RecipeCards({ making, onStart }: { making: string | null; onStart: (recipe: Recipe) => void }) {
+  return (
+    <ul className="grid gap-3 sm:grid-cols-2">
+      {RECIPES.map((r) => {
+        const busy = making === r.id;
+        return (
+          <li key={r.id} className={cn("flex", r.id === "blank" && "sm:col-span-2")}>
+            {/* eslint-disable-next-line no-restricted-syntax -- a ready-made automation: the whole card is the button */}
+            <button type="button" aria-busy={busy || undefined} aria-disabled={making !== null || undefined} onClick={() => onStart(r)} className={cn("aut-recipe", r.id === "blank" && "aut-recipe--blank", ring)}>
+              <span aria-hidden className="aut-mark aut-mark--recipe">{busy ? <Spinner /> : <Icon name={r.icon} className="size-5" />}</span>
+              <span className="flex min-w-0 flex-col gap-1">
+                <span className="font-display text-[20px]/[1.2] text-ink">{r.name}</span>
+                <span className="text-[14px]/[1.45] text-app-muted">{r.about}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What should it do? One press on an answer makes the draft, its emails written, and opens it. */
+function NewAutomation({ taken, onClose }: { taken: readonly string[]; onClose: () => void }) {
   const create = useCreateAutomation();
   const navigate = useNavigate();
-  const [name, setName] = React.useState("");
-  const first = React.useRef<HTMLInputElement>(null);
-  React.useEffect(() => {
-    first.current?.focus();
-    first.current?.form?.scrollIntoView?.({ block: "nearest" }); // the whole panel, its buttons too, not only the field
-  }, []);
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    create.mutate(name.trim(), {
+  const [chosen, setChosen] = React.useState<string | null>(null);
+  const start = (recipe: Recipe) => {
+    if (create.isPending) return;
+    setChosen(recipe.id);
+    create.mutate({ name: nameFor(recipe, taken), graph: recipe.graph }, {
       onSuccess: (id) => { onClose(); void navigate({ to: "/admin/automations/$automationId", params: { automationId: id } }); },
     });
   };
   return (
-    <form method="post" id="automations-new" aria-label="New automation" onSubmit={submit} onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
-      className="flex flex-col gap-5 rounded-md bg-app p-5 shadow-[inset_0_0_0_1px_var(--color-app-line)] sm:p-7">
-      <h3 className="font-display text-[26px]/[1.2] text-ink">New automation</h3>
-      <Field id="automation-new-name" label="Name" className="max-w-120"
-        hint="It starts as a draft with only its trigger. Nothing is sent until you draw its emails and switch it on.">
-        <Input ref={first} required maxLength={LIMITS.name} value={name} readOnly={create.isPending} placeholder="Welcome new members"
-          onChange={(e) => setName(e.currentTarget.value)} />
-      </Field>
-      {create.isError && <FormAlert>{errorMessage(create.error)}</FormAlert>}
-      <div className="flex flex-wrap gap-2.5">
-        <Button type="submit" size="compact" busy={create.isPending} busyLabel="Creating…" disabled={!name.trim()}>Create automation</Button>
-        <Button variant="outline" size="compact" disabled={create.isPending} onClick={onClose}>Cancel</Button>
-      </div>
-    </form>
+    <Dialog size="lg" onClose={onClose} busy={create.isPending} title="What should it do?" error={create.isError ? errorMessage(create.error) : undefined}
+      description="Pick one to start from. You can change every word and every step, and nothing is sent until you switch it on.">
+      <RecipeCards making={create.isPending ? chosen : null} onStart={start} />
+    </Dialog>
   );
 }
 
@@ -96,10 +107,8 @@ export function AutomationsPanel({ query = "" }: { query?: string }) {
   const [adding, setAdding] = React.useState(false);
   const { toast, toastNode } = useToast();
   const tile = React.useRef<HTMLButtonElement>(null);
-  const close = () => { setAdding(false); tile.current?.focus(); };
   const confirmDelete = async (a: AutomationSummary) => {
-    const runs = a.active === 0 ? "" : ` ${a.active === 1 ? "Its 1 active run stops" : `Its ${a.active} active runs stop`}, and emails not yet sent won’t go.`;
-    if (!(await askConfirm(`Delete “${a.name}” for good?${runs} Its history goes with it.`, "Delete automation", true))) return;
+    if (!(await askConfirm(`Delete “${a.name}” for good?${stopsFor(a.active)} Its history goes with it.`, "Delete automation", true))) return;
     remove.mutate(a.id, { onSuccess: () => toast(`Deleted “${a.name}”.`, { done: true }) });
     tile.current?.focus();
   };
@@ -118,7 +127,7 @@ export function AutomationsPanel({ query = "" }: { query?: string }) {
     <section aria-label="Automations" className="flex flex-col gap-4">
       {all.length === 0 && (
         <Empty icon="workflow" title="No automations yet">
-          <p className="max-w-[60ch]">An automation sends emails on its own: a welcome when a member is approved, a nudge a week later if she has no portrait. Start one with New automation.</p>
+          <p className="max-w-[60ch]">An automation sends emails for you: a welcome when a member is approved, then a reminder a few days later if she has no photo. Press New automation to make your first one.</p>
         </Empty>
       )}
       {words && all.length > 0 && shown.length === 0 && <p className="text-[15px] text-app-muted">No automations match “{query}”.</p>}
@@ -127,16 +136,16 @@ export function AutomationsPanel({ query = "" }: { query?: string }) {
           <AutomationCard key={a.id} a={a} busy={remove.isPending || duplicate.isPending} working={working(a)} onDuplicate={() => copy(a)} onDelete={() => void confirmDelete(a)} />
         ))}
         {/* eslint-disable-next-line no-restricted-syntax -- the dashed New automation tile, a card of the grid */}
-        <button ref={tile} type="button" aria-expanded={adding} aria-controls="automations-new" onClick={() => (adding ? close() : setAdding(true))}
+        <button ref={tile} type="button" aria-haspopup="dialog" onClick={() => setAdding(true)}
           className={cn("group flex min-h-40 text-ink max-sm:min-h-0", ring)}>
-          <span className="flex flex-1 flex-col items-center justify-center gap-3 border-[1.5px] border-dashed border-ink p-5 transition-colors max-sm:flex-row max-sm:justify-start max-sm:gap-4 max-sm:py-4 duration-150 group-hover:bg-air-sky group-aria-expanded:bg-air-sky motion-reduce:transition-none">
+          <span className="flex flex-1 flex-col items-center justify-center gap-3 border-[1.5px] border-dashed border-ink p-5 transition-colors max-sm:flex-row max-sm:justify-start max-sm:gap-4 max-sm:py-4 duration-150 group-hover:bg-air-sky motion-reduce:transition-none">
             <span aria-hidden className="grid size-11 place-items-center rounded-full bg-ink text-app transition-transform duration-150 ease-snap group-hover:scale-105 motion-reduce:transition-none"><Icon name="plus" className="size-5" /></span>
             <span className="font-display text-[22px]/[1.2]">New automation</span>
           </span>
         </button>
       </div>
       {failed && <FormAlert>{errorMessage(failed)}</FormAlert>}
-      {adding && <NewAutomationPanel onClose={close} />}
+      <DialogPresence when={adding}>{() => <NewAutomation taken={all.map((a) => a.name)} onClose={() => setAdding(false)} />}</DialogPresence>
       {toastNode}
     </section>
     </QueryGate>

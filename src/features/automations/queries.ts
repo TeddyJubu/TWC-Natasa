@@ -46,7 +46,7 @@ function useRefresh() {
 export function useCreateAutomation() {
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: async (name: string) => idOf(await createAutomationFn({ data: { name } })),
+    mutationFn: async (data: { name: string; graph: Graph }) => idOf(await createAutomationFn({ data })),
     onSuccess: () => refresh(),
   });
 }
@@ -68,7 +68,7 @@ export function useSetAutomationStatus() {
   const qc = useQueryClient();
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: (data: { id: string; on: boolean }) => setAutomationStatusFn({ data }) as Promise<Automation>,
+    mutationFn: (data: { id: string; on: boolean; version?: number }) => setAutomationStatusFn({ data }) as Promise<Automation>,
     onSuccess: (saved, { id }) => {
       if (saved && typeof saved === "object") qc.setQueryData([...LIST, id], saved);
       return refresh(id);

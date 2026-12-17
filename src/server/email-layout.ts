@@ -5,6 +5,7 @@
 // mode for the clients that honour one, no remote image (the logo is an inline attachment, email-logo.ts), no script,
 // no tracking. A member's portrait never goes in a mail: a notice about a person gets her initials, drawn in HTML.
 import { DEFAULTS, KINDS, groupOf, isRequired, type Kind } from "@/features/notifications/catalogue";
+import { BUTTON_MAX, FACT, URL_RE, buttonOf, labelled, readText, trimUrl, type Block } from "@/features/notifications/email-text";
 import { appUrl } from "./config";
 import { emailLogo } from "./email-logo";
 
@@ -49,23 +50,6 @@ const SANS = "Archivo, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica,
 const MONO = "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const URL_RE = /https?:\/\/[^\s<>"“”‘’«»]+/g;
-/** An address as written in a sentence, without the sentence's own closing punctuation; a ")" stays when the address opened it. */
-function trimUrl(url: string): string {
-  let out = url;
-  for (;;) {
-    const next = out.replace(/[.,;:!?\]']+$/, "");
-    const unbalanced = next.endsWith(")") && (next.match(/\(/g)?.length ?? 0) < (next.match(/\)/g)?.length ?? 0);
-    const cut = unbalanced ? next.slice(0, -1) : next;
-    if (cut === out) return out;
-    out = cut;
-  }
-}
-/** Only the site's own addresses become a button or a labelled link; any other address (a visitor's, in a message she sent) shows as itself. */
-const ownUrl = (url: string) => {
-  const base = appUrl();
-  return url === base || url.startsWith(`${base}/`) || url.startsWith(`${base}?`);
-};
 /** An address wraps to its own line first and breaks inside only when it can't fit there (never mid-word on a line that had room). */
 const WRAP = "overflow-wrap:anywhere;word-break:break-word;";
 /** A link that stands alone on its line (a paragraph's own, a list item's, or the footer's) is a 44px touch target on a phone: 12px above and below its line. */
@@ -85,57 +69,9 @@ function inline(line: string, style = WRAP): string {
   return out + esc(line.slice(at));
 }
 
-/** "Label: https://…": a short label (one phrase, no sentence before it), then one address and nothing after it. */
-const LABELLED = /^([^:]{1,60}?):\s+(https?:\/\/\S+)$/;
-const labelled = (line: string) => {
-  const m = LABELLED.exec(line);
-  return m && !/[.!?]\s/.test(m[1]!) && ownUrl(m[2]!) && trimUrl(m[2]!) === m[2]! ? { label: m[1]!, url: m[2]! } : null;
-};
-/** A button's label is short, one line on a 375px phone; a longer label (a clause) stays a linked phrase. */
-export const BUTTON_MAX = 33;
-const BARE = /^https?:\/\/\S+$/;
-/** "When: …", "Where: …": a short label before a value that isn't an address. */
-const FACT = /^([A-Z][A-Za-z’' ]{0,18}):\s+(?!https?:\/\/)(.+)$/;
-
-type Action = { kind: "action"; label: string | null; url: string; raw: string };
-type Line = { kind: "text"; text: string } | Action;
-type Block = { kind: "para"; lines: Line[] } | { kind: "list"; items: string[] } | { kind: "section"; title: string };
-
-/** The one-click unsubscribe and the settings page: the footer's, wherever the text has them. */
-const footerUrl = (url: string) => url.startsWith(`${appUrl()}/unsubscribe`) || url === `${appUrl()}/account/notifications`;
-
-/** The text's blocks (split on blank lines) and its footer lines. */
-export function parseText(text: string): { blocks: Block[]; footer: { label: string; url: string }[] } {
-  const blocks: Block[] = [];
-  const footer: { label: string; url: string }[] = [];
-  for (const chunk of text.replace(/\r\n?/g, "\n").split(/\n[ \t]*\n/)) {
-    const kept = chunk.split("\n").filter((l) => {
-      if (l.trim() === "") return false;
-      const m = /^(.+?):\s+(https?:\/\/\S+)$/.exec(l.trim());
-      if (m && footerUrl(m[2]!)) {
-        footer.push({ label: m[1]!, url: m[2]! });
-        return false;
-      }
-      return true;
-    });
-    if (!kept.length) continue;
-    if (kept.length === 1 && /^— \S/.test(kept[0]!)) blocks.push({ kind: "section", title: kept[0]!.slice(2) });
-    else if (kept.every((l) => /^- \S/.test(l))) blocks.push({ kind: "list", items: kept.map((l) => l.slice(2)) });
-    else {
-      blocks.push({
-        kind: "para",
-        lines: kept.map((l): Line => {
-          const t = l.trim();
-          const m = labelled(t);
-          if (m) return { kind: "action", label: m.label, url: m.url, raw: l };
-          if (BARE.test(t) && ownUrl(t) && trimUrl(t) === t) return { kind: "action", label: null, url: t, raw: l };
-          return { kind: "text", text: l };
-        }),
-      });
-    }
-  }
-  return { blocks, footer };
-}
+/** The text's blocks and footer lines, with the site's own address (email-text.ts). */
+export { BUTTON_MAX };
+export const parseText = (text: string) => readText(text, appUrl());
 
 const initials = (name: string) =>
   name.split(/\s+/).map((w) => w.match(/\p{L}/u)?.[0] ?? "").filter(Boolean).slice(0, 2).join("").toUpperCase();
@@ -172,29 +108,14 @@ const contactAddress = () => process.env.EMAIL_FROM || "info@thewomenscollective
 export function emailHtml(mail: { to: string; subject: string; text: string; look?: Look; contact?: string; sender?: string }, options: { logoSrc?: string } = {}): string {
   const look = mail.look ?? {};
   const { blocks, footer } = parseText(mail.text);
-  // One button: the first link line (a bare address only with the look's label), never in a summary or a reply.
-  const sections = blocks.some((b) => b.kind === "section");
-  let primary: Action | null = null;
-  if (!sections && !look.reply) {
-    for (const b of blocks) {
-      if (b.kind !== "para") continue;
-      const actions = b.lines.filter((l): l is Action => l.kind === "action");
-      // A paragraph of several links (an introduction's two members) keeps them all as links.
-      const only = actions.length === 1 ? actions[0]! : undefined;
-      const first = only && (only.label !== null ? only.label.length <= BUTTON_MAX : !!look.button) ? only : undefined;
-      if (first) {
-        primary = first;
-        break;
-      }
-    }
-  }
+  const primary = look.reply ? null : buttonOf(blocks, look.button);
   const body = blocks.map((b) => {
     if (b.kind === "section") {
       return `<h2 class="ink" style="margin:28px 0 10px;padding-top:20px;border-top:1px solid ${C.rule};font-family:${SERIF};font-size:22px;line-height:1.25;font-weight:400;color:${C.ink}">${esc(b.title)}</h2>`;
     }
     if (b.kind === "list") {
       const items = b.items.map((item) => {
-        const m = labelled(item);
+        const m = labelled(item, appUrl());
         return m ? `<li style="margin:0">${link(m.url, esc(m.label), TAP)}</li>` : `<li style="margin:0 0 8px">${inline(item)}</li>`;
       }).join("");
       return `<ul class="ink" style="margin:0 0 16px;padding:0 0 0 20px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}">${items}</ul>`;

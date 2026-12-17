@@ -10,7 +10,7 @@ export type NodeKind = (typeof NODE_KINDS)[number];
 export const TRIGGERS = {
   "member.approved": { label: "A member is approved", about: "Starts when an admin approves her membership." },
   "event.going": { label: "A member says she’s going", about: "Starts when a member answers Going to an event without tickets. Buying a ticket starts none." },
-  manual: { label: "An admin adds her", about: "Starts only for the members an admin adds on the Runs tab." },
+  manual: { label: "An admin adds her", about: "Starts only for the members an admin adds on the People tab." },
 } as const;
 export type TriggerKind = keyof typeof TRIGGERS;
 export const isTriggerKind = (v: unknown): v is TriggerKind => typeof v === "string" && Object.hasOwn(TRIGGERS, v);
@@ -19,12 +19,12 @@ export const WAIT_UNITS = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 
 export type WaitUnit = keyof typeof WAIT_UNITS;
 export const isWaitUnit = (v: unknown): v is WaitUnit => typeof v === "string" && Object.hasOwn(WAIT_UNITS, v);
 
-/** The facts a condition may ask about the member, each with the kind of value it compares. Never free text logic. */
+/** The facts a condition may ask about the member, each with the kind of value it compares and the question the builder asks with it. Never free text logic. */
 export const CONDITION_FIELDS = {
-  has_photo: { label: "She has a portrait", value: "none" },
-  directory_listed: { label: "She is listed in the directory", value: "none" },
-  neighborhood: { label: "Her neighborhood is", value: "neighborhood" },
-  member_days: { label: "She has been a member for at least (days)", value: "number" },
+  has_photo: { label: "She has a portrait", ask: "Does she have a photo?", value: "none" },
+  directory_listed: { label: "She is listed in the directory", ask: "Is she in the member directory?", value: "none" },
+  neighborhood: { label: "Her neighborhood is", ask: "Does she live in a certain neighborhood?", value: "neighborhood" },
+  member_days: { label: "She has been a member for at least (days)", ask: "Has she been a member for a while?", value: "number" },
 } as const;
 export type ConditionField = keyof typeof CONDITION_FIELDS;
 export const isConditionField = (v: unknown): v is ConditionField => typeof v === "string" && Object.hasOwn(CONDITION_FIELDS, v);
