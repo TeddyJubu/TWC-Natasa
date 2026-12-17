@@ -92,6 +92,14 @@ describe("while the welcome is paused (WELCOME_EMAIL=off)", () => {
     expect(mail.sent).toEqual([]);
   });
 
+  it("rings the bell of the account she applied from, also when the application names another address", async () => {
+    const vera = w.signUp("vera@lifecycle.test");
+    const application = w.apply("vera.work@lifecycle.test", vera);
+    expect((await w.approve("application", application)).welcome).toEqual({ queued: false, reason: "paused" });
+    expect(w.db.prepare("select user_id, kind from notifications").all()).toEqual([{ user_id: vera, kind: "decision.welcome" }]);
+    expect(w.mails()).toEqual({});
+  });
+
   it("an admin's own send still goes, and an approval after the pause is welcomed again", async () => {
     const application = w.apply("nora@lifecycle.test");
     await w.approve("application", application);

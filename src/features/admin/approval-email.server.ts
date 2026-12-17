@@ -27,8 +27,8 @@ export function queueApprovalEmail(db: DB, applicationId: string): ApprovalEmail
 }
 
 /**
- * The welcome while its email is paused (welcomeEmailPaused): only the notice on her bell, when an account has the
- * application's address. Nothing is queued. Joins the approval's transaction as queueApprovalEmail does.
+ * The welcome while its email is paused (welcomeEmailPaused): only the notice on her bell, when the application
+ * is an account's or an account has its address. Nothing is queued. Joins the approval's transaction as queueApprovalEmail does.
  */
 export function ringWelcome(db: DB, applicationId: string): void {
   tx(db, () => {
@@ -40,15 +40,16 @@ export function ringWelcome(db: DB, applicationId: string): void {
 /** The welcome to an approved application's applicant, or null when she isn't approved. */
 function welcomeNotice(db: DB, applicationId: string): (Notice & { topic: string }) | null {
   // Her membership decides too: an older application stays approved when she is declined later, and is no welcome.
-  const app = db.prepare(`select a.email, a.full_name, a.status, p.status as member from applications a
+  const app = db.prepare(`select a.user_id, a.email, a.full_name, a.status, p.status as member from applications a
     left join profiles p on p.id = a.user_id where a.id = ?`).get(applicationId) as
-    | { email: string; full_name: string; status: string; member: string | null }
+    | { user_id: string | null; email: string; full_name: string; status: string; member: string | null }
     | undefined;
   if (app?.status !== "approved" || (app.member !== null && app.member !== "approved")) return null;
   // Create account, where she types her address (the link carries none): most approved applicants have no account yet.
   // What her saved card will actually be charged, where it differs from the list price (SYE-98).
   const offer = paymentsEnabled() ? approvalOffer(db, applicationId) : null;
-  return { kind: "decision.welcome", to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl(), offer), topic: welcomeTopic(applicationId), button: "Sign in" };
+  // Her own account's bell, also when she applied signed in with another address; the email goes to the address she gave.
+  return { kind: "decision.welcome", userId: app.user_id, to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl(), offer), topic: welcomeTopic(applicationId), button: "Sign in" };
 }
 
 const welcomeText = (name: string, signIn: string, offer: string | null) => `Dear ${name},
