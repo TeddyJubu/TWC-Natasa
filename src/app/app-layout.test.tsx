@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { rememberPreview } from "@/app/site-preview";
 import { JOIN_CLASS } from "@/app/layout/twc";
+import { Icon } from "@/ui";
 import type { Profile } from "@/features/members/queries";
 import { renderWithQueries } from "@/test/dom";
 
@@ -357,6 +358,7 @@ describe("AppFooter", () => {
   });
 
   it("links the club's three Instagram accounts, each in a new tab and named for Instagram and the account", () => {
+    const instagramLogo = render(<Icon name="instagram" />).container.querySelector("path")!.getAttribute("d");
     render(<AppFooter />);
     const ig = within(screen.getByRole("navigation", { name: "Instagram" })).getAllByRole("link");
     expect(ig.map((a) => [a.getAttribute("aria-label"), a.textContent, a.getAttribute("href")])).toEqual([
@@ -365,6 +367,7 @@ describe("AppFooter", () => {
       ["Instagram: Western Queens", "Western Queens", "https://www.instagram.com/westernqueenswomenscollective"],
     ]);
     for (const a of ig) {
+      expect(a.querySelector("svg[aria-hidden] path")?.getAttribute("d")).toBe(instagramLogo); // the logo, owner's request, 2026-12-17
       expect(a.getAttribute("target")).toBe("_blank");
       expect(a.getAttribute("rel")).toBe("noopener noreferrer");
     }

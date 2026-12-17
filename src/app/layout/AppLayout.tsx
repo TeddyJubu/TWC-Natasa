@@ -8,7 +8,7 @@ import { viewerQuery } from "@/features/members/queries";
 import { previewOn } from "@/app/site-preview";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { INSTAGRAM } from "@/app/social";
-import { ButtonAnchor, ButtonLink, Img, NavAnchor, NavLink, SkipLink } from "@/ui";
+import { ButtonAnchor, ButtonLink, Icon, Img, NavAnchor, NavLink, SkipLink } from "@/ui";
 import { JoinButton } from "./twc";
 
 /**
@@ -195,7 +195,7 @@ const FOOTER: SiteLink[] = [
 ];
 
 /** Site footer, the canvas's `.twc-footer`: a giant "find your people." over four Plex Mono columns (the serif wordmark
- *  with the club's Instagram accounts under it, opening in a new tab, the five constellations by their full names, the Collective's pages, the small print). No legal links until the pages exist again
+ *  with the club's Instagram accounts under it, each with the Instagram logo and opening in a new tab, the five constellations by their full names, the Collective's pages, the small print). No legal links until the pages exist again
  *  (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns become one aligned two-column list (twc.css).
  *  The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
  *  PIN, its links load from the server while the PIN is on: a router Link would draw the unpublished site in the
@@ -215,7 +215,7 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
           <div className="twc-footer__ig sm:mt-2">
             <p className="twc-footer__label">Instagram</p>
             <nav aria-label="Instagram">
-              {INSTAGRAM.map((ig) => <a key={ig.href} href={ig.href} target="_blank" rel="noopener noreferrer" aria-label={`Instagram: ${ig.label}`}>{ig.label}</a>)}
+              {INSTAGRAM.map((ig) => <a key={ig.href} href={ig.href} target="_blank" rel="noopener noreferrer" aria-label={`Instagram: ${ig.label}`}><Icon name="instagram" />{ig.label}</a>)}
             </nav>
           </div>
         </div>
