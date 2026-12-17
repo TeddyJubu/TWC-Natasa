@@ -237,7 +237,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   // still says what was sent; an edit made meanwhile is kept, and stays unsaved against the new baseline. Each save
   // names the version its draft was written over and moves it on when it lands; if another tab or admin saved first,
   // the server refuses (409 AUTOMATION_CHANGED) and its sentence shows above Save while her draft stays as it is.
-  const saveDraft = async (): Promise<boolean> => {
+  const saveDraft = async (): Promise<Automation | null> => {
     const sent = { name: name.trim(), graph };
     try {
       const saved = await save.mutateAsync({ id: a.id, ...sent, version: base.version });
@@ -246,9 +246,9 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
       setName((n) => (n.trim() === sent.name ? next.name : n));
       setHist((h) => (sameGraph(h.present, sent.graph) ? replacePresent(h, next.graph) : h));
       say("Saved.");
-      return true;
+      return next;
     } catch {
-      return false; // the save bar says why
+      return null; // the save bar says why
     }
   };
 
@@ -267,8 +267,11 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
     const ok = on
       ? await askConfirm(`Switch on “${unsaved ? name.trim() : base.name}”?${unsaved ? " Your changes are saved first." : ""}${trigger ? ` ${SWITCH_ON[trigger]}` : ""}${a.status === "off" ? resumeLine(a.active) : ""}`, unsaved ? "Save and switch on" : "Switch on")
       : await askConfirm(`Switch off “${base.name}”? Nothing more is sent until you switch it back on. Everyone part-way through keeps her place.`, "Switch off");
-    if (!ok || (unsaved && !(await saveDraft()))) return;
-    setStatus.mutate({ id: a.id, on });
+    if (!ok) return;
+    // What she said yes to: the version she saved just now, or the one on her screen. Another save in between is refused.
+    const shown = unsaved ? (await saveDraft())?.version : base.version;
+    if (shown === undefined) return;
+    setStatus.mutate(on ? { id: a.id, on, version: shown } : { id: a.id, on });
   };
   const copy = () => duplicate.mutate(a.id, { onSuccess: (id) => void navigate({ to: "/admin/automations/$automationId", params: { automationId: id } }) });
   const confirmDelete = async () => {

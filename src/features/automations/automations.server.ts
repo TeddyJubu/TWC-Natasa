@@ -25,6 +25,8 @@ export const TESTS_PER_10_MIN = 10;
 const tests = rateLimit(TESTS_PER_10_MIN, 10 * 60_000);
 
 /** The 409 for a save made on a version another save has since moved on from: nothing is written over it. */
+/** Switching on a version that is no longer the saved one: the admin confirmed something else. */
+export const SWITCHED_CHANGED = "Someone saved this automation since you looked at it, so it wasn’t switched on. Reload the page, check the steps, then switch it on.";
 export const AUTOMATION_CHANGED = "Someone saved this automation since you opened it, so your changes weren’t saved over theirs. Copy anything you want to keep, then reload the page to see the saved version.";
 
 /** The 409 for switching on (or saving a live automation into) a graph with problems. */
@@ -176,11 +178,15 @@ export function setAutomationStatus({ db, actor }: Ctx, input: unknown): Automat
   if (!isObject(input) || typeof input.on !== "boolean") throw bad("automation");
   const id = idOf(input);
   const on = input.on;
+  // The version the admin was shown when she said yes; switching on anything else is refused (409), off is always safe.
+  const expected = input.version;
+  if (expected !== undefined && (typeof expected !== "number" || !Number.isInteger(expected))) throw bad("automation");
   tx(db, () => {
     const row = rowOf(db, id);
     if (!row) throw noSuch();
     if (on) {
       if (row.status === "on") return;
+      if (expected !== undefined && row.version !== expected) throw new AccessError(SWITCHED_CHANGED, 409, "AUTOMATION_CHANGED");
       if (problemsOf(db, readGraph(row.graph)).length) throw new AccessError(HAS_PROBLEMS, 409, "HAS_PROBLEMS");
     } else if (row.status !== "on") return;
     const now = Date.now();

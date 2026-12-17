@@ -381,6 +381,8 @@ describe("switching on", () => {
     await waitFor(() => expect(server.calls.some(([n]) => n === "setAutomationStatusFn")).toBe(true));
     expect(confirm).toHaveBeenCalledWith("Switch on “Renamed”? Your changes are saved first. Each member approved from now on will get these emails. Members approved before now won’t.", "Save and switch on");
     expect(server.calls.map(([n]) => n).filter((n) => /^(save|set)/.test(n))).toEqual(["saveAutomationFn", "setAutomationStatusFn"]);
+    // It names the version it saved, so a save by someone else in between can't be the one switched on.
+    expect(server.calls.find(([n]) => n === "setAutomationStatusFn")![1]).toEqual({ id: "a1", on: true, version: 2 });
     await waitFor(() => expect(onSwitch().getAttribute("aria-checked")).toBe("true"));
   });
 
@@ -405,7 +407,7 @@ describe("switching on", () => {
     fireEvent.click(onSwitch());
     await waitFor(() => expect(screen.getAllByText("Emails go out on their own. Switch it off to pause everyone.").length).toBeGreaterThan(0));
     expect(confirm).toHaveBeenCalledWith("Switch on “Welcome”? Each member approved from now on will get these emails. Members approved before now won’t.", "Switch on");
-    expect(server.calls.find(([n]) => n === "setAutomationStatusFn")![1]).toEqual({ id: "a1", on: true });
+    expect(server.calls.find(([n]) => n === "setAutomationStatusFn")![1]).toEqual({ id: "a1", on: true, version: 1 });
   });
 
   it("names who the saved trigger reaches, and that waiting runs pick up where they stopped when it comes back on", async () => {

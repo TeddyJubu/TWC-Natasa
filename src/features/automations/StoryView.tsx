@@ -72,15 +72,17 @@ function useDrag(root: React.RefObject<HTMLElement | null>, allowed: (held: Held
     let moving = false;
     let frame = 0;
     dragged.current = false;
+    /** The gap under the pointer, else the nearest one within reach; none when the gap under it can't take it (its own place). */
     const nearest = () => {
       let best: string | null = null;
       let near = REACH;
       for (const el of root.current?.querySelectorAll<HTMLElement>("[data-slot]") ?? []) {
         const key = el.dataset.slot!;
-        if (!live.current.allowed(held, readSlot(key))) continue;
         const r = el.getBoundingClientRect();
         const off = Math.hypot(Math.max(r.left - at.x, 0, at.x - r.right), Math.max(r.top - at.y, 0, at.y - r.bottom));
-        if (off < near) [best, near] = [key, off];
+        const takes = live.current.allowed(held, readSlot(key));
+        if (off === 0) return takes ? key : null;
+        if (takes && off < near) [best, near] = [key, off];
       }
       return best;
     };

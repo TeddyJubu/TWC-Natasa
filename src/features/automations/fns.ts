@@ -46,9 +46,9 @@ export const saveAutomationFn = createServerFn({ method: "POST" })
     return serve((c) => m.saveAutomation(c, data));
   });
 
-/** Switches it on (409 while its saved graph has problems) or off. Answers the automation. */
+/** Switches it on (409 while its saved graph has problems, or when `version` is no longer the saved one) or off. Answers the automation. */
 export const setAutomationStatusFn = createServerFn({ method: "POST" })
-  .validator(pass<{ id: string; on: boolean }>)
+  .validator(pass<{ id: string; on: boolean; version?: number }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     return serve((c) => m.setAutomationStatus(c, data));

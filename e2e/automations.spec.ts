@@ -183,6 +183,10 @@ test("the steps with the mouse: a ready-made start, a tile dragged into a gap, a
   await expect.poll(async () => (await stepNames(admin)).map((s) => s!.split(":")[0])).toEqual(["Step 1, Start", "Step 2, Ask yes or no", "Step 3, Wait", "Step 4, Send an email"]);
   await expect(admin.getByRole("dialog")).toHaveCount(0);
   await expect(admin.locator(".aut-ghost")).toHaveCount(0);
+  // Let go on the gap just under itself, it stays where it is, though another gap is within reach.
+  const own = await centre(step(admin, 3));
+  await drag(admin, own, await centre(admin.getByRole("region", { name: "No side of step 2" }).locator("[data-slot]").nth(1)));
+  await expect.poll(async () => (await stepNames(admin)).map((s) => s!.split(":")[0])).toEqual(["Step 1, Start", "Step 2, Ask yes or no", "Step 3, Wait", "Step 4, Send an email"]);
   // Escape lets go of a drag where it was.
   const held = await centre(step(admin, 4));
   await admin.mouse.move(held.x, held.y);
