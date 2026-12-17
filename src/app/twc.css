@@ -162,6 +162,8 @@ html { scroll-padding-top: var(--twc-header-h); }
 .twc-footer__cols nav { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: var(--twc-space-8); }
 .twc-footer__cols a { color: inherit; text-decoration: none; }
 .twc-footer__cols a:hover, .twc-footer__cols a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+.twc-footer__ig a { display: inline-flex; align-items: flex-start; gap: 6px; }
+.twc-footer__ig svg { margin-top: 2px; } /* the logo sits on the name's first line */
 @media (max-width: 1100px) { .twc-footer__cols { grid-template-columns: 1fr 1fr; } .twc-footer__big { white-space: normal; } }
 /* Phones: two columns the whole way down, the second as wide as the longest constellation name (19 Plex Mono characters)
    at least: Instagram beside the constellations, then the Collective's pages two to a row. Every link is a 44px row; the
@@ -182,6 +184,8 @@ html { scroll-padding-top: var(--twc-header-h); }
   .twc-footer__cols p { text-wrap: pretty; }
   .twc-footer__label { color: var(--color-sb-muted); }
   .twc-footer__ig a, .twc-footer__cons a { padding-block: 11px; line-height: 22px; }
+  .twc-footer__ig a { align-items: flex-start; }
+  .twc-footer__ig svg { margin-top: 3px; }
   .twc-footer__cons a { flex-direction: column; align-items: flex-start; gap: 8px; line-height: 18px; } /* each full name runs to two lines: the gap tells them apart */
   .twc-footer__dot { display: none; }
 }
