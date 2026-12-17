@@ -6,12 +6,12 @@ import { welcomeEmailPaused } from "@/server/config";
 import { requireAdmin } from "@/server/guard";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { noSuch, reviewApplication, setMemberStatus } from "./admin.server";
-import { queueApprovalEmail, type ApprovalEmailResult } from "./approval-email.server";
+import { queueApprovalEmail, ringWelcome, type ApprovalEmailResult } from "./approval-email.server";
 
 /**
  * Fixed codes. Every one but `already-approved` means this call made the approval. `queued` means the welcome is an
  * outbox row (task M-7b): whether it went is its delivery state (decisionMails), not this answer. `paused`: approved
- * while the owner has the welcome switched off (welcomeEmailPaused), so nothing was queued and she hasn't been told.
+ * while the owner has the welcome switched off (welcomeEmailPaused), so no email was queued; her bell still says she is in.
  */
 export type WelcomeResult =
   | { queued: true }
@@ -30,7 +30,7 @@ export type ApproveAndWelcomeResult = { applicationId: string | null; welcome: W
  * Nothing awaits between the status read and the write, so two requests can't both see the change. The welcome is
  * queued in the approval's own transaction (reviewApplication's claim keeps its own, before it, so it outlives a
  * refused decision), and a failed send shows on its outbox row with Send it again. While the welcome is paused the
- * approval is the same and nothing is queued, then or when the pause ends.
+ * approval and its notice on her bell are the same and no email is queued, then or when the pause ends.
  */
 // Async for its callers (the page's server function, Eve, the lifecycle suite), though nothing in it waits now.
 export async function approveAndWelcome(c: Ctx, input: unknown): Promise<ApproveAndWelcomeResult> {
@@ -49,7 +49,9 @@ export async function approveAndWelcome(c: Ctx, input: unknown): Promise<Approve
   let welcome: WelcomeResult | undefined;
   const paused = welcomeEmailPaused();
   const queue = (applicationId: string | null) => {
-    if (applicationId) welcome = paused ? { queued: false, reason: "paused" } : queueApprovalEmail(c.db, applicationId);
+    if (!applicationId) return;
+    if (paused) ringWelcome(c.db, applicationId);
+    welcome = paused ? { queued: false, reason: "paused" } : queueApprovalEmail(c.db, applicationId);
   };
   let applicationId: string | null = id;
   if (kind === "application") reviewApplication(c, { id, status: "approved" }, () => queue(id));

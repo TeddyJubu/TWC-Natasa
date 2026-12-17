@@ -22,9 +22,9 @@ describe("the words for a decision's outcome", () => {
     }
   });
 
-  it("say the welcome is paused, calmly: nothing went wrong, and nobody was told", () => {
+  it("say the welcome is paused, calmly: nothing went wrong, and nobody was emailed", () => {
     expect(decisionText("Rosa Diaz", approved({ queued: false, reason: "paused" })))
-      .toEqual({ ok: true, text: "Approved Rosa Diaz. The welcome email is paused, so none was sent and this person hasn’t been told." });
+      .toEqual({ ok: true, text: "Approved Rosa Diaz. The welcome email is paused, so this person hasn’t been emailed." });
   });
 
   it("never claim an approval for an application that isn't approved", () => {

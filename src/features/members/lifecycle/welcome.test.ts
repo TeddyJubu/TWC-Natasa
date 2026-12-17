@@ -73,7 +73,7 @@ describe("while the welcome is paused (WELCOME_EMAIL=off)", () => {
   beforeEach(() => { vi.stubEnv("WELCOME_EMAIL", "off"); });
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  it("approving an application or a member approves as ever and queues nothing, then or once the pause ends", async () => {
+  it("approving an application or a member approves as ever and emails nobody, then or once the pause ends", async () => {
     const application = w.apply("nora@lifecycle.test");
     const vera = w.signUp("vera@lifecycle.test");
     const hers = w.apply("vera@lifecycle.test", vera);
@@ -82,6 +82,8 @@ describe("while the welcome is paused (WELCOME_EMAIL=off)", () => {
     expect(await w.approve("member", vera)).toEqual({ applicationId: hers, welcome: { queued: false, reason: "paused" } });
     expect([w.application(application).status, w.member(vera), w.application(hers).status]).toEqual(["approved", "approved", "approved"]);
     expect(w.mails()).toEqual({});
+    // Only the email is paused: the one with an account still reads it on her bell.
+    expect(w.db.prepare("select user_id, kind from notifications").all()).toEqual([{ user_id: vera, kind: "decision.welcome" }]);
 
     // The pause lifted: nobody approved during it is written to by a replay or a sweep.
     vi.stubEnv("WELCOME_EMAIL", "");

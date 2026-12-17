@@ -175,12 +175,12 @@ describe("people", () => {
 
   it("while the welcome is paused, an approval's card and outcome say none is sent, and none is", async () => {
     vi.stubEnv("WELCOME_EMAIL", "off");
-    const note = "The welcome email is paused, so none is sent and she isn’t told.";
+    const note = "The welcome email is paused, so none is sent.";
     expect(await cardFor("set_member_status", { id: PIA, status: "approved" })).toMatchObject({ emails: "", notes: expect.arrayContaining([note]) });
     const shown = await cardFor("review_application", { id: APP, status: "approved" });
     expect(shown).toMatchObject({ emails: "", notes: expect.arrayContaining([note]) });
     expect((await decideProposal(ctx(), shown.id, "confirm", shown.seen)).outcome).toEqual({
-      text: "Approved Pia Applicant. The welcome email is paused, so none was sent and this person hasn’t been told.", ok: true,
+      text: "Approved Pia Applicant. The welcome email is paused, so this person hasn’t been emailed.", ok: true,
     });
     await runOutbox(db);
     expect(send).not.toHaveBeenCalled();

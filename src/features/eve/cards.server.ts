@@ -84,7 +84,7 @@ const ok = <T,>(result: CheckResult<T>): T => {
 };
 const who = (name: string | null | undefined, email: string | null | undefined) => [name?.trim() || "No name", email ? `<${email}>` : ""].filter(Boolean).join(" ");
 const NO_EMAIL = "No email is sent by this change.";
-const WELCOME_PAUSED = "The welcome email is paused, so none is sent and she isn’t told.";
+const WELCOME_PAUSED = "The welcome email is paused, so none is sent.";
 const STATUSES = ["pending", "approved", "declined"];
 const statusOf = (value: unknown): string => {
   if (typeof value !== "string" || !STATUSES.includes(value)) throw bad("status");

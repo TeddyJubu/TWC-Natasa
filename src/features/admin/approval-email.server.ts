@@ -3,7 +3,7 @@
 // check the admin first (admin.server.ts approvalEmail).
 import { tx, type DB } from "@/server/db";
 import { signupUrl } from "@/server/email";
-import { notify } from "@/server/notify";
+import { notify, type Notice } from "@/server/notify";
 import { approvalOffer } from "@/features/billing/price.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { welcomeTopic } from "./mail-topics";
@@ -18,20 +18,37 @@ export type ApprovalEmailResult = { queued: true } | { queued: false; reason: "n
  */
 export function queueApprovalEmail(db: DB, applicationId: string): ApprovalEmailResult {
   return tx(db, (): ApprovalEmailResult => {
-    // Her membership decides too: an older application stays approved when she is declined later, and is no welcome.
-    const app = db.prepare(`select a.email, a.full_name, a.status, p.status as member from applications a
-      left join profiles p on p.id = a.user_id where a.id = ?`).get(applicationId) as
-      | { email: string; full_name: string; status: string; member: string | null }
-      | undefined;
-    if (app?.status !== "approved" || (app.member !== null && app.member !== "approved")) return { queued: false, reason: "not-approved" };
-    const topic = welcomeTopic(applicationId);
-    if (db.prepare("select 1 from outbox where topic = ? and status in ('pending', 'sending')").get(topic)) return { queued: true };
-    // Create account, where she types her address (the link carries none): most approved applicants have no account yet.
-    // What her saved card will actually be charged, where it differs from the list price (SYE-98).
-    const offer = paymentsEnabled() ? approvalOffer(db, applicationId) : null;
-    notify(db, { kind: "decision.welcome", to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl(), offer), topic, button: "Sign in" });
+    const notice = welcomeNotice(db, applicationId);
+    if (!notice) return { queued: false, reason: "not-approved" };
+    if (db.prepare("select 1 from outbox where topic = ? and status in ('pending', 'sending')").get(notice.topic)) return { queued: true };
+    notify(db, notice);
     return { queued: true };
   });
+}
+
+/**
+ * The welcome while its email is paused (welcomeEmailPaused): only the notice on her bell, when an account has the
+ * application's address. Nothing is queued. Joins the approval's transaction as queueApprovalEmail does.
+ */
+export function ringWelcome(db: DB, applicationId: string): void {
+  tx(db, () => {
+    const notice = welcomeNotice(db, applicationId);
+    if (notice) notify(db, { ...notice, noEmail: true });
+  });
+}
+
+/** The welcome to an approved application's applicant, or null when she isn't approved. */
+function welcomeNotice(db: DB, applicationId: string): (Notice & { topic: string }) | null {
+  // Her membership decides too: an older application stays approved when she is declined later, and is no welcome.
+  const app = db.prepare(`select a.email, a.full_name, a.status, p.status as member from applications a
+    left join profiles p on p.id = a.user_id where a.id = ?`).get(applicationId) as
+    | { email: string; full_name: string; status: string; member: string | null }
+    | undefined;
+  if (app?.status !== "approved" || (app.member !== null && app.member !== "approved")) return null;
+  // Create account, where she types her address (the link carries none): most approved applicants have no account yet.
+  // What her saved card will actually be charged, where it differs from the list price (SYE-98).
+  const offer = paymentsEnabled() ? approvalOffer(db, applicationId) : null;
+  return { kind: "decision.welcome", to: app.email, subject: "Welcome to The Women’s Collective", text: welcomeText(app.full_name, signupUrl(), offer), topic: welcomeTopic(applicationId), button: "Sign in" };
 }
 
 const welcomeText = (name: string, signIn: string, offer: string | null) => `Dear ${name},

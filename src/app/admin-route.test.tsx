@@ -890,7 +890,7 @@ describe("/admin", () => {
       fake.results = [{ applicationId: "a1", welcome: { queued: false, reason: "paused" } }, [application("a1", "Pia Pending", { status: "approved" })], members];
       fireEvent.click(within(within(card("Applications")).getByRole("article")).getByRole("button", { name: "Approve Pia Pending" }));
       expect(confirm).toHaveBeenCalledWith("Approve Pia Pending? The welcome email is paused, so none is sent.");
-      expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Approved Pia Pending. The welcome email is paused, so none was sent and this person hasn’t been told.");
+      expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Approved Pia Pending. The welcome email is paused, so this person hasn’t been emailed.");
     });
 
     it("the outcome line leaves focus where she put it since", async () => {
