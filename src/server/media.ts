@@ -204,10 +204,10 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   // An article's cover (SYE-61) shows only while it is published, except to its author and admins.
   const cover = bucket === "feed" && isArticleCover(rest.join("/"));
   if (file && cover && !canSeeArticleCover(db, actor, rest.join("/"))) file = null;
-  const waits = bucket === "avatars" && rest[0]!.startsWith("waiting-");
   // Only neighborhood logos are for anyone; every member file is private.
   const open = bucket === "neighborhood-logos";
   if (!file) return notFound();
+  const waits = bucket === "avatars" && rest[0].startsWith("waiting-");
   let stat: { size: number; mtimeMs: number; ino: number };
   try {
     stat = statSync(file);
