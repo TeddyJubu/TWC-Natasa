@@ -26,13 +26,13 @@ function Photos({ userId, own }: { userId: string; own: OwnPortfolio }) {
           <PortfolioGallery
             photos={own.photos} label="Your portfolio" removing={remove.isPending ? remove.variables : undefined}
             onRemove={(p) => void askConfirm(`Remove “${p.alt}” from your portfolio?`, "Remove", true)
-              .then((yes) => { if (yes) remove.mutate(p.id, { onSuccess: () => add.current?.focus() }); })}
+              .then((yes) => { if (yes) remove.mutate(p.id, { onSuccess: () => (add.current ?? document.getElementById("main"))?.focus({ preventScroll: true }) }); })}
           />
         )
         : <p className="air-blk__quiet">No photos yet. Add a few of your own projects: they show here and on your page, to members.</p>}
       {remove.isError && <FormAlert className="mt-2">{errorMessage(remove.error)}</FormAlert>}
       <p className="air-blk__act">
-        {room > 0
+        {!own.open ? <span className="air-blk__quiet">Only you see these now: a portfolio on your page comes with Member.</span> : room > 0
           ? <Button ref={add} variant="outline" size="compact" onClick={() => setAdding(true)}><Icon name="image" />Add a photo</Button>
           : <span className="air-blk__quiet">That’s all {PORTFOLIO_MAX}. Remove one to add another.</span>}
       </p>

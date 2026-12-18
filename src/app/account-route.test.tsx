@@ -25,8 +25,8 @@ vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns"))
 vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/weekly/fns", () => ({ weeklyQuestionFn: async () => null, answerWeeklyFn: async () => null, profileWeeklyFn: async () => [], adminWeeksFn: async () => null, setWeeklyQuestionFn: async () => null, removeWeeklyQuestionFn: async () => null, removeWeeklyAnswerFn: async () => null, weeklyEmailFn: async () => ({ offered: false, on: true }), setWeeklyEmailFn: async () => ({ offered: false, on: true }) }));
 // Her portfolio and badges load on their own too (their rules: portfolio.test.ts, badges' own tests).
-const portfolio = vi.hoisted(() => ({ photos: [] as { id: number; url: string; alt: string }[] }));
-vi.mock("@/features/portfolio/fns", () => ({ ownPortfolioFn: async () => ({ open: true, photos: portfolio.photos }), memberPortfolioFn: async () => null, removePortfolioPhotoFn: async () => ({ open: true, photos: [] }) }));
+const portfolio = vi.hoisted(() => ({ open: true, photos: [] as { id: number; url: string; alt: string }[] }));
+vi.mock("@/features/portfolio/fns", () => ({ ownPortfolioFn: async () => ({ open: portfolio.open, photos: portfolio.photos }), memberPortfolioFn: async () => null, removePortfolioPhotoFn: async () => ({ open: true, photos: [] }) }));
 vi.mock("@/features/badges/fns", () => ({ memberBadgesFn: async () => ({ "catalogue-27": ["founding"] }), setAwardedBadgeFn: async () => null, starsOfTheMonthFn: async () => [], setStarOfTheMonthFn: async () => null }));
 vi.mock("@/features/market/fns", () => ({ ownMarketFn: async () => ({ items: [], visibility: "members", limit: 6, offers: false }), marketTabFn: async () => null, saveMarketItemFn: async () => null, deleteMarketItemFn: async () => null, setMarketVisibilityFn: async () => null, removeMarketItemFn: async () => null }));
 // The Lexicon card loads on its own, outside the queue the other cards' calls share (its own test: lexicon-draft.test.ts).
@@ -336,6 +336,16 @@ describe("/account", () => {
       cleanup();
       renderAccount({ tier: "guest" });
       expect(blocks()).toEqual(["About", "I can help with", "I’m looking for", "Event passport", "Visibility", "Promote your business", "My member card"]);
+    });
+
+    it("a lapsed Member still removes the photos she left, and adds none", async () => {
+      Object.assign(portfolio, { open: false, photos: [{ id: 1, url: "/media/avatars/u1/portfolio-1.png", alt: "A tray of buns" }] });
+      renderAccount({ tier: "guest" });
+      await profile().findByRole("heading", { level: 2, name: "Portfolio" });
+      expect(block("Portfolio").getByRole("button", { name: /remove.*A tray of buns/i })).toBeTruthy();
+      expect(block("Portfolio").getByText(/comes with Member/)).toBeTruthy();
+      expect(profile().queryByRole("button", { name: "Add a photo" })).toBeNull();
+      Object.assign(portfolio, { open: true, photos: [] });
     });
   });
 

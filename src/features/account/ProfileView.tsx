@@ -14,6 +14,7 @@ import { profileStatsQuery } from "@/features/leads/queries";
 import { ownLexiconQuery } from "@/features/lexicon/queries";
 import { benefitsOf, PRICE, tierHas, usd } from "@/features/membership/plans";
 import { PortfolioBlock } from "@/features/portfolio/PortfolioBlock";
+import { ownPortfolioQuery } from "@/features/portfolio/queries";
 import { billingQuery } from "@/features/billing/queries";
 import { MemberIdCard } from "./MemberIdCard";
 import { asTags, EDIT_PROFILE, type ProfileEditor } from "./helpers";
@@ -58,7 +59,7 @@ export function ProfileView({ userId, profile, avatar, applied, appliedAt, edito
             )}
           </Block>
         </div>
-        {full && <Block title="Portfolio"><PortfolioBlock userId={userId} /></Block>}
+        {approved && <Portfolio userId={userId} full={full} />}
         {full && <Block title="Recommendations"><Recommendations userId={userId} /></Block>}
       </div>
       <div className="air-me__side">
@@ -82,6 +83,12 @@ export function ProfileView({ userId, profile, avatar, applied, appliedAt, edito
       </div>
     </div>
   );
+}
+
+/** Her portfolio; on a tier without the full profile (a lapsed Member's) only while photos of hers are left, to remove. */
+function Portfolio({ userId, full }: { userId: string; full: boolean }) {
+  const left = useQuery(ownPortfolioQuery(userId)).data?.photos.length;
+  return full || left ? <Block title="Portfolio"><PortfolioBlock userId={userId} /></Block> : null;
 }
 
 /** Her Lexicon's "I can help with" answer, the one members read on her page. */
