@@ -5,17 +5,19 @@ import { Icon } from "./icon";
 import { Button } from "./button";
 import type { ButtonVariant } from "./button-class";
 
-/** A chevron that turns over, or a + that turns to ×, while its <details> is open or its button says `aria-expanded`. */
-export function DisclosureMark({ look = "chevron", className }: { look?: "chevron" | "plus"; className?: string }) {
+/** A chevron that turns over, a + that turns to ×, or a ringed + that turns to −, while its <details> is open or its button says `aria-expanded`. */
+export function DisclosureMark({ look = "chevron", className }: { look?: "chevron" | "plus" | "ring"; className?: string }) {
+  if (look === "ring") return <span aria-hidden className={cn("ui-disc ui-disc--ring", className)} />;
   return look === "plus" ? <span aria-hidden className={cn("ui-disc ui-disc--plus", className)} /> : <Icon name="chevron-down" className={cn("ui-disc", className)} />;
 }
 
 /**
  * `tray` a sunken panel inside an admin card; `fold` a section of a long form, its mark before its heading; `row` a line
  * of a ruled list, its mark at the end; `faq` a question in the canvas's display
- * type, its + in a ring; `line` one centred line of words, its + after the last.
+ * type, its + in a ring; `line` one centred line of words, its + after the last; `ring` a line of a ruled list in small
+ * type, its + in a small ring before the words, a − while open (a tier's benefits).
  */
-export type DisclosureLook = "tray" | "fold" | "row" | "faq" | "line";
+export type DisclosureLook = "tray" | "fold" | "row" | "faq" | "line" | "ring";
 export type DisclosureProps = Omit<React.ComponentProps<"details">, "children"> & {
   look?: DisclosureLook;
   /** What it says closed: words, or a row's own layout. */
@@ -49,6 +51,7 @@ export function Disclosure(props: DisclosureProps) {
         {look === "row" && <>{label}<DisclosureMark /></>}
         {look === "faq" && <>{lead}<span className="ui-details__q">{label}</span><span className="ui-details__ring"><DisclosureMark look="plus" /></span></>}
         {look === "line" && <span>{typeof label === "string" ? <>{label.slice(0, last)}<span className="whitespace-nowrap">{label.slice(last)}<DisclosureMark look="plus" /></span></> : label}</span>}
+        {look === "ring" && <><DisclosureMark look="ring" /><span>{label}</span></>}
       </summary>
       {children}
     </details>

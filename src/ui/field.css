@@ -5,7 +5,7 @@
 .air { --field-label: 500 10.5px/1.25 var(--font-plex); --field-label-track: 0.1em; --field-label-ink: var(--color-sb-muted); }
 /* On the two dark fields everything around a control is paper: its words, the edge of a chosen one, its ring. The controls
    stay paper with ink text; a chosen pill's fill stops inside its edge, so the paper edge shows. */
-:is(.twc-c-ink, .twc-arch--cobalt) { --ui-focus: var(--color-sb-paper); --field-label-ink: var(--color-sb-paper); --field-ink: var(--color-sb-paper); --field-muted: var(--color-sb-paper); --field-bad: var(--color-sb-paper); --field-edge: var(--color-sb-paper); --field-fill-inset: 0px; }
+:is(.twc-c-ink, .twc-c-cobalt) { --ui-focus: var(--color-sb-paper); --field-label-ink: var(--color-sb-paper); --field-ink: var(--color-sb-paper); --field-muted: var(--color-sb-paper); --field-bad: var(--color-sb-paper); --field-edge: var(--color-sb-paper); --field-fill-inset: 0px; }
 
 .twc-field { display: flex; flex-direction: column; gap: var(--field-gap); min-width: 0; }
 /* A field's name is set in capitals; a tick box's label is a sentence, wherever it sits (`:where` adds no weight). */
