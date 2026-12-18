@@ -1,6 +1,8 @@
 // Server-only: membership applications. Anyone may apply (0001 "Anyone applies"): anonymously (unlinked) or
 // signed in (linked to herself). Applicants can't arrive pre-reviewed or link to someone else.
 import { assertFormOpen } from "@/features/forms-state/forms-state.server";
+import { conName } from "@/features/directory/constellations";
+import { conOfApplication } from "@/features/directory/people";
 import { queueSubscription } from "@/server/beehiiv";
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
@@ -13,11 +15,11 @@ import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/req
 import { paymentsEnabled } from "@/server/stripe.server";
 import { payPath, payToken } from "@/features/billing/pay-link.server";
 import { accountOf, periodOffers } from "@/features/billing/price.server";
-import { isAppliedPlan } from "@/features/membership/plans";
+import { isAppliedPlan, planName } from "@/features/membership/plans";
 
 export type Applicant = { email: string; fullName: string };
 
-export type Stored = Applicant & { answers: Record<string, unknown>; id?: string };
+export type Stored = Applicant & { neighborhood: string; answers: Record<string, unknown>; id?: string };
 
 /** The form's key for one draft (`crypto.randomUUID()`); anything else in the header is refused. */
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9-]{16,64}$/;
@@ -59,17 +61,34 @@ export function submitApplication({ db, actor }: Ctx, input: unknown, key?: stri
     email, fullName, neighborhood, JSON.stringify(answers), actor?.id ?? null, key ?? null,
   ) as { id: string } | undefined;
   if (!stored) return null;
-  return { id: stored.id, email, fullName, answers: answers as unknown as Record<string, unknown> };
+  return { id: stored.id, email, fullName, neighborhood, answers: answers as unknown as Record<string, unknown> };
 }
 
+/** A short answer as a fact line, or undefined when it is blank or not text. */
+const fact = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? oneLine(value) : undefined);
+
 /**
- * Queues a mail telling every admin a new application is waiting: who applied and where to read it. No answers
- * (OPS-384 retired the legacy-key dump). Never throws: the row is already stored.
+ * Queues a mail telling every admin a new application is waiting: who applied, the facts to understand her at a
+ * glance (constellation, neighborhood, plan, email, role, business, industry) and where to read the rest. Never a
+ * dump of her answers (OPS-384 retired the legacy-key dump). The constellation colours the mail's ground. Never
+ * throws: the row is already stored.
  */
-export function alertApplication(db: DB, { fullName }: Pick<Stored, "fullName">): void {
-  const text = [`${oneLine(fullName)} has sent a membership application.`, "",
+export function alertApplication(db: DB, { fullName, email, neighborhood, answers }: Stored): void {
+  const con = conOfApplication(answers.area, neighborhood);
+  const plan = isAppliedPlan(answers.plan) ? planName(answers.plan) : undefined;
+  const industry = Array.isArray(answers.industry) ? answers.industry.filter((v): v is string => typeof v === "string" && !!v.trim()).join(", ") : undefined;
+  const facts = [
+    `Email: ${oneLine(email)}`,
+    ...(con ? [`Constellation: ${conName(con)}`] : []),
+    `Neighborhood: ${oneLine(neighborhood)}`,
+    ...(plan ? [`Plan: ${plan}`] : []),
+    ...(fact(answers.role) ? [`Role: ${fact(answers.role)}`] : []),
+    ...(fact(answers.business) ? [`Business: ${fact(answers.business)}`] : []),
+    ...(industry ? [`Industry: ${oneLine(industry)}`] : []),
+  ];
+  const text = [`${oneLine(fullName)} has sent a membership application.`, "", ...facts, "",
     `Read it in the Applications card: ${appUrl()}/admin/applications`].join("\n");
-  if (!notifyAdmins(db, { kind: "admin.application", subject: oneLine(`New application: ${fullName}`), text })) console.warn("[application] stored, but no admin alert was queued");
+  if (!notifyAdmins(db, { kind: "admin.application", subject: oneLine(`New application: ${fullName}`), text, ...(con ? { constellation: con } : {}) })) console.warn("[application] stored, but no admin alert was queued");
 }
 
 /**
@@ -126,17 +145,17 @@ export function optInApplicant(db: DB, { email, fullName, answers }: Stored, qui
  * already-known check still apply.
  */
 export function missedOptIns(db: DB): Stored[] {
-  const rows = db.prepare(`select email, full_name, answers from applications
+  const rows = db.prepare(`select email, full_name, neighborhood, answers from applications
     where json_extract(answers, '$.legacy') is null
       and lower(email) not in (select lower(email) from newsletter_subscribers)
-    order by created_at, rowid`).all() as { email: string; full_name: string; answers: string }[];
+    order by created_at, rowid`).all() as { email: string; full_name: string; neighborhood: string; answers: string }[];
   const seen = new Set<string>();
-  return rows.flatMap(({ email, full_name, answers }) => {
+  return rows.flatMap(({ email, full_name, neighborhood, answers }) => {
     const parsed = JSON.parse(answers) as Record<string, unknown>;
     const key = email.trim().toLowerCase();
     if (!newsletterConsent(parsed) || seen.has(key)) return [];
     seen.add(key);
-    return [{ email, fullName: full_name, answers: parsed }];
+    return [{ email, fullName: full_name, neighborhood, answers: parsed }];
   });
 }
 

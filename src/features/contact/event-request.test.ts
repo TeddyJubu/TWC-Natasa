@@ -73,6 +73,7 @@ describe("POST /api/event-requests", () => {
     const admin = sent.mails.find((m) => m.to === "admin@x.test")!;
     expect(admin.subject).toBe("Event idea: Workshop — Rosa Diaz");
     expect(admin.text).toContain("From: Rosa Diaz <rosa@x.test>\nConstellation: North Brooklyn\nType of event: Workshop\n\nA pottery evening.\n\nReply to rosa@x.test");
+    expect(admin.look).toEqual({ kind: "admin.event_proposal", constellation: "nb" });
     const hers = sent.mails.find((m) => m.to === "rosa@x.test")!;
     expect(hers.subject).toBe("We got your event idea");
     expect(hers.text).toContain("Hi Rosa,");
