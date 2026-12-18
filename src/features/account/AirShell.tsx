@@ -1,6 +1,6 @@
 // The members' frame for /feed, /rooms, /directory, /calendar, /zoom, /account and, signed in, /membership (DESIGN.md "Member pages"): the canvas's member
 // header — the lockup on the left; Feed, Rooms, Directory, Calendar, My profile and Upgrade (Membership once she has
-// Business) on the right, then her round avatar and her flag (Member, Business or Admin) opening the account menu (on a
+// Business) on the right, then her round avatar and her flag (Member or Business, or Admin for an admin who isn't a member) opening the account menu (on a
 // phone these sit beside the lockup, over the links) — the page, the Star dictionary and the canvas footer. The admin pages keep AppShell's sidebar.
 // In the DOM the bell and her avatar come straight after the lockup, so a phone's Tab follows its two rows; CSS `order`
 // puts them after the links where the header is one row (UX audit NAV-05). MemberFrame draws the same order.
@@ -57,8 +57,9 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   useButtonSparkles();
   const viewer = useQuery(viewerQuery).data;
   const business = viewer?.business === true;
-  // Her flag says only what is true: an admin, or an approved member (who has a number), by her tier. Nothing otherwise.
-  const flag = admin ? "Admin" : catalogueNumber !== null ? (business ? "Business" : "Member") : null;
+  // Her flag says only what is true: an approved member (who has a number) by her tier, an admin too (owner's request,
+  // 2026-12-19; /admin is first in her menu); an admin with no membership is "Admin". Nothing otherwise.
+  const flag = catalogueNumber !== null ? (business ? "Business" : "Member") : admin ? "Admin" : null;
   // Where the links don't all fit the row slides: it opens with the page's own link in view.
   const nav = React.useRef<HTMLElement>(null);
   const links = `${page} ${flag} ${!!viewer}`;
@@ -84,7 +85,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
         </div>
         <nav ref={nav} aria-label="Members" className="air-nav" onFocus={(e) => { if (e.target.matches(":focus-visible")) showInRow(e.currentTarget, e.target); }}>
           {NAV.filter((l) => (l.to !== "/directory" && l.to !== "/rooms") || flag).map((l) => (
-            <NavLink key={l.to} to={l.to} current={l.to === (NAV_OF[page] ?? page)}>{admin && l.to === "/account" ? "My account" : l.label}</NavLink>
+            <NavLink key={l.to} to={l.to} current={l.to === (NAV_OF[page] ?? page)}>{l.label}</NavLink>
           ))}
           {/* Once her tier is known, so the word never changes under her. */}
           {flag && viewer && <NavLink to="/membership" current={page === "/membership"}>{business || admin ? "Membership" : "Upgrade"}</NavLink>}
@@ -173,6 +174,8 @@ function AccountMenu({ page, admin, declined, leads, active, name, avatar, flag,
       <PopoverPanel keepMounted className="air-menu">
       <nav aria-label="My account" onKeyDown={moveDown}>
         <ul>
+          {/* First, as her flag may name her tier instead. UX only: /admin's guard and every admin server function check again. */}
+          {admin && <li><Link to="/admin" onClick={close} className={menuRowClass()}><Icon name="shield-check" className="size-4" />Admin</Link></li>}
           {accountItems(declined, admin, leads).map((item) => (
             <li key={item.hash}>
               {page === "/account" ? (
@@ -187,8 +190,6 @@ function AccountMenu({ page, admin, declined, leads, active, name, avatar, flag,
             </li>
           ))}
           <li><Link to="/account/notifications" aria-current={page === "/account/notifications" ? "page" : undefined} onClick={close} className={menuRowClass()}><Icon name="mail" className="size-4" />Notifications</Link></li>
-          {/* UX only: /admin's guard and every admin server function check again. */}
-          {admin && <li><Link to="/admin" onClick={close} className={menuRowClass()}><Icon name="shield-check" className="size-4" />Admin</Link></li>}
           {/* eslint-disable-next-line no-restricted-syntax -- the account menu's own row, drawn by the library's menuRowClass */}
           <li><button type="button" onClick={() => { close(); onSignOut(); }} className={menuRowClass()}><Icon name="log-out" className="size-4" />Sign out</button></li>
         </ul>

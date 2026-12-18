@@ -1275,6 +1275,15 @@ describe("entitlements by tier", () => {
     // What her flag and the member nav say: Business benefits (Nonprofit has them), only as a member.
     for (const who of [Bu, Np]) expect(viewer(as(who)).business).toBe(true);
     for (const who of [Me, Gu, Pe]) expect(viewer(as(who)).business).toBeUndefined();
+    // An admin's flag is the tier she has as a member; being an admin gives her none, and the read model still says admin.
+    const own = get<{ status: string; tier: string }>("select status, tier from profiles where id = ?", A);
+    const standing = (status: string, tier: string) => { run("update profiles set status = ?, tier = ? where id = ?", status, tier, A); return viewer(as(A)); };
+    expect(standing("approved", "business")).toMatchObject({ admin: true, member: true, business: true });
+    expect(myEntitlements(as(A)).standing).toBe("admin");
+    expect(standing("approved", "member").business).toBeUndefined();
+    expect(standing("pending", "business")).toMatchObject({ admin: true, member: false });
+    expect(viewer(as(A)).business).toBeUndefined();
+    standing(own.status, own.tier);
   });
   it("the guest tier reads the feed but neither posts nor replies", () => {
     const p = createPost(as(Me), { kind: "update", body: "Hello from a member", photos: [] }).id;

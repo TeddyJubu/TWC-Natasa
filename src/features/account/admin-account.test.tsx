@@ -125,11 +125,11 @@ describe("an admin's /account", () => {
 });
 
 describe("the member header's account menu for an admin", () => {
-  it("names her account and lists her admin account's cards, then Notifications and Admin", () => {
+  it("lists Admin first, then her admin account's cards and Notifications", () => {
     renderWithQueries(<AirShell page="/feed" admin name="Nataša Example" catalogueNumber={null}><main /></AirShell>, []);
-    expect(screen.getByRole("link", { name: "My account" }).getAttribute("href")).toBe("/account");
+    expect(screen.getByRole("link", { name: "My profile" }).getAttribute("href")).toBe("/account");
     fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
     const nav = screen.getByRole("navigation", { name: "My account" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Profile", "Members’ calendar", "Account settings", "Notifications", "Admin"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Admin", "Profile", "Members’ calendar", "Account settings", "Notifications"]);
   });
 });
