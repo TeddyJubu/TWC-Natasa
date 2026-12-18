@@ -110,6 +110,19 @@ describe("/ (home): members come only from the roster", () => {
     expect(wq.querySelector(".twc-cband__facts")!.textContent).toBe("StatusLiveLed byEve Testcase★ Neighborhood ✦ Member");
   });
 
+  it("a card carries the founding badge and industry only as the roster sends them, and Log in for more only for a signed-out visitor", () => {
+    const roster = { ...ROSTER, members: ROSTER.members.map((m) => (m.name === "Ada Example" ? { ...m, founding: true, industry: "Arts" } : m)) };
+    const cardsFor = (signedIn: boolean) => {
+      const { container, unmount } = renderWithQueries(<Page />, [...withRoster(roster), [["viewer"], { signedIn, member: signedIn, admin: false }]]);
+      const seen = [...bandsOf(container)[0].querySelectorAll(".twc-pf-card:not(.is-open)")].map((c) =>
+        [c.querySelector(".twc-pf-card__badge")?.textContent, c.querySelector(".twc-pf-card__ind")?.textContent, c.querySelector(".twc-pf-card__login")?.getAttribute("href")]);
+      unmount();
+      return seen;
+    };
+    expect(cardsFor(false)).toEqual([["Founding member", "Arts", "/auth"], [undefined, undefined, "/auth"], [undefined, undefined, "/auth"]]);
+    expect(cardsFor(true)[0]).toEqual(["Founding member", "Arts", undefined]);
+  });
+
   it("hovering a member's star lights her card, and her card lights her star", () => {
     const { container } = renderWithQueries(<Page />, withRoster(ROSTER));
     const nb = bandsOf(container)[0];

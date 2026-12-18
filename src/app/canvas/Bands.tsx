@@ -1,12 +1,14 @@
 // The design canvas's five constellation bands (docs/design-canvas/, bands(); the prototype's words and extras, owner,
 // 2026-12-16), shared by `/` and `/constellations`: a native <details> folder whose white sheet holds the words, her
 // constellation's status and the star key, the star chart and the sliding profile cards. Members and
-// the leads' names come only from the roster (rosterQuery: real data that never enters this public repository, no
-// member of it for a visitor). Every member it shows has a card, so each of her chart's sparks is a named one. Only a
+// the leads' names come only from the roster (rosterQuery: real data that never enters this public repository; a
+// visitor gets members only past the preview's PIN). Every member it shows has a card, so each of her chart's sparks is a named one. Only a
 // constellation not yet live draws open seats; a live one with no members to show (the roster loading, hidden, or
-// naming nobody there) has no card row at all. "View profile" is on a card only when the server sent her page's address.
+// naming nobody there) has no card row at all. "View profile" is on a card only when the server sent her page's address;
+// a signed-out visitor gets "Log in for more" instead. "Founding member" is the flag an admin set, never assumed.
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { viewerQuery } from "@/features/members/queries";
 import { rosterQuery, type RosterMember } from "@/features/roster/queries";
 import { JoinButton } from "@/app/layout/twc";
 import { StarChart } from "@/app/StarChart";
@@ -20,11 +22,12 @@ const JOIN_AREA: Record<Con["short"], string> = { NB: "north-brooklyn", WQ: "que
 /** `cardHeading`: the profile cards' name level, one below the section's own heading (h3 under an h2, h2 under the h1). */
 export function Bands({ cardHeading = "h3" }: { cardHeading?: "h2" | "h3" }) {
   const roster = useQuery(rosterQuery).data;
+  const signedOut = useQuery(viewerQuery).data?.signedIn === false;
   const focus = useBandFocus();
   return (
     <div className="twc-cbands">
       {CONSTELLATIONS.map((c, i) => (
-        <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]} focus={focus}
+        <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]} focus={focus} signedOut={signedOut}
           members={(roster?.members ?? []).filter((m) => m.constellation === c.short && !m.founder)} />
       ))}
     </div>
@@ -115,9 +118,15 @@ function useBandFocus() {
   };
 }
 
+/** The founding badge's mark: a star with three trails. */
+const ShootingStar = () => (
+  <svg viewBox="0 0 30 22" aria-hidden><path d="M20 1l2.2 5.2 5.6.5-4.2 3.7 1.3 5.5-4.9-2.9-4.8 2.9 1.2-5.5-4.2-3.7 5.6-.5z" fill="currentColor" />
+    <path d="M12.5 10.5L2 16M14 14.5L4.5 19.5M15.5 17.5L9 21" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+);
+
 /** One constellation (canvas bands()): a native <details> folder whose sheet holds the words, the star chart and the
  *  sliding profile cards; a member's spark and card light up together (data-m), and a spark shows her card. */
-function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" | "h3"; lead?: string; members: RosterMember[]; focus: ReturnType<typeof useBandFocus> }) {
+function Band({ c, no, lead, members, H, focus, signedOut }: { c: Con; no: number; H: "h2" | "h3"; lead?: string; members: RosterMember[]; focus: ReturnType<typeof useBandFocus>; signedOut: boolean }) {
   const [hl, setHl] = useState<string | null>(null);
   const slider = useRef<HTMLDivElement>(null);
   const ends = useScrollEnds(slider);
@@ -167,12 +176,17 @@ function Band({ c, no, lead, members, H, focus }: { c: Con; no: number; H: "h2" 
             {members.map((m, i) => (
               <article key={ids[i]} data-m={ids[i]} className={`twc-pf-card${hl === ids[i] ? " is-hl" : ""}`}>
                 <H className="twc-pf-card__name">{breakFirst(m.name)}<sup>{String(i + 1).padStart(2, "0")}</sup></H>
-                <figure className="twc-pf-card__ph"><Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} /></figure>
+                <figure className="twc-pf-card__ph">
+                  <Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} />
+                  {m.founding && <figcaption className="twc-pf-card__badge"><ShootingStar />Founding member</figcaption>}
+                </figure>
                 {m.role && <p className="twc-pf-card__job">{m.role}{m.business && <span>{m.business}</span>}</p>}
                 {m.line && <p className="twc-pf-card__desc">{m.line}</p>}
                 <div className="twc-pf-card__foot">
                   <span className="twc-pf-card__tag">{m.hood}</span>
+                  {m.industry && <span className="twc-pf-card__ind">{m.industry}</span>}
                   {m.profile && <TextLink to="/members/$slug" params={{ slug: m.profile }} className="twc-hit" draggable={false}>View profile<span className="sr-only"> of {m.name}</span> <span aria-hidden>→</span></TextLink>}
+                  {signedOut && <TextLink to="/auth" className="twc-hit twc-pf-card__login" draggable={false}>Log in for more<span className="sr-only"> about {m.name}</span></TextLink>}
                 </div>
               </article>
             ))}

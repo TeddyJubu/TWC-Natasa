@@ -46,7 +46,7 @@ const PHOTO = "/media/roster/ann.webp";
 /** Her page's address: her account's name ("N") and catalogue number. */
 const page = (id: string) => `n-${(db.prepare("select catalogue_number as n from profiles where id = ?").get(id) as { n: number }).n}`;
 
-describe("the roster (real members) lives on the server and is for members only", () => {
+describe("the roster (real members) lives on the server: for members, and past the preview's PIN", () => {
   it("reads roster.json from DATA_DIR: photo URLs under /media/roster, leads, and no file name that leaves the folder", () => {
     vi.stubEnv("SITE_PIN", "1234");
     expect(roster({ db, actor: actor(MEMBER) })).toEqual({
@@ -55,9 +55,19 @@ describe("the roster (real members) lives on the server and is for members only"
     });
   });
 
-  // Owner's decision, 2026-12-01: the founder's and the leads' names depend on their consent. Behind the PIN or not.
-  it.each(["1234", ""])("names nobody to a visitor or a pending account without consent: a lead's seat is only known to be taken (SITE_PIN %j)", (pin) => {
-    vi.stubEnv("SITE_PIN", pin);
+  // Owner's decisions, 2026-12-19 and 2026-12-01: past the PIN a visitor gets the members; the founder and the leads still need their consent.
+  const ANN_CARD = { name: "Ann Example", hood: "Greenpoint", constellation: "NB", photo: PHOTO, role: "Florist", business: "Stems" };
+  it("shows the members and their photos to anyone past the PIN, with no page address; the founder and leads stay unnamed", () => {
+    vi.stubEnv("SITE_PIN", "1234");
+    for (const who of [null, actor(PENDING)]) {
+      expect(roster({ db, actor: who })).toEqual({ leads: { NB: "", WQ: "" }, members: [ANN_CARD] });
+      expect(serveRosterPhoto(db, who, PHOTO).status).toBe(200);
+      expect(serveRosterPhoto(db, who, FOUNDER.photo).status).toBe(404);
+    }
+  });
+
+  it("with the PIN lifted names nobody to a visitor or a pending account without consent: a lead's seat is only known to be taken", () => {
+    vi.stubEnv("SITE_PIN", "");
     for (const consent of [undefined, [], "Fay Example", ["Somebody Else"]]) {
       writeRoster(consent);
       for (const who of [null, actor(PENDING)]) {
@@ -73,7 +83,7 @@ describe("the roster (real members) lives on the server and is for members only"
     writeRoster(["Fay Example", "Ann Example"]);
     expect(roster({ db, actor: null })).toEqual({
       leads: { NB: "Fay Example", WQ: "" },
-      members: [{ name: "Fay Example", hood: "", constellation: "NB", photo: "", founder: true }],
+      members: [{ name: "Fay Example", hood: "", constellation: "NB", photo: "", founder: true }, ...(pin ? [ANN_CARD] : [])],
     });
     expect(serveRosterPhoto(db, null, FOUNDER.photo).status).toBe(404);
   });
@@ -198,6 +208,61 @@ describe("an entry follows her account: approved and listed, or not shown", () =
       expect(roster({ db, actor: actor(MEMBER) }).leads.NB).toBe("");
     } finally {
       set(FAY, "approved", 1);
+    }
+  });
+
+  // Owner's decision, 2026-12-19: the preview shows everyone who hasn't opted out, entries never keyed to an account included.
+  describe("an entry never keyed to an account, during the preview", () => {
+    const file = (extra: object = {}) => writeFileSync(join(dir, "roster", "roster.json"), JSON.stringify({
+      leads: { WQ: "Zoë Nokey" },
+      members: [
+        { name: "Zoë Nokey", hood: "Astoria", constellation: "WQ", file: "ann.webp", industry: "Design", phone: "555", founding: true, ...extra },
+        { name: "Gone Member", hood: "Astoria", constellation: "WQ", file: "fay.webp", email: "gone@x.test" },
+      ],
+    }));
+    const names = (who: ReturnType<typeof actor> | null) => roster({ db, actor: who }).members.map((m) => m.name);
+    const rename = (name: string) => db.prepare("update profiles set full_name = ? where id = ?").run(name, PENDING);
+    afterEach(() => { rename(""); });
+
+    it("shows, field by field, names no lead, and goes when the PIN is lifted; a deleted account's entry stays off", () => {
+      file();
+      vi.stubEnv("SITE_PIN", "1234");
+      for (const who of [null, actor(MEMBER)])
+        expect(roster({ db, actor: who })).toEqual({ leads: { WQ: "" }, members: [{ name: "Zoë Nokey", hood: "Astoria", constellation: "WQ", photo: PHOTO, industry: "Design" }] });
+      expect(serveRosterPhoto(db, null, PHOTO).status).toBe(200);
+      vi.stubEnv("SITE_PIN", "");
+      expect([names(null), names(actor(MEMBER)), serveRosterPhoto(db, actor(MEMBER), PHOTO).status]).toEqual([[], [], 404]);
+    });
+
+    it("is off while an account in her name isn't approved and listed, and when its key is blank", () => {
+      vi.stubEnv("SITE_PIN", "1234");
+      file();
+      rename("Zoe M. Nokey");
+      expect([names(null), serveRosterPhoto(db, null, PHOTO).status]).toEqual([[], 404]);
+      // The name she signed up with counts too, whatever her profile says since.
+      const signUp = (name: string) => db.prepare(`update "user" set name = ? where id = ?`).run(name, PENDING);
+      signUp("Zoë Nokey");
+      rename("Z. Married");
+      expect([names(null), serveRosterPhoto(db, null, PHOTO).status]).toEqual([[], 404]);
+      set(PENDING, "approved", 1);
+      expect(names(null)).toEqual(["Zoë Nokey"]);
+      signUp("N");
+      set(PENDING, "pending", 0);
+      rename("");
+      file({ email: "" });
+      expect(names(null)).toEqual([]);
+    });
+  });
+
+  it("sends the founding badge only from the flag an admin set on her account", () => {
+    vi.stubEnv("SITE_PIN", "1234");
+    writeRoster();
+    expect(roster({ db, actor: null }).members[0].founding).toBeUndefined();
+    db.prepare("update profiles set founding = 1 where id = ?").run(ANN);
+    try {
+      expect(roster({ db, actor: null }).members[0].founding).toBe(true);
+    } finally {
+      db.prepare("update profiles set founding = 0 where id = ?").run(ANN);
     }
   });
 
