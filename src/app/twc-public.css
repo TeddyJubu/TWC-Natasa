@@ -71,7 +71,7 @@
 .twc-field-c ul { margin: 18px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--color-sb-ink); }
 .twc-field-c li { padding: 8px 0; border-bottom: 1px solid rgb(21 20 20 / 0.2); font-size: 14px; }
 .twc-pkg { display: grid; grid-template-columns: minmax(0, 1fr) 220px minmax(0, 1.2fr); gap: var(--twc-space-24); align-items: baseline; padding: 18px 0; border-top: 1px solid var(--color-sb-ink); }
-.twc-pkg h3 { margin: 0; font: 400 34px/1 var(--font-serif); }
+.twc-pkg h3 { margin: 0; font: 400 34px/1 var(--font-serif); letter-spacing: normal; }
 .twc-pkg__amt { font: italic 400 26px var(--font-serif); }
 .twc-pkg p { margin: 0; }
 .twc-twocol { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--twc-space-40); align-items: start; }
@@ -79,16 +79,11 @@
 .twc-qlist li { display: grid; grid-template-columns: 28px 1fr; gap: var(--twc-space-8); padding: 10px 0; border-bottom: var(--twc-border-hairline) solid var(--color-sb-stone-rule); font-size: 14px; }
 .twc-qlist li > span { padding-top: 2px; color: var(--color-sb-muted); font: 400 11px var(--font-plex); }
 .twc-qlist li em { display: block; color: var(--color-sb-ink); font: italic 400 18px/1.2 var(--font-serif); }
-.twc-partnerform { display: grid; gap: 14px; padding: var(--twc-space-30); }
+.twc-partnerform { --field-label: 600 12px/1.45 var(--font-sans); --field-gap: 6px; display: grid; gap: 14px; padding: var(--twc-space-30); } /* the export's .inp: the label 6px over its field */
 @media (max-width: 1100px) {
   .twc-fieldcs, .twc-twocol, .twc-pkg { grid-template-columns: minmax(0, 1fr); }
-  .twc-field-c { padding-inline: var(--twc-gut); } /* on the page's own margin */
-  .twc-pkg { gap: var(--twc-space-8); } /* name, price and text read as one package */
 }
-@media (max-width: 600px) {
-  .twc-partnerform { padding: var(--twc-space-24) var(--twc-gut); }
-  .twc-partnerform .twc-choice { flex: 1 1 auto; justify-content: center; } /* the interests fill their lines, no ragged column */
-}
+@media (max-width: 360px) { .twc-partnerform { padding-inline: var(--twc-gut); } } /* the smallest phones: the fields keep their width */
 
 /* ---- Neighborhood page: the band opened onto its sheet ---- */
 .twc-hood-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: var(--twc-space-40); align-items: center; padding: var(--twc-space-60) var(--twc-gut); border-top: 1px solid var(--color-sb-ink); }
