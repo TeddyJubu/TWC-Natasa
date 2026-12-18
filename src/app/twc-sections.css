@@ -84,6 +84,7 @@
 .twc-c-band-red { background: var(--color-sb-band-red); } .twc-c-band-butter { background: var(--color-sb-band-butter); }
 .twc-c-band-grey { background: var(--color-sb-band-grey); }
 .twc-c-ev-mint { background: var(--color-sb-ev-mint); }
+.twc-c-ev-marigold { background: var(--color-sb-ev-marigold); } .twc-c-ev-pink { background: var(--color-sb-ev-pink); }
 :where([class*="twc-c-"]) { color: var(--color-sb-ink); }
 /* Links on a colour field are ink too: cobalt misses AA on sky, band-purple, sage and tomato. */
 [class*="twc-c-"]:not(.twc-c-ink) .twc-inlink { color: var(--color-sb-ink); }
@@ -97,7 +98,7 @@
 .twc-inline em { font: italic 400 1.12em/1 var(--font-serif); text-transform: none; letter-spacing: 0; white-space: nowrap; }
 .twc-inline .twc-chipmark { display: inline-block; width: 1.5em; height: 0.78em; margin: 0 0.1em; vertical-align: -0.04em; }
 .twc-inline__star { font-size: 0.8em; vertical-align: 0.04em; }
-.twc-chipmark--green { border-radius: var(--twc-radius-pill); background: var(--color-sb-ev-green); }
+.twc-chipmark--green { background: var(--color-sb-ev-green); }
 .twc-tile.twc-tile--dark { color: var(--color-sb-paper); }
 .twc-tile.twc-tile--dark .p { font-size: 13px; font-weight: 600; }
 .twc-grid6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }

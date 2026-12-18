@@ -42,6 +42,11 @@ describe("colour means one thing in each place", () => {
     expect(screen.getByRole("link", { name: /All events/ }).className).toContain("ui-back"); // 44px in ui/pager.css (tap-targets.test.ts)
   });
 
+  it("a WQWC title is Western Queens even at a Greenpoint address, as NBWC is North Brooklyn", () => {
+    expect(eventField(event({ title: "WQWC Headshots ✦ Founding Members Afternoon", location: "67 West St, 4th floor, Greenpoint, Brooklyn" }))).toBe("twc-c-lilac");
+    expect(eventField(event({ title: "NBWC Volleyball Reunion", location: "Online" }))).toBe("twc-c-ev-mint");
+  });
+
   it("is the same for a member, who is sent the call's link, as for a visitor, who is sent Online", () => {
     for (const location of ["https://zoom.us/j/1 (Western Queens room)", "Join at meet.google.com/abc Astoria"]) {
       expect(eventField(event({ title: "Money talk", location }))).toBe(eventField(event({ title: "Money talk", location: "Online" })));

@@ -17,14 +17,15 @@ afterEach(closeApp);
 const errorPage = () => screen.queryByRole("heading", { level: 1, name: "That page didn’t load." });
 
 describe("/events with a bad value in the address", () => {
-  it("a good month opens the calendar", async () => {
+  // The page has no calendar view or filters since the canvas (2026-12-18): an old address still opens it.
+  it("an old calendar address opens the events page", async () => {
     await openApp("/events?view=calendar&month=2027-01");
     expect(errorPage()).toBeNull();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/january/i);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^Zooms/);
   });
 
-  // validateSearch hands "abc" back as undefined, so it never reaches loaderDeps, and the month helpers are total (E-16).
-  it("?month=abc opens the calendar on its own month instead of the error page (A-43)", async () => {
+  // validateSearch keeps only `business`, so nothing else reaches loaderDeps (A-43).
+  it("?month=abc opens the page instead of the error page (A-43)", async () => {
     await openApp("/events?view=calendar&month=abc");
     expect(errorPage()).toBeNull();
   });

@@ -765,7 +765,7 @@ https://cal.thewomenscollective.club/events` prints 404, and a POST to `/api/com
 | `/booking/<uid>?seat=` | The attendee's private manage link: reschedule, cancel, add guests. Never server-rendered, always `noindex`. |
 | `/admin/events`, `/new`, `/<uid>` | Create (as a Draft, which only admins can open, until published to everyone, to members or to anyone with its link), duplicate, edit and cancel events; RSVPs with filter, CSV and totals; the waitlist. Cancelling, or moving an upcoming event's time or place, emails everyone Going, Maybe or waiting through the outbox (a draft's move emails nobody; if who that is can't be read from Cal, the change is refused and nothing changes); a spot opening on a full event with a waitlist emails the admins. A waitlist is deleted 30 days after its event ends. |
 | `/admin/appointments` | Cal bookings and appointment types. Headshot requests stay in `/admin/bookings`. |
-| `/calendar.ics` | The club's public calendar feed, which `/events`' "Subscribe to our calendar" offers (below). |
+| `/calendar.ics` | The club's public calendar feed (below). |
 | `/api/calendar/<token>.ics` | A member's private calendar feed (below). |
 
 Posts go through `/api/gatherings/<uid>/rsvp`, `/api/gatherings/<uid>/rsvp-link`, `/api/gatherings/manage`, `/api/book` and `/api/booking/<uid>`, each CSRF-checked and rate-limited. A guest's RSVP
@@ -851,8 +851,8 @@ Installing it (once, as root):
 
 ### Public calendar feed
 
-`/events` offers "Subscribe to our calendar": Google (`calendar/render?cid=<webcal>`) and Apple or Outlook (`webcal://`)
-subscribe to `https://<site>/calendar.ics`, our own feed (audit A-33; the owner's answer to question 21: no Google sync,
+Google (`calendar/render?cid=<webcal>`) and Apple or Outlook (`webcal://`) subscribe to `https://<site>/calendar.ics`
+(the canvas `/events` of 2026-12-18 no longer shows the "Subscribe to our calendar" panel; the feed itself is unchanged), our own feed (audit A-33; the owner's answer to question 21: no Google sync,
 so the hand-kept Google calendar the buttons used to open is no longer linked). The server builds it from Cal on each
 fetch: the listed events from 30 days back, cancelled ones marked cancelled, each with its page as its link; never a
 members-only, Link only or draft event, and a call's link is "Online". It is behind the site PIN like every public page,
