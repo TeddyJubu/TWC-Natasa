@@ -7,6 +7,7 @@
 // unsubscribe for that group alone (a body link and RFC 8058's List-Unsubscribe headers, `unsubscribe.ts`); a pending
 // or declined account, or an address with no account, gets an optional kind only when it is one she asked for (an
 // RSVP's mails, `guests` in the catalogue). A row that can't be stored is logged and never fails the request.
+import type { Constellation } from "@/features/mail/senders";
 import { DEFAULTS, bellOf, bellOnly, defaultEmail, groupOf, isAdminGroup, isNew, isRequired, summarizes, toGuests, type AdminKind, type EmailMode, type Group, type Kind } from "@/features/notifications/catalogue";
 import type { DB } from "./db";
 import { sendEmail, type Email, type EmailResult } from "./email";
@@ -260,7 +261,7 @@ export function notifyNow(notice: Email & { kind: "account.confirm_email" | "acc
  * whatever she chose). One mail per address. True when at least one was queued. Callers store first, so false is a
  * warning, not an error. A failed send shows on its outbox row and in the deep check, never here.
  */
-export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { kind: AdminKind; topic?: string }, now?: number): boolean {
+export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { kind: AdminKind; topic?: string; constellation?: Constellation }, now?: number): boolean {
   const group = groupOf(alert.kind);
   if (!isAdminGroup(group) || (isNew(alert.kind) && !newNotificationsOn())) return false;
   const inbox = clubInbox();
@@ -275,7 +276,7 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
     to.push({ address: a.email, userId: required ? null : a.id });
   }
   if (!bellOnly(alert.kind)) for (const a of admins) queuePush(db, { id: a.id, member: true }, group, now);
-  const mail = { subject: alert.subject, text: alert.text, look: { kind: alert.kind }, ...(alert.topic ? { topic: alert.topic } : {}) };
+  const mail = { subject: alert.subject, text: alert.text, look: { kind: alert.kind, ...(alert.constellation ? { constellation: alert.constellation } : {}) }, ...(alert.topic ? { topic: alert.topic } : {}) };
   // Each admin's bell, as she chose (on by default, with or without the club inbox). Never fails the alert.
   for (const a of admins) {
     try {

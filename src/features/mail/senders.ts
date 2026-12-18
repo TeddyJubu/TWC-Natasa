@@ -12,13 +12,18 @@ export type Constellation = "nb" | "wq" | "sb" | "uptown" | "downtown";
  *  `--color-sb-*` token in styles.css that `[data-con]` gives `--con`), as hex for the mail, which has no stylesheet. */
 export type ConstellationSender = { place: string; con: Constellation; colour: string };
 
+/** Each constellation's colour, the `--con` token in twc-lexicon.css, as hex for email (which has no stylesheet). */
+export const CONSTELLATION_COLOURS: Record<Constellation, string> = {
+  nb: "#63d873", wq: "#a685e2", sb: "#4fa6de", uptown: "#f8de6e", downtown: "#ec4a43",
+};
+
 /** The constellation addresses by their part before the @. */
 const CONSTELLATIONS: Record<string, ConstellationSender> = {
-  northbrooklyn: { place: "North Brooklyn", con: "nb", colour: "#63d873" },
-  queens: { place: "Western Queens", con: "wq", colour: "#a685e2" },
-  brownstone: { place: "Brownstone Brooklyn", con: "sb", colour: "#4fa6de" },
-  uptown: { place: "Uptown Manhattan", con: "uptown", colour: "#f8de6e" },
-  downtown: { place: "Downtown Manhattan", con: "downtown", colour: "#ec4a43" },
+  northbrooklyn: { place: "North Brooklyn", con: "nb", colour: CONSTELLATION_COLOURS.nb },
+  queens: { place: "Western Queens", con: "wq", colour: CONSTELLATION_COLOURS.wq },
+  brownstone: { place: "Brownstone Brooklyn", con: "sb", colour: CONSTELLATION_COLOURS.sb },
+  uptown: { place: "Uptown Manhattan", con: "uptown", colour: CONSTELLATION_COLOURS.uptown },
+  downtown: { place: "Downtown Manhattan", con: "downtown", colour: CONSTELLATION_COLOURS.downtown },
 };
 
 const localPart = (address: string) => address.trim().toLowerCase().split("@")[0] ?? "";
