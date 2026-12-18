@@ -608,16 +608,18 @@ gone anyone could sign in as one and read the members-only directory.
 
 The canvas pages' member charts, cards and strips read the club's real members from `${DATA_DIR}/roster/`:
 `roster.json` (`{"consent": ["Full Name"], "leads": {"NB": "…", "WQ": "…"}, "members": [{"name", "email", "hood", "constellation", "file", "role"?,
-"business"?, "founder"?, "line"?}]}`) and the `.webp` photos it names (lowercase `a-z0-9-` file names). Each entry
+"business"?, "founder"?, "line"?, "industry"?}]}`) and the `.webp` photos it names (lowercase `a-z0-9-` file names). Each entry
 follows the member it names (the owner's answer to question 29, audit A-30): `email` is her account's address here, and
 the entry shows, with its photo, only while that account is an approved member listed in the directory. Declined,
 unlisted, deleted or with no `email`, she is off every chart, card and strip, and a lead's seat says only that it is
-taken; nothing in the file needs editing when she leaves. The email itself never leaves the server. Her `line` shows on
+taken; nothing in the file needs editing when she leaves. While `SITE_PIN` is on, an entry with no `email` at all shows
+too (owner, 2026-12-19), unless an account in the same name is not approved and listed: add the `email` once she has an
+account, so the entry follows it, and take the entry out if she asks to be removed. The email itself never leaves the server. Her `line` shows on
 her card, and a member whose tier reads the directory also gets a "View profile" link there. It is
 member data, so it is **never committed** (this repository is public) and never under `public/` or `src/`: on the
 VPS it lives beside the database, and its photos are served only by `/media/roster/<file>`, typed by their bytes
-with `nosniff` as uploads are (a file that is no PNG, JPEG or WebP is a 404). Only approved
-members and admins see it, PIN or no PIN; anyone else gets only the names of the founder and leads listed in
+with `nosniff` as uploads are (a file that is no PNG, JPEG or WebP is a 404). Approved
+members and admins see it, and while `SITE_PIN` is on so does anyone past the PIN; with the PIN lifted, anyone else gets only the names of the founder and leads listed in
 `consent`: add a full name, exactly as in `leads`/`members`, once that person agrees, and remove it if they change their
 mind. Without it their seat says "Name kept private" (`src/features/roster/`). Without the folder the pages show open seats. Copy it up (from a machine with the files) and keep it readable by
 the service:

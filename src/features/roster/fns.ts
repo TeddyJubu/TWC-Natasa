@@ -1,4 +1,4 @@
-// The roster's server function: real members, for members and admins only (roster.server.ts decides). Not in PUBLIC_FNS, so the PIN gate shuts it before it runs.
+// The roster's server function: real members (roster.server.ts decides who gets them). Not in PUBLIC_FNS, so the PIN gate shuts it before it runs.
 import { createServerFn } from "@tanstack/react-start";
 
 export const rosterFn = createServerFn().handler(async () => {

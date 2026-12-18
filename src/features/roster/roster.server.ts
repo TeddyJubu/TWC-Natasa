@@ -1,18 +1,23 @@
 // The club's real members and leads as the design canvas shows them. Member data, so none of it is in this
 // (public) repository: the list and the photos live on the server in `${DATA_DIR}/roster/` (roster.json + the photo
 // files it names; README "Roster"), never under public/ or src/, so nothing ships in the open /assets bundle.
-// Who sees it (owner's decision, 2026-12-01): approved members and admins only; the preview's SITE_PIN opens no member.
-// Anyone else gets only the names of the founder and the leads who agreed to be named (`consent` in roster.json, a list
-// of full names; nobody by default). A photo is a 404 for anyone but a member or admin.
+// Who sees it: approved members and admins, and, while the private preview's SITE_PIN is on, anyone past the PIN
+// (owner's decision, 2026-12-19, over 2026-12-01's members only). The gate (src/server/site-pin.ts) answers before this
+// code runs: neither rosterFn nor /media/roster is in pin-open.ts. Lifting the PIN closes it to visitors again.
+// The founder and the leads are named to a visitor only once they agreed (`consent` in roster.json, a list of full
+// names; nobody by default), PIN or not. A photo is a 404 for anyone who doesn't get its entry.
 // Each entry follows the member it names (owner's answer to question 29, audit A-30): it carries her account's `email`,
 // and shows only while that account is an approved member listed in the directory. Declined, unlisted, deleted or
-// never keyed, she is off every chart, card and seat, and her photo is a 404, with no edit to the file.
+// never keyed, she is off every chart, card and seat, and her photo is a 404, with no edit to the file. During the
+// preview only, an entry never keyed shows too (owner, 2026-12-19: everyone who hasn't opted out), unless an account in
+// her name isn't approved and listed; it never names a lead.
 // A reader who may open her page (/members/:slug: the directory on her tier, or her own) also gets its address.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Ctx } from "@/server/context.server";
 import { dataDir, type DB } from "@/server/db";
 import { readsDirectory } from "@/server/entitlements";
+import { sitePinOn } from "@/server/config";
 import { isAdmin, isMember, type Actor } from "@/server/guard";
 import { imageResponse, notFound, notModified } from "@/server/media";
 import { memberSlug } from "@/features/members/map";
@@ -29,12 +34,17 @@ export type RosterMember = {
   business?: string;
   founder?: boolean;
   line?: string;
+  /** Her field of work, on its own line of her card. */
+  industry?: string;
+  /** The admin-only flag on her account (profiles.founding), never read from roster.json. */
+  founding?: boolean;
   /** Her page's address (/members/:slug), only for a reader who can open it. Read from her account, never from roster.json. */
   profile?: string;
 };
 export type Roster = { members: RosterMember[]; /** Who leads each constellation, by name; "" for a taken seat whose holder hasn't agreed to be named to this viewer. */ leads: Partial<Record<Constellation, string>> };
 
-type Stored = { consent?: unknown; leads?: Roster["leads"]; members?: (Omit<RosterMember, "photo" | "profile"> & { file: string; email?: unknown })[] };
+type Stored = { consent?: unknown; leads?: Roster["leads"]; members?: (Omit<RosterMember, "photo" | "profile" | "founding"> & { file: string; email?: unknown })[] };
+type Entry = NonNullable<Stored["members"]>[number];
 const FILE = /^[a-z0-9-]+\.webp$/;
 const dir = () => join(dataDir(), "roster");
 
@@ -55,7 +65,7 @@ function listedEmails(db: DB): Set<string> {
 /** The file's entries that follow a listed member, and the leads among them. A lead is named by name, so she is named
  *  only while no entry left out carries that name: a listed namesake never names a lead who switched off. Otherwise
  *  her seat is only taken (""). */
-function shown(db: DB, s: Stored): { entries: NonNullable<Stored["members"]>; leads: Roster["leads"] } {
+function shown(db: DB, s: Stored): { entries: Entry[]; leads: Roster["leads"] } {
   const listed = listedEmails(db);
   const all = s.members ?? [];
   const entries = all.filter((m) => FILE.test(m.file) && typeof m.email === "string" && listed.has(m.email.trim().toLowerCase()));
@@ -64,16 +74,40 @@ function shown(db: DB, s: Stored): { entries: NonNullable<Stored["members"]>; le
   return { entries, leads: Object.fromEntries(Object.entries(s.leads ?? {}).map(([con, name]) => [con, name && names.has(name) && !hidden.has(name) ? name : ""])) };
 }
 
-function readRoster(db: DB, s: Stored, open = new Map<string, string>()): Roster {
-  const { entries, leads } = shown(db, s);
-  return {
-    members: entries.map(({ file, email, ...m }) => {
-      const { profile: _typed, ...entry } = m as typeof m & { profile?: unknown }; // a hand-typed one is never sent
-      const page = open.get(String(email).trim().toLowerCase());
-      return { ...entry, photo: `/media/roster/${file}`, ...(page && { profile: page }) };
-    }),
-    leads,
-  };
+/** A name as an unkeyed entry is matched on: its first and last word, without case or accents. */
+function nameKey(name: string): string {
+  const words = name.normalize("NFKD").replace(/[^\p{L}\s]/gu, "").toLowerCase().trim().split(/\s+/);
+  return `${words[0]} ${words.at(-1)}`;
+}
+
+/** The preview's extra entries: never keyed to an account, and no account in her name is unlisted or not approved. */
+function unkeyed(db: DB, s: Stored): Entry[] {
+  const off = new Set((db.prepare(`select coalesce(nullif(p.full_name, ''), u.name) as name from "user" u join profiles p on p.id = u.id
+    where not (p.status = 'approved' and p.directory_visible = 1)`).all() as { name: string }[]).map((r) => nameKey(r.name)));
+  return (s.members ?? []).filter((m) => FILE.test(m.file) && m.email === undefined && !off.has(nameKey(m.name)));
+}
+
+/** The entries this reader gets, in the file's order. A visitor past the PIN gets no founder: she is named by consent. */
+function entriesFor(db: DB, actor: Actor, s: Stored): Entry[] {
+  const member = canSeeRoster(db, actor), preview = sitePinOn();
+  if (!member && !preview) return [];
+  const seen = new Set([...shown(db, s).entries, ...(preview ? unkeyed(db, s) : [])]);
+  return (s.members ?? []).filter((m) => seen.has(m) && (member || !m.founder));
+}
+
+/** What leaves the server of each entry, field by field: never the email, nor anything else typed into the file. */
+function toMembers(db: DB, entries: Entry[], open = new Map<string, string>()): RosterMember[] {
+  const founding = new Set((db.prepare(`select lower(u.email) as email from "user" u join profiles p on p.id = u.id where p.founding = 1`)
+    .all() as { email: string }[]).map((r) => r.email));
+  return entries.map((m) => {
+    const email = typeof m.email === "string" ? m.email.trim().toLowerCase() : "", profile = open.get(email);
+    return {
+      name: m.name, hood: m.hood, constellation: m.constellation, photo: `/media/roster/${m.file}`,
+      ...(m.role && { role: m.role }), ...(m.business && { business: m.business }), ...(m.line && { line: m.line }),
+      ...(m.industry && { industry: m.industry }), ...(m.founder && { founder: true }),
+      ...(founding.has(email) && { founding: true }), ...(profile && { profile }),
+    };
+  });
 }
 
 /** Each listed member's page address by her account's address, lower case: the pages this reader can open (as
@@ -85,30 +119,32 @@ function pages(db: DB, actor: Actor): Map<string, string> {
   return new Map(rows.filter((r) => all || r.id === actor?.id).map((r) => [r.email, memberSlug({ name: r.name, catalogueNumber: r.n })!]));
 }
 
-/** Approved members and admins only, behind the PIN or not. */
+/** The whole roster, founder and leads included: approved members and admins, behind the PIN or not. */
 export function canSeeRoster(db: DB, actor: Actor): boolean {
   return isMember(db, actor?.id) || isAdmin(db, actor);
 }
 
 export function roster({ db, actor }: Ctx): Roster {
   const s = stored();
-  if (canSeeRoster(db, actor)) return readRoster(db, s, pages(db, actor));
-  const { members, leads } = readRoster(db, s);
+  const { entries, leads } = shown(db, s);
+  const members = toMembers(db, entriesFor(db, actor, s), canSeeRoster(db, actor) ? pages(db, actor) : undefined);
+  if (canSeeRoster(db, actor)) return { members, leads };
   const agreed = new Set<unknown>(Array.isArray(s.consent) ? s.consent : []);
+  const founders = entries.filter((m) => m.founder && agreed.has(m.name)).map(({ name, constellation }): RosterMember => ({ name, constellation, hood: "", photo: "", founder: true }));
   return {
-    members: members.filter((m) => m.founder && agreed.has(m.name)).map(({ name, constellation }) => ({ name, constellation, hood: "", photo: "", founder: true })),
+    members: [...founders, ...members],
     leads: Object.fromEntries(Object.entries(leads).map(([con, name]) => [con, agreed.has(name) ? name : ""])),
   };
 }
 
 /**
- * `/media/roster/<file>`: a photo roster.json names, to a viewer who may see the roster; anything else a 404. Served as
+ * `/media/roster/<file>`: the photo of an entry this viewer gets; anything else a 404. Served as
  * `/media` serves an upload (`imageResponse`): its type read from its first bytes, never its name, with `nosniff`, so a
  * file that is no PNG, JPEG or WebP is a 404 too, and streamed.
  */
 export function serveRosterPhoto(db: DB, actor: Actor, pathname: string, headers?: Headers): Response {
   const name = pathname.slice("/media/roster/".length);
-  if (!FILE.test(name) || !canSeeRoster(db, actor) || !shown(db, stored()).entries.some((m) => m.file === name)) return notFound();
+  if (!FILE.test(name) || !entriesFor(db, actor, stored()).some((m) => m.file === name)) return notFound();
   const file = join(dir(), name);
   let stat;
   try { stat = statSync(file); } catch { return notFound(); }
