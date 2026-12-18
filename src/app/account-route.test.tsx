@@ -220,7 +220,7 @@ describe("/account", () => {
     const { queryClient } = renderAccount({ status: "pending", catalogue_number: null });
     await withApplication(queryClient);
     await waitFor(() => expect(screen.getByText("Application under review")).toBeTruthy());
-    expect(within(screen.getByRole("region", { name: "Membership" })).getByText(/being reviewed/i)).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Membership" })).getByText("Under review")).toBeTruthy();
   });
 
   // Live check, 2026-12-07: an account made at /auth with no application on file said "Application under review".
@@ -259,8 +259,10 @@ describe("/account", () => {
     expect(screen.queryByText(/verified member/i)).toBeNull();
     expect(screen.queryByText("Verified")).toBeNull();
     const membership = screen.getByRole("region", { name: "Membership" });
-    expect(within(membership).getByText(/being reviewed/i)).toBeTruthy();
-    expect(within(membership).getByText(/assigned once you’re approved/i)).toBeTruthy();
+    // Her membership card is her application: stamped Under review, and no member number before there is one.
+    expect(within(membership).getByRole("article", { name: "Your membership application" })).toBeTruthy();
+    expect(within(membership).getByText("Under review")).toBeTruthy();
+    expect(within(membership).queryByText("Member no.")).toBeNull();
   });
 
   it("an approved member's cover: verified badge, specialty, work and place, her number and join date, a card preview", async () => {
@@ -281,8 +283,9 @@ describe("/account", () => {
     expect(within(own).getByText("Kinship Coffee")).toBeTruthy();
     expect(within(pass).queryByRole("radio")).toBeNull();
     const membership = screen.getByRole("region", { name: "Membership" });
-    expect(within(membership).getByText("Verified")).toBeTruthy();
-    expect(within(membership).getByText("No. 27")).toBeTruthy();
+    expect(within(membership).getByRole("article", { name: "Your membership card" })).toBeTruthy();
+    expect(within(membership).getByText("WQ-000027")).toBeTruthy();
+    expect(within(membership).getByText("Member")).toBeTruthy();
   });
 
   describe("before approval", () => {
@@ -593,7 +596,7 @@ describe("/account", () => {
       expect(noSave()).toBe(true);
       expect(status()).toBe("");
       expect(screen.queryByLabelText(/^role/i)).toBeNull();
-      expect(screen.getByText("Founder")).toBeTruthy();
+      expect(within(screen.getByRole("region", { name: "Directory card" })).getByText("Founder")).toBeTruthy();
       expect(fake.calls.filter(([c]) => c === "saveProfileFn")).toEqual([]);
     });
 
@@ -609,7 +612,7 @@ describe("/account", () => {
       expect(fake.calls.filter(([c]) => c === "saveProfileFn")).toHaveLength(1);
       await waitFor(() => expect(status()).toBe("All changes saved"));
       expect(noSave()).toBe(true);
-      expect(screen.getByText("Owner")).toBeTruthy();
+      expect(within(screen.getByRole("region", { name: "Directory card" })).getByText("Owner")).toBeTruthy();
     });
 
     it("Save and Discard hand focus to the card's Edit button as their buttons leave, never to the page's body (TWCN-21, MEM-1)", async () => {
@@ -1460,7 +1463,7 @@ describe("/account", () => {
       fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Owner" } });
       fireEvent.click(button("Done editing directory card"));
       expect(screen.queryByLabelText(/^role/i)).toBeNull();
-      expect(screen.getByText("Owner")).toBeTruthy();
+      expect(within(screen.getByRole("region", { name: "Directory card" })).getByText("Owner")).toBeTruthy();
       expect(status()).toBe("Unsaved changes");
       expect(save()).toBeTruthy();
     });

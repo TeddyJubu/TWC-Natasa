@@ -114,7 +114,7 @@ function AccountPage() {
       >
         <ProfileEditorPage
           userId={user.id} email={user.email} profile={profile} avatar={avatar} logoUrl={profileState.data?.logoUrl} hoodList={hoodList}
-          applied={profileState.data?.hasApplication === true} waitingPhoto={profileState.data?.waitingPhoto}
+          applied={profileState.data?.hasApplication === true} appliedAt={profileState.data?.appliedAt} waitingPhoto={profileState.data?.waitingPhoto}
         >
           {refreshFailed}
         </ProfileEditorPage>
@@ -134,8 +134,8 @@ function RetryButton({ onRetry }: { onRetry: () => Promise<unknown> }) {
  * The page column. Edits collect in one draft over the saved profile; Save sends only the fields that changed
  * (edits go live at once, as before). Portrait, logo and headshot requests save on their own, as they always have.
  */
-function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, applied, waitingPhoto, children }: {
-  userId: string; email?: string; profile: Profile; avatar?: string; logoUrl?: string; hoodList: Neighborhood[]; applied: boolean; waitingPhoto?: string;
+function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, applied, appliedAt, waitingPhoto, children }: {
+  userId: string; email?: string; profile: Profile; avatar?: string; logoUrl?: string; hoodList: Neighborhood[]; applied: boolean; appliedAt?: string; waitingPhoto?: string;
   children: React.ReactNode;
 }) {
   const save = useSaveProfile(userId);
@@ -240,7 +240,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         <WhereCard editor={editor} userId={userId} hood={profile.neighborhood || null} approved={approved} avatar={avatar} hoodList={hoodList} />
         <DirectoryCard editor={editor} userId={userId} logoPath={profile.business_logo_url} logoUrl={logoUrl} hoodList={hoodList} />
         <WordsCard editor={editor} userId={userId} />
-        <MembershipCard profile={profile} applied={applied} />
+        <MembershipCard profile={profile} applied={applied} appliedAt={appliedAt} avatar={avatar} />
         <LexiconSection userId={userId} profile={profile} avatar={avatar} />
         {/* Before approval, one panel in place of the seven members' cards (owner's decision, 2026-12-16: "one panel"). */}
         {approved || admin ? (

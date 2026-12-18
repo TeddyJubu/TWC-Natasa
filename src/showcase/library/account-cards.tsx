@@ -27,10 +27,10 @@ const entry: Entry = {
         <WordsCard editor={editorFor(fresh)} userId="acct-fresh" />
         <WordsCard editor={editorFor(full, ["words"])} userId="acct-full" />
       </Stage>
-      <Stage title="Membership: approved with billing, waiting, declined" on="app" className="grid gap-8 lg:grid-cols-3">
+      <Stage title="Membership: approved with billing, waiting, not yet applied" on="app" className="grid gap-8 lg:grid-cols-3">
         <MembershipCard profile={full} applied />
-        <MembershipCard profile={pending} applied />
-        <MembershipCard profile={declined} applied />
+        <MembershipCard profile={pending} applied appliedAt="2026-12-16T15:04:00.000Z" />
+        <MembershipCard profile={{ ...pending, neighborhood: "" }} applied={false} />
       </Stage>
     </Seeded>
   ),
