@@ -74,16 +74,18 @@ function shown(db: DB, s: Stored): { entries: Entry[]; leads: Roster["leads"] } 
   return { entries, leads: Object.fromEntries(Object.entries(s.leads ?? {}).map(([con, name]) => [con, name && names.has(name) && !hidden.has(name) ? name : ""])) };
 }
 
-/** A name as an unkeyed entry is matched on: its first and last word, without case or accents. */
+/** A name as an unkeyed entry is matched on: its first and last word, without case or accents. Loose on purpose: a
+ *  namesake's account may hide her card (her `email` in the file settles it), but a middle name never un-hides one. */
 function nameKey(name: string): string {
   const words = name.normalize("NFKD").replace(/[^\p{L}\s]/gu, "").toLowerCase().trim().split(/\s+/);
   return `${words[0]} ${words.at(-1)}`;
 }
 
-/** The preview's extra entries: never keyed to an account, and no account in her name is unlisted or not approved. */
+/** The preview's extra entries: never keyed to an account, and no account in her name, the one she signed up with or
+ *  the one on her profile, is unlisted or not approved. */
 function unkeyed(db: DB, s: Stored): Entry[] {
-  const off = new Set((db.prepare(`select coalesce(nullif(p.full_name, ''), u.name) as name from "user" u join profiles p on p.id = u.id
-    where not (p.status = 'approved' and p.directory_visible = 1)`).all() as { name: string }[]).map((r) => nameKey(r.name)));
+  const off = new Set((db.prepare(`select u.name as account, p.full_name as profile from "user" u join profiles p on p.id = u.id
+    where not (p.status = 'approved' and p.directory_visible = 1)`).all() as { account: string; profile: string }[]).flatMap((r) => [nameKey(r.account), nameKey(r.profile)]));
   return (s.members ?? []).filter((m) => FILE.test(m.file) && m.email === undefined && !off.has(nameKey(m.name)));
 }
 

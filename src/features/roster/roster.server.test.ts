@@ -239,8 +239,14 @@ describe("an entry follows her account: approved and listed, or not shown", () =
       file();
       rename("Zoe M. Nokey");
       expect([names(null), serveRosterPhoto(db, null, PHOTO).status]).toEqual([[], 404]);
+      // The name she signed up with counts too, whatever her profile says since.
+      const signUp = (name: string) => db.prepare(`update "user" set name = ? where id = ?`).run(name, PENDING);
+      signUp("Zoë Nokey");
+      rename("Z. Married");
+      expect([names(null), serveRosterPhoto(db, null, PHOTO).status]).toEqual([[], 404]);
       set(PENDING, "approved", 1);
       expect(names(null)).toEqual(["Zoë Nokey"]);
+      signUp("N");
       set(PENDING, "pending", 0);
       rename("");
       file({ email: "" });
