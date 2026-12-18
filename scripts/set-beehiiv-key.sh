@@ -26,7 +26,7 @@ cp -p "$f" "$backup"
 umask 077
 tmp=$(mktemp /etc/twc-natasa/.app.env.XXXXXX)
 grep -vE '^BEEHIIV_(API_KEY|PUBLICATION_ID)=' "$f" > "$tmp" || true
-printf 'BEEHIIV_API_KEY=%s\nBEEHIIV_PUBLICATION_ID=%s\n' "$key" "$pub" >> "$tmp"
+printf '%s\n' "BEEHIIV_API_KEY=$key" "BEEHIIV_PUBLICATION_ID=$pub" >> "$tmp"
 chown root:www-data "$tmp"
 chmod 640 "$tmp"
 mv "$tmp" "$f"
