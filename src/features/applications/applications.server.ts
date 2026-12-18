@@ -70,10 +70,11 @@ const fact = (value: unknown): string | undefined => (typeof value === "string" 
 /**
  * Queues a mail telling every admin a new application is waiting: who applied, the facts to understand her at a
  * glance (constellation, neighborhood, plan, email, role, business, industry) and where to read the rest. Never a
- * dump of her answers (OPS-384 retired the legacy-key dump). The constellation colours the mail's ground. Never
+ * dump of her answers (OPS-384 retired the legacy-key dump). The constellation colours the mail's ground, and the
+ * `application-alert:<id>` topic lets account erasure and application removal drop every admin's outbox copy. Never
  * throws: the row is already stored.
  */
-export function alertApplication(db: DB, { fullName, email, neighborhood, answers }: Stored): void {
+export function alertApplication(db: DB, { id, fullName, email, neighborhood, answers }: Stored): void {
   const con = conOfApplication(answers.area, neighborhood);
   const plan = isAppliedPlan(answers.plan) ? planName(answers.plan) : undefined;
   const industry = Array.isArray(answers.industry) ? answers.industry.filter((v): v is string => typeof v === "string" && !!v.trim()).join(", ") : undefined;
@@ -88,7 +89,13 @@ export function alertApplication(db: DB, { fullName, email, neighborhood, answer
   ];
   const text = [`${oneLine(fullName)} has sent a membership application.`, "", ...facts, "",
     `Read it in the Applications card: ${appUrl()}/admin/applications`].join("\n");
-  if (!notifyAdmins(db, { kind: "admin.application", subject: oneLine(`New application: ${fullName}`), text, ...(con ? { constellation: con } : {}) })) console.warn("[application] stored, but no admin alert was queued");
+  if (!notifyAdmins(db, {
+    kind: "admin.application",
+    subject: oneLine(`New application: ${fullName}`),
+    text,
+    ...(id ? { topic: `application-alert:${id}` } : {}),
+    ...(con ? { constellation: con } : {}),
+  })) console.warn("[application] stored, but no admin alert was queued");
 }
 
 /**

@@ -65,6 +65,12 @@ describe("application-received alert", () => {
     expect(mail!.look).toEqual({ kind: "admin.application", constellation: "nb" });
     expect(mail!.text).not.toContain("private notes");
     expect(mail!.text).not.toContain("I bake bread for the block.");
+    const appId = (db.prepare("select id from applications where email = 'bea@x.test'").get() as { id: string }).id;
+    const topics = db.prepare("select recipient, topic from outbox where recipient like 'admin%' order by recipient").all() as { recipient: string; topic: string | null }[];
+    expect(topics.map((r) => ({ ...r }))).toEqual([
+      { recipient: "admin2@x.test", topic: `application-alert:${appId}` },
+      { recipient: "admin@x.test", topic: `application-alert:${appId}` },
+    ]);
   });
 
   it("names the constellation she applied through and colours the mail for it", async () => {
