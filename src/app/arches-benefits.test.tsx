@@ -85,6 +85,12 @@ describe("the arches' benefit lines", () => {
     for (const summary of document.querySelectorAll(".twc-arch summary")) expect(summary.querySelectorAll(".ui-disc--ring[aria-hidden]")).toHaveLength(1);
   });
 
+  it("opens its sentence below the line, never pulled up under it, so a tap meant to close it can't follow a link (Devin, #357)", () => {
+    const css = readFileSync("src/app/twc-sections.css", "utf8");
+    const rules = [...css.matchAll(/\.twc-arch details p \{([^}]*)\}/g)].map((m) => m[1]);
+    expect(rules.length).toBeGreaterThan(0);
+    for (const rule of rules) expect(rule).not.toMatch(/margin(-top)?:\s*-/);
+  });
   it("states no price in a sentence, and none of the prototype's claims the site doesn't keep", () => {
     for (const p of document.querySelectorAll(".twc-arch details p")) expect(p.textContent).not.toMatch(/\$|Google|non-refundable/i);
   });
