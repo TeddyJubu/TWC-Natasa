@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { currentDraw, DRAW_MS, stripMembers } from "@/app/canvas/strip";
 import { hoursOf, programCard, programRow } from "@/app/canvas/program";
 import type { CalEvent } from "@/features/cal/types";
 import type { RosterMember } from "@/features/roster/queries";
@@ -53,7 +54,7 @@ describe("/ (home): members come only from the roster", () => {
 
   it("an empty roster: no portraits; open seats only where a constellation isn't live, and no card row or placeholder lead on a live one", () => {
     const { container } = renderWithQueries(<Page />, withRoster({ members: [], leads: {} }));
-    expect(container.querySelector(".twc-strip")).toBeNull();
+    expect(container.querySelector(".twc-members .twc-pf-card")).toBeNull();
     expect(container.querySelectorAll(".sc-pick")).toHaveLength(0);
     const bands = bandsOf(container);
     for (const d of bands.slice(0, 2)) { // North Brooklyn and Western Queens are live
@@ -162,14 +163,43 @@ describe("/ (home): members come only from the roster", () => {
     expect(turns).toEqual([[1, 1], [1, 1], [1, 1], [0, 0], [0, 0]]);
   });
 
-  it("the member strip shows roster portraits with name and role · neighborhood, both areas in turn, and opens the directory once", () => {
-    const { container } = renderWithQueries(<Page />, withRoster(ROSTER));
-    const strip = screen.getByRole("heading", { name: "The women behind the collective", level: 2 }).closest("section")!;
-    const items = [...strip.querySelectorAll<HTMLLIElement>("li.twc-strip__item")];
-    expect(items.map((a) => a.textContent)).toEqual(["Ada ExamplePotter · Greenpoint", "Dee FixtureBaker · Astoria", "Bea SampleGreenpoint", "Cy PlaceholderFlorist · Williamsburg"]);
-    expect(within(strip).getAllByRole("link")).toHaveLength(1);
-    expect(within(strip).getByRole("link", { name: /Open the directory/ }).getAttribute("href")).toBe("/directory");
+  // Owner's request, 2026-12-19: the bands' own cards here too.
+  it("the members' section shows the bands' member card for each, in a row with arrows, over the directory link", () => {
+    const { container } = renderWithQueries(<Page />, [...withRoster(ROSTER), [["viewer"], { signedIn: false, member: false, admin: false }]]);
+    const section = screen.getByRole("heading", { name: "The women behind the collective", level: 2 }).closest("section")!;
+    const row = within(section).getByRole("region", { name: "Members of the collective" });
+    const cards = [...row.querySelectorAll(".twc-pf-card")];
+    expect(cards.map((c) => c.querySelector("img")!.getAttribute("alt")).sort()).toEqual(ROSTER.members.map((m) => m.name));
+    const ada = cards.find((c) => c.textContent!.startsWith("Ada"))!;
+    expect(ada.textContent).toMatch(/^AdaExample0\dPotterClay CoGreenpointLog in for more about Ada Example$/);
+    expect(row.querySelector("h1, h2, h3, h4")).toBeNull(); // the cards come before the section's heading
+    for (const name of ["Previous profiles", "Next profiles"]) expect(within(section).getByRole("button", { name })).toBeTruthy();
+    expect(within(section).getAllByRole("link", { name: /Open the directory/ }).map((a) => a.getAttribute("href"))).toEqual(["/directory"]);
     expect(container.textContent).not.toMatch(/demo/i);
+  });
+
+  it("draws eight members, both areas in turn, the same for everyone until the next four hours, and everybody in time", () => {
+    const many = [...Array.from({ length: 20 }, (_, i) => person(`Nb ${i}`, "Greenpoint", "NB")), ...Array.from({ length: 12 }, (_, i) => person(`Wq ${i}`, "Astoria", "WQ"))];
+    const names = (draw: number, from = many) => stripMembers(from, draw).map((m) => m.name);
+    const now = Math.floor(Date.UTC(2026, 11, 19, 9) / DRAW_MS);
+    expect(names(now)).toHaveLength(8);
+    expect(stripMembers(many, now).map((m) => m.constellation)).toEqual(["NB", "WQ", "NB", "WQ", "NB", "WQ", "NB", "WQ"]);
+    expect(new Set(names(now)).size).toBe(8);
+    expect(names(now)).toEqual(names(now));
+    const week = Array.from({ length: 42 }, (_, i) => names(now + i));
+    for (let i = 1; i < week.length; i++) expect([...week[i]].sort()).not.toEqual([...week[i - 1]].sort());
+    expect(new Set(week.flat()).size).toBe(many.length);
+
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 19, 8) });
+    try {
+      const first = currentDraw();
+      vi.setSystemTime(Date.UTC(2026, 11, 19, 11, 59));
+      expect(currentDraw()).toBe(first);
+      vi.setSystemTime(Date.UTC(2026, 11, 19, 12));
+      expect(currentDraw()).toBe(first + 1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("the strip leaves out the founder, who is named as North Brooklyn's lead", () => {
@@ -184,7 +214,7 @@ describe("/ (home): members come only from the roster", () => {
       renderWithQueries(<Page />, members ? withRoster({ members, leads: {} }) : undefined);
       const section = screen.getByRole("heading", { name: "The women behind the collective", level: 2 }).closest("section")!;
       expect(within(section).getAllByRole("img").map((i) => i.getAttribute("alt"))).toEqual(["Seven members of the Collective smiling together in a lounge"]);
-      expect(section.querySelector(".twc-strip")).toBeNull();
+      expect(section.querySelector(".twc-pf-card")).toBeNull();
       expect(section.textContent).not.toMatch(/Fay Founder/);
       expect(within(section).getByRole("link", { name: /Open the directory/ }).getAttribute("href")).toBe("/directory");
     });

@@ -1,0 +1,69 @@
+// The member card (canvas .pf-card) and the sliding row it sits in (.pslide), one of each for every place that shows
+// members: the constellation bands (Bands.tsx) and the home page's "The women behind the collective".
+import type { ReactNode, RefObject } from "react";
+import type { RosterMember } from "@/features/roster/queries";
+import { ArrowButton, Img, TextLink, useScrollEnds } from "@/ui";
+import { reduced } from "./reduced";
+
+/** The founding badge's mark: a star with three trails. */
+const ShootingStar = () => (
+  <svg viewBox="0 0 30 22" aria-hidden><path d="M20 1l2.2 5.2 5.6.5-4.2 3.7 1.3 5.5-4.9-2.9-4.8 2.9 1.2-5.5-4.2-3.7 5.6-.5z" fill="currentColor" />
+    <path d="M12.5 10.5L2 16M14 14.5L4.5 19.5M15.5 17.5L9 21" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+);
+
+/** One member, as the roster sends her. `H` is her name's element: a heading, or "p" where the cards come before their
+ *  section's own heading. `id` and `hl` tie a band's card to her star. */
+export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; no: number; H: "h2" | "h3" | "p"; id?: string; hl?: boolean; signedOut: boolean }) {
+  return (
+    <article data-m={id} className={`twc-pf-card${hl ? " is-hl" : ""}`}>
+      <H className="twc-pf-card__name">{breakFirst(m.name)}<sup>{String(no).padStart(2, "0")}</sup></H>
+      <figure className="twc-pf-card__ph">
+        <Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} />
+        {m.founding && <figcaption className="twc-pf-card__badge"><ShootingStar />Founding member</figcaption>}
+      </figure>
+      {m.role && <p className="twc-pf-card__job">{m.role}{m.business && <span>{m.business}</span>}</p>}
+      {m.line && <p className="twc-pf-card__desc">{m.line}</p>}
+      <div className="twc-pf-card__foot">
+        <span className="twc-pf-card__tag">{m.hood}</span>
+        {m.industry && <span className="twc-pf-card__ind">{m.industry}</span>}
+        {m.profile && <TextLink to="/members/$slug" params={{ slug: m.profile }} className="twc-hit" draggable={false}>View profile<span className="sr-only"> of {m.name}</span> <span aria-hidden>→</span></TextLink>}
+        {signedOut && <TextLink to="/auth" className="twc-hit twc-pf-card__login" draggable={false}>Log in for more<span className="sr-only"> about {m.name}</span></TextLink>}
+      </div>
+    </article>
+  );
+}
+
+/** A row of cards that slides: the arrows, a mouse's drag, touch and the keys. */
+export function ProfileSlider({ ref, label, arrows, children }: { ref: RefObject<HTMLDivElement | null>; label: string; arrows: boolean; children: ReactNode }) {
+  const ends = useScrollEnds(ref);
+  const turn = (way: 1 | -1) => ref.current?.scrollBy({ left: way * ref.current.clientWidth * 0.8, behavior: reduced() ? "auto" : "smooth" });
+  return (
+    <div className="twc-pf">
+      {arrows && <div className="twc-pf__head">
+        <ArrowButton dir="prev" label="Previous profiles" end={ends.start} onClick={() => turn(-1)} />
+        <ArrowButton dir="next" label="Next profiles" end={ends.end} onClick={() => turn(1)} />
+      </div>}
+      <div ref={ref} className="twc-pslide" tabIndex={0} role="region" aria-label={label} {...dragScroll}>{children}</div>
+    </div>
+  );
+}
+
+// The canvas sets a card's name on two lines: the first name, then the rest.
+const breakFirst = (name: string) => { const i = name.indexOf(" "); return i < 0 ? name : <>{name.slice(0, i)}<br />{name.slice(i + 1)}</>; };
+
+// Drag the profile slider with a mouse, as the canvas does (touch scrolls natively; the arrows and keys still work).
+const drag = { el: null as HTMLElement | null, x0: 0, s0: 0, moved: false };
+const dragScroll = {
+  onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    Object.assign(drag, { el: e.currentTarget, x0: e.clientX, s0: e.currentTarget.scrollLeft, moved: false });
+  },
+  onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+    const el = drag.el, dx = e.clientX - drag.x0;
+    if (!el) return;
+    if (!drag.moved && Math.abs(dx) > 4) { drag.moved = true; el.classList.add("is-drag"); }
+    if (drag.moved) el.scrollLeft = drag.s0 - dx;
+  },
+  onPointerUp: () => { drag.el?.classList.remove("is-drag"); drag.el = null; },
+  onPointerLeave: () => { drag.el?.classList.remove("is-drag"); drag.el = null; },
+};
