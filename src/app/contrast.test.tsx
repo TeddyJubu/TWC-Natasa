@@ -208,6 +208,12 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     expect(twc).not.toMatch(/\.twc-stamp--(olive|terracotta) \{[^}]*color: #fff;/);
   });
 
+  it("initials are ink on each of the avatar's nine fields", () => {
+    const fields = [...readFileSync(`${process.cwd()}/src/ui/avatar.css`, "utf8").matchAll(/--field: var\(--color-sb-([\w-]+)\)/g)].map((m) => m[1]!);
+    expect(fields).toHaveLength(9);
+    for (const f of fields) expect(contrast(sb.ink, sb[f]), f).toBeGreaterThanOrEqual(AA);
+  });
+
   it("links on any colour field are ink, since cobalt misses AA on several fields", () => {
     const sections = readFileSync(`${process.cwd()}/src/app/twc-sections.css`, "utf8");
     for (const f of ["sky", "band-purple", "sage", "tomato"]) expect(contrast(sb["blue-ink"], sb[f]), f).toBeLessThan(AA);

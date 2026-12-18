@@ -54,7 +54,9 @@
    layout shift (NEW-2). Without JavaScript MemberFrame keeps it. No page's main takes a height of its own. */
 .air:has(> .twc-footer) { display: flex; flex-direction: column; min-height: 100dvh; }
 .air:has(> .twc-footer) > main { flex: 1 0 auto; }
-@media (scripting: enabled) { .air-unsettled > .twc-footer { display: none; } }
+@media (scripting: enabled) { .air-unsettled > :is(.twc-dict, .twc-footer) { display: none; } }
+/* The Star dictionary, between the page and the footer, under the canvas's hairline ink rule. */
+.air > .twc-dict { border-top: 1px solid var(--bl-air-navy); }
 .air-wrap { max-width: 1200px; margin-inline: auto; padding: 0 16px 40px; }
 /* The canvas's page frame: a head (`twc-phd`) then sections (`.sec`), each under a full-width hairline ink rule. */
 .air-sec { border-top: 1px solid var(--bl-air-navy); padding: var(--twc-space-40) var(--twc-gut) var(--twc-space-60); }

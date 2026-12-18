@@ -23,12 +23,13 @@ import { MemberFrame } from "./MemberFrame";
 const css = (file: string) => readFileSync(resolve(process.cwd(), file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const at = (path: string) => window.history.replaceState(null, "", path);
 
-function shell(props: { page?: AirPage; declined?: boolean; leads?: boolean; admin?: boolean; name?: string; number?: number | null } = {}) {
-  const { page, declined, leads, admin = false, name = "Rosa Diaz", number = 12 } = props;
+function shell(props: { viewer?: object;  page?: AirPage; declined?: boolean; leads?: boolean; admin?: boolean; name?: string; number?: number | null } = {}) {
+  const { viewer, page, declined, leads, admin = false, name = "Rosa Diaz", number = 12 } = props;
   return renderWithQueries(
     <AirShell page={page} admin={admin} declined={declined} leads={leads} name={name} catalogueNumber={number}>
       <main id="main" tabIndex={-1}><section id="profile"><h2>Profile</h2></section></main>
     </AirShell>,
+    viewer ? [[["viewer"], viewer]] : [],
   );
 }
 const trigger = () => screen.getByRole("button", { name: /account menu/ });
@@ -429,5 +430,43 @@ describe("the stuck header's edge (ACC-17)", () => {
     const app = css("src/app/twc-app.css");
     expect(app).toMatch(/@media \(min-width: 1101px\) \{ \.air-top\[data-stuck\] \{ box-shadow: 0 1px 0 var\(--bl-air-navy\); \} \}/);
     expect(app).toMatch(/\.air-top-edge \{ position: absolute;/);
+  });
+});
+
+describe("the plans' link and her flag follow her tier (the Claude export's navLinks)", () => {
+  const seen = { signedIn: true, member: true, admin: false, declined: false };
+  const links = () => [...screen.getByRole("navigation", { name: "Members" }).querySelectorAll("a")].map((a) => a.textContent);
+  const flag = () => document.querySelector(".air-me .twc-flag")?.textContent;
+
+  it("a Member is offered Upgrade, a Business member and an admin see Membership, all to /membership", () => {
+    for (const [props, word, worn] of [
+      [{ viewer: seen }, "Upgrade", "Member"],
+      [{ viewer: { ...seen, business: true } }, "Membership", "Business"],
+      [{ viewer: { ...seen, admin: true }, admin: true }, "Membership", "Admin"],
+    ] as const) {
+      shell({ page: "/membership", ...props });
+      expect(links().at(-1)).toBe(word);
+      const link = screen.getByRole("link", { name: word, current: "page" });
+      expect(link.getAttribute("href")).toBe("/membership");
+      expect(flag()).toBe(worn);
+      cleanup();
+    }
+  });
+
+  it("is left out before approval, and nobody's tier is guessed before it is known", () => {
+    shell({ viewer: { ...seen, member: false }, number: null });
+    expect(links()).toEqual(["Feed", "Calendar", "My profile"]);
+    cleanup();
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    shell();
+    expect(links()).not.toContain("Upgrade");
+    expect(links()).not.toContain("Membership");
+    vi.unstubAllGlobals();
+  });
+
+  it("every member page ends on the Star dictionary, then the footer", () => {
+    shell({ viewer: seen });
+    const frame = document.querySelector(".air")!;
+    expect([...frame.children].slice(-2).map((el) => el.className)).toEqual(["twc-dict", "twc-footer"]);
   });
 });

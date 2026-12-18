@@ -1272,6 +1272,9 @@ describe("entitlements by tier", () => {
     }
     expect(viewer(as(Gu)).locked).toEqual({ directory: "Directory and chat rooms come with Member. Become a Member.", feedPosts: "News feed posts come with Member. Become a Member." });
     for (const who of [Me, Bu, A, Pe]) expect(viewer(as(who)).locked).toBeUndefined();
+    // What her flag and the member nav say: Business benefits (Nonprofit has them), only as a member.
+    for (const who of [Bu, Np]) expect(viewer(as(who)).business).toBe(true);
+    for (const who of [Me, Gu, Pe]) expect(viewer(as(who)).business).toBeUndefined();
   });
   it("the guest tier reads the feed but neither posts nor replies", () => {
     const p = createPost(as(Me), { kind: "update", body: "Hello from a member", photos: [] }).id;
