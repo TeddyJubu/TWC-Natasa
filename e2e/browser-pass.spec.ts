@@ -1,4 +1,4 @@
-// One headless-browser pass over the built server (audit O-16, A-55): the home page, /join, the events' month view and
+// One headless-browser pass over the built server (audit O-16, A-55): the home page, /join, the members' month view and
 // signing in to /account, each failing on a console error, an uncaught error or a Content Security Policy violation.
 // It also holds the computed-style checks the stylesheet tests can't make: the month grid's chip (C-7, A-45) and the
 // sticky header's height against the page's scroll-padding (C-8, A-46). It starts the build in dist/ itself (`bun run
@@ -175,7 +175,11 @@ test("/join draws with no console error or CSP violation", async ({ page }) => {
 
 test("the month view draws its chips at most two lines high in 11px type (C-7, CAL-02), with no console error or CSP violation", async ({ page }) => {
   const problems = await watch(page);
-  await open(page, `/events?view=calendar&month=${cal.month}`);
+  // /events is a program and a past list now; the month grid lives on the members' /calendar, signed in as the sign-in
+  // test is (an account not yet approved reads the public calendar there).
+  const answer = await page.context().request.post(`${server.origin}/api/auth/sign-in/email`, { headers: { origin: APP_ORIGIN }, data: { email: EMAIL, password: PASSWORD } });
+  expect(answer.ok(), await answer.text()).toBe(true);
+  await open(page, `/calendar?month=${cal.month}`);
   const chip = page.locator(".twc-cal .twc-e").first();
   await expect(chip).toBeVisible();
   const style = await chip.evaluate((el) => {
