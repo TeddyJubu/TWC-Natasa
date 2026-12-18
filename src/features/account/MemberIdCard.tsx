@@ -84,7 +84,7 @@ export function MemberIdCard({ facts }: { facts: IdFacts }) {
         {hoods.length > 0 && (
           <div className="mid-foot">
             <p className="mid-foot-head">Your place in the constellation</p>
-            <p className="mid-foot-hoods">{hoods.map((h, i) => <span key={h}>{h}{i < hoods.length - 1 && <> <span aria-hidden>•</span> </>}</span>)}</p>
+            <p className="mid-foot-hoods">{hoods.map((h, i) => <span key={h}>{h}{i < hoods.length - 1 && <>{"\u00a0"}<span aria-hidden>•</span> </>}</span>)}</p>
           </div>
         )}
       </div></div></div></div>
