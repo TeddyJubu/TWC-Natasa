@@ -1,5 +1,7 @@
-// The membership arches (the canvas's arches() drawing, with the client's Tiers spec's tiers, prices and words, 2026-12-07): three
-// tiers as arched colour fields on the stone shelf, priced yearly only (owner's decision, 2026-12-15). Prices come only from
+// The membership tiers (the client's Tiers spec's tiers, prices and words, 2026-12-07), drawn as the owner's Claude export of
+// 2026-12-18 draws its arches(): an ink section, then three cards side by side (stacked below 1100px), each a colour field with
+// the tier's name, its engraving and its kicker over a lighter field with the price, the benefits and the button. Priced
+// yearly only (owner's decision, 2026-12-15). Prices come only from
 // `src/features/membership/plans.ts`. Buttons as the spec's sign-up table (§6) words them: Guest's "Start free" is the
 // weekly letter's email-only signup on the same page (`Letter`, #letter; every page that draws the arches draws the letter),
 // "Become a Member" and "Go Business" open the join flow with that plan chosen. The
@@ -17,10 +19,10 @@ import { ButtonAnchor, Disclosure } from "@/ui";
 
 /** A benefit's line, and the sentence it opens onto. */
 type Benefit = [line: string, sentence: React.ReactNode];
-type Tier = { n: string; field: string; k: string; p: string; s: string; f: Benefit[]; cta: string; plan?: "member" | "business"; feat?: boolean };
+type Tier = { n: string; tone: string; k: string; p: string; s: string; f: Benefit[]; cta: string; plan?: "member" | "business"; feat?: boolean };
 
 const TIERS: Tier[] = [
-  { n: "Guest", field: "twc-arch--white", k: "Curious? Start here", p: "Free", s: "always free", cta: "Start free",
+  { n: "Guest", tone: "twc-arch--guest", k: "Curious? Start here", p: "Free", s: "always free", cta: "Start free",
     f: [
       ["Newsletter and public calendar", <>Every Thursday, <a href="#letter">the letter</a> brings member stories, local finds and opportunities to your inbox, and <Link to="/events">the calendar</Link> has every public event.</>],
       ["Basic profile: name, photo, business", <>Your name, photo and business are on a card members can find; <Link to="/account">your account</Link> is where you set them.</>],
@@ -28,7 +30,7 @@ const TIERS: Tier[] = [
       ["Workshops and panels at guest price", <>Buy a ticket at the guest price to <Link to="/events">any panel or workshop</Link> that is open to guests.</>],
       [`Headshot at 67 West, ${usd(PRICE.headshot)}`, <>Book a professional headshot at 67 West St, Greenpoint, or on a constellation photo day: <Link to="/contact">ask us</Link> for a session.</>],
     ] },
-  { n: "Member", field: "twc-arch--blush", k: "Your constellation", p: usd(PRICE.member.year),
+  { n: "Member", tone: "twc-arch--member", k: "Your constellation", p: usd(PRICE.member.year),
     s: "per year", cta: "Become a Member", plan: "member",
     f: [
       ["Full profile and card in the directory", <>Your work, links and specialty on a full profile, with a card other members can find: <Link to="/account">fill in your profile</Link> and choose what they see.</>],
@@ -43,7 +45,7 @@ const TIERS: Tier[] = [
       ["Member perks and selling in the Market", <>A place to sell your work, swap or give things away: <Link to="/account" hash="market">your market</Link>, on your profile for other members to see.</>],
       ["Bring a guest to a Coffee Connection or Happy Hour", <><Link to="/calendar">Invite a friend</Link> to her first Coffee Connection or Happy Hour, free with an RSVP: log in, open the event and send her the invitation from its page.</>],
     ] },
-  { n: "Business", field: "twc-arch--cobalt", k: "The whole city", p: usd(PRICE.business.year), s: "per year",
+  { n: "Business", tone: "twc-arch--business", k: "The whole city", p: usd(PRICE.business.year), s: "per year",
     cta: "Go Business", plan: "business", feat: true,
     f: [
       ["Everything in Member, in every constellation", <>Join the socials and Zooms of all five constellations, not just your own: <Link to="/events">see what’s on</Link>.</>],
@@ -76,16 +78,21 @@ export function Arches({ heading: H = "h2" }: { heading?: "h1" | "h2" } = {}) {
       </div>
       <div className="twc-arch-row">
         {TIERS.map((t) => (
-          <div key={t.n} className={cn("twc-arch", t.field)}>
-            {t.feat && <span className="twc-arch__badge">Most promotion</span>}
-            <T className="twc-arch__title">{t.n}</T>
-            <span className="twc-arch__k">{t.k}</span>
-            <p className="twc-arch__amt">{t.p}</p>
-            <p className="twc-arch__per">{t.s}</p>
-            <ul>{t.f.map(([line, sentence]) => <li key={line}><Disclosure look="line" label={line}><p>{sentence}</p></Disclosure></li>)}</ul>
-            {t.plan
-              ? <JoinButton plan={t.plan} variant={t.feat ? "on-cobalt" : "outline"} arrow={false}>{t.cta}</JoinButton>
-              : <ButtonAnchor href="#letter" variant="outline">{t.cta}</ButtonAnchor>}
+          <div key={t.n} className={cn("twc-arch", t.tone)}>
+            <div className="twc-arch__top">
+              <T className="twc-arch__title">{t.n}</T>
+              <span className="twc-arch__icon" aria-hidden />
+              <span className="twc-arch__k">{t.k}</span>
+              {t.feat && <span className="twc-arch__badge">Most promotion</span>}
+            </div>
+            <div className="twc-arch__body">
+              <p className="twc-arch__amt">{t.p}</p>
+              <p className="twc-arch__per">{t.s}</p>
+              <ul>{t.f.map(([line, sentence]) => <li key={line}><Disclosure look="ring" label={line}><p>{sentence}</p></Disclosure></li>)}</ul>
+              {t.plan
+                ? <JoinButton plan={t.plan} variant={t.feat ? undefined : "outline"} arrow={false}>{t.cta}</JoinButton>
+                : <ButtonAnchor href="#letter" variant="outline">{t.cta}</ButtonAnchor>}
+            </div>
           </div>
         ))}
       </div>

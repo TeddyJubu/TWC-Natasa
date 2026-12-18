@@ -91,6 +91,7 @@
 .twc-c-ink .twc-inlink { color: var(--color-sb-paper); }
 /* The one dark field: ink ground, paper text */
 .twc-c-ink { background: var(--color-sb-ink); color: var(--color-sb-paper); }
+.twc-c-cobalt { background: var(--color-sb-cobalt); color: var(--color-sb-paper); }
 
 /* ---- Inline headline + tiles (canvas .twc-inline, .twc-grid6, .twc-tile) ---- */
 .twc-inline { margin: 0; padding: var(--twc-space-120) var(--twc-gut) var(--twc-space-60); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); text-align: center; text-transform: uppercase; font: 800 clamp(2.2rem, 4.8vw, 4.6rem)/1.16 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
@@ -195,37 +196,41 @@
 @media (max-width: 640px) { .twc-letter { padding-block: var(--twc-space-40); } :is(.twc-letter__card, .twc-spotcard) .twc-card__title { font-size: min(46px, 13vw); } .twc-spotcard__in { padding: 24px 20px; } } /* two lines at 320px, never "The" alone */
 }
 
-/* ---- Membership arches (canvas .twc-arches, src/app/canvas/Arches.tsx): four arched tiers on the stone shelf ---- */
+/* ---- Membership tiers (src/app/canvas/Arches.tsx), as the owner's Claude export of 2026-12-18 draws its arches(): an ink
+   section, three cards side by side (stacked below 1100px). A card's top field (290px: the name, its engraving, its kicker
+   and badge) over a lighter field with the price, the benefits and the button. Ink words on every field but cobalt's. ---- */
 @layer components {
-.twc-arches { padding: var(--twc-space-60) var(--twc-gut) 0; background: var(--color-sb-cream); border-top: var(--twc-border-hairline) solid var(--color-sb-stone-rule); color: var(--color-sb-ink); }
-.twc-arches__head { margin-bottom: var(--twc-space-60); grid-template-columns: 1fr auto; } /* the canvas's .shead.wide stacks only on phones */
+.twc-arches { padding: var(--twc-space-60) var(--twc-gut) 0; background: var(--color-sb-ink); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); color: var(--color-sb-ground); }
+.twc-arches__head { margin-bottom: var(--twc-space-60); grid-template-columns: 1fr auto; }
+.twc-arches__head :is(.twc-eyebrow, .twc-lede) { color: var(--color-sb-ground); }
 .twc-arches__bill { text-align: right; }
-@media (max-width: 720px) { .twc-arches__head { grid-template-columns: 1fr; } .twc-arches__bill { text-align: left; } }
-.twc-arch-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 46px; padding: 0 20px; border-bottom: var(--twc-border-shelf) solid var(--color-sb-stone-shelf); }
-.twc-arch { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; min-height: 640px; padding: 190px 30px 40px; border-radius: var(--twc-radius-pill) var(--twc-radius-pill) 0 0; text-align: center; color: var(--color-sb-ink); box-shadow: inset 0 0 0 10px rgb(255 255 255 / 0.35), 0 0 0 1px #c2cbd6; }
-.twc-arch--white { background: var(--color-sb-paper); } .twc-arch--blush { background: var(--color-sb-blush); }
-.twc-arch--butter { background: var(--color-sb-butter); }
-.twc-arch--cobalt { background: var(--color-sb-cobalt); color: var(--color-sb-paper); }
-.twc-arch__title { position: absolute; top: 92px; left: 0; right: 0; margin: 0; font: italic 400 60px/1 var(--font-serif); letter-spacing: -0.01em; }
-.twc-arch__badge { position: absolute; top: 44px; left: 50%; translate: -50% 0; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
-.twc-arch__k { font-size: 12px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; }
-.twc-arch__amt { margin: 18px 0 4px; font: 400 92px/0.9 var(--font-serif); letter-spacing: -0.02em; }
-.twc-arch__per { margin: 0; font: italic 400 20px var(--font-serif); }
-.twc-arch ul { width: 100%; margin: 20px 0 30px; padding: 0; list-style: none; font-size: 14px; line-height: 1.35; }
-/* A benefit: a ruled line that opens onto its sentence. Everything in it takes the arch's own text colour, rings too. */
-.twc-arch li + li { border-top: var(--twc-border-hairline) solid color-mix(in srgb, currentColor 28%, transparent); }
-.twc-arch details p { margin: 0; padding: 2px 0 14px; line-height: 1.45; text-wrap: pretty; }
+@media (max-width: 1100px) { .twc-arches__head { grid-template-columns: 1fr; } .twc-arches__bill { text-align: left; } }
+.twc-arch-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding-bottom: var(--twc-space-60); }
+.twc-arch { --tier-top: var(--color-sb-tier-peri); --tier-bot: var(--color-sb-paper); --tier-split: 290px; display: flex; flex-direction: column; min-height: 640px; text-align: left; color: var(--color-sb-ink); }
+.twc-arch--member { --tier-top: var(--color-sb-tier-pink); --tier-bot: var(--color-sb-tier-blush); }
+.twc-arch--business { --tier-top: var(--color-sb-cobalt); --tier-bot: var(--color-sb-tier-mint); }
+.twc-arch__top { position: relative; box-sizing: border-box; height: var(--tier-split); padding: 22px; background: var(--tier-top); }
+.twc-arch--business .twc-arch__top { color: var(--color-sb-paper); }
+.twc-arch__title { margin: 0; font: 500 clamp(46px, 4.4vw, 72px)/0.9 var(--font-sans); font-stretch: 100%; letter-spacing: -0.045em; }
+/* Its engraving: the picture's shape, filled with the field's words' colour */
+.twc-arch__icon { display: block; width: 110px; height: 96px; margin-top: 20px; background: currentColor; -webkit-mask: url("../assets/illustrations/membership/icon-rays.webp") left center / contain no-repeat; mask: url("../assets/illustrations/membership/icon-rays.webp") left center / contain no-repeat; }
+.twc-arch--member .twc-arch__icon { width: 124px; height: 126px; margin-top: 14px; -webkit-mask-image: url("../assets/illustrations/membership/icon-starburst.webp"); mask-image: url("../assets/illustrations/membership/icon-starburst.webp"); }
+.twc-arch--business .twc-arch__icon { width: 120px; height: 128px; margin-top: 14px; -webkit-mask-image: url("../assets/illustrations/membership/icon-crowned.webp"); mask-image: url("../assets/illustrations/membership/icon-crowned.webp"); }
+.twc-arch__k { position: absolute; left: 22px; top: calc(var(--tier-split) - 26px); font: 600 11px/1.45 var(--font-sans); letter-spacing: 0.16em; text-transform: uppercase; }
+.twc-arch__badge { position: absolute; right: 22px; top: calc(var(--tier-split) - 32px); padding: 4px 8px; background: var(--color-sb-paper); color: var(--color-sb-cobalt); font: 500 11px/1 var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.twc-arch__body { display: flex; flex: 1; flex-direction: column; padding: 0 22px 30px; background: var(--tier-bot); }
+.twc-arch__amt { margin: 26px 0 2px; font: 500 clamp(56px, 5vw, 84px)/0.9 var(--font-sans); font-stretch: 100%; letter-spacing: -0.05em; }
+.twc-arch__per { margin: 0; font: 400 13px var(--font-sans); }
+.twc-arch ul { margin: 22px 0; padding: 0; list-style: none; border-top: var(--twc-border-hairline) solid currentColor; }
+/* A benefit: a ruled line that opens onto its sentence (Disclosure look="ring"), in the card's own ink. */
+.twc-arch li { border-bottom: var(--twc-border-hairline) solid color-mix(in srgb, var(--color-sb-ink) 18%, transparent); }
+.twc-arch details p { margin: 0 18px 9px 28px; font-size: 12.5px; line-height: 1.4; color: color-mix(in srgb, var(--color-sb-ink) 80%, transparent); text-wrap: pretty; }
 .twc-arch details a { color: inherit; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .twc-arch details a:hover { text-decoration-thickness: 2px; }
 .twc-arch details a:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 2px; }
-.twc-arch .twc-btn { margin-top: auto; }
-/* Pill on the cobalt arch (canvas .twc-pill.on-cobalt.is-solid): white with cobalt words */
-@media (max-width: 1100px) { .twc-arch-row { gap: 24px; padding: 0; } }
-@media (max-width: 900px) { .twc-arch-row { grid-template-columns: 1fr; border-bottom: 0; } } /* stacked, only the last would stand on the shelf */
-@media (max-width: 600px) {
-  .twc-arch summary { position: relative; padding-inline: 26px; text-wrap: balance; }
-  .twc-arch .ui-disc { position: absolute; top: 50%; right: 4px; margin: -5px 0 0; } /* one column of +, not trailing each wrapped line */
-}
+.twc-arch .twc-btn { align-self: stretch; margin-top: auto; }
+@media (max-width: 1100px) { .twc-arch-row { grid-template-columns: minmax(0, 1fr); } .twc-arch { min-height: 0; } }
+/* No negative top margin: a benefit that opens on a link would pull it under the summary, and a tap meant to close it would follow the link. */
 }
 
 /* ---- A band's member cards (canvas .pf / .pslide / .pf-card, Bands.tsx): a sliding row under the chart ---- */
