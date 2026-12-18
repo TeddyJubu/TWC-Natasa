@@ -22,11 +22,15 @@ const entry: Entry = {
           <Disclosure key={q} look="faq" name="demo-faq" open={i === 0} lead={<span className="twc-index">0{i + 1}</span>} label={q}><p className="pb-6 max-w-[60ch]">Women who run a business, or are about to, in the five boroughs. Come to a coffee first and see.</p></Disclosure>
         ))}
       </Stage>
-      <Stage title='look="line" · a tier’s benefits'>
-        <div className="w-72 text-center text-[13px]"><Disclosure look="line" label="Member price on workshops and panels"><p className="pb-3">Pay the member price, and pitch us a topic of your own.</p></Disclosure><Disclosure look="line" label="Unlimited news feed posts" open><p className="pb-3">Post as often as you like.</p></Disclosure></div>
+      <Stage title='look="ring" · a tier’s benefits, its list drawing the rules'>
+        <ul className="w-80 list-none border-t border-sb-ink p-0">
+          {[["Member price on workshops and panels", "Pay the member price, and pitch us a topic of your own.", false], ["Unlimited news feed posts, and a line long enough to wrap", "Post as often as you like.", true]].map(([label, words, open]) => (
+            <li key={String(label)} className="border-b border-sb-ink/20"><Disclosure look="ring" label={label} open={!!open}><p className="pb-2 pl-7 text-[12.5px]">{words}</p></Disclosure></li>
+          ))}
+        </ul>
       </Stage>
-      <Stage title='look="line" on cobalt: its ring takes the words’ colour' on="cobalt">
-        <div className="w-72 text-center text-[13px] text-sb-paper"><Disclosure look="line" label="Citywide directory search"><p className="pb-3">Find any member, in every constellation.</p></Disclosure></div>
+      <Stage title='look="line" · one centred line'>
+        <div className="w-72 text-center text-[13px]"><Disclosure look="line" label="Her facts"><p className="pb-3">Name, work and where.</p></Disclosure><Disclosure look="line" label="Her answers" open><p className="pb-3">What she wrote.</p></Disclosure></div>
       </Stage>
       <Stage title='look="tray" · in an admin card' on="app">
         <State name="closed" className="w-72"><Disclosure className="w-full" label="Message"><p className="px-3.5 pb-3">I would love to host a coffee.</p></Disclosure></State>

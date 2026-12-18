@@ -47,7 +47,7 @@ const entry: Entry = {
         <State name="full" className="max-w-full"><CounterDemo start={"I run a small studio in Greenpoint and host dinner"} max={50} /></State>
       </Stage>
       {(["ink", "cobalt"] as const).map((on) => (
-        <Stage key={on} title={`On ${on}`} on={on} className={on === "ink" ? "twc-c-ink" : "twc-arch--cobalt"}>
+        <Stage key={on} title={`On ${on}`} on={on} className={on === "ink" ? "twc-c-ink" : "twc-c-cobalt"}>
           <State name="field" className={box}><Field label="Email" hint="Once a week." optional className="w-full"><Input placeholder="name@example.com" /></Field></State>
           <State name="error" className={box}><Field label="Email" error="Add your email." announce={false} className="w-full"><Input /></Field></State>
           <State name="select" className={box}><Field label="Area" className="w-full"><Select defaultValue=""><option value="">Choose one</option><option value="queens">Queens</option></Select></Field></State>

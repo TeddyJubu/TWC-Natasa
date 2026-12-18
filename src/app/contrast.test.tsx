@@ -189,7 +189,7 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
   // cobalt (links, Join) on paper, stone and as a fill under white.
   const fields = ["tomato", "sky", "blush", "butter", "lime", "khaki", "slate", "sage", "lilac", "grey",
     "band-lime", "band-purple", "band-red", "band-butter", "band-grey", "card-ground",
-    "ev-green", "ev-mint", "ev-sea", "ev-peri", "ev-sky", "ev-violet", "gold"];
+    "ev-green", "ev-mint", "ev-sea", "ev-peri", "ev-sky", "ev-violet", "gold", "tier-peri", "tier-pink", "tier-blush", "tier-mint"];
   const pairs: [string, string][] = [
     ...fields.map((bg) => ["ink", bg] as [string, string]),
     ["muted", "paper"], ["muted", "cream"], ["blue-ink", "paper"], ["blue-ink", "cream"],
@@ -367,27 +367,44 @@ describe("focus rings", () => {
     expect(contrast(sb.ink, sb.ink)).toBeLessThan(RING); // what it had: ink on ink
   });
 
-  it("Join on the cobalt arch takes a paper ring, since ink on cobalt is 2.1:1", () => {
-    expect(sections).toMatch(/\.twc-arch--cobalt \{[^}]*background: var\(--color-sb-cobalt\);/);
+  it("a button on cobalt takes a paper ring, since ink on cobalt is 2.1:1", () => {
+    expect(sections).toMatch(/\.twc-c-cobalt \{[^}]*background: var\(--color-sb-cobalt\);/);
     const button = read("ui/button.css");
     expect(button).toMatch(/\.twc-btn--on-cobalt \{[^}]*--ui-focus: var\(--color-sb-paper\);/);
     expect(button).toMatch(/\.twc-btn--paper \{[^}]*--ui-focus: var\(--color-sb-paper\);/); // drawn on ink fields
     expect(button).toMatch(/:focus-visible \{ outline: 2px solid var\(--ui-focus\);/);
+    expect(read("ui/field.css")).toMatch(/:is\([^)]*\.twc-c-cobalt[^)]*\) \{[^}]*--ui-focus: var\(--color-sb-paper\);/);
     expect(contrast(sb.ink, sb.cobalt)).toBeLessThan(RING);
     expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(RING);
   });
 
-  it("a benefit line, its sentence, its links and its ring take the arch's own text colour, AA on all four", () => {
-    for (const sel of [String.raw`\.twc-arch`, String.raw`\.twc-arch--cobalt`]) expect(sections).toMatch(new RegExp(String.raw`(?:^|\n)${sel} \{[^}]*(?<!-)color: var\(--color-sb-(?:ink|paper)\);`));
+  // The membership tiers (the owner's Claude export, 2026-12-18): an ink section, each card a colour field over a lighter one.
+  it("the tiers' words: the head on ink, ink on every field but cobalt's, white on cobalt, the badge cobalt on white", () => {
+    expect(sections).toMatch(/\.twc-arches \{[^}]*background: var\(--color-sb-ink\);[^}]*color: var\(--color-sb-ground\);/);
+    expect(sections).toMatch(/\.twc-arches__head :is\(\.twc-eyebrow, \.twc-lede\) \{ color: var\(--color-sb-ground\); \}/);
+    expect(contrast(sb.ground, sb.ink)).toBeGreaterThanOrEqual(AA);
+    expect(sections).toMatch(/\.twc-arch \{[^}]*--tier-top: var\(--color-sb-tier-peri\); --tier-bot: var\(--color-sb-paper\);[^}]*(?<!-)color: var\(--color-sb-ink\);/);
+    expect(sections).toMatch(/\.twc-arch--member \{ --tier-top: var\(--color-sb-tier-pink\); --tier-bot: var\(--color-sb-tier-blush\); \}/);
+    expect(sections).toMatch(/\.twc-arch--business \{ --tier-top: var\(--color-sb-cobalt\); --tier-bot: var\(--color-sb-tier-mint\); \}/);
+    expect(sections).toMatch(/\.twc-arch--business \.twc-arch__top \{ color: var\(--color-sb-paper\); \}/);
+    for (const field of ["tier-peri", "paper", "tier-pink", "tier-blush", "tier-mint"]) expect(contrast(sb.ink, sb[field]), field).toBeGreaterThanOrEqual(AA);
+    expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(AA);
+    expect(sections).toMatch(/\.twc-arch__badge \{[^}]*background: var\(--color-sb-paper\); color: var\(--color-sb-cobalt\);/);
+    expect(contrast(sb.cobalt, sb.paper)).toBeGreaterThanOrEqual(AA);
+  });
+
+  it("a benefit line, its sentence (ink at 80%), its links and its ring are ink on the price fields, AA on all three", () => {
+    expect(sections).toMatch(/\.twc-arch details p \{[^}]*color: color-mix\(in srgb, var\(--color-sb-ink\) 80%, transparent\);/);
     expect(sections).toMatch(/\.twc-arch details a \{ color: inherit;[^}]*text-decoration: underline;/);
     expect(sections).toMatch(/\.twc-arch details a:focus-visible \{ outline: 2px solid currentColor;/);
-    // The line disclosure's ring is the one --ui-focus: ink on the light arches, paper on cobalt (field.css's dark grounds).
+    for (const field of ["paper", "tier-blush", "tier-mint"]) {
+      expect(contrast(blend(sb.ink, sb[field], 0.8), sb[field]), field).toBeGreaterThanOrEqual(AA);
+      expect(contrast(sb.ink, sb[field]), field).toBeGreaterThanOrEqual(RING); // the summary's ink ring
+    }
+    // The ring disclosure's focus ring is the one --ui-focus, ink here.
     const disclosure = read("ui/disclosure.css");
     expect(disclosure).toMatch(/\.ui-details > summary:focus-visible \{ outline: 2px solid var\(--ui-focus\);/);
-    expect(disclosure).not.toMatch(/\.ui-details--line > summary:focus-visible[^{]*\{[^}]*outline(?:-color)?:/);
-    expect(read("ui/field.css")).toMatch(/:is\([^)]*\.twc-arch--cobalt[^)]*\) \{[^}]*--ui-focus: var\(--color-sb-paper\);/);
-    for (const field of ["paper", "blush", "butter"] as const) expect(contrast(sb.ink, sb[field]), field).toBeGreaterThanOrEqual(AA);
-    expect(contrast(sb.paper, sb.cobalt)).toBeGreaterThanOrEqual(AA);
+    expect(disclosure).not.toMatch(/\.ui-details--ring > summary:focus-visible[^{]*\{[^}]*outline(?:-color)?:/);
   });
 
   // Audit A-49, owner's answer to question 26: nothing on the directory map takes focus (the select and the cards are

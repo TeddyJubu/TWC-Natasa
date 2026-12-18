@@ -89,6 +89,12 @@
   --color-sb-ev-peri: #d3dcf8;
   --color-sb-ev-sky: #cfe6f7;
   --color-sb-ev-violet: #8b7fd9;
+  /* The membership tiers' fields (the owner's Claude export, 2026-12-18): Guest's periwinkle and Member's pink over their
+     price fields (white, light pink); Business is cobalt over mint. Ink words on each, white on cobalt. */
+  --color-sb-tier-peri: #cdd6ff;
+  --color-sb-tier-pink: #ec4a92;
+  --color-sb-tier-blush: #f6c6dc;
+  --color-sb-tier-mint: #bdf0cd;
 }
 
 html:has(.sb-home) { scroll-behavior: smooth; }
