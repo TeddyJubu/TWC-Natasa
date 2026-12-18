@@ -75,14 +75,9 @@
   .twc-pf-card__job span { font-size: 12px; }
 }
 
-/* The members (canvas .twc-members): eight portraits, then "The women behind the / collective"; with nobody to show, the words, then the prototype's group photo */
+/* The members (canvas .twc-members): eight of the bands' member cards, then "The women behind the / collective"; with nobody to show, the words, then the prototype's group photo */
 .twc-members { padding: var(--twc-space-90) var(--twc-gut) 70px; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
-.twc-strip { display: grid; grid-template-columns: repeat(8, 1fr); align-items: start; margin: 0; padding: 0; list-style: none; }
-.twc-strip__item { display: block; min-width: 0; }
-.twc-strip__ph { aspect-ratio: 4 / 5; width: 100%; }
-.twc-strip__ph > img { object-position: 50% 22%; }
-.twc-strip__n { margin: 10px 0 0; font-size: 12px; }
-.twc-strip__who { display: block; margin: 0; padding-right: 12px; font-size: 12px; line-height: 1.3; color: var(--color-sb-muted); }
+.twc-members .twc-pf-card { background: var(--color-sb-paper); } /* white, as on a band's sheet */
 .twc-members__words { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--twc-space-24); margin-top: var(--twc-space-60); }
 .twc-members__title { margin: 0; font: inherit; }
 .twc-members__stagger { display: block; font: 400 30px/1.15 var(--font-serif); }
@@ -90,12 +85,10 @@
 .twc-members__aside { margin: 0; padding-bottom: var(--twc-space-22); text-align: right; font: 400 20px/1.2 var(--font-serif); }
 .twc-members__aside a { display: inline-block; margin-top: 12px; color: inherit; font: 600 14px var(--font-sans); text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 1100px) {
-  .twc-strip { grid-template-columns: repeat(4, 1fr); row-gap: var(--twc-space-24); }
   .twc-members__words { grid-template-columns: 1fr; }
   .twc-members__aside { text-align: left; }
 }
 @media (max-width: 600px) {
-  .twc-strip { grid-template-columns: repeat(2, 1fr); }
   /* "collective" and its aside stay inside the screen (they ran 14px past it at 390px) */
   .twc-members__giant { font-size: 18vw; }
   .twc-members__words { min-width: 0; }

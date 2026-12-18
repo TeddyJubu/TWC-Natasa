@@ -13,7 +13,9 @@ import { rosterQuery, type RosterMember } from "@/features/roster/queries";
 import { JoinButton } from "@/app/layout/twc";
 import { StarChart } from "@/app/StarChart";
 import { CONSTELLATIONS } from "./constellations";
-import { ArrowButton, ButtonLink, DisclosureMark, Img, TextLink, useScrollEnds } from "@/ui";
+import { ProfileCard, ProfileSlider } from "./ProfileCards";
+import { reduced } from "./reduced";
+import { ButtonLink, DisclosureMark } from "@/ui";
 
 type Con = (typeof CONSTELLATIONS)[number];
 /** Each band's join-form area: "Join <constellation>" opens the join flow with it already chosen (Tiers spec §6). */
@@ -33,8 +35,6 @@ export function Bands({ cardHeading = "h3" }: { cardHeading?: "h2" | "h3" }) {
     </div>
   );
 }
-
-const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // One clock for a band's motion: the sheet's CSS (--band-dur, --band-ease in twc-sections.css) and the page's glide.
 const OPEN_MS = 760, CLOSE_MS = 560;
@@ -118,18 +118,11 @@ function useBandFocus() {
   };
 }
 
-/** The founding badge's mark: a star with three trails. */
-const ShootingStar = () => (
-  <svg viewBox="0 0 30 22" aria-hidden><path d="M20 1l2.2 5.2 5.6.5-4.2 3.7 1.3 5.5-4.9-2.9-4.8 2.9 1.2-5.5-4.2-3.7 5.6-.5z" fill="currentColor" />
-    <path d="M12.5 10.5L2 16M14 14.5L4.5 19.5M15.5 17.5L9 21" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
-);
-
 /** One constellation (canvas bands()): a native <details> folder whose sheet holds the words, the star chart and the
  *  sliding profile cards; a member's spark and card light up together (data-m), and a spark shows her card. */
 function Band({ c, no, lead, members, H, focus, signedOut }: { c: Con; no: number; H: "h2" | "h3"; lead?: string; members: RosterMember[]; focus: ReturnType<typeof useBandFocus>; signedOut: boolean }) {
   const [hl, setHl] = useState<string | null>(null);
   const slider = useRef<HTMLDivElement>(null);
-  const ends = useScrollEnds(slider);
   const ids = members.map((_, i) => `${c.short.toLowerCase()}-${String(i + 1).padStart(2, "0")}`);
   const behavior = (): ScrollBehavior => (reduced() ? "auto" : "smooth");
   // A star shows her card: the slider turns to it and the page brings it into view (it sits below the chart).
@@ -167,46 +160,26 @@ function Band({ c, no, lead, members, H, focus, signedOut }: { c: Con; no: numbe
           <StarChart id={c.short} name={c.name} hoods={c.hoods} live={c.live} hl={hl} onPick={show} seatNote={c.seat?.role === "Ambassador" ? "ambassador wanted" : undefined}
             members={members.map((m, i) => ({ id: ids[i], name: m.name, hood: m.hood, job: [m.role, m.business].filter(Boolean).join(" · "), card: true }))} />
         </div>
-        {cards > 0 && <div className="twc-pf">
-          {cards > 1 && <div className="twc-pf__head">
-            <ArrowButton dir="prev" label="Previous profiles" end={ends.start} onClick={() => slider.current?.scrollBy({ left: -slider.current.clientWidth * 0.8, behavior: behavior() })} />
-            <ArrowButton dir="next" label="Next profiles" end={ends.end} onClick={() => slider.current?.scrollBy({ left: slider.current.clientWidth * 0.8, behavior: behavior() })} />
-          </div>}
-          <div ref={slider} className="twc-pslide" tabIndex={0} role="region" aria-label={`${c.name} member profiles`} {...dragScroll}>
-            {members.map((m, i) => (
-              <article key={ids[i]} data-m={ids[i]} className={`twc-pf-card${hl === ids[i] ? " is-hl" : ""}`}>
-                <H className="twc-pf-card__name">{breakFirst(m.name)}<sup>{String(i + 1).padStart(2, "0")}</sup></H>
-                <figure className="twc-pf-card__ph">
-                  <Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} />
-                  {m.founding && <figcaption className="twc-pf-card__badge"><ShootingStar />Founding member</figcaption>}
-                </figure>
-                {m.role && <p className="twc-pf-card__job">{m.role}{m.business && <span>{m.business}</span>}</p>}
-                {m.line && <p className="twc-pf-card__desc">{m.line}</p>}
-                <div className="twc-pf-card__foot">
-                  <span className="twc-pf-card__tag">{m.hood}</span>
-                  {m.industry && <span className="twc-pf-card__ind">{m.industry}</span>}
-                  {m.profile && <TextLink to="/members/$slug" params={{ slug: m.profile }} className="twc-hit" draggable={false}>View profile<span className="sr-only"> of {m.name}</span> <span aria-hidden>→</span></TextLink>}
-                  {signedOut && <TextLink to="/auth" className="twc-hit twc-pf-card__login" draggable={false}>Log in for more<span className="sr-only"> about {m.name}</span></TextLink>}
-                </div>
-              </article>
-            ))}
-            {members.length > 0 ? (
-              <article className="twc-pf-card is-open">
-                <H className="twc-pf-card__name">More<br />members<sup aria-hidden>+</sup></H>
-                <figure className="twc-pf-card__ph" aria-hidden><span>+</span></figure>
-                <p className="twc-pf-card__line">More {c.name} members are joining. Profiles are added as they finish their headshots.</p>
-                <div className="twc-pf-card__foot"><span className="twc-pf-card__tag">Coming soon</span></div>
-              </article>
-            ) : Array.from({ length: seats }, (_, i) => i + 1).map((n) => (
-              <article key={n} className="twc-pf-card is-open">
-                <H className="twc-pf-card__name">Your<br />name here<sup>0{n}</sup></H>
-                <figure className="twc-pf-card__ph" aria-hidden><span>☆</span></figure>
-                <p className="twc-pf-card__line">Every constellation is led by two or three women who live there. This seat is open.</p>
-                <div className="twc-pf-card__foot"><span className="twc-pf-card__tag">{c.seat!.role}</span></div>
-              </article>
-            ))}
-          </div>
-        </div>}
+        {cards > 0 && <ProfileSlider ref={slider} label={`${c.name} member profiles`} arrows={cards > 1}>
+          {members.map((m, i) => (
+            <ProfileCard key={ids[i]} m={m} no={i + 1} H={H} id={ids[i]} hl={hl === ids[i]} signedOut={signedOut} />
+          ))}
+          {members.length > 0 ? (
+            <article className="twc-pf-card is-open">
+              <H className="twc-pf-card__name">More<br />members<sup aria-hidden>+</sup></H>
+              <figure className="twc-pf-card__ph" aria-hidden><span>+</span></figure>
+              <p className="twc-pf-card__line">More {c.name} members are joining. Profiles are added as they finish their headshots.</p>
+              <div className="twc-pf-card__foot"><span className="twc-pf-card__tag">Coming soon</span></div>
+            </article>
+          ) : Array.from({ length: seats }, (_, i) => i + 1).map((n) => (
+            <article key={n} className="twc-pf-card is-open">
+              <H className="twc-pf-card__name">Your<br />name here<sup>0{n}</sup></H>
+              <figure className="twc-pf-card__ph" aria-hidden><span>☆</span></figure>
+              <p className="twc-pf-card__line">Every constellation is led by two or three women who live there. This seat is open.</p>
+              <div className="twc-pf-card__foot"><span className="twc-pf-card__tag">{c.seat!.role}</span></div>
+            </article>
+          ))}
+        </ProfileSlider>}
         <div className="twc-cband__facts">
           <p className="twc-meta">Status<br />{c.status}</p>
           {by && <p className="twc-meta">Led by<br />{by}</p>}
@@ -218,23 +191,3 @@ function Band({ c, no, lead, members, H, focus, signedOut }: { c: Con; no: numbe
     </details>
   );
 }
-
-// The canvas sets a card's name on two lines: the first name, then the rest.
-const breakFirst = (name: string) => { const i = name.indexOf(" "); return i < 0 ? name : <>{name.slice(0, i)}<br />{name.slice(i + 1)}</>; };
-
-// Drag the profile slider with a mouse, as the canvas does (touch scrolls natively; the arrows and keys still work).
-const drag = { el: null as HTMLElement | null, x0: 0, s0: 0, moved: false };
-const dragScroll = {
-  onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-    if (e.pointerType !== "mouse" || e.button !== 0) return;
-    Object.assign(drag, { el: e.currentTarget, x0: e.clientX, s0: e.currentTarget.scrollLeft, moved: false });
-  },
-  onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
-    const el = drag.el, dx = e.clientX - drag.x0;
-    if (!el) return;
-    if (!drag.moved && Math.abs(dx) > 4) { drag.moved = true; el.classList.add("is-drag"); }
-    if (drag.moved) el.scrollLeft = drag.s0 - dx;
-  },
-  onPointerUp: () => { drag.el?.classList.remove("is-drag"); drag.el = null; },
-  onPointerLeave: () => { drag.el?.classList.remove("is-drag"); drag.el = null; },
-};

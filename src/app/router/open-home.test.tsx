@@ -54,7 +54,7 @@ describe("the open home", () => {
   it("a PIN holder's home asks for the roster as always, and shows its members", async () => {
     rememberPinless(false);
     await openApp("/");
-    expect(await screen.findByText(MEMBER.name)).toBeTruthy();
+    expect(await screen.findAllByAltText(MEMBER.name)).toHaveLength(2); // her card in her band, and under "The women behind the collective"
     expect(server.count("rosterFn")).toBeGreaterThan(0);
     const nb = document.querySelector("svg.twc-starchart")!;
     expect(nb.querySelectorAll("path.sc-mem")).toHaveLength(1);

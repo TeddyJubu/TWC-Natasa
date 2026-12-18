@@ -1,8 +1,11 @@
+import { useRef, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { calProgramQuery } from "@/features/cal/queries";
 import { rosterQuery } from "@/features/roster/queries";
-import { stripMembers } from "@/app/canvas/strip";
+import { viewerQuery } from "@/features/members/queries";
+import { currentDraw, stripMembers } from "@/app/canvas/strip";
+import { ProfileCard, ProfileSlider } from "@/app/canvas/ProfileCards";
 import { Duo } from "@/app/canvas/Duo";
 import { EventOffers } from "@/app/canvas/EventOffers";
 import { ProgramCards } from "@/app/canvas/ProgramCards";
@@ -93,23 +96,20 @@ function Constellations() {
   );
 }
 
-/** "The women behind the collective", for everyone: a member sees the roster's portraits (.twc-strip); whoever the roster
- *  shows nobody (a visitor, or while it loads) sees the prototype's group photo, which names no one. */
+/** "The women behind the collective", for everyone: whoever the roster shows members to gets eight of their cards, drawn
+ *  anew every few hours (strip.ts); anyone else (or while it loads) the prototype's group photo, which names no one. */
 function Members() {
   const { data } = useQuery(rosterQuery);
-  const members = stripMembers(data?.members ?? []);
+  const signedOut = useQuery(viewerQuery).data?.signedIn === false;
+  const [draw] = useState(currentDraw); // kept while she is on the page, so no card changes under her
+  const slider = useRef<HTMLDivElement>(null);
+  const members = stripMembers(data?.members ?? [], draw);
   return (
     <section className="twc-members" aria-labelledby="members-title">
       {members.length > 0 && (
-        <ul className="twc-strip" role="list">
-          {members.map((m) => (
-            <li key={m.photo} className="twc-strip__item">
-              <Photo src={m.photo} alt="" loading="lazy" decoding="async" className="twc-strip__ph" />
-              <p className="twc-strip__n">{m.name}</p>
-              <span className="twc-strip__who">{[m.role, m.hood].filter(Boolean).join(" · ")}</span>
-            </li>
-          ))}
-        </ul>
+        <ProfileSlider ref={slider} label="Members of the collective" arrows={members.length > 1}>
+          {members.map((m, i) => <ProfileCard key={m.photo} m={m} no={i + 1} H="p" signedOut={signedOut} />)}
+        </ProfileSlider>
       )}
       <div className="twc-members__words">
         <h2 id="members-title" className="twc-members__title">
