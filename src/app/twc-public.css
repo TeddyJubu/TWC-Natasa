@@ -10,7 +10,7 @@
 @media (max-width: 1100px) { .twc-phd__media { justify-self: start; } }
 .twc-phd__mark { width: 96px; justify-self: end; }
 @media (max-width: 1100px) { .twc-phd__mark { justify-self: start; width: 72px; } }
-.twc-phd .twc-eyebrow { display: block; margin-bottom: 14px; line-height: 21.75px; } /* the canvas's inline eyebrow sits in a 15px/1.45 line */
+.twc-phd .twc-eyebrow { display: block; margin-bottom: 14px; line-height: 21.75px; color: var(--color-sb-ink); } /* the canvas's inline eyebrow sits in a 15px/1.45 line */
 .twc-phd .twc-lede { margin-top: 18px; }
 @media (max-width: 640px) { .twc-phd .twc-lede { text-wrap: pretty; } } /* no line of one word */
 

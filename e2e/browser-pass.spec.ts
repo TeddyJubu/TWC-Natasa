@@ -121,12 +121,12 @@ test("on a phone the link row opens on the current page's link, and scrolls to i
     }, label);
     await expect.poll(() => inside(name), path).toBe(true);
     await row.evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
-    await expect.poll(() => inside("Join the Collective"), path).toBe(true);
+    await expect.poll(() => inside("Join"), path).toBe(true);
     // A keyboard reaches the pill in full too.
     await row.evaluate((nav) => { nav.scrollLeft = 0; });
     await page.locator(".twc-header").getByRole("link", { name: "Log in" }).focus();
     await page.keyboard.press("Tab");
-    await expect.poll(() => inside("Join the Collective"), path).toBe(true);
+    await expect.poll(() => inside("Join"), path).toBe(true);
   }
 });
 
