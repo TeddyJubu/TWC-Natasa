@@ -2,7 +2,7 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
-import { byEventDay, kindClass, kindClasses, sharesNeutral } from "./event-state";
+import { byEventDay, eventKind, gridKinds, kindClass, sharesNeutral } from "./event-state";
 import { KindLegend } from "./events-ui";
 import { browserTimeZone, dayKey, firstWeekday, formatTime, monthCells, monthKey, shiftMonth } from "./time";
 import type { CalEvent } from "./types";
@@ -10,14 +10,16 @@ import { useVisitorLocale } from "./locale";
 import { ArrowButton, Button } from "@/ui";
 
 const MAX_PILLS = 2;
+/** A phone day's bars: as many as its 64px hold, or one fewer and "+N". */
+const MAX_BARS = 3;
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
 const addDays = (day: string, by: number) => new Date(utc(day) + by * 86_400_000).toISOString().slice(0, 10);
 const monthTitle = (month: string, locale: string) => new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "long", year: "numeric" }).format(utc(`${month}-15`));
 
 /**
- * A day's event on the grid, in its category's colour (`kinds`, from `kindClasses`); a category that shares stone is named
- * on the chip. Its words wrap to two lines at most (twc-public.css), since many titles share their start ("NBWC: …"), and
- * the whole of them is its tooltip, for a mouse; a screen reader reads them all from the link's own text.
+ * A day's event on the grid, one solid line in its kind's colour (`kinds`, from `gridKinds`) as the canvas draws it: its
+ * title alone, cut with an ellipsis (twc-public.css). Its time is said, not shown: the link's own text has it for a screen
+ * reader and the tooltip for a mouse, and the cards under the grid print it. A category that shares stone is named on the chip.
  */
 export function CalendarEventPill({ event, locale, tabbable, business, going, kinds }: {
   event: CalEvent; locale: string; tabbable: boolean; business?: string; going?: boolean; kinds: ReadonlyMap<string, string>;
@@ -25,14 +27,15 @@ export function CalendarEventPill({ event, locale, tabbable, business, going, ki
   const time = formatTime({ iso: event.startTime, timeZone: event.timeZone, locale });
   const cancelled = event.status === "CANCELLED" ? "Cancelled: " : "";
   const mine = going ? "You’re going: " : "";
-  const kind = sharesNeutral(event.category, kinds) ? ` · ${event.category!.trim()}` : "";
+  const key = eventKind(event);
+  const kind = sharesNeutral(key, kinds) ? ` · ${key}` : "";
   return (
     <Link
       to="/events/$slug" params={{ slug: event.slug }} {...(business ? { search: { business } } : {})} tabIndex={tabbable ? 0 : -1}
       title={`${cancelled}${mine}${time} ${event.title}${kind}`}
-      className={cn("twc-e", kindClass(event.category, kinds), cancelled && "line-through")}
+      className={cn("twc-e", kindClass(key, kinds), cancelled && "line-through")}
     >
-      <span className="sr-only">{cancelled}{mine}</span><span className="twc-e__title">{going && <span aria-hidden>✓ </span>}{time} {event.title}</span>
+      <span className="sr-only">{cancelled}{mine}{time} </span><span className="twc-e__title">{going && <span aria-hidden>✓ </span>}{event.title}</span>
       {kind && <span className="twc-e__kind">{kind}</span>}
     </Link>
   );
@@ -47,8 +50,7 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
   const label = new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(utc(day));
   const count = events.length ? `, ${events.length} ${events.length === 1 ? "event" : "events"}` : "";
   const hidden = events.length - MAX_PILLS;
-  // The phone's count wears its day's one category, as the chips do; a day of several is plain.
-  const oneKind = new Set(events.map((e) => e.category?.trim() ?? "")).size === 1;
+  const bars = events.slice(0, events.length > MAX_BARS ? MAX_BARS - 1 : MAX_BARS);
   return (
     // Named by what it shows, never an aria-label over it (UX audit NEW-2, axe label-content-name-mismatch, WCAG 2.5.3):
     // the date and its count in words (the number she sees among them), then the chips and "+N more" in their own words.
@@ -71,7 +73,11 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
           type="button" tabIndex={active ? 0 : -1} onClick={() => onMore(day)}
           className={cn("twc-cal__more after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-sb-ink sm:after:hidden", hidden <= 0 && "sm:hidden")}
         >
-          <span className={cn("twc-cal__count sm:hidden", oneKind && kindClass(events[0]!.category, kinds))}>{events.length}</span>
+          <span aria-hidden className="twc-cal__bars sm:hidden">
+            {bars.map((e) => <span key={e.uid} className={cn("twc-cal__line", kindClass(eventKind(e), kinds))} />)}
+            {events.length > bars.length && <span className="twc-cal__rest">+{events.length - bars.length}</span>}
+          </span>
+          <span className="sr-only sm:hidden">{events.length} {events.length === 1 ? "event" : "events"}</span>
           {hidden > 0 && <span className="hidden sm:inline">+{hidden} more</span>}
           <span className="sr-only"> on {label}</span>
         </button>
@@ -85,7 +91,7 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
  * month. Tab then reaches the focused day's events. `events` should cover the whole grid, the neighbouring months'
  * leading and trailing days too (`useGridEvents`), or those days look empty.
  */
-export function MonthCalendar({ month, events, onMonthChange, locale: localeProp, business, going, hideTitle = false, next, categories }: {
+export function MonthCalendar({ month, events, onMonthChange, locale: localeProp, business, going, hideTitle = false, next, categories, lead }: {
   month: string; events: CalEvent[]; onMonthChange: (month: string) => void; locale?: string; business?: string;
   /**
    * For a month with no event of its own, given once that is known: the first event that isn't cancelled in a later
@@ -104,6 +110,8 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
   going?: ReadonlySet<string>;
   /** The page's own heading already names the month: the grid's title is then only announced, not shown again. */
   hideTitle?: boolean;
+  /** What opens the row over the grid, opposite the month's buttons: the members' Events and Zooms tabs. */
+  lead?: React.ReactNode;
 }) {
   const visitor = useVisitorLocale();
   const locale = localeProp ?? visitor;
@@ -168,8 +176,8 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
   const empty = next !== undefined && ![...days.keys()].some((day) => day.startsWith(month));
   const ahead = next && next.status !== "CANCELLED" ? monthKey(next.startTime, next.timeZone) : undefined;
   const nextMonth = ahead && ahead > month ? ahead : undefined;
-  const kinds = React.useMemo(() => kindClasses(categories ?? events.map((e) => e.category)), [categories, events]);
-  // The legend names what the grid shows: the neighbouring months' events only on the days drawn here.
+  const kinds = React.useMemo(() => gridKinds(categories ?? events.map((e) => e.category)), [categories, events]);
+  // Past its seven kinds the legend names what the grid shows: the neighbouring months' events only on the days drawn here.
   const shown = cells.flatMap((day) => days.get(day) ?? []);
   const heads = cells.slice(0, 7).map((d) => ({
     short: new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "short" }).format(utc(d)),
@@ -180,12 +188,13 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="twc-cal__top">
+        {lead}
         {hideTitle ? <p aria-live="polite" className="sr-only">{title}</p> : <h3 aria-live="polite" className="twc-cal-title">{title}</h3>}
         {/* Above the grid, not under it (UX audit CAL-01): on a phone the grid fills the screen, and an empty grid with its
             reason below the fold reads as broken. Beside the month's buttons where there is room, so nothing moves. */}
         {empty && (
-          <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sb-ink">
+          <div role="status" className="twc-cal__note flex flex-wrap items-center gap-x-4 gap-y-2 text-sb-ink">
             <p className="max-sm:text-pretty">{next === null ? `No events in ${title}, and none announced after it yet.` : `No events in ${title}.`}</p>
             {nextMonth && (
               <Button variant="outline" size="caps" onClick={() => { setOpenDay(null); onMonthChange(nextMonth); }}>
@@ -234,7 +243,7 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
           <ul className="twc-daylist">
             {openEvents.map((e) => (
               <li key={e.uid}>
-                {e.category?.trim() && <span className={cn("twc-e", kindClass(e.category, kinds))}>{e.category.trim()}</span>}
+                {eventKind(e) && <span className={cn("twc-e", kindClass(eventKind(e), kinds))}>{eventKind(e)}</span>}
                 <Link to="/events/$slug" params={{ slug: e.slug }} {...(business ? { search: { business } } : {})} className="twc-link">
                   {/* One piece of text, so on a phone (a flex row, 44px tall) the tick stays on its first line. */}
                   <span>{going?.has(e.uid) && <span aria-hidden>✓ </span>}{formatTime({ iso: e.startTime, timeZone: e.timeZone, locale })} · {e.title}{e.status === "CANCELLED" ? " (cancelled)" : ""}{going?.has(e.uid) ? " (you’re going)" : ""}</span>
@@ -249,24 +258,29 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
 }
 
 /**
- * The grid's own shape while the month to open on is still being decided: the same bar and table with nothing in them,
- * so nothing below moves when the month arrives. `month` only sets how many weeks it reserves.
+ * The grid's own shape while the month to open on is still being decided: the same bar, table and legend with nothing in
+ * them, so nothing below moves when the month arrives. `month` only sets how many weeks it reserves; `lead` is the real
+ * one, the only part of it that is there for a screen reader and the keyboard.
  */
-export function MonthCalendarPlaceholder({ month }: { month: string }) {
+export function MonthCalendarPlaceholder({ month, lead }: { month: string; lead?: React.ReactNode }) {
   const weeks = monthCells(month, firstWeekday(useVisitorLocale())).length / 7;
   return (
-    <div aria-hidden className="flex flex-col gap-4">
-      <div className="twc-cal__bar">
-        <ArrowButton dir="prev" label="Previous month" disabled onClick={() => {}} />
-        <Button variant="outline" size="caps" disabled>Today</Button>
-        <ArrowButton dir="next" label="Next month" disabled onClick={() => {}} />
+    <div className="flex flex-col gap-4">
+      <div className="twc-cal__top">
+        {lead}
+        <div aria-hidden className="twc-cal__bar">
+          <ArrowButton dir="prev" label="Previous month" disabled onClick={() => {}} />
+          <Button variant="outline" size="caps" disabled>Today</Button>
+          <ArrowButton dir="next" label="Next month" disabled onClick={() => {}} />
+        </div>
       </div>
-      <table className="twc-cal">
+      <table aria-hidden className="twc-cal">
         <thead><tr>{Array.from({ length: 7 }, (_, i) => <th key={i}>&nbsp;</th>)}</tr></thead>
         <tbody>
           {Array.from({ length: weeks }, (_, w) => <tr key={w}>{Array.from({ length: 7 }, (_, i) => <td key={i} />)}</tr>)}
         </tbody>
       </table>
+      <div aria-hidden className="contents"><KindLegend events={[]} kinds={new Map()} /></div>
     </div>
   );
 }

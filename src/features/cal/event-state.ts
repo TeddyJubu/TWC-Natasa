@@ -119,7 +119,7 @@ export function byEventDay<T extends Pick<CalEvent, "startTime" | "timeZone">>(e
  * Kind colours, for the month grid's chips, its legend and the phone's day list only (rows and title bands wear the
  * event's constellation, `eventField` in app/canvas/program.ts). The index is the class: `.twc-kind--N` in
  * twc-public.css. 0 to 7 are the canvas calendar's eight kinds in the canvas's own accents, matched by their word in
- * the category, whatever its case ("Coffee Connection" is a coffee). 8 to 12 are the canvas colours left for a
+ * the category, whatever its case or number ("Coffee Connection" and "Coffee Connections" are coffees). 8 to 12 are the canvas colours left for a
  * category the canvas doesn't know (`KIND_EXTRAS`: event-kind green, sage, event-kind mint, slate, event-kind
  * periwinkle), so there are KIND_COLOURS = 13 distinct colours; stone, plain `.twc-kind`, is the shared neutral.
  */
@@ -127,6 +127,36 @@ export const CANVAS_KINDS = [/\bzoom\b/i, /\bcoffee\b/i, /\bpanel\b/i, /\bmarket
 export const KIND_EXTRAS = 5;
 export const KIND_COLOURS = CANVAS_KINDS.length + KIND_EXTRAS;
 const NEUTRAL = "twc-kind";
+const classOf = (kind: number) => `${NEUTRAL} ${NEUTRAL}--${kind}`;
+/** The canvas kind some words name, by index, or -1: the first they name, a plural ("Happy Hours") read as its one. */
+const canvasKind = (words: string) => {
+  const one = words.replace(/\b(zoom|coffee|panel|market|meet-?up|workshop|incubator|hour)s\b/gi, "$1");
+  return CANVAS_KINDS.findIndex((word) => word.test(one));
+};
+
+/**
+ * The seven kinds /calendar's legend always names, in the canvas's words and order (its `calendar()`); `kind` is the index
+ * into CANVAS_KINDS. A market, the eighth, is on it only when the grid has one.
+ */
+export const LEGEND_KINDS = [
+  { kind: 0, name: "Constellation Zooms" }, { kind: 1, name: "Coffee Connections" }, { kind: 4, name: "Constellation Meetups" },
+  { kind: 2, name: "Expert Panels" }, { kind: 5, name: "Hands-on Workshops" }, { kind: 6, name: "Incubator Growth Sessions" },
+  { kind: 7, name: "Happy Hours" },
+].map((k) => ({ ...k, className: classOf(k.kind) }));
+const LEGEND_NAMES: ReadonlyMap<number, string> = new Map(LEGEND_KINDS.map((k) => [k.kind, k.name]));
+
+/** What an event counts as on the month grid: its category, or with none the canvas kind its title names; "" when it says neither. */
+export const eventKind = (e: Pick<CalEvent, "category" | "title">): string => e.category?.trim() || (LEGEND_NAMES.get(canvasKind(e.title)) ?? "");
+
+/**
+ * The month grid's colours: `kindClasses` over the page's category list, with the legend's seven kept for their kinds, so
+ * no other category wears a colour the legend gives to one of them.
+ */
+export function gridKinds(categories: readonly (string | null | undefined)[]): Map<string, string> {
+  const out = kindClasses(categories, true);
+  for (const { name, className } of LEGEND_KINDS) if (!out.has(name)) out.set(name, className);
+  return out;
+}
 
 /**
  * Each category's kind class, from the page's whole category list (the one the server sends for the filter), so a
@@ -135,19 +165,22 @@ const NEUTRAL = "twc-kind";
  * unknown); then every other category takes the next colour nobody in the list has, the extras first and then the
  * colours of canvas kinds the list doesn't use. Categories past the last colour all share stone, the only field
  * that may mean more than one category, so the legend and each such chip name them. A new category in Cal needs no code.
+ * `legend` (the month grid, `gridKinds`) keeps the colours of LEGEND_KINDS for those kinds, used or not, and a category
+ * named exactly as the legend names a kind is that kind before any other that names it.
  */
-export function kindClasses(categories: readonly (string | null | undefined)[]): Map<string, string> {
+export function kindClasses(categories: readonly (string | null | undefined)[], legend = false): Map<string, string> {
   const names = [...new Set(categories.flatMap((c) => (c?.trim() ? [c.trim()] : [])))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const taken = new Map<number, string>();
   const unknown: string[] = [];
-  for (const name of names) {
-    const kind = CANVAS_KINDS.findIndex((word) => word.test(name));
+  const own = (name: string) => LEGEND_KINDS.some((k) => k.name === name);
+  for (const name of legend ? [...names.filter(own), ...names.filter((n) => !own(n))] : names) {
+    const kind = canvasKind(name);
     if (kind >= 0 && !taken.has(kind)) taken.set(kind, name);
     else unknown.push(name);
   }
-  const free = [...Array.from({ length: KIND_EXTRAS }, (_, i) => CANVAS_KINDS.length + i), ...CANVAS_KINDS.map((_, i) => i)].filter((n) => !taken.has(n));
-  const out = new Map<string, string>([...taken].map(([n, name]) => [name, `${NEUTRAL} ${NEUTRAL}--${n}`]));
-  unknown.forEach((name, i) => out.set(name, i < free.length ? `${NEUTRAL} ${NEUTRAL}--${free[i]}` : NEUTRAL));
+  const free = [...Array.from({ length: KIND_EXTRAS }, (_, i) => CANVAS_KINDS.length + i), ...CANVAS_KINDS.map((_, i) => i)].filter((n) => !taken.has(n) && !(legend && LEGEND_NAMES.has(n)));
+  const out = new Map<string, string>([...taken].map(([n, name]) => [name, classOf(n)]));
+  unknown.forEach((name, i) => out.set(name, i < free.length ? classOf(free[i]!) : NEUTRAL));
   return out;
 }
 

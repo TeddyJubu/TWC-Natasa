@@ -173,7 +173,7 @@ test("/join draws with no console error or CSP violation", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-test("the month view draws its chips at most two lines high in 11px type (C-7, CAL-02), with no console error or CSP violation", async ({ page }) => {
+test("the month view draws its chips one line high in 11px type (C-7), with no console error or CSP violation", async ({ page }) => {
   const problems = await watch(page);
   // /events is a program and a past list now; the month grid lives on the members' /calendar, signed in as the sign-in
   // test is (an account not yet approved reads the public calendar there).
@@ -185,13 +185,12 @@ test("the month view draws its chips at most two lines high in 11px type (C-7, C
   const style = await chip.evaluate((el) => {
     const s = getComputedStyle(el);
     const title = getComputedStyle(el.querySelector(".twc-e__title")!);
-    return { fontSize: s.fontSize, fontWeight: s.fontWeight, display: s.display, overflow: s.overflow, clamp: title.webkitLineClamp, titleOverflow: title.overflow };
+    return { fontSize: s.fontSize, fontWeight: s.fontWeight, display: s.display, overflow: s.overflow, wrap: title.whiteSpace, cut: title.textOverflow };
   });
-  expect(style).toEqual({ fontSize: "11px", fontWeight: "600", display: "flex", overflow: "hidden", clamp: "2", titleOverflow: "hidden" });
-  // The stand-in Cal's first event has a title long enough to wrap: two lines (11px at 1.3, 3px padding), never three.
+  expect(style).toEqual({ fontSize: "11px", fontWeight: "600", display: "flex", overflow: "hidden", wrap: "nowrap", cut: "ellipsis" });
+  // The stand-in Cal's first event has a title too long for a day: still one 16px line and its 3px paddings.
   const box = (await chip.boundingBox())!;
-  expect(box.height).toBeGreaterThan(24);
-  expect(box.height).toBeLessThan(40);
+  expect(Math.round(box.height)).toBe(22);
   expect(await chip.getAttribute("title")).toMatch(/Supper club with a title long enough to be cut short on its chip$/);
   // Chrome's own name for the day holds what it shows: the date and count in words, then the chips (UX audit NEW-2, axe
   // label-content-name-mismatch), and no day carries "+0 more".

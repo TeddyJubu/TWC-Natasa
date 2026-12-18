@@ -97,6 +97,7 @@ describe("members-only events (0023)", () => {
     expect(list.events.map((e) => e.uid)).toEqual(["shown"]);
     expect(list.total).toBe(1);
     expect(list.categories).toEqual(["Supper"]);
+    expect(JSON.stringify(list)).not.toContain("membersOnly");
     expect((await listPublicEvents(db, { tab: "all", q: "leaky" })).events).toEqual([]);
     expect((await sitemapEvents(db)).map((e) => e.slug)).toEqual(["shown"]);
     expect((await publicGatherings(db, new Date().toISOString())).map((g) => g.id)).toEqual(["shown"]);
@@ -124,6 +125,8 @@ describe("members-only events (0023)", () => {
   it("members' lists add it; link-only events stay out of them", async () => {
     for (const [who, c] of insiders()) {
       expect((await listMemberEvents(c, { tab: "all" })).events.map((e) => e.uid).sort(), who).toEqual(["inner", "leaky", "shown"]);
+      // It says which are theirs alone, for the tag on /calendar's card; a public list has nothing to say it of.
+      expect((await listMemberEvents(c, { tab: "all" })).events.filter((e) => e.membersOnly).map((e) => e.uid).sort(), who).toEqual(["inner", "leaky"]);
       expect((await memberGatherings(c)).map((g) => g.id).sort(), who).toEqual(["inner", "leaky", "shown"]);
     }
     for (const [who, c] of outsiders()) await expect(listMemberEvents(c, {}), who).rejects.toThrow(/sign in|members only/i);

@@ -5,7 +5,7 @@ import { cn } from "@/index";
 import { BackLink, Button, Changing, Chip, Empty, Field, FilterPills, Img, SearchField, ShowMore, Skeleton, useToast } from "@/ui";
 import { constellationName, eventField, placeName } from "@/app/canvas/program";
 import { Icon, JoinButton } from "@/app/layout/twc";
-import { isEnded, isFull, kindClass, locationKind, mapSearchUrl, spotsLeft, type GatheringsView } from "./event-state";
+import { eventKind, isEnded, isFull, kindClass, LEGEND_KINDS, locationKind, mapSearchUrl, spotsLeft, type GatheringsView } from "./event-state";
 import { ACCESS_TAG, RSVP_PLACE_NAME, type CalEvent, type EventMode } from "./types";
 import { CancelledBadge, CategoryChip, DateTimeText, EndedBadge, StatusBadge } from "./ui";
 import { linkIn } from "./link-in";
@@ -18,15 +18,16 @@ export function EventStatus({ event }: { event: CalEvent }) {
 }
 
 /**
- * The categories on screen, each once, with its colour from `kinds` (`kindClasses` over the page's whole category
- * list, the chips' own source), for the calendar's legend. The ones that share stone are still each named.
+ * The month grid's legend: the canvas's seven kinds, always and in its order, then every other category on screen, each
+ * once, with its colour from `kinds` (`gridKinds`, the chips' own source). The ones that share stone are still each named.
  */
-export function KindLegend({ events, kinds }: { events: Pick<CalEvent, "category">[]; kinds: ReadonlyMap<string, string> }) {
-  const categories = [...new Set(events.flatMap((e) => (e.category?.trim() ? [e.category.trim()] : [])))].sort();
-  if (!categories.length) return null;
+export function KindLegend({ events, kinds }: { events: Pick<CalEvent, "category" | "title">[]; kinds: ReadonlyMap<string, string> }) {
+  const named = new Set(LEGEND_KINDS.map((k) => k.className));
+  const others = [...new Set(events.map(eventKind))].filter((c) => c && !named.has(kindClass(c, kinds))).sort();
   return (
     <ul aria-label="Categories" className="twc-legend">
-      {categories.map((c) => <li key={c}><span aria-hidden className={cn("twc-e", kindClass(c, kinds))} />{c}</li>)}
+      {LEGEND_KINDS.map((k) => <li key={k.kind}><span aria-hidden className={cn("twc-e", k.className)} />{k.name}</li>)}
+      {others.map((c) => <li key={c}><span aria-hidden className={cn("twc-e", kindClass(c, kinds))} />{c}</li>)}
     </ul>
   );
 }
