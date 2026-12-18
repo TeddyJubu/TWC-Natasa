@@ -31,8 +31,8 @@ export type Profile = {
 };
 
 /**
- * `hasApplication`: she has applied (any status), so /account needn't point her at /join; `appliedAt`: when she sent her
- * newest application, the date on her membership card while she waits. `waitingPhoto`: the stored name
+ * `hasApplication`: she has applied (any status), so /account needn't point her at /join; `appliedAt`: when she sent the
+ * newest one still waiting on a decision (not closed as a duplicate), the date on her membership card while she waits. `waitingPhoto`: the stored name
  * of a portrait put up before she had an account, which /account asks her about ("Is this you?", waiting-photo.server.ts).
  */
 export type ProfileData = { profile: Profile; avatarUrl: string | undefined; logoUrl?: string; hasApplication: boolean; appliedAt?: string; waitingPhoto?: string };
@@ -101,10 +101,12 @@ export function ownProfile({ db, actor }: Ctx): ProfileData | null {
     prefillProfileFromApplication(db, me.id);
     row = db.prepare("select * from profiles where id = ?").get(me.id) as ProfileRow;
   }
-  const newest = db.prepare("select created_at from applications where user_id = ? order by created_at desc limit 1").get(me.id) as { created_at: string } | undefined;
+  const hasApplication = !!db.prepare("select 1 from applications where user_id = ? limit 1").get(me.id);
+  const waiting = db.prepare("select created_at from applications where user_id = ? and status = 'pending' and closed_as is null order by created_at desc, id desc limit 1")
+    .get(me.id) as { created_at: string } | undefined;
   return {
     profile: toProfile(row), avatarUrl: avatar(row.avatar_path), logoUrl: avatar(row.business_logo_url),
-    hasApplication: !!newest, appliedAt: newest?.created_at, waitingPhoto: waitingPhoto(db, me.id) ?? undefined,
+    hasApplication, appliedAt: waiting?.created_at, waitingPhoto: waitingPhoto(db, me.id) ?? undefined,
   };
 }
 

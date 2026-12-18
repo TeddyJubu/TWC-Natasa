@@ -48,6 +48,19 @@ describe("MemberIdCard", () => {
     expect(facts().querySelector("svg.mid-map")).toBeNull();
   });
 
+  it("draws no map for a neighborhood the map has no shape for, rather than one without her star", () => {
+    render(<MemberIdCard facts={{ ...waiting, neighborhood: "Elmhurst" }} />);
+    expect(value("Neighborhood")).toBe("Elmhurst");
+    expect(value("Constellation")).toBe("Western Queens");
+    expect(facts().querySelector("svg.mid-map")).toBeNull();
+    expect(screen.getByText("Under review")).toBeTruthy();
+  });
+
+  it("marks her star when an imported record names the borough too", () => {
+    render(<MemberIdCard facts={{ ...waiting, neighborhood: "Greenpoint, Brooklyn" }} />);
+    expect(facts().querySelectorAll(".mid-map-star--mine")).toHaveLength(1);
+  });
+
   it("draws one star per neighborhood of her constellation, hers named, and no other", () => {
     render(<MemberIdCard facts={{ ...waiting, neighborhood: "Astoria", status: "approved", catalogueNumber: 44, memberSince: "2025-06-02T14:00:00.000Z" }} />);
     const map = facts().querySelector("svg.mid-map")!;

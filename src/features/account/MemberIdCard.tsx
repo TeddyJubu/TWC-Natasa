@@ -22,6 +22,9 @@ const SHORT = { nb: "NB", wq: "WQ", sb: "SB", uptown: "UP", downtown: "DT" } as 
 type Hood = { d: string; c: [number, number] };
 const MAP = GEO as unknown as { con: Record<ConId, { bb: [number, number, number, number]; hoods: Record<string, Hood> }> };
 
+/** Imported records may say "Greenpoint, Brooklyn" (as `conOf` reads them). */
+const hoodName = (hood: string) => hood.split(",")[0]!.trim();
+
 const dateOf = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" }) : null;
 
@@ -32,6 +35,8 @@ export function MemberIdCard({ facts }: { facts: IdFacts }) {
   const hood = facts.neighborhood.trim();
   const con = hood ? conOf(hood) : undefined;
   const group = con ? CANVAS.find((c) => c.short === SHORT[con]) : undefined;
+  // A neighborhood the map has no shape for (Elmhurst, Forest Hills…) gets no map: one without her star isn't her place.
+  const mapped = con && Object.hasOwn(MAP.con[con].hoods, hoodName(hood)) ? con : undefined;
   const member = facts.status === "approved";
   const name = facts.name.trim();
   const number = member && facts.catalogueNumber !== null ? memberNumber(facts.catalogueNumber, con) : null;
@@ -73,8 +78,8 @@ export function MemberIdCard({ facts }: { facts: IdFacts }) {
           </dl>
         )}
 
-        <div className={con ? "mid-place" : "mid-place mid-place--alone"}>
-          {con && <ConstellationMap con={con} hood={hood} />}
+        <div className={mapped ? "mid-place" : "mid-place mid-place--alone"}>
+          {mapped && <ConstellationMap con={mapped} mine={hoodName(hood)} />}
           <div className="mid-status">
             <p>{member ? "Status" : "Application status"}</p>
             <p className="mid-stamp"><span>{stamp}</span></p>
@@ -97,10 +102,9 @@ export function MemberIdCard({ facts }: { facts: IdFacts }) {
  * lines that link them all (a spanning tree, so it reads as a constellation), her own star larger and named in cobalt.
  * Faint dotted outlines of the neighborhoods behind. Real geography only, no stars that stand for nobody.
  */
-function ConstellationMap({ con, hood }: { con: ConId; hood: string }) {
+function ConstellationMap({ con, mine }: { con: ConId; mine: string }) {
   const { bb, hoods } = MAP.con[con];
   const stars = Object.entries(hoods).map(([name, h]) => ({ name, x: h.c[0], y: h.c[1], d: h.d }));
-  const mine = hood.split(",")[0]!.trim();
   const named = stars.length <= 4 ? stars : stars.filter((s) => s.name === mine);
   const pad = Math.max(bb[2], bb[3]) * 0.07;
   const box = [bb[0] - pad, bb[1] - pad, bb[2] + pad * 2, bb[3] + pad * 2];

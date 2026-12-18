@@ -1334,6 +1334,11 @@ describe("own profile: hasApplication", () => {
     expect(ownProfile(as(H))!.hasApplication).toBe(true);
     const sent = db.prepare("select created_at from applications where user_id = ?").get(H) as { created_at: string };
     expect(ownProfile(as(H))!.appliedAt).toBe(sent.created_at);
+    // A newer one closed as a duplicate is no longer the one under review, so the older one's date stands.
+    db.prepare("insert into applications (user_id, email, full_name, created_at, closed_as) values (?, 'applies@x.test', 'Hana', '2099-01-02T00:00:00.000Z', 'duplicate')").run(H);
+    expect(ownProfile(as(H))!.appliedAt).toBe(sent.created_at);
+    db.prepare("update applications set closed_as = 'duplicate' where user_id = ?").run(H);
+    expect(ownProfile(as(H))!).toMatchObject({ hasApplication: true, appliedAt: undefined });
     expect(ownProfile(as(C))!.hasApplication).toBe(false);
     throwsAccess(() => ownProfile(anon()));
   });
