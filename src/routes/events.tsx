@@ -111,7 +111,7 @@ function Program() {
       {failed ? (
         <div className="px-(--twc-gut) pb-15"><ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => program.refetch()} /></div>
       ) : events.length ? (
-        <ProgramCards events={events} />
+        <ProgramCards events={events} business={business} />
       ) : program.isPending ? null : (
         <div className="twc-sec">
           <p className="twc-home-next">No events on the calendar yet. Get the letter and hear about the next date first.</p>

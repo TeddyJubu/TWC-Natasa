@@ -1,14 +1,17 @@
 import { Link } from "@tanstack/react-router";
 import { CoverImage } from "@/features/cal/events-ui";
+import { zoneLabel } from "@/features/cal/time";
 import type { CalEvent } from "@/features/cal/types";
 import { programCard } from "./program";
 
 /**
  * The canvas home program (`evCards`): tall white cards on an ink band, scrolled sideways, the title, date and place set
  * vertically above the cover (or the constellation's colour without one), and a raffle-ticket stub at the foot. The title
- * is the card's one link, stretched over the whole card; the stub is decoration.
+ * is the card's one link, stretched over the whole card; the stub is decoration. The hours name their zone ("7:00–9:00 pm
+ * EST"), as every event time does; a business calendar's cards keep `business` in their links, so the event page reads
+ * the same calendar.
  */
-export function ProgramCards({ events }: { events: CalEvent[] }) {
+export function ProgramCards({ events, business }: { events: CalEvent[]; business?: string }) {
   return (
     <ol className="twc-evcards" aria-label="Upcoming events">
       {events.map((e, i) => {
@@ -18,7 +21,7 @@ export function ProgramCards({ events }: { events: CalEvent[] }) {
           <li key={e.uid} className="twc-evc">
             <div className="twc-evc__top">
               <h3 className="twc-evc__name">
-                <Link to="/events/$slug" params={{ slug: e.slug }} className="twc-evc__link">
+                <Link to="/events/$slug" params={{ slug: e.slug }} {...(business ? { search: { business } } : {})} className="twc-evc__link">
                   {e.title}<span className="sr-only">, {c.go}</span>
                 </Link>
               </h3>
@@ -26,7 +29,7 @@ export function ProgramCards({ events }: { events: CalEvent[] }) {
                 <time dateTime={e.startTime}>{c.day}<br />{c.weekday}</time>
                 {c.short && <> · <abbr title={c.tag}>{c.short}</abbr></>}
               </p>
-              <p className="twc-evc__meta">{c.note && <><b>{c.note}</b><br /></>}{c.hours}{c.where && <><br />{c.where}</>}</p>
+              <p className="twc-evc__meta">{c.note && <><b>{c.note}</b><br /></>}{c.hours} {zoneLabel({ iso: e.startTime, timeZone: e.timeZone, locale: "en-US" })}{c.where && <><br />{c.where}</>}</p>
             </div>
             <div className={`twc-evc__ph ${c.field}`}>
               <CoverImage event={e} />

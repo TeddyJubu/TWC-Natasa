@@ -69,6 +69,8 @@ describe("/events", () => {
     const card = screen.getByRole("link", { name: /^Supper club/ });
     expect(card.getAttribute("href")).toBe("/events/e1");
     expect(card.closest(".twc-evcards")).toBeTruthy();
+    // Its hours name their zone, as every event time does (DESIGN.md "Events").
+    expect(card.closest(".twc-evc")!.querySelector(".twc-evc__meta")!.textContent).toMatch(/\d:\d\d (am|pm) E[SD]T/);
     const order = [h1(), screen.getByRole("heading", { level: 2, name: `Program, ${monthOf(future(3))}` }), card,
       screen.getByRole("heading", { level: 2, name: "Past events" }), screen.getByRole("heading", { level: 2, name: "Propose an event" })];
     order.slice(1).forEach((el, i) => expect(order[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
@@ -155,11 +157,12 @@ describe("/events", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("reads another business's calendar from the address, with none of the club's kept events", () => {
+  it("reads another business's calendar from the address, keeps it in each card's link, with none of the club's kept events", () => {
     search = { business: "studio" };
     loaderData = { upcoming: page([event("e1", "Open studio")]), past: page([]) };
     renderPage();
-    expect(screen.getByRole("link", { name: /^Open studio/ })).toBeTruthy();
+    // Its card opens the event on that business's calendar, not the club's.
+    expect(screen.getByRole("link", { name: /^Open studio/ }).getAttribute("href")).toBe("/events/e1?business=studio");
     expect(document.querySelector(".twc-past")).toBeNull();
     const validate = Route.options.validateSearch as (raw: Record<string, unknown>) => EventsSearch;
     expect(validate({ business: " studio ", tab: "past", view: "calendar", q: "x" })).toEqual({ business: "studio" });
