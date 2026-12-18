@@ -1,18 +1,18 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { billingQuery } from "@/features/billing/queries";
-import { cn, formatCatalogueNumber } from "@/index";
 import type { Neighborhood } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
 import type { Profile } from "@/features/members/queries";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { useRemoveLogo, useUploadLogo } from "@/features/members/mutations";
 import {
-  Chip, Counter, EditButton, FactCell, FieldError, FileButton, Img, Input, LineField, Section, Select, TextAnchor, Textarea, TextButton, TextLink, Toggle,
+  Counter, EditButton, FactCell, FieldError, FileButton, Img, Input, LineField, Section, Select, TextAnchor, Textarea, TextButton, TextLink, Toggle,
   type IconName,
 } from "@/ui";
-import { PROFILE_FORM, editButtonId, errorMessage, fieldId, monthYear, type ProfileEditor } from "./helpers";
+import { PROFILE_FORM, editButtonId, errorMessage, fieldId, type ProfileEditor } from "./helpers";
 import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
+import { MemberIdCard } from "./MemberIdCard";
 import { helperStateQuery } from "@/features/lexicon-ai/queries";
 
 type TextRow = {
@@ -202,45 +202,44 @@ function EmptyWords({ field, onAdd, children }: { field: string; onAdd: () => vo
   );
 }
 
-/** Status, catalogue number and member since: read-only, set by admins. */
-export function MembershipCard({ profile, applied }: { profile: Profile; applied: boolean }) {
+/**
+ * Her membership card (owner's design, 2026-12-18; `MemberIdCard`): status, member number and the day she joined, or
+ * while she waits her application's date and Under review, all read-only, set by admins. It shows what is saved, not
+ * her unsaved edits. Below it, the way to apply when she hasn't, and her billing. A declined account has no card.
+ */
+export function MembershipCard({ profile, applied, appliedAt, avatar }: { profile: Profile; applied: boolean; appliedAt?: string; avatar?: string }) {
   const approved = profile.status === "approved";
-  const declined = profile.status === "declined";
-  const since = approved ? monthYear(profile.member_since) : null;
   // Membership payments (slice B5): her billing page, and step 5's link while a paid plan waits on a card.
   const billing = useQuery(billingQuery(profile.id)).data;
+  if (profile.status === "declined") return null;
   return (
     <Section id="membership" span={5} title="Membership" subtitle="Your standing in the collective">
-      <dl className="air-rule">
-        <div className="air-catno">
-          <dt className="air-lbl">Catalogue number</dt>
-          {approved && profile.catalogue_number !== null
-            ? <dd>No. {formatCatalogueNumber(profile.catalogue_number)}</dd>
-            : <dd className="font-sans text-[15px] font-semibold tracking-normal text-app-muted">{declined ? "—" : "Assigned once you’re approved"}</dd>}
-        </div>
-        <div className="air-mrow">
-          <dt className="air-lbl">Status</dt>
-          <dd>
-            {approved
-              ? <>Approved <Chip tone="ok" look="tag" className="ml-1.5">Verified</Chip></>
-              : declined ? "Your application wasn’t approved" : applied ? "Your application is being reviewed"
-              : <>You haven’t applied yet. <TextLink to="/join">Start your application</TextLink></>}
-          </dd>
-        </div>
-        <div className="air-mrow">
-          <dt className="air-lbl">Member since</dt>
-          <dd className={cn(!since && "text-app-muted")}>{since || "—"}</dd>
-        </div>
-        {billing?.enabled && (
-          <div className="air-mrow">
-            <dt className="air-lbl">Billing</dt>
-            <dd className="flex flex-wrap gap-x-4 gap-y-6">
-              {billing.payLink && <TextAnchor look="quiet" className="twc-hit" href={billing.payLink}>Finish your payment details</TextAnchor>}
-              <TextLink look="quiet" className="twc-hit" to="/account/billing">Payments and membership</TextLink>
-            </dd>
-          </div>
-        )}
-      </dl>
+      <div className="air-rule pt-5">
+        <MemberIdCard facts={{
+          name: profile.full_name, avatar, profession: profile.role_title, neighborhood: profile.neighborhood ?? "",
+          status: approved ? "approved" : "pending", applied,
+          catalogueNumber: profile.catalogue_number, memberSince: profile.member_since, appliedAt,
+        }} />
+      </div>
+      {(!approved && !applied) || billing?.enabled ? (
+        <dl className="air-rule mt-5">
+          {!approved && !applied && (
+            <div className="air-mrow">
+              <dt className="air-lbl">Status</dt>
+              <dd>You haven’t applied yet. <TextLink to="/join">Start your application</TextLink></dd>
+            </div>
+          )}
+          {billing?.enabled && (
+            <div className="air-mrow">
+              <dt className="air-lbl">Billing</dt>
+              <dd className="flex flex-wrap gap-x-4 gap-y-6">
+                {billing.payLink && <TextAnchor look="quiet" className="twc-hit" href={billing.payLink}>Finish your payment details</TextAnchor>}
+                <TextLink look="quiet" className="twc-hit" to="/account/billing">Payments and membership</TextLink>
+              </dd>
+            </div>
+          )}
+        </dl>
+      ) : null}
     </Section>
   );
 }

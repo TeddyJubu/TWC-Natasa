@@ -200,8 +200,6 @@
 .air-ruled { margin-top: 4px; font: 400 24px/1.15 var(--font-serif); }
 
 /* Membership: the big number and rows */
-.air-catno { padding: 14px 0; }
-.air-catno dd { font: 400 64px/0.95 var(--font-serif); letter-spacing: -0.02em; }
 .air-mrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 12px 0; border-top: 1px solid var(--bl-air-line); font-size: 14.5px; font-weight: 600; }
 .air-mrow .air-lbl { margin: 0; }
 
