@@ -61,7 +61,7 @@ describe("/events", () => {
     expect(head({ upcoming: page([]), past: page([]) }).scripts).toEqual([]);
   });
 
-  it("is the canvas page in its order: the headline and tiles, the program cards, the past, then the three panels, from the server's HTML", () => {
+  it("is the canvas page in its order: the headline and tiles, the program cards, the past, the three panels, then the Star dictionary, from the server's HTML", () => {
     loaderData = { upcoming: page([event("e1", "Supper club")]), past: page([winter]) };
     renderPage();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
@@ -72,7 +72,8 @@ describe("/events", () => {
     // Its hours name their zone, as every event time does (DESIGN.md "Events").
     expect(card.closest(".twc-evc")!.querySelector(".twc-evc__meta")!.textContent).toMatch(/\d:\d\d (am|pm) E[SD]T/);
     const order = [h1(), screen.getByRole("heading", { level: 2, name: `Program, ${monthOf(future(3))}` }), card,
-      screen.getByRole("heading", { level: 2, name: "Past events" }), screen.getByRole("heading", { level: 2, name: "Propose an event" })];
+      screen.getByRole("heading", { level: 2, name: "Past events" }), screen.getByRole("heading", { level: 2, name: "Propose an event" }),
+      screen.getByRole("heading", { level: 2, name: "The language of the Collective" })];
     order.slice(1).forEach((el, i) => expect(order[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
     // The canvas has no filters, tabs, view toggle or calendar subscription here.
     expect(screen.queryByRole("searchbox")).toBeNull();
@@ -88,6 +89,19 @@ describe("/events", () => {
     const panels = within(screen.getByRole("region", { name: "Ideas, hosts and guests" }));
     expect(panels.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Propose an event", "Host an event", "Bring a guest"]);
     expect(panels.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/events/propose", "/events/host", "/membership"]);
+  });
+
+  it("ends on the Star dictionary: each constellation's star name, then the club's star words", () => {
+    loaderData = listLoad([event("e1", "Supper club")]);
+    renderPage();
+    const dict = screen.getByRole("region", { name: "The language of the Collective" });
+    const [sky, words] = [...dict.querySelectorAll("dl")].map((dl) =>
+      [...dl.querySelectorAll(":scope > div")].map((row) => [row.querySelector("dt")!.textContent, row.querySelector("dd")!.textContent]));
+    expect(sky.map(([star]) => star)).toEqual(["Pleiades", "Lyra", "Cassiopeia", "Andromeda", "Vega"]);
+    expect(sky[0][1]).toBe("North Brooklyn Women Collective. The Seven Sisters: our founding circle.");
+    expect(sky[4][1]).toBe("Downtown Manhattan Women’s Collective. One of the brightest stars in the night sky.");
+    expect(words).toHaveLength(10);
+    expect(words).toContainEqual(["Morning orbit", "A Coffee Connection"]);
   });
 
   it("names a month only when every upcoming event is in it; a program that runs on is Upcoming events, with its span", () => {

@@ -6,6 +6,7 @@ import { jsonLdScript, parseSiteUrl } from "@/app/seo";
 import { EventOffers } from "@/app/canvas/EventOffers";
 import { Experiences } from "@/app/canvas/Experiences";
 import { ProgramCards } from "@/app/canvas/ProgramCards";
+import { StarDictionary } from "@/app/canvas/StarDictionary";
 import { LoadMore } from "@/features/cal/events-ui";
 import { businessParam, upcomingSpan } from "@/features/cal/event-state";
 import { calEventsFn } from "@/features/cal/fns";
@@ -69,7 +70,8 @@ export const Route = createFileRoute("/events")({
 
 /**
  * The canvas's events page (the Claude export, owner's request 2026-12-18): the headline and experience tiles, the
- * program as the home page's tall cards on an ink band, every past event as a flyer card, then the three panels.
+ * program as the home page's tall cards on an ink band, every past event as a flyer card, the three panels, then the
+ * Star dictionary.
  */
 function EventsPage() {
   return (
@@ -80,6 +82,7 @@ function EventsPage() {
         <Program />
         <Past />
         <EventOffers guest />
+        <StarDictionary />
       </main>
       <AppFooter />
     </AppPage>
