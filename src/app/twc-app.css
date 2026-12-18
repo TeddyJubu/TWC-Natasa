@@ -96,14 +96,29 @@
   .air-top { position: static; padding-block: var(--twc-header-pad-compact); }
   .air-brand img { height: var(--twc-header-lockup-narrow); }
   .air-nav > a { min-width: 44px; min-height: 44px; justify-content: center; } /* tap targets, as the public header's are */
+  /* Six links don't fit a phone or a small tablet: one row that slides, as the public header's does (twc.css, .twc-nav),
+     right-aligned while it fits, out to the window's edge, fading where there is more. */
+  .air-nav {
+    flex: 1 1 0; flex-wrap: nowrap; justify-content: flex-start; gap: 0 18px; min-width: 0; margin-left: 0;
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; padding-inline: 12px;
+    mask-image: linear-gradient(to right, transparent, #000 var(--twc-nav-fade-start), #000 calc(100% - var(--twc-nav-fade-end)), transparent);
+  }
+  .air-nav::-webkit-scrollbar { display: none; }
+  .air-nav > a { flex: none; }
+  .air-nav > a:first-child { margin-inline-start: auto; }
+  @supports (animation-timeline: scroll(self inline)) {
+    .air-nav {
+      animation: twc-nav-fade-start linear both, twc-nav-fade-end linear both;
+      animation-timeline: scroll(self inline); animation-range: 0 44px, calc(100% - 44px) 100%;
+    }
+  }
 }
-/* Phones: the bell and her avatar end the lockup's row, and the links run from gutter to gutter under it
-   (they wrap only when her text is enlarged). The DOM's own order. */
+/* Phones: the bell and her avatar end the lockup's row, and the links slide from edge to edge under it. The DOM's own order. */
 @media (max-width: 640px) {
   .air-top { flex-wrap: wrap; gap: 4px 12px; padding-bottom: 4px; }
   .air-acts { order: 0; gap: 10px; margin-left: auto; }
-  .air-nav { flex: 1 0 100%; justify-content: space-between; gap: 0 8px; }
-  .air-nav > a:first-child { justify-content: flex-start; }
+  .air-nav { flex: 1 0 calc(100% + 2 * var(--twc-gut)); gap: 0 16px; margin-inline: calc(-1 * var(--twc-gut)); padding-inline: var(--twc-gut); }
+  .air-nav > a:first-child { margin-inline-start: 0; justify-content: flex-start; }
 }
 /* MemberFrame's waiting line, which would wait for ever without JavaScript: its <noscript> line says so instead. */
 @media (scripting: none) { .air-wait { display: none; } }
@@ -139,8 +154,8 @@
   .air-totop, .air-totop[data-shown] { transition: opacity var(--ui-dur-press) linear, visibility var(--ui-dur-press); }
   .air-totop > *, .air-totop[data-shown] > * { translate: none; transition: none; }
 }
-/* Five links on the narrowest phones still share one line. */
-@media (max-width: 350px) { .air-nav { gap: 0 4px; font-size: 13px; } }
+/* The narrowest phones: "Business" is the longest flag, and the lockup, the bell and her avatar still share one row. */
+@media (max-width: 350px) { .air-top { column-gap: 4px; } .air-acts { gap: 0; } .air-me-btn { gap: 4px; } }
 .air-me { position: relative; }
 .air-menu { min-width: 240px; }
 .air-me-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 44px; min-height: 44px; border-radius: var(--twc-radius-pill); }

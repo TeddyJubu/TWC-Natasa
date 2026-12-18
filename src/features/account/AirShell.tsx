@@ -9,7 +9,7 @@ import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { LOCKUP, cn, initials } from "@/index";
 import { Avatar, Flag, FormAlert, Icon, Img, menuRowClass, moveAlong, NavLink, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
-import { AppFooter } from "@/app/layout/AppLayout";
+import { AppFooter, showInRow } from "@/app/layout/AppLayout";
 import { StarDictionary } from "@/app/canvas/StarDictionary";
 import { accountItems, focusSectionHeading, useActiveSection } from "@/app/layout/shell-nav";
 import { ring } from "@/app/layout/app-classes";
@@ -59,6 +59,13 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   const business = viewer?.business === true;
   // Her flag says only what is true: an admin, or an approved member (who has a number), by her tier. Nothing otherwise.
   const flag = admin ? "Admin" : catalogueNumber !== null ? (business ? "Business" : "Member") : null;
+  // Where the links don't all fit the row slides: it opens with the page's own link in view.
+  const nav = React.useRef<HTMLElement>(null);
+  const links = `${page} ${flag} ${!!viewer}`;
+  React.useEffect(() => {
+    const here = nav.current?.querySelector("[aria-current='page']");
+    if (here) showInRow(nav.current!, here);
+  }, [links]);
   return (
     <div className={cn("app-ground air", waiting && !settled && "air-unsettled")}>
       <ConfirmHost />
@@ -75,7 +82,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
             onSignOut={signOut}
           />
         </div>
-        <nav aria-label="Members" className="air-nav">
+        <nav ref={nav} aria-label="Members" className="air-nav" onFocus={(e) => { if (e.target.matches(":focus-visible")) showInRow(e.currentTarget, e.target); }}>
           {NAV.filter((l) => (l.to !== "/directory" && l.to !== "/rooms") || flag).map((l) => (
             <NavLink key={l.to} to={l.to} current={l.to === (NAV_OF[page] ?? page)}>{admin && l.to === "/account" ? "My account" : l.label}</NavLink>
           ))}

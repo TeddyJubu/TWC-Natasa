@@ -112,8 +112,8 @@ function useCompactHeader(ref: React.RefObject<HTMLElement | null>) {
 /** The widest the link row's edge fade gets (`.twc-nav` in twc.css). */
 const NAV_FADE = 44;
 
-/** Scrolls the link row until `link` is in view, clear of the fades; the last one (the pill) by going to the row's end. */
-function showInRow(nav: HTMLElement, link: Element) {
+/** Scrolls the link row until `link` is in view, clear of the fades; the last one (the pill) by going to the row's end. The member header's row (AirShell) is the same one. */
+export function showInRow(nav: HTMLElement, link: Element) {
   if (nav.scrollWidth <= nav.clientWidth) return;
   const a = link.getBoundingClientRect(), row = nav.getBoundingClientRect();
   if (!a.width) return; // a link left to the footer on a phone
