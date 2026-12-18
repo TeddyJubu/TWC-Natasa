@@ -89,6 +89,11 @@
   --color-sb-ev-peri: #d3dcf8;
   --color-sb-ev-sky: #cfe6f7;
   --color-sb-ev-violet: #8b7fd9;
+  /* The experience tiles' fields in the Claude export of 2026-12-18 */
+  --color-sb-ev-marigold: #ffc83d;
+  --color-sb-ev-pink: #ff8ab8;
+  --color-sb-ev-tangerine: #ff8f3f;
+  --color-sb-ev-coral: #ff6a5c;
 }
 
 html:has(.sb-home) { scroll-behavior: smooth; }

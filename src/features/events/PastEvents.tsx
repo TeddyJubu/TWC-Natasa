@@ -2,6 +2,7 @@
 // prototype, 2026-12-14). Only an event with a page of its own, one from Cal, is a link; nothing here takes an RSVP.
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
+import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { eventField } from "@/app/canvas/program";
 import { CoverImage } from "@/features/cal/events-ui";
 import { useVisitorLocale } from "@/features/cal/locale";
@@ -23,13 +24,16 @@ function Flyer({ event: { event, flyer, constellation } }: { event: PastEvent })
   return <div className="twc-past__ph">{event ? <CoverImage event={event} fallback={kept} /> : kept}</div>;
 }
 
+/** The canvas date line ends on the constellation's two letters (NB, WQ), its name in the abbreviation's title. */
+const shortOf = (name: string) => CONSTELLATIONS.find((c) => c.name === name)?.short;
+
 export function PastEvents({ events, business }: { events: readonly PastEvent[]; business?: string }) {
   return (
     <ol className="twc-past">
       {events.map((e) => (
         <li key={e.key} className="twc-past__card">
           <Flyer event={e} />
-          <p className="twc-past__date"><When event={e} />{e.constellation && <span>{e.constellation}</span>}</p>
+          <p className="twc-past__date"><When event={e} />{e.constellation && <> · <abbr title={e.constellation}>{shortOf(e.constellation) ?? e.constellation}</abbr></>}</p>
           <h3>
             {e.event
               ? <Link to="/events/$slug" params={{ slug: e.event.slug }} {...(business ? { search: { business } } : {})} className="twc-past__link">{e.title}</Link>

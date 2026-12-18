@@ -189,7 +189,7 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
   // cobalt (links, Join) on paper, stone and as a fill under white.
   const fields = ["tomato", "sky", "blush", "butter", "lime", "khaki", "slate", "sage", "lilac", "grey",
     "band-lime", "band-purple", "band-red", "band-butter", "band-grey", "card-ground",
-    "ev-green", "ev-mint", "ev-sea", "ev-peri", "ev-sky", "ev-violet", "gold"];
+    "ev-green", "ev-mint", "ev-sea", "ev-peri", "ev-sky", "ev-violet", "ev-marigold", "ev-pink", "ev-tangerine", "ev-coral", "gold"];
   const pairs: [string, string][] = [
     ...fields.map((bg) => ["ink", bg] as [string, string]),
     ["muted", "paper"], ["muted", "cream"], ["blue-ink", "paper"], ["blue-ink", "cream"],
@@ -283,7 +283,7 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     const sections = readFileSync(`${process.cwd()}/src/app/twc-sections.css`, "utf8");
     const homeCss = readFileSync(`${process.cwd()}/src/app/twc-home.css`, "utf8") + readFileSync(`${process.cwd()}/src/app/canvas/constellations.ts`, "utf8");
     // Bands, experience tiles and the panels: ink on each; the incubator tile is paper on cobalt.
-    for (const field of ["band-lime", "band-purple", "sky", "band-butter", "band-red", "ev-green", "ev-mint", "ev-peri", "ev-violet", "ev-sea", "blush"]) {
+    for (const field of ["band-lime", "band-purple", "sky", "band-butter", "band-red", "ev-green", "ev-marigold", "ev-pink", "ev-violet", "ev-tangerine", "ev-coral", "blush"]) {
       expect(home + "\n" + homeCss, field).toMatch(new RegExp(`(twc-c-|bg-sb-|--color-sb-)${field}\\b`));
       expect(contrast(sb.ink, sb[field]), field).toBeGreaterThanOrEqual(AA);
     }

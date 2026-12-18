@@ -21,7 +21,7 @@
   --gut:var(--space-40);
   color-scheme:light;
 }
-:root{--ev-green:#4fcf6a;--ev-mint:#bfe8c6;--ev-sea:#8fdcae;--ev-peri:#d3dcf8;--ev-sky:#cfe6f7;--ev-violet:#8b7fd9}
+:root{--ev-green:#4fcf6a;--ev-mint:#bfe8c6;--ev-sea:#8fdcae;--ev-peri:#d3dcf8;--ev-sky:#cfe6f7;--ev-violet:#8b7fd9;--ev-marigold:#ffc83d;--ev-pink:#ff8ab8;--ev-tangerine:#ff8f3f;--ev-coral:#ff6a5c}
 
 /* ---- Motion (transitions.dev recipes) ---- */
 :root{

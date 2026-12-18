@@ -40,6 +40,9 @@ promo/
 # Playwright (e2e/cal.spec.ts)
 test-results
 
+# Design exports from Claude (real member names and portraits): local only, never in this public repo
+claude temp files/
+
 # scripts/live-check.ts output (screenshots, results.json)
 live-check-out/
 /email-preview/
