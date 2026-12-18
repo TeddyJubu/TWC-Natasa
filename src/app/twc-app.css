@@ -318,56 +318,90 @@
 @media (min-width: 1280px) { .air-sheet:not(.air-sheet--strip, .air-sheet--pair) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
 /* ---- /rooms (canvas rooms()): her channels in a 240px column, then who's here on stone and the chat under it. Narrower,
-   the column is one list to pick from. ---- */
+   the channels are over the room, as the canvas stacks them. ---- */
 .air-rooms-online { display: grid; justify-items: start; gap: 8px; padding-bottom: 2px; }
 .air-rooms-cons { margin-bottom: var(--twc-space-24); }
 .air-rooms { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--twc-space-40); align-items: start; }
 .air-rooms-ch { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 .air-rooms-list > .ui-word { justify-items: stretch; }
-.air-rooms-pick { display: none; }
-@media (max-width: 1100px) {
-  .air-rooms { grid-template-columns: minmax(0, 1fr); gap: var(--twc-space-18); }
-  .air-rooms-list { display: none; }
-  .air-rooms-pick { display: grid; }
+.air-rooms-body { min-width: 0; scroll-margin-top: 16px; }
+@media (max-width: 1100px) { .air-rooms { grid-template-columns: minmax(0, 1fr); } }
+/* The dots. Each has a share of the field to itself, so none can touch another or its name; where it stands in its share
+   goes by its place in the list (nothing about a person decides it). Hers is in the middle, as the canvas has it. */
+.air-room { position: relative; display: grid; min-height: 240px; padding: 14px 16px 26px; background: var(--color-sb-cream); }
+.air-room ul { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(48px, 1fr); --cols: 4; --mid: 2; }
+.air-room ul[data-crowd="some"] { --cols: 6; --mid: 3; }
+.air-room ul[data-crowd="many"] { --cols: 8; --mid: 4; }
+.air-room ul[data-crowd="full"] { --cols: 12; --mid: 6; }
+.air-room li { display: grid; place-items: center; min-width: 0; padding-inline: 2px; }
+.air-room li[data-me] { grid-area: 2 / var(--mid) / auto / span 2; }
+.air-room li:not([data-me]):nth-child(3n + 2) { place-items: start center; }
+.air-room li:not([data-me]):nth-child(4n + 3) { place-items: end center; }
+/* Up to eleven: scattered over the whole field from the first one on. */
+.air-room ul[data-crowd="few"] { grid-template-rows: repeat(3, minmax(48px, 1fr)); }
+.air-room [data-crowd="few"] > li:not([data-me]):nth-child(3n + 2) { place-items: start; }
+.air-room [data-crowd="few"] > li:not([data-me]):nth-child(3n) { place-items: end; }
+.air-room [data-crowd="few"] > :nth-child(2) { grid-area: 1 / 1; }
+.air-room [data-crowd="few"] > :nth-child(3) { grid-area: 3 / 3; }
+.air-room [data-crowd="few"] > :nth-child(4) { grid-area: 1 / 4; }
+.air-room [data-crowd="few"] > :nth-child(5) { grid-area: 3 / 1; }
+.air-room [data-crowd="few"] > :nth-child(6) { grid-area: 1 / 3; }
+.air-room [data-crowd="few"] > :nth-child(7) { grid-area: 2 / 4; }
+.air-room [data-crowd="few"] > :nth-child(8) { grid-area: 3 / 2; }
+.air-room [data-crowd="few"] > :nth-child(9) { grid-area: 1 / 2; }
+.air-room [data-crowd="few"] > :nth-child(10) { grid-area: 2 / 1; }
+.air-room [data-crowd="few"] > :nth-child(11) { grid-area: 3 / 4; }
+.air-room-quiet { position: absolute; inset: auto 0 6px; text-align: center; font-size: 12.5px; color: var(--bl-air-muted); }
+.air-room li.air-room-more { place-items: center; font-size: 13px; color: var(--bl-air-muted); text-align: center; }
+.air-room-more[data-for="phone"] { display: none; }
+@media (min-width: 641px) and (max-width: 1100px) { .air-room ul[data-crowd="full"] { --cols: 8; --mid: 4; } }
+@media (max-width: 640px) {
+  .air-room { padding-inline: 8px; }
+  .air-room ul:not([data-crowd="few"]) { --cols: 4; --mid: 2; }
+  .air-room li:nth-child(n + 15), .air-room li.air-room-more[data-for="wide"] { display: none; } /* PHONE_DOTS in channels.ts */
+  .air-room li.air-room-more:not([data-for="wide"]) { display: grid; }
+  .air-room ul[data-crowd="few"] { --cols: 3; grid-template-rows: repeat(4, minmax(48px, 1fr)); }
+  .air-room [data-crowd="few"] > li[data-me] { grid-area: 2 / 2; }
+  .air-room [data-crowd="few"] > :nth-child(3) { grid-area: 4 / 3; }
+  .air-room [data-crowd="few"] > :nth-child(4) { grid-area: 1 / 3; }
+  .air-room [data-crowd="few"] > :nth-child(5) { grid-area: 4 / 1; }
+  .air-room [data-crowd="few"] > :nth-child(6) { grid-area: 3 / 2; }
+  .air-room [data-crowd="few"] > :nth-child(7) { grid-area: 2 / 3; }
+  .air-room [data-crowd="few"] > :nth-child(8) { grid-area: 3 / 1; }
+  .air-room [data-crowd="few"] > :nth-child(9) { grid-area: 1 / 2; }
+  .air-room [data-crowd="few"] > :nth-child(10) { grid-area: 4 / 2; }
+  .air-room [data-crowd="few"] > :nth-child(11) { grid-area: 3 / 3; }
 }
-/* The dots, scattered by place in the list (nothing about a person decides where hers is), their names under them. */
-.air-room { display: grid; align-content: center; min-height: 240px; padding: 26px 18px; background: var(--color-sb-cream); }
-.air-room ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 10px 4px; }
-.air-room li { display: grid; justify-items: center; min-width: 0; }
-.air-room li:nth-child(3n + 2) { translate: 6px 12px; }
-.air-room li:nth-child(4n + 3) { translate: -8px -9px; }
-.air-room li:nth-child(5n + 4) { translate: 4px 7px; }
-.air-room-quiet { text-align: center; font-size: 14px; color: var(--bl-air-muted); }
-.air-room .air-room-more { align-self: center; translate: none; font-size: 13px; color: var(--bl-air-muted); }
-.air-who { display: grid; justify-items: center; align-content: center; gap: 5px; min-width: 44px; max-width: 100%; min-height: 44px; border-radius: 2px; }
-.air-who-dot { box-sizing: border-box; width: 16px; height: 16px; border: 1.5px solid var(--bl-air-navy); border-radius: 50%; background: var(--bl-air-paper); transition: scale var(--twc-press-dur) var(--twc-ease); }
+.air-who { display: grid; justify-items: center; align-content: center; gap: 4px; min-width: 44px; max-width: 100%; min-height: 44px; border-radius: 2px; }
+button.air-who { cursor: pointer; touch-action: manipulation; }
+button.air-who[aria-busy] { cursor: progress; }
+.air-who-dot { box-sizing: border-box; width: 16px; height: 16px; border: 1.5px solid var(--bl-air-navy); border-radius: 50%; background: var(--color-sb-ground); transition: scale var(--twc-press-dur) var(--twc-ease); }
 .air-who-dot[data-on] { background: var(--color-sb-tomato); }
-.air-who-dot[data-me] { box-shadow: 0 0 0 2px var(--color-sb-cream), 0 0 0 3.5px var(--bl-air-navy); }
 .air-who-dot[data-me][data-on] { background: var(--bl-air-navy); }
-@media (hover: hover) { a.air-who:hover .air-who-dot { scale: 1.2; } a.air-who:hover .air-who-n { text-decoration: underline; text-underline-offset: 3px; } }
+@media (hover: hover) { button.air-who:hover .air-who-dot { scale: 1.2; } button.air-who:hover .air-who-n { text-decoration: underline; text-underline-offset: 3px; } }
 .air-who-n { max-width: 100%; overflow: hidden; font: 500 10px/1.4 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; text-overflow: ellipsis; white-space: nowrap; }
 /* The chat: the messages scroll in their own box, the newest at its foot, over the pill and Send. */
-.air-chat { position: relative; display: grid; gap: 14px; padding: 18px; border: 1.5px solid var(--bl-air-navy); border-top: 0; background: var(--bl-air-paper); }
+.air-chat { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px; border: 1.5px solid var(--bl-air-navy); border-top: 0; background: var(--bl-air-paper); }
 .air-chat--closed { border-top: 1.5px solid var(--bl-air-navy); }
 .air-chat--closed p { max-width: 60ch; font-size: 14px; line-height: 1.5; }
-.air-chat-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 32px; }
+.air-chat-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
 .air-chat-log { max-height: min(520px, 60vh); overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; }
 .air-chat-log > ul { display: grid; gap: 14px; }
 .air-chat-more { margin-bottom: 14px; font-size: 13.5px; }
 .air-chat-none { padding: 8px 0; font-size: 14px; color: var(--bl-air-muted); }
 .air-chat-new { position: absolute; left: 50%; bottom: 76px; translate: -50% 0; background: var(--bl-air-paper); }
-.air-chat-in { display: flex; align-items: flex-end; gap: 8px; }
+.air-chat-in { --color-sb-paper: var(--color-sb-ground); display: flex; align-items: flex-end; gap: 8px; } /* the canvas's pill on the ground's colour, over the white sheet */
 .air-chat-in > .twc-input { flex: 1; min-width: 0; max-height: 160px; overflow-y: auto; }
 .air-chat-in > .twc-input:placeholder-shown { white-space: nowrap; }
-.air-chat-in > .twc-btn { min-height: 44px; }
+.air-chat-in > .twc-btn { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; } /* the canvas's SEND: button.css takes the capitals off on .app-ground */
 .air-msg { display: flex; align-items: flex-start; gap: 10px; }
-.air-msg-h { display: flex; flex-wrap: wrap; gap: 0 8px; font: 500 11px/1.5 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
-.air-msg-n { color: var(--bl-air-navy); overflow-wrap: anywhere; }
+.air-msg-h { display: flex; flex-wrap: wrap; gap: 0 8px; font: 500 10px/2.175 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
+.air-msg-n { overflow-wrap: anywhere; }
 a.air-msg-n { position: relative; border-radius: 2px; text-underline-offset: 3px; }
 a.air-msg-n::after { content: ""; position: absolute; inset: min(0px, calc(50% - 14px)) 0; }
 a.air-msg-n:hover { text-decoration: underline; }
-.air-msg-b { margin-top: 1px; font-size: 15px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: reduce) { .air-who-dot { transition: none; } a.air-who:hover .air-who-dot { scale: none; } }
+.air-msg-b { font-size: 15px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .air-who-dot { transition: none; } button.air-who:hover .air-who-dot { scale: none; } }
 @media (forced-colors: active) { .air-who-dot[data-on] { forced-color-adjust: none; background: Highlight; } }
 
 /* ---- /feed: a page head, the composer and posts on hairlines (canvas .post), the side column (canvas .side) ---- */

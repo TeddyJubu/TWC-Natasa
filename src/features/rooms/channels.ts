@@ -40,7 +40,9 @@ export const POLL_MS = 6_000;
 export const HEARTBEAT_MS = 45_000;
 /** She counts as online this long after her page's last heartbeat. */
 export const ONLINE_MS = 120_000;
-/** An unfilled dot is someone who wrote in the room in the last so many days. */
+/** Who wrote in the room in the last so many days has a dot there, listed in the directory or not. */
 export const RECENT_DAYS = 30;
-/** Dots drawn in one room; the rest are a number. */
-export const MAX_DOTS = 60;
+/** Dots drawn in one room, hers first and then who is online; the rest are a number. What the field holds at 240px tall. */
+export const MAX_DOTS = 46;
+/** As many of them as a phone's field holds (twc-app.css hides the ones after). */
+export const PHONE_DOTS = 14;
