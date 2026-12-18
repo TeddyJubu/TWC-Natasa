@@ -242,5 +242,5 @@ export const adminSeeds: Seed[] = [
   [["guest-invites", "admin"], guestWaiver],
   [["leads", "form", "marisol-vega-14"], leadForm],
   [["leads", "own", "m-marisol"], ownLeads],
-  [["leads", "stats", "m-marisol"], { open: true, weeks: [{ week: "2026-12-07", views: 18, leads: 1 }, { week: "2026-11-30", views: 11, leads: 0 }] }],
+  [["leads", "stats", "m-marisol"], { open: true, month: { views: 18, leads: 1 }, weeks: [{ week: "2026-12-07", views: 18, leads: 1 }, { week: "2026-11-30", views: 11, leads: 0 }] }],
 ];

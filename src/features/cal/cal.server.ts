@@ -22,6 +22,7 @@ import {
 } from "./event-settings.server";
 import { locationKind, publicLocation } from "./event-state";
 import { formatRange, monthKey } from "./time";
+import { passportOf, type EventPassport } from "@/features/events/passport";
 import { constellationName } from "@/app/canvas/program";
 import { startRuns, stopEventRuns } from "@/features/automations/engine.server";
 import {
@@ -618,10 +619,10 @@ export async function memberGatherings({ db, actor }: Ctx, from?: string): Promi
   return events.map(toGathering(outsideRsvps(db), eventPlaces(db), membersOnlyUids(db), eventAccess(db)));
 }
 
-const rsvpsOf = (acc: Account, uid: string) =>
-  cached(`${acc.name ?? ""}:rsvps:${uid}`, () => call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }));
-const ownRsvp = async (acc: Account, uid: string, email: string) =>
-  (await rsvpsOf(acc, uid)).find((r) => r.email.toLowerCase() === email.toLowerCase());
+const rsvpsOf = (acc: Account, uid: string, ttl?: number) =>
+  cached(`${acc.name ?? ""}:rsvps:${uid}`, () => call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }), ttl);
+const ownRsvp = async (acc: Account, uid: string, email: string, ttl?: number) =>
+  (await rsvpsOf(acc, uid, ttl)).find((r) => r.email.toLowerCase() === email.toLowerCase());
 const memberName = (db: DB, who: { id: string; email: string }) => {
   const profile = db.prepare("select full_name from profiles where id = ?").get(who.id) as { full_name?: string } | undefined;
   return profile?.full_name?.trim() || who.email.split("@")[0];
@@ -661,6 +662,29 @@ async function plansOf(db: DB, email: string, window: { cap: number; until?: num
 export async function memberPlans({ db, actor }: Ctx): Promise<MemberPlan[]> {
   const who = requireMember(db, actor);
   return plansOf(db, who.email);
+}
+
+/** An event that is over gets its answers asked for again only this often: nobody answers it any more. */
+const PAST_RSVPS_TTL = 10 * LIST_TTL;
+
+/**
+ * Her event passport on "My profile" (the canvas's "6 coffees · 2 panels · 1 market"): the events that are over and that
+ * she said she was going to, counted by kind. From her RSVPs alone, since nobody records who came, and the page says so;
+ * a cancelled event, a draft and one that took its RSVPs elsewhere never count. Only her own counts leave the server.
+ */
+export async function memberPassport({ db, actor }: Ctx): Promise<EventPassport> {
+  const who = requireMember(db, actor);
+  const acc = account();
+  const [drafts, outside] = [draftUids(db), outsideRsvps(db)];
+  const over = (await allEvents(acc)).filter((e) => isPast(e) && e.status === "SCHEDULED" && (e.goingCount ?? 0) > 0 && !drafts.has(e.uid) && !outside.has(e.uid));
+  const attended: RawEvent[] = [];
+  // ponytail: one cached read per event that is over, ten at a time; keep her past answers here if the list ever gets long.
+  for (let i = 0; i < over.length; i += 10) {
+    const some = over.slice(i, i + 10);
+    const mine = await Promise.all(some.map((e) => ownRsvp(acc, e.uid, who.email, PAST_RSVPS_TTL)));
+    attended.push(...some.filter((_, j) => mine[j]?.status === "GOING"));
+  }
+  return passportOf(attended);
 }
 
 /** Uids of the upcoming events she is going to. Her email is matched here; other guests never leave the server. */

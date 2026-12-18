@@ -236,6 +236,11 @@ export function uploadImageRequest(c: Ctx, request: Request): Promise<Response> 
       setMemberPhoto(c, Object.fromEntries(["member", "imported", "application"].filter((key) => form.has(key)).map((key) => [key, form.get(key)])), await fileBytes(form));
       return { saved: true };
     }
+    // One of her portfolio photos, with her words for what it shows (src/features/portfolio/).
+    if (kind === "portfolio") {
+      const { addPortfolioPhoto } = await import("@/features/portfolio/portfolio.server");
+      return addPortfolioPhoto(c, form.get("alt"), await fileBytes(form));
+    }
     if (kind !== "avatar" && kind !== "logo") throw bad("upload");
     return uploadImage(c, kind, await fileBytes(form));
   });

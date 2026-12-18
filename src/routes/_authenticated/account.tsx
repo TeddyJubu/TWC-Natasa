@@ -11,6 +11,7 @@ import { profileQuery, viewerQuery, type Profile } from "@/features/members/quer
 import { MemberDialog } from "@/features/members/MemberDialog";
 import { useSaveProfile, type ProfilePatch } from "@/features/members/mutations";
 import { AccountHeader } from "@/features/account/AccountHeader";
+import { ProfileView } from "@/features/account/ProfileView";
 import { AccountSettings } from "@/features/account/AccountSettings";
 import { useSettledHash } from "@/features/account/settled-hash";
 import { AirShell } from "@/features/account/AirShell";
@@ -33,7 +34,7 @@ import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import { MarketSection } from "@/features/market/MarketSection";
 import { UnlocksPanel } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
-import { PROFILE_FORM, changedFields, errorMessage, fieldId, landingAfterSave, type CardKey, type ProfileEditor } from "@/features/account/helpers";
+import { EDIT_PROFILE, PROFILE_FORM, changedFields, errorMessage, fieldId, landingAfterSave, type CardKey, type ProfileEditor } from "@/features/account/helpers";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 
 export const Route = createFileRoute("/_authenticated/account")({
@@ -195,7 +196,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   }
 
   // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her Lexicon card. Closing it
-  // hands focus back to the control that opened it, or to the head's button when that one has gone (ACC-05).
+  // hands focus back to the control that opened it, or to Visibility's button when that one has gone (ACC-05).
   const opener = React.useRef<HTMLElement | null>(null);
   // The pressed button itself: a click doesn't focus a button in every browser (Safari), so focus can't say who opened it.
   const preview = (e?: React.MouseEvent<HTMLElement>) => {
@@ -214,7 +215,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
     return (
       <main id="main" tabIndex={-1} className="air-sec outline-none">
         {children}
-        <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} applied={applied} />
+        <AccountHeader userId={userId} profile={profile} avatar={avatar} applied={applied} />
         <div className="air-grid">
           {admin && (
             <Section id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
@@ -231,9 +232,13 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   return (
     <main id="main" tabIndex={-1} className="air-sec outline-none">
       {children}
-      <AccountHeader userId={userId} profile={profile} avatar={avatar} onPreview={preview} applied={applied} />
-      <PhotoQuestion userId={userId} path={waitingPhoto} className="mt-8" />
-      {approved && welcome && <YoureIn userId={userId} profile={profile} avatar={avatar} />}
+      {/* My profile, as the canvas draws it: her head and what she has filled in. The cards under it are where she changes it. */}
+      <AccountHeader userId={userId} profile={profile} avatar={avatar} applied={applied}>
+        <PhotoQuestion userId={userId} path={waitingPhoto} className="mt-8" />
+        {approved && welcome && <YoureIn userId={userId} profile={profile} avatar={avatar} />}
+        <ProfileView userId={userId} profile={profile} avatar={avatar} applied={applied} appliedAt={appliedAt} editor={editor} onPreview={preview} />
+      </AccountHeader>
+      <h2 id={EDIT_PROFILE} className="air-title air-edit-h">Edit profile <i>&amp; privacy</i></h2>
       <div className="air-grid">
         {/* Visibility first: turning it on is the step that makes her findable. */}
         <VisibilityCard editor={editor} profile={profile} />

@@ -75,3 +75,15 @@ export function dayParts(iso: string): Day {
   const part = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-US", o);
   return { month: part({ month: "short" }), day: part({ day: "numeric" }), weekday: part({ weekday: "short" }) };
 }
+
+/** The heading over the cards she edits on "My profile", where its "Edit profile & privacy" goes. */
+export const EDIT_PROFILE = "edit-profile";
+
+/**
+ * Her Looking for line as the canvas's tags when she wrote it as a short list ("Photographers, contractors in Queens"),
+ * else null: a sentence stays a sentence. Her words are never changed, only where they are cut.
+ */
+export function asTags(line: string): string[] | null {
+  const parts = line.split(/\s*[,;·]\s*/).map((p) => p.trim().replace(/\.$/, "")).filter(Boolean);
+  return parts.length > 0 && parts.every((p) => p.length <= 32 && !/^(and|or|but|who|which|that|to)\b/i.test(p)) ? parts : null;
+}
