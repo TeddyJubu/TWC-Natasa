@@ -155,9 +155,7 @@
 .twc-duo--offers .twc-panel > .twc-btn { margin-top: auto; }
 @media (max-width: 1100px) { .twc-duo, .twc-duo--three { grid-template-columns: 1fr; } .twc-duo > .twc-panel { min-height: 0; } } /* stacked, a short one has no partner to match */
 @media (max-width: 600px) {
-  .twc-panel__info { grid-template-columns: 1fr; gap: 0; padding-top: 0; }
-  .twc-panel__info p { display: flex; justify-content: space-between; gap: var(--twc-space-16); margin: 0; padding: var(--twc-space-10) 0; border-bottom: var(--twc-border-hairline) solid rgb(21 20 20 / 0.2); font-size: 14px; }
-  .twc-panel__info p > :last-child { text-align: right; }
+  .twc-panel__info { grid-template-columns: 1fr; }
   .twc-panel h2 { text-wrap: balance; }
   .twc-panel .copy { text-wrap: pretty; }
 }
