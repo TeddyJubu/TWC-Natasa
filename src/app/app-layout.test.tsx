@@ -186,12 +186,12 @@ describe("AppNav", () => {
     expect(s).not.toMatch(/\.twc-nav a[^{]*\{[^}]*display: none/); // every link is in the row, phones included
   });
 
-  // The Claude export's header (owner's request, 2026-12-19), over the Instrument Serif she chose on 2026-12-13.
-  it("sets the menu items in Archivo at 14px, and the Join pill stays the canvas pill", () => {
+  // The menu is set in Instrument Serif again (owner's request, 2026-12-19, over the Archivo of the same morning).
+  it("sets the menu items and the Join pill in Instrument Serif", () => {
     const s = css();
-    expect(s).toMatch(/\.twc-nav a:not\(\.twc-btn\) \{[^}]*font: 400 14px\/1\.45 var\(--font-sans\);/);
-    expect(s).toMatch(/\.twc-header--compact \.twc-nav a:not\(\.twc-btn\) \{ font-size: 13px; \}/);
-    expect(s).not.toMatch(/\.twc-nav[^{]*\.twc-btn[^{]*\{[^}]*font-family/); // the pill keeps .twc-btn's Archivo
+    expect(s).toMatch(/\.twc-nav a:not\(\.twc-btn\) \{[^}]*font: 400 19px\/1\.1 var\(--font-serif\);/);
+    expect(s).toMatch(/\.twc-header--compact \.twc-nav a:not\(\.twc-btn\) \{ font-size: 17px; \}/);
+    expect(s).toMatch(/\.twc-nav \.twc-btn \{[^}]*font-family: var\(--font-serif\);[^}]*text-transform: none;/);
     renderWithQueries(<AppNav />, signedOut);
     const nav = screen.getByRole("navigation", { name: "Main" });
     const items = [...nav.querySelectorAll("a")].filter((a) => !a.classList.contains("twc-btn")).map((a) => a.textContent);
