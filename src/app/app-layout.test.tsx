@@ -426,6 +426,9 @@ describe("account-access pages use the site chrome", () => {
   it("AuthFrame wraps AppPage, AppNav and AppFooter", () => {
     expect(readFileSync(resolve(process.cwd(), "src/app/auth-ui.tsx"), "utf8")).toMatch(/<AppPage>\s*<AppNav bare \/>[\s\S]*<AppFooter bare \/>\s*<\/AppPage>/);
   });
+  it("AuthFrame closes its main on the Star dictionary, so every sign-in page ends as the Claude export's pages do (owner's request, 2026-12-19)", () => {
+    expect(readFileSync(resolve(process.cwd(), "src/app/auth-ui.tsx"), "utf8")).toMatch(/<StarDictionary \/>\s*<\/main>/);
+  });
   it.each(["src/routes/auth.tsx", "src/routes/reset-password.tsx", "src/routes/verified.tsx"])("%s renders in AuthFrame, not its own trail", (file) => {
     const source = readFileSync(resolve(process.cwd(), file), "utf8");
     expect(source).toMatch(/<AuthFrame>/);
