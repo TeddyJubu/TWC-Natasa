@@ -65,7 +65,7 @@ describe("ProfileStats", () => {
     await settle();
     expect(container.textContent).toBe("");
     cleanup();
-    stats = { open: true, weeks: [{ week: "2027-03-08", views: 6, leads: 1 }, { week: "2027-03-01", views: 5, leads: 0 }] };
+    stats = { open: true, month: { views: 11, leads: 1 }, weeks: [{ week: "2027-03-08", views: 6, leads: 1 }, { week: "2027-03-01", views: 5, leads: 0 }] };
     renderWithQueries(<ProfileStats userId="u1" />);
     expect(await screen.findByRole("table")).toBeTruthy();
     expect(screen.getByText("Mar 8")).toBeTruthy();
@@ -87,7 +87,7 @@ describe("LeadsSection", () => {
   });
 
   it("lists her messages as plain text, marks them read and deletes them", async () => {
-    stats = { open: true, weeks: [] };
+    stats = { open: true, month: { views: 0, leads: 0 }, weeks: [] };
     own = { open: true, leads: [{ id: 7, from: { name: "Rosa Reader", slug: "rosa-reader-12" }, message: "<b>Hello</b>", at: Date.parse("2027-03-10T17:00:00Z"), read: false }] };
     renderWithQueries(<LeadsSection userId="u1" approved />);
     expect(await screen.findByText("<b>Hello</b>")).toBeTruthy();

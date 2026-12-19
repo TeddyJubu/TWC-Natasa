@@ -180,10 +180,13 @@ describe("profile stats", () => {
     add("2027-03-08", 4, 1);
     add("2027-03-10", 2, 0);
     add("2027-03-07", 5, 0);
+    add("2027-02-28", 7, 2);
     add("2026-01-01", 9, 9);
     const stats = profileStats(as(biz), NOW);
     expect(stats.open && stats.weeks.length).toBe(12);
     expect(stats.open && stats.weeks.slice(0, 2)).toEqual([{ week: "2027-03-08", views: 6, leads: 1 }, { week: "2027-03-01", views: 5, leads: 0 }]);
+    // This month so far, for "My profile": from the 1st in New York, so never the week that began in February.
+    expect(stats.open && stats.month).toEqual({ views: 11, leads: 1 });
     expect(profileStats(as(plain), NOW)).toEqual({ open: false });
     expect(() => profileStats(as(null), NOW)).toThrow();
     sendLead(as(reader), { slug: slug(biz), message: "Hi" }, NOW);

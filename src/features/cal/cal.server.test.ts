@@ -7,11 +7,12 @@ import type { Ctx } from "@/server/context.server";
 import { enqueueEmail } from "@/server/outbox";
 import { openDb, type DB } from "@/server/db";
 import {
-  addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
+  addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPassport, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   businesses, manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
   releaseTicketSeat, seatTicket, ticketEvent,
 } from "./cal.server";
 import { eventAccess, setAccess, setDraft, setMembersOnly, setOutsideRsvp, setPlace } from "./event-settings.server";
+import { passportLine } from "@/features/events/passport";
 import { checkEvent, formatCents, outsideLink, priceCents, type OutsideRsvp } from "./types";
 
 /** A visitor, on an empty database. */
@@ -1570,6 +1571,49 @@ describe("members on the event page, and waitlists (0021)", () => {
     expect(calls.filter((c) => /\/(quiet|open)\/rsvps$/.test(c.url.pathname))).toEqual([]);
     expect(await memberRsvps(as(BEA))).toEqual(["going"]);
     await expect(memberPlans(as(PIA))).rejects.toThrow(/members only/i);
+  });
+});
+
+describe("her event passport (My profile)", () => {
+  const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
+  const [BEA, PIA] = ["b5", "c5"].map(id);
+  const as = (db: DB, who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
+
+  it("counts by kind the events that are over and that she said yes to, nothing else, and members only", async () => {
+    const db = openDb(":memory:");
+    const now = new Date().toISOString();
+    for (const who of [BEA, PIA]) db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, ?, ?)`).run(who, `${who}@x.test`, now, now);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(BEA);
+    const gone = (uid: string, over: Partial<RawEvent> = {}) => event(uid, { startTime: future(-3), endTime: future(-2), goingCount: 1, ...over });
+    const past = [
+      gone("c1", { category: "Coffee Connection" }), gone("c2", { title: "Sunday Coffee", category: "Astoria" }), gone("p1", { category: "Expert Panel" }), gone("o1", { title: "Book swap" }),
+      gone("no", { category: "Coffee Connection" }), gone("off", { category: "Coffee Connection", status: "CANCELLED" }), gone("quiet", { category: "Coffee Connection", goingCount: 0 }),
+      gone("moved", { category: "Coffee Connection" }),
+    ];
+    db.prepare("insert into event_settings (event_uid, rsvp_url) values ('moved', 'https://partiful.com/e/abc')").run();
+    const soon = event("soon", { category: "Coffee Connection", goingCount: 1 });
+    const asked: string[] = [];
+    answer = (c) => {
+      const uid = /community-events\/([^/]+)\/rsvps$/.exec(c.url.pathname)?.[1];
+      if (uid) {
+        asked.push(uid);
+        return ok([{ uid: "r0", name: "X", email: "other@x.test", status: "GOING" }, { uid: "r1", name: "Bea", email: `${BEA}@X.test`, status: uid === "no" ? "NOT_GOING" : "GOING" }]);
+      }
+      return ok(c.url.searchParams.get("period") === "past" ? past : [soon]);
+    };
+    const passport = await memberPassport(as(db, BEA));
+    expect(passport).toEqual({ kinds: [0, 2, 1, 0, 0, 0, 0, 0], other: 1 });
+    expect(passportLine(passport)).toBe("2 coffees · 1 panel · 1 other event");
+    // Never asked about: one still to come, one nobody said yes to, a cancelled one, one whose RSVPs are elsewhere.
+    expect(asked.sort()).toEqual(["c1", "c2", "no", "o1", "p1"]);
+    await expect(memberPassport(as(db, PIA))).rejects.toThrow(/members only/i);
+    await expect(memberPassport(as(db, null))).rejects.toThrow();
+  });
+
+  it("says nothing before her first, and names events of no known kind plainly", () => {
+    expect(passportLine({ kinds: [0, 0, 0, 0, 0, 0, 0, 0], other: 0 })).toBeNull();
+    expect(passportLine({ kinds: [0, 0, 0, 0, 0, 0, 0, 0], other: 3 })).toBe("3 events");
+    expect(passportLine({ kinds: [1, 6, 2, 1, 0, 0, 0, 1], other: 0 })).toBe("6 coffees · 2 panels · 1 Zoom · 1 market · 1 happy hour");
   });
 });
 

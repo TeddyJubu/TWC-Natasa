@@ -24,6 +24,10 @@ vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/calendar-feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/weekly/fns", () => ({ weeklyQuestionFn: async () => null, answerWeeklyFn: async () => null, profileWeeklyFn: async () => [], adminWeeksFn: async () => null, setWeeklyQuestionFn: async () => null, removeWeeklyQuestionFn: async () => null, removeWeeklyAnswerFn: async () => null, weeklyEmailFn: async () => ({ offered: false, on: true }), setWeeklyEmailFn: async () => ({ offered: false, on: true }) }));
+// Her portfolio and badges load on their own too (their rules: portfolio.test.ts, badges' own tests).
+const portfolio = vi.hoisted(() => ({ open: true, photos: [] as { id: number; url: string; alt: string }[] }));
+vi.mock("@/features/portfolio/fns", () => ({ ownPortfolioFn: async () => ({ open: portfolio.open, photos: portfolio.photos }), memberPortfolioFn: async () => null, removePortfolioPhotoFn: async () => ({ open: true, photos: [] }) }));
+vi.mock("@/features/badges/fns", () => ({ memberBadgesFn: async () => ({ "catalogue-27": ["founding"] }), setAwardedBadgeFn: async () => null, starsOfTheMonthFn: async () => [], setStarOfTheMonthFn: async () => null }));
 vi.mock("@/features/market/fns", () => ({ ownMarketFn: async () => ({ items: [], visibility: "members", limit: 6, offers: false }), marketTabFn: async () => null, saveMarketItemFn: async () => null, deleteMarketItemFn: async () => null, setMarketVisibilityFn: async () => null, removeMarketItemFn: async () => null }));
 // The Lexicon card loads on its own, outside the queue the other cards' calls share (its own test: lexicon-draft.test.ts).
 vi.mock("@/features/lexicon/fns", () => {
@@ -104,6 +108,7 @@ function renderAccount(
     [["booking", "u1", "payment"], { cents: null, confirming: false }],
     [["intros", "u1", profile.neighborhood], intros],
     [["calendar-feed", "u1"], { on: false, since: null }],
+    [["rsvps", "u1", "passport"], { kinds: [0, 6, 2, 1, 0, 0, 0, 0], other: 0 }],
     ...extra,
   ]);
 }
@@ -265,16 +270,14 @@ describe("/account", () => {
     expect(within(membership).queryByText("Member no.")).toBeNull();
   });
 
-  it("an approved member's cover: verified badge, specialty, work and place, her number and join date, a card preview", async () => {
+  it("an approved member's cover: her work and place, her tier and badges, a card preview", async () => {
     renderAccount();
     const cover = screen.getByRole("region", { name: "Rosa Diaz" });
-    expect(within(cover).getByText("Verified member")).toBeTruthy();
-    // The canvas's line under her name: specialty, then role · business; the surname set in italic.
-    expect(within(cover).getByText("Food · Founder · Diaz Bakery")).toBeTruthy();
+    // The canvas's line under her name: role · business · neighborhood, constellation; the surname set in italic.
+    expect(within(cover).getByText("Founder · Diaz Bakery · Astoria, Western Queens")).toBeTruthy();
+    expect((await within(cover).findByText("Founding Member")).classList.contains("twc-flag")).toBe(true);
+    expect(within(cover).getByText("Member").classList.contains("twc-flag")).toBe(true);
     expect(within(cover).getByRole("heading", { level: 1 }).querySelector("i")?.textContent).toBe("Diaz");
-    expect(within(cover).getByText("Astoria")).toBeTruthy();
-    const stat = (label: string) => within(cover).getByText(label).nextElementSibling?.textContent;
-    expect([stat("Member"), stat("Joined")]).toEqual(["No. 27", "Jan 2026"]);
     fireEvent.click(within(cover).getByRole("button", { name: "View directory card" }));
     // Her own Lexicon card, the one members see in the directory: her star number on its tab, her answers on its back.
     const pass = screen.getByRole("dialog", { name: "Rosa Diaz" });
@@ -286,6 +289,64 @@ describe("/account", () => {
     expect(within(membership).getByRole("article", { name: "Your membership card" })).toBeTruthy();
     expect(within(membership).getByText("WQ-000027")).toBeTruthy();
     expect(within(membership).getByText("Member")).toBeTruthy();
+  });
+
+  describe("her profile as the canvas draws it (owner's request, 2026-12-18)", () => {
+    const profile = () => within(screen.getByRole("region", { name: "Rosa Diaz" }));
+    const block = (title: string) => within(profile().getByRole("heading", { level: 2, name: title }).parentElement!);
+    const blocks = () => profile().getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+
+    it("shows what she says about herself, her passport, and the way to Business, over the cards that change it", async () => {
+      portfolio.photos = [{ id: 1, url: "/media/avatars/u1/portfolio-1.png", alt: "A tray of buns" }];
+      renderAccount({ bio: "I bake.", looking_for: "Cafe owners, photographers" });
+      expect(blocks()).toEqual(["About", "I can help with", "I’m looking for", "Portfolio", "Recommendations", "Event passport", "Visibility", "Promote your business", "My member card"]);
+      expect(block("About").getByText("I bake.")).toBeTruthy();
+      expect(block("I’m looking for").getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Cafe owners", "photographers"]);
+      expect(block("Event passport").getByText("6 coffees · 2 panels · 1 market")).toBeTruthy();
+      expect(await block("Portfolio").findByRole("img", { name: "A tray of buns" })).toBeTruthy();
+      expect(await block("Recommendations").findByText(/^None yet/)).toBeTruthy();
+      expect(block("Promote your business").getByRole("link", { name: "Upgrade · $145 a year" }).getAttribute("href")).toBe("/membership");
+      const edit = block("Visibility").getByRole("link", { name: "Edit profile & privacy" });
+      expect(document.querySelector(edit.getAttribute("href")!)!.textContent).toBe("Edit profile & privacy");
+      portfolio.photos = [];
+    });
+
+    it("Show my card opens her membership card, and closes", async () => {
+      renderAccount();
+      fireEvent.click(profile().getByRole("button", { name: "Show my card" }));
+      const dialog = await screen.findByRole("dialog", { name: "My member card" });
+      expect(within(dialog).getByText("WQ-000027")).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close your member card" }));
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "My member card" })).toBeNull());
+    });
+
+    it("a Business member reads this month's numbers and how to book her spotlight, with no upgrade", () => {
+      renderAccount({ tier: "business" }, [], [], false, [[["leads", "stats", "u1"], { open: true, weeks: [], month: { views: 84, leads: 1 } }]]);
+      expect(block("This month").getByText("84")).toBeTruthy();
+      expect(block("This month").getByText("inquiry")).toBeTruthy();
+      expect(block("Your spotlight").getByRole("link", { name: "Book my spotlight" }).getAttribute("href")).toBe("/contact");
+      expect(blocks()).not.toContain("Promote your business");
+    });
+
+    it("before approval and for a Guest, what the club keeps for members isn't drawn", () => {
+      renderAccount({ status: "pending", catalogue_number: null });
+      expect(blocks()).toEqual(["About", "I can help with", "I’m looking for", "Visibility", "My application"]);
+      fireEvent.click(profile().getAllByRole("button", { name: "Add about you" })[0]!);
+      expect(document.activeElement).toBe(screen.getByLabelText(/^bio/i));
+      cleanup();
+      renderAccount({ tier: "guest" });
+      expect(blocks()).toEqual(["About", "I can help with", "I’m looking for", "Event passport", "Visibility", "Promote your business", "My member card"]);
+    });
+
+    it("a lapsed Member still removes the photos she left, and adds none", async () => {
+      Object.assign(portfolio, { open: false, photos: [{ id: 1, url: "/media/avatars/u1/portfolio-1.png", alt: "A tray of buns" }] });
+      renderAccount({ tier: "guest" });
+      await profile().findByRole("heading", { level: 2, name: "Portfolio" });
+      expect(block("Portfolio").getByRole("button", { name: /remove.*A tray of buns/i })).toBeTruthy();
+      expect(block("Portfolio").getByText(/comes with Member/)).toBeTruthy();
+      expect(profile().queryByRole("button", { name: "Add a photo" })).toBeNull();
+      Object.assign(portfolio, { open: true, photos: [] });
+    });
   });
 
   describe("before approval", () => {
@@ -1112,7 +1173,7 @@ describe("/account", () => {
       expect(pages.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("aria-current")])).toEqual([
         ["Feed", "/feed", null], ["Rooms", "/rooms", null], ["Directory", "/directory", null], ["Calendar", "/calendar", null], ["My profile", "/account", "page"], ["Upgrade", "/membership", null],
       ]);
-      expect(screen.getByText("Member", { selector: ".twc-flag" })).toBeTruthy();
+      expect(within(screen.getByRole("button", { name: /account menu/ })).getByText("Member", { selector: ".twc-flag" })).toBeTruthy();
       expect(document.getElementById("events")).toBeTruthy();
       expect(document.getElementById("introductions")).toBeTruthy();
     });
@@ -1207,6 +1268,7 @@ describe("/account", () => {
         [["booking", "u1"], null],
         [["booking", "u1", "payment"], { cents: null, confirming: false }],
         [["intros", "u1", base.neighborhood], []],
+        [["rsvps", "u1", "passport"], { kinds: [], other: 0 }],
       ]);
       await waitFor(() => expect(fake.calls[0]).toEqual(["eventsFn", { from: expect.any(String) }]));
       if (result instanceof Error) await waitFor(() => expect(fake.calls.map(([fn]) => fn).slice(0, 3)).toEqual(["eventsFn", "calendarFeedFn", "eventsFn"]));
@@ -1509,10 +1571,12 @@ describe("/account", () => {
   });
 
   describe("empty words (A8)", () => {
+    /** The card that changes them: the profile above it shows the same words. */
+    const words = () => within(document.getElementById("words")!);
     it("an empty bio and ask read as muted placeholders with Add, not as her words", () => {
       renderAccount({ bio: "", looking_for: "" });
       const bio = screen.getByText(/^No bio added\./);
-      const ask = screen.getByText(/^No one named yet\./);
+      const ask = words().getByText(/^No one named yet\./);
       for (const empty of [bio, ask]) {
         expect(empty.closest(".air-val--empty")).toBeTruthy();
         expect(empty.closest(".air-ruled, .air-ruled-serif")).toBeNull();
@@ -1527,8 +1591,8 @@ describe("/account", () => {
 
     it("her words, once written, are set large as before", () => {
       renderAccount({ bio: "I bake.", looking_for: "Cafe owners" });
-      expect(screen.getByText("I bake.").classList.contains("air-ruled-serif")).toBe(true);
-      expect(screen.getByText("Cafe owners").classList.contains("air-ruled")).toBe(true);
+      expect(words().getByText("I bake.").classList.contains("air-ruled-serif")).toBe(true);
+      expect(words().getByText("Cafe owners").classList.contains("air-ruled")).toBe(true);
       expect(screen.queryByRole("button", { name: /add bio|add looking/i })).toBeNull();
     });
   });

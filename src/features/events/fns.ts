@@ -32,6 +32,12 @@ export const plansFn = createServerFn().handler(async () => {
   return serve(m.memberPlans);
 });
 
+/** Her event passport: the events she said she was going to that are over, counted by kind. */
+export const passportFn = createServerFn().handler(async () => {
+  const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("@/features/cal/cal.server")]);
+  return serve(m.memberPassport);
+});
+
 export const setRsvpFn =createServerFn({ method: "POST" })
   .validator(pass<{ eventId: string } & ({ going: boolean } | { status: "GOING" | "MAYBE" | "NOT_GOING" })>)
   .handler(async ({ data }) => {

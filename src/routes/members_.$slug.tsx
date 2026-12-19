@@ -19,6 +19,8 @@ import { GuestbookTab } from "@/features/guestbook/GuestbookTab";
 import { guestbookQuery } from "@/features/guestbook/queries";
 import { MarketTab } from "@/features/market/MarketTab";
 import { marketTabQuery } from "@/features/market/queries";
+import { PortfolioGallery } from "@/features/portfolio/PortfolioGallery";
+import { memberPortfolioQuery } from "@/features/portfolio/queries";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
 import { youBothSummaryQuery } from "@/features/lexicon-ai/queries";
 import { BookCoffeeButton } from "@/features/coffee/BookCoffeeButton";
@@ -93,6 +95,8 @@ function MemberPage() {
   const shown = (read: { data?: unknown; errorUpdatedAt: number }) => (read.data !== undefined ? read.data !== null : read.errorUpdatedAt > 0);
   const market = shown(useQuery(marketTabQuery(card.slug)));
   const guestbook = shown(useQuery(guestbookQuery(card.slug)));
+  // Her portfolio is a tab only while there are photos this reader may see (the server's answer, null otherwise).
+  const portfolio = useQuery(memberPortfolioQuery(card.slug)).data;
   const badges = useQuery(memberBadgesQuery).data;
   // "You both" in one sentence (SYE-94): cached in the profile, or asked for when the profile says so; the facts' line meanwhile.
   const asked = useQuery({ ...youBothSummaryQuery(card.slug, profile.youBoth ?? []), enabled: profile.youBothAsk === true }).data;
@@ -115,6 +119,7 @@ function MemberPage() {
               badges={badgesOf(badges, card.key)}
               bothSummary={bothSummary}
               extraTabs={card.basic && !profile.own ? [] : [
+                ...(portfolio ? [{ id: "portfolio", label: "Portfolio", body: <PortfolioGallery photos={portfolio.photos} label={`${firstName}’s portfolio`} /> }] : []),
                 ...(profile.articles ? [{ id: "articles", label: "Articles and socials", body: <><ProfileSocials profile={profile} name={firstName} /><ArticlesTab slug={card.slug} name={firstName} own={profile.own} /></> }] : []),
                 ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
                 ...(guestbook ? [{ id: "guestbook", label: "Guestbook", body: <GuestbookTab slug={card.slug} name={firstName} /> }] : []),
