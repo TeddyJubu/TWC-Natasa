@@ -73,12 +73,12 @@ describe("/constellations", () => {
   });
 
   // The Claude export's order (owner's request, 2026-12-19): the bands straight after the head, the site's own zip search
-  // and invite after them, the Star dictionary last.
-  it("puts the bands right under the page head, then the zip search, the invite and the Star dictionary", () => {
+  // after them, the Star dictionary last. The invite to be listed is the Directory's (visitor-directory.test.tsx).
+  it("puts the bands right under the page head, then the zip search and the Star dictionary", () => {
     show(Constellations);
-    expect([...main().children].map((el) => el.className)).toEqual(["twc-phd", "twc-cbands", "twc-find", "twc-invite", "twc-dict"]);
+    expect([...main().children].map((el) => el.className)).toEqual(["twc-phd", "twc-cbands", "twc-find", "twc-dict"]);
     expect([...main().querySelectorAll("section h2")].map((h) => h.textContent)).toEqual(
-      ["Find your constellation", "Want to be listed in the Collective Directory?", "The language of the Collective"]);
+      ["Find your constellation", "The language of the Collective"]);
     const sky = [...main().querySelectorAll(".twc-dict__list--sky dt")].map((dt) => dt.textContent);
     expect(sky).toEqual([...main().querySelectorAll(".twc-cband__no b")].map((b) => b.textContent));
   });
@@ -116,17 +116,6 @@ describe("/constellations", () => {
     expect(last(nb)).toBe("Moremembers++More North Brooklyn members are joining. Profiles are added as they finish their headshots.Coming soon");
     expect(last(wq)).toMatch(/^Moremembers/);
     expect(sb.textContent).not.toMatch(/Moremembers/);
-  });
-
-  it("invites a visitor to be listed, and not a signed-in woman; it shows no directory", () => {
-    show(Constellations);
-    const invite = screen.getByRole("region", { name: "Want to be listed in the Collective Directory?" });
-    expect(invite.textContent).toContain("Apply to join the Collective and introduce your work to women across our neighborhoods.");
-    expect(within(invite).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Apply for membership", "/join"]]);
-    cleanup();
-    const Page = Constellations.options.component as React.ComponentType;
-    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: false, admin: false }], [["roster"], EMPTY]]);
-    expect(screen.queryByText(/Want to be listed/)).toBeNull();
   });
 
   // Owner's request, 2026-11-30: an opened band takes the screen, just under the header; closing it goes back.

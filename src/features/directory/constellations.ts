@@ -6,6 +6,8 @@ export type ConId = "nb" | "wq" | "sb" | "uptown" | "downtown";
 const ID = { NB: "nb", WQ: "wq", SB: "sb", UP: "uptown", DT: "downtown" } as const satisfies Record<(typeof CANVAS)[number]["short"], ConId>;
 /** The five constellations, named and labelled as the home page has them (`src/app/canvas/constellations.ts`). */
 export const CONSTELLATIONS: { id: ConId; name: string; status: string }[] = CANVAS.map((c) => ({ id: ID[c.short], name: c.name, status: c.status }));
+/** The constellation a roster entry's short code names ("NB" → nb). */
+export const conOfShort = (short: (typeof CANVAS)[number]["short"]): ConId => ID[short];
 export const conName = (id: ConId) => CONSTELLATIONS.find((c) => c.id === id)!.name;
 /** The constellation a full name names ("Western Queens" → wq), or undefined for any other. */
 export const conOfName = (name: string): ConId | undefined => CONSTELLATIONS.find((c) => c.name === name)?.id;

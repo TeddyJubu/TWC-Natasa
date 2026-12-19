@@ -10,7 +10,8 @@ vi.mock("@/features/roster/fns", async (orig) => (await import("@/test/fake-fns"
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
-import { Route } from "@/routes/_authenticated/directory";
+import { MemberDirectory } from "@/features/directory/MemberDirectory";
+import { Route } from "@/routes/directory";
 
 // jsdom has no PointerEvent, so a fired pointer event would carry no pointerType.
 if (!window.PointerEvent) {
@@ -21,8 +22,7 @@ if (!window.PointerEvent) {
   window.PointerEvent = TestPointerEvent as unknown as typeof PointerEvent;
 }
 
-vi.spyOn(Route, "useRouteContext").mockReturnValue({ user: { id: "u1", name: "Rosa", email: "u1@x.test" } } as never);
-const Page = Route.options.component as React.ComponentType;
+const Page = () => <MemberDirectory user={{ id: "u1", name: "Rosa", email: "u1@x.test" }} />;
 afterEach(() => {
   cleanup();
   fake.reset();
@@ -51,9 +51,11 @@ const conSelect = () => screen.getByRole("combobox", { name: "Constellation" });
 // ponytail: every name here is invented; the repository is public, so no real member ever appears in a test.
 
 describe("/directory", () => {
-  it("stays out of search", () => {
-    const meta = (Route.options.head as () => { meta: Record<string, string>[] })().meta;
-    expect(meta).toContainEqual({ name: "robots", content: "noindex" });
+  it("stays out of search, for a member and for a visitor, each under its own title", () => {
+    const meta = (user: unknown) => (Route.options.head as (of: unknown) => { meta: Record<string, string>[] })({ match: { context: { user } } }).meta;
+    for (const user of [null, { id: "u1" }]) expect(meta(user)).toContainEqual({ name: "robots", content: "noindex" });
+    expect(meta({ id: "u1" })[0]).toEqual({ title: "Members — The Women’s Collective" });
+    expect(meta(null)[0]).toEqual({ title: "Directory — The Women’s Collective" });
   });
 
   it("shows twelve members under one h1 beside the map, then the rest at See more members, with the focus on the first it brought", () => {

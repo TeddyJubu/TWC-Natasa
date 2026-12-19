@@ -355,7 +355,7 @@ describe("the built server", () => {
       return { response, html, same: html.replaceAll(nonce!, "").replace(/\bu:\d+/g, "u:0") };
     };
 
-    it.each(["/account", "/feed", "/calendar", "/directory", "/rooms", "/account/notifications"])("%s draws the frame and a loading line, and nothing of hers", async (path) => {
+    it.each(["/account", "/feed", "/calendar", "/rooms", "/account/notifications"])("%s draws the frame and a loading line, and nothing of hers", async (path) => {
       const visitor = await page(path, false);
       const her = await page(path, true);
       for (const { response, html, same } of [visitor, her]) {
@@ -372,6 +372,30 @@ describe("the built server", () => {
       }
       // The same frame for her as for a visitor: nothing in it depends on who asks.
       expect(her.same).toBe(visitor.same);
+    });
+
+    // One address, two pages (owner's request, 2026-12-19): the cookie alone says which the server starts from, and
+    // neither holds a member. The roster is read in the browser.
+    it("/directory draws the visitor's page signed out, and the waiting frame for a session cookie, real or not", async () => {
+      const visitor = await page("/directory", false);
+      const her = await page("/directory", true);
+      const stale = await (await request(server, "/directory", { headers: { Cookie: cookie.replace(/(session_token=)[^;]+/, "$1expired") } })).text();
+      for (const { response, html } of [visitor, her]) {
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-robots-tag")).toBe("noindex");
+        expect(html).toContain('<meta name="robots" content="noindex"');
+        expect(nonceProblems(html, response.headers.get("content-security-policy"))).toEqual([]);
+        for (const fact of [member.name, member.email, "Zinnia", "4242", "/media/roster/", "/media/avatars/", 'class="dcard-ph"']) expect(html, fact).not.toContain(fact);
+      }
+      expect(visitor.html).toMatch(/<h1[^>]*>[\s\S]*?Women-owned,[\s\S]*?nearby/);
+      expect(visitor.html).toContain('class="twc-header"');
+      expect(visitor.html).toContain("Want to be listed in the");
+      expect(visitor.html).not.toContain('class="air-top"');
+      for (const html of [her.html, stale]) {
+        expect(html).toContain('class="air-top"');
+        expect(html).toContain('class="ui-loading air-wait">Loading…');
+        expect(html).not.toMatch(/Women-owned|class="twc-header"/);
+      }
     });
 
     it("draws an admin page as the ground and the line only, without the members' header", async () => {

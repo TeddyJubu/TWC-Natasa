@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { ErrorPage } from "@/app/layout/StatusPages";
-import { sessionFn } from "@/features/auth/fns";
+import { readSession } from "@/features/auth/session";
 import { MemberFrame } from "@/features/account/MemberFrame";
 
 declare module "@tanstack/history" {
@@ -17,13 +17,9 @@ export const Route = createFileRoute("/_authenticated")({
   // loading line, the same for everyone (UX audit GLB-01: it was a blank white page until the app had loaded).
   pendingComponent: MemberFrame,
   beforeLoad: async ({ context, location }) => {
-    // Only the server's own answer, "nobody is signed in" (null), leads to sign-in. A call that fails (offline, a
-    // server error, the preview PIN refusing it) rejects and shows the error page below: /auth would send a browser
+    // Nobody signed in (null) leads to sign-in. A read that fails shows the error page below: /auth would send a browser
     // that holds a session straight back here, and the two pages would loop.
-    // Through the cache: a hover or a click within 30 s asks nothing again; any auth event clears it (auth-events.ts).
-    // Not retried: the error page's Try again is the second question. Asked even offline, so the error page shows
-    // instead of a navigation that waits for the network.
-    const user = await context.queryClient.fetchQuery({ queryKey: ["session"], queryFn: () => sessionFn(), retry: false, networkMode: "always" });
+    const user = await readSession(context.queryClient);
     // With the page she was going to, where signing in takes her (audit A-51).
     if (!user) throw redirect({ to: "/auth", search: { next: location.href }, state: { signedOut: true } });
     return { user };

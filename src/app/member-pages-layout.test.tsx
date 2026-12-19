@@ -103,7 +103,7 @@ describe("a short member page", () => {
     const root = process.cwd();
     const files = [
       ...readdirSync(`${root}/src/routes/_authenticated`).filter((f) => f.endsWith(".tsx")).map((f) => `src/routes/_authenticated/${f}`),
-      "src/features/account/MemberFrame.tsx", "src/features/account/AirShell.tsx", "src/app/layout/MemberNotFound.tsx", "src/routes/members_.$slug.tsx",
+      "src/features/directory/MemberDirectory.tsx", "src/features/account/MemberFrame.tsx", "src/features/account/AirShell.tsx", "src/app/layout/MemberNotFound.tsx", "src/routes/members_.$slug.tsx",
     ];
     const tall = /\bmin-h-(svh|dvh|lvh|screen|\[100)/;
     const mains: string[] = [];
@@ -111,8 +111,8 @@ describe("a short member page", () => {
       for (const line of readFileSync(`${root}/${file}`, "utf8").split("\n")) if (/<main\b/.test(line)) mains.push(`${file}: ${line.trim()}`);
     }
     // The pages that swap a loading line in main (UX audit NEW-2) are among them.
-    for (const page of ["directory", "zoom", "my-articles", "rooms", "feed", "calendar", "account_.notifications"]) {
-      expect(mains.some((m) => m.startsWith(`src/routes/_authenticated/${page}.tsx`))).toBe(true);
+    for (const page of ["features/directory/MemberDirectory", ...["zoom", "my-articles", "rooms", "feed", "calendar", "account_.notifications"].map((p) => `routes/_authenticated/${p}`)]) {
+      expect(mains.some((m) => m.startsWith(`src/${page}.tsx`)), page).toBe(true);
     }
     // /account's "Profile not found" is a screen of its own, with no frame or footer: the one exception.
     expect(mains.filter((m) => tall.test(m) && !m.includes("place-items-center"))).toEqual([]);
@@ -122,8 +122,8 @@ describe("a short member page", () => {
   });
 
   it("each page that swaps a loading line for what it shows tells the frame it is waiting", () => {
-    for (const page of ["directory", "zoom", "my-articles", "rooms", "feed", "calendar", "account_.notifications", "account_.billing"]) {
-      expect(readFileSync(`${process.cwd()}/src/routes/_authenticated/${page}.tsx`, "utf8"), page).toMatch(/<AirShell\s[^>]*\bwaiting=\{/);
+    for (const page of ["features/directory/MemberDirectory", ...["zoom", "my-articles", "rooms", "feed", "calendar", "account_.notifications", "account_.billing"].map((p) => `routes/_authenticated/${p}`)]) {
+      expect(readFileSync(`${process.cwd()}/src/${page}.tsx`, "utf8"), page).toMatch(/<AirShell\s[^>]*\bwaiting=\{/);
     }
   });
 });

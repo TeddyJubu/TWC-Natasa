@@ -579,10 +579,12 @@ a.air-entry-name:hover { text-decoration: underline; }
 /* Set widths, so a longer name chosen never moves the row. */
 .dir-con { flex: none; width: 200px; }
 .dir-hood { flex: none; width: 176px; }
+.dir-con-l { margin-right: -6px; font: 500 11px/1 var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; } /* the visitor's bar names its one select */
 .dir-people, .dir-skel { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: var(--twc-space-30) var(--twc-space-24); }
 .dir-pills-wait { flex: 1 0 100%; height: 32px; } /* the industry pills' row, while the members load */
 .dir-people { margin: 0; padding: 0; list-style: none; }
 .dir-more { margin: var(--twc-space-40) 0 var(--twc-space-16); }
+.dir-shut { display: grid; justify-items: start; gap: 16px; } /* a visitor with nobody to show her */
 
 .dcard { position: relative; display: flex; flex-direction: column; align-items: flex-start; }
 .dcard-ph { width: 100%; aspect-ratio: 4 / 5; margin: 0 0 12px; overflow: hidden; background: var(--color-sb-grey); }
@@ -607,6 +609,8 @@ a.air-entry-name:hover { text-decoration: underline; }
 .dcard:has(> .dcard-view:focus-visible) > .dcard-ph { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
 .dcard-ph > img, .dcard-view > span { transition: scale 0.5s cubic-bezier(0.22, 1, 0.36, 1), translate 0.2s; }
 .dcard-view > span { display: inline-block; }
+.dcard-login.dcard-login { margin-top: 12px; font: 500 11px/1.2 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; text-decoration: underline 1px; text-underline-offset: 3px; color: var(--color-sb-muted); }
+.dcard-login:hover { color: var(--color-sb-ink); }
 @media (hover: hover) { .dcard:has(> .dcard-view:hover) > .dcard-ph > img { scale: 1.04; } .dcard-view:hover > span { translate: 3px; } }
 .dcard-more-ph { display: grid; place-items: center; box-sizing: border-box; border: 1.5px dashed var(--color-sb-ink); background: transparent; font: 300 64px/1 var(--font-sans); }
 @media (max-width: 700px) {

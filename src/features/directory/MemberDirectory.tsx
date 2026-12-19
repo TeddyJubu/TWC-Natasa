@@ -3,9 +3,8 @@
 // pills, the people grid (Business members first, as the server sends them) beside the constellation map. View profile, a
 // portrait or a map star opens her profile in the page's one dialog. Members and admins read the real directory
 // (`lexiconDirectoryQuery`); anyone else signed in sees only a notice (owner's decision, 2026-12-01: members only, behind
-// the preview's PIN too).
+// the preview's PIN too). Signed out, the same address is VisitorDirectory (src/routes/directory.tsx).
 import * as React from "react";
-import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { AirShell } from "@/features/account/AirShell";
@@ -25,19 +24,7 @@ import { lockedWording, tierHas } from "@/features/membership/plans";
 import { AdminProofSlot, Locked } from "@/features/account/shared";
 import { Button, Empty, Loading, LoadError, Notice, Skeleton } from "@/ui";
 
-export const Route = createFileRoute("/_authenticated/directory")({
-  head: () => ({
-    meta: [
-      { title: "Members — The Women’s Collective" },
-      { name: "description", content: "The member directory: one card for every member across Brooklyn, Queens and Manhattan." },
-      { name: "robots", content: "noindex" },
-    ],
-  }),
-  component: DirectoryPage,
-});
-
-function DirectoryPage() {
-  const { user } = Route.useRouteContext();
+export function MemberDirectory({ user }: { user: { id: string; name: string; email: string } }) {
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   // Admins read the directory like approved members. It is members-only (owner's decisions, 2026-11-24 and
@@ -46,8 +33,8 @@ function DirectoryPage() {
   const member = (viewer.data?.member === true || viewer.data?.admin === true) && !locked;
   const proof = proofNeeded(viewer.data);
   const outsider = viewer.isSuccess && !member;
-  const list = useQuery({ ...lexiconDirectoryQuery, enabled: member });
-  const badges = useQuery({ ...memberBadgesQuery, enabled: member }).data;
+  const list = useQuery({ ...lexiconDirectoryQuery, ...(member ? {} : { enabled: false }) });
+  const badges = useQuery({ ...memberBadgesQuery, ...(member ? {} : { enabled: false }) }).data;
   // The server's order: Business and Nonprofit first (placed first in search, spec §8), each group in catalogue order.
   const all: Card[] = React.useMemo(() => (member ? list.data ?? [] : []), [member, list.data]);
 
