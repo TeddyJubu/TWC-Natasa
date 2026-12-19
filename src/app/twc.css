@@ -154,17 +154,22 @@ html { scroll-padding-top: var(--twc-header-h); }
 /* Site footer (canvas .twc-footer): a giant line over Plex Mono columns, white under a thin ink rule */
 .twc-footer { background: var(--color-sb-paper); color: var(--color-sb-ink); border-top: 1px solid var(--color-sb-ink); padding: var(--twc-space-60) var(--twc-gut, 40px) 26px; }
 .twc-footer__big { margin: 0; font: 900 clamp(2.7rem, 7.95vw, 7.65rem)/0.82 var(--font-display); letter-spacing: -0.055em; white-space: nowrap; }
-.twc-footer__cols { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; gap: var(--twc-space-24); margin-top: 70px; font: 400 12.5px/1.6 var(--font-plex); }
+.twc-footer__cols { display: grid; grid-template-columns: 1.2fr max-content 1fr 1fr; gap: var(--twc-space-24); margin-top: 70px; font: 400 12.5px/1.6 var(--font-plex); }
 .twc-footer__cols p { margin: 0; }
 .twc-footer__cols .mt-2 { margin-top: 8px; }
 .twc-footer__wm { font: 400 22px/1.1 var(--font-serif); }
 .twc-footer__cols nav { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: var(--twc-space-8); }
+/* The three column heads: 2px over the text and bold; under them one constellation, one page to a line (owner's request, 2026-12-19) */
+.twc-footer__label--lg { font-size: 14.5px; font-weight: 700; }
+.twc-footer__cons span { display: block; }
+.twc-footer__cons a { display: block; margin-top: var(--twc-space-8); }
+.twc-footer__cols .twc-footer__pages { flex-direction: column; align-items: flex-start; gap: 0; }
 .twc-footer__cols a { color: inherit; text-decoration: none; }
 .twc-footer__cols a:hover, .twc-footer__cols a:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 .twc-footer__ig a { display: inline-flex; align-items: flex-start; gap: 6px; text-decoration: underline; text-underline-offset: 3px; } /* underlined at rest, so they read as links (owner's request, 2026-12-17) */
 .twc-footer__ig a:hover, .twc-footer__ig a:focus-visible { text-decoration-thickness: 2px; }
 .twc-footer__ig svg { margin-top: 2px; } /* the logo sits on the name's first line */
-@media (max-width: 1100px) { .twc-footer__cols { grid-template-columns: 1fr 1fr; } .twc-footer__big { white-space: normal; } }
+@media (max-width: 1100px) { .twc-footer__cols { grid-template-columns: minmax(0, 1fr) minmax(38ch, 1fr); } .twc-footer__big { white-space: normal; } }
 /* Phones: two columns the whole way down, the second as wide as the longest constellation name (19 Plex Mono characters)
    at least: Instagram beside the constellations, then the Collective's pages two to a row. Every link is a 44px row; the
    five names, one link, take half a row each, and so does an account's second line, so both columns keep one rhythm.
@@ -186,8 +191,7 @@ html { scroll-padding-top: var(--twc-header-h); }
   .twc-footer__ig a, .twc-footer__cons a { padding-block: 11px; line-height: 22px; }
   .twc-footer__ig a { align-items: flex-start; }
   .twc-footer__ig svg { margin-top: 3px; }
-  .twc-footer__cons a { flex-direction: column; align-items: flex-start; gap: 8px; line-height: 18px; } /* each full name runs to two lines: the gap tells them apart */
-  .twc-footer__dot { display: none; }
+  .twc-footer__cons a { flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 0; line-height: 18px; } /* each full name runs to two lines: the gap tells them apart */
 }
 
 /* Paper texture on coloured cards (canvas, verbatim): a fine tooth over a soft mottle, tiled. Not on white or ink fields. */
