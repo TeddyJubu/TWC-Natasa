@@ -266,17 +266,6 @@ export function EmptySeatCard({ con, headingLevel = 3, className }: { con?: ConI
   );
 }
 
-/** The last card of the directory (the canvas's `.dcard-more`): a dashed frame with a plus, and why it is there. */
-export function MoreMembersCard() {
-  return (
-    <div className="lex-more">
-      <div className="lex-more-ph" aria-hidden><span>+</span></div>
-      <h2>More members joining</h2>
-      <p>Profiles on the way. <span>New members are added as they finish their headshots and profiles.</span></p>
-    </div>
-  );
-}
-
 /** A sheet of cards: a grid on wide screens, a full-width swipeable row on a phone. */
 export function CardDeck({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return <ul aria-label={label} className={cn("lex-deck", className)}>{React.Children.map(children, (c) => c && <li>{c}</li>)}</ul>;

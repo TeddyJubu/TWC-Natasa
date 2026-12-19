@@ -1,23 +1,23 @@
 // The directory's map (the canvas's `dirMap`): the five constellations drawn as a planning map of New York — land,
-// parks, each neighborhood filled in its constellation's colour (every other one hatched), the streets, the hub
-// route, a numbered callout per constellation — and a star for every member it can place. Geography only: the
+// parks, each neighborhood filled in its constellation's colour, the avenues and highways, a white hub and a numbered
+// callout per constellation — and a star for every member it can place, a pin for a Business member. Geography only: the
 // shapes, streets and the random spots inside each neighborhood come from the canvas (map-geo.json, streets.json);
 // no address, and nobody's position is more precise than her neighborhood. Colours are classes, never style
-// attributes. Choosing a constellation zooms to it (an eased viewBox, none under reduced motion); a star opens her card.
+// attributes. Choosing a constellation zooms to it (an eased viewBox, none under reduced motion) and dims the other four; a star
+// opens her profile.
 // Drawn small (a phone), its lettering keeps a readable size on screen instead of shrinking with the drawing, and a
 // finger gets help: on the whole map it picks a constellation, zoomed in it opens the star nearest to where it landed.
 // The map is a picture for the pointer: nothing in it is a tab stop or a control a screen reader is offered (an
 // `<svg role="img">` hides its children anyway). The keyboard path is the page's constellation select and the grid
-// of cards, which open the same card (owner's answer to question 26, audit A-49).
+// of cards, which open the same dialog (owner's answer to question 26, audit A-49).
 import * as React from "react";
 import { cn } from "@/index";
 import { Button, Icon } from "@/ui";
 import { CONSTELLATIONS, conName, type ConId } from "./constellations";
 import GEO from "./map-geo.json";
 
-
 /** A member the map may show: placed at one of her neighborhood's spots, never at an address. */
-export type MapPin = { key: string; name: string; hood: string; con: ConId; caption: string };
+export type MapPin = { key: string; name: string; hood: string; con: ConId; caption: string; /** Business or Nonprofit: a pin in place of the star. */ business?: boolean };
 
 type Hood = { d: string; c: [number, number]; fill?: boolean };
 type Con = { d: string; bb: [number, number, number, number]; c: [number, number]; hoods: Record<string, Hood> };
@@ -28,7 +28,6 @@ const ORDER: ConId[] = ["uptown", "wq", "nb", "sb", "downtown"];
 const CALLOUT: Record<ConId, [number, number]> = { uptown: [14, 26], wq: [-6, 26], downtown: [6, 262], nb: [-6, 588], sb: [10, 676] };
 const HUB_AT: Partial<Record<ConId, [number, number]>> = { nb: [276.7, 388.1] };
 const HUB_HOOD: Partial<Record<ConId, string>> = { wq: "Sunnyside" };
-const SOLID: ConId[] = ["downtown", "uptown"];
 const hubOf = (id: ConId): [number, number] => HUB_AT[id] ?? geo.con[id].hoods[HUB_HOOD[id] ?? ""]?.c ?? geo.con[id].c;
 
 /** The canvas's four-pointed sparkle, centred on x,y. */
@@ -37,15 +36,21 @@ function sparkPath(x: number, y: number, r: number) {
   return `M${x} ${f(y - r)}Q${f(x + k)} ${f(y - k)} ${f(x + r)} ${y}Q${f(x + k)} ${f(y + k)} ${x} ${f(y + r)}Q${f(x - k)} ${f(y + k)} ${f(x - r)} ${y}Q${f(x - k)} ${f(y - k)} ${x} ${f(y - r)}Z`;
 }
 
+/** The canvas's map pin, its tip on x,y; `k` is its scale. */
+function pinPath(x: number, y: number, k: number) {
+  const f = (v: number) => (v * k).toFixed(2);
+  return `M${x} ${y}c${f(-6)} ${f(-7)} ${f(-9)} ${f(-11)} ${f(-9)} ${f(-15)}a${f(9)} ${f(9)} 0 1 1 ${f(18)} 0c0 ${f(4)} ${f(-3)} ${f(8)} ${f(-9)} ${f(15)}z`;
+}
+
 /** Where the drawn land ends on the right. */
 const EAST = 632;
-function viewBoxFor(con: ConId | "all", narrow: boolean): number[] {
+function viewBoxFor(con: ConId | "all"): number[] {
   if (con === "all") return [0, 0, VW, VH];
   const [x, y, w, h] = geo.con[con].bb, pad = Math.max(w, h) * 0.16, ar = VW / VH;
   let W = w + pad * 2, H = h + pad * 2;
   if (W / H > ar) H = W / ar; else W = H * ar;
   const left = x + w / 2 - W / 2;
-  return [narrow ? Math.min(left, EAST - W) : left, y + h / 2 - H / 2, W, H];
+  return [Math.min(left, EAST - W), y + h / 2 - H / 2, W, H];
 }
 
 /** Below this width on screen the lettering is set in screen pixels (the drawing is 600 units wide). */
@@ -55,7 +60,7 @@ const REACH = 24;
 /** A name on two lines, its last word on the second. */
 const twoLines = (name: string) => { const at = name.lastIndexOf(" "); return at < 0 ? [name] : [name.slice(0, at), name.slice(at + 1)]; };
 
-type Streets = { minor: string; ave: string; hwy: string; bridge: string };
+type Streets = { ave: string; hwy: string; bridge: string };
 
 export function DirectoryMap({ pins, con, onCon, onPin }: {
   pins: MapPin[]; con: ConId | "all"; onCon: (con: ConId | "all") => void; onPin: (key: string) => void;
@@ -64,12 +69,12 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
   const box = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = React.useState(VW);
   const narrow = width < NARROW, u = VW / width;
-  const target = viewBoxFor(con, narrow);
+  const target = viewBoxFor(con);
   const [vb, setVb] = React.useState(target);
   const shown = React.useRef(vb);
   shown.current = vb;
   const [streets, setStreets] = React.useState<Streets | null>(null);
-  // The streets are 300 KB of paths: fetched once the map is on screen, never in the page's own chunk.
+  // The streets are 110 KB of paths: fetched once the map is on screen, never in the page's own chunk.
   React.useEffect(() => { void import("./streets.json").then((m) => setStreets(m.default as Streets)).catch(() => {}); }, []);
   React.useEffect(() => {
     if (!box.current || typeof ResizeObserver === "undefined") return;
@@ -105,11 +110,15 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
     const [x, y] = spots[slot % spots.length];
     return [{ p, x, y }];
   });
-  const arm = (narrow && zoomed ? 6 * u : 7) * z; // a star's centre to its tip
+  const k = (narrow && zoomed ? (6 * u) / 7 : 1) * z; // the mark's scale
+  const arm = 7 * k; // a star's centre to its tip
+  const middle = (p: MapPin, y: number) => (p.business ? y - 12 * k : y); // where a mark is aimed at
   const stars = placed.map(({ p, x, y }) => (
     <g key={p.key} className={cn("mk", `mk--${p.con}`)} data-pin={p.key} onClick={() => onPin(p.key)}>
-      <circle cx={x} cy={y} r={f(13)} className="mk-hit" />
-      <path d={sparkPath(x, y, arm)} className="mstar" strokeWidth={f(1.3)} />
+      <circle cx={x} cy={middle(p, y)} r={f(13)} className="mk-hit" />
+      {p.business
+        ? <><path d={pinPath(x, y, k)} className="mpin" strokeWidth={f(1.3)} /><circle cx={x} cy={y - 15 * k} r={3.2 * k} className="mpin-eye" /></>
+        : <path d={sparkPath(x, y, arm)} className="mstar" strokeWidth={f(1.3)} />}
       <title>{`${p.name}${p.caption ? ` · ${p.caption}` : ""} (${p.hood})`}</title>
     </g>
   ));
@@ -129,21 +138,11 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
     let near: string | undefined, best = REACH * unit;
     for (const s of placed) {
       if (s.x < vb[0] - arm || s.x > vb[0] + vb[2] + arm || s.y < vb[1] - arm || s.y > vb[1] + vb[3] + arm) continue; // wholly out of sight
-      const d = Math.hypot(s.x - x, s.y - y);
+      const d = Math.hypot(s.x - x, middle(s.p, s.y) - y);
       if (d < best) { best = d; near = s.p.key; }
     }
     if (near) { e.stopPropagation(); onPin(near); }
   };
-
-  const route = (() => {
-    const o = ORDER.map(hubOf);
-    let d = `M${o[0][0]} ${o[0][1]}`;
-    for (let i = 1; i <= o.length; i++) {
-      const a = o[i - 1], b = o[i % o.length];
-      d += `Q${((a[0] + b[0]) / 2 + (b[1] - a[1]) * 0.18).toFixed(1)} ${((a[1] + b[1]) / 2 - (b[0] - a[0]) * 0.18).toFixed(1)} ${b[0]} ${b[1]}`;
-    }
-    return d;
-  })();
 
   return (
     <figure className="dmap-wrap" id="directory-map">
@@ -152,37 +151,23 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
           viewBox={vb.map((v) => v.toFixed(1)).join(" ")} role="img" aria-label="Planning-style map of the five constellations with member stars" className="dmap"
           onPointerDown={(e) => { finger.current = e.pointerType === "touch"; }} onClickCapture={tap}
         >
-          <defs>
-            {(Object.keys(geo.con) as ConId[]).map((id) => (
-              <pattern key={id} id={`h-${id}`} patternUnits="userSpaceOnUse" width={f(6)} height={f(6)} patternTransform="rotate(45)">
-                <rect width={f(6)} height={f(6)} className={`mz-fill--${id}`} /><rect width={f(2.2)} height={f(6)} className={`mz-hatch--${id}`} />
-              </pattern>
-            ))}
-            <pattern id="h-park" patternUnits="userSpaceOnUse" width={f(9)} height={f(9)}>
-              <rect width={f(9)} height={f(9)} className="mpark-fill" />
-              <path d={`M${f(2)} ${f(2)}l${f(5)} ${f(5)}M${f(7)} ${f(2)}l${f(-5)} ${f(5)}`} className="mpark-x" strokeWidth={f(0.8)} />
-            </pattern>
-          </defs>
           <rect x={-300} y={-300} width={VW + 600} height={VH + 600} className="mwater" />
           <path d={geo.nj} className="mland mnj" /><path d={geo.land} className="mland" />
-          <path d={geo.parks} fill="url(#h-park)" className="mpark" />
+          <path d={geo.parks} className="mpark" />
           <g>
             {(Object.entries(geo.con) as [ConId, Con][]).map(([id, c]) => (
-              <g key={id} className={cn("mcon", con === id && "is-on")} data-con={id} onClick={() => onCon(con === id ? "all" : id)}>
-                {Object.values(c.hoods).map((h, i) => (
-                  <path key={i} d={h.d} className={cn("mz", i % 2 && !SOLID.includes(id) ? undefined : `mz-fill--${id}`)} fill={i % 2 && !SOLID.includes(id) ? `url(#h-${id})` : undefined} />
-                ))}
+              <g key={id} className={cn("mcon", zoomed && (con === id ? "is-on" : "is-off"))} data-con={id} onClick={() => onCon(con === id ? "all" : id)}>
+                {Object.values(c.hoods).map((h, i) => <path key={i} d={h.d} className={`mz mz-fill--${id}`} />)}
                 <path d={c.d} className="mo" /><title>{conName(id)}</title>
               </g>
             ))}
           </g>
           {streets && (
             <g transform="scale(.25)" className="mstreets">
-              <path className="ms-minor" d={streets.minor} /><path className="ms-ave" d={streets.ave} />
+              <path className="ms-ave" d={streets.ave} />
               <path className="ms-hwy-c" d={streets.hwy} /><path className="ms-hwy" d={streets.hwy} /><path className="ms-br" d={streets.bridge} />
             </g>
           )}
-          <path className="mroute" d={route} strokeWidth={f(2.2)} strokeDasharray={`${f(0.1)} ${f(6)}`} />
           <g className="mhubs">{ORDER.map((id) => <circle key={id} className="mhub" cx={hubOf(id)[0]} cy={hubOf(id)[1]} r={f(8)} strokeWidth={f(2.6)} />)}</g>
           {narrow && stars}
           {zoomed && (
@@ -226,10 +211,11 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
       <figcaption>
         <div className="dmap-lgd">
           <b>Legend</b>
+          <span><svg viewBox="-10 -26 20 28" width="12" height="17" aria-hidden><path d={pinPath(0, 0, 1)} className="mpin" /><circle cy={-15} r={3.2} className="mpin-eye" /></svg>Business member</span>
           <span><svg viewBox="-9 -9 18 18" width="14" height="14" aria-hidden><path d={sparkPath(0, 0, 8)} className="mstar" /></svg>Member</span>
           <span><svg viewBox="-9 -9 18 18" width="14" height="14" aria-hidden><circle r="6" className="mhub" strokeWidth="2.4" /></svg>Constellation hub</span>
         </div>
-        <p>Tap a constellation to filter the directory, {narrow ? "then" : "or"} a star to open her card; the constellation menu and the cards do the same from the keyboard. Members show at their neighborhood only, never an address.</p>
+        <p>Tap a constellation to filter the directory, {narrow ? "then" : "or"} a star or a pin to open her profile; the menu and the cards do the same from the keyboard. Members show at their neighborhood only, never an address.</p>
       </figcaption>
     </figure>
   );
