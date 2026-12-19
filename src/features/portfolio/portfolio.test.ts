@@ -9,6 +9,7 @@ import { openDb, type DB } from "@/server/db";
 import { mediaFile, serveMedia } from "@/server/media";
 import { uploadImageRequest } from "@/features/members/members.server";
 import { TINY } from "@/test/images";
+import { lexiconProfile } from "@/features/lexicon/lexicon.server";
 import { PORTFOLIO_MAX } from "./portfolio";
 import { addPortfolioPhoto, memberPortfolio, ownPortfolio, removePortfolioPhoto } from "./portfolio.server";
 
@@ -73,6 +74,7 @@ describe("portfolio", () => {
     const { photos: [photo] } = addPortfolioPhoto(as(ROSA), "A room", TINY.png);
     const opens = (who: string | null) => serveMedia(db, as(who).actor, photo!.url).status;
     expect(memberPortfolio(as(LENA), slug(ROSA))).toEqual({ own: false, photos: [photo] });
+    expect(lexiconProfile(as(LENA), slug(ROSA))!.photos).toEqual([photo]); // her page brings them in its one read
     expect(memberPortfolio(as(ROSA), slug(ROSA))).toEqual({ own: true, photos: [photo] });
     expect([opens(LENA), opens(ROSA), opens(null), opens(PENDING)]).toEqual([200, 200, 404, 404]);
     for (const who of [null, PENDING, GUEST]) expect(memberPortfolio(as(who), slug(ROSA))).toBeNull();

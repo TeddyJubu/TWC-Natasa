@@ -29,7 +29,7 @@ import { MarketTab } from "@/features/market/MarketTab";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
 import { Seeded } from "@/showcase/Seeded";
 import { Button, DisclosureMark } from "@/ui";
-import { accessKinds, featureSeeds, welcomeProfile } from "@/showcase/feature-fixtures";
+import { accessKinds, featureSeeds } from "@/showcase/feature-fixtures";
 
 export const Route = createFileRoute("/components")({
   beforeLoad: () => previewOnly(),
@@ -124,7 +124,7 @@ const sections: { name: string; render: () => React.ReactNode }[] = [
     <Member label="ArticlesTab · none yet, to another member"><ArticlesTab slug={`${SLUG}-empty`} name="Ines" /></Member>
     <Member label="ArticlesTab · none yet, on her own page (own)"><ArticlesTab slug={`${SLUG}-empty`} name="Ines" own /></Member>
   </> },
-  { name: "Welcome prompts", render: () => <Member label="YoureIn · the cover, then the four ★ prompts one at a time (saving is off here)"><YoureIn userId="showcase" profile={welcomeProfile} /></Member> },
+  { name: "Welcome prompts", render: () => <Member label="YoureIn · what to do first"><YoureIn userId="showcase" /></Member> },
   { name: "Who it’s for", render: () => <>{accessKinds.map(({ label, access, visitor }) => (
     <Specimen key={label} label={`EventAccessFacts · ${label}`}><div className="w-full max-w-md bg-sb-cream p-5"><EventAccessFacts event={{ access, title: "Supper club", location: "Astoria", mode: null }} visitor={visitor} /></div></Specimen>))}</> },
   { name: "Footer", render: () => <Specimen label="brand · statement · contacts · links"><K.Footer className="w-full rounded-card" brand={<K.BrandLockup logoVariant="white" />} statement="Help someone else shine." links={[{ label: "Our mission", href: "#" }]} note="The Women’s Collective" /></Specimen> },

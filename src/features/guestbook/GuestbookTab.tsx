@@ -1,11 +1,11 @@
-// The profile's Guestbook tab (Nataša's spec §3): the notes she approved, the reader's own note and whether it is shown,
+// The guestbook on a member's page (Nataša's spec §3; the owner's design, 2026-12-19: a ruled page in handwriting): the notes she approved, the reader's own note and whether it is shown,
 // a short form for a member who may write, and Remove for an admin. Self-contained: the profile page mounts it with the
 // member's slug; it renders nothing when the server says the reader may not see this Guestbook.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { ring } from "@/app/layout/app-classes";
-import { Button, Empty, Field, FormAlert, LoadError, Textarea, TextButton, TextLink } from "@/ui";
+import { Button, Field, FormAlert, LoadError, Textarea, TextButton, TextLink } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage } from "@/features/account/helpers";
@@ -37,15 +37,18 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
   };
 
   return (
-    <section aria-labelledby={`${id}-h`} className="grid gap-5">
-      <h3 id={`${id}-h`} className="font-serif text-2xl">Guestbook</h3>
+    <section id="guestbook" aria-labelledby={`${id}-h`} className="book-guest">
+      <header>
+        <p className="book-mono">{view.notes.length === 0 ? "No signatures yet" : view.notes.length === 1 ? "1 signature" : `${view.notes.length} signatures`}</p>
+        <h2 id={`${id}-h`}>Guestbook</h2>
+      </header>
 
-      {others.length === 0 ? (
-        <Empty icon="users">
+      {others.length === 0 ? (!view.canWrite && (
+        <p className="book-guest__none">
           {view.own ? "No notes on your page yet. Notes other members leave wait for you on your account page." : view.mine ? `No other notes for ${name} yet.` : `No notes for ${name} yet.`}
-        </Empty>
-      ) : (
-        <ul className="grid gap-4">
+        </p>
+      )) : (
+        <ul className="book-guest__notes">
           {others.map((n) => <Note key={n.id} note={n} onRemove={view.canRemove ? () => void askConfirm(`Remove this note by ${n.writer.name}? It is logged, and it can’t be undone.`, "Remove note", true).then((yes) => { if (yes) adminRemove.mutate(n.id); }) : undefined} />)}
         </ul>
       )}
@@ -54,7 +57,7 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
       {view.mine && (
         <div ref={mine} tabIndex={-1} aria-labelledby={`${id}-mine`} role="group" className={cn("grid gap-2 rounded-air-md border border-ink/15 p-4", ring)}>
           <p id={`${id}-mine`} className="air-lbl">Your note</p>
-          <p className="whitespace-pre-line">{view.mine.body}</p>
+          <p className="book-guest__line">{view.mine.body}</p>
           <p className="text-sm text-app-muted">{view.mine.shown ? `${name} approved it: it shows on her page.` : `Only you and ${name} can see it until she approves it.`}</p>
           <div>
             <Button variant="outline" size="compact" busy={remove.isPending} busyLabel="Deleting…"
@@ -69,7 +72,8 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
       {view.canWrite && (
         <form onSubmit={submit} className="grid gap-3">
           <Field id={`${id}-note`} label={`Leave ${name} a note`} hint={`Plain text. Only you and ${name} see it until she approves it.`} count={length} max={NOTE_MAX}>
-            <Textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
+            <Textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} className="book-guest__write"
+              placeholder={`Met ${name} at a breakfast, a workshop or through an intro?${others.length ? "" : " Be the first to write a line."}`} />
           </Field>
           {write.isError && <FormAlert>{errorMessage(write.error)}</FormAlert>}
           <div>
@@ -83,8 +87,8 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
 
 function Note({ note: n, onRemove }: { note: GuestbookNote; onRemove?: () => void }) {
   return (
-    <li className="grid gap-1 border-t border-ink/15 pt-3">
-      <p className="whitespace-pre-line">{n.body}</p>
+    <li>
+      <p className="book-guest__line">{n.body}</p>
       <p className="text-sm text-app-muted">
         {n.writer.slug ? <TextLink to="/members/$slug" params={{ slug: n.writer.slug }}>{n.writer.name}</TextLink> : n.writer.name}
         {" · "}{when(n.at)}

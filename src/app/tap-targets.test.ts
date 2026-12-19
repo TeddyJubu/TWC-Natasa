@@ -158,11 +158,18 @@ describe("the member header on phones", () => {
   });
 });
 
-describe("the Lexicon cover's actions", () => {
+describe("the profile cover's actions", () => {
+  it("are 44px, as are the index's links and the other features' compact buttons on the page", () => {
+    expect(value("twc-book.css", ".book-acts > .twc-btn--compact", "min-height", false)).toBe("44px");
+    expect(read("twc-book.css")).toContain(".book-body :is(.lex-both, .book-asks__act, .book-guest form div) > .twc-btn--compact { min-height: 44px; }");
+    expect(value("twc-book.css", ".book-index a", "min-height", false)).toBe("44px");
+    expect(value("twc-book.css", ".book-bar > a", "min-height", false)).toBe("44px");
+  });
+
   it("style only the Share and Introduce me buttons themselves, never the buttons in their dialogs", () => {
-    const cover = rules(read("twc-lexicon.css")).flatMap((r) => r.selectors).filter((s) => s.includes(".lex-cover-acts") && s.includes(".twc-btn"));
+    const cover = rules(read("twc-book.css")).flatMap((r) => r.selectors).filter((s) => s.includes(".book-acts") && s.includes(".twc-btn"));
     expect(cover.length).toBeGreaterThan(0);
-    for (const s of cover) expect(s).toMatch(/^\.lex-cover-acts > \.twc-btn--compact/);
+    for (const s of cover) expect(s).toMatch(/^\.book-acts > \.twc-btn--compact/);
     // The rule reaches them only while each opens from the library's compact button (an old class left it unused once).
     for (const file of ["features/coffee/BookCoffeeButton.tsx", "features/introductions/IntroduceButton.tsx", "app/share/ProfileShare.tsx"]) {
       expect(readFileSync(`${process.cwd()}/src/${file}`, "utf8"), file).toMatch(/<Button variant="outline" size="compact" className=\{className\}/);
@@ -265,7 +272,7 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
     expect(src("features/account/ProfileCards.tsx")).toMatch(/<dd className="flex flex-wrap gap-x-4 gap-y-6">\s*\{billing\.payLink && <TextAnchor look="quiet" className="twc-hit"/);
   });
   it("the Lexicon editor's Show on my card and its choices are 44px tall on phones, Clear and Add 44px wide", () => {
-    const lexicon = src("features/account/LexiconSection.tsx");
+    const lexicon = src("features/account/LexiconSection.tsx") + src("features/account/PromptField.tsx");
     expect(value("../ui/choice.css", ".air-pick", "min-height", true)).toBe("44px"); // at 640px too, as every phone rule
     expect(lexicon).toMatch(/<Checkbox compact checked=\{picked\}/); // compact is .air-pick
     expect(lexicon).toMatch(/<Radio key=\{c\} compact /);

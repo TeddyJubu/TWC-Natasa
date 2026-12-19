@@ -24,6 +24,18 @@ export function changedFields(profile: Profile, draft: ProfilePatch): ProfilePat
   return changed as ProfilePatch;
 }
 
+/**
+ * The draft over a profile saved from somewhere else on the page (the panel beside her star): a field she had put back as
+ * it was follows the new value, and so does one she has just answered there (`given`), her latest word on it.
+ */
+export function rebaseProfile(old: Profile, next: Profile, draft: ProfilePatch, given: ProfilePatch = {}): ProfilePatch {
+  const edited = changedFields(old, draft);
+  return Object.fromEntries(Object.entries(draft).filter(([key]) => {
+    const k = key as keyof ProfilePatch & keyof Profile;
+    return old[k] === next[k] || (k in edited && !(k in given));
+  }));
+}
+
 /** "January 2026", or null before an admin sets it. */
 export const monthYear = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "America/New_York" }) : null;
@@ -53,7 +65,7 @@ export function landingAfterSave(editing: Partial<Record<CardKey, boolean>>, cha
     directory: keys.some((k) => k !== "directory_visible" && !WORDS.includes(k)),
     words: keys.some((k) => WORDS.includes(k)),
   };
-  const order: CardKey[] = ["where", "directory", "words"];
+  const order: CardKey[] = ["directory", "words", "where"];
   const card = order.find((k) => editing[k] && changed[k]) ?? order.find((k) => changed[k]) ?? order.find((k) => editing[k]) ?? null;
   return () => (card ? document.getElementById(editButtonId(card)) : document.querySelector<HTMLElement>('#visibility [role="switch"]'));
 }
@@ -75,9 +87,6 @@ export function dayParts(iso: string): Day {
   const part = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-US", o);
   return { month: part({ month: "short" }), day: part({ day: "numeric" }), weekday: part({ weekday: "short" }) };
 }
-
-/** The heading over the cards she edits on "My profile", where its "Edit profile & privacy" goes. */
-export const EDIT_PROFILE = "edit-profile";
 
 /**
  * Her Looking for line as the canvas's tags when she wrote it as a short list ("Photographers, contractors in Queens"),

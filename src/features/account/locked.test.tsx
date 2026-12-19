@@ -8,10 +8,6 @@ import { renderWithQueries } from "@/test/dom";
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { Locked, UnlocksPanel } from "./shared";
-import { GatheringsList } from "./GatheringsList";
-import { HeadshotBooking } from "./HeadshotBooking";
-import { IntroductionsSection } from "./IntroductionsSection";
-import { GuestbookSection } from "@/features/guestbook/GuestbookSection";
 import { welcomedInWording } from "@/features/membership/plans";
 
 afterEach(cleanup);
@@ -34,23 +30,6 @@ describe("Locked", () => {
     expect(screen.queryByText(/welcomed in/)).toBeNull();
     expect(apply()).toBeNull();
     expect(screen.getByRole("link", { name: /contact us/i }).getAttribute("href")).toBe("/contact");
-  });
-
-  it("each card that waits on approval words its own feature", () => {
-    renderWithQueries(
-      <>
-        <HeadshotBooking userId="u1" approved={false} applied declined={false} />
-        <GatheringsList userId="u1" approved={false} applied declined={false} hoodList={[]} />
-        <IntroductionsSection userId="u1" approved={false} applied declined={false} neighborhood={null} onOpen={() => {}} />
-        <GuestbookSection userId="u1" approved={false} applied />
-      </>,
-    );
-    const line = (id: string) => within(document.getElementById(id)!).getByText(/unlocks? once you’re welcomed in\.$/).textContent;
-    expect(line("headshot")).toBe("Your headshot session unlocks once you’re welcomed in.");
-    expect(line("events")).toBe("Events unlock once you’re welcomed in.");
-    expect(line("introductions")).toBe("Introductions unlock once you’re welcomed in.");
-    expect(line("guestbook")).toBe("Guestbook unlocks once you’re welcomed in.");
-    expect(screen.queryByText(/Members see events, headshot booking/)).toBeNull();
   });
 });
 

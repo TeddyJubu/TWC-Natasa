@@ -14,13 +14,12 @@ import { AirShell } from "@/features/account/AirShell";
 import { sessionFn } from "@/features/auth/fns";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { ArticlesTab } from "@/features/articles/ArticlesTab";
-import { ProfileSocials } from "@/features/directory/ProfileSocials";
+import { hides } from "@/features/directory/profile-pages";
+import { memberArticlesQuery } from "@/features/articles/queries";
 import { GuestbookTab } from "@/features/guestbook/GuestbookTab";
 import { guestbookQuery } from "@/features/guestbook/queries";
 import { MarketTab } from "@/features/market/MarketTab";
 import { marketTabQuery } from "@/features/market/queries";
-import { PortfolioGallery } from "@/features/portfolio/PortfolioGallery";
-import { memberPortfolioQuery } from "@/features/portfolio/queries";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
 import { youBothSummaryQuery } from "@/features/lexicon-ai/queries";
 import { BookCoffeeButton } from "@/features/coffee/BookCoffeeButton";
@@ -87,58 +86,60 @@ function MemberPage() {
   const viewer = useQuery(viewerQuery).data;
   // Her answer to this week's question, as the weekly read model lets this reader see it; none, no line.
   const thisWeek = useQuery(profileWeeklyQuery(card.slug)).data?.find((a) => a.week === mondayOf());
-  // Articles and socials shows when the server says this reader may see that tab (its visibility, lexiconProfile);
-  // memberArticles holds to the same rule.
-  // My market and the Guestbook show only when the server says this reader may see them (null otherwise). Once a read
-  // has failed the tab stays, so its own error line and Retry show (keyed on errorUpdatedAt: a retry's pending state
-  // must not take the tab away again).
+  // A Guest's page is who she is, to everyone but herself (§8). Her own page leaves out what she hides, so she sees what
+  // others do. My market, the Guestbook and her articles are drawn only when the server says this reader may see them
+  // (null otherwise) and, the first and the last, there are some. Once a read has failed its section stays, so its own
+  // error line and Retry show (keyed on errorUpdatedAt: a retry's pending state must not take it away again).
+  const open = !card.basic || profile.own;
   const shown = (read: { data?: unknown; errorUpdatedAt: number }) => (read.data !== undefined ? read.data !== null : read.errorUpdatedAt > 0);
-  const market = shown(useQuery(marketTabQuery(card.slug)));
-  const guestbook = shown(useQuery(guestbookQuery(card.slug)));
-  // Her portfolio is a tab only while there are photos this reader may see (the server's answer, null otherwise).
-  const portfolio = useQuery(memberPortfolioQuery(card.slug)).data;
+  const marketRead = useQuery({ ...marketTabQuery(card.slug), ...(open ? {} : { enabled: false }) });
+  const market = open && !hides(profile, "market") && shown(marketRead) && marketRead.data?.items.length !== 0;
+  const guestbookRead = useQuery({ ...guestbookQuery(card.slug), ...(open ? {} : { enabled: false }) });
+  const guestbook = open && !hides(profile, "guestbook") && shown(guestbookRead);
+  const writes = open && profile.articles === true && !hides(profile, "articles");
+  const articlesRead = useQuery({ ...memberArticlesQuery(card.slug), ...(writes ? {} : { enabled: false }) });
+  const articles = writes && shown(articlesRead) && articlesRead.data?.length !== 0;
   const badges = useQuery(memberBadgesQuery).data;
   // "You both" in one sentence (SYE-94): cached in the profile, or asked for when the profile says so; the facts' line meanwhile.
   const asked = useQuery({ ...youBothSummaryQuery(card.slug, profile.youBoth ?? []), enabled: profile.youBothAsk === true }).data;
   const bothSummary = profile.youBothSummary ?? (profile.youBothAsk ? asked?.summary : undefined);
+  const member = { name: card.name, catalogueNumber: card.catalogueNumber };
   const firstName = card.name.trim().split(/\s+/)[0] || card.name;
 
   return (
     <AppPage trail={false}>
       <AirShell page="/members" admin={viewer?.admin === true} name={own?.profile.full_name || me?.name || me?.email || ""} avatar={own?.avatarUrl} catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}>
       <main id="main" tabIndex={-1} className="outline-none">
-        <Breadcrumb className="px-(--twc-gut) py-2" trail={[<Link key="directory" to="/directory">Directory</Link>]} here={card.name} />
+        {!profile.own && <Breadcrumb className="px-(--twc-gut) py-2" trail={[<Link key="directory" to="/directory">Directory</Link>]} here={card.name} />}
 
-        <div className="px-(--twc-gut) pb-16 pt-6">
-          <div className="mx-auto max-w-[1100px]">
-            <LexiconProfile
-              profile={profile}
-              month={month}
-              loadMeToo={(prompt) => meTooFn({ data: { slug: card.slug, prompt } })}
-              thisWeek={thisWeek}
-              badges={badgesOf(badges, card.key)}
-              bothSummary={bothSummary}
-              extraTabs={card.basic && !profile.own ? [] : [
-                ...(portfolio ? [{ id: "portfolio", label: "Portfolio", body: <PortfolioGallery photos={portfolio.photos} label={`${firstName}’s portfolio`} /> }] : []),
-                ...(profile.articles ? [{ id: "articles", label: "Articles and socials", body: <><ProfileSocials profile={profile} name={firstName} /><ArticlesTab slug={card.slug} name={firstName} own={profile.own} /></> }] : []),
-                ...(market ? [{ id: "market", label: "My market", body: <MarketTab slug={card.slug} heading="h3" /> }] : []),
-                ...(guestbook ? [{ id: "guestbook", label: "Guestbook", body: <GuestbookTab slug={card.slug} name={firstName} /> }] : []),
-              ]}
-              // The spec's cover buttons in its order (§3): Say hi · Book a coffee · Introduce me · Share.
-              actions={(
-                <>
-                  {!profile.own && <BookCoffeeButton member={{ name: card.name, catalogueNumber: card.catalogueNumber }} />}
-                  {!profile.own && <IntroduceButton member={{ name: card.name, catalogueNumber: card.catalogueNumber }} />}
-                  <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />
-                </>
-              )}
-              bothAction={profile.own ? undefined : <BookCoffeeButton member={{ name: card.name, catalogueNumber: card.catalogueNumber }} />}
-            />
-            {/* The lead form (§8 Business extras) on another member's page when her tier carries it, and nothing on anyone
-                else's: mounted, it also counts this view for her profile stats. The server still decides who may send. */}
-            {!profile.own && tierHas(card.tier, "leadForm") && <div className="mt-8 max-w-[680px]"><LeadForm slug={card.slug} heading="h2" /></div>}
-          </div>
-        </div>
+        <LexiconProfile
+          profile={profile}
+          month={month}
+          loadMeToo={(prompt) => meTooFn({ data: { slug: card.slug, prompt } })}
+          thisWeek={thisWeek}
+          badges={badgesOf(badges, card.key)}
+          bothSummary={bothSummary}
+          actions={(
+            <>
+              {!profile.own && <BookCoffeeButton member={member} />}
+              <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />
+            </>
+          )}
+          bothAction={profile.own ? undefined : <BookCoffeeButton member={member} />}
+          knowSomeone={profile.own ? undefined : <IntroduceButton member={member} label="I know someone" />}
+          sections={(
+            <>
+              {articles && <section className="book-after" aria-labelledby="articles-h"><h2 id="articles-h">Articles</h2><ArticlesTab slug={card.slug} name={firstName} own={profile.own} /></section>}
+              {market && <div className="book-after"><MarketTab slug={card.slug} heading="h2" /></div>}
+            </>
+          )}
+          guestbook={guestbook && <GuestbookTab slug={card.slug} name={firstName} />}
+          canSign={guestbook && guestbookRead.data?.canWrite === true}
+        />
+
+        {/* The lead form (§8 Business extras) on another member's page when her tier carries it, and nothing on anyone
+            else's: mounted, it also counts this view for her profile stats. The server still decides who may send. */}
+        {!profile.own && tierHas(card.tier, "leadForm") && <div className="book-lead"><LeadForm slug={card.slug} heading="h2" /></div>}
 
         {neighbors.length > 0 && (
           <section className="twc-sec" aria-labelledby="neighbors">

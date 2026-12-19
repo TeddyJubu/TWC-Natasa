@@ -23,17 +23,6 @@ function Demo({ look, size, names = ["Answers", "Questions", "Settings"] }: { lo
   );
 }
 
-function Book() {
-  const [tab, setTab] = React.useState("The basics");
-  const names = ["The basics", "Work", "Favorites", "My market", "This month", "Guestbook"];
-  return (
-    <div data-con="wq" className="w-full max-w-2xl"><Tabs value={tab} onChange={setTab}>
-      <TabList label="Her pages" look="book">{names.map((n) => <Tab key={n} value={n}>{n}</Tab>)}</TabList>
-      <TabPanels on={tab}>{names.map((n, i) => <TabPanel key={n} value={n} className="lex-sheet lex-page"><p>{n}: {"a line of her answers. ".repeat(i + 1)}</p></TabPanel>)}</TabPanels>
-    </Tabs></div>
-  );
-}
-
 function Unread() {
   const [n, setN] = React.useState(4);
   const [tab, setTab] = React.useState("all");
@@ -53,7 +42,6 @@ const entry: Entry = {
       <Stage title='look="pill" · a form, an automation' on="app"><Demo /></Stage>
       <Stage title='size="compact" · a toolbar' on="app"><Unread /></Stage>
       <Stage title='look="outline"'><Demo look="outline" names={["Log in", "Create account"]} /></Stage>
-      <Stage title='look="book" · a member’s profile' on="app"><Book /></Stage>
       <Stage title="TabLinks · an admin area, scrolling sideways below lg" on="app">
         <State name="current and others" className="w-full">
           <TabLinks label="Demo pages" name="demo" scrolls className="w-full">

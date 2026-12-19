@@ -6,8 +6,8 @@ import { Tabs as Root, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { cn } from "@/index";
 import { moveAlong, useSlide } from "./slide";
 
-/** `pill` a switch in one ring; `outline` a pill each, on the public pages; `book` a notebook's index tabs, joined to the page below. */
-export type TabLook = "pill" | "outline" | "book";
+/** `pill` a switch in one ring; `outline` a pill each, on the public pages. */
+export type TabLook = "pill" | "outline";
 
 /** `className="contents"` lets the list and the panels take the page's own gaps. */
 export function Tabs<T extends string>({ value, onChange, className, children }: { value: T; onChange: (value: T) => void; className?: string; children: React.ReactNode }) {

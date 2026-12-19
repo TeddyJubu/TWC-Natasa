@@ -14,8 +14,16 @@ export const TOPICS = [
   "Something else",
 ] as const;
 export type Topic = (typeof TOPICS)[number];
-/** The topic /leadership's "Apply for this seat" opens the form on (`/contact?seat=<role>, <team>`). */
-export const SEAT_TOPIC: Topic = "Applying for a leadership seat";
+/**
+ * What a link to the form opens it on: /leadership's "Apply for this seat" (`/contact?seat=<role>, <team>`), a member
+ * profile's "Ask for an introduction" (`?meet=<name>, member no. <n>`) and its "Report this profile" (`?report=`).
+ */
+export function opening({ seat, meet, report }: { seat?: string; meet?: string; report?: string }): { topic: Topic; message: string } | undefined {
+  if (seat) return { topic: "Applying for a leadership seat", message: `I’d like to apply for: ${seat}.\n\n` };
+  if (meet) return { topic: "Something else", message: `I’d like an introduction to ${meet}.\n\nWhy I’d like to meet her: ` };
+  if (report) return { topic: "Reporting conduct", message: `This is about the profile of ${report}.\n\n` };
+  return undefined;
+}
 
 /** What a partner is interested in: the /partnerships form's choices, in the prototype's words (owner, 2026-12-14). */
 export const INTERESTS = [

@@ -317,15 +317,21 @@ describe("EmptySeatCard", () => {
 
 describe("LexiconProfile", () => {
   const load = vi.fn(() => Promise.resolve([lexMember]));
-  const page = (p = lexProfile) => renderWithQueries(<LexiconProfile profile={p} month={{ status: "ok", events: lexMonth }} loadMeToo={load} />);
+  const page = (p = lexProfile, extra: Partial<React.ComponentProps<typeof LexiconProfile>> = {}) => renderWithQueries(<LexiconProfile profile={p} month={{ status: "ok", events: lexMonth }} loadMeToo={load} {...extra} />);
+  const links = () => within(screen.getByRole("navigation", { name: /pages$/ })).getAllByRole("link").map((l) => [l.textContent!.replace(/^\d+\s*/, ""), l.getAttribute("href")]);
 
-  it("the cover: name as the page heading, work, pill, star number, constellation, member since, star", () => {
+  it("the cover: name as the page heading, number, since, constellation, work, star, and the way to an introduction", () => {
     page();
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(lexBusiness.name);
-    expect(screen.getByText("Western Queens · Member since 2026")).toBeTruthy();
-    expect(screen.getAllByText("Star #7").length).toBeGreaterThan(0);
-    expect(screen.getByRole("img", { name: "Profile star: 5 of 5 points lit" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /Say hi/ }).getAttribute("href")).toBe("/contact");
+    const cover = screen.getByRole("region", { name: lexBusiness.name });
+    expect(within(cover).getByRole("heading", { level: 1 }).textContent).toBe(lexBusiness.name);
+    expect(within(cover).getByText("Member no. 7 · Since Mar 13, 2026 · Western Queens")).toBeTruthy();
+    expect(within(cover).getByText("Architect · Common Ground Architecture")).toBeTruthy();
+    expect(within(cover).getByText("@example.studio")).toBeTruthy();
+    expect(within(cover).getByRole("img", { name: "Profile star: 5 of 5 points lit" })).toBeTruthy();
+    const ask = screen.getAllByRole("link", { name: "Ask for an introduction" });
+    expect(ask).toHaveLength(2); // beside her name, and under How to meet
+    for (const a of ask) expect(a.getAttribute("href")).toBe(`/contact?${new URLSearchParams({ meet: "Simone Brooks, member no. 7" })}`);
+    expect(screen.getByRole("link", { name: "Report this profile" }).getAttribute("href")).toBe(`/contact?${new URLSearchParams({ report: "Simone Brooks, member no. 7" })}`);
   });
 
   it("You both reads as one sentence, only when the payload has it", () => {
@@ -340,46 +346,105 @@ describe("LexiconProfile", () => {
     expect(screen.queryByLabelText("What you share")).toBeNull();
   });
 
-  it("only the tabs in the payload, as notebook tabs", () => {
+  it("her book: every page with something on it, all open, and an index that links to each", () => {
     page();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["My story", "My business", "Looking for", "Favorites", "This month"]);
+    expect(links()).toEqual([["Cover", "#cover"], ["My story", "#my-story"], ["My business", "#my-business"], ["Looking for", "#looking-for"], ["Favorites", "#favorites"], ["Just for fun", "#just-for-fun"]]);
+    for (const [, href] of links()) expect(document.querySelector(href!), href!).toBeTruthy();
+    const story = screen.getByRole("region", { name: "My story" });
+    expect(within(story).getByText("Where I grew up").nextElementSibling!.textContent).toBe("Novi Sad, Serbia");
+    expect(within(screen.getByRole("region", { name: "My business" })).getAllByRole("listitem").map((l) => l.textContent)).toContain("Permit drawings");
     cleanup();
     page({ ...lexProfile, tabs: lexProfile.tabs.filter((t) => t.id !== "story") });
-    expect(screen.queryByRole("tab", { name: "My story" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "My story" })).toBeNull();
+    expect(links().map(([t]) => t)).not.toContain("My story");
   });
 
-  it("favorites carry Me too with the count, and its list loads only when opened", async () => {
+  it("puts I know someone beside what she is looking for, on another member's page", () => {
+    page(lexProfile, { knowSomeone: <button type="button">I know someone</button> });
+    expect(within(screen.getByRole("region", { name: "Looking for" })).getByRole("button", { name: "I know someone" })).toBeTruthy();
+    cleanup();
+    page({ ...lexProfile, own: true }, { knowSomeone: <button type="button">I know someone</button> });
+    expect(screen.queryByRole("button", { name: "I know someone" })).toBeNull();
+  });
+
+  it("tapes her first photos into her pages and keeps the rest as her portfolio", () => {
+    page();
+    expect(within(screen.getByRole("region", { name: "My story" })).getByText("The studio on a Tuesday")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Favorites" })).getByText("The reading corner, finished")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Portfolio" })).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("favorites carry Me too with the count, nothing where nobody shares it, and its list loads only when opened", async () => {
     expect(meTooLine("book", 4)).toBe("4 members love this book");
     expect(meTooLine("book", 1)).toBe("1 member loves this book");
     page();
-    fireEvent.click(screen.getByRole("tab", { name: "Favorites" }));
-    const panel = screen.getByRole("tabpanel");
-    expect(within(panel).getByRole("button", { name: /You too, and 3 more/ })).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: /4 members have it on repeat/ })).toBeTruthy();
-    expect(within(panel).getByText(/No one else yet/).tagName).toBe("P");
+    const favorites = screen.getByRole("region", { name: "Favorites" });
+    expect(within(favorites).getByRole("button", { name: /You too, and 3 more/ })).toBeTruthy();
+    expect(within(favorites).getByRole("button", { name: /4 members have it on repeat/ })).toBeTruthy();
+    expect(within(favorites).getAllByRole("button")).toHaveLength(3); // Columbo's count is 0
     expect(load).not.toHaveBeenCalled();
-    fireEvent.click(within(panel).getByRole("button", { name: /1 member loves this book/ }));
+    fireEvent.click(within(favorites).getByRole("button", { name: /1 member loves this book/ }));
     expect(await screen.findByRole("link", { name: lexMember.name })).toBeTruthy();
     expect(load).toHaveBeenCalledWith("book");
   });
 
-  it("This month lists the events from her RSVPs", () => {
+  it("Just for fun ends with the events from her RSVPs and where else to find her", () => {
     page();
-    fireEvent.click(screen.getByRole("tab", { name: "This month" }));
-    expect(within(screen.getByRole("tabpanel")).getByRole("link", { name: /Sunday coffee in Astoria/ }).getAttribute("href")).toBe("/events/sunday-coffee-astoria");
+    const fun = screen.getByRole("region", { name: "Just for fun" });
+    expect(within(fun).getByRole("link", { name: /Sunday coffee in Astoria/ }).getAttribute("href")).toBe("/events/sunday-coffee-astoria");
+    expect(within(within(fun).getByRole("list", { name: /’s links$/ })).getAllByRole("link").map((l) => l.getAttribute("href")))
+      .toEqual(["https://www.instagram.com/example.studio", "https://www.linkedin.com/in/example", "https://example.com"]);
   });
 
-  it("§9 empty states: her own page invites her to fill it, another's to say hi", () => {
-    page(lexOwnProfile);
-    fireEvent.click(screen.getByRole("tab", { name: "Favorites" }));
-    expect(screen.getByText("Your Favorites page is empty. Add 3 and light up a point of your star.")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Fill it in" }).getAttribute("href")).toBe("/account");
-    expect(screen.queryByRole("link", { name: /Say hi/ })).toBeNull();
+  it("a page with nothing on it isn't there; nothing at all is one line, worded for her or for a reader", () => {
+    page(lexOwnProfile, { month: { status: "ok", events: [] } });
+    expect(links().map(([t]) => t)).toEqual(["Cover", "My business"]);
     cleanup();
-    page(lexEmptyProfile);
-    fireEvent.click(screen.getByRole("tab", { name: "Favorites" }));
-    const panel = screen.getByRole("tabpanel");
-    expect(within(panel).getByText("Thao hasn’t filled this page yet. Ask her a question?")).toBeTruthy();
-    expect(within(panel).getByRole("link", { name: /Say hi/ }).getAttribute("href")).toBe("/contact");
+    page(lexEmptyProfile, { month: { status: "ok", events: [] } });
+    expect(screen.queryByRole("navigation", { name: /pages$/ })).toBeNull();
+    expect(screen.getByText("Thao hasn’t filled in her pages yet. Ask for an introduction and hear it from her.")).toBeTruthy();
+    cleanup();
+    page({ ...lexEmptyProfile, own: true }, { month: { status: "ok", events: [] } });
+    expect(screen.getByRole("link", { name: "Write your first page" }).getAttribute("href")).toBe("/account");
+  });
+
+  it("her own page is the one others get, under a line that says what they don't", () => {
+    const fun = { id: "fun" as const, label: "Just for fun", answers: lexProfile.tabs[0]!.answers.slice(0, 1) };
+    page({ ...lexOwnProfile, tabs: [...lexOwnProfile.tabs, fun] }, { month: { status: "ok", events: [] } });
+    const bar = screen.getByRole("complementary", { name: "Your page as members see it" });
+    expect(within(bar).getByRole("link", { name: "Back to editing" }).getAttribute("href")).toBe("/account");
+    expect(within(bar).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
+      "Hidden from everyone: Just for fun.", "Only your constellation sees: My story.", "Not on your page until you add to them: My story, Looking for, Favorites.",
+    ]);
+    expect(screen.queryByRole("region", { name: "Just for fun" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Ask for an introduction|Report this profile/ })).toBeNull();
+    cleanup();
+    page({ ...lexOwnProfile, seen: { listed: false, hidden: [], constellation: [] } });
+    expect(screen.getByText("Your directory card is off, so nobody else can open this page yet.")).toBeTruthy();
+    cleanup();
+    page();
+    expect(screen.queryByRole("complementary", { name: "Your page as members see it" })).toBeNull();
+  });
+
+  it("a Guest's page is who she is: no book, no photos, no links, and still the way to meet her", () => {
+    page({ ...lexProfile, card: { ...lexProfile.card, basic: true }, youBoth: null });
+    expect(screen.queryByRole("navigation", { name: /pages$/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Portfolio" })).toBeNull();
+    expect(screen.queryByText("@example.studio")).toBeNull();
+    expect(screen.queryByText(/hasn’t filled in her pages/)).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(lexBusiness.name);
+    expect(screen.getByRole("region", { name: "Introductions go through a host." })).toBeTruthy();
+  });
+
+  it("Sign the guestbook leads to its textarea, only when this reader may write in it", () => {
+    page(lexProfile, { canSign: true, guestbook: <section id="guestbook"><textarea aria-label="A note" /></section> });
+    const sign = screen.getByRole("link", { name: "Sign the guestbook" });
+    expect(sign.getAttribute("href")).toBe("#guestbook");
+    fireEvent.click(sign);
+    expect(document.activeElement).toBe(screen.getByLabelText("A note"));
+    expect(links().at(-1)).toEqual(["Guestbook", "#guestbook"]);
+    cleanup();
+    page(lexProfile, { guestbook: <section id="guestbook" /> });
+    expect(screen.queryByRole("link", { name: "Sign the guestbook" })).toBeNull();
   });
 });

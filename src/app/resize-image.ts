@@ -13,6 +13,8 @@ export type ResizeOptions = {
 };
 
 export const PORTRAIT_RESIZE: ResizeOptions = { maxEdge: 1600 };
+/** The wide photo across the top of a member's page. */
+export const COVER_RESIZE: ResizeOptions = { maxEdge: 1600 };
 export const LOGO_RESIZE: ResizeOptions = { maxEdge: 512, keepAlpha: true };
 export const FEED_RESIZE: ResizeOptions = { maxEdge: 2048 };
 

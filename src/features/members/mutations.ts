@@ -1,8 +1,8 @@
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { Profile, ProfileData } from "./queries";
 import { postApi } from "@/app/api";
-import { LOGO_RESIZE, PORTRAIT_RESIZE, resizeImage } from "@/app/resize-image";
-import { answerWaitingPhotoFn, removeLogoFn, removePortraitFn, saveProfileFn } from "./fns";
+import { COVER_RESIZE, LOGO_RESIZE, PORTRAIT_RESIZE, resizeImage } from "@/app/resize-image";
+import { answerWaitingPhotoFn, removeCoverFn, removeLogoFn, removePortraitFn, saveProfileFn } from "./fns";
 import type { ProfilePatch } from "./members.server";
 
 export type { ProfilePatch };
@@ -14,16 +14,19 @@ export const saveProfile = (_id: string, patch: ProfilePatch): Promise<Profile> 
 export const AVATAR_MAX_BYTES = 5 * 1024 * 1024;
 export const AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-/** A picked portrait or logo as it will be sent: a JPG, PNG or WebP, shrunk and upright, within the server's limit. */
-export async function prepareImage(picked: File, kind: "avatar" | "logo"): Promise<File> {
+type ImageKind = "avatar" | "logo" | "cover";
+const RESIZE = { avatar: PORTRAIT_RESIZE, logo: LOGO_RESIZE, cover: COVER_RESIZE } as const;
+
+/** A picked portrait, logo or cover image as it will be sent: a JPG, PNG or WebP, shrunk and upright, within the server's limit. */
+export async function prepareImage(picked: File, kind: ImageKind): Promise<File> {
   if (!AVATAR_TYPES.includes(picked.type)) throw new Error("Please choose a JPG, PNG or WebP image.");
-  const file = await resizeImage(picked, kind === "avatar" ? PORTRAIT_RESIZE : LOGO_RESIZE);
+  const file = await resizeImage(picked, RESIZE[kind]);
   if (file.size > AVATAR_MAX_BYTES) throw new Error("That image is over 5 MB. Please choose a smaller one.");
   return file;
 }
 
-/** Uploads a portrait or logo to her own folder, shrunk and upright first; the server points her card at it. */
-async function uploadImage(picked: File, kind: "avatar" | "logo"): Promise<Profile> {
+/** Uploads a portrait, logo or cover image to her own folder, shrunk and upright first; the server points her card at it. */
+async function uploadImage(picked: File, kind: ImageKind): Promise<Profile> {
   const file = await prepareImage(picked, kind);
   const form = new FormData();
   form.set("kind", kind);
@@ -35,6 +38,9 @@ export const uploadAvatar = (_id: string, file: File): Promise<Profile> => uploa
 
 /** Optional business logo (0005), stored beside her portrait. */
 export const uploadLogo = (_id: string, file: File): Promise<Profile> => uploadImage(file, "logo");
+
+/** The cover image of her page (0082), stored beside her portrait. */
+export const uploadCover = (_id: string, file: File): Promise<Profile> => uploadImage(file, "cover");
 
 /** Clears the logo, then the server deletes the file. */
 export const removeLogo = (_id: string, _path: string): Promise<Profile> => removeLogoFn();
@@ -76,6 +82,16 @@ export const useUploadLogo = (id: string) => {
 export const useRemoveLogo = (id: string) => {
   const qc = useQueryClient();
   return useMutation({ mutationFn: (path: string) => removeLogo(id, path), onSuccess: () => refreshImages(qc, id) });
+};
+
+export const useUploadCover = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (file: File) => uploadCover(id, file), onSuccess: () => refreshImages(qc, id) });
+};
+/** Takes her cover image off; the server deletes the file. */
+export const useRemoveCover = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (): Promise<Profile> => removeCoverFn(), onSuccess: () => refreshImages(qc, id) });
 };
 
 /** Takes her own portrait off; the server deletes the file. */

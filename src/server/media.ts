@@ -1,5 +1,5 @@
 // Uploaded images under `${DATA_DIR}/uploads/<bucket>/…` and the visibility rules of the old storage policies.
-// Buckets: `avatars/<owner id>/<kind>-<ts>.<ext>` (portraits and business logos, private; `avatars/waiting-<hash>/…` is a
+// Buckets: `avatars/<owner id>/<kind>-<ts>.<ext>` (portraits, business logos, cover images and portfolio photos, private; `avatars/waiting-<hash>/…` is a
 // portrait waiting for someone without an account, features/members/claim-photo.ts),
 // `feed/<author id>/<post id>-<n>.<ext>` (newsfeed photos, members only) and `neighborhood-logos/<slug>.<ext>` (public brand assets).
 import { randomBytes } from "node:crypto";

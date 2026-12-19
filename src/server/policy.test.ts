@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "./db";
 import type { Ctx } from "./context.server";
 import { mediaFile, serveMedia, writeMedia } from "./media";
-import { directory, intros, memberPage, ownProfile, removeLogo, removePortrait, saveProfile, uploadImage } from "@/features/members/members.server";
+import { directory, intros, memberPage, ownProfile, removeCover, removeLogo, removePortrait, saveProfile, uploadImage } from "@/features/members/members.server";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { viewer } from "@/features/auth/viewer.server";
 import { createPost, feed, reply } from "@/features/feed/feed.server";
@@ -578,6 +578,20 @@ describe("access rules (ported from the RLS checks)", () => {
   it("owner can remove her logo", () => expect(removeLogo(as(L32)).business_logo_url).toBeNull());
   it("anon reads no logos of non-public members", () =>
     expect([`${L30}/${ownLogo.split("/")[1]}`, `${L31}/logo-1.png`, `${L32}/logo-1.png`].filter((f) => sees(null, f))).toEqual([]));
+
+  // ---------- 0082: the cover image of her page, in the same folder under the same rules ----------
+  it("a member puts up and takes off her own cover image, read by whoever may see her portrait", () => {
+    throwsAccess(() => uploadImage(anon(), "cover", PNG));
+    const [listed, hidden] = [L31, L32].map((who) => uploadImage(as(who), "cover", PNG).cover_path!);
+    expect(listed.startsWith(`${L31}/cover-`) && hidden.startsWith(`${L32}/cover-`)).toBe(true);
+    expect([sees(L30, listed), sees(L30, hidden), sees(L32, hidden), sees(null, listed)]).toEqual([true, false, true, false]);
+    throwsAccess(() => saveProfile(as(L30), { cover_path: listed })); // never a field of the form
+    throwsAccess(() => removeCover(anon()));
+    removeCover(as(L30));
+    expect(get<{ p: string | null }>("select cover_path as p from profiles where id = ?", L31).p).toBe(listed);
+    expect(removeCover(as(L31)).cover_path).toBeNull();
+    expect(existsSync(mediaFile("avatars", listed)!)).toBe(false);
+  });
 
   it("intros show only other approved, listed members, and only to members", () => {
     expect(intros(as(id("15")), null)).toEqual([]);

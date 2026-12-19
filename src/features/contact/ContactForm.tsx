@@ -5,13 +5,15 @@ import { Icon } from "@/app/layout/twc";
 import { Button, Checkbox, Choices, Field, FormSent, Honeypot, Input, Notice, Textarea } from "@/ui";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { sendContact, type ContactMessage } from "./mutations";
-import { checkContact, LIMITS, SEAT_TOPIC, TOPICS, type ContactErrors, type ContactField } from "./schema";
+import { checkContact, LIMITS, opening, TOPICS, type ContactErrors, type ContactField } from "./schema";
 
 const FIELDS: ContactField[] = ["name", "email", "topic", "message", "consent"];
 
-/** `seat`: the leadership seat she is applying for, which picks the topic and starts her message. */
-export function ContactForm({ send = sendContact, seat }: { send?: (input: ContactMessage) => Promise<void>; seat?: string }) {
+/** `seat` (the leadership seat she is applying for), `meet` (the member she would like to meet) or `report` (the member
+ *  it is about) picks the topic and starts her message. */
+export function ContactForm({ send = sendContact, seat, meet, report }: { send?: (input: ContactMessage) => Promise<void>; seat?: string; meet?: string; report?: string }) {
   const t = useCopy();
+  const start = opening({ seat, meet, report });
   const [errors, setErrors] = useState<ContactErrors>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
@@ -68,10 +70,10 @@ export function ContactForm({ send = sendContact, seat }: { send?: (input: Conta
           <Input name="email" type="email" autoComplete="email" required maxLength={LIMITS.email} />
         </Field>
       </div>
-      <Choices name="topic" type="radio" legend={t("What’s it about?")} options={[...TOPICS]} defaultValue={seat ? SEAT_TOPIC : TOPICS[0]}
+      <Choices name="topic" type="radio" legend={t("What’s it about?")} options={[...TOPICS]} defaultValue={start?.topic ?? TOPICS[0]}
         error={errors.topic} announce={false} />
       <Field label={t("Message")} error={errors.message} announce={false}>
-        <Textarea name="message" rows={6} required maxLength={LIMITS.message} defaultValue={seat && `I’d like to apply for: ${seat}.\n\n`} />
+        <Textarea name="message" rows={6} required maxLength={LIMITS.message} defaultValue={start?.message} />
       </Field>
       <Checkbox name="consent" required error={errors.consent} announce={false}
         label="I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list." />

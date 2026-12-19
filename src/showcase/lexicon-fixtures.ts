@@ -83,6 +83,8 @@ export const lexProfile: LexiconProfile = {
   card: lexBusiness, own: false, memberSince: "2026-03-14T00:00:00Z",
   bio: "Simone designs homes and neighborhood spaces with an eye for daylight, reuse and materials that last.",
   website: "https://example.com", star: fullStar, articles: true,
+  socials: [{ prompt: "instagram", label: "Instagram", url: "https://www.instagram.com/example.studio" }, { prompt: "linkedin", label: "LinkedIn", url: "https://www.linkedin.com/in/example" }],
+  photos: [{ id: 1, url: amara, alt: "The studio on a Tuesday" }, { id: 2, url: naomi, alt: "The reading corner, finished" }, { id: 3, url: elena, alt: "Opening day flowers" }],
   tabs: [
     { id: "story", label: "My story", answers: [
       place("live_now", "Astoria"), place("grew_up", "Novi Sad", "Serbia"),
@@ -115,6 +117,7 @@ export const lexProfile: LexiconProfile = {
 /** Her own page, half filled: §9's own-page empty states. */
 export const lexOwnProfile: LexiconProfile = {
   card: { ...lexNoPhoto, back: { answers: [] } }, own: true, memberSince: "2026-10-02T00:00:00Z", articles: true,
+  seen: { listed: true, hidden: ["fun"], constellation: ["story"] },
   star: { points: { cover: true, story: false, business: true, favorites: false, looking: false }, lit: 2, full: false },
   tabs: [
     { id: "story", label: "My story", answers: [] },
@@ -128,7 +131,7 @@ export const lexOwnProfile: LexiconProfile = {
 
 /** Another member's page with nothing in it yet and nothing shared. */
 export const lexEmptyProfile: LexiconProfile = {
-  ...lexOwnProfile, own: false, tabs: lexOwnProfile.tabs.map((tab) => ({ ...tab, answers: [] })), youBoth: [],
+  ...lexOwnProfile, own: false, seen: undefined, tabs: lexOwnProfile.tabs.map((tab) => ({ ...tab, answers: [] })), youBoth: [],
 };
 
 export const lexMonth = [

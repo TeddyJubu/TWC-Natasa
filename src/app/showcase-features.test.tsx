@@ -24,9 +24,6 @@ const Page = Route.options.component as React.ComponentType;
 afterEach(() => { cleanup(); localStorage.clear(); calls.length = 0; });
 const section = (name: string) => within(document.getElementById(name)!);
 
-// "Prompt n of 5" spans an element, since the number rolls when it changes (`Changing`): read the whole line.
-const promptLine = (n: number) => (_: string, el: Element | null) => el?.tagName === "P" && el.textContent === `Prompt ${n} of 5`;
-
 it("shows each new member feature in its states, from seeded data, and sends nothing", async () => {
   renderWithQueries(<Page />);
   const access = section("Who it’s for");
@@ -55,11 +52,7 @@ it("shows each new member feature in its states, from seeded data, and sends not
   expect(articles.getByText("Ines hasn’t published an article yet.")).toBeTruthy();
   expect(articles.getByRole("link", { name: "Write one" })).toBeTruthy();
 
-  // The welcome walks on: Next leaves the cover for the first ★ prompt.
-  const welcome = section("Welcome prompts");
-  expect(welcome.getByText(promptLine(1))).toBeTruthy();
-  fireEvent.click(welcome.getByRole("button", { name: "Next" }));
-  await waitFor(() => expect(welcome.getByText(promptLine(2))).toBeTruthy());
+  expect(section("Welcome prompts").getByRole("region", { name: "You’re in" })).toBeTruthy();
 
   // Its own note's Delete asks first, in the page's one confirm dialog.
   fireEvent.click(guestbook.getByRole("button", { name: "Delete my note" }));

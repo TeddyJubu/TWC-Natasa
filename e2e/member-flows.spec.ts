@@ -86,16 +86,16 @@ const as = async (browser: import("@playwright/test").Browser, who: "owner" | "r
 };
 const ANSWER = "I throw porcelain for restaurants";
 const profileOf = (page: Page) => go(page, `/members/${world.member(1).slug}`);
-const tab = async (page: Page, name: string) => {
-  await page.getByRole("tab", { name, exact: true }).click();
-  return page.getByRole("tabpanel", { name, exact: true });
-};
+/** A page of her book, or a section after it (they are all open; the index only leads to them). */
+const part = (page: Page, name: string) => page.getByRole("region", { name, exact: true });
 
 test("a member saves a Lexicon answer for her card: it shows on her card's back and on her profile", async ({ browser }) => {
   const page = await as(browser, "owner");
   const owner = world.member(1);
   await go(page, "/account");
   const lexicon = page.getByRole("region", { name: "Your lexicon" });
+  // Each question opens in its own row.
+  await lexicon.getByRole("button", { name: /^(Add|Change): What do you do, in one line\?$/ }).click();
   const field = lexicon.getByLabel("★ What do you do, in one line?", { exact: true });
   await field.fill(ANSWER);
   await field.locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' grid ')][1]").getByRole("checkbox", { name: /Show on my card/ }).check();
@@ -110,10 +110,10 @@ test("a member saves a Lexicon answer for her card: it shows on her card's back 
 
   await profileOf(page);
   await expect(page.getByRole("heading", { level: 1, name: owner.name })).toBeVisible();
-  await expect(await tab(page, "My business")).toContainText(ANSWER);
+  await expect(part(page, "My business")).toContainText(ANSWER);
 });
 
-test("another member reads her answer in the directory's dialog, opens her profile and each tab, shares it, introduces her, and leaves a note she approves", async ({ browser }) => {
+test("another member reads her answer in the directory's dialog, opens her profile and goes to each page, shares it, introduces her, and leaves a note she approves", async ({ browser }) => {
   const page = await as(browser, "reader");
   const owner = world.member(1);
   const reader = world.member(2);
@@ -127,17 +127,22 @@ test("another member reads her answer in the directory's dialog, opens her profi
   await expect(page).toHaveURL(new RegExp(`/members/${owner.slug}$`));
   await expect(page.getByRole("heading", { level: 1, name: owner.name })).toBeVisible();
 
-  // The Guestbook tab joins the others once its own read answers.
-  await expect(page.getByRole("tab", { name: "Guestbook", exact: true })).toBeVisible();
-  const names = (await page.getByRole("tablist").first().getByRole("tab").allTextContents()).map((t) => t.trim());
-  for (const name of names) await expect(await tab(page, name)).toBeVisible();
+  // The Guestbook joins the others once its own read answers.
+  await expect(part(page, "Guestbook")).toBeVisible();
+  const index = page.getByRole("navigation", { name: /pages$/ }).getByRole("link");
+  for (const link of await index.all()) {
+    await link.click();
+    const anchor = (await link.getAttribute("href"))!;
+    await expect(page).toHaveURL(new RegExp(`${anchor}$`));
+    await expect(page.locator(anchor)).toBeInViewport();
+  }
 
   await page.getByRole("button", { name: "Share", exact: true }).first().click();
   const share = page.getByRole("dialog", { name: /^Share .* profile$/ });
   await expect(share.getByLabel("Profile link")).toHaveValue(`${APP_ORIGIN}/members/${owner.slug}`);
   await share.getByRole("button", { name: "Close" }).click();
 
-  await page.getByRole("button", { name: "Introduce me" }).click();
+  await page.getByRole("button", { name: "I know someone" }).click();
   const intro = page.getByRole("dialog", { name: `Introduce ${owner.first}` });
   await intro.getByLabel("Introduce her to").click();
   await page.getByRole("option").filter({ hasNotText: "Choose a member" }).first().click();
@@ -146,7 +151,7 @@ test("another member reads her answer in the directory's dialog, opens her profi
   await expect(intro.getByRole("status")).toContainText(`We emailed ${owner.first}`);
   await page.keyboard.press("Escape");
 
-  const book = await tab(page, "Guestbook");
+  const book = part(page, "Guestbook");
   await book.getByLabel(`Leave ${owner.first} a note`).fill("Your mugs are on every table I love.");
   await book.getByRole("button", { name: "Send note" }).click();
   await expect(book.getByText(`Only you and ${owner.first} can see it until she approves it.`)).toBeVisible();
@@ -157,7 +162,7 @@ test("another member reads her answer in the directory's dialog, opens her profi
   await expect(ownerPage.getByRole("button", { name: `Approve: the note from ${reader.name}` })).toHaveCount(0);
 
   await profileOf(page);
-  await expect(await tab(page, "Guestbook")).toContainText("Your mugs are on every table I love.");
+  await expect(part(page, "Guestbook")).toContainText("Your mugs are on every table I love.");
 });
 
 test("a market listing: she adds it, another member sees it on her profile, she removes it and it is gone", async ({ browser }) => {
@@ -174,13 +179,14 @@ test("a market listing: she adds it, another member sees it on her profile, she 
   await expect(row).toBeVisible();
 
   await profileOf(reader);
-  await expect(await tab(reader, "My market")).toContainText(title);
+  await expect(part(reader, `${world.member(1).first}’s market`)).toContainText(title);
 
   await row.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove listing" }).click();
   await expect(row).toHaveCount(0);
   await profileOf(reader);
-  await expect(reader.getByRole("tab", { name: "My market", exact: true })).toHaveCount(0);
+  await reader.waitForLoadState("networkidle"); // its own read has answered: the section would be there by now
+  await expect(part(reader, `${world.member(1).first}’s market`)).toHaveCount(0);
 });
 
 test("an article: she writes and publishes it, and another member reads it on her profile and in the feed", async ({ browser }) => {
@@ -199,7 +205,7 @@ test("an article: she writes and publishes it, and another member reads it on he
   await expect(item).toContainText("Published");
 
   await profileOf(reader);
-  await (await tab(reader, "Articles and socials")).getByRole("link", { name: title }).click();
+  await part(reader, "Articles").getByRole("link", { name: title }).click();
   await expect(reader.getByRole("heading", { level: 1, name: title })).toBeVisible();
   await go(reader, "/feed");
   await expect(reader.getByRole("article", { name: `Article from ${world.member(1).name}` }).first()).toContainText(title);

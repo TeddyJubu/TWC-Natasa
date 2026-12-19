@@ -1,15 +1,16 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAccountAuth } from "./account-auth";
-import { Button, DoneNote, Field, FormAlert, Notice, PasswordField, Section, TextAnchor, TextLink } from "@/ui";
+import { Button, Chapter, DoneNote, Field, FormAlert, Icon, Notice, PasswordField, TextAnchor, TextLink } from "@/ui";
 import { DeleteAccount } from "./DeleteAccount";
 import { useSignOut } from "@/app/layout/sign-out";
 import { TwoStepSettings } from "@/features/auth/SecondFactor";
+import { SignInStep } from "@/features/auth/SignInStep";
 import { viewerQuery } from "@/features/members/queries";
 
 /**
- * Why admin pages sent an admin here (ADM-2): they need two-step sign-in, or a fresh one. /account says it once, right
- * under her head, and leads to the steps, which are the Two-step sign-in row of Account settings.
+ * Why admin pages sent an admin here (ADM-2): they need two-step sign-in, or a fresh one. /account says it once, at its
+ * top for an admin with no membership (a member reads it under This week), and leads to the steps, which are the third step of Account settings.
  */
 export function AdminProofNotice({ state, className }: { state: "set-up" | "sign-in-again"; className?: string }) {
   return (
@@ -20,36 +21,44 @@ export function AdminProofNotice({ state, className }: { state: "set-up" | "sign
 }
 
 /**
- * Account settings, near the page's end: the email she signs in with (changing it goes through the club: an address
- * links her applications, RSVPs and newsletter, so there is no self-serve change), her password, and "Delete my
- * account". A declined account sees this card too: it is about her account, not her membership.
+ * Account settings, at the page's end: the steps she signs in with, then what we email her and "Delete my account". The
+ * address is the one she signs in with (changing it goes through the club: an address links her applications, RSVPs and
+ * newsletter, so there is no self-serve change). An account with the admin role has a third step, two-step sign-in, which
+ * the admin pages need (audit A-23). A declined account sees this too: it is about her account, not her membership.
  */
 export function AccountSettings({ email }: { email?: string }) {
-  // Admin accounts only: two-step sign-in, which admin tools need (audit A-23).
   const secondFactor = useQuery(viewerQuery).data?.secondFactor;
   const { signOut, error: signOutError } = useSignOut();
+  const steps = secondFactor ? 3 : 2;
+  const set = secondFactor && secondFactor !== "on" ? 2 : steps;
   return (
-    <Section id="settings" title="Account settings" subtitle="How you sign in, and your account">
-      {/* Each label stays near its action: the rows end at 720px, not at the window's edge (ACC-12). */}
-      <div className="air-rule max-w-3xl">
-        {email && (
-          <div className="air-mrow">
-            <span className="air-lbl">Email</span>
-            <span className="flex min-w-0 flex-col items-end gap-1 text-right">
-              <span className="break-all">{email}</span>
-              <TextLink look="tool" to="/contact">Need to change it? Contact us</TextLink>
-            </span>
-          </div>
-        )}
-        <div className="air-mrow">
-          <span className="air-lbl">Notifications</span>
-          <TextLink look="tool" to="/account/notifications">Notification settings</TextLink>
-        </div>
-        <ChangePassword />
-        {secondFactor && <TwoStepSettings state={secondFactor} email={email} onSignOut={() => void signOut()} signOutError={signOutError} />}
+    <Chapter
+      id="settings" label="Account settings" eyebrow="Account settings" title="How you sign in"
+      lede={!secondFactor ? "Your email and your password, each time. Keep the password to yourself." : `Every sign-in goes email, password, then a code.${set < steps ? " Your last step is still open." : ""}`}
+    >
+      <div className="me-signin">
+        <p className="me-signin__head"><span className="ui-eyebrow">Your sign-in · {set} of {steps} steps set</span><span aria-hidden>{Array.from({ length: steps }, (_, i) => <i key={i} data-on={i < set || undefined} />)}</span></p>
+        <ol className="me-steps" data-steps={steps}>
+          <SignInStep n={1} name="Email" state="set" title={email ?? "Your address"}>
+            <p>Where we send codes and notices.</p>
+            <TextLink look="tool" to="/contact">Need to change it? Contact us</TextLink>
+          </SignInStep>
+          <ChangePassword last={!secondFactor} />
+          {secondFactor && <TwoStepSettings state={secondFactor} email={email} onSignOut={() => void signOut()} signOutError={signOutError} />}
+          {secondFactor && (secondFactor === "on"
+            ? <SignInStep name="Admin pages" state="set" title="Open" last><p>They stay open for 12 hours after a sign-in.</p><TextLink look="tool" to="/admin">Open the admin pages</TextLink></SignInStep>
+            : <SignInStep name="Admin pages" state="locked" title="Locked" last><p>Admin pages need two-step sign-in. They open once step 3 is {secondFactor === "set-up" ? "set" : "done"}.</p></SignInStep>)}
+        </ol>
+      </div>
+      <div className="me-bands">
+        <section aria-labelledby="account-notify" className="me-band me-band--stone">
+          <span aria-hidden className="me-band__mark"><Icon name="bell" /></span>
+          <div><p className="me-mono">Notifications</p><h3 id="account-notify">What we email you</h3></div>
+          <TextLink look="tool" to="/account/notifications">Notification settings <span aria-hidden>→</span></TextLink>
+        </section>
         <DeleteAccount />
       </div>
-    </Section>
+    </Chapter>
   );
 }
 
@@ -67,7 +76,7 @@ const GENERIC = "We couldn’t change your password right now. Please try again 
  * "Change password": her current password and a new one (Better Auth's changePassword, which checks the current one
  * and signs her other devices out). A Google-only account has no password, so it says so instead.
  */
-function ChangePassword() {
+function ChangePassword({ last }: { last: boolean }) {
   const getAuthClient = useAccountAuth();
   // Until listAccounts answers, assume a password account: the button is harmless, the server refuses otherwise.
   const [hasPassword, setHasPassword] = React.useState(true);
@@ -93,12 +102,7 @@ function ChangePassword() {
   }, [open]);
 
   if (!hasPassword) {
-    return (
-      <div className="air-mrow">
-        <span className="air-lbl">Password</span>
-        <span className="text-[13px] font-medium text-app-muted">You sign in with Google</span>
-      </div>
-    );
+    return <SignInStep n={2} name="Password" state="set" title="Through Google" last={last}><p>You sign in with Google, so there’s no password to change here.</p></SignInStep>;
   }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -125,33 +129,31 @@ function ChangePassword() {
   }
 
   return (
-    <>
+    <SignInStep n={2} name="Password" state="set" title={open ? "Change your password" : "Password set"} last={last}>
       {open ? (
         <PasswordForm first={first} busy={busy} error={error} onSubmit={submit} onCancel={() => { setOpen(false); setError(null); }} />
       ) : (
-        <div className="air-mrow">
-          <span className="air-lbl">Password</span>
+        <>
+          <p>You enter it first, every time.</p>
           <Button ref={opener} variant="outline" size="compact" onClick={() => { setDone(false); setOpen(true); }}>Change password</Button>
-        </div>
+        </>
       )}
       {/* On the page before it speaks, so it is announced; it takes no room until then. */}
-      <DoneNote show={done} className="pb-3">Password changed. Your other devices are signed out.</DoneNote>
-    </>
+      <DoneNote show={done}>Password changed. Your other devices are signed out.</DoneNote>
+    </SignInStep>
   );
 }
 
 /**
- * The form "Change password" opens in its row: her current password, a new one, and what went wrong, over the buttons.
+ * The form "Change password" opens in its step: her current password, a new one, and what went wrong, over the buttons.
  * `first` takes focus as it opens. Drawn alone by the workbench (src/showcase/library/account-settings.tsx).
  */
 export function PasswordForm({ first, busy, error, onSubmit, onCancel }: {
   first?: React.Ref<HTMLInputElement>; busy: boolean; error: string | null; onSubmit: (e: React.FormEvent<HTMLFormElement>) => void; onCancel: () => void;
 }) {
-  const headingId = React.useId();
-  const errorId = `${headingId}-error`;
+  const errorId = `${React.useId()}-error`;
   return (
-    <form onSubmit={onSubmit} aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
-      <h3 id={headingId} className="air-lbl mb-1 font-semibold text-ink">Change your password</h3>
+    <form onSubmit={onSubmit} aria-label="Change your password" className="flex flex-col gap-3">
       <Field label="Current password">
         <PasswordField
           ref={first} name="currentPassword" required autoComplete="current-password"

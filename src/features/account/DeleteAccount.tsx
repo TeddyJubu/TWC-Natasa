@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccountAuth } from "./account-auth";
 import { emitAuthEvent } from "@/app/auth-events";
-import { Button, Field, FormAlert, PasswordField } from "@/ui";
+import { Button, Field, FormAlert, Icon, PasswordField } from "@/ui";
 import { viewerQuery } from "@/features/members/queries";
 
 // Better Auth's codes (and ours from src/server/auth.server.ts / account-delete.ts) in her words.
@@ -51,14 +51,14 @@ export function DeleteAccount() {
     return () => { active = false; };
   }, [confirming, getAuthClient]);
 
-  if (admin) {
-    return (
-      <div className="air-mrow">
-        <span className="air-lbl">Delete account</span>
-        <span className="text-[13px] font-medium text-app-muted">Admin accounts can’t be deleted from here.</span>
-      </div>
-    );
-  }
+  const row = (act: React.ReactNode) => (
+    <section aria-labelledby="account-leave" className="me-band me-band--leave">
+      <span aria-hidden className="me-band__mark"><Icon name="trash" /></span>
+      <div><p className="me-mono">Delete account</p><h3 id="account-leave">Leave the Collective</h3></div>
+      {act}
+    </section>
+  );
+  if (admin) return row(<p className="me-band__note">Admin accounts can’t be deleted from here.</p>);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -83,20 +83,17 @@ export function DeleteAccount() {
     void navigate({ to: "/", replace: true, ignoreBlocker: true, state: { accountDeleted: true } });
   }
 
-  if (!confirming) {
-    return (
-      <div className="air-mrow">
-        <span className="air-lbl">Delete account</span>
-        <Button ref={opener} variant="outline" size="compact" onClick={() => setConfirming(true)}>Delete my account</Button>
-      </div>
-    );
-  }
+  if (!confirming) return row(<Button ref={opener} variant="danger-quiet" size="compact" onClick={() => setConfirming(true)}>Delete my account</Button>);
 
-  return <DeleteAccountForm heading={heading} hasPassword={hasPassword} busy={busy} error={error} onSubmit={submit} onCancel={() => { setConfirming(false); setError(null); }} />;
+  return (
+    <div className="me-band me-band--leave me-band--open">
+      <DeleteAccountForm heading={heading} hasPassword={hasPassword} busy={busy} error={error} onSubmit={submit} onCancel={() => { setConfirming(false); setError(null); }} />
+    </div>
+  );
 }
 
 /**
- * The confirm step "Delete my account" opens in its row: what goes and what outlasts it, her password (or, for a
+ * The confirm step "Delete my account" opens in its place: what goes and what outlasts it, her password (or, for a
  * Google-only account, the fresh sign-in it needs), and the wine button. `heading` takes focus as it opens, so the
  * warning is read first. Drawn alone by the workbench (src/showcase/library/account-settings.tsx).
  */
@@ -107,8 +104,8 @@ export function DeleteAccountForm({ heading, hasPassword, busy, error, onSubmit,
   const headingId = React.useId();
   const errorId = `${headingId}-error`;
   return (
-    <form onSubmit={onSubmit} aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
-      <h3 ref={heading} id={headingId} tabIndex={-1} className="air-lbl mb-1 font-semibold text-ink outline-none">Delete your account?</h3>
+    <form onSubmit={onSubmit} aria-labelledby={headingId} className="flex flex-col gap-3">
+      <h3 ref={heading} id={headingId} tabIndex={-1} className="outline-none">Delete your account?</h3>
       <p className="max-w-[58ch] text-[14px]/[1.5] text-ink">
         This deletes your account and everything we keep about you here, for good: your profile and card, your portrait
         and logo, your newsfeed posts, loves and replies, your chat messages, your RSVPs and waitlist places, your membership applications,

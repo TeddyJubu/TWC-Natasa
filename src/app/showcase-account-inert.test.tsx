@@ -43,3 +43,11 @@ it("turning push off and removing this device touch no real browser subscription
   expect(push.turnOffPush).not.toHaveBeenCalled();
   expect(push.turnOnPush).not.toHaveBeenCalled();
 });
+
+it("her star opens a point in the panel beside it, and an answer given there is refused at the specimen", async () => {
+  show((await import("@/showcase/library/account-star")).default);
+  fireEvent.click(screen.getAllByRole("button", { name: /^Point 04/ })[1]!); // the star with nothing answered
+  fireEvent.change(document.getElementById("star-fresh-looking_for")!, { target: { value: "A studio to share" } });
+  fireEvent.click(screen.getAllByRole("button", { name: "Light this point" }).at(-1)!);
+  expect((await screen.findByRole("alert")).textContent).toContain("The specimen sends nothing.");
+});

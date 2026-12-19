@@ -10,15 +10,17 @@ import { introduceFn, introductionChoicesFn } from "./fns";
 const NOTE_MAX = 280;
 const first = (name: string) => name.trim().split(/\s+/)[0] || name;
 
-export function IntroduceButton({ member, className }: {
+export function IntroduceButton({ member, label = "Introduce me", className }: {
   /** The member whose profile this is. */
   member: { name: string; catalogueNumber: number };
+  /** Its words where it stands ("I know someone", beside what she is looking for). */
+  label?: string;
   className?: string;
 }) {
   const [open, setOpen] = React.useState(false);
   return (
     <>
-      <Button variant="outline" size="compact" className={className} onClick={() => setOpen(true)}>Introduce me</Button>
+      <Button variant="outline" size="compact" className={className} onClick={() => setOpen(true)}>{label}</Button>
       <DialogPresence when={open}>{() => <IntroduceDialog member={member} onClose={() => setOpen(false)} />}</DialogPresence>
     </>
   );

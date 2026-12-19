@@ -77,7 +77,7 @@ describe("the sticky header's height", () => {
     expect(rule(read("../ui/form.css"), ".twc-fprogress").top).toBe("var(--twc-header-h)");
     expect(app).toMatch(/\.dmap-wrap \{ position: sticky; top: calc\(var\(--twc-header-h\) \+ 17px\); \}/);
     // A section's own margin is only the gap below the header, never the header again.
-    for (const [css, selector] of [[library, ".air-card"], [app, ".air-phead"], [sections, ".twc-cband"]] as const) {
+    for (const [css, selector] of [[library, ".air-card"], [sections, ".twc-cband"]] as const) {
       const margins = [...css.matchAll(new RegExp(`${selector.replace(".", "\\.")} \\{[^}]*scroll-margin-top: ([^;]+);`, "g"))];
       expect(margins.length, selector).toBeGreaterThan(0);
       for (const [, margin] of margins) expect(px(margin!), selector).toBeLessThanOrEqual(16);

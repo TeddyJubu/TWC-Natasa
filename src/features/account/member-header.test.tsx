@@ -387,10 +387,10 @@ describe("the menu's links from every page (NAV-08 and #342's review)", () => {
 describe("her Business messages in the menu (#342's review)", () => {
   const leadsRow = () => rows().find((r) => r.textContent === "Messages and profile stats");
 
-  it("are there only while /account draws them, after Account settings", () => {
+  it("are there only while /account draws them, before Account settings", () => {
     shell({ leads: true });
     const all = open().map((r) => r.textContent);
-    expect(all.indexOf("Messages and profile stats")).toBe(all.indexOf("Account settings") + 1);
+    expect(all.indexOf("Messages and profile stats")).toBe(all.indexOf("Account settings") - 1);
     cleanup();
     at("/feed");
     shell({ page: "/feed", leads: true });

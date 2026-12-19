@@ -3,6 +3,8 @@
 // server all read this one list. Answers are structured so "You both" and "Me too" match them deterministically
 // (normalise.ts), never with AI.
 
+import type { PortfolioPhoto } from "@/features/portfolio/portfolio";
+
 export type Tier = "guest" | "member" | "business" | "nonprofit";
 export const TIERS: readonly Tier[] = ["guest", "member", "business", "nonprofit"];
 
@@ -178,10 +180,16 @@ export type LexiconCard = {
 export type ProfileTab = { id: TabId; label: string; answers: AnswerView[] };
 export type YouBoth = { prompt: PromptId; text: string };
 
+/** A part of her page whose readers she chooses: a Lexicon tab, or a section another feature keeps. */
+export type SeenPart = TabId | "guestbook" | "market";
+export const partLabel = (id: SeenPart) => (id === "guestbook" ? "Guestbook" : id === "market" ? "My market" : tabLabel(id));
+
 export type LexiconProfile = {
   card: LexiconCard;
   own: boolean;
   memberSince?: string;
+  /** The wide photo across the top of her page (0082). */
+  cover?: string;
   bio?: string; website?: string;
   /** Her socials (Instagram, LinkedIn), when this reader may see Articles and socials; none set, none sent. */
   socials?: SocialLink[];
@@ -189,6 +197,10 @@ export type LexiconProfile = {
   articles?: true;
   star: ProfileStar;
   tabs: ProfileTab[];
+  /** Photos of her work, when there are any: the book tapes the first ones in (src/features/portfolio/). */
+  photos?: PortfolioPhoto[];
+  /** Her own page only: what other members don't get of it, so she is shown the page they see. */
+  seen?: { /** Others can open this page at all (the directory switch). */ listed: boolean; hidden: SeenPart[]; /** Shown to her constellation only. */ constellation: SeenPart[] };
   youBoth: YouBoth[] | null;
   /** "You both" in one sentence a model wrote from those facts, when the AI parts are on and it is cached (SYE-94). */
   youBothSummary?: string;

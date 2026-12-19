@@ -72,6 +72,16 @@ describe("/contact", () => {
     expect(sendContact).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [{ meet: "Rosa Diaz, member no. 12" }, "Something else", "I’d like an introduction to Rosa Diaz, member no. 12."],
+    [{ report: "Rosa Diaz, member no. 12" }, "Reporting conduct", "This is about the profile of Rosa Diaz, member no. 12."],
+  ])("opens with her named when a member's profile led here: %o", (from, topic, starts) => {
+    search.mockReturnValueOnce(from as never);
+    renderWithQueries(<Page />);
+    expect((screen.getByLabelText(topic) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(/message/i) as HTMLTextAreaElement).value.startsWith(starts)).toBe(true);
+  });
+
   it("opens on the leadership topic with the seat in the message when a seat's button led here", async () => {
     search.mockReturnValueOnce({ seat: "Council Chair, Advisory Council" } as never);
     sendContact.mockResolvedValue(undefined);

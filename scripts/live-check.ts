@@ -125,8 +125,9 @@ export function publicSteps(page: Page, base: URL, site: string = base.origin): 
 }
 
 /** The signed-in walk; `r` holds the undo actions. `site` is the origin the app writes into its links (APP_URL): BASE_URL's own, except on a local try. */
-/** The cover's buttons on another member's profile, in the Lexicon spec's order (§3). */
-export const COVER_BUTTONS = ["Say hi", "Book a coffee", "Introduce me", "Share"] as const;
+/** The cover's buttons on another member's profile, in the design's order (DESIGN.md "Profile"); Sign the guestbook joins
+ *  them only for a reader who may write in it. */
+export const COVER_BUTTONS = ["Ask for an introduction", "Sign the guestbook", "Book a coffee", "Share"] as const;
 
 /** Waits until `locator`'s text matches `pattern`. */
 async function expectText(locator: Locator, pattern: RegExp, message: string) {
@@ -159,10 +160,23 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
   const lexicon = () => page.getByRole("region", { name: "Your lexicon" });
   const card = (scope: Locator) => scope.getByRole("article").first();
   const field = (label: string) => lexicon().getByLabel(label, { exact: true });
+  /** A question's row button: "Add" while it has no answer, "Change" once it has one, "Close" while its field is open. */
+  const rowButton = (label: string, says: string) => lexicon().getByRole("button", { name: `${says}: ${label.replace("★ ", "")}`, exact: true });
+  /** Opens each question's row, where its field is (a save closes them all). */
+  const openRows = async () => {
+    for (const l of LEXICON_FIELDS) {
+      const closed = rowButton(l, "Add").or(rowButton(l, "Change"));
+      // Her answers may still be on their way: count nothing before the row is there, open or closed.
+      await closed.or(rowButton(l, "Close")).waitFor();
+      if (await closed.count()) await closed.click();
+      await field(l).waitFor();
+    }
+  };
   /** A prompt's "Show on my card" box, there only while the prompt has an answer (Currently has none). */
   const pick = (label: string) => field(label).locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' grid ')][1]").getByRole("checkbox", { name: /^Show on my card/ });
   const saveLexicon = async (values: Record<string, string>, picks: Record<string, boolean> = {}) => {
     let changed = false;
+    await openRows();
     for (const [label, v] of Object.entries(values)) {
       if ((await field(label).inputValue()) !== v) { await field(label).fill(v); changed = true; }
     }
@@ -177,19 +191,18 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
     await lexicon().getByRole("button", { name: "Save lexicon" }).click();
     await lexicon().getByRole("status").filter({ hasText: "Saved." }).waitFor();
   };
-  const readLexicon = async () => Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, await field(l).inputValue()] as const)));
-  const readPicks = async () => Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, (await pick(l).count()) > 0 && await pick(l).isChecked()] as const)));
+  const readLexicon = async () => { await openRows(); return Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, await field(l).inputValue()] as const))); };
+  const readPicks = async () => { await openRows(); return Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, (await pick(l).count()) > 0 && await pick(l).isChecked()] as const))); };
+  /** How many answers are picked for her card: a closed row says so in words, an open one by its box. */
+  const pickedCount = async () => await lexicon().getByText("On your card", { exact: true }).count() + await lexicon().getByRole("checkbox", { name: /^Show on my card/, checked: true }).count();
   /**
    * Whether her card has a back, from what the server holds for her as /account shows it after a load: an answer she
    * picked for her card, her Looking for, or a Business member's promotion (src/features/directory/LexiconCard.tsx).
    */
   const ownCardHasBack = async (dialog: Locator) => {
-    const picked = await lexicon().getByRole("checkbox", { name: /^Show on my card/, checked: true }).count();
-    const looking = lexicon().getByLabel(/What are you looking for right now\?$/);
-    const promotion = lexicon().getByLabel("Your current promotion", { exact: true });
     const business = await card(dialog).getByRole("img", { name: "Business member" }).count() > 0;
-    const filled = async (l: Locator) => (await l.count()) > 0 && (await l.first().inputValue()).trim() !== "";
-    return picked > 0 || await filled(looking) || (business && await filled(promotion));
+    const answered = async (label: string) => (await lexicon().getByRole("button", { name: `Change: ${label}`, exact: true }).count()) > 0;
+    return await pickedCount() > 0 || await answered("What are you looking for right now?") || (business && await answered("Your current promotion"));
   };
   const openOwnCard = async () => {
     await page.getByRole("button", { name: "View directory card" }).first().click();
@@ -203,7 +216,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
   };
   const market = () => page.getByRole("region", { name: "Your market" });
   /** Waits for her market to load (its "N of M listings" line), so a listing missing from it means gone, not unread. */
-  const marketLoaded = () => market().getByText(/^\d+ of \d+ listings\./).waitFor().catch(() => {
+  const marketLoaded = () => market().getByText(/^\d+ of \d+ listings$/).waitFor().catch(() => {
     throw new Error("Her market did not load on /account");
   });
   const removeListing = async (title: string) => {
@@ -241,16 +254,17 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
         throw new Error("Signing in did not reach /account: check the test member's address, password and approval (and that she has no second factor)");
       });
       await page.waitForLoadState("networkidle");
-      const header = page.getByRole("region").filter({ has: page.getByRole("button", { name: "View directory card" }) }).first();
-      name = (await header.getByRole("heading", { level: 1 }).innerText()).trim();
+      // The address changes before the page does: her name is the h1 once her own page is drawn, not the sign-in page's.
+      await lexicon().waitFor();
+      name = (await page.getByRole("heading", { level: 1 }).innerText()).trim();
     } },
     { name: "account: welcome", run: async () => {
       const welcome = page.getByRole("region", { name: "You’re in" });
       if (await welcome.count()) {
-        await welcome.getByRole("form", { name: "Your five ★ prompts" }).waitFor();
+        await welcome.getByRole("link", { name: "Open visibility" }).waitFor();
         return "shown";
       }
-      const listed = await page.getByRole("switch", { name: /Show me in the member directory/ }).isChecked();
+      const listed = await page.getByRole("switch", { name: /in the member directory/ }).isChecked();
       check(listed, "No welcome, yet her card is not in the directory");
       return "not shown: her card is already in the directory";
     } },
@@ -265,7 +279,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       const after = await readLexicon();
       for (const l of LEXICON_FIELDS) check(after[l] === trial[l], `"${l}" reads back "${after[l]}" after reload`);
       const picked = Object.entries(await readPicks()).filter(([, p]) => p).map(([l]) => l);
-      check(picked.length > 0 || await lexicon().getByRole("checkbox", { name: /^Show on my card/, checked: true }).count() > 0, "Nothing is picked for her card after saving her answers with Show on my card");
+      check(picked.length > 0 || await pickedCount() > 0, "Nothing is picked for her card after saving her answers with Show on my card");
       // Saved answers picked for her card give it a back: it turns and shows them (none picked here means she has three).
       const dialog = await openOwnCard();
       check(await ownCardHasBack(dialog), "With her answers picked for her card, the page says her card has no back");
@@ -299,7 +313,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       const week = page.getByRole("region", { name: "This week’s question" });
       await week.waitFor();
       if (await week.getByText("No question this week").count()) return "no question this week";
-      return `"${(await week.getByRole("heading", { level: 3 }).innerText()).trim()}"`;
+      return `"${(await week.getByRole("heading", { level: 4 }).innerText()).trim()}"`;
     } },
     { name: "account: directory card", run: async () => {
       // What her card must show follows from what she has saved: a back to turn, or (nothing picked, no Looking for)
@@ -334,7 +348,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
         return `no other member to open (${why}); following her own page`;
       }
       // The profile steps follow the first member whose dialog has facts in it: a Guest's has none, and her page is a
-      // cover with no tabs. Failing that, the first of the eight whose page has tabs.
+      // cover with no book. Failing that, the first of the eight whose page has one.
       const hrefs: string[] = [];
       for (let i = 0; i < count; i++) {
         const who = (await others.nth(i).getAttribute("aria-label")) ?? "";
@@ -352,24 +366,28 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       }
       for (const href of hrefs) {
         await go(href);
-        if (await page.getByRole("tablist", { name: /pages$/ }).count()) {
+        if (await page.getByRole("navigation", { name: /pages$/ }).count()) {
           profilePath = href;
-          return `no profile on the page has facts in it; following ${href}, a page with tabs`;
+          return `no profile on the page has facts in it; following ${href}, a page with a book`;
         }
       }
-      throw new Error(`None of the directory's first ${count} profiles has facts in it, and none of their pages has tabs`);
+      throw new Error(`None of the directory's first ${count} profiles has facts in it, and none of their pages has a book`);
     } },
-    { name: "profile: tabs", run: async () => {
+    { name: "profile: pages", run: async () => {
       check(profilePath.startsWith("/members/"), `No profile link in the directory's dialog (${profilePath})`);
       await go(profilePath);
-      const tabs = page.getByRole("tablist", { name: /pages$/ }).getByRole("tab");
-      const names = (await tabs.allTextContents()).map((t) => t.trim());
-      check(names.length > 0, "The profile shows no tabs");
-      for (const [i, t] of names.entries()) {
-        await tabs.nth(i).click();
-        check(await tabs.nth(i).getAttribute("aria-selected") === "true", `Tab ${t} did not open`);
-        await page.getByRole("tabpanel", { name: t, exact: true }).waitFor();
+      const index = page.getByRole("navigation", { name: /pages$/ }).getByRole("link");
+      const empty = page.getByText("Your book is empty.", { exact: false }); // her own page, before she has written any
+      await index.first().or(empty).first().waitFor();
+      if (await empty.count()) return "her own page, nothing written yet";
+      const names: string[] = [];
+      for (const link of await index.all()) {
+        const label = ((await link.textContent()) ?? "").trim().replace(/^\d+\s*/, "");
+        const anchor = (await link.getAttribute("href")) ?? "";
+        check(/^#[a-z-]+$/.test(anchor) && await page.locator(anchor).count() === 1, `The index's ${label} leads nowhere (${anchor})`);
+        names.push(label);
       }
+      check(names.length > 1, "The profile shows no pages");
       return names.join(", ");
     } },
     { name: "profile: share", run: async () => {
@@ -385,10 +403,11 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
     } },
     { name: "profile: cover buttons", run: async () => {
       const cover = page.getByRole("region").filter({ has: page.getByRole("heading", { level: 1 }) }).first();
-      if (await cover.getByRole("link", { name: "Edit your lexicon" }).count()) return "her own profile: no buttons for another member";
+      if (await page.getByRole("link", { name: "Back to editing" }).count()) return "her own profile: no buttons for another member";
       const labels = await cover.locator("a, button").evaluateAll((els) => els.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()));
-      const order = labels.map((l) => COVER_BUTTONS.find((b) => l === b || l.startsWith(`${b} to `))).filter(Boolean);
-      check(order.join(" · ") === COVER_BUTTONS.join(" · "), `The cover's buttons read ${order.join(" · ") || "nothing"}, expected ${COVER_BUTTONS.join(" · ")}`);
+      const order = labels.filter((l) => (COVER_BUTTONS as readonly string[]).includes(l));
+      const expected = COVER_BUTTONS.filter((b) => b !== "Sign the guestbook" || order.includes(b));
+      check(order.join(" · ") === expected.join(" · "), `The cover's buttons read ${order.join(" · ") || "nothing"}, expected ${expected.join(" · ")}`);
       // Book a coffee opens its dialog; it is closed with Cancel, so nothing is sent.
       await cover.getByRole("button", { name: "Book a coffee", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: /^Coffee with .+\?$/ });
@@ -408,16 +427,11 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
         check(items.length >= 1 && items.length <= 3 && new Set(items).size === items.length, `The cover's badges read ${items.join(", ")}: one to three, each once`);
         badges = Math.max(badges, items.length);
       }
-      const tab = page.getByRole("tab", { name: "Articles and socials", exact: true });
-      if (!(await tab.count())) return `${badges} badges; no Articles and socials tab`;
-      await tab.click();
-      const panel = page.getByRole("tabpanel", { name: "Articles and socials", exact: true });
-      const listed = panel.getByRole("listitem").getByRole("link");
-      const none = panel.getByText(/(hasn’t|haven’t) published an article yet/);
-      await listed.or(none).or(panel.getByText("Articles couldn’t load.")).first().waitFor();
-      check(!(await panel.getByText("Articles couldn’t load.").count()), "Her articles couldn’t load");
-      const n = await listed.count();
-      return `${badges} badges; ${n ? `${n} articles` : "no articles yet"}`;
+      // Her articles are a section of their own, there only when she has some (or their read failed).
+      await page.waitForLoadState("networkidle");
+      check(!(await page.getByText("Articles couldn’t load.").count()), "Her articles couldn’t load");
+      const n = await page.getByRole("region", { name: "Articles", exact: true }).getByRole("listitem").count();
+      return `${badges} badges; ${n ? `${n} articles` : "no articles"}`;
     } },
     { name: "event: bring a guest", run: async () => {
       await go("/events");

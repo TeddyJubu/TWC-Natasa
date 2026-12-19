@@ -10,7 +10,9 @@
 @import "./app/twc-app.css";
 @import "./app/twc-automations.css";
 @import "./app/twc-lexicon.css";
+@import "./app/twc-book.css";
 @import "./app/twc-member-id.css";
+@import "./app/twc-profile.css";
 @import "./features/eve/eve-dock.css";
 /* Eve's chat components have their own Tailwind pass (features/eve/eve.css), loaded with the chat. */
 @source not "./features/eve/genui";
@@ -57,6 +59,10 @@
   --color-sb-blue-ink: #1f2bd8; /* cobalt: inline links, Join, focus rings */
   --color-sb-danger: #93313a; /* wine */
   /* Accents */
+  --color-sb-book-navy: #1d2747; /* a member's book (twc-book.css): its board, then a page's own colour, and the paper */
+  --color-sb-book-green: #26742f;
+  --color-sb-book-red: #b3262d;
+  --color-sb-book-paper: #fbf8f1;
   --color-sb-tomato: #ea5a2c;
   --color-sb-gold: #e3b341; /* the Lexicon's Business ribbon and a full star */
   --color-sb-sky: #4fa6de;
