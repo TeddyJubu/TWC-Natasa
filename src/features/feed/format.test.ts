@@ -9,9 +9,9 @@ describe("postedAgo", () => {
 
   it("counts minutes, then hours, for the first day", () => {
     expect(ago("2026-11-11T14:59:40Z")).toBe("Just now");
-    expect(ago("2026-11-11T14:48:00Z")).toBe("12m");
-    expect(ago("2026-11-11T12:00:00Z")).toBe("3h");
-    expect(ago("2026-11-10T16:00:00Z")).toBe("23h");
+    expect(ago("2026-11-11T14:48:00Z")).toBe("12 m");
+    expect(ago("2026-11-11T12:00:00Z")).toBe("3 h");
+    expect(ago("2026-11-10T16:00:00Z")).toBe("23 h");
   });
 
   it("then names New York days, whatever the reader's own timezone", () => {

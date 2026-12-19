@@ -8,13 +8,13 @@ import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 const Post = ({ name, post, canReply, links = true }: { name: string; post: (typeof feedPosts)[keyof typeof feedPosts]; canReply?: boolean; links?: boolean }) => (
   <State name={name} className="w-full items-stretch max-w-[640px] [&>article]:w-full">
-    <ProfileLinks.Provider value={links}><FeedPost post={post} canReply={canReply} /></ProfileLinks.Provider>
+    <ProfileLinks.Provider value={links}><FeedPost post={post} canReply={canReply} onShare={() => {}} /></ProfileLinks.Provider>
   </State>
 );
 
 const entry: Entry = {
   id: "feed-post", name: "Feed post", group: "Members", source: "src/features/feed/FeedPost.tsx",
-  use: "One post on /feed: her face, the kind, her words (plain text) and photos (her description is the alt text), Like and Comment, and the thread.",
+  use: "One post on /feed: her face, the kind, her words (plain text) and photos (her description is the alt text), Like, Comment and Share, and the thread.",
   render: () => (
     <Seeded data={[]}>
       <Stage title="Words, likes and kinds" on="app" className="flex-col">

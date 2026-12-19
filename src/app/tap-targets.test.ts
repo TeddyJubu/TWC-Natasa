@@ -47,7 +47,7 @@ describe("tap targets on phones (390px)", () => {
     ["twc.css", ".twc-footer__cols a", "min-height"], // the footer's links (20px)
     ["twc.css", ".twc-footer__cols a", "min-width"], // About, FAQ
     ["twc-public.css", ".twc-daylist a", "min-height"], // the events calendar's day list (22px)
-    ["../ui/filter.css", ".ui-word", "min-height"], // /membership's Monthly · Yearly (20px), the composer's Update, Ask, Offer, Event (19px)
+    ["../ui/filter.css", ".ui-word", "min-height"], // /membership's Monthly · Yearly (20px), the feed's filters (19px)
     ["../ui/filter.css", ".ui-word", "min-width"], // Ask (23px wide)
     ["../ui/filter.css", ".ui-pill", "min-height"], // the events' filters, booking's times
     ["../ui/filter.css", ".ui-pill--sm", "min-height"], // the admin's filters (36px)
@@ -63,7 +63,9 @@ describe("tap targets on phones (390px)", () => {
     ["../ui/input.css", ".twc-input--sm", "min-height"], // Notifications' email choices (21px, TWCN-21 MEM-5), every compact field
     ["twc-app.css", ".air-bell-head button", "min-height"], // the bell's Mark all read (20px)
     ["../ui/file.css", ".ui-file--quiet", "min-height"], // the composer's Photo (19px before)
-    ["../ui/act.css", ".ui-act", "min-height"], // a post's Like and Comment
+    ["../ui/act.css", ".ui-act", "min-height"], // a post's Like, Comment and Share
+    ["../ui/button.css", ".twc-btn.twc-btn--small", "min-height"], // the composer's Post (33px on a wide page)
+    ["twc-app.css", ".air-compose-foot .air-link", "min-width"], // the composer's Photo and its kinds ("Ask" is 24px of words)
     ["twc-app.css", ".air-entry .air-icon-btn--sm", "width"], // a post's and a reply's trash button (36px)
     ["twc-app.css", ".air-entry .air-icon-btn--sm", "height"],
     ["twc-app.css", "label.air-link", "min-height"], // the Directory card's Add business logo (20px)
@@ -123,9 +125,15 @@ describe("/feed on a phone", () => {
       expect(value("twc-app.css", s, "display", false)).toBeUndefined(); // one line on a wide page
     }
   });
-  it("four filters sit two and two, so none is alone on a second row", () => {
+  it("the side column's links are 44px wherever it stands under the feed (1100px and below), not only on a phone", () => {
+    const narrow = rules(read("twc-app.css")).filter((r) => r.media.join() === "@media (max-width: 1100px)");
+    for (const s of [".air-feed-chans a", ".air-feed-go > a"]) expect(narrow.find((r) => r.selectors.includes(s) && "min-height" in r.decls)?.decls["min-height"], s).toBe("44px");
+  });
+  it("four filter pills sit two and two, so none is alone on a second row; the feed's are words, 44px square", () => {
     expect(value("../ui/filter.css", ".ui-picks--fills:has(> .ui-pill:nth-child(4))", "grid", true)).toBe("auto / 1fr 1fr");
-    expect(readFileSync(`${process.cwd()}/src/routes/_authenticated/feed.tsx`, "utf8")).toMatch(/<FilterPills label="Filter the feed" size="xs" fills /);
+    expect(readFileSync(`${process.cwd()}/src/routes/_authenticated/feed.tsx`, "utf8")).toMatch(/<FilterPills label="Filter the feed" look="words" /);
+    expect(value("../ui/filter.css", ".ui-word", "min-height", true)).toBe("44px");
+    expect(value("../ui/filter.css", ".ui-word", "min-width", true)).toBe("44px");
   });
 });
 

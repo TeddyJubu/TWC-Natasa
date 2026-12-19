@@ -7,14 +7,17 @@ import { cn } from "@/index";
  * rows, quieter than the pills that decide). The rest sit on colour.
  */
 export type ButtonVariant = "primary" | "outline" | "outline-quiet" | "danger" | "danger-quiet" | "blue" | "paper" | "on-cobalt";
-/** `md` 44px; `caps` the canvas's small pill in capitals, 44px; `compact` 36px in the signed-in tools, 44px on a phone. */
-export type ButtonSize = "md" | "caps" | "compact";
+/**
+ * `md` 44px; `caps` the canvas's small pill in capitals, 44px; `compact` 36px in the signed-in tools, 44px on a phone;
+ * `small` the canvas's `.is-sm` at its own height, 33px in capitals on every ground (a composer's Post), 44px on a phone.
+ */
+export type ButtonSize = "md" | "caps" | "compact" | "small";
 export type ButtonLook = { variant?: ButtonVariant; size?: ButtonSize };
 
 const VARIANT: Record<ButtonVariant, string> = {
   primary: "", outline: "twc-btn--outline", "outline-quiet": "twc-btn--outline twc-btn--quiet", danger: "twc-btn--danger", "danger-quiet": "twc-btn--danger twc-btn--quiet", blue: "twc-btn--blue", paper: "twc-btn--paper", "on-cobalt": "twc-btn--on-cobalt",
 };
-const SIZE: Record<ButtonSize, string> = { md: "", caps: "twc-btn--sm", compact: "twc-btn--compact" };
+const SIZE: Record<ButtonSize, string> = { md: "", caps: "twc-btn--sm", compact: "twc-btn--compact", small: "twc-btn--small" };
 
 /** The pill's classes, for a part that must render its own element (a ui-sdk trigger or close). Anything else is a component below. */
 export const buttonClass = ({ variant = "primary", size = "md" }: ButtonLook = {}, className?: string) =>

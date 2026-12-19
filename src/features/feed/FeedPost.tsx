@@ -1,5 +1,6 @@
 // One post on the feed (DESIGN.md "Newsfeed"): the canvas's .post under a hairline ink rule — the author's round avatar,
-// the kind as a dashed flag, her words and photos, Like and Comment (the canvas's words; stored as loves and replies).
+// her name over when and where, her words and photos, then Like, Comment and Share (the canvas's words; a like and a
+// comment are stored as loves and replies). Anything but a plain update says what it is in a dashed flag.
 // Everything shown is something a member wrote: bodies are plain text, and a photo's alt text is the description she gave.
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
@@ -27,8 +28,9 @@ function Name({ author }: { author: FeedAuthor }) {
 
 const When = ({ iso }: { iso: string }) => <time dateTime={iso} title={postedAt(iso)}>{postedAgo(iso)}</time>;
 
-/** `canReply`: false on a tier without feed posts (Tiers §2), which reads the thread but adds nothing to it. */
-export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boolean }) {
+/** `canReply`: false on a tier without feed posts (Tiers §2), which reads the thread but adds nothing to it. `onShare`
+ *  shares the post's own link; the page holds the one toast that says it was copied. */
+export function FeedPost({ post, canReply = true, onShare }: { post: Post; canReply?: boolean; onShare?: (post: Post) => void }) {
   // A new article (SYE-61) reads as one, whatever kind its post is stored as.
   const kind = post.article ? { ...KINDS[post.kind], label: "Article" } : post.lookingFor ? { ...KINDS[post.kind], label: "Looking for" } : KINDS[post.kind];
   const love = useLove(post.id);
@@ -61,12 +63,12 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
         <div className="air-entry-who">
           <Name author={post.author} />
           <p className="air-entry-meta">
-            {/* One line on a wide page; on phones her work takes its own line, and the separator after it goes. */}
-            {post.author.line && <span className="air-entry-work">{post.author.line}<span className="air-sep"> · </span></span>}
-            <span className="air-entry-when">{post.author.neighborhood && `${post.author.neighborhood} · `}<When iso={post.createdAt} /></span>
+            {/* One line on a wide page; on phones her work takes its own line, and the separator before it goes. */}
+            <When iso={post.createdAt} />{post.author.neighborhood && ` · ${post.author.neighborhood}`}
+            {post.author.line && <span className="air-entry-work"><span className="air-sep"> · </span>{post.author.line}</span>}
           </p>
         </div>
-        <Flag>{kind.label}</Flag>
+        {kind.label !== KINDS.update.label && <Flag>{kind.label}</Flag>}
         {post.canDelete && (
           <IconButton look="plain" label="Delete this post" onClick={deletePost} disabled={remove.isPending}>
             {remove.isPending ? <Spinner className="size-4" /> : <Icon name="trash" className="size-4" />}
@@ -81,7 +83,6 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
         </div>
       ) : post.body && <p className="air-entry-b">{post.body}</p>}
       {post.photos.length > 0 && <Photos post={post} />}
-      {loves > 0 && <p className="air-entry-loved">{lovedLine(loves, loved, post.lovedBy)}</p>}
       <footer className="air-entry-act">
         <ActButton icon="heart" pressed={loved} count={loves} burst busy={love.isPending} aria-label={`Like, ${loves}`} onClick={() => love.mutate(!loved)}>
           Like
@@ -91,6 +92,8 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
             Comment
           </ActButton>
         )}
+        {onShare && <ActButton onClick={() => onShare(post)}>Share <span aria-hidden>↗</span></ActButton>}
+        {loves > 0 && <p className="air-entry-loved">{lovedLine(loves, loved, post.lovedBy)}</p>}
       </footer>
       {love.isError && <FormAlert className="air-entry-alert">{errorMessage(love.error)}</FormAlert>}
       {(post.replies.length > 0 || (replying && canReply)) && <Thread post={post} replying={replying && canReply} field={replyField} />}
@@ -146,7 +149,7 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
             <li key={r.id} className="air-reply">
               <Avatar name={r.author.name} src={r.author.image} size="sm" />
               <div className="min-w-0 flex-1">
-                <p className="text-[13px]"><Name author={r.author} /><span className="air-entry-meta air-reply-meta">{r.author.neighborhood && `${r.author.neighborhood} · `}<When iso={r.createdAt} /></span></p>
+                <p className="text-[13px]"><Name author={r.author} /><span className="air-entry-meta air-reply-meta"><When iso={r.createdAt} />{r.author.neighborhood && ` · ${r.author.neighborhood}`}</span></p>
                 <p className="air-reply-b">{r.body}</p>
               </div>
               {r.canDelete && (
