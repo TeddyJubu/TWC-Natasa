@@ -1,11 +1,9 @@
-// "My profile" as the canvas draws it (owner's request, 2026-12-18: the Claude export's `profile()`): under her head, what
-// she says about herself on the left, and her standing on the right. It shows what is saved; every block is hers or the
-// server's, an empty one says what goes there, and one the club keeps no facts for isn't drawn. The cards that change it
-// follow on the same page (src/routes/_authenticated/account.tsx).
+// "On your page" on "My profile" (owner's design, 2026-12-19): what members read there, as it is saved: her cover image,
+// About, what she helps with and looks for, her portfolio and recommendations, then her event passport. An empty block
+// says what goes there. Beside it, under her membership: her month and spotlight (Business), or the way to Business.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "@/index";
-import { Avatar, Button, ButtonLink, Chip, DialogClose, DialogShell, QueryGate, Stat, TextAnchor, TextButton } from "@/ui";
+import { Avatar, ButtonLink, Chip, QueryGate, Section, Stat, TextAnchor, TextButton } from "@/ui";
 import type { Profile } from "@/features/members/queries";
 import { passportLine } from "@/features/events/passport";
 import { passportQuery } from "@/features/events/queries";
@@ -16,15 +14,13 @@ import { benefitsOf, PRICE, tierHas, usd } from "@/features/membership/plans";
 import { PortfolioBlock } from "@/features/portfolio/PortfolioBlock";
 import { ownPortfolioQuery } from "@/features/portfolio/queries";
 import { billingQuery } from "@/features/billing/queries";
-import { MemberIdCard } from "./MemberIdCard";
-import { asTags, EDIT_PROFILE, type ProfileEditor } from "./helpers";
+import { CoverImage } from "./CoverImage";
+import { asTags, type ProfileEditor } from "./helpers";
 
 /** How many Guestbook notes stand under Recommendations; the rest are in her Guestbook, further down. */
 const NOTES = 2;
 
-const Block = ({ title, className, children }: { title: string; className?: string; children: React.ReactNode }) => (
-  <div className={cn("air-blk", className)}><h2>{title}</h2>{children}</div>
-);
+const Block = ({ title, children }: { title: string; children: React.ReactNode }) => <div className="air-blk"><h4>{title}</h4>{children}</div>;
 
 /** What isn't there yet, and the way to add it. */
 const Quiet = ({ children }: { children: React.ReactNode }) => <p className="air-blk__quiet">{children}</p>;
@@ -34,63 +30,45 @@ const Tags = ({ items }: { items: readonly string[] }) => (
 );
 
 /**
- * `admin`: she holds the admin role, so nothing here sells her an upgrade. Without a membership she has only what is hers
- * to say (About, what she helps with and looks for) and who can see it: no passport, portfolio, month or member card.
+ * `adminOnly`, an admin with no membership, has only what is hers to say (About, what she helps with and looks for): no
+ * cover, passport or portfolio, and no card to look at, for nobody opens her page.
  */
-export function ProfileView({ userId, profile, avatar, applied, appliedAt, admin = false, editor, onPreview }: {
-  userId: string; profile: Profile; avatar?: string; applied: boolean; appliedAt?: string; admin?: boolean;
+export function OnYourPage({ userId, profile, avatar, coverUrl, adminOnly = false, editor, onPreview }: {
+  userId: string; profile: Profile; avatar?: string; coverUrl?: string; adminOnly?: boolean;
   editor: Pick<ProfileEditor, "add">; onPreview: (e?: React.MouseEvent<HTMLElement>) => void;
 }) {
   const approved = profile.status === "approved";
-  // A Guest's page is its cover only (Tiers §2 "fullProfile"), so there is nowhere for a portfolio or notes to show.
+  // A Guest's page is its cover card only (Tiers §2 "fullProfile"), so there is nowhere for an image, a portfolio or notes to show.
   const full = approved && tierHas(profile.tier, "fullProfile");
-  const adminOnly = admin && !approved;
   const bio = profile.bio.trim();
   const looking = profile.looking_for.trim();
   const tags = looking ? asTags(looking) : null;
   return (
-    <div className="air-mine">
-      <div className="air-mine__main">
-        <Block title="About">
-          {bio ? <p className="air-blk__bio">{bio}</p> : (
-            <Quiet>Nothing here yet. Say what you make and who for. <TextButton onClick={() => editor.add("words", "bio")}>Add<span className="sr-only"> about you</span></TextButton></Quiet>
-          )}
-        </Block>
-        <div className="air-mine__pair">
-          <Block title="I can help with"><CanHelp userId={userId} /></Block>
-          <Block title="I’m looking for">
-            {tags ? <Tags items={tags} /> : looking ? <p>{looking}</p> : (
-              <Quiet>No one named yet. <TextButton onClick={() => editor.add("words", "looking_for")}>Add<span className="sr-only"> who you’re looking for</span></TextButton></Quiet>
-            )}
-          </Block>
-        </div>
-        {approved && <Portfolio userId={userId} full={full} />}
-        {full && <Block title="Recommendations"><Recommendations userId={userId} /></Block>}
-      </div>
-      <div className="air-mine__side">
-        {approved && <Block title="Event passport"><Passport userId={userId} /></Block>}
-        <Block title="Visibility">
-          <p>
-            {adminOnly ? "Your name, role, business and neighborhood show on what you post. Only you and the other admins see the rest."
-              : !approved ? "Your card stays private until you’re welcomed in."
-              : profile.directory_visible ? "Members can find you in the directory." : "You’re not in the directory yet, so only you and the admins see your card."}
-            {!adminOnly && " The map shows your neighborhood only."}
-          </p>
-          <p className="air-blk__acts">
-            <TextAnchor look="tool" href={`#${EDIT_PROFILE}`}>{adminOnly ? "Edit profile" : <>Edit profile &amp; privacy</>}</TextAnchor>
-            {!adminOnly && <TextButton look="tool" onClick={onPreview} data-card-opener>View directory card</TextButton>}
-          </p>
-        </Block>
-        {approved && (benefitsOf(profile.tier) === "business" ? <><Month userId={userId} /><Spotlight /></> : !admin && <Upgrade userId={userId} />)}
-        {!adminOnly && (
-          <Block title={approved ? "My member card" : "My application"}>
-            <p>{approved ? "Your card for the door at events, and to share when you join." : "Your membership card, the way it stands today."}</p>
-            <MemberCard profile={profile} avatar={avatar} applied={applied} appliedAt={appliedAt} />
-          </Block>
+    <Section look="part" eyebrow={adminOnly ? "As it is saved" : "Preview · what members read"} title={adminOnly ? "What you’ve said" : "On your page"} className="me-page"
+      action={!adminOnly && <TextButton look="tool" onClick={onPreview} data-card-opener>View directory card</TextButton>}>
+      {full && <CoverImage userId={userId} url={coverUrl} avatar={avatar} name={profile.full_name} />}
+      <Block title="About">
+        {bio ? <p className="air-blk__bio">{bio}</p> : (
+          <Quiet>Nothing here yet. Say what you make and who for. <TextButton onClick={() => editor.add("words", "bio")}>Add<span className="sr-only"> about you</span></TextButton></Quiet>
         )}
-      </div>
-    </div>
+      </Block>
+      <Block title="I can help with"><CanHelp userId={userId} /></Block>
+      <Block title="I’m looking for">
+        {tags ? <Tags items={tags} /> : looking ? <p>{looking}</p> : (
+          <Quiet>No one named yet. <TextButton onClick={() => editor.add("words", "looking_for")}>Add<span className="sr-only"> who you’re looking for</span></TextButton></Quiet>
+        )}
+      </Block>
+      {approved && <Portfolio userId={userId} full={full} />}
+      {full && <Block title="Recommendations"><Recommendations userId={userId} /></Block>}
+      {approved && <Block title="Event passport"><Passport userId={userId} /></Block>}
+    </Section>
   );
+}
+
+/** Under her membership card: her month and spotlight (Business), or what Business adds. An admin is never sold a tier. */
+export function Standing({ userId, profile, admin }: { userId: string; profile: Profile; admin: boolean }) {
+  if (profile.status !== "approved") return null;
+  return benefitsOf(profile.tier) === "business" ? <><Month userId={userId} /><Spotlight /></> : admin ? null : <Upgrade userId={userId} />;
 }
 
 /** Her portfolio; on a tier without the full profile (a lapsed Member's) only while photos of hers are left, to remove. */
@@ -170,7 +148,7 @@ function Month({ userId }: { userId: string }) {
 function Spotlight() {
   return (
     <div className="air-mine__field twc-c-butter">
-      <h2>Your <i>spotlight</i></h2>
+      <h4>Your <i>spotlight</i></h4>
       <p>Once a year we feature you, on the date you choose, around a launch or an offer. Tell us yours and we’ll plan it with you.</p>
       <ButtonLink to="/contact" size="caps">Book my spotlight</ButtonLink>
     </div>
@@ -182,29 +160,9 @@ function Upgrade({ userId }: { userId: string }) {
   const upgrades = !!useQuery(billingQuery(userId)).data?.upgrade;
   return (
     <div className="air-mine__field twc-c-cobalt">
-      <h2>Promote your <i>business</i></h2>
+      <h4>Promote your <i>business</i></h4>
       <p>Featured listing, a yearly spotlight, offers and profile stats come with Business.</p>
       <ButtonLink to={upgrades ? "/account/billing" : "/membership"} variant="on-cobalt" size="caps">Upgrade · {usd(PRICE.business.year)} a year</ButtonLink>
     </div>
-  );
-}
-
-/** "Show my card": her membership card (`MemberIdCard`) over the page, to hold up at the door. */
-function MemberCard({ profile, avatar, applied, appliedAt }: { profile: Profile; avatar?: string; applied: boolean; appliedAt?: string }) {
-  const [open, setOpen] = React.useState(false);
-  const approved = profile.status === "approved";
-  return (
-    <>
-      <p className="air-blk__act"><Button size="caps" onClick={() => setOpen(true)}><span aria-hidden>✦</span> Show my card</Button></p>
-      <DialogShell open={open} onClose={() => setOpen(false)} size="bare" label={approved ? "My member card" : "My application"}>
-        <div className="lex-dialog air-mine__card">
-          <DialogClose bare className="lex-dialog-x" aria-label="Close your member card">×</DialogClose>
-          <MemberIdCard facts={{
-            name: profile.full_name, avatar, profession: profile.role_title, neighborhood: profile.neighborhood ?? "",
-            status: approved ? "approved" : "pending", applied, catalogueNumber: profile.catalogue_number, memberSince: profile.member_since, appliedAt,
-          }} />
-        </div>
-      </DialogShell>
-    </>
   );
 }

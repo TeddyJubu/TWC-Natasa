@@ -19,8 +19,8 @@ const entry: Entry = {
   render: () => (
     <Seeded data={seeds}>
       <Stage title="On /account" on="app" className="flex-col">
-        <State name="waiting, shown and declined" className="w-full items-stretch max-w-[720px]"><GuestbookSection userId="full" approved applied /></State>
-        <State name="no notes yet" className="w-full items-stretch max-w-[720px]"><GuestbookSection userId="empty" approved applied /></State>
+        <State name="waiting, shown and declined" className="w-full items-stretch max-w-[720px]"><GuestbookSection userId="full" /></State>
+        <State name="no notes yet" className="w-full items-stretch max-w-[720px]"><GuestbookSection userId="empty" /></State>
       </Stage>
       <Stage title="Guestbook tab, on her profile" on="app" className="flex-col">
         <State name="a member who may write" className="w-full items-stretch max-w-[640px]"><GuestbookTab slug="reader" name="Ines" /></State>

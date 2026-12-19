@@ -2,7 +2,7 @@ import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { cn, type MemberProfile } from "@/index";
-import { Button, FormAlert, LoadError, Section } from "@/ui";
+import { Button, Chapter, FormAlert, Icon, LoadError, QueryGate, RuledHeading, Section } from "@/ui";
 import { AppPage } from "@/app/layout/AppLayout";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useSignOut } from "@/app/layout/sign-out";
@@ -10,15 +10,19 @@ import { useNeighborhoods, type Neighborhood } from "@/features/neighborhoods/qu
 import { adminRoleOf, profileQuery, viewerQuery, type Profile } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
 import { useSaveProfile, type ProfilePatch } from "@/features/members/mutations";
-import { AccountHeader } from "@/features/account/AccountHeader";
-import { ProfileView } from "@/features/account/ProfileView";
+import { AccountHeader, PORTRAIT_ID } from "@/features/account/AccountHeader";
+import { OnYourPage, Standing } from "@/features/account/ProfileView";
+import { ProfileStar } from "@/features/account/ProfileStar";
+import { PointPanel } from "@/features/account/PointPanel";
+import { WeekStrip } from "@/features/account/WeekStrip";
+import { POINT_ORDER, coverOf, firstOpenPoint, progressOf, type CoverPart, type PointProgress } from "@/features/account/star-points";
 import { AccountSettings, AdminProofNotice } from "@/features/account/AccountSettings";
 import { AdminSection, MembershipBilling } from "@/features/account/AdminSections";
 import { useAdminBilling } from "@/features/billing/queries";
 import { useSettledHash } from "@/features/account/settled-hash";
 import { AirShell } from "@/features/account/AirShell";
 import { MemberFrame } from "@/features/account/MemberFrame";
-import { DirectoryCard, MembershipCard, VisibilityCard, WordsCard } from "@/features/account/ProfileCards";
+import { DirectoryCard, MembershipCard, WordsCard } from "@/features/account/ProfileCards";
 import { GatheringsList } from "@/features/account/GatheringsList";
 import { HeadshotBooking } from "@/features/account/HeadshotBooking";
 import { IntroductionsSection } from "@/features/account/IntroductionsSection";
@@ -35,8 +39,10 @@ import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import { MarketSection } from "@/features/market/MarketSection";
 import { UnlocksPanel } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
-import { EDIT_PROFILE, PROFILE_FORM, changedFields, errorMessage, fieldId, landingAfterSave, type CardKey, type ProfileEditor } from "@/features/account/helpers";
+import { PROFILE_FORM, changedFields, errorMessage, fieldId, landingAfterSave, type CardKey, type ProfileEditor } from "@/features/account/helpers";
 import { useFocusLanding } from "@/app/layout/focus-landing";
+import type { StarPoint } from "@/features/lexicon/prompts";
+import { ownLexiconQuery } from "@/features/lexicon/queries";
 
 export const Route = createFileRoute("/_authenticated/account")({
   head: () => ({
@@ -110,8 +116,8 @@ function AccountPage() {
         catalogueNumber={profile.status === "approved" ? profile.catalogue_number : null}
       >
         <ProfileEditorPage
-          userId={user.id} email={user.email} profile={profile} avatar={avatar} logoUrl={profileState.data?.logoUrl} hoodList={hoodList}
-          applied={profileState.data?.hasApplication === true} appliedAt={profileState.data?.appliedAt} waitingPhoto={profileState.data?.waitingPhoto}
+          userId={user.id} email={user.email} profile={profile} avatar={avatar} logoUrl={profileState.data?.logoUrl} coverUrl={profileState.data?.coverUrl} hoodList={hoodList}
+          applied={profileState.data?.hasApplication === true} appliedAt={profileState.data?.appliedAt} waitingPhoto={profileState.data?.waitingPhoto} leads={leads}
           admin={admin} adminRole={adminRole} billing={billing}
         >
           {refreshFailed}
@@ -132,10 +138,12 @@ function RetryButton({ onRetry }: { onRetry: () => Promise<unknown> }) {
  * The page column. Edits collect in one draft over the saved profile; Save sends only the fields that changed
  * (edits go live at once, as before). Portrait, logo and headshot requests save on their own, as they always have.
  */
-function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, applied, appliedAt, waitingPhoto, admin, adminRole, billing, children }: {
-  userId: string; email?: string; profile: Profile; avatar?: string; logoUrl?: string; hoodList: Neighborhood[]; applied: boolean; appliedAt?: string; waitingPhoto?: string;
+function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, hoodList, applied, appliedAt, waitingPhoto, leads, admin, adminRole, billing, children }: {
+  userId: string; email?: string; profile: Profile; avatar?: string; logoUrl?: string; coverUrl?: string; hoodList: Neighborhood[]; applied: boolean; appliedAt?: string; waitingPhoto?: string;
   /** Her session is an admin's (two-step sign-in passed); `adminRole`: the account holds the role, whatever the session. Both only choose what is drawn. */
   admin: boolean; adminRole: boolean; billing?: { payLink: string | null };
+  /** Her Business messages are drawn. */
+  leads: boolean;
   children: React.ReactNode;
 }) {
   const save = useSaveProfile(userId);
@@ -163,6 +171,12 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   // fields, so the draft (and this question) stays until Save or Discard. Moving between this page's own cards never asks.
   useUnsavedGuard(dirty, "your profile");
   const land = useFocusLanding();
+
+  // The point of her star open in the panel beside it, and marked on its card further down: the first one not lit yet,
+  // until she picks another. It stays where it is when an answer lights it.
+  const lexicon = useQuery(ownLexiconQuery(userId)).data;
+  const [point, setPoint] = React.useState<StarPoint>();
+  if (!point && lexicon) setPoint(firstOpenPoint(lexicon.star));
 
   // "Add" opens a card and focuses its field once it has rendered.
   React.useLayoutEffect(() => {
@@ -196,7 +210,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   }
 
   // "View directory card" (and the save bar's Preview, which shows unsaved edits too) opens her Lexicon card. Closing it
-  // hands focus back to the control that opened it, or to Visibility's button when that one has gone (ACC-05).
+  // hands focus back to the control that opened it, or to On your page's button when that one has gone (ACC-05).
   const opener = React.useRef<HTMLElement | null>(null);
   // The pressed button itself: a click doesn't focus a button in every browser (Safari), so focus can't say who opened it.
   const preview = (e?: React.MouseEvent<HTMLElement>) => {
@@ -213,74 +227,131 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
   // for a directory she isn't in. Words only, as everywhere: what she may read is the server's to decide.
   if (profile.status === "declined" && !adminRole) {
     return (
-      <main id="main" tabIndex={-1} className="air-sec outline-none">
+      <main id="main" tabIndex={-1} className="air-sec me outline-none">
         {children}
         <AccountHeader userId={userId} profile={profile} avatar={avatar} applied={applied} />
-        <div className="air-grid">
-          <AccountSettings email={email} />
-        </div>
+        <AccountSettings email={email} />
       </main>
     );
   }
 
+  // A part of the Cover: her headshot is the round picker under her name, the rest are fields of her Directory card.
+  const onCover = (part: CoverPart) => {
+    if (part !== "headshot") return editor.add("directory", part === "name" ? "full_name" : part === "neighborhood" ? "neighborhood" : "role_title");
+    const picker = document.getElementById(PORTRAIT_ID);
+    picker?.focus();
+    picker?.click();
+  };
   const calendarFeed = (
-    <Section id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app">
+    <Section id="calendar-feed" look="stone" className="me-cal" title="Members’ calendar" subtitle="Our events in your own calendar app">
+      <span className="me-band__mark"><Icon name="calendar-days" /></span>
       <CalendarFeed userId={userId} />
     </Section>
   );
 
   return (
-    <main id="main" tabIndex={-1} className="air-sec outline-none">
+    // Eve's button floats at an admin's corner from lg: the page keeps clear of it, as the admin pages' column does.
+    <main id="main" tabIndex={-1} className={cn("air-sec me outline-none", admin && "air-eve-clear")}>
       {children}
-      {/* My profile, as the canvas draws it: her head and what she has filled in. The cards under it are where she changes it. */}
-      <AccountHeader userId={userId} profile={profile} avatar={avatar} applied={applied} adminOnly={adminOnly}>
-        {(secondFactor === "set-up" || secondFactor === "sign-in-again") && <AdminProofNotice state={secondFactor} className="mt-6 max-w-3xl" />}
-        <PhotoQuestion userId={userId} path={waitingPhoto} className="mt-8" />
-        {approved && welcome && <YoureIn userId={userId} profile={profile} avatar={avatar} />}
-        <ProfileView userId={userId} profile={profile} avatar={avatar} applied={applied} appliedAt={appliedAt} admin={adminRole} editor={editor} onPreview={preview} />
+      {/* A member who runs the club reads it under This week, with what else waits on her today. */}
+      {adminOnly && (secondFactor === "set-up" || secondFactor === "sign-in-again") && <AdminProofNotice state={secondFactor} className="max-w-3xl" />}
+      <PhotoQuestion userId={userId} path={waitingPhoto} />
+      {approved && welcome && <YoureIn userId={userId} />}
+      <AccountHeader userId={userId} profile={profile} avatar={avatar} applied={applied} appliedAt={appliedAt} adminOnly={adminOnly} editor={editor} hoodList={hoodList}>
+        <StarAndPanel userId={userId} profile={profile} avatar={avatar} hoodList={hoodList} adminOnly={adminOnly} point={point} onPoint={setPoint} />
       </AccountHeader>
-      <h2 id={EDIT_PROFILE} className="air-title air-edit-h">{adminOnly ? <>Edit <i>profile</i></> : <>Edit profile <i>&amp; privacy</i></>}</h2>
-      {/* Eve's button floats at an admin's corner from lg: the cards keep clear of it, as the admin pages' column does. */}
-      <div className={cn("air-grid", admin && "air-eve-clear")}>
-        {/* Visibility first: turning it on is the step that makes her findable. An admin with no membership can't be
-            listed, so it, her pin on the map of neighbors and the Membership card have nothing true to say and stay out. */}
-        {!adminOnly && <VisibilityCard editor={editor} profile={profile} />}
-        {!adminOnly && <WhereCard editor={editor} userId={userId} hood={profile.neighborhood || null} approved={approved} avatar={avatar} hoodList={hoodList} />}
-        <DirectoryCard editor={editor} userId={userId} logoPath={profile.business_logo_url} logoUrl={logoUrl} hoodList={hoodList} adminOnly={adminOnly} />
-        <WordsCard editor={editor} userId={userId} adminOnly={adminOnly} />
-        {!adminOnly && <MembershipCard profile={profile} applied={applied} appliedAt={appliedAt} avatar={avatar} />}
-        <LexiconSection userId={userId} profile={profile} avatar={avatar} adminOnly={adminOnly} />
-        {/* Before approval, one panel in place of the seven members' cards (owner's decision, 2026-12-16: "one panel").
-            An admin with no membership has the three of them the server answers an admin, once her session is proven. */}
-        {adminOnly ? admin && (
-          <>
-            <WeeklySection adminOnly />
-            <MarketSection userId={userId} adminOnly />
-            {calendarFeed}
-          </>
-        ) : approved ? (
-          <>
-            <WeeklySection />
+      {approved && <WeekStrip userId={userId} profile={profile} avatar={avatar} lexicon={lexicon} />}
+      <LexiconSection userId={userId} profile={profile} avatar={avatar} adminOnly={adminOnly} point={point} onCover={onCover}>
+        {adminOnly ? admin && <WeeklySection adminOnly /> : approved && <WeeklySection />}
+      </LexiconSection>
+      <Chapter
+        eyebrow={adminOnly ? "Your details" : "How members see you"} title={adminOnly ? "Who you are here" : "Your card in the directory"}
+        lede={adminOnly ? "Your name, role, business and neighborhood show on what you post. Only you and the other admins see the rest." : "Signed-in members find you by neighborhood. The map shows your neighborhood, never your address."}
+      >
+        <div className="me-card3" data-two={adminOnly || undefined}>
+          <div className="me-col">
+            <DirectoryCard editor={editor} userId={userId} logoPath={profile.business_logo_url} logoUrl={logoUrl} hoodList={hoodList} adminOnly={adminOnly} />
+            <WordsCard editor={editor} userId={userId} adminOnly={adminOnly} />
+            {/* An admin with no membership can't be listed, so her pin on the map of neighbors and the Membership card have nothing true to say and stay out. */}
+            {!adminOnly && <WhereCard editor={editor} hood={profile.neighborhood || null} approved={approved} avatar={avatar} hoodList={hoodList} />}
+          </div>
+          <div className="me-col"><OnYourPage userId={userId} profile={profile} avatar={avatar} coverUrl={coverUrl} adminOnly={adminOnly} editor={editor} onPreview={preview} /></div>
+          {!adminOnly && (
+            <div className="me-col">
+              <MembershipCard profile={profile} applied={applied} appliedAt={appliedAt} avatar={avatar} />
+              <Standing userId={userId} profile={profile} admin={adminRole} />
+            </div>
+          )}
+        </div>
+      </Chapter>
+      {/* Before approval, one panel in place of the members' sections (owner's decision, 2026-12-16: "one panel"). An
+          admin with no membership has the two of them the server answers an admin, once her session is proven. */}
+      {approved ? (
+        <Chapter
+          eyebrow="Around the collective" title="Events, market and guestbook"
+          lede="Save your seat at what’s coming up, then set what members can buy from you, book with you and write to you."
+        >
+          <GatheringsList userId={userId} />
+          {calendarFeed}
+          <RuledHeading>Your tools · what members can buy, book and write</RuledHeading>
+          <div className="me-tools">
             <MarketSection userId={userId} adminTier={adminRole ? profile.tier : undefined} />
-            <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
-            <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
-            {calendarFeed}
-            <IntroductionsSection userId={userId} approved={approved} applied={applied} declined={false} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
-            <GuestbookSection userId={userId} approved={approved} applied={applied} />
-          </>
-        ) : <UnlocksPanel applied={applied} />}
-        {billing && <MembershipBilling payLink={billing.payLink} />}
-        {admin && <AdminSection />}
-        <AccountSettings email={email} />
-        <LeadsSection userId={userId} approved={approved} />
-        <SaveActions
-          formId={PROFILE_FORM} dirty={dirty} pending={save.isPending} saved={saved} error={save.isError ? errorMessage(save.error) : null}
-          onSubmit={submit} onPreview={adminOnly ? undefined : preview}
-          onDiscard={() => { land(landingAfterSave(editing, changes)); save.reset(); setDraft({}); setEditing({}); }}
-        />
-      </div>
+            <HeadshotBooking userId={userId} />
+            <GuestbookSection userId={userId} />
+            <IntroductionsSection userId={userId} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
+          </div>
+        </Chapter>
+      ) : adminOnly ? admin && (
+        <Chapter eyebrow="Around the collective" title="Calendar and market" lede="The club’s events in your own calendar app, and what you list for members.">
+          {calendarFeed}
+          <div className="me-tools"><MarketSection userId={userId} adminOnly /></div>
+        </Chapter>
+      ) : <div className="me-more"><UnlocksPanel applied={applied} /></div>}
+      {(billing || leads || admin) && (
+        <div className="me-more">
+          {billing && <MembershipBilling payLink={billing.payLink} />}
+          {leads && <LeadsSection userId={userId} approved={approved} />}
+          {admin && <AdminSection />}
+        </div>
+      )}
+      <AccountSettings email={email} />
+      <SaveActions
+        formId={PROFILE_FORM} dirty={dirty} pending={save.isPending} saved={saved} error={save.isError ? errorMessage(save.error) : null}
+        onSubmit={submit} onPreview={adminOnly ? undefined : preview}
+        onDiscard={() => { land(landingAfterSave(editing, changes)); save.reset(); setDraft({}); setEditing({}); }}
+      />
       <MemberDialog member={openMember} onClose={() => setOpenMember(null)} />
       <PassDialog open={passOpen} onClose={() => setPassOpen(false)} facts={{ ...card, approved, avatar }} finalFocus={backToOpener} />
     </main>
+  );
+}
+
+const PANEL_ID = "profile-point";
+
+/** Her star and, beside it, the one point she is on. An admin with no membership has a lexicon too, only for herself. */
+function StarAndPanel({ userId, profile, avatar, hoodList, adminOnly, point, onPoint }: {
+  userId: string; profile: Profile; avatar?: string; hoodList: Neighborhood[]; adminOnly: boolean; point?: StarPoint; onPoint: (point: StarPoint) => void;
+}) {
+  const state = useQuery(ownLexiconQuery(userId));
+  return (
+    <div id="profile-star" className="me-starside">
+      <QueryGate query={state} what="your profile star" problem={state.isError ? errorMessage(state.error) : undefined}>
+        {(saved) => {
+          const now = point ?? firstOpenPoint(saved.star);
+          const cover = coverOf(profile, avatar);
+          const points = Object.fromEntries(POINT_ORDER.map((p) => [p, progressOf(p, saved, cover)])) as Record<StarPoint, PointProgress>;
+          return (
+            <>
+              <div className="me-starcol">
+                <h2 className="ui-eyebrow">Your profile star</h2>
+                <p>Each point is a page of your lexicon. Finish one to light it.</p>
+                <ProfileStar points={points} lit={saved.star.lit} current={now} panelId={PANEL_ID} onPoint={onPoint} />
+              </div>
+              <PointPanel id={PANEL_ID} userId={userId} profile={profile} avatar={avatar} saved={saved} point={now} onPoint={onPoint} hoodList={hoodList} adminOnly={adminOnly} />
+            </>
+          );
+        }}
+      </QueryGate>
+    </div>
   );
 }

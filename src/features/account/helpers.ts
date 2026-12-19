@@ -53,7 +53,7 @@ export function landingAfterSave(editing: Partial<Record<CardKey, boolean>>, cha
     directory: keys.some((k) => k !== "directory_visible" && !WORDS.includes(k)),
     words: keys.some((k) => WORDS.includes(k)),
   };
-  const order: CardKey[] = ["where", "directory", "words"];
+  const order: CardKey[] = ["directory", "words", "where"];
   const card = order.find((k) => editing[k] && changed[k]) ?? order.find((k) => changed[k]) ?? order.find((k) => editing[k]) ?? null;
   return () => (card ? document.getElementById(editButtonId(card)) : document.querySelector<HTMLElement>('#visibility [role="switch"]'));
 }
@@ -75,9 +75,6 @@ export function dayParts(iso: string): Day {
   const part = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-US", o);
   return { month: part({ month: "short" }), day: part({ day: "numeric" }), weekday: part({ weekday: "short" }) };
 }
-
-/** The heading over the cards she edits on "My profile", where its "Edit profile & privacy" goes. */
-export const EDIT_PROFILE = "edit-profile";
 
 /**
  * Her Looking for line as the canvas's tags when she wrote it as a short list ("Photographers, contractors in Queens"),

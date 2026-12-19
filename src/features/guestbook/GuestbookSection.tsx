@@ -1,10 +1,9 @@
-// Her Guestbook on /account: who may read it, the notes waiting on her decision, and those she approved or declined.
+// Her Guestbook on /account, for an approved member: who may read it, the notes waiting on her decision, and those she approved or declined.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Empty, Field, FormAlert, QueryGate, Section, Select } from "@/ui";
+import { Button, Field, FormAlert, QueryGate, Section, Select } from "@/ui";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage } from "@/features/account/helpers";
-import { Locked } from "@/features/account/shared";
 import { lockedWording } from "@/features/membership/plans";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { VISIBILITIES, VISIBILITY_LABELS, type Visibility } from "@/features/lexicon/prompts";
@@ -12,9 +11,8 @@ import { ownGuestbookQuery, useDecideGuestbookNote, useSetGuestbookVisibility, t
 
 const when = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
-export function GuestbookSection({ userId, approved, applied }: { userId: string; approved: boolean; applied: boolean }) {
-  // Only ever turns the read off: approved, the client's own default stands (the workbench's is off, so a demo never reads).
-  const state = useQuery({ ...ownGuestbookQuery(userId), ...(approved ? {} : { enabled: false }) });
+export function GuestbookSection({ userId }: { userId: string }) {
+  const state = useQuery(ownGuestbookQuery(userId));
   const visId = React.useId();
   const decide = useDecideGuestbookNote(userId);
   const visibility = useSetGuestbookVisibility(userId);
@@ -24,7 +22,7 @@ export function GuestbookSection({ userId, approved, applied }: { userId: string
 
   const list = (title: string, notes: GuestbookNote[], actions: { label: string; decision: GuestbookDecision; main?: boolean }[]) => notes.length > 0 && (
     <div className="grid gap-3">
-      <h3 className="air-lbl">{title}</h3>
+      <h4 className="air-lbl">{title}</h4>
       <ul className="grid gap-3">
         {notes.map((n) => (
           <li key={n.id} data-note={n.id} className="grid gap-2 border-t border-ink/15 pt-3">
@@ -47,13 +45,13 @@ export function GuestbookSection({ userId, approved, applied }: { userId: string
     </div>
   );
 
+  const book = state.data;
+  const eyebrow = !book?.open ? "Notes from members" : book.pending.length ? `${book.pending.length} to approve` : `${book.approved.length} ${book.approved.length === 1 ? "note" : "notes"}`;
   return (
-    <Section id="guestbook" title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
-      {!approved && <Locked applied={applied} declined={false} line={lockedWording("none", "guestbook")} />}
-      {approved && (
+    <Section id="guestbook" look="card" icon="message-circle" eyebrow={eyebrow} title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
         <QueryGate query={state} what="your Guestbook">
           {(book) => !book.open ? <p className="text-sm text-app-muted"><LockedWording text={lockedWording("member", "guestbook")} /></p> : (
-            <div className="grid gap-5">
+            <div className="me-fill flex flex-col gap-5">
               <Field id={visId} label="Who sees your Guestbook" className="max-w-xs">
                 <Select compact value={book.visibility} disabled={visibility.isPending} onValueChange={(v) => visibility.mutate(v as Visibility)}>
                   {VISIBILITIES.map((v) => <option key={v} value={v}>{v === "everyone" ? "Everyone (members, for now)" : VISIBILITY_LABELS[v]}</option>)}
@@ -61,7 +59,7 @@ export function GuestbookSection({ userId, approved, applied }: { userId: string
               </Field>
               {visibility.isError && <FormAlert>{errorMessage(visibility.error)}</FormAlert>}
               {book.pending.length + book.approved.length + book.declined.length === 0 && (
-                <Empty icon="users">No notes yet. When a member leaves you one, it waits here for you.</Empty>
+                <p className="me-end">No notes yet. When a member leaves you one, it waits here for you.</p>
               )}
               {list("Waiting for you", book.pending, [{ label: "Approve", decision: "approve", main: true }, { label: "Decline", decision: "decline" }])}
               {list("On your page", book.approved, [{ label: "Remove", decision: "decline" }])}
@@ -70,7 +68,6 @@ export function GuestbookSection({ userId, approved, applied }: { userId: string
             </div>
           )}
         </QueryGate>
-      )}
     </Section>
   );
 }

@@ -43,12 +43,12 @@ export function WeeklySection({ adminOnly = false, locked }: { adminOnly?: boole
   // Before she is welcomed in, the card holds the page's locked slot (its nav link still lands here) and reads nothing.
   // Only ever turns the read off: unlocked, the client's own default stands (the workbench's is off, so a demo never reads).
   const q = useQuery({ ...weeklyQuestionQuery, ...(locked ? { enabled: false } : {}) });
-  if (locked) return <Section id="weekly" title="This week’s question" subtitle="A new one every Monday, for members.">{locked}</Section>;
+  if (locked) return <Section id="weekly" look="stone" eyebrow="Every Monday" title="This week’s question" subtitle="For members.">{locked}</Section>;
   return (
-    <Section id="weekly" title="This week’s question" subtitle={adminOnly ? "A new one every Monday. This account isn’t in the directory, so only you see your answer." : "A new one every Monday. Your answer shows on your profile and in the feed."}>
+    <Section id="weekly" look="stone" eyebrow="Every Monday" title="This week’s question" subtitle={adminOnly ? "This account isn’t in the directory, so only you see your answer." : "Your answer shows on your profile and in the feed."}>
       <QueryGate query={q} what="this week’s question">
-        {(question) => question ? <Answer q={question} headingId="weekly-q-account" heading="h3" adminOnly={adminOnly} />
-          : <p className="text-sm text-app-muted">No question this week. A new one comes on Mondays.</p>}
+        {(question) => question ? <Answer q={question} headingId="weekly-q-account" heading="h4" adminOnly={adminOnly} />
+          : <p className="me-slip">No question this week. A new one comes on Mondays.</p>}
       </QueryGate>
       <MondayEmail />
     </Section>
@@ -72,7 +72,7 @@ export function MondayEmail() {
 }
 
 /** The question, her answer and how to give, change or take it back. */
-function Answer({ q, headingId, heading: H, adminOnly = false }: { q: WeeklyQuestion; headingId: string; heading: "h2" | "h3"; adminOnly?: boolean }) {
+function Answer({ q, headingId, heading: H, adminOnly = false }: { q: WeeklyQuestion; headingId: string; heading: "h2" | "h4"; adminOnly?: boolean }) {
   const answer = useAnswerWeekly();
   const [draft, setDraft] = React.useState(q.mine ?? "");
   const [editing, setEditing] = React.useState(q.mine === null);

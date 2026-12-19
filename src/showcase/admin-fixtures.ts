@@ -18,7 +18,7 @@ import type { Seed } from "./Seeded";
 
 const profile = (id: string, full_name: string, over: Partial<AdminMember> = {}): AdminMember => ({
   id, full_name, role_title: "", business: "", neighborhood: "Astoria", specialty: "", bio: "", looking_for: "", website: "",
-  avatar_path: null, business_logo_url: null, directory_visible: true, public_profile: false, status: "approved", catalogue_number: 12,
+  avatar_path: null, business_logo_url: null, cover_path: null, directory_visible: true, public_profile: false, status: "approved", catalogue_number: 12,
   member_since: "2026-03-01T12:00:00Z", card_color: "mustard", created_at: "2026-03-01T12:00:00Z", updated_at: "2026-11-01T12:00:00Z",
   tier: "member", founding: false, ambassador: false, currently: "", email: null, applicationEmail: null, newsletter: null, applications: 1,
   admin: false, awarded: [], waiting_photos: [], ...over,

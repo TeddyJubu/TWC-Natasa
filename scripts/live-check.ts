@@ -159,10 +159,23 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
   const lexicon = () => page.getByRole("region", { name: "Your lexicon" });
   const card = (scope: Locator) => scope.getByRole("article").first();
   const field = (label: string) => lexicon().getByLabel(label, { exact: true });
+  /** A question's row button: "Add" while it has no answer, "Change" once it has one, "Close" while its field is open. */
+  const rowButton = (label: string, says: string) => lexicon().getByRole("button", { name: `${says}: ${label.replace("★ ", "")}`, exact: true });
+  /** Opens each question's row, where its field is (a save closes them all). */
+  const openRows = async () => {
+    for (const l of LEXICON_FIELDS) {
+      const closed = rowButton(l, "Add").or(rowButton(l, "Change"));
+      // Her answers may still be on their way: count nothing before the row is there, open or closed.
+      await closed.or(rowButton(l, "Close")).waitFor();
+      if (await closed.count()) await closed.click();
+      await field(l).waitFor();
+    }
+  };
   /** A prompt's "Show on my card" box, there only while the prompt has an answer (Currently has none). */
   const pick = (label: string) => field(label).locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' grid ')][1]").getByRole("checkbox", { name: /^Show on my card/ });
   const saveLexicon = async (values: Record<string, string>, picks: Record<string, boolean> = {}) => {
     let changed = false;
+    await openRows();
     for (const [label, v] of Object.entries(values)) {
       if ((await field(label).inputValue()) !== v) { await field(label).fill(v); changed = true; }
     }
@@ -177,19 +190,18 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
     await lexicon().getByRole("button", { name: "Save lexicon" }).click();
     await lexicon().getByRole("status").filter({ hasText: "Saved." }).waitFor();
   };
-  const readLexicon = async () => Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, await field(l).inputValue()] as const)));
-  const readPicks = async () => Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, (await pick(l).count()) > 0 && await pick(l).isChecked()] as const)));
+  const readLexicon = async () => { await openRows(); return Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, await field(l).inputValue()] as const))); };
+  const readPicks = async () => { await openRows(); return Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, (await pick(l).count()) > 0 && await pick(l).isChecked()] as const))); };
+  /** How many answers are picked for her card: a closed row says so in words, an open one by its box. */
+  const pickedCount = async () => await lexicon().getByText("On your card", { exact: true }).count() + await lexicon().getByRole("checkbox", { name: /^Show on my card/, checked: true }).count();
   /**
    * Whether her card has a back, from what the server holds for her as /account shows it after a load: an answer she
    * picked for her card, her Looking for, or a Business member's promotion (src/features/directory/LexiconCard.tsx).
    */
   const ownCardHasBack = async (dialog: Locator) => {
-    const picked = await lexicon().getByRole("checkbox", { name: /^Show on my card/, checked: true }).count();
-    const looking = lexicon().getByLabel(/What are you looking for right now\?$/);
-    const promotion = lexicon().getByLabel("Your current promotion", { exact: true });
     const business = await card(dialog).getByRole("img", { name: "Business member" }).count() > 0;
-    const filled = async (l: Locator) => (await l.count()) > 0 && (await l.first().inputValue()).trim() !== "";
-    return picked > 0 || await filled(looking) || (business && await filled(promotion));
+    const answered = async (label: string) => (await lexicon().getByRole("button", { name: `Change: ${label}`, exact: true }).count()) > 0;
+    return await pickedCount() > 0 || await answered("What are you looking for right now?") || (business && await answered("Your current promotion"));
   };
   const openOwnCard = async () => {
     await page.getByRole("button", { name: "View directory card" }).first().click();
@@ -203,7 +215,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
   };
   const market = () => page.getByRole("region", { name: "Your market" });
   /** Waits for her market to load (its "N of M listings" line), so a listing missing from it means gone, not unread. */
-  const marketLoaded = () => market().getByText(/^\d+ of \d+ listings\./).waitFor().catch(() => {
+  const marketLoaded = () => market().getByText(/^\d+ of \d+ listings$/).waitFor().catch(() => {
     throw new Error("Her market did not load on /account");
   });
   const removeListing = async (title: string) => {
@@ -241,16 +253,17 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
         throw new Error("Signing in did not reach /account: check the test member's address, password and approval (and that she has no second factor)");
       });
       await page.waitForLoadState("networkidle");
-      const header = page.getByRole("region").filter({ has: page.getByRole("button", { name: "View directory card" }) }).first();
-      name = (await header.getByRole("heading", { level: 1 }).innerText()).trim();
+      // The address changes before the page does: her name is the h1 once her own page is drawn, not the sign-in page's.
+      await lexicon().waitFor();
+      name = (await page.getByRole("heading", { level: 1 }).innerText()).trim();
     } },
     { name: "account: welcome", run: async () => {
       const welcome = page.getByRole("region", { name: "You’re in" });
       if (await welcome.count()) {
-        await welcome.getByRole("form", { name: "Your five ★ prompts" }).waitFor();
+        await welcome.getByRole("link", { name: "Open visibility" }).waitFor();
         return "shown";
       }
-      const listed = await page.getByRole("switch", { name: /Show me in the member directory/ }).isChecked();
+      const listed = await page.getByRole("switch", { name: /in the member directory/ }).isChecked();
       check(listed, "No welcome, yet her card is not in the directory");
       return "not shown: her card is already in the directory";
     } },
@@ -265,7 +278,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       const after = await readLexicon();
       for (const l of LEXICON_FIELDS) check(after[l] === trial[l], `"${l}" reads back "${after[l]}" after reload`);
       const picked = Object.entries(await readPicks()).filter(([, p]) => p).map(([l]) => l);
-      check(picked.length > 0 || await lexicon().getByRole("checkbox", { name: /^Show on my card/, checked: true }).count() > 0, "Nothing is picked for her card after saving her answers with Show on my card");
+      check(picked.length > 0 || await pickedCount() > 0, "Nothing is picked for her card after saving her answers with Show on my card");
       // Saved answers picked for her card give it a back: it turns and shows them (none picked here means she has three).
       const dialog = await openOwnCard();
       check(await ownCardHasBack(dialog), "With her answers picked for her card, the page says her card has no back");
@@ -299,7 +312,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       const week = page.getByRole("region", { name: "This week’s question" });
       await week.waitFor();
       if (await week.getByText("No question this week").count()) return "no question this week";
-      return `"${(await week.getByRole("heading", { level: 3 }).innerText()).trim()}"`;
+      return `"${(await week.getByRole("heading", { level: 4 }).innerText()).trim()}"`;
     } },
     { name: "account: directory card", run: async () => {
       // What her card must show follows from what she has saved: a back to turn, or (nothing picked, no Looking for)

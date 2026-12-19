@@ -6,10 +6,8 @@ import { formatCents } from "@/features/cal/types";
 import { POLICY } from "@/features/billing/plans";
 import { localDateISO } from "@/features/events/format";
 import { useFocusLanding } from "@/app/layout/focus-landing";
-import { Button, DateBlock, FactCell, FormAlert, Icon, Input, LineField, LoadError, Notice, Section, Select, TextButton } from "@/ui";
+import { Button, DateBlock, Field, FormAlert, Icon, Input, LineField, LoadError, Notice, Section, Select, TextButton } from "@/ui";
 import { dayParts, errorMessage } from "./helpers";
-import { welcomedInWording } from "@/features/membership/plans";
-import { Locked } from "./shared";
 
 /** What the member sees for each headshot booking status (the database allows only these three). */
 const BOOKING_COPY: Record<string, { title: string; body: string; tone?: "lime" | "grey" }> = {
@@ -24,11 +22,11 @@ const DATE_ID = "headshot-date";
 const NOTES_ID = "headshot-notes";
 const STANDING_ID = "headshot-standing";
 
-/** Her headshot session: the current request's status, or the request rows (values until an Add opens them). */
-export function HeadshotBooking({ userId, approved, applied, declined }: { userId: string; approved: boolean; applied: boolean; declined: boolean }) {
+/** Her headshot session: the current request's status, or the request itself. Approved members only. */
+export function HeadshotBooking({ userId }: { userId: string }) {
   return (
-    <Section id="headshot" title="Headshot session" subtitle="Your portrait, professionally done">
-      {approved ? <Booking userId={userId} /> : <Locked applied={applied} declined={declined} line={welcomedInWording("Your headshot session")} />}
+    <Section id="headshot" look="card" icon="camera" eyebrow="Your portrait" title="Headshot session" subtitle="Your portrait, professionally done, for the member directory.">
+      <Booking userId={userId} />
     </Section>
   );
 }
@@ -53,7 +51,6 @@ function Booking({ userId }: { userId: string }) {
   const sending = book.isPending || checkout.isPending || checkout.isSuccess;
   const failed = book.isError ? book.error : checkout.isError ? checkout.error : null;
   const [changing, setChanging] = React.useState(false);
-  const [editing, setEditing] = React.useState(false);
   const [focus, setFocus] = React.useState<string | null>(null);
   // Sending swaps the form for where her request stands: focus goes to that (MEM-1).
   const land = useFocusLanding();
@@ -65,13 +62,11 @@ function Booking({ userId }: { userId: string }) {
     setFocus(null);
   }, [focus]);
 
-  const open = (id: string) => { setEditing(true); setFocus(id); };
-
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!request.preferred_date) return open(DATE_ID);
+    if (!request.preferred_date) return document.getElementById(DATE_ID)?.focus();
     if (cents !== null) return checkout.mutate(request, { onSuccess: ({ url }) => window.location.assign(url) });
-    book.mutate(request, { onSuccess: () => { setChanging(false); setEditing(false); land(() => document.getElementById(STANDING_ID)); } });
+    book.mutate(request, { onSuccess: () => { setChanging(false); land(() => document.getElementById(STANDING_ID)); } });
   }
 
   if (bookingState.isError) return <LoadError message="We couldn’t load your headshot request." onRetry={() => bookingState.refetch()} />;
@@ -79,64 +74,52 @@ function Booking({ userId }: { userId: string }) {
   if (booking) {
     const copy = bookingCopy(booking.status);
     return (
-      <div className="air-tickets"><div className="air-ticket">
+      <div className="me-sitting">
         <DateBlock when={dayParts(booking.preferred_date)} tone={copy.tone} />
-        <div className="air-t-body">
-        <h3 id={STANDING_ID} tabIndex={-1} className="outline-none">{copy.title}</h3>
-        <p>{longDate(booking.preferred_date)} · {booking.preferred_time}. {copy.body}</p>
-        <TextButton
-          look="tool" className="mt-2.5"
-          onClick={() => {
-            book.reset();
-            checkout.reset();
-            setRequest({ preferred_date: booking.preferred_date, preferred_time: booking.preferred_time, notes: booking.notes ?? "" });
-            setChanging(true);
-            open(DATE_ID);
-          }}
-        >
-          Change request
-        </TextButton>
+        <div>
+          <h4 id={STANDING_ID} tabIndex={-1} className="outline-none">{copy.title}</h4>
+          <p>{longDate(booking.preferred_date)} · {booking.preferred_time}. {copy.body}</p>
+          <TextButton
+            look="tool" className="mt-2"
+            onClick={() => {
+              book.reset();
+              checkout.reset();
+              setRequest({ preferred_date: booking.preferred_date, preferred_time: booking.preferred_time, notes: booking.notes ?? "" });
+              setChanging(true);
+              setFocus(DATE_ID);
+            }}
+          >
+            Change request
+          </TextButton>
         </div>
-      </div></div>
+      </div>
     );
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form onSubmit={submit} noValidate className="me-fill flex flex-col gap-3">
       {confirming && <Notice role="status" icon="clock">Your payment is being confirmed. Your request appears here in a moment.</Notice>}
-      <dl className="air-form">
-      <FactCell
-        label="Preferred date" htmlFor={editing ? DATE_ID : undefined} icon="calendar" empty={!editing && !request.preferred_date}
-        add={editing ? undefined : { field: "preferred date", onClick: () => open(DATE_ID) }}
-      >
-        {editing
-          ? <Input id={DATE_ID} type="date" required min={localDateISO()} value={request.preferred_date} onChange={(e) => setRequest({ ...request, preferred_date: e.currentTarget.value })} />
-          : request.preferred_date ? longDate(request.preferred_date) : "Choose a date"}
-      </FactCell>
-      <FactCell label="Time of day" htmlFor={editing ? "headshot-time" : undefined} icon="sun">
-        {editing ? (
-          <Select id="headshot-time" value={request.preferred_time} onValueChange={(preferred_time) => setRequest({ ...request, preferred_time })}>
+      <div className="me-pair">
+        <Field id={DATE_ID} label="Date">
+          <Input compact type="date" required min={localDateISO()} value={request.preferred_date} onChange={(e) => setRequest({ ...request, preferred_date: e.currentTarget.value })} />
+        </Field>
+        <Field id="headshot-time" label="Time of day">
+          <Select compact value={request.preferred_time} onValueChange={(preferred_time) => setRequest({ ...request, preferred_time })}>
             <option>Morning</option><option>Afternoon</option><option>Evening</option>
           </Select>
-        ) : request.preferred_time}
-      </FactCell>
-      <FactCell
-        label="Notes" htmlFor={editing ? NOTES_ID : undefined} icon="notebook-pen" empty={!editing && !request.notes}
-        add={editing ? undefined : { field: "notes", onClick: () => open(NOTES_ID) }}
-      >
-        {editing
-          ? <LineField id={NOTES_ID} maxLength={300} placeholder="Bringing products, a team…" value={request.notes} onValue={(notes) => setRequest({ ...request, notes })} />
-          : request.notes || "Bringing products, a team…"}
-      </FactCell>
-      </dl>
-      <div className="flex flex-wrap items-center gap-4 sm:justify-end">
-        {failed && <FormAlert className="mr-auto">{errorMessage(failed)}</FormAlert>}
+        </Field>
+      </div>
+      <Field id={NOTES_ID} label="Notes">
+        <LineField maxLength={300} placeholder="Bringing products, a team…" value={request.notes} onValue={(notes) => setRequest({ ...request, notes })} />
+      </Field>
+      {failed && <FormAlert>{errorMessage(failed)}</FormAlert>}
+      <div className="me-end">
         <Button type="submit" size="compact" disabled={confirming} busy={sending} busyLabel="Sending…">
           {cents !== null ? <>Pay {formatCents(cents)} and request <Icon name="arrow-right" /></> : <>Request my session <Icon name="arrow-right" /></>}
         </Button>
       </div>
       {cents !== null && (
-        <p className="text-sm text-app-muted">
+        <p className="me-quiet">
           You pay on Stripe’s page, and your request reaches us once it’s paid. Changing the date later keeps your payment. To withdraw it, write to {POLICY.cancelAddress}.
         </p>
       )}

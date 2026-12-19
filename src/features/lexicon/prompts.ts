@@ -182,6 +182,8 @@ export type LexiconProfile = {
   card: LexiconCard;
   own: boolean;
   memberSince?: string;
+  /** The wide photo across the top of her page (0082). */
+  cover?: string;
   bio?: string; website?: string;
   /** Her socials (Instagram, LinkedIn), when this reader may see Articles and socials; none set, none sent. */
   socials?: SocialLink[];

@@ -52,6 +52,11 @@ export const answerWaitingPhotoFn = createServerFn({ method: "POST" })
     return serve((c) => m.answerWaitingPhoto(c, data));
   });
 
+export const removeCoverFn = createServerFn({ method: "POST" }).handler(async () => {
+  const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./members.server")]);
+  return serve(m.removeCover);
+});
+
 export const removeLogoFn = createServerFn({ method: "POST" }).handler(async () => {
   const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./members.server")]);
   return serve(m.removeLogo);

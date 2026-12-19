@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Avatar, Button, Chip, EditButton, FactCell, OpenRow, OpenRowLink, Panel, Row, Section } from "@/ui";
+import { Avatar, Button, Chapter, Chip, EditButton, FactCell, OpenRow, OpenRowLink, Panel, Row, RuledHeading, Section } from "@/ui";
 import { Stage, type Entry } from "@/showcase/library-kit";
 
 const nothing = () => {};
@@ -18,8 +18,8 @@ function EditDemo() {
 }
 
 const entry: Entry = {
-  id: "section", name: "Section, Row, FactCell, OpenRow, Panel", group: "Display", source: "src/ui/section.tsx",
-  use: "A part of a signed-in page and what it lists: facts on one line (Row) or in a grid (FactCell), rows that open something (OpenRow). Panel is the white card of the public pages.",
+  id: "section", name: "Section, Chapter, Row, FactCell, OpenRow, Panel", group: "Display", source: "src/ui/section.tsx",
+  use: "A part of a signed-in page and what it lists: facts on one line (Row) or in a grid (FactCell), rows that open something (OpenRow). A long page puts several under a Chapter, as a part, a white card or a stone one, and a row of cards under a RuledHeading. Panel is the white card of the public pages.",
   render: () => (
     <>
       <Stage title="Section, with fields and Edit" on="app"><EditDemo /></Stage>
@@ -39,6 +39,16 @@ const entry: Entry = {
             <li><OpenRowLink to="/events" title="All events" /></li>
           </ul>
         </Section>
+      </Stage>
+      <Stage title="Chapter, with its cards" on="app" className="block">
+        <Chapter eyebrow="How members see you" title="Your card in the directory" lede="Signed-in members find you by neighborhood. The map shows your neighborhood, never your address.">
+          <div className="grid items-start gap-6 md:grid-cols-3">
+            <Section look="part" title="Part" subtitle="No edge of its own" action={<EditButton card="part" editing={false} onClick={nothing} />}><p className="text-sm">What she has set.</p></Section>
+            <Section look="card" eyebrow="Guestbook" icon="message-circle" title="White card"><p className="text-sm">Notes neighbors leave on her page.</p></Section>
+            <Section look="stone" eyebrow="Membership" icon="badge-check" title="Stone card"><p className="text-sm">Her plan and how to change it.</p></Section>
+          </div>
+          <div className="mt-8"><RuledHeading>Upcoming · 3 events</RuledHeading></div>
+        </Chapter>
       </Stage>
       <Stage title="Panel">
         <Panel className="max-w-80 flex-1 basis-60"><h3 className="twc-s3">Come as you are</h3><p className="mt-3">A white card for something read on its own.</p></Panel>

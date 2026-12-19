@@ -47,12 +47,12 @@ export function Locked({ applied, declined, line, children }: { applied: boolean
  */
 const UNLOCKS: readonly { id: string; name: string; line: string }[] = [
   { id: "weekly", name: "This week’s question", line: "A new question every Monday. Your answer shows on your profile and in the feed." },
-  { id: "market", name: "Your market", line: "Things to sell, swap or give away, and offers just for members." },
-  { id: "headshot", name: "Headshot session", line: "Ask for a date for your portrait, professionally done." },
   { id: "events", name: "Events", line: "Save your seat at what’s coming up." },
   { id: "calendar-feed", name: "Members’ calendar", line: "Our events in your own calendar app." },
-  { id: "introductions", name: "Introductions", line: "Neighbors from your constellation, introduced to you." },
+  { id: "market", name: "Your market", line: "Things to sell, swap or give away, and offers just for members." },
+  { id: "headshot", name: "Headshot session", line: "Ask for a date for your portrait, professionally done." },
   { id: "guestbook", name: "Guestbook", line: "Notes other members leave on your page, shown once you approve them." },
+  { id: "introductions", name: "Introductions", line: "Neighbors from your constellation, introduced to you." },
 ];
 
 /**

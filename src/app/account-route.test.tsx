@@ -82,7 +82,7 @@ afterEach(() => {
 const base: Profile = {
   id: "u1", full_name: "Rosa Diaz", role_title: "Founder", business: "Diaz Bakery", neighborhood: "Astoria",
   specialty: "Food", bio: "", looking_for: "", website: "", avatar_path: null, business_logo_url: null, directory_visible: false,
-  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "",
+  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "", cover_path: null,
   created_at: "", updated_at: "",
 };
 
@@ -273,12 +273,14 @@ describe("/account", () => {
   it("an approved member's cover: her work and place, her tier and badges, a card preview", async () => {
     renderAccount();
     const cover = screen.getByRole("region", { name: "Rosa Diaz" });
-    // The canvas's line under her name: role · business · neighborhood, constellation; the surname set in italic.
-    expect(within(cover).getByText("Founder · Diaz Bakery · Astoria, Western Queens")).toBeTruthy();
+    // What she does, then where, under her name; the surname set in italic; her number and since when beside her portrait.
+    expect(within(cover).getByText("Founder · Diaz Bakery")).toBeTruthy();
+    expect(within(cover).getByText("Astoria, Western Queens · Lyra")).toBeTruthy();
+    expect(within(cover).getByText(/^No\. 27 · Since Jan/)).toBeTruthy();
     expect((await within(cover).findByText("Founding Member")).classList.contains("twc-flag")).toBe(true);
     expect(within(cover).getByText("Member").classList.contains("twc-flag")).toBe(true);
     expect(within(cover).getByRole("heading", { level: 1 }).querySelector("i")?.textContent).toBe("Diaz");
-    fireEvent.click(within(cover).getByRole("button", { name: "View directory card" }));
+    fireEvent.click(screen.getByRole("button", { name: "View directory card" }));
     // Her own Lexicon card, the one members see in the directory: her star number on its tab, her answers on its back.
     const pass = screen.getByRole("dialog", { name: "Rosa Diaz" });
     const own = await within(pass).findByRole("article", { name: "Rosa Diaz" });
@@ -291,29 +293,45 @@ describe("/account", () => {
     expect(within(membership).getByText("Member")).toBeTruthy();
   });
 
-  describe("her profile as the canvas draws it (owner's request, 2026-12-18)", () => {
-    const profile = () => within(screen.getByRole("region", { name: "Rosa Diaz" }));
-    const block = (title: string) => within(profile().getByRole("heading", { level: 2, name: title }).parentElement!);
-    const blocks = () => profile().getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+  describe("On your page, what members read there (owner's design, 2026-12-19)", () => {
+    const page = () => within(screen.getByRole("region", { name: "On your page" }));
+    const block = (title: string) => within(screen.getByRole("heading", { level: 4, name: title }).parentElement!);
+    const blocks = () => page().getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
 
-    it("shows what she says about herself, her passport, and the way to Business, over the cards that change it", async () => {
+    it("shows her cover image's place, what she says about herself and her passport, and the way to Business under her membership", async () => {
       portfolio.photos = [{ id: 1, url: "/media/avatars/u1/portfolio-1.png", alt: "A tray of buns" }];
       renderAccount({ bio: "I bake.", looking_for: "Cafe owners, photographers" });
-      expect(blocks()).toEqual(["About", "I can help with", "I’m looking for", "Portfolio", "Recommendations", "Event passport", "Visibility", "Promote your business", "My member card"]);
+      expect(page().getByLabelText(/add a cover image/i)).toBeTruthy();
+      expect(blocks()).toEqual(["About", "I can help with", "I’m looking for", "Portfolio", "Recommendations", "Event passport"]);
       expect(block("About").getByText("I bake.")).toBeTruthy();
       expect(block("I’m looking for").getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Cafe owners", "photographers"]);
       expect(block("Event passport").getByText("6 coffees · 2 panels · 1 market")).toBeTruthy();
       expect(await block("Portfolio").findByRole("img", { name: "A tray of buns" })).toBeTruthy();
       expect(await block("Recommendations").findByText(/^None yet/)).toBeTruthy();
       expect(block("Promote your business").getByRole("link", { name: "Upgrade · $145 a year" }).getAttribute("href")).toBe("/membership");
-      const edit = block("Visibility").getByRole("link", { name: "Edit profile & privacy" });
-      expect(document.querySelector(edit.getAttribute("href")!)!.textContent).toBe("Edit profile & privacy");
       portfolio.photos = [];
+    });
+
+    it("a cover image is sent as one, shown once it lands, and taken off again", async () => {
+      renderAccount();
+      fake.results = [{ ...base, cover_path: "u1/cover-1.webp" }];
+      fireEvent.change(page().getByLabelText(/add a cover image/i), { target: { files: [new File(["x"], "stall.png", { type: "image/png" })] } });
+      await waitFor(() => expect(fake.calls.map(([c]) => c)).toContain("/api/images"));
+      const form = fake.calls.find(([c]) => c === "/api/images")![1] as FormData;
+      expect([form.get("kind"), (form.get("file") as File).name]).toEqual(["cover", "stall.png"]);
+      cleanup();
+      fake.reset();
+      renderAccount({}, [], [], false, [[["profile", "u1"], { profile: { ...base, cover_path: "u1/cover-1.webp" }, avatarUrl: undefined, coverUrl: "/media/avatars/u1/cover-1.webp" }]]);
+      expect(page().getByLabelText(/change cover image/i)).toBeTruthy();
+      fake.results = [{ ...base, cover_path: null }];
+      fireEvent.click(page().getByRole("button", { name: "Remove cover image" }));
+      fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+      await waitFor(() => expect(fake.calls).toContainEqual(["removeCoverFn"]));
     });
 
     it("Show my card opens her membership card, and closes", async () => {
       renderAccount();
-      fireEvent.click(profile().getByRole("button", { name: "Show my card" }));
+      fireEvent.click(within(screen.getByRole("region", { name: "Rosa Diaz" })).getByRole("button", { name: "Show my card" }));
       const dialog = await screen.findByRole("dialog", { name: "My member card" });
       expect(within(dialog).getByText("WQ-000027")).toBeTruthy();
       fireEvent.click(within(dialog).getByRole("button", { name: "Close your member card" }));
@@ -325,26 +343,29 @@ describe("/account", () => {
       expect(block("This month").getByText("84")).toBeTruthy();
       expect(block("This month").getByText("inquiry")).toBeTruthy();
       expect(block("Your spotlight").getByRole("link", { name: "Book my spotlight" }).getAttribute("href")).toBe("/contact");
-      expect(blocks()).not.toContain("Promote your business");
+      expect(screen.queryByRole("heading", { name: "Promote your business" })).toBeNull();
     });
 
     it("before approval and for a Guest, what the club keeps for members isn't drawn", () => {
       renderAccount({ status: "pending", catalogue_number: null });
-      expect(blocks()).toEqual(["About", "I can help with", "I’m looking for", "Visibility", "My application"]);
-      fireEvent.click(profile().getAllByRole("button", { name: "Add about you" })[0]!);
+      expect(blocks()).toEqual(["About", "I can help with", "I’m looking for"]);
+      expect(page().queryByLabelText(/cover image/i)).toBeNull();
+      fireEvent.click(page().getByRole("button", { name: "Add about you" }));
       expect(document.activeElement).toBe(screen.getByLabelText(/^bio/i));
       cleanup();
       renderAccount({ tier: "guest" });
-      expect(blocks()).toEqual(["About", "I can help with", "I’m looking for", "Event passport", "Visibility", "Promote your business", "My member card"]);
+      expect(blocks()).toEqual(["About", "I can help with", "I’m looking for", "Event passport"]);
+      expect(page().queryByLabelText(/cover image/i)).toBeNull();
+      expect(screen.getByRole("heading", { name: "Promote your business" })).toBeTruthy();
     });
 
     it("a lapsed Member still removes the photos she left, and adds none", async () => {
       Object.assign(portfolio, { open: false, photos: [{ id: 1, url: "/media/avatars/u1/portfolio-1.png", alt: "A tray of buns" }] });
       renderAccount({ tier: "guest" });
-      await profile().findByRole("heading", { level: 2, name: "Portfolio" });
+      await page().findByRole("heading", { level: 4, name: "Portfolio" });
       expect(block("Portfolio").getByRole("button", { name: /remove.*A tray of buns/i })).toBeTruthy();
       expect(block("Portfolio").getByText(/comes with Member/)).toBeTruthy();
-      expect(profile().queryByRole("button", { name: "Add a photo" })).toBeNull();
+      expect(page().queryByRole("button", { name: "Add a photo" })).toBeNull();
       Object.assign(portfolio, { open: true, photos: [] });
     });
   });
@@ -352,7 +373,7 @@ describe("/account", () => {
   describe("before approval", () => {
     const panel = () => screen.getByRole("region", { name: "Unlocks once you’re welcomed in" });
     const joinLinks = () => screen.queryAllByRole("link", { name: /start your application/i });
-    const MEMBERS_CARDS = ["weekly", "market", "headshot", "events", "calendar-feed", "introductions", "guestbook"];
+    const MEMBERS_CARDS = ["weekly", "events", "calendar-feed", "market", "headshot", "guestbook", "introductions"];
 
     // Owner's decision, 2026-12-16 ("one panel"; UX audit ACC-03): one panel in place of the seven locked cards.
     it("one panel stands in for the seven members' cards, a line each, and every card's link lands on its line", () => {
@@ -365,8 +386,8 @@ describe("/account", () => {
         expect(panel().contains(document.getElementById(id))).toBe(true);
       }
       expect(within(panel()).getAllByText(/^(This week’s question|Your market|Headshot session|Events|Members’ calendar|Introductions|Guestbook)$/).map((e) => e.textContent))
-        .toEqual(["This week’s question", "Your market", "Headshot session", "Events", "Members’ calendar", "Introductions", "Guestbook"]);
-      expect(ids.indexOf("unlocks")).toBe(ids.indexOf("lexicon") + 1);
+        .toEqual(["This week’s question", "Events", "Members’ calendar", "Your market", "Headshot session", "Guestbook", "Introductions"]);
+      expect(ids.indexOf("unlocks")).toBe(ids.indexOf("membership") + 1);
       expect(screen.queryByRole("button", { name: /subscribe to the members’ calendar/i })).toBeNull();
       expect(screen.queryByRole("button", { name: /request my session/i })).toBeNull();
       // One way to apply in the panel, beside the head's and Membership's.
@@ -492,7 +513,7 @@ describe("/account", () => {
 
   // The directory is members-only (owner decision, 2026-11-24): there is no public-website switch any more.
   describe("visibility", () => {
-    const directorySwitch = () => screen.getByRole("switch", { name: /^show me in the member directory/i }) as HTMLButtonElement;
+    const directorySwitch = () => screen.getByRole("switch", { name: /in the member directory$/i }) as HTMLButtonElement;
     const visibility = () => screen.getByRole("region", { name: "Visibility" });
     const describedBy = (el: Element) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
 
@@ -507,10 +528,10 @@ describe("/account", () => {
       renderAccount({ directory_visible: false });
       expect(within(visibility()).getByText("Only you and the collective’s admins can see your card.")).toBeTruthy();
       fireEvent.click(directorySwitch());
-      expect(within(visibility()).getByText("Only members of the collective can see your card.")).toBeTruthy();
+      expect(within(visibility()).getByText("Only signed-in members can find you.")).toBeTruthy();
       cleanup();
       renderAccount({ directory_visible: true, public_profile: true });
-      expect(within(visibility()).getByText("Only members of the collective can see your card.")).toBeTruthy();
+      expect(within(visibility()).getByText("Only signed-in members can find you.")).toBeTruthy();
       cleanup();
       renderAccount({ status: "pending", catalogue_number: null, member_since: null });
       // Once in the head is enough (ACC-11): the subtitle says only when her choice counts.
@@ -528,11 +549,11 @@ describe("/account", () => {
 
     it("tells pending members a saved choice takes effect after approval, and never tells a member she isn't one yet", () => {
       renderAccount({ status: "pending", directory_visible: true });
-      expect(describedBy(directorySwitch())).toBe("Once you’re a member, signed-in members can find you.");
+      expect(describedBy(directorySwitch())).toBe("Saved now, used from the day you’re welcomed in.");
       cleanup();
       renderAccount({ directory_visible: true });
-      expect(describedBy(directorySwitch())).toBe("Signed-in members can find you and your card.");
-      expect(within(visibility()).queryByText(/once you’re a member/i)).toBeNull();
+      expect(describedBy(directorySwitch())).toBe("Only signed-in members can find you.");
+      expect(within(visibility()).queryByText(/welcomed in/i)).toBeNull();
     });
 
     // ACC-14: a short name, then the rest as its description, and the words still switch it.
@@ -573,22 +594,19 @@ describe("/account", () => {
   });
 
   describe("introductions", () => {
-    it("are stamps with their real catalogue numbers", () => {
+    it("are a row each, named by what it shows: her name, then her craft and where", () => {
       renderAccount({}, [card("Lena Ortiz", 40), card("Mei Chen", 41)]);
-      const sheet = within(document.getElementById("introductions")!);
-      expect(sheet.getByText("nº 40")).toBeTruthy();
-      expect(sheet.getByText("nº 41")).toBeTruthy();
-      expect(sheet.getAllByRole("button").map((b) => b.getAttribute("aria-pressed"))).toEqual([null, null]);
-      // Each is named by her name as it shows, never an aria-label over it (axe label-content-name-mismatch).
-      expect(sheet.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([null, null]);
-      expect(sheet.getByRole("button", { name: "Lena Ortiz", description: "Maker · Astoria" })).toBeTruthy();
-      expect(sheet.getByRole("button", { name: "Mei Chen", description: "Maker · Astoria" })).toBeTruthy();
+      const list = within(document.getElementById("introductions")!);
+      // Never an aria-label over the words (axe label-content-name-mismatch).
+      expect(list.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([null, null]);
+      expect(list.getByRole("button", { name: /^Lena Ortiz\s*Maker · Astoria$/ })).toBeTruthy();
+      expect(list.getByRole("button", { name: /^Mei Chen\s*Maker · Astoria$/ })).toBeTruthy();
     });
 
     it("open a card into a dialog with that member's bio", () => {
       renderAccount({}, [{ ...card("Lena Ortiz", 40), bio: "Lena paints murals." }, card("Mei Chen", 41)]);
       expect(screen.queryByRole("dialog")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Lena Ortiz" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Lena Ortiz/ }));
       const dialog = screen.getByRole("dialog", { name: "Lena Ortiz, member profile" });
       expect(within(dialog).getByText("Lena paints murals.")).toBeTruthy();
       fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
@@ -869,18 +887,20 @@ describe("/account", () => {
       return selectOptions(document.getElementById(`lexicon-vis-${tab}`)!).map((o) => [o.dataset.value, o.textContent]);
     };
 
-    it("each tab's name is a heading with its button inside, never a heading inside a summary", async () => {
+    it("each point is a card under its own heading, and a question opens in its row, focused, then closes back on its button", async () => {
       renderAccount();
-      await waitFor(() => expect(within(lexicon()).getByRole("heading", { level: 3, name: "Favorites" })).toBeTruthy());
-      const heading = within(lexicon()).getByRole("heading", { level: 3, name: "Favorites" });
-      const button = within(heading).getByRole("button", { name: "Favorites" });
-      expect(button.getAttribute("aria-expanded")).toBe("false");
-      expect(document.getElementById(button.getAttribute("aria-describedby")!)!.textContent).toBe("All members");
-      expect(lexicon().querySelector("summary h3")).toBeNull();
-      fireEvent.click(button);
-      expect(button.getAttribute("aria-expanded")).toBe("true");
-      expect((document.getElementById(button.getAttribute("aria-controls")!) as HTMLDetailsElement).open).toBe(true);
-      expect(document.getElementById("lexicon-vis-favorites")).toBeTruthy();
+      const favorites = within(await screen.findByRole("region", { name: "Favorites" }));
+      expect(favorites.getByRole("heading", { level: 3, name: "Favorites" })).toBeTruthy();
+      expect(favorites.getByText("Any 3 of 7 light it")).toBeTruthy();
+      expect(document.getElementById("lexicon-vis-favorites")!.textContent).toBe("All members");
+      const add = favorites.getByRole("button", { name: /^Add\s*: Book on your nightstand$/ });
+      expect(add.getAttribute("aria-expanded")).toBe("false");
+      expect(document.getElementById("lexicon-book")).toBeNull();
+      fireEvent.click(add);
+      expect(add.getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement).toBe(document.getElementById("lexicon-book"));
+      fireEvent.click(favorites.getByRole("button", { name: /^Close\s*: Book on your nightstand$/ }));
+      expect(document.activeElement).toBe(favorites.getByRole("button", { name: /^Add\s*: Book on your nightstand$/ }));
     });
 
     // Owner's decision, 2026-12-16: "hide Everyone". While public profiles are off it reaches the same people as All members.
@@ -904,9 +924,14 @@ describe("/account", () => {
 
   describe("Your lexicon's save bar (ACC-06, ACC-07)", () => {
     const lexicon = () => document.getElementById("lexicon")!;
-    const field = async (id: string) => { await waitFor(() => expect(document.getElementById(`lexicon-${id}`)).toBeTruthy()); return document.getElementById(`lexicon-${id}`) as HTMLTextAreaElement; };
+    const row = async (id: string) => { await waitFor(() => expect(document.getElementById(`lexicon-row-${id}`)).toBeTruthy()); return document.getElementById(`lexicon-row-${id}`) as HTMLButtonElement; };
+    /** A question's field, its row opened first when it is shut. */
+    const field = async (id: string) => {
+      const button = await row(id);
+      if (button.getAttribute("aria-expanded") === "false") fireEvent.click(button);
+      return document.getElementById(`lexicon-${id}`) as HTMLTextAreaElement;
+    };
     const lexiconBar = () => lexicon().querySelector(".app-savebar") as HTMLElement;
-    const fold = (name: string) => [...lexicon().querySelectorAll(".ui-details--fold")].find((d) => d.querySelector("h3")?.textContent === name)!.querySelector("details")!;
 
     it("floats at the window's foot while she has unsaved changes, like the profile's, and is out of sight otherwise", async () => {
       renderAccount();
@@ -934,55 +959,35 @@ describe("/account", () => {
       expect(screen.getByRole("button", { name: "Discard changes" })).toBeTruthy();
     });
 
-    it("Discard lands focus on the first field she changed, in the page's order", async () => {
+    it("Discard closes the rows and lands focus on the first question she changed, in the page's order", async () => {
       renderAccount();
-      await field("currently");
-      fold("Favorites").open = true;
       fireEvent.change(await field("book"), { target: { value: "Middlemarch" } });
       fireEvent.change(await field("currently"), { target: { value: "launching my spring menu" } });
       const discard = screen.getByRole("button", { name: "Discard lexicon changes" });
       discard.focus();
       fireEvent.click(discard);
-      expect(document.activeElement).toBe(await field("currently"));
+      expect(document.getElementById("lexicon-book")).toBeNull();
+      expect(document.activeElement).toBe(await row("currently"));
       expect((await field("currently")).value).toBe("");
     });
 
-    it("Discard lands on a changed field in an open tab, and on the lexicon's heading when that tab has been folded away", async () => {
-      renderAccount();
-      await field("currently");
-      const favorites = fold("Favorites");
-      favorites.open = true;
-      fireEvent.change(await field("book"), { target: { value: "Middlemarch" } });
-      let discard = screen.getByRole("button", { name: "Discard lexicon changes" });
-      discard.focus();
-      fireEvent.click(discard);
-      expect(document.activeElement).toBe(await field("book"));
-
-      fireEvent.change(await field("book"), { target: { value: "Middlemarch" } });
-      favorites.open = false;
-      discard = screen.getByRole("button", { name: "Discard lexicon changes" });
-      discard.focus();
-      fireEvent.click(discard);
-      expect(document.activeElement).toBe(within(lexicon()).getByRole("heading", { level: 2, name: "Your lexicon" }));
-      expect(document.activeElement).not.toBe(document.body);
-    });
-
-    it("a changed Show on my card lands on its box", async () => {
+    it("a changed Show on my card lands on its question", async () => {
       const { queryClient } = renderAccount();
-      await field("currently");
+      await row("spot");
       // A saved answer, so its box shows.
       act(() => { queryClient.setQueryData(["lexicon", "own", "u1"], (own: Record<string, unknown>) => ({ ...own, answers: { spot: { kind: "name", name: "Kinship Coffee" } } })); });
+      await field("spot");
       await waitFor(() => expect(document.getElementById("lexicon-spot-pick")).toBeTruthy());
       fireEvent.click(document.getElementById("lexicon-spot-pick")!);
       const discard = screen.getByRole("button", { name: "Discard lexicon changes" });
       discard.focus();
       fireEvent.click(discard);
-      expect(document.activeElement).toBe(document.getElementById("lexicon-spot-pick"));
+      expect(document.activeElement).toBe(await row("spot"));
     });
 
     it("Discard after swapping a card pick never lands on a box the reset turns off, even from a click that left focus on the body", async () => {
       const { queryClient } = renderAccount();
-      await field("currently");
+      await row("live_now");
       act(() => {
         queryClient.setQueryData(["lexicon", "own", "u1"], (own: Record<string, unknown>) => ({
           ...own,
@@ -991,17 +996,18 @@ describe("/account", () => {
         }));
       });
       const box = (id: string) => document.getElementById(`lexicon-${id}-pick`) as HTMLInputElement;
+      await field("book");
+      await field("live_now");
       await waitFor(() => expect(box("book")?.checked).toBe(true));
       fireEvent.click(box("book")); // off
       fireEvent.click(box("live_now")); // on: three picks again, so the saved ones come back with live_now's box off
       (document.activeElement as HTMLElement | null)?.blur();
       fireEvent.click(screen.getByRole("button", { name: "Discard lexicon changes" }));
-      expect(box("live_now").disabled).toBe(true);
-      // Its box is off now, so focus goes to its answer, beside it, the first change in the page's order.
-      expect(document.activeElement).toBe(document.getElementById("lexicon-live_now"));
+      // The rows are shut again, so focus goes to the first changed question's own button, in the page's order.
+      expect(document.activeElement).toBe(await row("live_now"));
     });
 
-    it("Save lands on the first changed field too, and says Saved. for a moment", async () => {
+    it("Save lands on the first changed question too, and says Saved. for a moment", async () => {
       renderAccount();
       const currently = await field("currently");
       fireEvent.change(currently, { target: { value: "launching my spring menu" } });
@@ -1011,40 +1017,34 @@ describe("/account", () => {
       save.focus();
       fireEvent.click(save);
       await waitFor(() => expect(within(lexiconBar().parentElement!).getByRole("status").textContent).toBe("Saved."));
-      expect(document.activeElement).toBe(currently);
+      expect(document.activeElement).toBe(await row("currently"));
     });
   });
 
   describe("where you belong", () => {
     const where = () => screen.getByRole("region", { name: "Where you belong" });
 
-    it("sits right under Visibility: her neighborhood's post, nearest stop, where it gathers and who's near", () => {
-      const ev = { id: "e1", title: "Supper Club", description: "", location: "Bar Bolonat", neighborhood: "Astoria", starts_at: "2099-11-09T00:30:00Z", created_at: "" };
-      renderAccount({}, [card("Lena Ortiz", 3)], [ev]);
+    const head = () => screen.getByRole("region", { name: "Rosa Diaz" });
+
+    it("is in the first column of her card's part, with her map; her post, nearest stop and who's near are beside her star", () => {
+      renderAccount({}, [card("Lena Ortiz", 3)]);
       const order = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
-      expect(order.slice(0, 4)).toEqual(["profile", "visibility", "where", "directory-card"]);
-      const text = where().textContent;
-      expect(text).toContain("Queens, New York 11106");
+      expect(order.slice(order.indexOf("directory-card"), order.indexOf("membership"))).toEqual(["directory-card", "words", "where"]);
+      expect(within(where()).getByRole("group", { name: "Map of Astoria" })).toBeTruthy();
+      const text = head().textContent;
+      expect(text).toContain("Astoria · 11106");
       expect(text).toContain("Broadway, N, W trains");
-      expect(text).toContain("Bar Bolonat");
       expect(text).toContain("1 neighbor");
       expect(text).toContain("never your address");
-      expect(within(where()).getByRole("group", { name: "Map of Astoria" })).toBeTruthy();
     });
 
-    it("drops what it doesn't know: a neighborhood with no place has no map or stop; no gathering, no row", () => {
+    it("drops what it doesn't know: a neighborhood with no place has no map, ZIP or stop", () => {
       renderAccount({ neighborhood: "Bayside" }, [], [], false, [[["neighborhoods"], [...NEIGHBORHOOD_SEED, { slug: "bayside", name: "Bayside", color: "#123456", logoUrl: null, active: true }]]]);
-      const text = where().textContent;
-      expect(text).toContain("Bayside");
-      expect(text).not.toMatch(/Nearest stop|Gathers at|°|Queens|Brooklyn/);
+      expect(where().textContent).toContain("Bayside. We don’t have a map of it yet.");
       expect(within(where()).queryByRole("group")).toBeNull();
-      expect(text).toContain("Just you, for now");
-    });
-
-    it("words her post from her own area", () => {
-      renderAccount({ neighborhood: "Greenpoint" });
-      expect(where().textContent).toContain("Brooklyn, New York");
-      expect(where().textContent).not.toContain("Queens");
+      expect(head().textContent).toMatch(/Home postBayside(?! ·)/);
+      expect(head().textContent).not.toMatch(/Nearest stop/);
+      expect(head().textContent).toContain("Just you, for now");
     });
 
     // ACC-08 (owner's decision, 2026-12-16): the picker opens in this card, never the Directory card below it.
@@ -1080,7 +1080,7 @@ describe("/account", () => {
       fireEvent.click(save());
       await waitFor(() => expect(fake.calls).toContainEqual(["saveProfileFn", { neighborhood: "Sunnyside" }]));
       // The card she had open first on the page gets the focus back once Save takes the bar's buttons away.
-      await waitFor(() => expect(document.activeElement).toBe(whereEdit()));
+      await waitFor(() => expect(document.activeElement).toBe(button("Edit directory card")));
       expect(within(where()).queryByRole("combobox")).toBeNull();
     });
 
@@ -1114,16 +1114,18 @@ describe("/account", () => {
   });
 
   describe("navigation", () => {
-    it("carries this week's question right after Your lexicon", async () => {
+    it("carries this week's question among the lexicon's extra pages, there before her answers are read", async () => {
       renderAccount();
       const ids = [...document.querySelectorAll("main section[id]")].map((el) => el.id);
       expect(ids.indexOf("weekly")).toBe(ids.indexOf("lexicon") + 1);
+      expect(document.getElementById("lexicon")!.contains(document.getElementById("weekly"))).toBe(true);
       expect(await screen.findByText("No question this week. A new one comes on Mondays.")).toBeTruthy();
     });
     it("offers Help me write it beside her business description, story and bio only while the server says it is on", async () => {
       renderAccount();
       const lexicon = document.getElementById("lexicon")!;
-      await waitFor(() => expect(lexicon.querySelectorAll(".ui-fold__row").length).toBeGreaterThan(0));
+      const open = async (id: string) => fireEvent.click(await waitFor(() => document.getElementById(`lexicon-row-${id}`) ?? Promise.reject(new Error(id))));
+      await open("what_i_do");
       await waitFor(() => expect(helper.read).toBeGreaterThan(0));
       await act(async () => {});
       expect(within(lexicon).queryByRole("button", { name: /Help me write it/ })).toBeNull();
@@ -1132,20 +1134,15 @@ describe("/account", () => {
       try {
         renderAccount();
         const on = document.getElementById("lexicon")!;
-        const buttons = await within(on).findAllByRole("button", { name: /Help me write it/, hidden: true });
-        expect(buttons.map((b) => b.textContent)).toEqual(["Help me write it: What do you do, in one line?", "Help me write it: How your business started, in 3 sentences"]);
+        for (const id of ["what_i_do", "business_story"]) await open(id);
+        await waitFor(() => expect(within(on).getAllByRole("button", { name: /Help me write it/ })).toHaveLength(2));
+        const buttons = within(on).getAllByRole("button", { name: /Help me write it/ });
+        expect(buttons.map((b) => b.textContent)).toEqual(["Help me write it: How your business started, in 3 sentences", "Help me write it: What do you do, in one line?"]);
         fireEvent.click(button("Edit in your words"));
         expect(await screen.findByRole("button", { name: /Help me write it.*Your bio/, hidden: true })).toBeTruthy();
       } finally {
         helper.state = null;
       }
-    });
-    it("opens each Your lexicon tab from a 44px row", async () => {
-      renderAccount();
-      const lexicon = document.getElementById("lexicon")!;
-      await waitFor(() => expect(lexicon.querySelectorAll(".ui-fold__row").length).toBeGreaterThan(0));
-      // 44px in ui/disclosure.css (tap-targets.test.ts); no other summary a finger has to find.
-      for (const row of lexicon.querySelectorAll("summary:not([hidden])")) expect(row.closest(".ui-details--row, .ui-details--tray")).toBeTruthy();
     });
     it("tabs anchor this page's account cards; sign out sits beside her name", () => {
       renderAccount();
@@ -1154,10 +1151,10 @@ describe("/account", () => {
       for (const name of ["Home", "Members", "Gatherings", "Admin"]) expect(within(nav).queryByRole("link", { name })).toBeNull();
       // Every card on the page, in page order (NAV-02; the directory is members-only, so it is the Directory card).
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Where you belong", "#where"], ["Directory card", "#directory-card"], ["In your words", "#words"],
-        ["Membership", "#membership"], ["Your lexicon", "#lexicon"], ["This week’s question", "#weekly"], ["Your market", "#market"],
-        ["Headshot session", "#headshot"], ["Events", "#events"], ["Members’ calendar", "#calendar-feed"], ["Introductions", "#introductions"],
-        ["Guestbook", "#guestbook"], ["Account settings", "#settings"],
+        ["Profile", "#profile"], ["Visibility", "#visibility"], ["Your lexicon", "#lexicon"], ["This week’s question", "#weekly"],
+        ["Directory card", "#directory-card"], ["In your words", "#words"], ["Where you belong", "#where"], ["Membership", "#membership"],
+        ["Events", "#events"], ["Members’ calendar", "#calendar-feed"], ["Your market", "#market"], ["Headshot session", "#headshot"],
+        ["Guestbook", "#guestbook"], ["Introductions", "#introductions"], ["Account settings", "#settings"],
         // Then her notification settings, a page of their own (TWCN-19).
         ["Notifications", "/account/notifications"],
       ]);
@@ -1208,7 +1205,7 @@ describe("/account", () => {
       ["a member waiting for approval who hasn't applied", { status: "pending", catalogue_number: null }, false, []],
       ["a member waiting for approval who has applied", { status: "pending", catalogue_number: null }, true, []],
       ["a declined account", { status: "declined", catalogue_number: null }, true, ["unlocks"]],
-      // A Business member's messages (#leads, after Account settings) join the menu while the page draws them.
+      // A Business member's messages (#leads, before Account settings) join the menu while the page draws them.
       ["a Business member", { tier: "business" }, false, ["unlocks"], true],
     ] as [string, Partial<Profile>, boolean, string[], boolean?][])("names every part of the page for %s, each one there, in page order", async (_who, over, applied, absent, leads = false) => {
       const profile = { ...base, ...over };
@@ -1223,9 +1220,12 @@ describe("/account", () => {
       // The cards that load on their own (the Lexicon, the market) are drawn once their reads land.
       await waitFor(() => expect(anchors.filter((id) => !document.getElementById(id))).toEqual([]));
       const main = screen.getByRole("main");
-      expect([...main.querySelectorAll("[id]")].map((el) => el.id).filter((id) => anchors.includes(id))).toEqual(anchors);
-      // Every card on the page is in the menu; the Unlocks panel is reached through its rows' anchors.
-      const sections = [...main.querySelectorAll("section[id]")].map((el) => el.id).filter((id) => id !== "youre-in" && id !== "unlocks");
+      const drawn = [...main.querySelectorAll("[id]")].map((el) => el.id).filter((id) => anchors.includes(id));
+      // Before approval the members' cards are rows of one panel, in the order it lists them.
+      if (over.status === "pending") expect([...drawn].sort()).toEqual([...anchors].sort());
+      else expect(drawn).toEqual(anchors);
+      // Every card on the page is in the menu; the Unlocks panel is reached through its rows' anchors, the star's panel through Profile.
+      const sections = [...main.querySelectorAll("section[id]")].map((el) => el.id).filter((id) => !["youre-in", "unlocks", "profile-point"].includes(id));
       expect(sections.filter((id) => !anchors.includes(id))).toEqual([]);
       for (const id of absent) expect(document.getElementById(id)).toBeNull();
       expect(anchors.includes("leads")).toBe(leads);
@@ -1280,41 +1280,49 @@ describe("/account", () => {
       starts_at: "2099-11-09T00:30:00Z", kind: "gathering", ...over,
     });
     const withPlans = (events: unknown[], plans: unknown[]) => renderAccount({}, [], events, false, [[["rsvps", "u1", "plans"], plans]]);
+    /** Her tickets: the week at the top of the page names events too. */
+    const tickets = () => within(document.getElementById("events")!);
+    const ticket = (name: string) => tickets().getByRole("link", { name }).closest("li")!;
 
     it("reads like the event's page: line breaks kept, members-only marked, a call as Online and never its link", () => {
       withPlans([
         ev("e1", { title: "Money talk", description: "Three members.\n\nBring a question.", location: "https://zoom.us/j/5550001111", membersOnly: true }),
         ev("e2", { title: "Supper Club", location: "Bar Bolonat, 611 Hudson St" }),
       ], []);
-      const [call, supper] = screen.getAllByRole("listitem").filter((li) => li.className.includes("air-ticket"));
+      const [call, supper] = [ticket("Money talk"), ticket("Supper Club")];
       expect(within(call).getByText(/Three members\./).className).toContain("whitespace-pre-line");
       expect(within(call).getByText("Members only")).toBeTruthy();
-      expect(call.textContent).toContain("Online · ");
+      expect(within(call).getByText("Online")).toBeTruthy();
       expect(call.innerHTML).not.toContain("zoom.us");
       expect(within(supper).queryByText("Members only")).toBeNull();
-      expect(supper.textContent).toContain("Bar Bolonat · ");
+      expect(within(supper).getByText("Bar Bolonat")).toBeTruthy();
       expect(supper.textContent).not.toContain("611 Hudson");
     });
 
-    it("a seat is an invitation until taken; going is a chip with a quiet way out", async () => {
+    it("a seat is an invitation until taken; going is a stamp and a state, with a quiet way out", async () => {
       withPlans([ev("e1", { title: "Supper Club" })], []);
-      expect(button("Going at Supper Club")).toBeTruthy();
+      expect(button("RSVP to Supper Club")).toBeTruthy();
       // The ticket opens the event's page (Cal's slug, or its uid on a row without one: the page takes either).
-      expect(screen.getByRole("link", { name: "Supper Club" }).getAttribute("href")).toBe("/events/e1");
-      expect(screen.queryByText("You’re going")).toBeNull();
+      expect(tickets().getByRole("link", { name: "Supper Club" }).getAttribute("href")).toBe("/events/e1");
+      expect(tickets().queryByText("You’re going")).toBeNull();
       cleanup();
       withPlans([ev("e1", { title: "Supper Club" })], [{ eventId: "e1", status: "GOING", waitlisted: false }]);
-      expect(screen.getByText("You’re going")).toBeTruthy();
-      expect(screen.queryByRole("button", { name: /save my seat/i })).toBeNull();
+      expect(tickets().getByText("You’re going")).toBeTruthy();
+      expect(tickets().getByText("Going")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^RSVP to/ })).toBeNull();
       fireEvent.click(button("Can’t make it to Supper Club"));
       await waitFor(() => expect(fake.calls[0]).toEqual(["setRsvpFn", { eventId: "e1", going: false }]));
     });
 
-    it("says where and when with one dot between, and none for a neighborhood the event doesn't have", () => {
-      withPlans([ev("e1", { title: "Supper Club", location: "The Library, 1 Main St", neighborhood: null }), ev("e2", { title: "Book Swap", location: null, neighborhood: "Astoria" })], []);
-      const line = (name: string) => screen.getByRole("link", { name }).closest("li")!.querySelector(".air-meta")!.textContent!.replace(/^.*? · /, "");
-      expect(line("Supper Club")).toMatch(/^The Library · \d+:\d\d [AP]M$/);
-      expect(line("Book Swap")).toMatch(/^Astoria · \d+:\d\d [AP]M$/);
+    it("says where and when on a line each: the place, then its hours; the neighborhood sits by the date", () => {
+      withPlans([
+        ev("e1", { title: "Supper Club", location: "The Library, 1 Main St", neighborhood: null, ends_at: "2099-11-09T02:30:00Z" }),
+        ev("e2", { title: "Book Swap", location: null, neighborhood: "Astoria" }),
+      ], []);
+      const lines = (name: string) => within(ticket(name)).getAllByRole("listitem").map((li) => li.textContent);
+      expect(lines("Supper Club")).toEqual(["The Library", "7:30 PM – 9:30 PM"]);
+      expect(lines("Book Swap")).toEqual(["7:30 PM"]);
+      expect(ticket("Book Swap").querySelector(".air-ticket__date")!.textContent).toContain("Astoria");
     });
 
     it("an event whose RSVPs are elsewhere leads there, and takes no answer here", () => {
@@ -1322,10 +1330,10 @@ describe("/account", () => {
       const link = screen.getByRole("link", { name: /^RSVP on Luma/ });
       expect(link.getAttribute("href")).toBe("https://luma.com/abc");
       expect(link.getAttribute("rel")).toBe("noopener noreferrer");
-      expect(screen.queryByRole("button", { name: /^Going at|waitlist/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^RSVP to|waitlist/ })).toBeNull();
     });
 
-    it("shows her real answer on each event, her plans first, then what's coming up", () => {
+    it("shows her real answer on each event, soonest first", () => {
       withPlans(
         [ev("open"), ev("going"), ev("maybe"), ev("waiting", { full: true }), ev("full", { full: true }), ev("maybe-full", { full: true })],
         [
@@ -1334,30 +1342,29 @@ describe("/account", () => {
         ],
       );
       const events = within(document.getElementById("events")!);
-      const titles = (name: string) => within(events.getByRole("list", { name })).getAllByRole("heading").map((h) => h.textContent);
-      expect(events.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Your plans", "Coming up"]);
-      expect(titles("Your plans")).toEqual(["Event going", "Event maybe", "Event waiting", "Event maybe-full"]);
-      expect(titles("Coming up")).toEqual(["Event open", "Event full"]);
-      expect(events.getAllByRole("heading", { level: 4 })).toHaveLength(6);
+      expect(events.getByRole("heading", { level: 3 }).textContent).toBe("Upcoming · 6 events");
+      expect(events.getAllByRole("heading", { level: 4 }).map((h) => h.textContent)).toEqual(["open", "going", "maybe", "waiting", "full", "maybe-full"].map((id) => `Event ${id}`));
       const row = (id: string) => within(events.getByRole("link", { name: `Event ${id}` }).closest("li")!);
       expect(row("going").getByText("You’re going")).toBeTruthy();
       expect(row("maybe").getByText("Maybe")).toBeTruthy();
-      expect(row("maybe").getByRole("button", { name: "Going at Event maybe" })).toBeTruthy();
+      expect(row("maybe").getByRole("button", { name: "RSVP to Event maybe" })).toBeTruthy();
       expect(row("maybe").getByRole("button", { name: "Can’t make it to Event maybe" })).toBeTruthy();
       expect(row("maybe-full").getByRole("button", { name: "Join the waitlist for Event maybe-full" })).toBeTruthy();
       expect(row("waiting").getByText("On the waitlist")).toBeTruthy();
       expect(row("waiting").queryByRole("button", { name: /join the waitlist/i })).toBeNull();
       expect(row("waiting").getByRole("button", { name: "Leave the waitlist for Event waiting" })).toBeTruthy();
       expect(row("full").getByRole("button", { name: "Full · Join the waitlist for Event full" })).toBeTruthy();
-      expect(row("open").getByRole("button", { name: "Going at Event open" })).toBeTruthy();
+      expect(row("open").getByRole("button", { name: "RSVP to Event open" })).toBeTruthy();
     });
 
-    it("with no answers yet, the events stand alone, without a plans heading, each title one level under the card's", () => {
-      withPlans([ev("e1")], []);
-      const events = within(document.getElementById("events")!);
-      expect(events.queryByRole("heading", { name: /Your plans|Coming up/ })).toBeNull();
-      expect(events.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Event e1"]);
-      expect(events.queryByRole("heading", { level: 4 })).toBeNull();
+    it("shows six, and the rest she hasn't answered on request, landing on the first it brought", async () => {
+      withPlans(Array.from({ length: 9 }, (_, i) => ev(`e${i + 1}`)), [{ eventId: "e8", status: "GOING", waitlisted: false }]);
+      const titles = () => tickets().getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
+      expect(titles()).toEqual([1, 2, 3, 4, 5, 6, 8].map((n) => `Event e${n}`));
+      fireEvent.click(tickets().getByRole("button", { name: "Show all 9 events" }));
+      expect(titles()).toHaveLength(9);
+      expect(tickets().queryByRole("button", { name: /^Show all/ })).toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(tickets().getByRole("link", { name: "Event e7" })));
     });
 
     it("joins and leaves a full event's waitlist as herself, then refreshes her answers and the events", async () => {
@@ -1383,9 +1390,9 @@ describe("/account", () => {
 
     it("a full event offers its waitlist, not a seat it can't take", () => {
       withPlans([ev("e1", { slug: "supper-club", full: true, title: "Supper Club" })], []);
-      expect(screen.queryByRole("button", { name: /save my seat/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /^RSVP to/ })).toBeNull();
       expect(button("Full · Join the waitlist for Supper Club")).toBeTruthy();
-      expect(screen.getByRole("link", { name: "Supper Club" }).getAttribute("href")).toBe("/events/supper-club");
+      expect(tickets().getByRole("link", { name: "Supper Club" }).getAttribute("href")).toBe("/events/supper-club");
     });
 
     it("a ticketed event offers no seat or waitlist, only that tickets open soon; an earlier Maybe keeps its way out (SYE-54)", () => {
@@ -1393,21 +1400,21 @@ describe("/account", () => {
         ev("t1", { title: "Panel", ticketed: true, full: true }), ev("t2", { title: "Talk", ticketed: true }),
         ev("t3", { title: "Gala", ticketed: true, rsvp: { place: "luma", url: "https://luma.com/abc", lumaId: "evt-Ab12" } }),
       ], [{ eventId: "t2", status: "MAYBE", waitlisted: false }]);
-      const row = (name: string) => within(screen.getByRole("link", { name }).closest("li")!);
+      const row = (name: string) => within(ticket(name));
       expect(row("Panel").getByText("Tickets open soon")).toBeTruthy();
       // An outside RSVP set on a ticketed event is no way in either.
       expect(row("Gala").getByText("Tickets open soon")).toBeTruthy();
       expect(row("Gala").queryAllByRole("link").map((l) => l.getAttribute("href"))).not.toContain("https://luma.com/abc");
       expect(row("Panel").queryByRole("button")).toBeNull();
-      expect(row("Talk").queryByRole("button", { name: /Going|waitlist/i })).toBeNull();
+      expect(row("Talk").queryByRole("button", { name: /RSVP|waitlist/i })).toBeNull();
       expect(row("Talk").getByRole("button", { name: /can.t make it/i })).toBeTruthy();
     });
 
     it("an event paid at the door offers a seat and names what it costs (SYE-69)", () => {
       withPlans([ev("d1", { title: "Christmas", atDoor: { memberPrice: "$15" } }), ev("d2", { title: "Swap", atDoor: { memberPrice: null } })], []);
-      const row = (name: string) => within(screen.getByRole("link", { name }).closest("li")!);
+      const row = (name: string) => within(ticket(name));
       expect(row("Christmas").getByText("Member price $15 · pay at the door")).toBeTruthy();
-      expect(row("Christmas").getByRole("button", { name: /Going/ })).toBeTruthy();
+      expect(row("Christmas").getByRole("button", { name: /^RSVP/ })).toBeTruthy();
       expect(row("Christmas").queryByText("Tickets open soon")).toBeNull();
       expect(row("Swap").getByText("Pay at the door")).toBeTruthy();
     });
@@ -1416,8 +1423,8 @@ describe("/account", () => {
       setTz("Asia/Tokyo");
       const ev = { id: "e1", title: "Supper Club", description: "", location: "Bar", neighborhood: "Astoria", starts_at: "2026-11-09T00:30:00Z", created_at: "" };
       renderAccount({}, [], [ev]);
-      const item = screen.getByText("Supper Club").closest("li") as HTMLElement;
-      expect(item.textContent).toMatch(/Nov\s*8/);
+      const item = ticket("Supper Club");
+      expect(item.textContent).toMatch(/^8Nov · Sun/);
       expect(item.textContent).toMatch(/7:30 PM/);
     });
 
@@ -1425,15 +1432,12 @@ describe("/account", () => {
       setTz("America/Los_Angeles");
       vi.useFakeTimers({ now: new Date("2026-11-09T03:00:00Z"), toFake: ["Date"] });
       renderAccount();
-      fireEvent.click(button("Add preferred date"));
-      expect(document.activeElement).toBe(screen.getByLabelText(/preferred date/i));
-      expect(screen.getByLabelText(/preferred date/i).getAttribute("min")).toBe("2026-11-08");
+      expect(screen.getByLabelText("Date").getAttribute("min")).toBe("2026-11-08");
     });
 
     it("requests a headshot session through the existing booking call", async () => {
       renderAccount();
-      fireEvent.click(button("Add preferred date"));
-      fireEvent.change(screen.getByLabelText(/preferred date/i), { target: { value: "2099-12-03" } });
+      fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2099-12-03" } });
       chooseValue(screen.getByLabelText(/time of day/i), "Evening");
       fireEvent.change(screen.getByLabelText(/^notes/i), { target: { value: "Bringing cakes" } });
       fake.results = [{ id: "b1", user_id: "u1", preferred_date: "2099-12-03", preferred_time: "Evening", notes: "Bringing cakes", status: "requested", created_at: "" }];
@@ -1450,8 +1454,7 @@ describe("/account", () => {
       vi.stubGlobal("location", { ...window.location, assign });
       renderAccount(undefined, [], [], false, [[["booking", "u1", "payment"], { cents: 2000, confirming: false }]]);
       expect(screen.getByText(/write to info@thewomenscollective\.club/i)).toBeTruthy();
-      fireEvent.click(button("Add preferred date"));
-      fireEvent.change(screen.getByLabelText(/preferred date/i), { target: { value: "2099-12-03" } });
+      fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2099-12-03" } });
       fake.results = [{ url: "https://checkout.stripe.test/c/1" }];
       fireEvent.click(button(/pay \$20 and request/i));
       await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.stripe.test/c/1"));
@@ -1579,7 +1582,6 @@ describe("/account", () => {
       const ask = words().getByText(/^No one named yet\./);
       for (const empty of [bio, ask]) {
         expect(empty.closest(".air-val--empty")).toBeTruthy();
-        expect(empty.closest(".air-ruled, .air-ruled-serif")).toBeNull();
       }
       fireEvent.click(button("Add bio"));
       expect(document.activeElement).toBe(screen.getByLabelText(/^bio/i));
@@ -1589,10 +1591,10 @@ describe("/account", () => {
       expect(document.activeElement).toBe(screen.getByLabelText(/^looking to meet/i));
     });
 
-    it("her words, once written, are set large as before", () => {
+    it("her words, once written, are the line's value, with no Add beside them", () => {
       renderAccount({ bio: "I bake.", looking_for: "Cafe owners" });
-      expect(words().getByText("I bake.").classList.contains("air-ruled-serif")).toBe(true);
-      expect(words().getByText("Cafe owners").classList.contains("air-ruled")).toBe(true);
+      expect(words().getByText("I bake.").closest(".air-val--empty")).toBeNull();
+      expect(words().getByText("Cafe owners").closest(".air-val--empty")).toBeNull();
       expect(screen.queryByRole("button", { name: /add bio|add looking/i })).toBeNull();
     });
   });
@@ -1609,20 +1611,19 @@ describe("/account", () => {
       expect(card.id).toBe("directory-card");
       expect(window.location.hash).toBe("#directory-card");
       expect(scrolled.mock.contexts[0]).toBe(card);
-      expect(document.activeElement).toBe(within(card).getByRole("heading", { level: 2 }));
+      expect(document.activeElement).toBe(within(card).getByRole("heading", { level: 3 }));
     });
   });
 
   describe("account settings (A3)", () => {
     const settings = () => within(screen.getByRole("region", { name: "Account settings" }));
 
-    it("keeps each label near its action and the delete step's lines short (ACC-12)", () => {
+    it("shows how she signs in as steps, each with what she can change, and what each is for", () => {
       renderAccount();
-      const rows = screen.getByRole("region", { name: "Account settings" }).querySelector(".air-rule")!;
-      expect(rows.className).toMatch(/\bmax-w-3xl\b/);
-      expect(within(rows as HTMLElement).getByText("Password")).toBeTruthy();
+      expect(settings().getByText("Your sign-in · 2 of 2 steps set")).toBeTruthy();
+      expect(settings().getAllByRole("listitem").map((li) => li.querySelector("h3")!.textContent)).toEqual(["rosa@example.test", "Password set"]);
       fireEvent.click(settings().getByRole("button", { name: "Delete my account" }));
-      for (const p of within(rows as HTMLElement).getByRole("form", { name: "Delete your account?" }).querySelectorAll("p")) expect(p.className).toMatch(/\bmax-w-\[58ch\]/);
+      for (const p of settings().getByRole("form", { name: "Delete your account?" }).querySelectorAll("p")) expect(p.className).toMatch(/\bmax-w-\[58ch\]/);
       fireEvent.click(settings().getByRole("button", { name: "Cancel" }));
       expect(settings().getByRole("button", { name: "Delete my account" })).toBeTruthy();
     });
@@ -1630,16 +1631,18 @@ describe("/account", () => {
     it("tells an admin without two-step why admin pages sent her here (ADM-2)", async () => {
       const admin = (secondFactor?: string) => [["viewer"], { signedIn: true, member: true, admin: false, ...(secondFactor ? { secondFactor } : {}) }] as [unknown[], unknown];
       const { unmount } = renderAccount({}, [], [], false, [admin("set-up")]);
-      // Once, under her head, with the way to the card that holds the steps (owner's request, 2026-12-19).
-      expect(screen.getAllByText("Admin pages need two-step sign-in. Set it up below.")).toHaveLength(1);
-      expect(screen.getByRole("link", { name: "Go to Account settings" }).getAttribute("href")).toBe("#settings");
-      expect(await settings().findByRole("button", { name: "Set up" })).toBeTruthy();
+      // Once, as today's one thing to do in her week, with the way to the step itself (owner's design, 2026-12-19).
+      const week = () => within(document.querySelector<HTMLElement>(".me-week")!);
+      expect(week().getByText("Set up two-step sign-in for admin pages.", { selector: "p" })).toBeTruthy();
+      expect(week().getByRole("link", { name: /^Set up/ }).getAttribute("href")).toBe("#settings");
+      expect(settings().getByText("Your sign-in · 2 of 3 steps set")).toBeTruthy();
+      expect(await settings().findByRole("button", { name: "Set up two-step sign-in" })).toBeTruthy();
       unmount();
       const again = renderAccount({}, [], [], false, [admin("sign-in-again")]);
-      expect(screen.getAllByText("Admin pages need a sign-in with your password and the code we email you. Sign in again below.")).toHaveLength(1);
+      expect(week().getByText(/^Sign in again/, { selector: "p" })).toBeTruthy();
       again.unmount();
       renderAccount();
-      expect(screen.queryByText(/Admin pages need/)).toBeNull();
+      expect(week().queryByText(/admin pages/i)).toBeNull();
     });
 
     describe("arriving at #settings (ADM-2)", () => {
@@ -1709,7 +1712,7 @@ describe("/account", () => {
     it("a Google-only account is told she signs in with Google, with no password form", async () => {
       auth.listAccounts.mockResolvedValue({ data: [{ providerId: "google" }], error: null });
       renderAccount();
-      expect(await settings().findByText("You sign in with Google")).toBeTruthy();
+      expect(await settings().findByText(/^You sign in with Google/)).toBeTruthy();
       expect(settings().queryByRole("button", { name: "Change password" })).toBeNull();
     });
   });

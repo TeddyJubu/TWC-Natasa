@@ -50,7 +50,7 @@ const event = (id: string, title: string, days: number, more: Partial<EventRow> 
 
 /** Upcoming events, one of each kind the Events card answers differently. */
 export const accountEvents: EventRow[] = [
-  event("supper", "Neighbors’ Supper", 3, { description: "A long table, a pot of soup and twelve chairs. Bring a dish if you like." }),
+  event("supper", "Neighbors’ Supper", 3, { ends_at: at(3, 21), description: "A long table, a pot of soup and twelve chairs. Bring a dish if you like." }),
   event("studio", "Open Studio Night", 6, { location: "Moreau Studio", full: true }),
   event("pricing", "Pricing Your Work, a workshop", 9, { neighborhood: "Greenpoint", location: "", mode: "online" as EventRow["mode"] }),
   event("market", "Winter Makers’ Market", 12, { ticketed: true, location: "The Hall on 31st" }),
@@ -162,6 +162,7 @@ export const accountSeeds: Seed[] = [
   [["billing", "acct-full"], billingOn],
   [["billing", "acct-fresh"], { ...billingOn, enabled: false }],
   [["intros", "acct-full", "Astoria"], []],
+  [["market", "own", "acct-full"], { items: [], visibility: "members", limit: 6, offers: false }],
   [["notifications", "prefs"], notificationsView],
   [["notifications", "push"], pushOff],
   ...((Object.keys(guestViews) as (keyof typeof guestViews)[]).map((k) => [["guest-invites", "event", `acct-${k}`], guestViews[k]] as const)),

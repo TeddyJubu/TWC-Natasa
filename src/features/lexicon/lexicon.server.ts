@@ -27,7 +27,7 @@ import {
 
 type Row = {
   id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; bio: string;
-  looking_for: string; website: string; specialty: string; avatar_path: string | null; business_logo_url: string | null; status: string;
+  looking_for: string; website: string; specialty: string; avatar_path: string | null; business_logo_url: string | null; cover_path: string | null; status: string;
   directory_visible: number; catalogue_number: number | null; member_since: string | null;
   tier: Tier; founding: number; ambassador: number; currently: string; card_prompts: string;
 };
@@ -310,6 +310,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
     card: cardOf(owner, reader),
     own,
     ...(row.member_since && { memberSince: row.member_since }),
+    ...(full(row) && row.cover_path && { cover: mediaUrl("avatars", row.cover_path) }),
     ...(row.bio.trim() && { bio: row.bio.trim() }),
     ...(row.website.trim() && { website: row.website.trim() }),
     ...(socials.length > 0 && { socials }),

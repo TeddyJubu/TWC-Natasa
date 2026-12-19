@@ -6,7 +6,7 @@ import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { safeHref } from "@/index";
-import { ButtonAnchor, ButtonLink, Loading, LoadError, Popover, PopoverPanel, PopoverTrigger, TextLink } from "@/ui";
+import { ButtonAnchor, ButtonLink, Img, Loading, LoadError, Popover, PopoverPanel, PopoverTrigger, TextLink } from "@/ui";
 import { conName } from "./constellations";
 import { BusinessLogo, CornerStickers, FullStar, Polaroid } from "./LexiconCard";
 import type { BadgeId } from "@/features/badges/rules";
@@ -154,6 +154,7 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction,
 
   return (
     <div data-con={card.constellation}>
+      {profile.cover && <div className="lex-banner"><Img src={profile.cover} alt="" fetchPriority="high" /></div>}
       <section className="lex-sheet lex-cover" aria-labelledby={nameId}>
         <p className="lex-tab">{card.constellation && <span>{conName(card.constellation)}</span>}{card.ambassador && <b>Ambassador</b>}<span className="lex-tab-no">Star #{card.catalogueNumber}</span></p>
         <div className="relative">

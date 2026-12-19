@@ -11,7 +11,7 @@ import { LockedWording } from "@/features/membership/LockedWording";
 import { VISIBILITIES, VISIBILITY_LABELS, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import { KIND_LABELS, MARKET_KINDS, MARKET_LIMITS, type MarketItemInput, type MarketItemView, type MarketKind } from "./market";
 import { ownMarketQuery, useDeleteMarketItem, useSaveMarketItem, useSetMarketVisibility } from "./queries";
-import { Button, Empty, Field, FormAlert, Input, LineField, QueryGate, Section, Select, Textarea } from "@/ui";
+import { Button, Field, FormAlert, Input, LineField, QueryGate, Section, Select, Textarea } from "@/ui";
 
 const seenBy = (v: Visibility) => (v === "everyone" ? "Everyone (members, for now)" : VISIBILITY_LABELS[v]);
 const EMPTY: MarketItemInput = { kind: "sell", title: "", details: "", price: "", endsOn: "" };
@@ -30,10 +30,10 @@ export function MarketSection({ userId, adminOnly = false, adminTier, locked }: 
   const subtitle = unshown ? "Things to sell, swap or give away, and offers. Your profile is on the Guest tier, which shows no market, so only you see them."
     : adminOnly ? "Things to sell, swap or give away, and offers. This account isn’t in the directory, so only you see them."
     : "Things to sell, swap or give away, and offers just for members. It shows as My market on your profile.";
-  if (locked) return <Section id="market" title="Your market" subtitle={subtitle}>{locked}</Section>;
+  if (locked) return <Section id="market" look="card" icon="tag" title="Your market" subtitle={subtitle}>{locked}</Section>;
   return (
-    <Section id="market" rule title="Your market" subtitle={subtitle}>
-      <div className="pt-5">
+    <Section id="market" look="card" icon="tag" eyebrow={own.data && own.data.limit > 0 ? `${own.data.items.length} of ${own.data.limit} listings` : "Sell, swap, give"} title="Your market" subtitle={subtitle}>
+      <div className="me-fill">
         <QueryGate query={own} what="your market" problem={own.isError ? errorMessage(own.error) : undefined}>
           {(m) => <Market userId={userId} items={m.items} visibility={m.visibility} limit={m.limit} offers={m.offers} onlyHers={adminOnly || unshown} adminTier={adminTier} />}
         </QueryGate>
@@ -65,7 +65,7 @@ function Market({ userId, items, visibility, limit, offers, onlyHers, adminTier 
   const edit = (key: string, start: MarketItemInput) => { returnTo.current = `${visId}-${key}`; setEditing(start); };
   if (limit === 0) {
     return (
-      <div className="grid gap-1 pt-5 text-sm text-app-muted">
+      <div className="grid gap-1 text-sm text-app-muted">
         {adminTier ? <p>The Guest tier has no market.</p> : <p><LockedWording text={lockedWording("member", "marketSell")} /></p>}
         <p>Your listings stay saved but nobody sees them.</p>
       </div>
@@ -77,7 +77,7 @@ function Market({ userId, items, visibility, limit, offers, onlyHers, adminTier 
     remove.mutate(item.id);
   }
   return (
-    <div className="flex flex-col gap-5">
+    <div className="me-fill flex flex-col gap-4">
       {!onlyHers && <Field id={visId} label="Who sees My market" className="max-w-sm"
         hint={offerNote ?? (offers ? "Member offers are for members only, whoever sees the rest." : <LockedWording text={lockedWording("member", "marketOffers")} />)}>
         <Select compact value={visibility} disabled={setVisibility.isPending}
@@ -106,13 +106,14 @@ function Market({ userId, items, visibility, limit, offers, onlyHers, adminTier 
             </li>
           ))}
         </ul>
-      ) : !editing && <Empty icon={null}>{onlyHers ? "No listings yet." : "Your market is empty. Add something to sell, swap or give away, or an offer for members."}</Empty>}
+      ) : !editing && <p className="me-quiet">{onlyHers ? "No listings yet." : "Your market is empty. Add something to sell, swap or give away, or an offer for members."}</p>}
       {remove.isError && <FormAlert>{errorMessage(remove.error)}</FormAlert>}
+      {!onlyHers && !editing && <p className="me-end">No payments go through the site: members reach you through your profile.</p>}
       {editing ? <ItemForm userId={userId} start={editing} offers={offers} offerNote={offerNote} onDone={() => setEditing(null)} />
         : items.length < limit
           ? <div><Button size="compact" data-return={`${visId}-add`} onClick={() => edit("add", EMPTY)}>Add a listing</Button></div>
           : <p className="text-sm text-app-muted" data-return={`${visId}-add`} tabIndex={-1}>You have {limit} listings, the most you can keep. Remove one to add another.</p>}
-      <p className="text-xs text-app-muted">{items.length} of {limit} listings.{!onlyHers && " No payments go through the site: members reach you through your profile."}</p>
+
     </div>
   );
 }

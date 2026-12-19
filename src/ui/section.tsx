@@ -10,18 +10,23 @@ import { TextButton } from "./link";
 /**
  * A section under a hairline ink rule: a serif title with its line and its action, then the body. `rows` puts the
  * children (or a list's items) on hairlines under a second rule; `rule` draws that rule alone. `side` is the tighter one
- * of a side column. `id` makes it a link's target; `span` is its width in /account's two-column grid.
+ * of a side column. `id` makes it a link's target.
+ * `look` is for a section that is one of several under a `Chapter`, its title an h3: `part` has no rule of its own,
+ * `card` is a white card with an ink edge, `stone` a stone one. They take an `eyebrow` over the title and, the cards, an
+ * `icon` at the end of its line.
  */
-export function Section({ id, title, subtitle, action, span, rule, rows, side, className, children }: {
-  id?: string; title: string; subtitle?: React.ReactNode; action?: React.ReactNode; span?: 5 | 7;
-  rule?: boolean; rows?: boolean; side?: boolean; className?: string; children: React.ReactNode;
+export function Section({ id, title, subtitle, action, eyebrow, icon, look, rule, rows, side, className, children }: {
+  id?: string; title: string; subtitle?: React.ReactNode; action?: React.ReactNode; eyebrow?: React.ReactNode; icon?: IconName; look?: "part" | "card" | "stone";
+  rule?: boolean; rows?: boolean; side?: boolean; className?: string; children?: React.ReactNode;
 }) {
   const headingId = React.useId();
+  const Title = look ? "h3" : "h2";
   return (
-    <section id={id} aria-labelledby={headingId} className={cn("air-card", span && `air-span-${span}`, side && "air-card--side", className)}>
+    <section id={id} aria-labelledby={headingId} className={cn("air-card", look && `air-card--${look}`, side && "air-card--side", className)}>
+      {(eyebrow || icon) && <p className="air-card__eye"><span>{eyebrow}</span>{icon && <Icon name={icon} />}</p>}
       <header className={cn("air-ch", (rule || rows) && "air-ch--ruled")}>
         <div className="min-w-0">
-          <h2 id={headingId}>{title}</h2>
+          <Title id={headingId}>{title}</Title>
           {subtitle && <p className="air-sub">{subtitle}</p>}
         </div>
         {action}
@@ -31,6 +36,30 @@ export function Section({ id, title, subtitle, action, span, rule, rows, side, c
     </section>
   );
 }
+
+/**
+ * A part of a long page that holds several sections: an ink rule, an eyebrow in mono capitals, a large serif title and,
+ * across from it, a line on what is here. `label` names it where its title doesn't say what the page's menu calls it.
+ */
+export function Chapter({ id, label, eyebrow, title, lede, className, children }: {
+  id?: string; label?: string; eyebrow: string; title: string; lede?: React.ReactNode; className?: string; children: React.ReactNode;
+}) {
+  const headingId = React.useId();
+  return (
+    <section id={id} aria-label={label} aria-labelledby={label ? undefined : headingId} className={cn("ui-chapter", className)}>
+      <header className="ui-chapter__head">
+        <div><p className="ui-eyebrow">{eyebrow}</p><h2 id={headingId}>{title}</h2></div>
+        {lede && <p className="ui-chapter__lede">{lede}</p>}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+/** A small mono heading with a hairline running on to the edge, over a row of cards. */
+export const RuledHeading = ({ as: Tag = "h3", id, children }: { as?: "h2" | "h3" | "h4"; id?: string; children: React.ReactNode }) => (
+  <Tag id={id} className="ui-ruled"><span>{children}</span></Tag>
+);
 
 /** "Edit" in a section's head, "Done editing" while its fields are open. It names its section to a screen reader, and only
  *  closes the fields: the page's save bar saves. */

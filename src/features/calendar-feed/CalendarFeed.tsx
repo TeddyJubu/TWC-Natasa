@@ -30,8 +30,8 @@ export function CalendarFeed({ userId }: { userId: string }) {
   };
 
   return (
-    <div className="flex flex-col gap-4 text-[14px]/[1.55] text-ink">
-      <p className="max-w-[68ch]">
+    <div className="cal-feed">
+      <p>
         Public and members-only events, kept up to date as your app refreshes. <strong>Anyone with this link can see members’ events</strong>,
         so keep it to yourself. Google may take up to a day to show a change; Apple and Outlook usually check more often.
       </p>
@@ -58,7 +58,7 @@ export function CalendarFeed({ userId }: { userId: string }) {
         </p>
       ) : null}
       {state.isSuccess && (
-        <div className="flex flex-wrap gap-3">
+        <div className="cal-feed__acts">
           {!on && !url ? (
             <Button busy={mint.isPending} busyLabel="Making your link…" disabled={off.isPending} onClick={() => void renew()}>
               Subscribe to the members’ calendar
