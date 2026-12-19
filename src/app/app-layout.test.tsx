@@ -329,9 +329,10 @@ describe("bare chrome", () => {
     expect(bare).toBe(render(<AppFooter />).container.innerHTML); // the stubbed Link draws a plain <a href>
     const src = readFileSync(resolve(process.cwd(), "src/app/layout/AppLayout.tsx"), "utf8");
     const footer = src.slice(src.indexOf("export function AppFooter"));
-    // The router's own: the site's pages once the PIN is off, and the constellations' /join, which the PIN leaves open.
+    // The router's own only once the PIN is off: the site's pages, and each constellation's application.
     expect(footer.match(/<Link/g)).toHaveLength(2);
-    expect(footer).toContain(CONSTELLATION_LINK);
+    expect(footer).toMatch(/\(plain\s*\? <a key=\{short\} href=\{`\/join\?area=\$\{areaOf\(short\)\}`\}>/);
+    expect(footer).toContain(`: ${CONSTELLATION_LINK}`);
     expect(footer).toContain("plain ? <a key={to} href={to}>{label}</a> : <Link");
     expect(footer).toContain("const plain = bare && previewOn();");
   });

@@ -204,9 +204,11 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
         </div>
         <div className="twc-footer__cons">
           <p className="twc-footer__label">Constellations</p>
-          {/* Each opens its own application. Always the router's link, like the Join pill: /join is open past the PIN. */}
+          {/* Each opens its own application, loading from the server while the PIN is on, like the footer's other links. */}
           <nav aria-label="Join a constellation">
-            {CONSTELLATIONS.map(({ short, full }) => <Link key={short} to="/join" search={{ area: areaOf(short) }}><span>{full}</span></Link>)}
+            {CONSTELLATIONS.map(({ short, full }) => (plain
+              ? <a key={short} href={`/join?area=${areaOf(short)}`}><span>{full}</span></a>
+              : <Link key={short} to="/join" search={{ area: areaOf(short) }}><span>{full}</span></Link>))}
           </nav>
         </div>
         <div className="twc-footer__pages">

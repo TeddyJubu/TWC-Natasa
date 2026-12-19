@@ -567,7 +567,7 @@ describe("/feed", () => {
     expect(screen.getByText(words)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Go to Account settings" }).getAttribute("href")).toBe("/account#settings");
     expect(screen.queryByText(/welcomed in|application/i)).toBeNull();
-    expect(document.querySelector("a[href^='/join']")).toBeNull();
+    expect(screen.getByRole("main").querySelector("a[href^='/join']")).toBeNull(); // the page's own words; the footer is every page's
     expect(screen.queryAllByRole("article")).toEqual([]);
   });
 
