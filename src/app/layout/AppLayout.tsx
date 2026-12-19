@@ -218,7 +218,7 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
         <div className="twc-footer__ig">
           <p className="twc-footer__label">Instagram</p>
           <nav aria-label="Instagram">
-            {INSTAGRAM.map((ig) => <a key={ig.href} href={ig.href} target="_blank" rel="noopener noreferrer" aria-label={`Instagram: ${ig.label}`}><Icon name="instagram" />{ig.label}</a>)}
+            {INSTAGRAM.map((ig) => <a key={ig.href} href={ig.href} target="_blank" rel="noopener noreferrer" aria-label={`Instagram: ${ig.label}`}><Icon name="instagram" look="brand" />{ig.label}</a>)}
           </nav>
         </div>
       </div>

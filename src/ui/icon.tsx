@@ -1,4 +1,5 @@
 // The one icon set: lucide's drawings as strokes on a 24 box, named as lucide names them.
+import * as React from "react";
 import { cn } from "@/index";
 
 const ICONS = {
@@ -86,12 +87,33 @@ const ICONS = {
 export type IconName = keyof typeof ICONS;
 export const ICON_NAMES = Object.keys(ICONS) as IconName[];
 
+/** Instagram's own colours, from its foot up. The yellow is a deep amber: the brand's pale one fades out on white. */
+const INSTAGRAM_COLORS = [[0, "#f7a400"], [0.25, "#f56a1d"], [0.55, "#d62976"], [0.85, "#962fbf"], [1, "#7a35c9"]] as const;
+
+/** A gradient is found by its id across the whole page, so each copy of the icon brings its own. */
+function BrandPath({ d }: { d: string }) {
+  const id = React.useId();
+  return (
+    <>
+      <defs>
+        <radialGradient id={id} gradientUnits="userSpaceOnUse" cx={6} cy={23} r={23}>
+          {INSTAGRAM_COLORS.map(([offset, color]) => <stop key={offset} offset={offset} stopColor={color} />)}
+        </radialGradient>
+      </defs>
+      <path d={d} stroke={`url(#${id})`} />
+    </>
+  );
+}
+
+type IconProps = { weight?: "light"; className?: string } & ({ name: IconName; look?: never } | { name: "instagram"; look: "brand" });
+
 /** Decorative (`aria-hidden`), in the text's colour: the control that holds it says what it does. 16px unless `size-*` or
- *  its container says otherwise. `light` is the thinner stroke the public pages draw theirs with. */
-export function Icon({ name, weight, className }: { name: IconName; weight?: "light"; className?: string }) {
+ *  its container says otherwise. `light` is the thinner stroke the public pages draw theirs with. `look="brand"` draws
+ *  Instagram's in its own gradient, for a white ground. */
+export function Icon({ name, weight, look, className }: IconProps) {
   return (
     <svg aria-hidden width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={weight === "light" ? 1.75 : 2} strokeLinecap="round" strokeLinejoin="round" className={cn("shrink-0", className)}>
-      <path d={ICONS[name]} />
+      {look === "brand" ? <BrandPath d={ICONS[name]} /> : <path d={ICONS[name]} />}
     </svg>
   );
 }

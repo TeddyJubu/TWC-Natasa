@@ -324,9 +324,15 @@ describe("bare chrome", () => {
     expect(links).toEqual(["Constellations", "Directory", "Events", "Leadership", "Membership", "Partner", "Log in", "Join"]);
   });
   it("AppFooter is the site footer, its links loading from the server (a router Link would pass the PIN)", () => {
-    const bare = render(<AppFooter bare />).container.innerHTML;
+    // Each Instagram icon's gradient has an id of its own in every render, so they are compared by their order.
+    const html = (footer: React.ReactElement) => {
+      const { container } = render(footer);
+      const ids = [...container.querySelectorAll("radialGradient")].map((g) => g.id);
+      return ids.reduce((all, id, i) => all.replaceAll(`"${id}"`, `"ig-${i}"`).replaceAll(`url(#${id})`, `url(#ig-${i})`), container.innerHTML);
+    };
+    const bare = html(<AppFooter bare />);
     cleanup();
-    expect(bare).toBe(render(<AppFooter />).container.innerHTML); // the stubbed Link draws a plain <a href>
+    expect(bare).toBe(html(<AppFooter />)); // the stubbed Link draws a plain <a href>
     const src = readFileSync(resolve(process.cwd(), "src/app/layout/AppLayout.tsx"), "utf8");
     const footer = src.slice(src.indexOf("export function AppFooter"));
     // The router's own only once the PIN is off: the site's pages, and each constellation's application.
@@ -393,6 +399,18 @@ describe("AppFooter", () => {
       expect(a.getAttribute("rel")).toBe("noopener noreferrer");
     }
     expect(screen.getByRole("link", { name: "Instagram: North Brooklyn" })).toBe(ig[1]);
+  });
+
+  it("draws the three Instagram icons in Instagram's colours, each from its own gradient", () => {
+    const { container } = render(<AppFooter />);
+    const icons = [...container.querySelectorAll(".twc-footer__ig a svg")];
+    const ids = icons.map((svg) => svg.querySelector("radialGradient")!.id);
+    expect(new Set(ids).size).toBe(3); // one id shared by the three would leave two of them on the first one's gradient
+    expect(icons.map((svg) => svg.querySelector("path")!.getAttribute("stroke"))).toEqual(ids.map((id) => `url(#${id})`));
+    const plain = render(<Icon name="instagram" />).container; // anywhere else it stays in the text's colour
+    expect(plain.querySelector("svg")!.getAttribute("stroke")).toBe("currentColor");
+    expect(plain.querySelector("radialGradient")).toBeNull();
+    expect(plain.querySelector("path")!.hasAttribute("stroke")).toBe(false);
   });
 
   it("names the Google data page for a member, not the admin tool (owner's decision, 2026-12-16, UX audit GLB-03)", () => {
