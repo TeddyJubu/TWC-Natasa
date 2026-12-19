@@ -20,6 +20,7 @@ import { Route as ComponentsRouteImport } from './routes/components'
 import { Route as ConfirmEmailRouteImport } from './routes/confirm-email'
 import { Route as ConstellationsRouteImport } from './routes/constellations'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as DirectoryRouteImport } from './routes/directory'
 import { Route as EventsRouteImport } from './routes/events'
 import { Route as FaqRouteImport } from './routes/faq'
 import { Route as FellowshipRouteImport } from './routes/fellowship'
@@ -47,7 +48,6 @@ import { Route as DotwellKnownSecurityDottxtRouteImport } from './routes/[.]well
 import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/_admin/route'
 import { Route as AuthenticatedAccountRouteImport } from './routes/_authenticated/account'
 import { Route as AuthenticatedCalendarRouteImport } from './routes/_authenticated/calendar'
-import { Route as AuthenticatedDirectoryRouteImport } from './routes/_authenticated/directory'
 import { Route as AuthenticatedFeedRouteImport } from './routes/_authenticated/feed'
 import { Route as AuthenticatedMyArticlesRouteImport } from './routes/_authenticated/my-articles'
 import { Route as AuthenticatedRoomsRouteImport } from './routes/_authenticated/rooms'
@@ -163,6 +163,11 @@ const ConstellationsRoute = ConstellationsRouteImport.update({
 const ContactRoute = ContactRouteImport.update({
   id: '/contact',
   path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DirectoryRoute = DirectoryRouteImport.update({
+  id: '/directory',
+  path: '/directory',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EventsRoute = EventsRouteImport.update({
@@ -298,11 +303,6 @@ const AuthenticatedAccountRoute = AuthenticatedAccountRouteImport.update({
 const AuthenticatedCalendarRoute = AuthenticatedCalendarRouteImport.update({
   id: '/calendar',
   path: '/calendar',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
-const AuthenticatedDirectoryRoute = AuthenticatedDirectoryRouteImport.update({
-  id: '/directory',
-  path: '/directory',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedFeedRoute = AuthenticatedFeedRouteImport.update({
@@ -638,6 +638,7 @@ export interface FileRoutesByFullPath {
   '/confirm-email': typeof ConfirmEmailRoute
   '/constellations': typeof ConstellationsRoute
   '/contact': typeof ContactRoute
+  '/directory': typeof DirectoryRoute
   '/events': typeof EventsRoute
   '/faq': typeof FaqRoute
   '/fellowship': typeof FellowshipRoute
@@ -664,7 +665,6 @@ export interface FileRoutesByFullPath {
   '/.well-known/security.txt': typeof DotwellKnownSecurityDottxtRoute
   '/account': typeof AuthenticatedAccountRoute
   '/calendar': typeof AuthenticatedCalendarRoute
-  '/directory': typeof AuthenticatedDirectoryRoute
   '/feed': typeof AuthenticatedFeedRoute
   '/my-articles': typeof AuthenticatedMyArticlesRoute
   '/rooms': typeof AuthenticatedRoomsRoute
@@ -739,6 +739,7 @@ export interface FileRoutesByTo {
   '/confirm-email': typeof ConfirmEmailRoute
   '/constellations': typeof ConstellationsRoute
   '/contact': typeof ContactRoute
+  '/directory': typeof DirectoryRoute
   '/events': typeof EventsRoute
   '/faq': typeof FaqRoute
   '/fellowship': typeof FellowshipRoute
@@ -765,7 +766,6 @@ export interface FileRoutesByTo {
   '/.well-known/security.txt': typeof DotwellKnownSecurityDottxtRoute
   '/account': typeof AuthenticatedAccountRoute
   '/calendar': typeof AuthenticatedCalendarRoute
-  '/directory': typeof AuthenticatedDirectoryRoute
   '/feed': typeof AuthenticatedFeedRoute
   '/my-articles': typeof AuthenticatedMyArticlesRoute
   '/rooms': typeof AuthenticatedRoomsRoute
@@ -842,6 +842,7 @@ export interface FileRoutesById {
   '/confirm-email': typeof ConfirmEmailRoute
   '/constellations': typeof ConstellationsRoute
   '/contact': typeof ContactRoute
+  '/directory': typeof DirectoryRoute
   '/events': typeof EventsRoute
   '/faq': typeof FaqRoute
   '/fellowship': typeof FellowshipRoute
@@ -869,7 +870,6 @@ export interface FileRoutesById {
   '/.well-known/security.txt': typeof DotwellKnownSecurityDottxtRoute
   '/_authenticated/account': typeof AuthenticatedAccountRoute
   '/_authenticated/calendar': typeof AuthenticatedCalendarRoute
-  '/_authenticated/directory': typeof AuthenticatedDirectoryRoute
   '/_authenticated/feed': typeof AuthenticatedFeedRoute
   '/_authenticated/my-articles': typeof AuthenticatedMyArticlesRoute
   '/_authenticated/rooms': typeof AuthenticatedRoomsRoute
@@ -946,6 +946,7 @@ export interface FileRouteTypes {
     | '/confirm-email'
     | '/constellations'
     | '/contact'
+    | '/directory'
     | '/events'
     | '/faq'
     | '/fellowship'
@@ -972,7 +973,6 @@ export interface FileRouteTypes {
     | '/.well-known/security.txt'
     | '/account'
     | '/calendar'
-    | '/directory'
     | '/feed'
     | '/my-articles'
     | '/rooms'
@@ -1047,6 +1047,7 @@ export interface FileRouteTypes {
     | '/confirm-email'
     | '/constellations'
     | '/contact'
+    | '/directory'
     | '/events'
     | '/faq'
     | '/fellowship'
@@ -1073,7 +1074,6 @@ export interface FileRouteTypes {
     | '/.well-known/security.txt'
     | '/account'
     | '/calendar'
-    | '/directory'
     | '/feed'
     | '/my-articles'
     | '/rooms'
@@ -1149,6 +1149,7 @@ export interface FileRouteTypes {
     | '/confirm-email'
     | '/constellations'
     | '/contact'
+    | '/directory'
     | '/events'
     | '/faq'
     | '/fellowship'
@@ -1176,7 +1177,6 @@ export interface FileRouteTypes {
     | '/.well-known/security.txt'
     | '/_authenticated/account'
     | '/_authenticated/calendar'
-    | '/_authenticated/directory'
     | '/_authenticated/feed'
     | '/_authenticated/my-articles'
     | '/_authenticated/rooms'
@@ -1253,6 +1253,7 @@ export interface RootRouteChildren {
   ConfirmEmailRoute: typeof ConfirmEmailRoute
   ConstellationsRoute: typeof ConstellationsRoute
   ContactRoute: typeof ContactRoute
+  DirectoryRoute: typeof DirectoryRoute
   EventsRoute: typeof EventsRoute
   FaqRoute: typeof FaqRoute
   FellowshipRoute: typeof FellowshipRoute
@@ -1405,6 +1406,13 @@ declare module '@tanstack/react-router' {
       path: '/contact'
       fullPath: '/contact'
       preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/directory': {
+      id: '/directory'
+      path: '/directory'
+      fullPath: '/directory'
+      preLoaderRoute: typeof DirectoryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/events': {
@@ -1594,13 +1602,6 @@ declare module '@tanstack/react-router' {
       path: '/calendar'
       fullPath: '/calendar'
       preLoaderRoute: typeof AuthenticatedCalendarRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/directory': {
-      id: '/_authenticated/directory'
-      path: '/directory'
-      fullPath: '/directory'
-      preLoaderRoute: typeof AuthenticatedDirectoryRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/feed': {
@@ -2075,7 +2076,6 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRouteRoute: typeof AuthenticatedAdminRouteRouteWithChildren
   AuthenticatedAccountRoute: typeof AuthenticatedAccountRoute
   AuthenticatedCalendarRoute: typeof AuthenticatedCalendarRoute
-  AuthenticatedDirectoryRoute: typeof AuthenticatedDirectoryRoute
   AuthenticatedFeedRoute: typeof AuthenticatedFeedRoute
   AuthenticatedMyArticlesRoute: typeof AuthenticatedMyArticlesRoute
   AuthenticatedRoomsRoute: typeof AuthenticatedRoomsRoute
@@ -2088,7 +2088,6 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRouteRoute: AuthenticatedAdminRouteRouteWithChildren,
   AuthenticatedAccountRoute: AuthenticatedAccountRoute,
   AuthenticatedCalendarRoute: AuthenticatedCalendarRoute,
-  AuthenticatedDirectoryRoute: AuthenticatedDirectoryRoute,
   AuthenticatedFeedRoute: AuthenticatedFeedRoute,
   AuthenticatedMyArticlesRoute: AuthenticatedMyArticlesRoute,
   AuthenticatedRoomsRoute: AuthenticatedRoomsRoute,
@@ -2113,6 +2112,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfirmEmailRoute: ConfirmEmailRoute,
   ConstellationsRoute: ConstellationsRoute,
   ContactRoute: ContactRoute,
+  DirectoryRoute: DirectoryRoute,
   EventsRoute: EventsRoute,
   FaqRoute: FaqRoute,
   FellowshipRoute: FellowshipRoute,

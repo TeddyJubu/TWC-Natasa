@@ -73,7 +73,7 @@ export function withSecurityHeaders(response: Response): Response {
 }
 
 // The signed-in pages render client-side only (`_authenticated` is ssr: false), so their own robots meta never
-// reaches a crawler; the header does. Not a robots.txt Disallow, which would hide this header from Google.
+// reaches a crawler; the header does. /directory draws a visitor's page on the server, with the meta and the header both. Not a robots.txt Disallow, which would hide this header from Google.
 // Case-insensitive like the router, so /Account is noindex too (src/app/signed-in-pages.ts).
 export { isSignedInPage };
 

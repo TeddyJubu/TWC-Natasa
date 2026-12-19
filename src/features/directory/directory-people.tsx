@@ -16,13 +16,16 @@ import { conName } from "./constellations";
 import type { LexiconCard as Card } from "./lexicon-shape";
 import { SAY_HI_HREF } from "./lexicon-text";
 
-const Portrait = ({ card, alt = "", eager }: { card: Card; alt?: string; eager?: boolean }) => (
+/** What a person's card shows: a member's whole Lexicon card, or the roster's facts for a visitor (VisitorDirectory). */
+export type Person = Pick<Card, "name" | "role" | "business" | "neighborhood"> & Partial<Pick<Card, "image" | "line" | "constellation" | "tier" | "founder" | "founding" | "featured">>;
+
+const Portrait = ({ card, alt = "", eager }: { card: Pick<Person, "name" | "image">; alt?: string; eager?: boolean }) => (
   <Img src={card.image} alt={alt} loading={eager ? "eager" : "lazy"} decoding="async" fallback={<span className="dcard-mono" aria-hidden>{initials(card.name)}</span>} />
 );
 
 /** The canvas's badges, each from a stored fact: the roster's founder, the admin's founding flag, this week's pick, her tier. */
-function CanvasBadges({ card }: { card: Card }) {
-  const business = tierHas(card.tier, "goldRibbon");
+function CanvasBadges({ card }: { card: Person }) {
+  const business = !!card.tier && tierHas(card.tier, "goldRibbon");
   if (!card.founder && !card.founding && !card.featured && !business) return null;
   return (
     <div className="dcard-badges">
@@ -33,14 +36,15 @@ function CanvasBadges({ card }: { card: Card }) {
   );
 }
 
-const where = (card: Card) => [card.neighborhood, card.constellation && conName(card.constellation)].filter(Boolean).join(" · ");
+const where = (card: Person) => [card.neighborhood, card.constellation && conName(card.constellation)].filter(Boolean).join(" · ");
 
-function Job({ card }: { card: Card }) {
+function Job({ card }: { card: Person }) {
   if (!card.role && !card.business) return null;
   return <p className="dcard-job">{card.role}{card.business && <span>{card.business}</span>}</p>;
 }
 
-export function PersonCard({ card, onOpen }: { card: Card; onOpen: () => void }) {
+/** `children` is what she leads to, at the card's foot: View profile, or a visitor's Log in for more. */
+export function PersonCard({ card, children }: { card: Person; children: React.ReactNode }) {
   return (
     <article className="dcard" aria-label={card.name}>
       <div className="dcard-ph"><Portrait card={card} /></div>
@@ -49,19 +53,19 @@ export function PersonCard({ card, onOpen }: { card: Card; onOpen: () => void })
       <Job card={card} />
       {where(card) && <p className="dcard-where">{where(card)}</p>}
       {card.line && <p className="dcard-line">{card.line}</p>}
-      {/* One control with two places to press: the words, and the portrait (its ::before, twc-app.css). */}
-      <TextButton look="quiet" className="dcard-view" aria-haspopup="dialog" onClick={onOpen}>View profile<span className="sr-only"> of {card.name}</span> <span aria-hidden>→</span></TextButton>
+      {children}
     </article>
   );
 }
 
-/** The closing card (canvas `.dcard-more`): a dashed frame with a plus, and why it is there. */
-export function MoreMembersCard() {
+/** The closing card (canvas `.dcard-more`): a dashed frame with a plus, and why it is there. `children`: a visitor's way to join. */
+export function MoreMembersCard({ children }: { children?: React.ReactNode }) {
   return (
     <div className="dcard">
       <div className="dcard-ph dcard-more-ph" aria-hidden><span>+</span></div>
       <h2>More members joining</h2>
       <p className="dcard-job">Profiles on the way<span>New members are added as they finish their headshots and profiles.</span></p>
+      {children}
     </div>
   );
 }
@@ -82,7 +86,14 @@ export function People({ people, closing, onOpen }: { people: readonly Card[]; /
   return (
     <>
       <ul ref={list} aria-label="Members" className="dir-people">
-        {shown.map((card) => <li key={card.key}><PersonCard card={card} onOpen={() => onOpen(card.key)} /></li>)}
+        {shown.map((card) => (
+          <li key={card.key}>
+            <PersonCard card={card}>
+              {/* One control with two places to press: the words, and the portrait (its ::before, twc-app.css). */}
+              <TextButton look="quiet" className="dcard-view" aria-haspopup="dialog" onClick={() => onOpen(card.key)}>View profile<span className="sr-only"> of {card.name}</span> <span aria-hidden>→</span></TextButton>
+            </PersonCard>
+          </li>
+        ))}
         {closing && left === 0 && <li><MoreMembersCard /></li>}
       </ul>
       <p role="status" className="sr-only">{limit > STEP && `Showing ${shown.length} of ${people.length} members`}</p>

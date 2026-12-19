@@ -166,7 +166,7 @@ describe("internal-page app shell (app palette)", () => {
     const dir = (d: string) => readdirSync(`${process.cwd()}/${d}`).filter((f) => /\.tsx?$/.test(f)).map((f) => `${d}/${f}`);
     const src = [
       ...dir("src/features/account"), ...dir("src/features/feed"), ...dir("src/features/admin").filter((f) => !f.includes(".test.")), "src/features/forms/FormEditor.tsx",
-      "src/features/cal/admin-ui.tsx", "src/routes/_authenticated/directory.tsx", "src/routes/_authenticated/feed.tsx",
+      "src/features/cal/admin-ui.tsx", "src/features/directory/MemberDirectory.tsx", "src/routes/_authenticated/feed.tsx",
       ...dir("src/ui"), "src/app/layout/AppShell.tsx", "src/app/layout/app-ui.tsx", "src/app/layout/app-classes.ts",
       "src/routes/_authenticated/account.tsx", "src/routes/_authenticated/_admin/admin.tsx",
     ].map(read).join("\n");

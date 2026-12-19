@@ -100,6 +100,9 @@ describe("the route tree", () => {
     const signedIn = routes.filter((route) => route.id.startsWith("/_authenticated/"));
     expect(signedIn.map((route) => route.fullPath)).toEqual(expect.arrayContaining(["/account", "/account/billing", "/my-articles", "/rooms", "/admin"]));
     for (const route of signedIn) for (const spelling of spellings(sample(route))) expect(isSignedInPage(spelling), `${spelling} (${route.id})`).toBe(true);
+    // /directory has a visitor's page too, so it stands outside _authenticated, and still stays out of search.
+    expect(routes.map((route) => route.id)).toContain("/directory");
+    for (const spelling of spellings("/directory")) expect(isSignedInPage(spelling), spelling).toBe(true);
   });
 
   it("the doubled trailing slash is worth refusing: the router serves it as the route itself", () => {

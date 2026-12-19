@@ -145,7 +145,7 @@ describe("root route", () => {
 // The legal pages are gone until they're written for real (docs/LEGAL-PAGES-REQUIRED.md): nothing may link them.
 describe("AppNav", () => {
   const signedOut: [unknown[], unknown][] = [[["viewer"], { signedIn: false, member: false, admin: false }]];
-  const NAV = [["Constellations", "/constellations"], ["Events", "/events"], ["Leadership", "/leadership"],
+  const NAV = [["Constellations", "/constellations"], ["Directory", "/directory"], ["Events", "/events"], ["Leadership", "/leadership"],
     ["Membership", "/membership"], ["Partner", "/partnerships"]];
 
   // The canvas's .twc-header (owner decision, 2026-11-26: no deliberate differences from the canvas).
@@ -261,18 +261,17 @@ describe("AppNav", () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.twc-header::before \{ transition: none; \}/);
   });
 
-  // Owner's decision, 2026-12-01: the directory is for members only, and so is its link.
-  it("links the directory, after Constellations, for members and admins only", () => {
+  // Owner's request, 2026-12-19 (members and admins only before it): a visitor has a Directory page of her own.
+  it("links the same six pages for everyone, in the canvas's order, the directory after Constellations", () => {
     const labels = (viewer: unknown) => {
       const { unmount } = renderWithQueries(<AppNav />, viewer ? [[["viewer"], viewer]] : []);
       const out = [...screen.getByRole("navigation", { name: "Main" }).querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
       unmount();
       return out;
     };
-    for (const outsider of [undefined, signedOut[0][1], { signedIn: true, member: false, admin: false }])
-      expect(labels(outsider).map(([, href]) => href)).not.toContain("/directory");
-    for (const insider of [{ signedIn: true, member: true, admin: false }, { signedIn: true, member: false, admin: true }])
-      expect(labels(insider).slice(0, 3)).toEqual([["Constellations", "/constellations"], ["Directory", "/directory"], ["Events", "/events"]]);
+    for (const viewer of [undefined, signedOut[0][1], { signedIn: true, member: false, admin: false }, { signedIn: true, member: true, admin: false }, { signedIn: true, member: false, admin: true }])
+      expect(labels(viewer).slice(0, 6)).toEqual([["Constellations", "/constellations"], ["Directory", "/directory"], ["Events", "/events"],
+        ["Leadership", "/leadership"], ["Membership", "/membership"], ["Partner", "/partnerships"]]);
   });
 
   it("offers a signed-in visitor their account instead of Log in and Join", () => {
@@ -290,7 +289,7 @@ describe("bare chrome", () => {
     const { queryClient } = renderWithQueries(<AppNav bare />);
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect([...nav.querySelectorAll("a")].map((a) => [a.textContent!.trim(), a.getAttribute("href")])).toEqual([
-      ["Constellations", "/constellations"], ["Events", "/events"], ["Leadership", "/leadership"], ["Membership", "/membership"],
+      ["Constellations", "/constellations"], ["Directory", "/directory"], ["Events", "/events"], ["Leadership", "/leadership"], ["Membership", "/membership"],
       ["Partner", "/partnerships"], ["Log in", "/auth"], ["Join", "/join"],
     ]);
     expect(screen.getByRole("link", { name: "The Women’s Collective home" }).getAttribute("href")).toBe("/");
@@ -319,7 +318,7 @@ describe("bare chrome", () => {
     const Page = component(Join);
     renderWithQueries(<Page />);
     const links = [...screen.getByRole("navigation", { name: "Main" }).querySelectorAll("a")].map((a) => a.textContent!.trim());
-    expect(links).toEqual(["Constellations", "Events", "Leadership", "Membership", "Partner", "Log in", "Join"]);
+    expect(links).toEqual(["Constellations", "Directory", "Events", "Leadership", "Membership", "Partner", "Log in", "Join"]);
   });
   it("AppFooter is the site footer, its links loading from the server (a router Link would pass the PIN)", () => {
     const bare = render(<AppFooter bare />).container.innerHTML;

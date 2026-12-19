@@ -113,12 +113,12 @@ test("on a phone the header sticks as one row of links, and the page's scroll-pa
 
 test("on a phone the link row opens on the current page's link, and scrolls to its end with Join in full", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const [path, name] of [["/constellations", "Constellations"], ["/membership", "Membership"], ["/auth", "Log in"]] as const) {
+  for (const [path, name] of [["/constellations", "Constellations"], ["/directory", "Directory"], ["/membership", "Membership"], ["/auth", "Log in"]] as const) {
     await open(page, path);
     const row = page.locator(".twc-nav");
     const inside = (label: string) => row.evaluate((nav, text) => {
       const a = [...nav.querySelectorAll("a")].find((el) => el.textContent!.trim() === text)!.getBoundingClientRect(), n = nav.getBoundingClientRect();
-      return a.left >= n.left && a.right <= n.right - 20;
+      return a.left >= n.left && a.right <= n.right - 19; // the row's 20px padding, within a pixel: it scrolls by whole ones
     }, label);
     await expect.poll(() => inside(name), path).toBe(true);
     await row.evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
@@ -171,6 +171,22 @@ test("on a phone the home page's tiles fill their rows, their words fit, and the
 test("/join draws with no console error or CSP violation", async ({ page }) => {
   const problems = await watch(page);
   await open(page, "/join");
+  expect(problems).toEqual([]);
+});
+
+// No PIN and no roster here, so this is the page a visitor gets once the site is public: whom the directory is for.
+test("/directory signed out is the visitor's page at every width, with no console error, CSP violation or sideways scroll", async ({ page }) => {
+  const problems = await watch(page);
+  for (const width of [1440, 834, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, "/directory");
+    await expect(page).toHaveURL(/\/directory$/);
+    await expect(page.getByRole("heading", { level: 2, name: "The directory is for members" })).toBeVisible();
+    await expect(page.locator(".air-top, .dir-people, .dmap")).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}px`).toBeLessThanOrEqual(0);
+  }
+  await page.getByRole("link", { name: "Log in to access the full directory" }).click();
+  await expect(page).toHaveURL(/\/auth\?next=(%2F|\/)directory$/);
   expect(problems).toEqual([]);
 });
 
