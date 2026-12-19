@@ -202,7 +202,7 @@ export function deleteLead(c: Ctx, input: unknown): OwnLeads {
   return ownLeads(c);
 }
 
-/** Her stats: the last STATS_WEEKS weeks (Monday, New York), newest first; closed on a tier without them. */
+/** Her stats: this month so far, and the last STATS_WEEKS weeks (Monday, New York), newest first; closed on a tier without them. */
 export function profileStats({ db, actor }: Ctx, now = Date.now()): ProfileStats {
   const { me, tier } = ownerOf(db, actor);
   if (!tierHas(tier, "profileStats")) return { open: false };
@@ -210,14 +210,16 @@ export function profileStats({ db, actor }: Ctx, now = Date.now()): ProfileStats
   const today = nyDay(now);
   const dow = (new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7;
   let monday = Date.parse(`${today}T12:00:00Z`) - dow * DAY_MS;
-  for (let i = 0; i < STATS_WEEKS; i++, monday -= 7 * DAY_MS) {
-    const from = new Date(monday).toISOString().slice(0, 10);
-    const to = new Date(monday + 6 * DAY_MS).toISOString().slice(0, 10);
+  const between = (from: string, to: string) => {
     const row = db.prepare("select coalesce(sum(views), 0) as views, coalesce(sum(leads), 0) as leads from profile_stats_daily where owner_id = ? and day between ? and ?")
       .get(me.id, from, to) as { views: number; leads: number };
-    weeks.push({ week: from, views: row.views, leads: row.leads });
+    return { views: row.views, leads: row.leads };
+  };
+  for (let i = 0; i < STATS_WEEKS; i++, monday -= 7 * DAY_MS) {
+    const from = new Date(monday).toISOString().slice(0, 10);
+    weeks.push({ week: from, ...between(from, new Date(monday + 6 * DAY_MS).toISOString().slice(0, 10)) });
   }
-  return { open: true, weeks };
+  return { open: true, month: between(`${today.slice(0, 7)}-01`, today), weeks };
 }
 
 const seen = new Map<string, Set<string>>();

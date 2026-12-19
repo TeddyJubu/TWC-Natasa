@@ -15,5 +15,5 @@ export type OwnLeads = { open: boolean; leads: Lead[] };
 /** One week (Monday, New York) of her numbers. */
 export type StatsWeek = { week: string; views: number; leads: number };
 
-/** Her profile stats, for her eyes only: the last STATS_WEEKS weeks, newest first, or closed on a tier without them. */
-export type ProfileStats = { open: false } | { open: true; weeks: StatsWeek[] };
+/** Her profile stats, for her eyes only: this calendar month so far (New York) and the last STATS_WEEKS weeks, newest first, or closed on a tier without them. */
+export type ProfileStats = { open: false } | { open: true; month: { views: number; leads: number }; weeks: StatsWeek[] };

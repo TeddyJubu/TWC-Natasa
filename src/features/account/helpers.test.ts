@@ -1,7 +1,7 @@
 // The /account cards' error words (TWCN-21, MEM-7): a call that never got an answer says what the app says for that.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UNREACHABLE } from "@/app/api";
-import { errorMessage, landingAfterSave } from "./helpers";
+import { asTags, errorMessage, landingAfterSave } from "./helpers";
 
 describe("landingAfterSave (MEM-1): the Edit button Save and Discard hand focus to", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -40,5 +40,15 @@ describe("errorMessage", () => {
   });
   it("leaves another TypeError's words alone", () => {
     expect(errorMessage(new TypeError("x is not a function"))).toBe("x is not a function");
+  });
+});
+
+describe("asTags", () => {
+  it("cuts a short list into tags and leaves a sentence, a long part or nothing alone", () => {
+    expect(asTags("Cafe owners, photographers; a florist.")).toEqual(["Cafe owners", "photographers", "a florist"]);
+    expect(asTags("Cafe owners")).toEqual(["Cafe owners"]);
+    expect(asTags("People who love bread, and anyone opening a cafe in Queens")).toBeNull();
+    expect(asTags("Ceramicists, and their friends")).toBeNull();
+    expect(asTags("  ")).toBeNull();
   });
 });
