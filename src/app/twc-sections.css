@@ -21,12 +21,12 @@
 /* ---- Constellation band (canvas .twc-band, 01 Programme "folders"): a coloured tab — number, name, status — that
    opens onto a white sheet. Markup: <details class="twc-cband twc-c-band-lime"><summary>…no / .name / .st…</summary>
    <div class="twc-cband__more">…intro, .twc-cband__chart, .twc-pf, .twc-cband__facts…</div></details>. Opens on
-   click/Enter (native details; data-closing while it folds, Bands.tsx). Above 1100px a closed one is the Claude export's
-   74px folder: the tab, its rule, and the edge of the white sheet under it. ---- */
+   click/Enter (native details; data-closing while it folds, Bands.tsx). A closed one is its
+   coloured tab alone, flush against the next: no white edge of the sheet under it (owner's request, 2026-12-19). ---- */
 .twc-cbands { border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
 .twc-cband { position: relative; color: var(--color-sb-ink); box-shadow: var(--twc-shadow-band); border: 1px solid var(--color-sb-ink); interpolate-size: allow-keywords;
   --band-dur: 560ms; --band-ease: cubic-bezier(0.65, 0, 0.35, 1); /* the clock Bands.tsx glides the page on */
-  --band-name: clamp(24px, 3.1vw, 54px); --band-lip: 0px; } /* the sheet's edge a closed folder shows */
+  --band-name: clamp(24px, 3.1vw, 54px); }
 .twc-cband[open] { --band-dur: 760ms; }
 .twc-cband[data-closing] { --band-dur: 560ms; }
 .twc-cband + .twc-cband { border-top: 0; }
@@ -51,7 +51,7 @@
 .twc-cband__chart { grid-column: 2; grid-row: 1 / 3; min-width: 0; }
 .twc-cband__more > .twc-pf { grid-column: 1 / -1; grid-row: 3; }
 .twc-cband__more p.body { font-size: 16px; max-width: 34ch; margin: 0 0 var(--twc-space-16); }
-.twc-cband::details-content { block-size: var(--band-lip); background: var(--color-sb-paper); display: flow-root; overflow: clip; transition: block-size var(--band-dur) var(--band-ease); }
+.twc-cband::details-content { block-size: 0; background: var(--color-sb-paper); display: flow-root; overflow: clip; transition: block-size var(--band-dur) var(--band-ease); }
 .twc-cband[open]:not([data-closing])::details-content { block-size: auto; }
 /* The sheet's parts rise in behind the opening edge, one after another, and fade as it folds */
 .twc-cband__more > * { opacity: 0; translate: 0 20px; transition: opacity 220ms ease, translate 560ms var(--twc-ease); }
@@ -63,12 +63,8 @@
    scroll-padding keeps clear (--twc-header-h, twc.css), on every width. */
 .twc-cband { scroll-margin-top: 0; }
 @media (min-width: 1101px) {
-  /* The tab is as tall as its type and the sheet's edge makes it up to 74px, border and rule included; the rule is the
-     tab's own, so it stays put as the sheet unrolls. Whole pixels, or the sheet covers the band's bottom edge. */
-  .twc-cband { --band-tab: round(min(71px, 32px + max(29px, var(--band-name) * 0.84 - 4px)), 1px); --band-lip: calc(72px - var(--band-tab)); }
-  .twc-cband:first-child { --band-lip: calc(71px - var(--band-tab)); } /* the first has a border above it too */
-  .twc-cband > summary { box-sizing: border-box; height: calc(var(--band-tab) + 1px); border-bottom: 1px solid var(--color-sb-ink); }
-  .twc-cband__more { border-top: 0; }
+  /* The tab is as tall as its type makes it, up to 71px. Whole pixels, or the sheet covers the band's bottom edge. */
+  .twc-cband > summary { box-sizing: border-box; height: round(min(71px, 32px + max(29px, var(--band-name) * 0.84 - 4px)), 1px); }
   .twc-cband__more:has(> .twc-pf) { padding-bottom: 69px; } /* the export's 1210px folder */
 }
 @media (max-width: 1100px) {
