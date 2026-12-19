@@ -1,15 +1,15 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { cn } from "@/index";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { LoadFailedPage, StatusPage } from "@/app/layout/StatusPages";
 import { loaded, loadFailed, loadedData } from "@/app/loader-outcome";
 import { ApplicationForm } from "@/features/applications/ApplicationForm";
-import { AreaChoice, AreaSwitch } from "@/features/applications/AreaChoice";
+import { AreaChoice } from "@/features/applications/AreaChoice";
+import { JoinSteps } from "@/features/applications/JoinSteps";
 import { handoffState } from "@/features/applications/handoff";
 import { useSubmitApplication } from "@/features/applications/mutations";
 import { AREAS, areaById } from "@/features/applications/schema";
-import { GuestSignup, PlanChoice, PlanSwitch } from "@/features/applications/PlanChoice";
+import { GuestSignup, PlanChoice } from "@/features/applications/PlanChoice";
 import { freeUntilLine } from "@/features/membership/free-until";
 import { isPlan, type PlanId } from "@/features/membership/plans";
 import { applicantQuery } from "@/features/applications/queries";
@@ -104,34 +104,33 @@ function JoinPage() {
           <div className="twc-fhead">
             <span className="twc-eyebrow">{t("Membership application")}</span>
             <h1 className="twc-display">{t("Tell us about your place in the constellation.")}</h1>
-            {/* Past the first step she has read the welcome: on phones it makes way for the step itself. */}
-            <p className={cn("twc-lede", area && "max-sm:hidden")}>{t("Complete this application so we can learn about you, your work, and how you would like to participate in The Women’s Collective.")}</p>
-            {free && <p className="twc-lede"><strong>{free}</strong></p>}
-            <p className="twc-fmono">{t("Seven short sections. Your answers save on this device as you go.")}</p>
+            {/* Past the first step she has read the welcome: it makes way for the step itself. */}
+            {!area && <p className="twc-lede">{t("Complete this application so we can learn about you, your work, and how you would like to participate in The Women’s Collective.")}</p>}
           </div>
-          <p className={cn("twc-fmono twc-fhead__side", area && "max-sm:hidden")}>{t("psst — there’s a seat for you")}</p>
+          <div className="twc-fhead__side">
+            {free && <p><strong>{free}</strong></p>}
+            <p>{t("Seven short sections. Your answers save on this device as you go.")}</p>
+            {!area && <p className="twc-fmono">{t("psst — there’s a seat for you")}</p>}
+          </div>
         </div>
         <div className="twc-fbody">
-          {!area ? <AreaChoice plan={plan} /> : !plan ? <><AreaSwitch area={area} /><PlanChoice area={area.id} /></>  : plan === "guest" ? null : (
-            <>
-              <AreaSwitch area={area} plan={plan} />
-              <PlanSwitch area={area.id} plan={plan} />
-              <ApplicationForm
-                area={area}
-                plan={plan}
-                submit={(application, key) => submit({ application, key })}
-                initial={applicant ?? undefined}
-                // ponytail: pre-launch an applicant only needs to apply, so no login step; the thank-you is its own page.
-                // Her email and name ride in the history entry's state (handoff.ts), never the URL, for the thanks page's login button.
-                // A paid plan while payments are on goes on to step 5, saving a card (membership payments slice B3).
-                // Signed out, the link goes only to her inbox, and the thanks page says so.
-                onSent={(email, answer, name) => {
-                  const t = answer && "pay" in answer ? new URL(answer.pay, window.location.origin).searchParams.get("t") : null;
-                  const state = { state: { ...handoffState(email, name), ...(answer && "emailed" in answer ? { payLinkEmailed: true } : {}) } };
-                  void (t ? navigate({ to: "/join/pay", search: { t }, ...state }) : navigate({ to: "/join/thanks", ...state }));
-                }}
-              />
-            </>
+          <JoinSteps area={area} plan={plan} />
+          {!area ? <AreaChoice plan={plan} /> : !plan ? <PlanChoice area={area.id} /> : plan === "guest" ? null : (
+            <ApplicationForm
+              area={area}
+              plan={plan}
+              submit={(application, key) => submit({ application, key })}
+              initial={applicant ?? undefined}
+              // ponytail: pre-launch an applicant only needs to apply, so no login step; the thank-you is its own page.
+              // Her email and name ride in the history entry's state (handoff.ts), never the URL, for the thanks page's login button.
+              // A paid plan while payments are on goes on to step 5, saving a card (membership payments slice B3).
+              // Signed out, the link goes only to her inbox, and the thanks page says so.
+              onSent={(email, answer, name) => {
+                const t = answer && "pay" in answer ? new URL(answer.pay, window.location.origin).searchParams.get("t") : null;
+                const state = { state: { ...handoffState(email, name), ...(answer && "emailed" in answer ? { payLinkEmailed: true } : {}) } };
+                void (t ? navigate({ to: "/join/pay", search: { t }, ...state }) : navigate({ to: "/join/thanks", ...state }));
+              }}
+            />
           )}
         </div>
       </main>

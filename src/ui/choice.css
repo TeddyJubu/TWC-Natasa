@@ -89,8 +89,12 @@
 .twc-farea:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; z-index: 1; }
 .twc-farea__name { font: 800 condensed clamp(40px, 5vw, 64px)/0.9 var(--font-display); letter-spacing: -0.02em; text-transform: uppercase; }
 .twc-farea__text { font-size: 15px; line-height: 1.5; }
+/* A low row of a list of them: the number beside the name, not above it */
+.twc-farea--band { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: baseline; gap: 0; min-height: 0; padding: var(--twc-space-18) var(--twc-space-24); }
+.twc-farea--band > span + span { gap: 6px; }
+.twc-farea--band .twc-farea__name { font-size: clamp(28px, 2.8vw, 40px); }
 /* Phones: shorter tiles, so more than one choice fits a screen, and no lone last word */
-@media (max-width: 640px) { .twc-farea { gap: var(--twc-space-10); min-height: 0; padding: var(--twc-space-18); } .twc-farea span { text-wrap: balance; } }
+@media (max-width: 640px) { .twc-farea { gap: var(--twc-space-10); min-height: 0; padding: var(--twc-space-18); } .twc-farea--band { grid-template-columns: 30px minmax(0, 1fr); gap: 0; padding-block: 14px; } .twc-farea span { text-wrap: balance; } }
 
 @media (prefers-reduced-motion: reduce) {
   :is(.twc-check, .air-pick) input, :is(.twc-check, .air-pick) input::before, .twc-choice, .twc-choice::before, .twc-farea, .twc-farea .twc-arrow { transition: none !important; }

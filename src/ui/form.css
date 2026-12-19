@@ -16,7 +16,7 @@
 /* Phones: the bar runs edge to edge like the header above it, its text on the page's gutter */
 @media (max-width: 640px) { .twc-fprogress { margin-inline: calc(-1 * var(--twc-gut)); padding-inline: var(--twc-gut); } }
 /* A field reached with Tab stops clear of the bar, not under it (the page's scroll-padding keeps clear only of the header) */
-.twc-fprogress ~ * :is(input, textarea, select, button, a) { scroll-margin-top: 88px; }
+.twc-fprogress ~ * :is(input, textarea, select, button, a, .twc-fsec) { scroll-margin-top: 88px; }
 /* The bar of steps under it is Steps (steps.css). */
 
 /* ---- One numbered section: a rule, then its number, heading and words beside (from 1100px) or above its questions ---- */
@@ -25,7 +25,13 @@
 .twc-fsec__title { margin: 0; font: 800 condensed clamp(2rem, 3.4vw, 3rem)/0.95 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
 .twc-fsec__desc { margin: 0; max-width: 40ch; font-size: 15px; color: var(--color-sb-muted); }
 .twc-fsec__body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+.twc-fsec:focus { outline: none; } /* focused by the bar's link to it, only so reading goes on from there */
 @media (max-width: 1100px) { .twc-fsec { grid-template-columns: minmax(0, 1fr); } }
+/* Under a bar of steps, from 1101px: the section's heading stays beside its questions as they go by */
+@media (min-width: 1101px) {
+  .twc-fprogress ~ * .twc-fsec__head { position: sticky; top: calc(var(--twc-header-h) + 112px); align-self: start; }
+  .twc-fprogress ~ * :is(input, textarea, select, button, a, .twc-fsec) { scroll-margin-top: 112px; }
+}
 
 /* ---- The form's last row ---- */
 .ui-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }

@@ -4,7 +4,7 @@ import * as React from "react";
 import { cn } from "@/index";
 import { Changing } from "./change";
 import { Notice } from "./notice";
-import { Steps } from "./steps";
+import { Steps, type StepLink } from "./steps";
 
 /** A form's one-line failure, announced, its words in wine: "That email and password don’t match." */
 export function FormAlert({ className, ...props }: Omit<React.ComponentProps<typeof Notice>, "tone" | "title" | "icon" | "action" | "onDismiss">) {
@@ -33,12 +33,16 @@ export function ErrorSummary({ errors, onGo, ref, id, className }: { errors: Sum
  * A long form's bar under the site's header: which step of how many, what is done (`count`), and a bar for each step that
  * fills as she reaches it. `fix` is the link to the answers to fix; on a phone it takes the count's place.
  */
-export function StepProgress({ steps, step, label, count, fix }: {
+export function StepProgress({ steps, step, label, unit = "Step", go, count, fix }: {
   steps: string[];
   /** The current one, from 1. */
   step: number;
   /** Names the list: "Application sections". */
   label: string;
+  /** What one is called, where the page has other steps of its own: "Section". */
+  unit?: string;
+  /** Makes each step's name a link to it (from 1101px). */
+  go?: StepLink;
   count?: React.ReactNode;
   fix?: { count: number; href: string; onClick: () => void };
 }) {
@@ -49,10 +53,10 @@ export function StepProgress({ steps, step, label, count, fix }: {
           below 375px, and the count gives way to the answers to fix. */}
       <div className="flex min-h-6 items-center justify-between gap-x-4 gap-y-1 sm:flex-wrap">
         <p aria-hidden className="twc-fmono flex min-w-0 gap-4">
-          <span className="whitespace-nowrap">Step {String(step).padStart(2, "0")} of {steps.length}</span>
+          <span className="whitespace-nowrap">{unit} {String(step).padStart(2, "0")} of {steps.length}</span>
           <span className="truncate text-sb-muted max-[374px]:hidden"><Changing value={step}>{name}</Changing></span>
         </p>
-        <span className="sr-only" aria-live="polite">{`Step ${step} of ${steps.length}: ${name}`}</span>
+        <span className="sr-only" aria-live="polite">{`${unit} ${step} of ${steps.length}: ${name}`}</span>
         <div className="flex shrink-0 items-center gap-4">
           {/* Not a live region: read on the way past, never announced on every keystroke. */}
           {count && <p className={cn("twc-fmono whitespace-nowrap", fix && "max-sm:hidden")}>{count}</p>}
@@ -63,7 +67,7 @@ export function StepProgress({ steps, step, label, count, fix }: {
           )}
         </div>
       </div>
-      <Steps label={label} names={steps} step={step} className="mt-2" />
+      <Steps label={label} names={steps} step={step} go={go} className="mt-2" />
     </div>
   );
 }
@@ -72,10 +76,10 @@ export function StepProgress({ steps, step, label, count, fix }: {
  * One numbered form section on an ink rule: number, heading and words beside its questions from 1100px. Its visible
  * heading names the fieldset, so the title is announced once.
  */
-export function FormSection({ index, title, description, children }: { index: string; title: React.ReactNode; description?: React.ReactNode; children: React.ReactNode }) {
+export function FormSection({ id, index, title, description, children }: { /** Somewhere a StepProgress can go to. */ id?: string; index: string; title: React.ReactNode; description?: React.ReactNode; children: React.ReactNode }) {
   const headingId = React.useId();
   return (
-    <fieldset aria-labelledby={headingId} data-step={index} className="twc-fsec">
+    <fieldset id={id} tabIndex={id ? -1 : undefined} aria-labelledby={headingId} data-step={index} className="twc-fsec">
       <div className="twc-fsec__head">
         <span className="twc-index">{index}</span>
         <h2 id={headingId} className="twc-fsec__title">{title}</h2>

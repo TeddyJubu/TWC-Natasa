@@ -4,6 +4,15 @@
 .ui-steps > li { position: relative; height: 6px; background: color-mix(in srgb, var(--color-sb-ink) 15%, transparent); }
 .ui-steps > li::before { content: ""; position: absolute; inset: 0; background: var(--ui-fill); scale: 0 1; transform-origin: left; transition: scale var(--ui-dur) var(--ui-ease); }
 .ui-steps > li[data-past]::before { scale: 1 1; }
+/* The parts' names, links to them, where there is room for all of them on one line */
+.ui-steps a { display: none; }
+@media (min-width: 1101px) {
+  .ui-steps--named { padding-bottom: 26px; }
+  .ui-steps a { position: absolute; inset: -4px 0 auto; display: block; padding-top: 14px; font: 500 13px/20px var(--font-sans); color: var(--color-sb-muted); text-decoration: none; border-radius: 2px; transition: color var(--ui-dur-fast) var(--ui-ease); }
+  .ui-steps > li[aria-current] > a { color: var(--color-sb-ink); font-weight: 600; }
+  .ui-steps a:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+}
+@media (hover: hover) { .ui-steps a:hover { color: var(--color-sb-ink); text-decoration: underline; text-underline-offset: 3px; } }
 @media (prefers-reduced-motion: reduce) { .ui-steps > li::before { scale: none; opacity: 0; transition: opacity var(--ui-dur-fast) linear; } .ui-steps > li[data-past]::before { scale: none; opacity: 1; } }
 @media (forced-colors: active) { .ui-steps > li { border: 1px solid; } .ui-steps > li::before { background: Highlight; forced-color-adjust: none; } }
 }

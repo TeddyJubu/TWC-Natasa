@@ -48,6 +48,10 @@ const entry: Entry = {
           <ChoiceCard to="/join" search={{ area: "queens" }} index={0} name="Queens" tone="twc-c-band-purple"><ChoiceText>Astoria, Long Island City and nearby</ChoiceText></ChoiceCard>
           <ChoiceCard to="/join" search={{ area: "north-brooklyn" }} index={1} name="North Brooklyn" tone="twc-c-band-lime"><ChoiceText>Greenpoint, Williamsburg and nearby</ChoiceText></ChoiceCard>
         </ChoiceCards>
+        <ChoiceCards columns={1} className="w-full">
+          <ChoiceCard look="band" to="/join" search={{ area: "queens" }} index={0} name="Queens" tone="twc-c-band-purple"><ChoiceText>Astoria, Long Island City and nearby</ChoiceText></ChoiceCard>
+          <ChoiceCard look="band" to="/join" search={{ area: "north-brooklyn" }} index={1} name="North Brooklyn" tone="twc-c-band-lime"><ChoiceText>Greenpoint, Williamsburg and nearby</ChoiceText></ChoiceCard>
+        </ChoiceCards>
       </Stage>
     </>
   ),

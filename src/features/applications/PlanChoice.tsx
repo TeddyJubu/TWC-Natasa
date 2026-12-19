@@ -4,7 +4,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChoiceCard, ChoiceCards, ChoiceText } from "@/ui";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
-import { PAID_FROM, PLANS, isAppliedPlan, type AppliedPlan, type PlanId } from "@/features/membership/plans";
+import { PAID_FROM, PLANS, type PlanId } from "@/features/membership/plans";
 
 const FIELD: Record<PlanId, string> = { guest: "twc-c-stone", member: "twc-c-blush", business: "twc-c-sky" };
 
@@ -17,26 +17,13 @@ export function PlanChoice({ area }: { area: string }) {
       </div>
       <ChoiceCards columns={3}>
         {PLANS.map((p, i) => (
-          <ChoiceCard key={p.id} to="/join" search={{ area, plan: p.id }} index={i} name={p.name} tone={FIELD[p.id]}>
+          <ChoiceCard key={p.id} to="/join" search={{ area, plan: p.id }} index={i} name={p.name} tone={FIELD[p.id]} className="justify-start">
             <ChoiceText><b className="font-semibold">{p.price}</b>. {p.terms}</ChoiceText>
             <ChoiceText>{p.who}.</ChoiceText>
           </ChoiceCard>
         ))}
       </ChoiceCards>
     </section>
-  );
-}
-
-/** Above the form: the plan it's for, and the other. The form stays mounted, so her answers stay too. */
-export function PlanSwitch({ area, plan }: { area: string; plan: AppliedPlan }) {
-  const chosen = PLANS.find((p) => p.id === plan)!;
-  return (
-    <p className="text-[15px] text-sb-muted">
-      Plan: <b className="font-semibold text-sb-ink">{chosen.name}</b>, {chosen.price}.{" "}
-      {PLANS.filter((p) => isAppliedPlan(p.id) && p.id !== plan).map((p) => (
-        <Link key={p.id} to="/join" search={{ area, plan: p.id }} replace className="twc-inlink twc-hit inline-block whitespace-nowrap">Switch to {p.name}</Link>
-      ))}
-    </p>
   );
 }
 

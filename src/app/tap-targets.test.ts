@@ -216,8 +216,8 @@ describe("the sign-in pages' text links (SYE-76)", () => {
 describe("joining and signing in on a phone", () => {
   const src = (file: string) => readFileSync(`${process.cwd()}/src/${file}`, "utf8");
   it("each other area and the other plan is a 44px target above the form, and /unsubscribe's and step 5's ways on are too", () => {
-    expect(src("features/applications/AreaChoice.tsx")).toMatch(/className="twc-inlink relative max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"><span className="max-sm:sr-only">Switch to <\/span>/);
-    expect(src("features/applications/PlanChoice.tsx")).toMatch(/className="twc-inlink twc-hit [^"]*">Switch to /);
+    expect(src("features/applications/JoinSteps.tsx")).toMatch(/switchLink = "twc-inlink flex w-fit min-h-11 items-center"/);
+    expect(src("features/applications/JoinSteps.tsx").match(/<Link [^>]*replace className=\{switchLink\}>/g)).toHaveLength(2);
     expect(src("routes/join_.pay.tsx")).toMatch(/className="twc-inlink twc-hit self-start text-pretty">Do this later/);
     expect(src("routes/unsubscribe.tsx")).toMatch(/className="twc-inlink twc-hit w-fit">Choose what we email you/);
   });

@@ -3,11 +3,11 @@ import { Button, Choices, ErrorSummary, Field, FormActions, FormAlert, FormSecti
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 const STEPS = ["About", "Work", "Community", "Events", "Contact", "Guidelines", "Finish"];
-function ProgressDemo({ start = 3, toFix = 0 }: { start?: number; toFix?: number }) {
+function ProgressDemo({ start = 3, toFix = 0, named }: { start?: number; toFix?: number; named?: boolean }) {
   const [step, setStep] = React.useState(start);
   return (
     <div className="w-full">
-      <StepProgress steps={STEPS} step={step} label="Application sections" count={<>{step * 3} of 21 <span className="max-sm:hidden">required </span>answered</>}
+      <StepProgress steps={STEPS} step={step} label="Application sections" {...(named && { unit: "Section", go: { href: () => "#", onGo: setStep } })} count={<>{step * 3} of 21 <span className="max-sm:hidden">required </span>answered</>}
         fix={toFix ? { count: toFix, href: "#fix", onClick: () => undefined } : undefined} />
       <div className="flex gap-3"><Button size="compact" variant="outline" disabled={step === 1} onClick={() => setStep(step - 1)}>Back</Button><Button size="compact" disabled={step === STEPS.length} onClick={() => setStep(step + 1)}>Next</Button></div>
     </div>
@@ -47,6 +47,7 @@ const entry: Entry = {
       ))}
       <Stage title="ErrorSummary" className="twc-form"><State name="fix them one by one" className="w-full"><SummaryDemo /></State></Stage>
       <Stage title="StepProgress"><State name="press Next" className="w-full"><ProgressDemo /></State></Stage>
+      <Stage title="StepProgress with its names as links"><State name="press a name (from 1101px)" className="w-full"><ProgressDemo named /></State></Stage>
       <Stage title="StepProgress with answers to fix"><State name="2 to fix" className="w-full"><ProgressDemo start={5} toFix={2} /></State></Stage>
       <Stage title="FormSection" className="twc-form">
         <FormSection index="01 — About" title="About you" description="The basics, so we know who we are writing to.">

@@ -556,6 +556,25 @@ describe("plain /join", () => {
     expectNoSkippedHeadings();
   });
 
+  it("shows the three steps, the one she is on marked, with what she has answered", () => {
+    const steps = () => within(screen.getByRole("list", { name: "Steps to join" })).getAllByRole("listitem").filter((li) => li.parentElement!.classList.contains("twc-jsteps"));
+    const on = () => steps().map((li) => li.getAttribute("aria-current"));
+    for (const [search, current] of [[{}, 0], [{ area: "queens" }, 1], [{ area: "queens", plan: "member" }, 2]] as const) {
+      vi.spyOn(Route, "useSearch").mockReturnValue(search as never);
+      renderSignedOut();
+      expect(on()).toEqual([0, 1, 2].map((i) => (i === current ? "step" : null)));
+      if (current) expect(steps()[0]!.querySelector("b")!.textContent).toBe("Queens");
+      cleanup();
+    }
+  });
+
+  it("the progress bar's section names go to each section, focus and all", () => {
+    renderSignedOut();
+    Element.prototype.scrollIntoView = vi.fn();
+    fireEvent.click(screen.getByRole("link", { name: "Go to Community" }));
+    expect(document.activeElement).toBe(screen.getByRole("group", { name: "Find your people." }));
+  });
+
   it("names the chosen area above the form and offers the others", () => {
     renderSignedOut();
     expect(within(screen.getByRole("main")).getByText("North Brooklyn").tagName).toBe("B");
@@ -644,7 +663,7 @@ describe("/join's plan step (Tiers spec §7 step 2)", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({ area: "north-brooklyn", plan: "business" } as never);
     renderSignedOut();
     expect(screen.getByText("Business").tagName).toBe("B");
-    expect(screen.getByRole("link", { name: "Switch to Member" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Switch to Member, / }).getAttribute("href")).toMatch(/area=north-brooklyn.*plan=member/);
     fillMinimum();
     fireEvent.click(submitButton());
     await sentToThanks();

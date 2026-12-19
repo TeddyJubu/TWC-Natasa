@@ -148,3 +148,6 @@ export function fieldErrorsFrom(form: HTMLFormElement, errors: Record<string, st
   return [...native, ...shared].map((error, order) => ({ error, order, at: position(error.targetId) }))
     .sort((a, b) => a.at - b.at || a.order - b.order).map((p) => p.error);
 }
+
+/** The address of section 3 of the form: "section-3". */
+export const sectionId = (n: number) => `section-${n}`;

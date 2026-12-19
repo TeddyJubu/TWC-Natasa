@@ -64,8 +64,8 @@ export function publicSteps(page: Page, base: URL, site: string = base.origin): 
       const member = planLinks().find((p) => p.id === "member")!;
       await region.getByRole("link", { name: member.starts }).click();
       await page.waitForURL((u) => u.searchParams.get("plan") === "member" && u.searchParams.get("area") === ZIP.area);
-      await page.getByText(`Plan: ${member.name}, `).waitFor();
-      await page.getByText(/^Step 1 of \d+/).first().waitFor();
+      await page.getByRole("list", { name: "Steps to join" }).getByText(member.name, { exact: true }).first().waitFor();
+      await page.getByText(/^Section 1 of \d+/).first().waitFor();
     } },
     { name: "constellations: zip search", run: async () => {
       await go("/constellations");

@@ -123,9 +123,9 @@ export function ChoiceButton({ pressed, caps, className, type = "button", ...res
   return <button {...rest} type={type} aria-pressed={pressed} className={cn("twc-choice", caps && "twc-choice--filter", className)} />;
 }
 
-/** Choices that are pages, as colour fields side by side. */
-export const ChoiceCards = ({ columns = 2, className, children, ...rest }: { columns?: 2 | 3 } & React.ComponentProps<"ul">) =>
-  <ul {...rest} className={cn("grid", columns === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2", className)}>{children}</ul>;
+/** Choices that are pages, as colour fields side by side, or one under another (`columns={1}`, with each card's `look="band"`). */
+export const ChoiceCards = ({ columns = 2, className, children, ...rest }: { columns?: 1 | 2 | 3 } & React.ComponentProps<"ul">) =>
+  <ul {...rest} className={cn("grid", columns === 3 ? "sm:grid-cols-3" : columns === 2 && "sm:grid-cols-2", className)}>{children}</ul>;
 
 type CardLook = {
   /** Its colour field: a `twc-c-*` class. */
@@ -133,16 +133,18 @@ type CardLook = {
   /** Its place in the list, from 0: printed "01". */
   index: number;
   name: string;
+  /** `band`: a low full-width row, its number beside its name, for a longer list. */
+  look?: "card" | "band";
   className?: string;
   /** What it means, a line or two. */
   children?: React.ReactNode;
 };
 /** One of them: a link, so it works before the page's script has loaded. Typed as the router's `Link`. */
-export const ChoiceCard = (({ tone = "twc-c-stone", index, name, className, children, ...rest }: CardLook & Record<string, unknown>) => {
+export const ChoiceCard = (({ tone = "twc-c-stone", index, name, look = "card", className, children, ...rest }: CardLook & Record<string, unknown>) => {
   const last = name.lastIndexOf(" ") + 1;
   return (
     <li className="flex">
-      <Link {...(rest as React.ComponentProps<typeof Link>)} className={cn("twc-farea", tone, className)}>
+      <Link {...(rest as React.ComponentProps<typeof Link>)} className={cn("twc-farea", look === "band" && "twc-farea--band", tone, className)}>
         <span aria-hidden className="twc-fmono">{String(index + 1).padStart(2, "0")}</span>
         <span className="flex flex-col gap-3">
           <span className="twc-farea__name">

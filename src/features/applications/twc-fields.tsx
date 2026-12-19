@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Checkbox, Choices as ChoicesBase, Field as FieldBase, FormSection, Textarea, type ChoicesProps as ChoicesBaseProps } from "@/ui";
 import { useCopy } from "@/features/form-copy/use-copy";
-import { FieldErrors, checkErrorKey } from "./form-state";
+import { FieldErrors, checkErrorKey, sectionId } from "./form-state";
 import { LIMITS } from "./schema";
 
 export { Input, Notice, Optional, Select, type Option } from "@/ui";
@@ -35,5 +35,5 @@ export function Choices({ legend, hint, ...props }: ChoicesProps) {
 /** One numbered form section; `index` starts with the number the progress bar follows ("03 — …"). */
 export function Section({ index, title, description, children }: { index: string; title: string; description: string; children: React.ReactNode }) {
   const t = useCopy();
-  return <FormSection index={index} title={t(title)} description={t(description)}>{children}</FormSection>;
+  return <FormSection id={sectionId(Number.parseInt(index, 10))} index={index} title={t(title)} description={t(description)}>{children}</FormSection>;
 }

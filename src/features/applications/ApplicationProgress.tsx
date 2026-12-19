@@ -1,8 +1,18 @@
 import * as React from "react";
 import { StepProgress } from "@/ui";
-import { countRequired, type RequiredCount } from "./form-state";
+import { countRequired, sectionId, type RequiredCount } from "./form-state";
 
 const STEPS = ["About", "Work", "Community", "Events", "Contact", "Guidelines", "Finish"];
+
+/** Focus goes too, so the keyboard and a screen reader go on from there. */
+const GO = {
+  href: (step: number) => `#${sectionId(step)}`,
+  onGo: (step: number) => {
+    const section = document.getElementById(sectionId(step));
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView();
+  },
+};
 
 /** The section number printed at the start of a `Section`'s index, e.g. 3 for "03 — Community connections". */
 const stepOf = (el: Element | null) => Number.parseInt(el?.closest<HTMLElement>("[data-step]")?.dataset.step ?? "", 10) || null;
@@ -63,7 +73,7 @@ export function ApplicationProgress({ form, errorCount, onShowErrors }: {
 
   return (
     <StepProgress
-      steps={STEPS} step={step} label="Application sections" count={count && <CountText {...count} />}
+      steps={STEPS} step={step} label="Application sections" unit="Section" go={GO} count={count && <CountText {...count} />}
       fix={errorCount > 0 ? { count: errorCount, href: "#application-errors", onClick: onShowErrors } : undefined}
     />
   );
