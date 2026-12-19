@@ -68,6 +68,9 @@ const live = {
 } as const;
 const showcase = { "/colors": Colors, "/typography": Typography, "/components": Components } as const;
 
+/** The footer's link to each constellation's own application, as AppLayout.tsx writes it. */
+const CONSTELLATION_LINK = '<Link key={short} to="/join" search={{ area: areaOf(short) }}>';
+
 describe("live pages carry no showcase toolbar", () => {
   for (const [path, route] of Object.entries(live)) {
     it(`${path} renders its site navigation but no dark-theme toggle`, () => {
@@ -326,7 +329,9 @@ describe("bare chrome", () => {
     expect(bare).toBe(render(<AppFooter />).container.innerHTML); // the stubbed Link draws a plain <a href>
     const src = readFileSync(resolve(process.cwd(), "src/app/layout/AppLayout.tsx"), "utf8");
     const footer = src.slice(src.indexOf("export function AppFooter"));
-    expect(footer.match(/<Link/g)).toHaveLength(1);
+    // The router's own: the site's pages once the PIN is off, and the constellations' /join, which the PIN leaves open.
+    expect(footer.match(/<Link/g)).toHaveLength(2);
+    expect(footer).toContain(CONSTELLATION_LINK);
     expect(footer).toContain("plain ? <a key={to} href={to}>{label}</a> : <Link");
     expect(footer).toContain("const plain = bare && previewOn();");
   });
@@ -359,9 +364,16 @@ describe("AppFooter", () => {
     for (const path of REMOVED) expect(tree).not.toContain(`path: '${path}'`);
   });
 
-  it("links the constellations line and gives the club's email", () => {
+  it("links each constellation to its own application, and gives the club's email", () => {
     render(<AppFooter />);
-    expect(screen.getByRole("link", { name: "North Brooklyn Women Collective Western Queens Women’s Collective Brownstone Brooklyn Women’s Collective Uptown Manhattan Women’s Collective Downtown Manhattan Women’s Collective" }).getAttribute("href")).toBe("/constellations");
+    const each = within(screen.getByRole("navigation", { name: "Join a constellation" })).getAllByRole("link");
+    expect(each.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["North Brooklyn Women Collective", "/join?area=north-brooklyn"],
+      ["Western Queens Women’s Collective", "/join?area=queens"],
+      ["Brownstone Brooklyn Women’s Collective", "/join?area=brownstone-brooklyn"],
+      ["Uptown Manhattan Women’s Collective", "/join?area=uptown-manhattan"],
+      ["Downtown Manhattan Women’s Collective", "/join?area=downtown-manhattan"],
+    ]);
     expect(screen.getByRole("link", { name: "info@thewomenscollective.club" }).getAttribute("href")).toBe("mailto:info@thewomenscollective.club");
   });
 
@@ -498,7 +510,8 @@ describe("join buttons", () => {
       e.isDirectory() ? (e.name === "_authenticated" ? [] : files(join(dir, e.name))) : e.name.endsWith(".tsx") && !e.name.includes(".test.") ? [join(dir, e.name)] : []);
     const root = process.cwd();
     for (const f of [...files(resolve(root, "src/routes")), ...files(resolve(root, "src/app/layout"))]) {
-      const src = readFileSync(f, "utf8");
+      // The footer's five constellations are the one exception (owner's request, 2026-12-19).
+      const src = readFileSync(f, "utf8").replace(f.endsWith("AppLayout.tsx") ? CONSTELLATION_LINK : "", "");
       expect.soft(src, f).not.toMatch(/<Link[^>]*to="\/join"[^>]*className=[^>]*(twc-btn|Pill|pill)/);
       expect.soft(src, f).not.toMatch(/to="\/join"[^>]*search=/);
     }

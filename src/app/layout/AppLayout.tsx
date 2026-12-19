@@ -8,6 +8,7 @@ import { viewerQuery } from "@/features/members/queries";
 import { previewOn } from "@/app/site-preview";
 import { showInRow } from "./show-in-row";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
+import { areaOf } from "@/app/canvas/find-areas";
 import { INSTAGRAM } from "@/app/social";
 import { ButtonAnchor, ButtonLink, Icon, Img, NavAnchor, NavLink, SkipLink } from "@/ui";
 import { JoinButton } from "./twc";
@@ -203,9 +204,10 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
         </div>
         <div className="twc-footer__cons">
           <p className="twc-footer__label">Constellations</p>
-          <p>{link("/constellations", CONSTELLATIONS.map(({ full }, i) => (
-            <React.Fragment key={full}>{i > 0 && " "}<span>{full}</span></React.Fragment>
-          )))}</p>
+          {/* Each opens its own application. Always the router's link, like the Join pill: /join is open past the PIN. */}
+          <nav aria-label="Join a constellation">
+            {CONSTELLATIONS.map(({ short, full }) => <Link key={short} to="/join" search={{ area: areaOf(short) }}><span>{full}</span></Link>)}
+          </nav>
         </div>
         <div className="twc-footer__pages">
           <p className="twc-footer__label">The Collective</p>

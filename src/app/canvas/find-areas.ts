@@ -10,3 +10,6 @@ export const FIND: Record<ConId, { short: (typeof CONSTELLATIONS)[number]["short
   uptown: { short: "UP", area: "uptown-manhattan" },
   downtown: { short: "DT", area: "downtown-manhattan" },
 };
+
+/** The join area of the constellation the canvas calls "NB". */
+export const areaOf = (short: (typeof CONSTELLATIONS)[number]["short"]) => Object.values(FIND).find((f) => f.short === short)!.area;
