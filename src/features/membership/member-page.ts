@@ -2,7 +2,7 @@
 // the plans are visitors, so its code comes only once someone is known to be a member (or an admin).
 import type { QueryClient } from "@tanstack/react-query";
 import { sessionFn } from "@/features/auth/fns";
-import { profileQuery, viewerQuery, type Viewer } from "@/features/members/queries";
+import { adminRoleOf, profileQuery, viewerQuery, type Viewer } from "@/features/members/queries";
 
 type Frame = typeof import("./MemberMembership").default;
 let frame: Frame | null = null;
@@ -11,8 +11,8 @@ let frame: Frame | null = null;
 export const memberFrame = () => frame;
 export const loadMemberFrame = async (): Promise<Frame> => (frame ??= (await import("./MemberMembership")).default);
 
-/** An approved member or an admin: the two the member pages are for. */
-export const inMemberFrame = (viewer: Viewer | undefined) => viewer?.member === true || viewer?.admin === true;
+/** An approved member or an admin, before her two-step sign-in too: she has nothing to apply for, so never the public cards. */
+export const inMemberFrame = (viewer: Viewer | undefined) => viewer?.member === true || adminRoleOf(viewer);
 
 /** Her session, under the key the sign-in guard keeps it. */
 export const sessionQuery = { queryKey: ["session"], queryFn: () => sessionFn(), retry: false } as const;

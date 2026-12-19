@@ -133,6 +133,9 @@ describe("an admin with no membership", () => {
     expect(flags()).toEqual(["Admin"]);
     expect(screen.getByText("This account runs the club as an admin. It has no membership, so it isn’t in the directory and has no member card or number.")).toBeTruthy();
     expect(sections()).toEqual([...ADMIN_CARDS, "admin", "settings"]);
+    // The feed's and rooms' author line is her work and neighborhood (feed.server.ts), so neither line may promise otherwise.
+    expect(screen.getByText("Your name, role, business and neighborhood show on what you post. Only you and the other admins see the rest.")).toBeTruthy();
+    expect(region("Your details").getByText("Your name, role, business and neighborhood go on what you post. The rest is for you and the other admins.")).toBeTruthy();
     await waitFor(() => expect(asked).toEqual(expect.arrayContaining(["weekly", "market"])));
     // Reads the server answers members only are never sent.
     expect(asked).not.toContain("guestbook");

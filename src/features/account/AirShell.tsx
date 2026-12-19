@@ -17,7 +17,7 @@ import { ring } from "@/app/layout/app-classes";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
-import { viewerQuery } from "@/features/members/queries";
+import { adminRoleOf, viewerQuery } from "@/features/members/queries";
 import { NotificationBell } from "@/features/notifications/Bell";
 import { BackToTop } from "./BackToTop";
 
@@ -64,7 +64,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   // 2026-12-19; /admin is first in her menu); an admin with no membership is "Admin". Nothing otherwise.
   const flag = catalogueNumber !== null ? (business ? "Business" : "Member") : admin ? "Admin" : null;
   // She holds the admin role (only such an account carries `secondFactor`) and has no membership: /account draws her the admin's cards.
-  const adminRole = admin || viewer?.secondFactor !== undefined;
+  const adminRole = admin || adminRoleOf(viewer);
   const adminOnly = adminRole && catalogueNumber === null && viewer?.member !== true;
   // Where the links don't all fit the row slides: it opens with the page's own link in view.
   const nav = React.useRef<HTMLElement>(null);
@@ -94,7 +94,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
             <NavLink key={l.to} to={l.to} current={l.to === (NAV_OF[page] ?? page)}>{l.label}</NavLink>
           ))}
           {/* Once her tier is known, so the word never changes under her. */}
-          {flag && viewer && <NavLink to="/membership" current={page === "/membership"}>{business || adminRole ? "Membership" : "Upgrade"}</NavLink>}
+          {(flag || adminRole) && viewer && <NavLink to="/membership" current={page === "/membership"}>{business || adminRole ? "Membership" : "Upgrade"}</NavLink>}
         </nav>
       </header>
       {error && <FormAlert className="mx-4 mb-3 lg:mx-10">{error}</FormAlert>}

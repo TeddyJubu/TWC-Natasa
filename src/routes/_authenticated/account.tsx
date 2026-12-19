@@ -7,7 +7,7 @@ import { AppPage } from "@/app/layout/AppLayout";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useNeighborhoods, type Neighborhood } from "@/features/neighborhoods/queries";
-import { profileQuery, viewerQuery, type Profile } from "@/features/members/queries";
+import { adminRoleOf, profileQuery, viewerQuery, type Profile } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
 import { useSaveProfile, type ProfilePatch } from "@/features/members/mutations";
 import { AccountHeader } from "@/features/account/AccountHeader";
@@ -61,7 +61,7 @@ function AccountPage() {
   const admin = viewer.data?.admin === true;
   // An account with the admin role (only such an account carries `secondFactor`), before two-step sign-in too, gets this
   // same page (owner's request, 2026-12-19): as the member she is, or, with no membership, only what is true of her.
-  const adminRole = admin || viewer.data?.secondFactor !== undefined;
+  const adminRole = adminRoleOf(viewer.data);
   const profile = profileState.data?.profile;
   const avatar = profileState.data?.avatarUrl;
   useSettledHash(!!profile);
@@ -261,7 +261,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, hoodList, 
         ) : approved ? (
           <>
             <WeeklySection />
-            <MarketSection userId={userId} />
+            <MarketSection userId={userId} adminTier={adminRole ? profile.tier : undefined} />
             <HeadshotBooking userId={userId} approved={approved} applied={applied} declined={false} />
             <GatheringsList userId={userId} approved={approved} applied={applied} declined={false} hoodList={hoodList} />
             {calendarFeed}

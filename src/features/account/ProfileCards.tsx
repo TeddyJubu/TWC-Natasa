@@ -65,7 +65,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList, adm
   return (
     // Named for where it shows: the members-only directory. Nothing here is public. An old #public-card link lands
     // here too (LEGACY_ANCHORS in shell-nav.ts).
-    <Section id="directory-card" title={adminOnly ? "Your details" : "Directory card"} subtitle={adminOnly ? "Your name goes on what you post. The rest is for you and the other admins." : "How neighbors see you in the member directory"} action={<EditButton id={editButtonId("directory")} card={adminOnly ? "your details" : "directory card"} editing={editing} onClick={() => editor.toggle("directory")} />}>
+    <Section id="directory-card" title={adminOnly ? "Your details" : "Directory card"} subtitle={adminOnly ? "Your name, role, business and neighborhood go on what you post. The rest is for you and the other admins." : "How neighbors see you in the member directory"} action={<EditButton id={editButtonId("directory")} card={adminOnly ? "your details" : "directory card"} editing={editing} onClick={() => editor.toggle("directory")} />}>
       <dl className="air-form">
       {CARD_ROWS.map(text)}
       <FactCell

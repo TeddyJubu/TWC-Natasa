@@ -71,7 +71,7 @@ export function ProfileView({ userId, profile, avatar, applied, appliedAt, admin
         {approved && <Block title="Event passport"><Passport userId={userId} /></Block>}
         <Block title="Visibility">
           <p>
-            {adminOnly ? "Only you and the other admins can see what you add here."
+            {adminOnly ? "Your name, role, business and neighborhood show on what you post. Only you and the other admins see the rest."
               : !approved ? "Your card stays private until you’re welcomed in."
               : profile.directory_visible ? "Members can find you in the directory." : "You’re not in the directory yet, so only you and the admins see your card."}
             {!adminOnly && " The map shows your neighborhood only."}
