@@ -266,7 +266,21 @@
   .twc-hband, .twc-person__ph { transition: none; }
   .twc-person:hover .twc-person__ph { translate: none; }
 }
-/* ---- /membership: its fact lists (its tables are FactsTable, src/ui/table.css) ---- */
+/* ---- /membership: the founding members as the Claude export draws them (2026-12-18), then the rest folded under it
+   (its tables are FactsTable, src/ui/table.css) ---- */
+.twc-founding .twc-lede { max-width: 70ch; }
+.twc-founding .twc-h3 { margin: 32px 0 10px; }
+.twc-founding ul { display: grid; gap: 8px; max-width: 70ch; margin: 14px 0 26px; padding-left: 20px; list-style: disc; font-size: 15px; line-height: 1.45; }
+.twc-founding :is(li, p) { text-wrap: pretty; }
+.twc-founding b { font-weight: 700; }
+.twc-founding .twc-lede + .twc-lede { margin-top: 14px; }
+.twc-folds { padding: 0 var(--twc-gut); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
+.twc-folds > section + section { border-top: var(--twc-border-hairline) solid var(--color-sb-hairline); }
+.twc-folds__row { min-height: 56px; }
+.twc-folds__title { margin: 0; font: 600 16px/1.3 var(--font-sans); }
+.twc-folds + .twc-letter { padding-block: var(--twc-space-40); }
+.twc-folds ~ .twc-dict { border-top: var(--twc-border-hairline) solid var(--color-sb-ink); } /* as under the member frame */
+.twc-folds__body { padding: 4px 0 32px; }
 .twc-pfacts { display: grid; gap: var(--twc-space-10); max-width: 75ch; padding-left: 1.2em; list-style: disc; font-size: 16px; line-height: 1.5; }
 /* ---- /events: the Star dictionary (StarDictionary.tsx, the Claude export): the headline beside two ruled definition lists
    on white; side by side under the headline below 1100px, stacked on a phone ---- */
