@@ -120,9 +120,8 @@ Without the memory budget, the old build's peak RSS reached 434 MB under the sam
 
 ## Findings left as they are
 
-- **`/leadership` on a phone shifts by 0.05.** The founder portraits block grows from 0 to 127 px when the roster query
-  answers, about 1 s in. The baseline Browserbase run shows the same shift, there 0.23. Reserving its height is a
-  design decision.
+- **`/leadership` on a phone shifted by 0.05** (fixed 2026-12-19). The founder portraits block grew from 0 to 127 px when
+  the roster query answered, about 1 s in. Her seat's mat, role and name line now hold their height until it does.
 - **Phone TBT on `/` went from 56 to 153 ms**, while the mean phone TBT fell 8%. With the page painting at once,
   hydration now runs after the first paint instead of before an invisible one, so its long task is counted. Phone
   DOMContentLoaded moved later (394 → 540 ms mean) for the same reason. FCP and LCP moved 36–40% earlier.

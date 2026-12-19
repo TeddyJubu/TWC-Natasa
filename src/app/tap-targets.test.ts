@@ -193,14 +193,13 @@ describe("the public forms' numbered questions", () => {
 });
 
 describe("the sign-in pages' text links (SYE-76)", () => {
-  it("are 44px tall: Forgot password?, Back to log in, Not a member yet? Apply", () => {
+  it("are 44px tall: Forgot password?, and each line under the button, so neither's reach covers the other when they stack", () => {
     // The library's TextButton carries .twc-hit, the 44px hit area; a TextLink is given it.
     expect(readFileSync(`${process.cwd()}/src/ui/link.tsx`, "utf8")).toMatch(/export function TextButton[^]*textLinkClass\(look, cn\("twc-hit"/);
     const src = readFileSync(`${process.cwd()}/src/routes/auth.tsx`, "utf8");
     expect(src).toMatch(/<TextButton onClick=\{\(\) => switchTo\("forgot"\)\} className=\{forgotLink\}>Forgot password\?<\/TextButton>/);
-    // Back to log in sits 8px over Apply: each is 44px of real height, so neither's reach covers the other.
-    expect(src).toMatch(/<TextButton onClick=\{\(\) => switchTo\("signin"\)\} className="inline-flex min-h-11 items-center">Back to log in<\/TextButton>/);
-    expect(src).toMatch(/<TextLink to="\/join" className="inline-flex min-h-11 items-center">Not a member yet\? Apply<\/TextLink>/);
+    expect(src).toMatch(/<p className="twc-flogin__more">[^]*Create an account<\/TextButton><\/span>[^]*>Log in<\/TextButton><\/span>[^]*Back to log in<\/TextButton><\/span>[^]*<TextLink to="\/join" className="twc-hit">Apply to join<\/TextLink><\/span>/);
+    expect(value("twc-forms.css", ".twc-flogin__more > span", "min-height", false)).toBe("44px");
   });
 });
 

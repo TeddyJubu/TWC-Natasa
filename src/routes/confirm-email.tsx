@@ -2,7 +2,7 @@ import * as React from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { UNREACHABLE_TEXT } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
-import { AuthFrame, authCard, authH } from "@/app/auth-ui";
+import { AuthFrame, authCard, authEyebrow, authForm, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
 import { Button, ButtonLink, Field, FormAlert, PasswordField, TextButton } from "@/ui";
 
@@ -77,7 +77,7 @@ function ConfirmEmail() {
   return (
     <AuthFrame>
       <div className={authCard}>
-        <span className="twc-eyebrow">Account</span>
+        <span className={authEyebrow}>Account</span>
         <h1 className={authH}>{status === "reset" ? "Check your email." : "Confirm your email."}</h1>
         {status === "checking" && <p role="status" className="text-sb-muted">Opening your confirmation link…</p>}
         {status === "bad" && (
@@ -96,7 +96,7 @@ function ConfirmEmail() {
         {status === "ready" && (
           <>
             <p className="twc-lede">Enter the password you chose when you made your account.</p>
-            <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
+            <form method="post" onSubmit={submit} className={authForm}>
               {/* A server out of reach says nothing about the password, so it isn't the field's error. */}
               <Field id="password" label="Password" error={error !== UNREACHABLE_TEXT ? error : undefined}>
                 <PasswordField name="password" required autoComplete="current-password" />

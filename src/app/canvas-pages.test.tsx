@@ -9,6 +9,8 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 import { INDEXED } from "@/app/seo";
+import { Refusal } from "@/app/refusal";
+import { rosterQuery } from "@/features/roster/queries";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
@@ -51,7 +53,9 @@ describe("/constellations", () => {
     const bands = [...main().querySelectorAll("details.twc-cband")];
     expect(bands.map((b) => b.querySelector(".twc-cband__name")!.textContent)).toEqual(
       ["North Brooklyn Women Collective", "Western Queens Women’s Collective", "Brownstone Brooklyn Women’s Collective", "Uptown Manhattan Women’s Collective", "Downtown Manhattan Women’s Collective"]);
-    // The index and short code ("Nº1NB") are drawn, never read out as letters before the band's name (PUB-14).
+    // Each band's index carries its star name, as the Claude export draws it (owner's request, 2026-12-19); drawn, never
+    // read out before the band's name (PUB-14).
+    expect(bands.map((b) => b.querySelector(".twc-cband__no")!.textContent)).toEqual(["Nº1Pleiades", "Nº2Lyra", "Nº3Cassiopeia", "Nº4Andromeda", "Nº5Vega"]);
     for (const b of bands) expect(b.querySelector(".twc-cband__no")!.getAttribute("aria-hidden")).toBe("true");
     const nb = within(bands[0] as HTMLElement);
     expect(nb.getByAltText("Cleo Sample").getAttribute("src")).toBe("/media/roster/cleo.webp");
@@ -65,6 +69,17 @@ describe("/constellations", () => {
     expect(charts[0].querySelector("g.sc-pick title")!.textContent).toBe("Cleo Sample · Potter · Kiln, Williamsburg");
     expect(charts[0].textContent).toContain("1 member");
     expect(charts[0].querySelectorAll(".sc-open")).toHaveLength(0);
+  });
+
+  // The Claude export's order (owner's request, 2026-12-19): the bands straight after the head, the site's own zip search
+  // and invite after them, the Star dictionary last.
+  it("puts the bands right under the page head, then the zip search, the invite and the Star dictionary", () => {
+    show(Constellations);
+    expect([...main().children].map((el) => el.className)).toEqual(["twc-phd", "twc-cbands", "twc-find", "twc-invite", "twc-dict"]);
+    expect([...main().querySelectorAll("section h2")].map((h) => h.textContent)).toEqual(
+      ["Find your constellation", "Want to be listed in the Collective Directory?", "The language of the Collective"]);
+    const sky = [...main().querySelectorAll(".twc-dict__list--sky dt")].map((dt) => dt.textContent);
+    expect(sky).toEqual([...main().querySelectorAll(".twc-cband__no b")].map((b) => b.textContent));
   });
 
   it("with no roster draws open seats only where a constellation isn't live, and names nobody", () => {
@@ -319,12 +334,12 @@ describe("/leadership", () => {
   // Below 1100px the team list sits under the portraits: a pick whose team starts above the screen brings its heading
   // into view (PUB-5); beside the list, nothing moves.
   const stacked = (on: boolean) => vi.stubGlobal("matchMedia", (q: string) => ({ matches: on && q === "(max-width: 1100px)", media: q }));
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
   it("brings the picked team into view when it starts above the screen, and only then", async () => {
     stacked(true);
     show(Leadership, ROSTER);
-    const team = screen.getByRole("heading", { level: 2 }).parentElement!;
+    const team = screen.getByRole("heading", { level: 2, name: "Founder" }).parentElement!;
     const scrolled: unknown[] = [];
     team.scrollIntoView = (o?: unknown) => void scrolled.push(o);
     let top = -400;
@@ -357,7 +372,7 @@ describe("/leadership", () => {
   it("beside the list (above 1100px) never scrolls, even with the team's heading above the screen", async () => {
     stacked(false);
     show(Leadership, ROSTER);
-    const team = screen.getByRole("heading", { level: 2 }).parentElement!;
+    const team = screen.getByRole("heading", { level: 2, name: "Founder" }).parentElement!;
     const scrolled: unknown[] = [];
     team.scrollIntoView = (o?: unknown) => void scrolled.push(o);
     team.getBoundingClientRect = () => ({ top: -400 }) as DOMRect;
@@ -366,6 +381,45 @@ describe("/leadership", () => {
     await new Promise((r) => requestAnimationFrame(r));
     expect(scrolled).toEqual([]);
     expect(screen.getByRole("heading", { level: 2, name: "Awards Committee" })).toBeTruthy();
+  });
+
+  it("closes on the Star dictionary, as the Claude export does", () => {
+    show(Leadership, ROSTER);
+    expect(within(main().lastElementChild as HTMLElement).getByRole("heading", { level: 2, name: "The language of the Collective" })).toBeTruthy();
+  });
+
+  it("keeps the founder's seat in place until the roster answers, saying nothing of who holds it", () => {
+    vi.spyOn(rosterQuery as unknown as { queryFn: () => Promise<unknown> }, "queryFn").mockReturnValue(new Promise(() => {}));
+    const Page = (Leadership as AnyRoute).options.component as React.ComponentType;
+    renderWithQueries(<Page />, [viewer]);
+    const seats = [...main().querySelectorAll(".twc-port")];
+    expect(seats.map((f) => [f.querySelector("figcaption")!.textContent, f.querySelector("h3"), f.querySelector(".twc-port__ph")!.textContent])).toEqual([["Founder & CEO", null, ""]]);
+    expect(seats[0].querySelector(".twc-port__wait")).not.toBeNull();
+    expect(screen.queryByRole("link", { name: "Apply for this seat" })).toBeNull();
+  });
+
+  it("offers no lead's seat before the roster answers, since it may be taken", () => {
+    vi.spyOn(rosterQuery as unknown as { queryFn: () => Promise<unknown> }, "queryFn").mockReturnValue(new Promise(() => {}));
+    const Page = (Leadership as AnyRoute).options.component as React.ComponentType;
+    renderWithQueries(<Page />, [viewer]);
+    fireEvent.click(screen.getByRole("button", { name: "Western Queens Women’s Collective" }));
+    expect(screen.getAllByRole("link", { name: "Apply for this seat" }).map((l) => new URL(l.getAttribute("href")!, "http://x").searchParams.get("seat"))).toEqual([
+      "Programs Lead, Western Queens Women’s Collective", "Welcome Lead, Western Queens Women’s Collective"]);
+  });
+
+  it("says so when the roster can't be read, and Try again brings the founder", async () => {
+    const read = vi.spyOn(rosterQuery as unknown as { queryFn: () => Promise<unknown> }, "queryFn").mockRejectedValue(new Refusal("No.", 403, "FORBIDDEN"));
+    const Page = (Leadership as AnyRoute).options.component as React.ComponentType;
+    renderWithQueries(<Page />, [viewer]);
+    await screen.findByRole("button", { name: "Try again" });
+    expect(main().textContent).toContain("We couldn’t load leaders right now.");
+    expect(main().querySelector(".twc-port")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Advisory Council" })); // open seats don't wait for the roster
+    expect(screen.getAllByRole("link", { name: "Apply for this seat" })).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "Founder" }));
+    read.mockResolvedValue(ROSTER);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 3, name: "Ann Example" })).toBeTruthy();
   });
 
   it("with no roster names nobody", () => {

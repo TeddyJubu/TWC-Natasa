@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ConstellationLogo, cn } from "@/index";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
-import { AuthFrame, authCard, authEyebrow, authH } from "@/app/auth-ui";
+import { AuthFrame, authCard, authEyebrow, authForm, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
 import { Button, ButtonLink, Field, FormAlert, Input, Notice, TextLink } from "@/ui";
 import { viewerQuery } from "@/features/members/queries";
@@ -89,7 +89,7 @@ function Resend() {
     <div className={authCard}>
       <h1 className={authH}>This link has run its course.</h1>
       <p className="twc-lede">Confirmation links only work once and expire after a while. Pop in your email and we’ll send a fresh one.</p>
-      <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
+      <form method="post" onSubmit={submit} className={authForm}>
         <Field id="email" label="Email">
           <Input name="email" type="email" required autoComplete="email" aria-describedby={failed ? "resend-error" : undefined} />
         </Field>

@@ -140,7 +140,7 @@ function Band({ c, no, lead, members, H, focus, signedOut }: { c: Con; no: numbe
   return (
     <details className={`twc-cband ${c.field}`} onToggle={(e) => focus.onToggle(e.currentTarget)}>
       <summary onClick={focus.onTab}>
-        <span className="twc-cband__no" aria-hidden="true">Nº{no}<b>{c.short}</b></span>
+        <span className="twc-cband__no" aria-hidden="true">Nº{no}<b>{c.star}</b></span>
         <span className="twc-cband__name">{c.full}</span>
         <span className="twc-cband__st">{c.status}<DisclosureMark look="plus" className="twc-cband__cue" /></span>
       </summary>
