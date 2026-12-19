@@ -358,7 +358,7 @@ describe("the built server", () => {
     it.each(["/account", "/feed", "/calendar", "/directory", "/rooms", "/account/notifications"])("%s draws the frame and a loading line, and nothing of hers", async (path) => {
       const visitor = await page(path, false);
       const her = await page(path, true);
-      for (const { response, html } of [visitor, her]) {
+      for (const { response, html, same } of [visitor, her]) {
         expect(response.status).toBe(200);
         expect(response.headers.get("x-robots-tag")).toBe("noindex");
         expect(nonceProblems(html, response.headers.get("content-security-policy"))).toEqual([]);
@@ -367,7 +367,8 @@ describe("the built server", () => {
         // Without JavaScript the waiting line is hidden (.air-wait, @media (scripting: none)) and the <noscript> line says why.
         expect(html).toMatch(/<main id="main"[^>]*>[\s\S]*<p role="status" class="ui-loading air-wait">Loading…<\/p><noscript><p class="ui-loading">This page needs JavaScript\. Turn it on, then reload\.<\/p><\/noscript>/);
         expect(html).toContain("find your people.");
-        for (const fact of [member.name, member.email, "Zinnia", "4242", "Member</", "Admin</"]) expect(html).not.toContain(fact);
+        // Read without the timestamps and the nonce: either can hold her number's digits by chance (…639424285, 2026-12-19).
+        for (const fact of [member.name, member.email, "Zinnia", "4242", "Member</", "Admin</"]) expect(same).not.toContain(fact);
       }
       // The same frame for her as for a visitor: nothing in it depends on who asks.
       expect(her.same).toBe(visitor.same);
