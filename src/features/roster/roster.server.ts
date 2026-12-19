@@ -4,7 +4,7 @@
 // Who sees it: approved members and admins, and, while the private preview's SITE_PIN is on, anyone past the PIN
 // (owner's decision, 2026-12-19, over 2026-12-01's members only). The gate (src/server/site-pin.ts) answers before this
 // code runs: neither rosterFn nor /media/roster is in pin-open.ts. Lifting the PIN closes it to visitors again.
-// A member without a citywide plan gets the entries of her own constellation and the founder (owner's answer, 2026-12-19:
+// A member without a citywide plan gets the entries of her own constellation (an entry's is its account's now) and the founder (owner's answer, 2026-12-19:
 // Members see the other constellations, not who is in them; reach.ts), and the leads by name.
 // The founder and the leads are named to a visitor only once they agreed (`consent` in roster.json, a list of full
 // names; nobody by default), PIN or not. A photo is a 404 for anyone who doesn't get its entry.
@@ -93,13 +93,25 @@ function unkeyed(db: DB, s: Stored): Entry[] {
   return (s.members ?? []).filter((m) => FILE.test(m.file) && m.email === undefined && !off.has(nameKey(m.name)));
 }
 
+/** Every account's id by its address, lower case: who an entry's `email` names. */
+const accountIds = (db: DB) =>
+  new Map((db.prepare(`select id, lower(email) as email from "user"`).all() as { id: string; email: string }[]).map((r) => [r.email, r.id]));
+
 /** The entries this reader gets, in the file's order: for a member, those her plan reaches. A visitor past the PIN gets no founder: she is named by consent. */
 function entriesFor(db: DB, actor: Actor, s: Stored): Entry[] {
   const member = canSeeRoster(db, actor), preview = sitePinOn();
   if (!member && !preview) return [];
   const seen = new Set([...shown(db, s).entries, ...(preview ? unkeyed(db, s) : [])]);
-  const every = !member || may(db, actor, "citywideDirectory"), own = every || !actor ? undefined : constellationOf(db, actor.id);
-  return (s.members ?? []).filter((m) => seen.has(m) && (member ? every || m.founder || conOfShort(m.constellation) === own : !m.founder));
+  const of = (s.members ?? []).filter((m) => seen.has(m));
+  if (!member) return of.filter((m) => !m.founder);
+  if (!actor || may(db, actor, "citywideDirectory")) return of;
+  const own = constellationOf(db, actor.id), ids = accountIds(db);
+  // Where a keyed member lives now is her account's word, not the file's; only an entry with no account has the file's alone.
+  const conOfEntry = (m: Entry) => {
+    const id = typeof m.email === "string" ? ids.get(m.email.trim().toLowerCase()) : undefined;
+    return id ? constellationOf(db, id) : conOfShort(m.constellation);
+  };
+  return of.filter((m) => m.founder || (own !== undefined && conOfEntry(m) === own));
 }
 
 /** What leaves the server of each entry, field by field: never the email, nor anything else typed into the file. */
@@ -137,7 +149,7 @@ export type RosterFacts = { industry?: string; line?: string; founder?: true };
 export function rosterFacts(db: DB): Map<string, RosterFacts> {
   const keyed = (stored().members ?? []).filter((m): m is Entry & { email: string } => typeof m.email === "string");
   if (!keyed.length) return new Map();
-  const ids = new Map((db.prepare(`select id, lower(email) as email from "user"`).all() as { id: string; email: string }[]).map((r) => [r.email, r.id]));
+  const ids = accountIds(db);
   return new Map(keyed.flatMap((m) => {
     const id = ids.get(m.email.trim().toLowerCase());
     const said = (v: unknown) => (typeof v === "string" ? v.trim() : ""); // the file is written by hand

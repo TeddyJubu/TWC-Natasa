@@ -10,10 +10,9 @@ import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { may, readsDirectory } from "@/server/entitlements";
-import { reachOf, type Reach } from "@/server/reach";
+import { constellationOf, reachOf, type Reach } from "@/server/reach";
 import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
-import { conOf } from "@/features/directory/people";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookView, type OwnGuestbook } from "./types";
@@ -31,8 +30,7 @@ function readerOf(db: DB, actor: Ctx["actor"]): Reader | null {
   if (!actor) return null;
   const admin = isAdmin(db, actor);
   if (!admin && !isMember(db, actor.id)) return null;
-  const row = db.prepare("select neighborhood from profiles where id = ?").get(actor.id) as { neighborhood: string | null } | undefined;
-  return { id: actor.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined, reach: reachOf(db, actor) };
+  return { id: actor.id, admin, con: constellationOf(db, actor.id), reach: reachOf(db, actor) };
 }
 
 /** The profile behind a slug: a listed member, or the reader herself (her own page). */
@@ -43,8 +41,8 @@ function ownerBySlug(db: DB, reader: Reader, slug: unknown): Owner | undefined {
     .get(n, reader.id) as Owner | undefined;
 }
 
-const readable = (reader: Reader, owner: Owner) =>
-  tierHas(owner.tier, "guestbook") && canSee(reader, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, owner.guestbook_visibility);
+const readable = (db: DB, reader: Reader, owner: Owner) =>
+  tierHas(owner.tier, "guestbook") && canSee(reader, { id: owner.id, con: constellationOf(db, owner.id) }, owner.guestbook_visibility);
 
 const NOTES = `select n.id, n.body, n.created_at, n.status, n.writer_id, p.full_name, p.catalogue_number,
   (p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null) as listed
@@ -67,7 +65,7 @@ export function guestbook({ db, actor }: Ctx, slug: unknown): GuestbookView | nu
   const reader = readerOf(db, actor);
   if (!reader) return null;
   const owner = ownerBySlug(db, reader, slug);
-  if (!owner || !readable(reader, owner)) return null;
+  if (!owner || !readable(db, reader, owner)) return null;
   const own = owner.id === reader.id;
   if (!own && !readsDirectory(db, actor)) return null;
   const notes = (db.prepare(`${NOTES} where n.owner_id = ? and n.status = 'approved' and p.status = 'approved' order by n.created_at desc, n.id desc`)
@@ -122,7 +120,7 @@ export function writeGuestbookNote({ db, actor }: Ctx, input: unknown): Guestboo
   if (!isObject(input) || Object.keys(input).some((k) => k !== "slug" && k !== "body")) throw bad("note");
   const reader = readerOf(db, actor)!;
   const owner = ownerBySlug(db, reader, input.slug);
-  if (!owner || !readable(reader, owner)) throw new AccessError("We couldn’t find that member.", 404);
+  if (!owner || !readable(db, reader, owner)) throw new AccessError("We couldn’t find that member.", 404);
   if (owner.id === me.id) throw new AccessError("You can’t leave a note on your own page.", 400);
   if (!may(db, me, "guestbook")) throw new AccessError("Guestbook notes come with a paid membership.", 403, "TIER_LOCKED");
   const body = noteText(input.body);

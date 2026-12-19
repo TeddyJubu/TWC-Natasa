@@ -164,6 +164,27 @@ describe("member mutation cache effects", () => {
     expect(keys(spy)).toEqual([["directory"], ["intros"], ["public-profiles"], ["lexicon"]]);
   });
 
+  it("a move drops what her old constellation showed her and reads what is on the page again", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["profile", "u1"], { profile: { id: "u1", neighborhood: "Greenpoint" } });
+    const gone = [["feed", "all"], ["feed-post", "p1"], ["roster"], ["rooms", null], ["lexicon", "directory"], ["viewer"]];
+    for (const key of gone) qc.setQueryData(key, {});
+    qc.setQueryData(["events"], []);
+    const spy = vi.spyOn(qc, "invalidateQueries");
+    const save = (neighborhood: string) => {
+      fake.results = [{ ...profileRow, neighborhood }];
+      return new MutationObserver(qc, saveProfileMutation(qc, "u1")).mutate({ neighborhood });
+    };
+    await save("Greenpoint");
+    expect(qc.getQueryData(["feed", "all"])).toEqual({}); // she hasn't moved
+    spy.mockClear();
+    await save("Astoria");
+    for (const key of gone) expect(qc.getQueryData(key), String(key)).toBeUndefined();
+    expect(keys(spy)).toEqual(expect.arrayContaining([["feed"], ["viewer"], ["directory"], ["intros"], ["lexicon"]]));
+    expect(qc.getQueryData(["events"])).toEqual([]);
+    expect(qc.getQueryData(["profile", "u1"])).toMatchObject({ profile: { neighborhood: "Astoria" } });
+  });
+
   it("uploading refreshes the profile (new image url), directory, intros, public cards and the Lexicon", async () => {
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, "invalidateQueries");

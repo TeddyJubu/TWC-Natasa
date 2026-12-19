@@ -12,7 +12,7 @@ import { constellationOf, feedWriters, postReach, postsTo, reachOf, readsMember 
 import { viewer } from "@/features/auth/viewer.server";
 import { memberArticles, publishArticle, readArticle, saveArticle } from "@/features/articles/articles.server";
 import { bookCoffee } from "@/features/coffee/coffee.server";
-import { createPost, feed, feedPost, love, reply } from "@/features/feed/feed.server";
+import { createPost, deleteReply, feed, feedPost, love, reply } from "@/features/feed/feed.server";
 import { guestbook, writeGuestbookNote } from "@/features/guestbook/guestbook.server";
 import { introduce } from "@/features/introductions/introductions.server";
 import { lexiconDirectory, lexiconProfile } from "@/features/lexicon/lexicon.server";
@@ -87,6 +87,28 @@ describe("members: a Member reads her own constellation, Business, Nonprofit and
     const read = readArticle(as(NIA), article.slug) as { article: { author: { slug?: string } } };
     expect(read.article.author.slug).toBeUndefined();
   });
+  it("the area an approved application came through places her on her card and in a constellation-only tab, until she picks a neighborhood", () => {
+    apply(HOPE, "Queens", "approved");
+    const card = (reader: string) => lexiconDirectory(as(reader)).find((c) => c.name === "Hope");
+    expect([card(WREN), card(BO), card(HOPE)].map((c) => [c?.constellation, c?.neighborhood])).toEqual([["wq", ""], ["wq", ""], ["wq", ""]]);
+    expect(card(NIA)).toBeUndefined();
+    run("update profiles set market_visibility = 'constellation', guestbook_visibility = 'constellation' where id in (?, ?)", HOPE, WREN);
+    for (const who of [HOPE, WREN]) saveMarketItem(as(who), { kind: "give", title: "Lamp" });
+    const reads = (reader: string, owner: string) => [marketTab(as(reader), slug(owner)) !== null, guestbook(as(reader), slug(owner)) !== null];
+    expect([reads(WREN, HOPE), reads(HOPE, WREN), reads(BO, HOPE)]).toEqual([[true, true], [true, true], [false, false]]);
+  });
+  it("a tab open to everyone is still closed to a Member elsewhere, with the Lexicon's Everyone switch on", () => {
+    vi.stubEnv("LEXICON_EVERYONE", "on");
+    try {
+      run("update profiles set market_visibility = 'everyone', guestbook_visibility = 'everyone' where id = ?", WREN);
+      saveMarketItem(as(WREN), { kind: "give", title: "Lamp" });
+      const opens = (who: string) => [marketTab(as(who), slug(WREN)) !== null, guestbook(as(who), slug(WREN)) !== null];
+      expect([opens(NIA), opens(BO), opens(WREN)]).toEqual([[false, false], [true, true], [true, true]]);
+      expect(() => writeGuestbookNote(as(NIA), { slug: slug(WREN), body: "Hi" })).toThrow(/couldn’t find/);
+    } finally {
+      vi.stubEnv("LEXICON_EVERYONE", "");
+    }
+  });
   it("she meets, writes to, asks for a coffee and introduces only members she can read", () => {
     expect(intros(as(NIA), null).map((m) => m.name)).not.toContain("Wren");
     expect(() => writeGuestbookNote(as(NIA), { slug: slug(WREN), body: "Hi" })).toThrow(/couldn’t find/);
@@ -146,5 +168,24 @@ describe("feed posts stay in the writer's constellation, on every plan; admins r
     post(NIA, "From Nia");
     run("update profiles set neighborhood = 'Astoria' where id = ?", NIA);
     expect([bodies(NOOR), bodies(WREN), bodies(NIA)]).toEqual([[], ["From Nia"], ["From Nia"]]);
+  });
+  it("a composer that named her old constellation posts nothing", () => {
+    const send = (to?: unknown) => createPost(as(NIA), { kind: "update", body: "Hello", photos: [], to });
+    run("update profiles set neighborhood = 'Astoria' where id = ?", NIA);
+    for (const to of ["nb", "everyone", ""]) expect(() => send(to)).toThrow(expect.objectContaining({ status: 409, code: "AUDIENCE_CHANGED" }));
+    expect(bodies(ADA)).toEqual([]);
+    send("wq");
+    send(); // a page opened before the composer said it
+    expect(bodies(WREN)).toEqual(["Hello", "Hello"]);
+  });
+  it("after a move she may still take back her reply, and reads none of the others", () => {
+    const p = post(NIA, "Bread");
+    reply(as(NIA), { postId: p, body: "Nia's" });
+    const own = () => reply(as(NOOR), { postId: p, body: "Noor's" }).find((r) => r.body === "Noor's")!.id;
+    expect(deleteReply(as(NOOR), { id: own() }).map((r) => r.body)).toEqual(["Nia's"]);
+    const left = own();
+    run("update profiles set neighborhood = 'Astoria' where id = ?", NOOR);
+    expect(deleteReply(as(NOOR), { id: left })).toEqual([]);
+    expect(feedPost(as(NIA), { id: p }).replies.map((r) => r.body)).toEqual(["Nia's"]);
   });
 });

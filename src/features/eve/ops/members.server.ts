@@ -15,10 +15,10 @@ import { topicOf } from "@/features/weekly/weekly-email.server";
 import { isMonday, mondayOf, WEEKLY_TABS, type WeeklyTab } from "@/features/weekly/weekly";
 import { canSee } from "@/features/lexicon/lexicon.server";
 import { TABS, tabLabel, type Visibility } from "@/features/lexicon/prompts";
-import { conOf } from "@/features/directory/people";
 import { tx, type DB } from "@/server/db";
 import { weeklyEmailOn } from "@/server/config";
 import { AccessError } from "@/server/guard";
+import { constellationOf } from "@/server/reach";
 import { bad, isObject } from "@/server/validate";
 import { card, day, idOf, memberLabel, memberRow, missing, NO_EMAIL, plural, who, yesNo, type In } from "../cards.server";
 import { read, write, type EveOperation } from "../define.server";
@@ -349,8 +349,8 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
           const { db } = c;
           if (typeof i.week !== "string" || typeof i.slug !== "string") throw bad("answer");
           const n = catalogueFromSlug(i.slug);
-          const owner = n === null ? undefined : db.prepare("select id, status, directory_visible as listed, neighborhood from profiles where catalogue_number = ?").get(n) as
-            | { id: string; status: string; listed: number; neighborhood: string | null } | undefined;
+          const owner = n === null ? undefined : db.prepare("select id, status, directory_visible as listed from profiles where catalogue_number = ?").get(n) as
+            | { id: string; status: string; listed: number } | undefined;
           const a = owner && db.prepare("select w.answer, w.answered_at, q.question, q.tab from weekly_answers w join weekly_questions q on q.week = w.week where w.week = ? and w.user_id = ?").get(i.week, owner.id) as
             | { answer: string; answered_at: string; question: string; tab: WeeklyTab } | undefined;
           if (!owner || !a) throw missing("answer");
@@ -358,9 +358,8 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
           const setting = (db.prepare("select visibility from lexicon_tabs where user_id = ? and tab = ?").get(owner.id, a.tab) as { visibility: Visibility } | undefined)?.visibility
             ?? TABS.find((t) => t.id === a.tab)!.defaultVisibility;
           const me = c.actor!.id;
-          const mine = (db.prepare("select neighborhood from profiles where id = ?").get(me) as { neighborhood: string | null } | undefined)?.neighborhood;
           const shown = owner.status === "approved" && owner.listed === 1
-            && canSee({ id: me, admin: true, con: mine ? conOf(mine) : undefined, reach: () => true }, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, setting);
+            && canSee({ id: me, admin: true, con: constellationOf(db, me), reach: () => true }, { id: owner.id, con: constellationOf(db, owner.id) }, setting);
           return card(`${memberLabel(memberRow(db, owner.id))}, her answer for the week of ${i.week}`, [
             { label: "Answer", before: shown ? a.answer : unseen(`she keeps her “${tabLabel(a.tab)}” answers from admins, or isn’t listed.`), after: "Removed" },
           ], { emails: "", notes: [

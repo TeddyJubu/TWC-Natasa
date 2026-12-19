@@ -235,7 +235,25 @@ describe("/feed", () => {
     fireEvent.click(send);
     await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/feed")).toBe(true));
     const form = fake.calls.find(([path]) => path === "/api/feed")![1] as FormData;
-    expect([form.get("kind"), form.get("body"), form.getAll("photo")]).toEqual(["gathering", "Kiln night Thursday", []]);
+    expect([form.get("kind"), form.get("body"), form.get("to"), form.getAll("photo")]).toEqual(["gathering", "Kiln night Thursday", "wq", []]);
+  });
+
+  it("keeps her words and names the new constellation when hers changed under the page", async () => {
+    renderWithQueries(<Page />, seed());
+    fireEvent.change(screen.getByRole("textbox", { name: "Post to Western Queens" }), { target: { value: "Hello" } });
+    fake.results = [new Refusal("Your constellation has changed, so nothing was posted.", 409, "AUDIENCE_CHANGED"), { ...page, to: "nb" }];
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    expect((await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Post to North Brooklyn" })).value).toBe("Hello");
+    expect(screen.getByRole("alert").textContent).toContain("Your constellation has changed");
+  });
+
+  it("posts nothing while the feed hasn't said whom her posts reach", () => {
+    fake.results = [new Promise(() => {})]; // the feed's read, still on its way
+    renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "feed"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Post to your constellation" }), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    expect(screen.getByRole("alert").textContent).toContain("Try again in a moment");
+    expect(fake.calls.some(([path]) => path === "/api/feed")).toBe(false);
   });
 
   it("shrinks each picked photo to 2048px before checking and posting it", async () => {

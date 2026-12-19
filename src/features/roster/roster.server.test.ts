@@ -290,6 +290,21 @@ describe("an entry follows her account: approved and listed, or not shown", () =
     }
   });
 
+  it("goes by where a keyed member's account is now, not by the file", () => {
+    const names = () => roster({ db, actor: actor(MEMBER) }).members.map((m) => m.name);
+    const move = (id: string, hood: string) => db.prepare("update profiles set neighborhood = ? where id = ?").run(hood, id);
+    try {
+      move(ANN, "Astoria");
+      expect(names()).toEqual(["Fay Example"]);
+      expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(404);
+      move(MEMBER, "Astoria");
+      expect(names()).toEqual(["Ann Example", "Fay Example"]);
+      expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(200);
+    } finally {
+      for (const id of [ANN, MEMBER]) move(id, "Greenpoint");
+    }
+  });
+
   it("an unlisted member's photo is not given back from a revalidation either", () => {
     const first = serveRosterPhoto(db, actor(MEMBER), PHOTO);
     set(ANN, "approved", 0);

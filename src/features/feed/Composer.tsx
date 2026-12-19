@@ -78,7 +78,9 @@ export function Composer({ to }: { to?: ConId | "everyone" }) {
       field.current?.focus();
       return;
     }
-    create.mutate({ kind, body: body.trim(), photos }, {
+    // The feed hasn't said yet whom her posts reach (still loading, or it failed): she never posts to an audience she wasn't told.
+    if (!to) return setProblem("We’re still checking who your post goes to. Try again in a moment.");
+    create.mutate({ kind, body: body.trim(), photos, to }, {
       onSuccess: () => {
         photos.forEach((p) => URL.revokeObjectURL(p.url));
         setBody(""); setPhotos([]); setKind("update"); setBlank(false);

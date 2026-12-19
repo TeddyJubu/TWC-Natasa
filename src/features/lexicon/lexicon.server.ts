@@ -10,10 +10,9 @@ import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
 import { may, placedFirst, readsDirectory } from "@/server/entitlements";
-import { reachOf, type Reach } from "@/server/reach";
+import { constellationOf, reachOf, type Reach } from "@/server/reach";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { tierHas } from "@/features/membership/plans";
-import { conOf } from "@/features/directory/people";
 import { mondayOf } from "@/features/weekly/weekly";
 import { matchKeys, type MatchKey } from "./normalise";
 import { rosterFacts, type RosterFacts } from "@/features/roster/roster.server";
@@ -37,15 +36,13 @@ type Row = {
 export type Reader = { id: string; admin: boolean; con?: ConId; reach: Reach };
 
 const LISTED = "status = 'approved' and directory_visible = 1 and catalogue_number is not null";
-const conOfRow = (r: { neighborhood: string | null }) => (r.neighborhood ? conOf(r.neighborhood) : undefined);
 
 /** The reader, when she may read members at all (an approved member or an admin); null otherwise. */
 function readerOf({ db, actor }: Ctx): Reader | null {
   if (!actor) return null;
   const admin = isAdmin(db, actor);
   if (!admin && !isMember(db, actor.id)) return null;
-  const row = db.prepare("select neighborhood from profiles where id = ?").get(actor.id) as { neighborhood: string | null } | undefined;
-  return { id: actor.id, admin, con: row ? conOfRow(row) : undefined, reach: reachOf(db, actor) };
+  return { id: actor.id, admin, con: constellationOf(db, actor.id), reach: reachOf(db, actor) };
 }
 
 /** "everyone" counts as "members" until the switch is on (owner decision, 2026-11-24). */
@@ -53,17 +50,17 @@ export const effectiveVisibility = (v: Visibility): Visibility => (v === "everyo
 
 /**
  * May this reader see this owner's tab set to `visibility`? She always sees her own; "hidden" is hers alone (admins
- * included); "members" needs the owner to be within the reader's reach (a Member's own constellation, every one on a
- * citywide plan); "constellation" needs the reader's constellation to be hers (admins pass); a reader who is not a
- * member (null) sees only "everyone", and only while the switch is on.
+ * included). A reader who is not a member (null) sees only "everyone", and only while the switch is on. A member needs
+ * the owner within her reach first, whatever the tab says (a Member's own constellation, every one on a citywide plan);
+ * then "constellation" needs the reader's constellation to be hers (admins pass).
  */
 export function canSee(reader: Reader | null, owner: { id: string; con?: ConId }, visibility: Visibility): boolean {
   if (reader && reader.id === owner.id) return true;
   const v = effectiveVisibility(visibility);
   if (v === "hidden") return false;
-  if (v === "everyone") return true;
-  if (!reader || !reader.reach(owner.id)) return false;
-  if (v === "members") return true;
+  if (!reader) return v === "everyone";
+  if (!reader.reach(owner.id)) return false;
+  if (v !== "constellation") return true;
   return reader.admin || (!!reader.con && reader.con === owner.con);
 }
 
@@ -84,7 +81,7 @@ function load(db: DB, rows: Row[]): Map<string, Person> {
     const tabs = Object.fromEntries(TABS.map((t) => [t.id, t.defaultVisibility])) as Record<TabId, Visibility>;
     const answers: Person["answers"] = {};
     if (row.looking_for.trim()) answers.looking_for = { kind: "line", text: row.looking_for.trim() };
-    out.set(row.id, { row, con: conOfRow(row), answers, tabs, keys: new Map() });
+    out.set(row.id, { row, con: constellationOf(db, row.id), answers, tabs, keys: new Map() });
   }
   for (const t of db.prepare(`select user_id, tab, visibility from lexicon_tabs where user_id in (${marks})`).all(...ids) as { user_id: string; tab: TabId; visibility: Visibility }[]) {
     out.get(t.user_id)!.tabs[t.tab] = t.visibility;
@@ -386,7 +383,7 @@ export function lookingForReadable(c: Ctx, owners: { id: string; neighborhood: s
   // A Guest's page is the cover only (§8), so her Looking for line goes nowhere either.
   const fullIds = new Set((c.db.prepare(`select id, tier from profiles where id in (${ids.map(() => "?").join(", ")})`).all(...ids) as { id: string; tier: string }[])
     .filter((r) => tierHas(r.tier, "fullProfile")).map((r) => r.id));
-  return new Set(owners.filter((o) => (fullIds.has(o.id) || o.id === reader.id) && canSee(reader, { id: o.id, con: conOfRow(o) }, set.get(o.id) ?? fallback)).map((o) => o.id));
+  return new Set(owners.filter((o) => (fullIds.has(o.id) || o.id === reader.id) && canSee(reader, { id: o.id, con: constellationOf(c.db, o.id) }, set.get(o.id) ?? fallback)).map((o) => o.id));
 }
 
 // ---------- Her own Lexicon ----------

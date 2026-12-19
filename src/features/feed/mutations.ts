@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
+import { Refusal } from "@/app/refusal";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { AVATAR_MAX_BYTES, AVATAR_TYPES } from "@/features/members/mutations";
 import { deletePostFn, deleteReplyFn, loveFn, replyFn } from "./fns";
@@ -20,7 +21,8 @@ function patchPost(qc: QueryClient, id: string, patch: (post: FeedPost) => FeedP
 }
 
 export type DraftPhoto = { file: File; alt: string };
-export type Draft = { kind: FeedKind; body: string; photos: DraftPhoto[] };
+/** `to`: whom the composer says it goes to; the server refuses the post when that has changed. */
+export type Draft = { kind: FeedKind; body: string; photos: DraftPhoto[]; to: NonNullable<FeedPage["to"]> };
 
 /** A picked photo, upright and at most 2048px a side (big enough for "open full size"), ready for photoProblem. */
 export const preparePhoto = (file: File): Promise<File> => resizeImage(file, FEED_RESIZE);
@@ -35,14 +37,17 @@ export function photoProblem(file: File): string | null {
 export function useCreatePost() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ kind, body, photos }: Draft) => {
+    mutationFn: ({ kind, body, photos, to }: Draft) => {
       const form = new FormData();
       form.set("kind", kind);
       form.set("body", body);
+      form.set("to", to);
       for (const p of photos) { form.append("photo", p.file); form.append("alt", p.alt); }
       return postApi<{ id: string }>("/api/feed", form);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["feed"] }),
+    // Refused because her constellation isn't the one named: the feed is read again, so the composer names the new one.
+    onError: (error) => { if (error instanceof Refusal && error.status === 409) void qc.invalidateQueries({ queryKey: ["feed"] }); },
   });
 }
 

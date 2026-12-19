@@ -42,11 +42,21 @@ export const removeLogo = (_id: string, _path: string): Promise<Profile> => remo
 const refreshDirectory = (qc: QueryClient) =>
   Promise.all(["directory", "intros", "public-profiles", "lexicon"].map((key) => qc.invalidateQueries({ queryKey: [key] })));
 
+/** What she reads by her constellation (src/server/reach.ts), the directory's keys included. */
+const BY_CONSTELLATION = ["viewer", "directory", "intros", "public-profiles", "lexicon", "feed", "feed-post", "roster", "rooms", "room", "weekly", "market", "guestbook", "articles", "badges", "leads", "portfolio"];
+
+/** She moved: what her old constellation showed her is dropped, never drawn again while the new answer loads, and what is on the page is read again. */
+const moved = (qc: QueryClient) => Promise.all(BY_CONSTELLATION.map((key) => {
+  qc.removeQueries({ queryKey: [key], type: "inactive" });
+  return qc.invalidateQueries({ queryKey: [key] });
+}));
+
 export const saveProfileMutation = (qc: QueryClient, id: string) => ({
   mutationFn: (patch: ProfilePatch) => saveProfile(id, patch),
   onSuccess: (profile: Profile) => {
+    const before = qc.getQueryData<ProfileData | null>(["profile", id])?.profile.neighborhood;
     qc.setQueryData<ProfileData | null>(["profile", id], (prev) => (prev ? { ...prev, profile } : prev));
-    return refreshDirectory(qc);
+    return before === profile.neighborhood ? refreshDirectory(qc) : moved(qc);
   },
 });
 
