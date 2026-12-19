@@ -125,8 +125,9 @@ export function publicSteps(page: Page, base: URL, site: string = base.origin): 
 }
 
 /** The signed-in walk; `r` holds the undo actions. `site` is the origin the app writes into its links (APP_URL): BASE_URL's own, except on a local try. */
-/** The cover's buttons on another member's profile, in the Lexicon spec's order (§3). */
-export const COVER_BUTTONS = ["Say hi", "Book a coffee", "Introduce me", "Share"] as const;
+/** The cover's buttons on another member's profile, in the design's order (DESIGN.md "Profile"); Sign the guestbook joins
+ *  them only for a reader who may write in it. */
+export const COVER_BUTTONS = ["Ask for an introduction", "Sign the guestbook", "Book a coffee", "Share"] as const;
 
 /** Waits until `locator`'s text matches `pattern`. */
 async function expectText(locator: Locator, pattern: RegExp, message: string) {
@@ -347,7 +348,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
         return `no other member to open (${why}); following her own page`;
       }
       // The profile steps follow the first member whose dialog has facts in it: a Guest's has none, and her page is a
-      // cover with no tabs. Failing that, the first of the eight whose page has tabs.
+      // cover with no book. Failing that, the first of the eight whose page has one.
       const hrefs: string[] = [];
       for (let i = 0; i < count; i++) {
         const who = (await others.nth(i).getAttribute("aria-label")) ?? "";
@@ -365,24 +366,28 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       }
       for (const href of hrefs) {
         await go(href);
-        if (await page.getByRole("tablist", { name: /pages$/ }).count()) {
+        if (await page.getByRole("navigation", { name: /pages$/ }).count()) {
           profilePath = href;
-          return `no profile on the page has facts in it; following ${href}, a page with tabs`;
+          return `no profile on the page has facts in it; following ${href}, a page with a book`;
         }
       }
-      throw new Error(`None of the directory's first ${count} profiles has facts in it, and none of their pages has tabs`);
+      throw new Error(`None of the directory's first ${count} profiles has facts in it, and none of their pages has a book`);
     } },
-    { name: "profile: tabs", run: async () => {
+    { name: "profile: pages", run: async () => {
       check(profilePath.startsWith("/members/"), `No profile link in the directory's dialog (${profilePath})`);
       await go(profilePath);
-      const tabs = page.getByRole("tablist", { name: /pages$/ }).getByRole("tab");
-      const names = (await tabs.allTextContents()).map((t) => t.trim());
-      check(names.length > 0, "The profile shows no tabs");
-      for (const [i, t] of names.entries()) {
-        await tabs.nth(i).click();
-        check(await tabs.nth(i).getAttribute("aria-selected") === "true", `Tab ${t} did not open`);
-        await page.getByRole("tabpanel", { name: t, exact: true }).waitFor();
+      const index = page.getByRole("navigation", { name: /pages$/ }).getByRole("link");
+      const empty = page.getByText("Your book is empty.", { exact: false }); // her own page, before she has written any
+      await index.first().or(empty).first().waitFor();
+      if (await empty.count()) return "her own page, nothing written yet";
+      const names: string[] = [];
+      for (const link of await index.all()) {
+        const label = ((await link.textContent()) ?? "").trim().replace(/^\d+\s*/, "");
+        const anchor = (await link.getAttribute("href")) ?? "";
+        check(/^#[a-z-]+$/.test(anchor) && await page.locator(anchor).count() === 1, `The index's ${label} leads nowhere (${anchor})`);
+        names.push(label);
       }
+      check(names.length > 1, "The profile shows no pages");
       return names.join(", ");
     } },
     { name: "profile: share", run: async () => {
@@ -398,10 +403,11 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
     } },
     { name: "profile: cover buttons", run: async () => {
       const cover = page.getByRole("region").filter({ has: page.getByRole("heading", { level: 1 }) }).first();
-      if (await cover.getByRole("link", { name: "Edit your lexicon" }).count()) return "her own profile: no buttons for another member";
+      if (await page.getByRole("link", { name: "Back to editing" }).count()) return "her own profile: no buttons for another member";
       const labels = await cover.locator("a, button").evaluateAll((els) => els.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()));
-      const order = labels.map((l) => COVER_BUTTONS.find((b) => l === b || l.startsWith(`${b} to `))).filter(Boolean);
-      check(order.join(" · ") === COVER_BUTTONS.join(" · "), `The cover's buttons read ${order.join(" · ") || "nothing"}, expected ${COVER_BUTTONS.join(" · ")}`);
+      const order = labels.filter((l) => (COVER_BUTTONS as readonly string[]).includes(l));
+      const expected = COVER_BUTTONS.filter((b) => b !== "Sign the guestbook" || order.includes(b));
+      check(order.join(" · ") === expected.join(" · "), `The cover's buttons read ${order.join(" · ") || "nothing"}, expected ${expected.join(" · ")}`);
       // Book a coffee opens its dialog; it is closed with Cancel, so nothing is sent.
       await cover.getByRole("button", { name: "Book a coffee", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: /^Coffee with .+\?$/ });
@@ -421,16 +427,11 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
         check(items.length >= 1 && items.length <= 3 && new Set(items).size === items.length, `The cover's badges read ${items.join(", ")}: one to three, each once`);
         badges = Math.max(badges, items.length);
       }
-      const tab = page.getByRole("tab", { name: "Articles and socials", exact: true });
-      if (!(await tab.count())) return `${badges} badges; no Articles and socials tab`;
-      await tab.click();
-      const panel = page.getByRole("tabpanel", { name: "Articles and socials", exact: true });
-      const listed = panel.getByRole("listitem").getByRole("link");
-      const none = panel.getByText(/(hasn’t|haven’t) published an article yet/);
-      await listed.or(none).or(panel.getByText("Articles couldn’t load.")).first().waitFor();
-      check(!(await panel.getByText("Articles couldn’t load.").count()), "Her articles couldn’t load");
-      const n = await listed.count();
-      return `${badges} badges; ${n ? `${n} articles` : "no articles yet"}`;
+      // Her articles are a section of their own, there only when she has some (or their read failed).
+      await page.waitForLoadState("networkidle");
+      check(!(await page.getByText("Articles couldn’t load.").count()), "Her articles couldn’t load");
+      const n = await page.getByRole("region", { name: "Articles", exact: true }).getByRole("listitem").count();
+      return `${badges} badges; ${n ? `${n} articles` : "no articles"}`;
     } },
     { name: "event: bring a guest", run: async () => {
       await go("/events");

@@ -43,6 +43,21 @@ describe("GuestbookTab", () => {
     expect(await screen.findByText(/Only you and Olive can see it until she approves it/)).toBeTruthy();
   });
 
+  it("is a section with its own heading and the count of its notes, and its form alone says there are none yet", async () => {
+    view = { notes: [note], canWrite: false, canRemove: false, own: false };
+    renderWithQueries(<GuestbookTab slug="olive-3" name="Olive" />);
+    const book = await screen.findByRole("region", { name: "Guestbook" });
+    expect(book.id).toBe("guestbook");
+    expect(screen.getByRole("heading", { level: 2, name: "Guestbook" })).toBeTruthy();
+    expect(screen.getByText("1 signature")).toBeTruthy();
+    cleanup();
+    view = { notes: [], canWrite: true, canRemove: false, own: false };
+    renderWithQueries(<GuestbookTab slug="olive-3" name="Olive" />);
+    expect(await screen.findByText("No signatures yet")).toBeTruthy();
+    expect(screen.getByLabelText("Leave Olive a note").getAttribute("placeholder")).toMatch(/Be the first to write a line\.$/);
+    expect(screen.queryByText("No notes for Olive yet.")).toBeNull();
+  });
+
   it("offers an admin Remove on each note, and no form to a reader who may not write", async () => {
     view = { notes: [note], canWrite: false, canRemove: true, own: false };
     renderWithQueries(<GuestbookTab slug="olive-3" name="Olive" />);

@@ -216,6 +216,17 @@ describe("per-tab visibility, enforced in every read", () => {
     expect(lexiconProfile(as(ANA), slug(ANA))!.tabs.map((t) => t.id)).toContain("story");
     save(ANA, { visibility: { story: "members", looking: "members" } });
   });
+  it("tells only her what others don't get of her page: the switch, the hidden parts, the constellation's", () => {
+    save(CORA, { visibility: { story: "hidden" } });
+    run("update profiles set market_visibility = 'hidden', guestbook_visibility = 'constellation' where id = ?", CORA);
+    const own = lexiconProfile(as(CORA), slug(CORA))!;
+    expect(own.seen).toEqual({ listed: true, hidden: ["story", "market"], constellation: ["favorites", "guestbook"] });
+    expect(own.tabs.map((t) => t.id)).toContain("story"); // hers stays hers; the page leaves it out
+    expect(lexiconProfile(as(DORA), slug(DORA))!.seen!.listed).toBe(false);
+    expect("seen" in lexiconProfile(as(ADMIN), slug(CORA))!).toBe(false);
+    save(CORA, { visibility: { story: "members" } });
+    run("update profiles set market_visibility = 'members', guestbook_visibility = 'members' where id = ?", CORA);
+  });
   it("shows a constellation-only tab to her constellation and admins only, and keeps it out of Me too", () => {
     run("update profiles set tier = 'business' where id = ?", BEA); // Business reads members in every constellation, not their constellation-only tabs
     expect(lexiconProfile(as(BEA), slug(CORA))!.tabs.map((t) => t.id)).not.toContain("favorites");

@@ -5,6 +5,9 @@ import type { BadgeId, BadgesByCard } from "@/features/badges/rules";
 /** The contact path members have today: a note to the team, who make the introduction (no direct messages yet). */
 export const SAY_HI_HREF = "/contact";
 
+/** How a note to the team names her: "Amara Singh, member no. 12". */
+export const memberLabel = (card: Pick<LexiconCard, "name" | "catalogueNumber">) => `${card.name}, member no. ${card.catalogueNumber}`;
+
 /** Washi stickers: only badges the data carries, Founding and Ambassador (admin-set; §7's other rules are phase 2). */
 export function stickersOf(card: LexiconCard): string[] {
   return [card.founding && "Founding", card.ambassador && "Ambassador"].filter((s): s is string => !!s).slice(0, 3);

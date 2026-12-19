@@ -326,6 +326,22 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     expect(lex).toMatch(/\.lex-ribbon \{[^}]*background: var\(--color-sb-gold\); color: var\(--color-sb-ink\);/);
   });
 
+  // A member's book (DESIGN.md "Profile"): cream pages on a navy board, each page's own colour on the cream, on its light
+  // tint of it, and under white on its buttons and its tab in the index.
+  it("a member's book: every page colour reads on the cream, on its own tint, and under paper", () => {
+    const book = readFileSync(`${process.cwd()}/src/app/twc-book.css`, "utf8");
+    const colours = new Set([...book.matchAll(/--(?:page|board): var\(--color-sb-([\w-]+)\)/g)].map((m) => m[1]!));
+    expect([...colours].sort()).toEqual(["book-green", "book-navy", "book-red", "cobalt", "ink"]);
+    for (const c of colours) {
+      expect(contrast(sb[c]!, sb["book-paper"]!), `${c} on cream`).toBeGreaterThanOrEqual(AA);
+      expect(contrast(sb[c]!, blend(sb[c]!, sb["book-paper"]!, 0.12)), `${c} on its tint`).toBeGreaterThanOrEqual(AA);
+      expect(contrast(sb.paper!, sb[c]!), `paper on ${c}`).toBeGreaterThanOrEqual(AA);
+    }
+    for (const c of ["ink", "muted"]) expect(contrast(sb[c]!, sb["book-paper"]!), c).toBeGreaterThanOrEqual(AA);
+    expect(contrast(sb["book-navy"]!, sb["stone-shelf"]!)).toBeGreaterThanOrEqual(AA); // a tab at rest
+    expect(contrast(sb["book-navy"]!, sb["stone-rule"]!)).toBeGreaterThanOrEqual(AA); // and pointed at
+  });
+
   // The form pages (sub-project 3) set ink text on every colour field, and muted words only on paper or stone.
   it("every colour field on the form pages and sign-in is one whose ink pair is checked above", () => {
     const files = [

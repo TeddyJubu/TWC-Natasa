@@ -1,8 +1,8 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
 import { prepareImage } from "@/features/members/mutations";
-import { memberPortfolioFn, ownPortfolioFn, removePortfolioPhotoFn } from "./fns";
-import type { MemberPortfolio, OwnPortfolio } from "./portfolio";
+import { ownPortfolioFn, removePortfolioPhotoFn } from "./fns";
+import type { OwnPortfolio } from "./portfolio";
 
 export type * from "./portfolio";
 
@@ -10,19 +10,12 @@ export type * from "./portfolio";
 export const ownPortfolioQuery = (userId: string) =>
   queryOptions({ queryKey: ["portfolio", "own", userId], queryFn: (): Promise<OwnPortfolio> => ownPortfolioFn() });
 
-/** The photos on a member's page (null = none this reader may see; the server decides). */
-export const memberPortfolioQuery = (slug: string) =>
-  queryOptions({ queryKey: ["portfolio", "member", slug], queryFn: (): Promise<MemberPortfolio | null> => memberPortfolioFn({ data: { slug } }) });
-
-/** A change of hers: her own list comes back in the answer, and every member's page goes stale. */
+/** A change of hers: her own list comes back in the answer; her page reads its photos with the rest of it. */
 function useOwnChange<T>(userId: string, mutationFn: (input: T) => Promise<OwnPortfolio>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn,
-    onSuccess: (own) => {
-      qc.setQueryData(ownPortfolioQuery(userId).queryKey, own);
-      return qc.invalidateQueries({ queryKey: ["portfolio", "member"] });
-    },
+    onSuccess: (own) => { qc.setQueryData(ownPortfolioQuery(userId).queryKey, own); },
   });
 }
 

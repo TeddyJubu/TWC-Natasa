@@ -295,7 +295,7 @@ What it checks, with a screenshot of each step:
   three Lexicon answers saved and picked for her card, read back after a reload, her card turned to show them on its
   back, and all put back; a market listing added, read back and removed; the week's question card; "View directory
   card" showing what she has (a card with nothing on its back, as a new member's is, is a front with Learn more and
-  nothing to turn); `/directory` opening and closing the first other member's profile dialog that has facts in it; that member's profile page, every tab; its Share dialog (the link on the site's own origin, the QR code);
+  nothing to turn); `/directory` opening and closing the first other member's profile dialog that has facts in it; that member's profile page, every page of her book in its index; its Share dialog (the link on the site's own origin, the QR code);
   its cover's buttons in the spec's order (Say hi, Book a coffee, Introduce me, Share) and Book a coffee's dialog,
   closed with Cancel so nothing is sent; her badges (one to three, each once) and her Articles and socials tab when
   she has them; the first upcoming event's Bring a guest as the server answers it (nothing while the guest waiver is

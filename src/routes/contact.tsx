@@ -4,11 +4,12 @@ import { ContactForm } from "@/features/contact/ContactForm";
 import { FormCopyProvider } from "@/features/form-copy/FormCopy";
 import { loadFormCopy } from "@/features/form-copy/queries";
 
+const words = (v: unknown) => (typeof v === "string" && v.trim() && v.length <= 160 ? v.trim() : undefined);
+
 export const Route = createFileRoute("/contact")({
-  // The seat an "Apply for this seat" button names; plain text in her own message, never trusted for more.
-  validateSearch: (raw: Record<string, unknown>): { seat?: string } => ({
-    seat: typeof raw.seat === "string" && raw.seat.trim() && raw.seat.length <= 160 ? raw.seat.trim() : undefined,
-  }),
+  // The seat an "Apply for this seat" button names, or the member a profile's "Ask for an introduction" (`meet`) or
+  // "Report this profile" (`report`) does; plain text in her own message, never trusted for more.
+  validateSearch: (raw: Record<string, unknown>): { seat?: string; meet?: string; report?: string } => ({ seat: words(raw.seat), meet: words(raw.meet), report: words(raw.report) }),
   head: () => ({
     meta: [
       { title: "Contact — The Women’s Collective" },
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/contact")({
 
 function ContactPage() {
   const copy = Route.useLoaderData();
-  const { seat } = Route.useSearch();
+  const { seat, meet, report } = Route.useSearch();
   const t = (text: string) => copy?.[text] ?? text;
   return (
     <FormCopyProvider copy={copy}>
@@ -43,7 +44,7 @@ function ContactPage() {
         </div>
         <div className="twc-fbody">
           <div className="twc-ftwo">
-            <ContactForm key={seat} seat={seat} />
+            <ContactForm key={`${seat}|${meet}|${report}`} seat={seat} meet={meet} report={report} />
             <aside aria-labelledby="conduct-title" className="twc-fieldc twc-c-blush">
               <h2 id="conduct-title">Something happened that shouldn’t have?</h2>
               <p>

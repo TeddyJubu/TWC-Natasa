@@ -17,12 +17,13 @@ import { mondayOf } from "@/features/weekly/weekly";
 import { matchKeys, type MatchKey } from "./normalise";
 import { rosterFacts, type RosterFacts } from "@/features/roster/roster.server";
 import { syncLookingFor } from "@/features/feed/looking-for.server";
+import { memberPortfolio } from "@/features/portfolio/portfolio.server";
 import { summaryState } from "@/features/lexicon-ai/summary.server";
 import {
   CHOICES, LIMITS, PROMPTS, PROMPT_ORDER, STAR_POINTS, TABS, TAB_IDS, TIERS, VISIBILITIES, answerText, isPromptId,
   type AnswerValue, type AnswerView, type Choice, type ConId, type LexiconCard, type LexiconPatch, type LexiconProfile,
   type OwnLexicon, type Place, type ProfileStar, type ProfileTab, type PromptId, type StarPoint, type TabId, type Tier,
-  type SocialLink, type Visibility, type YouBoth,
+  type SeenPart, type SocialLink, type Visibility, type YouBoth,
 } from "./prompts";
 
 type Row = {
@@ -30,6 +31,7 @@ type Row = {
   looking_for: string; website: string; specialty: string; avatar_path: string | null; business_logo_url: string | null; cover_path: string | null; status: string;
   directory_visible: number; catalogue_number: number | null; member_since: string | null;
   tier: Tier; founding: number; ambassador: number; currently: string; card_prompts: string;
+  guestbook_visibility: Visibility; market_visibility: Visibility;
 };
 
 /** Who is reading: the session's account, whether she is an admin, her constellation, and the members within her plan's reach (reach.ts). */
@@ -301,6 +303,9 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
   }));
   const articles = sees(reader, owner, "articles");
   const socials = socialsOf(owner, reader);
+  const photos = memberPortfolio(c, slug)?.photos;
+  const parts: Record<SeenPart, Visibility> = { ...owner.tabs, guestbook: row.guestbook_visibility, market: row.market_visibility };
+  const partsSetTo = (v: Visibility) => (Object.keys(parts) as SeenPart[]).filter((p) => parts[p] === v);
   const both = own || !full(row) ? null : youBoth(owner, people.get(reader.id), reader);
   const neighbors = directoryOn && row.neighborhood
     ? [...people.values()].filter((p) => p.row.id !== row.id && p.row.directory_visible === 1 && p.row.status === "approved" && p.row.neighborhood === row.neighborhood && reader.reach(p.row.id))
@@ -317,6 +322,8 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
     ...(articles && { articles: true as const }),
     star: starOf(owner),
     tabs,
+    ...(photos && { photos }),
+    ...(own && { seen: { listed: row.directory_visible === 1, hidden: partsSetTo("hidden"), constellation: partsSetTo("constellation") } }),
     youBoth: both,
     ...(both && summaryState(c, row.id, both)),
     neighbors: neighbors.map((p) => cardOf(p, reader)),

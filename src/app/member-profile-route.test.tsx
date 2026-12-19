@@ -134,8 +134,8 @@ describe("/members/:slug page", () => {
   it("shows initials, never a stand-in photo, without a portrait", () => {
     fake.results = [[]];
     show(page({ card: { ...lexProfile.card, image: undefined, imageAlt: undefined } }));
-    expect(screen.getByRole("main").querySelector(".lex-cover img")).toBeNull();
-    expect(screen.getByRole("main").querySelector(".lex-cover .lex-mat")!.textContent).toBe("SB");
+    expect(screen.getByRole("main").querySelector(".book-portrait img")).toBeNull();
+    expect(screen.getByRole("main").querySelector(".book-portrait")!.textContent).toBe("SB");
   });
 
   it("shows her neighbors as cards that lead to their own pages", () => {
@@ -145,18 +145,19 @@ describe("/members/:slug page", () => {
     expect(within(section).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
   });
 
-  it("offers Share on every page and Introduce me only on another member's", () => {
+  it("offers Share on every page, and I know someone only on another member's", () => {
     fake.results = [[]];
     show(page());
-    const cover = screen.getByRole("main").querySelector(".lex-cover-acts") as HTMLElement;
+    const cover = screen.getByRole("main").querySelector(".book-acts") as HTMLElement;
     expect(within(cover).getByRole("button", { name: /Share/ })).toBeTruthy();
-    expect(within(cover).getByRole("button", { name: "Introduce me" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "I know someone" })).toBeTruthy();
     cleanup();
     fake.results = [[]];
     show(page({ own: true }));
-    const own = screen.getByRole("main").querySelector(".lex-cover-acts") as HTMLElement;
+    const own = screen.getByRole("main").querySelector(".book-acts") as HTMLElement;
     expect(within(own).getByRole("button", { name: /Share/ })).toBeTruthy();
-    expect(within(own).queryByRole("button", { name: "Introduce me" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "I know someone" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Breadcrumb" })).toBeNull();
   });
 
   it("mounts the lead form on another member's Business page only, and only then records the view", async () => {
@@ -177,14 +178,13 @@ describe("/members/:slug page", () => {
     }
   });
 
-  it("offers Book a coffee on another member's cover and in the empty You both strip, in the spec's button order, never on her own page", () => {
+  it("offers Book a coffee on another member's cover and in the empty You both strip, after Ask for an introduction, never on her own page", () => {
     fake.results = [[]];
     show(page({ youBoth: [] }));
-    const cover = screen.getByRole("main").querySelector(".lex-cover-acts") as HTMLElement;
-    expect(within(cover).getAllByRole("button").map((b) => b.textContent)).toEqual(["Book a coffee", "Introduce me", expect.stringMatching(/Share/)]);
+    const cover = screen.getByRole("main").querySelector(".book-acts") as HTMLElement;
+    expect([...cover.querySelectorAll("a, button")].map((b) => b.textContent)).toEqual(["Ask for an introduction", "Book a coffee", expect.stringMatching(/Share/)]);
     const strip = screen.getByLabelText("What you share");
     expect(within(strip).getByRole("button", { name: "Book a coffee" })).toBeTruthy();
-    expect(within(strip).queryByRole("link", { name: /Say hi/ })).toBeNull();
     cleanup();
     fake.results = [[]];
     show(page({ own: true, youBoth: null }));
@@ -267,61 +267,91 @@ describe("/members/:slug page", () => {
     expect(screen.getByText("Best bagel in your constellation?")).toBeTruthy();
   });
 
-  it("adds the Guestbook tab only when the server lets this reader see it", async () => {
+  it("adds the Guestbook only when the server lets this reader see it, and Sign the guestbook when she may write", async () => {
     fake.results = [[]];
     show(page());
     await settled("guestbook");
-    expect(screen.queryByRole("tab", { name: "Guestbook" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Guestbook" })).toBeNull();
     cleanup();
     side.guestbook = { notes: [], canWrite: false, canRemove: false };
     fake.results = [[]];
     show(page());
-    expect(await screen.findByRole("tab", { name: "Guestbook" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Guestbook" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Sign the guestbook" })).toBeNull();
+    cleanup();
+    side.guestbook = { notes: [], canWrite: true, canRemove: false };
+    fake.results = [[]];
+    show(page());
+    expect(await screen.findByRole("link", { name: "Sign the guestbook" })).toBeTruthy();
   });
 
   it("an admin's Remove on a Guestbook note asks first, in the page's own confirm dialog", async () => {
     side.guestbook = { notes: [{ id: 1, body: "Lovely to meet you.", at: "2026-12-01T00:00:00Z", writer: { name: "Rosa Diaz" } }], canWrite: false, canRemove: true };
     fake.results = [[]];
     show(page());
-    fireEvent.click(await screen.findByRole("tab", { name: "Guestbook" }));
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText(/Remove this note by Rosa Diaz\?/)).toBeTruthy();
   });
 
-  it("adds My market before the Guestbook, only when the server lets this reader see it", async () => {
-    side.guestbook = { notes: [], canWrite: false, canRemove: false };
+  const market = { name: "Simone", own: false, admin: false, items: [{ id: 1, kind: "give", title: "A box of tile samples" }] };
+  const article = { id: "a1", slug: "tile-and-light-1", title: "Tile and light", excerpt: "Notes from a studio.", publishedAt: "2026-11-30T15:00:00Z", status: "published" };
+
+  it("adds My market only when this reader may see it and something is in it", async () => {
+    for (const closed of [null, { ...market, items: [] }]) {
+      side.market = closed;
+      side.read.market = 0;
+      fake.results = [[]];
+      show(page());
+      await settled("market");
+      expect(screen.queryByRole("heading", { name: /market/i })).toBeNull();
+      cleanup();
+    }
+    side.market = market;
     fake.results = [[]];
     show(page());
-    await settled("market");
-    expect(screen.queryByRole("tab", { name: "My market" })).toBeNull();
-    cleanup();
-    side.market = { name: "Simone", own: false, admin: false, items: [{ id: 1, kind: "give", title: "A box of tile samples" }] };
-    fake.results = [[]];
-    show(page());
-    await waitFor(() => expect(screen.getAllByRole("tab").map((t) => t.textContent).slice(-2)).toEqual(["My market", "Guestbook"]));
-    fireEvent.click(screen.getByRole("tab", { name: "My market" }));
     expect(await screen.findByText("A box of tile samples")).toBeTruthy();
+    expectNoSkippedHeadings(screen.getByRole("main"));
   });
 
-  it("adds Articles after her own tabs and before My market, listing her published articles", async () => {
-    side.market = { name: "Simone", own: false, admin: false, items: [] };
-    side.articles = [{ id: "a1", slug: "tile-and-light-1", title: "Tile and light", excerpt: "Notes from a studio.", publishedAt: "2026-11-30T15:00:00Z", status: "published" }];
+  it("lists her published articles, and nothing when she has none or this reader may not see them", async () => {
+    side.articles = [article];
     fake.results = [[]];
     show(page());
-    await screen.findByRole("tab", { name: "My market" });
-    const tabs = screen.getAllByRole("tab").map((t) => t.textContent);
-    expect(tabs.indexOf("Articles and socials")).toBe(tabs.indexOf("My market") - 1);
-    fireEvent.click(screen.getByRole("tab", { name: "Articles and socials" }));
-    expect(await screen.findByText("Tile and light")).toBeTruthy();
-  });
-
-  it("leaves Articles and socials out when the server says this reader may not see that tab", async () => {
-    side.market = { name: "Simone", own: false, admin: false, items: [] };
+    expect(within(await screen.findByRole("region", { name: "Articles" })).getByText("Tile and light")).toBeTruthy();
+    cleanup();
+    side.read.articles = 0;
     fake.results = [[]];
     show(page({ articles: undefined }));
-    await screen.findByRole("tab", { name: "My market" });
-    expect(screen.queryByRole("tab", { name: "Articles and socials" })).toBeNull();
+    await settled("weekly");
+    expect(screen.queryByRole("region", { name: "Articles" })).toBeNull();
+    expect(side.read.articles).toBe(0);
+    cleanup();
+    side.articles = [];
+    fake.results = [[]];
+    show(page());
+    await settled("articles");
+    expect(screen.queryByRole("region", { name: "Articles" })).toBeNull();
+  });
+
+  it("her own page leaves out what she hides from everyone, as it does for them", async () => {
+    side.market = market; side.articles = [article]; side.guestbook = { notes: [], canWrite: false, canRemove: false, own: true };
+    fake.results = [[]];
+    show(page({ own: true, youBoth: null, seen: { listed: true, hidden: ["market", "guestbook", "articles"], constellation: [] } }));
+    await settled("market");
+    await settled("guestbook");
+    for (const name of ["Guestbook", "Articles"]) expect(screen.queryByRole("region", { name })).toBeNull();
+    expect(screen.queryByText("A box of tile samples")).toBeNull();
+    expect(screen.getByText("Hidden from everyone: My market, Guestbook, Articles and socials.", { exact: false })).toBeTruthy();
+  });
+
+  it("a Guest's page asks for none of them", async () => {
+    side.market = market; side.articles = [article]; side.guestbook = { notes: [], canWrite: false, canRemove: false };
+    fake.results = [[]];
+    show(page({ card: { ...lexProfile.card, tier: "guest", basic: true }, articles: undefined, youBoth: null }));
+    await settled("weekly");
+    expect([side.read.market, side.read.guestbook, side.read.articles]).toEqual([0, 0, 0]);
+    expect(screen.getByRole("link", { name: "Report this profile" })).toBeTruthy();
   });
 
   it("puts her computed badges on the cover and her neighbors' on their cards, at most 3", async () => {
@@ -334,37 +364,26 @@ describe("/members/:slug page", () => {
     expect(within(screen.getByRole("article", { name: "Lena Cho" })).queryByRole("list", { name: "Badges" })).toBeNull();
   });
 
-  it("lists her website and the socials she set beside her articles, each opening in a new tab", async () => {
+  it("lists her socials and her website, each opening in a new tab", () => {
     fake.results = [[]];
     show(page({ website: "https://softearth.example", socials: [{ prompt: "instagram", label: "Instagram", url: "https://www.instagram.com/softearth" }] }));
-    fireEvent.click(await screen.findByRole("tab", { name: "Articles and socials" }));
     const links = within(screen.getByRole("list", { name: /’s links$/ })).getAllByRole("link");
     expect(links.map((l) => [l.textContent, l.getAttribute("href"), l.getAttribute("target")])).toEqual([
-      ["Website ↗ (opens in a new tab)", "https://softearth.example", "_blank"],
-      ["Instagram ↗ (opens in a new tab)", "https://www.instagram.com/softearth", "_blank"],
+      ["@softearth (opens in a new tab)", "https://www.instagram.com/softearth", "_blank"],
+      ["softearth.example (opens in a new tab)", "https://softearth.example", "_blank"],
     ]);
   });
 
-  it("draws no links list when she has set none", async () => {
+  it("draws no links list when she has set none", () => {
     fake.results = [[]];
     show(page({ website: undefined, socials: undefined }));
-    fireEvent.click(await screen.findByRole("tab", { name: "Articles and socials" }));
     expect(screen.queryByRole("list", { name: /’s links$/ })).toBeNull();
   });
 
-  it("says when she hasn’t published an article yet", async () => {
-    fake.results = [[]];
-    show(page());
-    fireEvent.click(await screen.findByRole("tab", { name: "Articles and socials" }));
-    await settled("articles");
-    expect(await screen.findByText(/hasn’t published an article yet/)).toBeTruthy();
-  });
-
-  it("keeps the Guestbook tab when its read fails, so its error and Retry show", async () => {
+  it("keeps the Guestbook when its read fails, so its error and Retry show", async () => {
     side.guestbook = new Error("down");
     fake.results = [[]];
     show(page());
-    fireEvent.click(await screen.findByRole("tab", { name: "Guestbook" }));
     expect(await screen.findByText("We couldn’t load the Guestbook.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
@@ -385,7 +404,8 @@ describe("/members/:slug page", () => {
 
   it("only links a safe website", () => {
     fake.results = [[]];
-    show(page({ website: "javascript:alert(1)" }));
-    expect(screen.queryByRole("link", { name: /website/i })).toBeNull();
+    show(page({ website: "javascript:alert(1)", socials: undefined }));
+    expect(screen.queryByRole("list", { name: /’s links$/ })).toBeNull();
+    expect(screen.getByRole("main").innerHTML).not.toContain("javascript:");
   });
 });
