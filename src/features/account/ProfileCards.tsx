@@ -27,9 +27,12 @@ const CARD_ROWS: TextRow[] = [
   { key: "specialty", label: "Specialty", icon: "utensils", empty: "No specialty added", max: 60, placeholder: "e.g. Food & hospitality" },
 ];
 
-/** Name, work, neighborhood, website and logo: how neighbors see her in the directory. */
-export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
-  editor: ProfileEditor; userId: string; logoPath: string | null; logoUrl?: string; hoodList: Neighborhood[];
+/**
+ * Name, work, neighborhood, website and logo: how neighbors see her in the directory. An admin with no membership
+ * (`adminOnly`) isn't in it, so the same facts are simply hers.
+ */
+export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList, adminOnly = false }: {
+  editor: ProfileEditor; userId: string; logoPath: string | null; logoUrl?: string; hoodList: Neighborhood[]; adminOnly?: boolean;
 }) {
   const { card, set, add } = editor;
   const editing = editor.isEditing("directory");
@@ -62,7 +65,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList }: {
   return (
     // Named for where it shows: the members-only directory. Nothing here is public. An old #public-card link lands
     // here too (LEGACY_ANCHORS in shell-nav.ts).
-    <Section id="directory-card" title="Directory card" subtitle="How neighbors see you in the member directory" action={<EditButton id={editButtonId("directory")} card="directory card" editing={editing} onClick={() => editor.toggle("directory")} />}>
+    <Section id="directory-card" title={adminOnly ? "Your details" : "Directory card"} subtitle={adminOnly ? "Your name, role, business and neighborhood go on what you post. The rest is for you and the other admins." : "How neighbors see you in the member directory"} action={<EditButton id={editButtonId("directory")} card={adminOnly ? "your details" : "directory card"} editing={editing} onClick={() => editor.toggle("directory")} />}>
       <dl className="air-form">
       {CARD_ROWS.map(text)}
       <FactCell
@@ -146,14 +149,14 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
   );
 }
 
-/** Bio and who she'd like to meet: her words large, the ask beside them. */
-export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: string }) {
+/** Bio and who she'd like to meet: her words large, the ask beside them. Full width for an admin with no membership, who has no Membership card beside it. */
+export function WordsCard({ editor, userId, adminOnly = false }: { editor: ProfileEditor; userId: string; adminOnly?: boolean }) {
   const { card, set } = editor;
   // "Help me write it" for her bio (SYE-94), only while the server says the helper is on for her.
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const editing = editor.isEditing("words");
   return (
-    <Section id="words" span={7} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
+    <Section id="words" span={adminOnly ? undefined : 7} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
       <div className="air-letter air-rule">
         <div className="min-w-0">
           {editing ? (
@@ -168,7 +171,7 @@ export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: s
               <span className="air-lbl">Bio</span>
               {card.bio.trim()
                 ? <p className="air-ruled-serif">{card.bio.trim()}</p>
-                : <EmptyWords field="bio" onAdd={() => editor.add("words", "bio")}>No bio added. Tell neighbors what you make, who you make it for, and what brought you to the collective.</EmptyWords>}
+                : <EmptyWords field="bio" onAdd={() => editor.add("words", "bio")}>{adminOnly ? "No bio added." : "No bio added. Tell neighbors what you make, who you make it for, and what brought you to the collective."}</EmptyWords>}
             </>
           )}
         </div>
@@ -183,7 +186,7 @@ export function WordsCard({ editor, userId }: { editor: ProfileEditor; userId: s
               <span className="air-lbl">Looking to meet</span>
               {card.looking_for.trim()
                 ? <p className="air-ruled">{card.looking_for.trim()}</p>
-                : <EmptyWords field="looking to meet" onAdd={() => editor.add("words", "looking_for")}>No one named yet. Who would you love an introduction to?</EmptyWords>}
+                : <EmptyWords field="looking to meet" onAdd={() => editor.add("words", "looking_for")}>{adminOnly ? "No one named yet." : "No one named yet. Who would you love an introduction to?"}</EmptyWords>}
             </>
           )}
         </div>

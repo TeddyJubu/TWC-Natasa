@@ -104,11 +104,10 @@ describe("in the member frame", () => {
     expect(foot("Business")).toEqual(["Upgrade to Business", "/contact"]);
   });
 
-  it("an admin who is a member too: her plan, with no link to a section her account page has not, and to billing once payments open", () => {
+  it("an admin who is a member too: her plan leads to her Membership card, as a member's does, and to billing once payments open", () => {
     renderWithQueries(<Page />, seed("business", { admin: true }));
     expect(badge()).toEqual([["Your plan", "Business"]]);
-    expect(foot("Business")).toBeNull();
-    expect(card("Business").getByText("This is your plan")).toBeTruthy();
+    expect(foot("Business")).toEqual(["See your membership", "/account#membership"]);
     cleanup();
     renderWithQueries(<Page />, seed("business", { admin: true, bill: billing({ enabled: true }) }));
     expect(foot("Business")).toEqual(["See your membership", "/account/billing"]);
@@ -118,6 +117,26 @@ describe("in the member frame", () => {
     renderWithQueries(<Page />, seed("member", { admin: true, approved: false }));
     expect(screen.getByRole("button", { name: "Rosa Diaz, Admin, account menu" })).toBeTruthy();
     expect(badge()).toEqual([["Most promotion", "Business"]]);
+    expect([foot("Guest"), foot("Member"), foot("Business")]).toEqual([["Get the letter", "#letter"], null, null]);
+    expect(document.querySelector("main a[href^='/join']")).toBeNull();
+  });
+
+  it.each(["set-up", "sign-in-again"])("an admin with no membership before two-step sign-in (%s) is in the frame too, with nothing to buy", (secondFactor) => {
+    renderWithQueries(<Page />, seed("member", { approved: false }).map(([k, v]) => (k[0] === "viewer" ? [k, { ...(v as object), secondFactor }] : [k, v])) as Seed);
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Membership", current: "page" })).toBeTruthy();
+    expect(badge()).toEqual([["Most promotion", "Business"]]);
+    expect([foot("Guest"), foot("Member"), foot("Business")]).toEqual([["Get the letter", "#letter"], null, null]);
+    expect(document.querySelector("main a[href^='/join']")).toBeNull();
+  });
+
+  it.each([["proven", {}], ["before two-step sign-in", { admin: false, secondFactor: "set-up" }]])("an admin on the Member tier (%s) is offered no upgrade", (_state, over) => {
+    renderWithQueries(<Page />, seed("member", { admin: true }).map(([k, v]) => (k[0] === "viewer" ? [k, { ...(v as object), ...over }] : [k, v])) as Seed);
+    expect(badge()).toEqual([["Your plan", "Member"], ["Most promotion", "Business"]]);
+    expect(foot("Member")).toEqual(["See your membership", "/account#membership"]);
+    expect(foot("Business")).toBeNull();
+    expect(screen.queryByText(/Upgrade|can’t switch online/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Membership", current: "page" })).toBeTruthy();
   });
 });
 

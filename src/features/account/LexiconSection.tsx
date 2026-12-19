@@ -74,18 +74,19 @@ function changedFieldLanding(changes: LexiconPatch, picks: PromptId[]): () => HT
   };
 }
 
-export function LexiconSection({ userId, profile, avatar }: { userId: string; profile: Profile; avatar?: string }) {
+/** `adminOnly`: an admin with no membership, whose page nobody can open, so nothing here says who sees a tab or what shows on a card. */
+export function LexiconSection({ userId, profile, avatar, adminOnly = false }: { userId: string; profile: Profile; avatar?: string; adminOnly?: boolean }) {
   const state = useQuery(ownLexiconQuery(userId));
   return (
-    <Section id="lexicon" rule title="Your lexicon" subtitle="Your page in the Collective’s friendship book. Only members see it, and only tabs you let them.">
+    <Section id="lexicon" rule title="Your lexicon" subtitle={adminOnly ? "Your answers for the Collective’s friendship book. This account has no page in it, so members don’t see them." : "Your page in the Collective’s friendship book. Only members see it, and only tabs you let them."}>
       <QueryGate query={state} what="your lexicon" problem={state.isError ? errorMessage(state.error) : undefined}>
-        {(saved) => <LexiconForm userId={userId} saved={saved} profile={profile} avatar={avatar} />}
+        {(saved) => <LexiconForm userId={userId} saved={saved} profile={profile} avatar={avatar} adminOnly={adminOnly} />}
       </QueryGate>
     </Section>
   );
 }
 
-function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved: OwnLexicon; profile: Profile; avatar?: string }) {
+function LexiconForm({ userId, saved, profile, avatar, adminOnly }: { userId: string; saved: OwnLexicon; profile: Profile; avatar?: string; adminOnly: boolean }) {
   const [draft, setDraft] = React.useState<Draft>(saved);
   // The saved answers can change under the draft (her Looking to meet, saved from the profile, is the Lexicon's
   // Looking for): what she hasn't touched follows the new value, so Save never sends the old one back.
@@ -142,7 +143,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
     const field = (
       <PromptField
         key={id} id={id} value={draft.answers[id]} onChange={(v) => setAnswer(id, v)}
-        picked={draft.cardPrompts.includes(id)} canPick={draft.cardPrompts.length < LIMITS.cardAnswers} onPick={() => togglePick(id)}
+        picked={draft.cardPrompts.includes(id)} canPick={draft.cardPrompts.length < LIMITS.cardAnswers} onPick={adminOnly ? undefined : () => togglePick(id)}
       />
     );
     if (!helper || !isHelpPrompt(id)) return field;
@@ -160,7 +161,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
     <form id={FORM} noValidate onSubmit={submit} className="air-lexicon grid gap-8 pt-5">
       {/* Nothing is typed while a save is out, so the answer it brings back never drops an edit. */}
       <fieldset disabled={save.isPending} className="grid gap-8">
-      <Star star={saved.star} />
+      <Star star={saved.star} adminOnly={adminOnly} />
 
       <div className="air-ask grid gap-2">
         <label htmlFor={fid("currently")} className="air-lbl">Currently</label>
@@ -168,7 +169,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
           id={fid("currently")} value={draft.currently} maxLength={LIMITS.currently} placeholder="e.g. launching my spring collection"
           onValue={(currently) => { setDone(false); setDraft((d) => ({ ...d, currently })); }}
         />
-        <p className="text-xs text-app-muted">One line on your card, in your own words. Change it whenever you like.</p>
+        <p className="text-xs text-app-muted">{adminOnly ? "One line" : "One line on your card"}, in your own words. Change it whenever you like.</p>
       </div>
 
       <fieldset className="grid gap-4">
@@ -177,13 +178,14 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
           <span aria-hidden="true">★ </span>Cover: {(["headshot", "name", "profession", "neighborhood"] as const).map((k, i) => (
             <span key={k}>{i > 0 && ", "}<span className={cover[k] ? undefined : "text-app-muted"}>{k}{cover[k] ? " ✓" : ""}</span></span>
           ))}
-          {!Object.values(cover).every(Boolean) && <span className="text-app-muted"> · add the rest in your Directory card and portrait above</span>}
+          {!Object.values(cover).every(Boolean) && <span className="text-app-muted"> · add the rest in {adminOnly ? "Your details" : "your Directory card"} and portrait above</span>}
         </p>
         {REQUIRED_PROMPTS.map(prompt)}
       </fieldset>
 
       <div className="air-folds grid gap-8">
-      {TABS.map((tab) => {
+      {/* This month holds only who sees it, so without a page there is nothing in it to set. */}
+      {TABS.filter((tab) => !adminOnly || tab.id !== "month").map((tab) => {
         const ids = PROMPT_ORDER.filter((id) => PROMPTS[id].tab === tab.id && !PROMPTS[id].required);
         const answered = PROMPT_ORDER.some((id) => PROMPTS[id].tab === tab.id && filled(draft.answers[id]));
         const hasSaved = ids.some((id) => filled(saved.answers[id]));
@@ -193,11 +195,11 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
           <Disclosure
             key={tab.id} look="fold" open={hasSaved || undefined} className="air-fold border-t border-ink/15 pt-5"
             label={tab.label} headingClassName="font-serif text-2xl"
-            aside={<span className="text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>}
+            aside={!adminOnly && <span className="text-xs text-app-muted">{seenBy(draft.visibility[tab.id])}</span>}
           >
           <fieldset className="mt-4 grid gap-4">
             <legend className="sr-only">{tab.label}</legend>
-            <div className="flex flex-wrap items-end justify-end gap-3">
+            {!adminOnly && <div className="flex flex-wrap items-end justify-end gap-3">
               <div className="air-ask grid gap-1 max-sm:w-full">
                 <label htmlFor={fid(`vis-${tab.id}`)} className="air-lbl">Who sees {tab.label}</label>
                 <Select
@@ -207,15 +209,15 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
                   {offered(saved.visibility[tab.id], draft.visibility[tab.id]).map((v) => <option key={v} value={v}>{seenBy(v)}</option>)}
                 </Select>
               </div>
-            </div>
-            {tab.id === "articles" && (
+            </div>}
+            {tab.id === "articles" && !adminOnly && (
               <p className="text-sm text-app-muted">
                 This covers the list of your articles on your profile and your Instagram and LinkedIn. An article you publish also has its own link and is posted to the feed.
               </p>
             )}
             {tab.id === "month"
               ? <p className="text-sm text-app-muted">The events you’re going to, from your RSVPs.</p>
-              : !answered && <Empty icon={null}>{EMPTY_TAB[tab.id]}</Empty>}
+              : !answered && !adminOnly && <Empty icon={null}>{EMPTY_TAB[tab.id]}</Empty>}
             {ids.map(prompt)}
           </fieldset>
           </Disclosure>
@@ -240,7 +242,7 @@ function LexiconForm({ userId, saved, profile, avatar }: { userId: string; saved
   );
 }
 
-export function Star({ star }: { star: OwnLexicon["star"] }) {
+export function Star({ star, adminOnly = false }: { star: OwnLexicon["star"]; adminOnly?: boolean }) {
   return (
     <div className="grid gap-2">
       <p className="air-lbl">Your profile star · {star.lit} of 5 points</p>
@@ -251,7 +253,7 @@ export function Star({ star }: { star: OwnLexicon["star"] }) {
           </li>
         ))}
       </ul>
-      {star.full && <p className="text-sm">A full star: it shows on your card.</p>}
+      {star.full && !adminOnly && <p className="text-sm">A full star: it shows on your card.</p>}
     </div>
   );
 }

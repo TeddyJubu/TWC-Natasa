@@ -301,6 +301,19 @@ describe("/directory", () => {
     expect(fake.calls).not.toContainEqual(["rosterFn"]);
   });
 
+  it.each([["set-up", /once two-step sign-in is on/], ["sign-in-again", /after a sign-in with your password and the code/]] as const)("an admin with no membership (%s) reads the step that opens it, never to apply", (secondFactor, words) => {
+    renderWithQueries(<Page />, [
+      [["viewer"], { signedIn: true, member: false, admin: false, declined: false, secondFactor }],
+      [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined, hasApplication: false }],
+    ]);
+    expect(screen.getByText("One step before this opens")).toBeTruthy();
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Go to Account settings" }).getAttribute("href")).toBe("/account#settings");
+    expect(screen.queryByText(/welcomed in|application/i)).toBeNull();
+    expect(document.querySelector("a[href^='/join']")).toBeNull();
+    expect(fake.calls).not.toContainEqual(["lexiconDirectoryFn"]);
+  });
+
   it("shows a pending account no member at all, only that the directory unlocks once she's welcomed in", async () => {
     renderWithQueries(<Page />, [
       [["viewer"], { signedIn: true, member: false, admin: false, declined: false }],

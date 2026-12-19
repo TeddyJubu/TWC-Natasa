@@ -33,13 +33,18 @@ const Tags = ({ items }: { items: readonly string[] }) => (
   <ul className="air-blk__tags">{items.map((t, i) => <li key={`${i}-${t}`}><Chip look="tag" tone="outline">{t}</Chip></li>)}</ul>
 );
 
-export function ProfileView({ userId, profile, avatar, applied, appliedAt, editor, onPreview }: {
-  userId: string; profile: Profile; avatar?: string; applied: boolean; appliedAt?: string;
+/**
+ * `admin`: she holds the admin role, so nothing here sells her an upgrade. Without a membership she has only what is hers
+ * to say (About, what she helps with and looks for) and who can see it: no passport, portfolio, month or member card.
+ */
+export function ProfileView({ userId, profile, avatar, applied, appliedAt, admin = false, editor, onPreview }: {
+  userId: string; profile: Profile; avatar?: string; applied: boolean; appliedAt?: string; admin?: boolean;
   editor: Pick<ProfileEditor, "add">; onPreview: (e?: React.MouseEvent<HTMLElement>) => void;
 }) {
   const approved = profile.status === "approved";
   // A Guest's page is its cover only (Tiers §2 "fullProfile"), so there is nowhere for a portfolio or notes to show.
   const full = approved && tierHas(profile.tier, "fullProfile");
+  const adminOnly = admin && !approved;
   const bio = profile.bio.trim();
   const looking = profile.looking_for.trim();
   const tags = looking ? asTags(looking) : null;
@@ -66,20 +71,23 @@ export function ProfileView({ userId, profile, avatar, applied, appliedAt, edito
         {approved && <Block title="Event passport"><Passport userId={userId} /></Block>}
         <Block title="Visibility">
           <p>
-            {!approved ? "Your card stays private until you’re welcomed in."
+            {adminOnly ? "Your name, role, business and neighborhood show on what you post. Only you and the other admins see the rest."
+              : !approved ? "Your card stays private until you’re welcomed in."
               : profile.directory_visible ? "Members can find you in the directory." : "You’re not in the directory yet, so only you and the admins see your card."}
-            {" "}The map shows your neighborhood only.
+            {!adminOnly && " The map shows your neighborhood only."}
           </p>
           <p className="air-blk__acts">
-            <TextAnchor look="tool" href={`#${EDIT_PROFILE}`}>Edit profile &amp; privacy</TextAnchor>
-            <TextButton look="tool" onClick={onPreview} data-card-opener>View directory card</TextButton>
+            <TextAnchor look="tool" href={`#${EDIT_PROFILE}`}>{adminOnly ? "Edit profile" : <>Edit profile &amp; privacy</>}</TextAnchor>
+            {!adminOnly && <TextButton look="tool" onClick={onPreview} data-card-opener>View directory card</TextButton>}
           </p>
         </Block>
-        {approved && (benefitsOf(profile.tier) === "business" ? <><Month userId={userId} /><Spotlight /></> : <Upgrade userId={userId} />)}
-        <Block title={approved ? "My member card" : "My application"}>
-          <p>{approved ? "Your card for the door at events, and to share when you join." : "Your membership card, the way it stands today."}</p>
-          <MemberCard profile={profile} avatar={avatar} applied={applied} appliedAt={appliedAt} />
-        </Block>
+        {approved && (benefitsOf(profile.tier) === "business" ? <><Month userId={userId} /><Spotlight /></> : !admin && <Upgrade userId={userId} />)}
+        {!adminOnly && (
+          <Block title={approved ? "My member card" : "My application"}>
+            <p>{approved ? "Your card for the door at events, and to share when you join." : "Your membership card, the way it stands today."}</p>
+            <MemberCard profile={profile} avatar={avatar} applied={applied} appliedAt={appliedAt} />
+          </Block>
+        )}
       </div>
     </div>
   );

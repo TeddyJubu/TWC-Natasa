@@ -442,7 +442,10 @@ describe("the plans' link and her flag follow her tier (the Claude export's navL
     for (const [props, word, worn] of [
       [{ viewer: seen }, "Upgrade", "Member"],
       [{ viewer: { ...seen, business: true } }, "Membership", "Business"],
-      [{ viewer: { ...seen, admin: true }, admin: true }, "Membership", "Admin"],
+      // An admin who is a member wears her own tier (owner's request, 2026-12-19); one who isn't is "Admin". Neither is sold an upgrade.
+      [{ viewer: { ...seen, admin: true, business: true }, admin: true }, "Membership", "Business"],
+      [{ viewer: { ...seen, admin: true }, admin: true }, "Membership", "Member"],
+      [{ viewer: { ...seen, member: false, admin: true }, admin: true, number: null }, "Membership", "Admin"],
     ] as const) {
       shell({ page: "/membership", ...props });
       expect(links().at(-1)).toBe(word);
@@ -451,6 +454,14 @@ describe("the plans' link and her flag follow her tier (the Claude export's navL
       expect(flag()).toBe(worn);
       cleanup();
     }
+  });
+
+  it("an admin has the same six links, My profile included, and the way to /admin first in her menu", () => {
+    shell({ viewer: { ...seen, admin: true, business: true }, admin: true });
+    expect(links()).toEqual(["Feed", "Rooms", "Directory", "Calendar", "My profile", "Membership"]);
+    expect(trigger().getAttribute("aria-label")).toBe("Rosa Diaz, Business, account menu");
+    const first = open()[0]!;
+    expect([first.textContent, first.getAttribute("href")]).toEqual(["Admin", "/admin"]);
   });
 
   it("is left out before approval, and nobody's tier is guessed before it is known", () => {

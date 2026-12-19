@@ -6,9 +6,9 @@ import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { errorMessage } from "@/features/account/helpers";
-import { lockedWording } from "@/features/membership/plans";
+import { lockedWording, tierHas } from "@/features/membership/plans";
 import { LockedWording } from "@/features/membership/LockedWording";
-import { VISIBILITIES, VISIBILITY_LABELS, type Visibility } from "@/features/lexicon/prompts";
+import { VISIBILITIES, VISIBILITY_LABELS, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import { KIND_LABELS, MARKET_KINDS, MARKET_LIMITS, type MarketItemInput, type MarketItemView, type MarketKind } from "./market";
 import { ownMarketQuery, useDeleteMarketItem, useSaveMarketItem, useSetMarketVisibility } from "./queries";
 import { Button, Empty, Field, FormAlert, Input, LineField, QueryGate, Section, Select, Textarea } from "@/ui";
@@ -21,28 +21,34 @@ const same = (a: MarketItemInput, b: MarketItemInput) =>
 const endLabel = (d: string) =>
   new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
 
-/** `locked`: before she is welcomed in, the card holds the page's locked slot and reads nothing. */
-export function MarketSection({ userId, locked }: { userId: string; locked?: React.ReactNode }) {
+/** `locked`: before she is welcomed in, the card holds the page's locked slot and reads nothing. `adminOnly`: an admin with no membership, whose listings only she sees. `adminTier`: the tier of an admin who is a member: the server lets an admin keep any listing, while what others see of it is her tier's (marketTab, market.server.ts). */
+export function MarketSection({ userId, adminOnly = false, adminTier, locked }: { userId: string; adminOnly?: boolean; adminTier?: Tier; locked?: React.ReactNode }) {
   // Only ever turns the read off, so the workbench's reads (off) stay off.
   const own = useQuery({ ...ownMarketQuery(userId), ...(locked ? { enabled: false } : {}) });
-  const subtitle = "Things to sell, swap or give away, and offers just for members. It shows as My market on your profile.";
+  // Her own tier shows no market on her profile, so there is nobody to choose for and she is told so before she adds one.
+  const unshown = adminTier !== undefined && !tierHas(adminTier, "marketSell");
+  const subtitle = unshown ? "Things to sell, swap or give away, and offers. Your profile is on the Guest tier, which shows no market, so only you see them."
+    : adminOnly ? "Things to sell, swap or give away, and offers. This account isn’t in the directory, so only you see them."
+    : "Things to sell, swap or give away, and offers just for members. It shows as My market on your profile.";
   if (locked) return <Section id="market" title="Your market" subtitle={subtitle}>{locked}</Section>;
   return (
     <Section id="market" rule title="Your market" subtitle={subtitle}>
       <div className="pt-5">
         <QueryGate query={own} what="your market" problem={own.isError ? errorMessage(own.error) : undefined}>
-          {(m) => <Market userId={userId} items={m.items} visibility={m.visibility} limit={m.limit} offers={m.offers} />}
+          {(m) => <Market userId={userId} items={m.items} visibility={m.visibility} limit={m.limit} offers={m.offers} onlyHers={adminOnly || unshown} adminTier={adminTier} />}
         </QueryGate>
       </div>
     </Section>
   );
 }
 
-function Market({ userId, items, visibility, limit, offers }: { userId: string; items: MarketItemView[]; visibility: Visibility; limit: number; offers: boolean }) {
+function Market({ userId, items, visibility, limit, offers, onlyHers, adminTier }: { userId: string; items: MarketItemView[]; visibility: Visibility; limit: number; offers: boolean; onlyHers: boolean; adminTier?: Tier }) {
   const setVisibility = useSetMarketVisibility(userId);
   const remove = useDeleteMarketItem(userId);
   const [editing, setEditing] = React.useState<MarketItemInput | null>(null);
   const visId = React.useId();
+  // An admin is never sold a tier; on one without offers she reads where hers go before she saves one.
+  const offerNote = adminTier && !onlyHers && !tierHas(adminTier, "marketOffers") ? "Only you see your member offers: a Member profile shows everything else." : undefined;
   // The button that opened the form goes away (Add) or is disabled (Change) while it is open, so focus goes into the
   // form and, when it closes, back to that button; a save that fills the last slot puts the limit line there instead.
   // The save's list can land a render after the form closes, so this runs again when the list fills, and only while
@@ -60,7 +66,7 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
   if (limit === 0) {
     return (
       <div className="grid gap-1 pt-5 text-sm text-app-muted">
-        <p><LockedWording text={lockedWording("member", "marketSell")} /></p>
+        {adminTier ? <p>The Guest tier has no market.</p> : <p><LockedWording text={lockedWording("member", "marketSell")} /></p>}
         <p>Your listings stay saved but nobody sees them.</p>
       </div>
     );
@@ -72,13 +78,13 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
   }
   return (
     <div className="flex flex-col gap-5">
-      <Field id={visId} label="Who sees My market" className="max-w-sm"
-        hint={offers ? "Member offers are for members only, whoever sees the rest." : <LockedWording text={lockedWording("member", "marketOffers")} />}>
+      {!onlyHers && <Field id={visId} label="Who sees My market" className="max-w-sm"
+        hint={offerNote ?? (offers ? "Member offers are for members only, whoever sees the rest." : <LockedWording text={lockedWording("member", "marketOffers")} />)}>
         <Select compact value={visibility} disabled={setVisibility.isPending}
           onValueChange={(v) => { setVisibility.reset(); setVisibility.mutate(v as Visibility); }}>
           {VISIBILITIES.map((v) => <option key={v} value={v}>{seenBy(v)}</option>)}
         </Select>
-      </Field>
+      </Field>}
       {setVisibility.isError && <FormAlert>{errorMessage(setVisibility.error)}</FormAlert>}
       {items.length > 0 ? (
         <ul className="air-rows" aria-label="Your listings">
@@ -100,18 +106,18 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
             </li>
           ))}
         </ul>
-      ) : !editing && <Empty icon={null}>Your market is empty. Add something to sell, swap or give away, or an offer for members.</Empty>}
+      ) : !editing && <Empty icon={null}>{onlyHers ? "No listings yet." : "Your market is empty. Add something to sell, swap or give away, or an offer for members."}</Empty>}
       {remove.isError && <FormAlert>{errorMessage(remove.error)}</FormAlert>}
-      {editing ? <ItemForm userId={userId} start={editing} offers={offers} onDone={() => setEditing(null)} />
+      {editing ? <ItemForm userId={userId} start={editing} offers={offers} offerNote={offerNote} onDone={() => setEditing(null)} />
         : items.length < limit
           ? <div><Button size="compact" data-return={`${visId}-add`} onClick={() => edit("add", EMPTY)}>Add a listing</Button></div>
           : <p className="text-sm text-app-muted" data-return={`${visId}-add`} tabIndex={-1}>You have {limit} listings, the most you can keep. Remove one to add another.</p>}
-      <p className="text-xs text-app-muted">{items.length} of {limit} listings. No payments go through the site: members reach you through your profile.</p>
+      <p className="text-xs text-app-muted">{items.length} of {limit} listings.{!onlyHers && " No payments go through the site: members reach you through your profile."}</p>
     </div>
   );
 }
 
-function ItemForm({ userId, start, offers, onDone }: { userId: string; start: MarketItemInput; offers: boolean; onDone: () => void }) {
+function ItemForm({ userId, start, offers, offerNote, onDone }: { userId: string; start: MarketItemInput; offers: boolean; offerNote?: string; onDone: () => void }) {
   const save = useSaveMarketItem(userId);
   const [draft, setDraft] = React.useState(start);
   const ids = { kind: React.useId(), title: React.useId(), details: React.useId(), price: React.useId(), ends: React.useId() };
@@ -130,7 +136,7 @@ function ItemForm({ userId, start, offers, onDone }: { userId: string; start: Ma
   }
   return (
     <form onSubmit={submit} className="grid gap-4 border-t border-app-rule pt-4" aria-label={start.id === undefined ? "New listing" : "Change listing"}>
-      <Field id={ids.kind} label="What it is" className="max-w-sm">
+      <Field id={ids.kind} label="What it is" className="max-w-sm" hint={draft.kind === "offer" ? offerNote : undefined}>
         <Select compact value={draft.kind} onValueChange={(v) => setKind(v as MarketKind)}>
           {MARKET_KINDS.filter((k) => offers || k !== "offer" || draft.kind === "offer").map((k) => <option key={k} value={k}>{KIND_LABELS[k]}</option>)}
         </Select>

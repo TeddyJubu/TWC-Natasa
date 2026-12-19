@@ -1630,13 +1630,16 @@ describe("/account", () => {
     it("tells an admin without two-step why admin pages sent her here (ADM-2)", async () => {
       const admin = (secondFactor?: string) => [["viewer"], { signedIn: true, member: true, admin: false, ...(secondFactor ? { secondFactor } : {}) }] as [unknown[], unknown];
       const { unmount } = renderAccount({}, [], [], false, [admin("set-up")]);
-      expect(settings().getByText("Admin pages need two-step sign-in. Set it up below.")).toBeTruthy();
+      // Once, under her head, with the way to the card that holds the steps (owner's request, 2026-12-19).
+      expect(screen.getAllByText("Admin pages need two-step sign-in. Set it up below.")).toHaveLength(1);
+      expect(screen.getByRole("link", { name: "Go to Account settings" }).getAttribute("href")).toBe("#settings");
+      expect(await settings().findByRole("button", { name: "Set up" })).toBeTruthy();
       unmount();
       const again = renderAccount({}, [], [], false, [admin("sign-in-again")]);
-      expect(settings().getByText("Admin pages need a sign-in with your password and the code we email you. Sign in again below.")).toBeTruthy();
+      expect(screen.getAllByText("Admin pages need a sign-in with your password and the code we email you. Sign in again below.")).toHaveLength(1);
       again.unmount();
       renderAccount();
-      expect(settings().queryByText(/Admin pages need/)).toBeNull();
+      expect(screen.queryByText(/Admin pages need/)).toBeNull();
     });
 
     describe("arriving at #settings (ADM-2)", () => {
