@@ -25,6 +25,9 @@ export const viewerQuery = queryOptions({
   queryFn: (): Promise<Viewer> => (pinlessOn() ? Promise.resolve({ signedIn: false, member: false, admin: false, declined: false }) : viewerFn()),
 });
 
+/** The step an admin account still has to take before her role counts ("on" is the proven one); nobody else carries `secondFactor`. */
+export const proofNeeded = (viewer: Viewer | undefined) => (viewer?.secondFactor === "on" ? undefined : viewer?.secondFactor);
+
 /** Her own profile with image URLs (keyed by her id; the server reads the session, never a passed id). */
 export const profileQuery = (userId: string) =>
   queryOptions({

@@ -19,10 +19,10 @@ import { badgesOf } from "@/features/directory/lexicon-text";
 import { memberBadgesQuery } from "@/features/badges/queries";
 import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
-import { profileQuery, viewerQuery } from "@/features/members/queries";
+import { profileQuery, viewerQuery, proofNeeded } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { lockedWording, tierHas } from "@/features/membership/plans";
-import { Locked } from "@/features/account/shared";
+import { AdminProofSlot, Locked } from "@/features/account/shared";
 import { Button, Empty, Loading, LoadError, Notice, Skeleton } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/directory")({
@@ -44,6 +44,7 @@ function DirectoryPage() {
   // 2026-12-01): anyone else signed in (pending, declined) gets a notice and no card from any source.
   const locked = viewer.data?.locked?.directory;
   const member = (viewer.data?.member === true || viewer.data?.admin === true) && !locked;
+  const proof = proofNeeded(viewer.data);
   const outsider = viewer.isSuccess && !member;
   const list = useQuery({ ...lexiconDirectoryQuery, enabled: member });
   const badges = useQuery({ ...memberBadgesQuery, enabled: member }).data;
@@ -88,7 +89,7 @@ function DirectoryPage() {
 
           <section className="air-sec">
             {outsider && (
-              locked ? (
+              proof ? <AdminProofSlot state={proof} /> : locked ? (
                 <Notice icon="lock" className="mb-8 text-sm"><p><LockedWording text={locked} /></p></Notice>
               ) : (
                 // Before she is welcomed in: the one locked slot, with /join only when she has no application (UX audit LCK-01).

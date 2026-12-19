@@ -11,11 +11,11 @@ import { ring } from "@/app/layout/app-classes";
 import { Refusal } from "@/app/refusal";
 import { useShareLink } from "@/app/share/share-link";
 import { AirShell } from "@/features/account/AirShell";
-import { DeclinedSlot } from "@/features/account/shared";
+import { AdminProofSlot, DeclinedSlot } from "@/features/account/shared";
 import { eventsQuery, rsvpsQuery } from "@/features/events/queries";
 import { eventWhen } from "@/features/events/format";
 import { OutsideRsvpLink } from "@/features/cal/ui";
-import { introsQuery, profileQuery, viewerQuery, type ProfileData } from "@/features/members/queries";
+import { introsQuery, profileQuery, viewerQuery, type ProfileData, proofNeeded } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
 import { CONSTELLATIONS } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
@@ -66,6 +66,7 @@ function FeedPage() {
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   const member = viewer.data?.member === true || viewer.data?.admin === true;
+  const proof = proofNeeded(viewer.data);
   // The chat rooms come with the directory (Tiers §2): not on the guest tier.
   const rooms = member && !viewer.data?.locked?.directory;
   const name = own?.profile.full_name || user.name || user.email;
@@ -119,7 +120,7 @@ function FeedPage() {
             ) : viewer.isPending ? (
               <Loading className="air-feed-status">Loading the feed…</Loading>
             ) : !member ? (
-              viewer.data.declined ? <DeclinedSlot /> : (
+              proof ? <AdminProofSlot state={proof} /> : viewer.data.declined ? <DeclinedSlot /> : (
                 <Empty icon="shield-check" title="Unlocks once you’re welcomed in"
                   action={own && !own.hasApplication && <TextLink to="/join">Haven’t applied yet? Start your application</TextLink>}>
                   Members share news, asks, offers and events here.

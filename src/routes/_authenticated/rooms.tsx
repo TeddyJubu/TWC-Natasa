@@ -8,9 +8,9 @@ import { AppPage } from "@/app/layout/AppLayout";
 import type { Refusal } from "@/app/refusal";
 import { AirShell } from "@/features/account/AirShell";
 import { errorMessage } from "@/features/account/helpers";
-import { DeclinedSlot } from "@/features/account/shared";
+import { AdminProofSlot, DeclinedSlot } from "@/features/account/shared";
 import type { ConId } from "@/features/directory/constellations";
-import { profileQuery, viewerQuery } from "@/features/members/queries";
+import { profileQuery, viewerQuery, proofNeeded } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { isCon, isOpenChannel, isPrivate, type ChannelId } from "@/features/rooms/channels";
 import { useHeartbeat, useSetOnline } from "@/features/rooms/mutations";
@@ -41,6 +41,7 @@ function RoomsPage() {
   const viewer = useQuery(viewerQuery);
   const locked = viewer.data?.locked?.directory;
   const member = (viewer.data?.member === true || viewer.data?.admin === true) && !locked;
+  const proof = proofNeeded(viewer.data);
   // The constellation she is leaving stays until the next one is in, so the pill she pressed keeps its place and the focus.
   const rooms = useQuery({ ...roomsQuery(search.con ?? null), enabled: member, placeholderData: keepPreviousData });
   const [closed, setClosed] = React.useState<ChannelId | null>(null);
@@ -81,7 +82,7 @@ function RoomsPage() {
             ) : viewer.isPending ? (
               <Loading>Loading the rooms…</Loading>
             ) : !member ? (
-              locked ? <Notice icon="lock" className="text-sm"><p><LockedWording text={locked} /></p></Notice>
+              proof ? <AdminProofSlot state={proof} /> : locked ? <Notice icon="lock" className="text-sm"><p><LockedWording text={locked} /></p></Notice>
                 : viewer.data.declined ? <DeclinedSlot /> : (
                   <Empty icon="shield-check" title="Unlocks once you’re welcomed in"
                     action={own && !own.hasApplication && <TextLink to="/join">Haven’t applied yet? Start your application</TextLink>}>

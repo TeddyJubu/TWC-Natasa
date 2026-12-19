@@ -376,6 +376,16 @@ describe("who can't chat yet", () => {
     expect(server.calls).toEqual([]);
   });
 
+  it.each([["set-up", /once two-step sign-in is on/], ["sign-in-again", /after a sign-in with your password and the code/]] as const)("an admin with no membership (%s) reads the step that opens it, never to apply", (secondFactor, words) => {
+    renderWithQueries(<Page />, seed({ signedIn: true, member: false, admin: false, declined: false, secondFactor }, { hasApplication: false }));
+    expect(screen.getByText("One step before this opens")).toBeTruthy();
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Go to Account settings" }).getAttribute("href")).toBe("/account#settings");
+    expect(screen.queryByText(/welcomed in|application/i)).toBeNull();
+    expect(document.querySelector("a[href^='/join']")).toBeNull();
+    expect(called("roomsFn")).toEqual([]);
+  });
+
   it("someone not approved yet reads what unlocks it, and someone declined the members' notice", () => {
     renderWithQueries(<Page />, seed({ signedIn: true, member: false, admin: false }, { hasApplication: false }));
     expect(screen.getByText("Unlocks once you’re welcomed in")).toBeTruthy();
