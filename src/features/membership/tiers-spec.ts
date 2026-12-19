@@ -30,7 +30,7 @@ export const EVENTS: [string, string, string][] = [
   ["Yearly flagship event and Awards night", "Ticketed for everyone; members get early access", "Ticketed"],
 ];
 
-/** §4: founding members and upgrades. */
+/** §4: founding members and upgrades. /membership says these in the Claude export's layout (its `FoundingMembers`), so a change here is a change there. */
 export const FOUNDING = [
   "North Brooklyn Founding 50: Member access free in 2027 and a Founding badge.",
   "First 12 Western Queens members: the same founding terms.",
