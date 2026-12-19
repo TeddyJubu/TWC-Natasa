@@ -196,6 +196,8 @@ describe("every email in the layout", () => {
 
   it("reads back only the look's own fields, and renders a mail with none (a row from before 0072) plainly", () => {
     expect(readLook('{"kind":"feed.reply","person":"Bea","extra":1}')).toEqual({ kind: "feed.reply", person: "Bea" });
+    expect(readLook('{"kind":"admin.application","constellation":"nb"}')).toEqual({ kind: "admin.application", constellation: "nb" });
+    expect(readLook('{"kind":"admin.application","constellation":"mars"}')).toEqual({ kind: "admin.application" });
     expect(readLook('{"kind":"no.such"}')).toBeUndefined();
     expect(readLook("not json")).toBeUndefined();
     expect(readLook(null)).toBeUndefined();
@@ -203,6 +205,20 @@ describe("every email in the layout", () => {
     expect(plain).not.toMatch(/class="(badge|flag)"/);
     expect(plain).toContain(">Read it</a>");
     expect(parseText("Hi,\n\nTo stop emails like this (Replies), turn them off in one click: https://club.test/unsubscribe#t=x").footer).toHaveLength(1);
+  });
+
+  it("grounds a constellation notice in its own colour, with ink footer text, and leaves the others on the Programme ground", () => {
+    const { mail } = emailSamples().find((s) => s.name === "admin.application")!;
+    const colours = { nb: "#63d873", wq: "#a685e2", sb: "#4fa6de", uptown: "#f8de6e", downtown: "#ec4a43" } as const;
+    for (const [constellation, colour] of Object.entries(colours)) {
+      const html = emailHtml({ ...mail, look: { kind: "admin.application", constellation: constellation as keyof typeof colours } });
+      expect(html).toContain(`<body class="bg" style="margin:0;padding:0;background:${colour}">`);
+      expect(html).toContain(`bgcolor="${colour}" style="background:${colour}"`);
+      expect(html).toMatch(/class="muted" style="[^"]*color:#151414[^"]*">This email was sent to/);
+    }
+    const plain = emailHtml({ ...mail, look: { kind: "admin.application" } });
+    expect(plain).toContain("background:#f1f4f8");
+    expect(plain).toMatch(/class="muted" style="[^"]*color:#525a66[^"]*">This email was sent to/);
   });
 });
 

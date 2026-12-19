@@ -18,7 +18,7 @@ import { adminApplications, adminCsv } from "@/features/admin/admin.server";
 import { runOutbox } from "@/server/outbox";
 import { submitApplicationRequest } from "./applications.server";
 import { sampleApplication } from "./fixtures";
-import { AREAS, NOT_FROM_THE_FORM, areaById } from "./schema";
+import { AREAS, NOT_FROM_THE_FORM, areaById, type ApplicationAnswers } from "./schema";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ADMIN, ADMIN2] = [id("a"), id("d")];
@@ -35,7 +35,7 @@ const post = async (body: unknown, ip = "203.0.113.9", { deliver = true } = {}) 
   if (deliver) await runOutbox(db);
   return res;
 };
-const apply = ({ email = "bea@x.test", ...extra }: { email?: string; fullName?: string } = {}) =>
+const apply = ({ email = "bea@x.test", ...extra }: { email?: string; fullName?: string; answers?: Partial<ApplicationAnswers> } = {}) =>
   sampleApplication(email, { fullName: "Bea Lopez", answers: { story: "private notes" }, ...extra });
 
 beforeEach(() => {
@@ -51,16 +51,35 @@ beforeEach(() => {
 afterAll(() => vi.unstubAllEnvs());
 
 describe("application-received alert", () => {
-  it("emails every admin once with who applied and where to read it — and none of the answers", async () => {
-    expect((await post(apply())).status).toBe(204);
+  it("emails every admin once with the facts at a glance, her constellation's colour and where to read the rest", async () => {
+    expect((await post(apply({ answers: { story: "private notes", plan: "member", business: "Lima Bakery", role: "Baker" } }))).status).toBe(204);
     const admins = sent.mails.filter((m) => m.to.endsWith("@x.test") && m.to.startsWith("admin"));
     expect(admins.map((m) => m.to).sort()).toEqual(["admin2@x.test", "admin@x.test"]);
     const [mail] = admins;
     expect(mail!.subject).toBe("New application: Bea Lopez");
-    expect(mail!.text).toContain("Bea Lopez has sent a membership application.");
+    expect(mail!.text).toContain([
+      "Bea Lopez has sent a membership application.", "", "Email: bea@x.test", "Constellation: North Brooklyn", "Neighborhood: Williamsburg",
+      "Plan: Member", "Role: Baker", "Business: Lima Bakery", "Industry: Food and hospitality", "",
+    ].join("\n"));
     expect(mail!.text).toContain("https://new.example/admin/applications");
+    expect(mail!.look).toEqual({ kind: "admin.application", constellation: "nb" });
     expect(mail!.text).not.toContain("private notes");
-    expect(mail!.text).not.toContain("bea@x.test");
+    expect(mail!.text).not.toContain("I bake bread for the block.");
+    const appId = (db.prepare("select id from applications where email = 'bea@x.test'").get() as { id: string }).id;
+    const topics = db.prepare("select recipient, topic from outbox where recipient like 'admin%' order by recipient").all() as { recipient: string; topic: string | null }[];
+    expect(topics.map((r) => ({ ...r }))).toEqual([
+      { recipient: "admin2@x.test", topic: `application-alert:${appId}` },
+      { recipient: "admin@x.test", topic: `application-alert:${appId}` },
+    ]);
+  });
+
+  it("names the constellation she applied through and colours the mail for it", async () => {
+    const body = sampleApplication("q@x.test", { fullName: "Quinn Queens", neighborhood: "Astoria", answers: { area: "Queens" } });
+    expect((await post(body, "203.0.113.8")).status).toBe(204);
+    const mail = sent.mails.find((m) => m.subject === "New application: Quinn Queens")!;
+    expect(mail.text).toContain("Constellation: Western Queens");
+    expect(mail.text).toContain("Neighborhood: Astoria");
+    expect(mail.look).toEqual({ kind: "admin.application", constellation: "wq" });
   });
 
   it("is not sent for a malformed or invalid body", async () => {

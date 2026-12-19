@@ -4,6 +4,7 @@
 // still goes as it is. Email-safe: tables and inline styles, system fonts after the canvas's, at most 600px, a dark
 // mode for the clients that honour one, no remote image (the logo is an inline attachment, email-logo.ts), no script,
 // no tracking. A member's portrait never goes in a mail: a notice about a person gets her initials, drawn in HTML.
+import { CONSTELLATION_COLOURS, type Constellation } from "@/features/mail/senders";
 import { DEFAULTS, KINDS, groupOf, isRequired, type Kind } from "@/features/notifications/catalogue";
 import { BUTTON_MAX, FACT, URL_RE, buttonOf, labelled, readText, trimUrl, type Block } from "@/features/notifications/email-text";
 import { appUrl } from "./config";
@@ -12,12 +13,13 @@ import { emailLogo } from "./email-logo";
 /**
  * What the layout knows of a mail besides its words, kept with it in the outbox (migration 0072): its kind (the badge
  * naming its group, and the footer's reason for a mail that always goes), the person it is about (her initials), the
- * label of its button when its main link is a bare address (the account mails), and a reply from admin Mail (a
- * letter: no heading, badge or button).
+ * label of its button when its main link is a bare address (the account mails), the constellation a notice is about
+ * (its colour as the mail's ground), and a reply from admin Mail (a letter: no heading, badge or button).
  */
-export type Look = { kind?: Kind; person?: string; button?: string; reply?: true };
+export type Look = { kind?: Kind; person?: string; button?: string; constellation?: Constellation; reply?: true };
 
 const isKind = (k: unknown): k is Kind => typeof k === "string" && Object.hasOwn(KINDS, k);
+const isConstellation = (v: unknown): v is Constellation => typeof v === "string" && Object.hasOwn(CONSTELLATION_COLOURS, v);
 const short = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : undefined);
 
 /** A look as stored (JSON) or given: only the fields the layout knows, each checked; anything else is no look at all. */
@@ -38,6 +40,7 @@ export function readLook(value: unknown): Look | undefined {
     ...(isKind(r.kind) ? { kind: r.kind } : {}),
     ...(person ? { person } : {}),
     ...(label ? { button: label } : {}),
+    ...(isConstellation(r.constellation) ? { constellation: r.constellation } : {}),
     ...(r.reply === true ? { reply: true as const } : {}),
   };
   return Object.keys(look).length ? look : undefined;
@@ -83,9 +86,10 @@ const button = (url: string, label: string) =>
 const P = `margin:0 0 16px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}`;
 /** A paragraph that is one standalone link: its link's 12px padding stands in for the paragraph's margin below it. */
 const PL = `margin:0 0 4px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}`;
-const F = `margin:0 0 8px;font-family:${SANS};font-size:13px;line-height:1.55;color:${C.muted}`;
+/** Footer text: muted on the plain ground, ink on a constellation's colour (where muted fails contrast). */
+const F = (color: string) => `margin:0 0 8px;font-family:${SANS};font-size:13px;line-height:1.55;color:${color}`;
 /** A footer link's paragraph: its link's padding keeps it apart from the next, so the paragraphs touch. */
-const FL = `margin:0;font-family:${SANS};font-size:13px;line-height:1.55;color:${C.muted}`;
+const FL = (color: string) => `margin:0;font-family:${SANS};font-size:13px;line-height:1.55;color:${color}`;
 
 /** The first ordinary sentence of the text, for the inbox's preview line (never the greeting, never an address). */
 function preheader(blocks: Block[]): string {
@@ -155,11 +159,14 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
     : `<h1 class="ink" style="margin:0 0 20px;font-family:${SERIF};font-size:34px;line-height:1.12;font-weight:400;color:${C.ink}">${esc(mail.subject)}</h1>`;
   const why = kind && group && isRequired(kind) ? DEFAULTS[group].required?.reason : undefined;
   const contact = mail.contact || contactAddress();
+  // A notice about a constellation wears its colour as the ground behind the white sheet (the constellation's own token).
+  const ground = look.constellation ? CONSTELLATION_COLOURS[look.constellation] : C.ground;
+  const footInk = look.constellation ? C.ink : C.muted;
   const foot = [
-    ...footer.map((f) => `<p class="muted" style="${FL}">${link(f.url, esc(f.label), `color:${C.muted};${TAP}`)}</p>`),
-    why ? `<p class="muted" style="${F}">${esc(why)}</p>` : "",
-    `<p class="muted" style="${F}">This email was sent to ${esc(mail.to)}. Questions? Write to ${link(`mailto:${contact}`, esc(contact), `color:${C.muted};`)}.</p>`,
-    `<p class="muted" style="${F};font-family:${MONO};font-size:11px;letter-spacing:.08em;text-transform:uppercase">The Women’s Collective · New York</p>`,
+    ...footer.map((f) => `<p class="muted" style="${FL(footInk)}">${link(f.url, esc(f.label), `color:${footInk};${TAP}`)}</p>`),
+    why ? `<p class="muted" style="${F(footInk)}">${esc(why)}</p>` : "",
+    `<p class="muted" style="${F(footInk)}">This email was sent to ${esc(mail.to)}. Questions? Write to ${link(`mailto:${contact}`, esc(contact), `color:${footInk};`)}.</p>`,
+    `<p class="muted" style="${F(footInk)};font-family:${MONO};font-size:11px;letter-spacing:.08em;text-transform:uppercase">The Women’s Collective · New York</p>`,
   ].join("");
   const pre = preheader(blocks);
   const mark = emailLogo(mail.sender);
@@ -195,9 +202,9 @@ body { margin: 0; padding: 0; -webkit-text-size-adjust: 100%; }
 }
 </style>
 </head>
-<body class="bg" style="margin:0;padding:0;background:${C.ground}">
+<body class="bg" style="margin:0;padding:0;background:${ground}">
 <div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all" aria-hidden="true">${esc(pre)}${pre ? "&#8199;&#847; ".repeat(40) : ""}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bg" bgcolor="${C.ground}" style="background:${C.ground}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bg" bgcolor="${ground}" style="background:${ground}">
 <tr><td align="center" class="outer" style="padding:28px 12px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
 <tr><td class="pad" bgcolor="${C.ink}" style="background:${C.ink};border-radius:28px 28px 0 0;padding:26px 36px 22px"><img src="${esc(logo)}" width="${mark.width}" height="${mark.height}" alt="${esc(mark.alt)}" style="display:block;border:0;outline:none;text-decoration:none;width:${mark.width}px;height:${mark.height}px;color:${C.paper};font-family:${SANS};font-size:16px;font-weight:700"></td></tr>

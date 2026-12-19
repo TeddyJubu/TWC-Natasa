@@ -1,6 +1,7 @@
 // Server-only: /contact messages, /partnerships inquiries and the event requests (/events/propose, /events/host). Anyone
 // may write; each is stored in inbox_messages (the /admin inbox, migrations 0002 and 0076) and emailed (plain text) to every admin, with the sender's address in the body
 // for a reply. A filled honeypot gets the same success with nothing stored or sent.
+import { conOfName } from "@/features/directory/constellations";
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
@@ -110,7 +111,8 @@ export function receiveMessage({ db }: Ctx, kind: InboxForm, input: unknown): vo
     tx(db, () => {
       db.prepare("insert into inbox_messages (kind, name, email, business, constellation, event_type, place, guests, message) values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(v.kind, v.name, v.email, v.business || null, v.constellation, v.event_type, v.place || null, v.guests || null, v.message);
-      if (!notifyAdmins(db, { kind: `admin.${v.kind}`, ...eventRequestEmail(v) })) console.warn(`[inbox] ${v.kind} stored, but no admin alert was queued`);
+      const constellation = conOfName(v.constellation);
+      if (!notifyAdmins(db, { kind: `admin.${v.kind}`, ...eventRequestEmail(v), ...(constellation ? { constellation } : {}) })) console.warn(`[inbox] ${v.kind} stored, but no admin alert was queued`);
       confirmSubmitter(db, { kind: `confirmation.${v.kind}`, to: v.email, ...eventConfirmation(v) }, `[inbox] ${v.kind}`);
     });
     return;
