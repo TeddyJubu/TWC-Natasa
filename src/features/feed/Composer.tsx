@@ -3,6 +3,7 @@
 // a small ink pill. No kind picked is a plain update. The words go as plain text.
 import * as React from "react";
 import { errorMessage } from "@/features/account/helpers";
+import { conName, type ConId } from "@/features/directory/constellations";
 import { AVATAR_TYPES } from "@/features/members/mutations";
 import { Button, DoneNote, Field, FieldError, FileButton, FormAlert, Icon, IconButton, Img, Input, TextButton, Textarea } from "@/ui";
 import { KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, type FeedKind } from "./kinds";
@@ -15,7 +16,8 @@ const POSTED_MS = 2400;
 /** The kinds she may pick, the canvas's Event first; none of them is an update. */
 const PICKS = ["gathering", "ask", "offer"] as const satisfies readonly FeedKind[];
 
-export function Composer() {
+/** `to`: whom her posts reach, as the feed's read says (`postsTo`, src/server/reach.ts); undefined until it has. */
+export function Composer({ to }: { to?: ConId | "everyone" }) {
   const create = useCreatePost();
   const [kind, setKind] = React.useState<FeedKind>("update");
   const [body, setBody] = React.useState("");
@@ -90,7 +92,7 @@ export function Composer() {
   return (
     <form onSubmit={submit} aria-labelledby="compose-title" aria-busy={preparing > 0} className="air-compose">
       <h2 id="compose-title" className="sr-only">Write a post</h2>
-      <Field id="compose-body" label="Post to every member">
+      <Field id="compose-body" label={`Post to ${to === "everyone" ? "every member" : to ? conName(to) : "your constellation"}`}>
         <Textarea ref={field} value={body} onChange={(e) => { setBody(e.target.value); setBlank(false); }} maxLength={MAX_POST} rows={2}
           aria-invalid={missing || undefined} aria-describedby={missing ? "compose-blank" : undefined} placeholder="Share news, ask a question, offer help…" />
       </Field>

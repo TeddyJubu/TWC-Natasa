@@ -88,27 +88,28 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
   });
   it("lists only members whose directory switch is on", () => {
     const names = lexiconDirectory(as(BEA)).map((c) => c.name);
-    expect(names).toEqual(["Ana", "Bea", "Cora"]);
-    expect(lexiconProfile(as(BEA), slug(DORA))).toBeNull();
+    expect(names).toEqual(["Ana", "Bea"]); // Cora is in North Brooklyn, and Bea's plan reads Western Queens
+    expect(lexiconDirectory(as(ADMIN)).map((c) => c.name)).toEqual(["Ana", "Bea", "Cora"]);
+    for (const who of [BEA, ADMIN]) expect(lexiconProfile(as(who), slug(DORA))).toBeNull();
   });
   it("places Business and Nonprofit members first, each group in catalogue order (spec §8)", () => {
     run("update profiles set tier = 'nonprofit' where id = ?", CORA);
     run("update profiles set tier = 'business' where id = ?", BEA);
     try {
-      expect(lexiconDirectory(as(ANA)).map((c) => c.name)).toEqual(["Bea", "Cora", "Ana"]);
+      expect(lexiconDirectory(as(ADMIN)).map((c) => c.name)).toEqual(["Bea", "Cora", "Ana"]);
     } finally {
       run("update profiles set tier = 'member' where id in (?, ?)", BEA, CORA);
     }
   });
   it("marks the member picked for this week's Monday Highlights, from her Monday to the Sunday after, in her place", () => {
-    const picked = (at: string) => lexiconDirectory(as(BEA), new Date(at)).filter((c) => c.featured).map((c) => c.name);
+    const picked = (at: string) => lexiconDirectory(as(ADMIN), new Date(at)).filter((c) => c.featured).map((c) => c.name);
     run("insert into monday_highlights (week, member_id) values ('2026-12-14', ?)", CORA);
     try {
       expect(picked("2026-12-14T15:00:00Z")).toEqual(["Cora"]);
       expect(picked("2026-12-21T03:00:00Z")).toEqual(["Cora"]); // still Sunday in New York
       expect(picked("2026-12-13T15:00:00Z")).toEqual([]);
       expect(picked("2026-12-21T15:00:00Z")).toEqual([]);
-      expect(lexiconDirectory(as(BEA), new Date("2026-12-14T15:00:00Z")).map((c) => c.name)).toEqual(["Ana", "Bea", "Cora"]);
+      expect(lexiconDirectory(as(ADMIN), new Date("2026-12-14T15:00:00Z")).map((c) => c.name)).toEqual(["Ana", "Bea", "Cora"]);
       run("update profiles set tier = 'guest' where id = ?", CORA); // no longer one who can be picked
       expect(picked("2026-12-14T15:00:00Z")).toEqual([]);
       run("update monday_highlights set member_id = ?", DORA); // unlisted
@@ -120,7 +121,7 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
   });
   it("sends her specialty for the directory's search, never on a Guest's basic card", () => {
     run("update profiles set specialty = ' Catering ' where id = ?", ANA);
-    const of = () => lexiconDirectory(as(BEA)).map((c) => c.specialty);
+    const of = () => lexiconDirectory(as(ADMIN)).map((c) => c.specialty);
     try {
       expect(of()).toEqual(["Catering", undefined, undefined]);
       run("update profiles set tier = 'guest' where id = ?", ANA);
@@ -133,6 +134,7 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
     const data = mkdtempSync(join(tmpdir(), "twc-lexicon-roster-"));
     vi.stubEnv("DATA_DIR", data);
     const dir = join(data, "roster");
+    run("update profiles set tier = 'business' where id = ?", CORA); // a plan that reads members in every constellation
     const card = (reader: string) => lexiconDirectory(as(reader)).find((c) => c.name === "Ana")!;
     try {
       expect(card(BEA).line).toBeUndefined();
@@ -144,7 +146,7 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
         { name: "Cora", file: "c.webp", line: "Not hers for sure.", industry: "Creative & media" }, // never keyed: nobody is matched by name
       ] }));
       expect(card(BEA)).toMatchObject({ line: "Sourdough, daily.", industry: "Food & hospitality", founder: true });
-      const cora = lexiconDirectory(as(BEA)).find((c) => c.name === "Cora")!;
+      const cora = lexiconDirectory(as(ADMIN)).find((c) => c.name === "Cora")!;
       expect([cora.line, cora.industry, cora.founder]).toEqual([undefined, undefined, undefined]);
       save(ANA, { answers: { what_i_do: { kind: "line", text: "I bake." } }, visibility: { business: "constellation" } });
       expect(card(BEA).line).toBe("I bake."); // Bea lives in Western Queens too
@@ -154,13 +156,14 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
       expect(lexiconDirectory(as(PEN))).toEqual([]);
     } finally {
       rmSync(data, { recursive: true, force: true });
-      run("update profiles set bio = '', tier = 'member' where id = ?", ANA);
+      run("update profiles set bio = '', tier = 'member' where id in (?, ?)", ANA, CORA);
       save(ANA, { answers: { what_i_do: null }, visibility: { business: "everyone" } });
     }
   });
   it("sends her website, and her socials only to a reader who may see Articles and socials", () => {
     const card = (reader: string) => lexiconDirectory(as(reader)).find((c) => c.name === "Ana")!;
     run("update profiles set website = 'https://ana.test' where id = ?", ANA);
+    run("update profiles set tier = 'business' where id = ?", CORA);
     save(ANA, { answers: { instagram: { kind: "link", url: "https://www.instagram.com/ana" } }, visibility: { articles: "constellation" } });
     try {
       expect(card(BEA)).toMatchObject({ website: "https://ana.test", socials: [{ label: "Instagram", url: "https://www.instagram.com/ana" }] });
@@ -168,6 +171,7 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
       expect(card(CORA).socials).toBeUndefined();
     } finally {
       run("update profiles set website = '' where id = ?", ANA);
+      run("update profiles set tier = 'member' where id = ?", CORA);
       save(ANA, { answers: { instagram: null }, visibility: { articles: "everyone" } });
     }
   });
@@ -213,11 +217,19 @@ describe("per-tab visibility, enforced in every read", () => {
     save(ANA, { visibility: { story: "members", looking: "members" } });
   });
   it("shows a constellation-only tab to her constellation and admins only, and keeps it out of Me too", () => {
+    run("update profiles set tier = 'business' where id = ?", BEA); // Business reads members in every constellation, not their constellation-only tabs
     expect(lexiconProfile(as(BEA), slug(CORA))!.tabs.map((t) => t.id)).not.toContain("favorites");
     expect(lexiconProfile(as(ADMIN), slug(CORA))!.tabs.map((t) => t.id)).toContain("favorites");
     expect(meToo(as(BEA), { slug: slug(ANA), prompt: "book" }).map((c) => c.name)).toEqual([]);
     expect(meToo(as(ADMIN), { slug: slug(ANA), prompt: "book" }).map((c) => c.name)).toEqual(["Bea", "Cora"]);
     expect(meToo(as(BEA), { slug: slug(CORA), prompt: "book" })).toEqual([]);
+    run("update profiles set tier = 'member' where id = ?", BEA);
+  });
+  it("gives a Member no page, You both or Me too of a member in another constellation, whatever her tabs say", () => {
+    expect(lexiconProfile(as(ANA), slug(CORA))).toBeNull();
+    expect(meToo(as(ANA), { slug: slug(CORA), prompt: "spot" })).toEqual([]);
+    expect(meToo(as(BEA), { slug: slug(ANA), prompt: "spot" }).map((c) => c.name)).not.toContain("Cora");
+    expect(tabVisibleTo(db, as(ANA).actor, CORA, "story")).toBe(false);
   });
   it("keeps a hidden Looking for out of the older directory, member page and introductions too", () => {
     save(BEA, { answers: { looking_for: { kind: "line", text: "A venue" } }, visibility: { looking: "hidden" } });
@@ -347,7 +359,9 @@ describe("her socials (spec §3, Articles and socials)", () => {
     expect(tabVisibleTo(db, as(ANA).actor, BEA, "articles")).toBe(false);
     save(BEA, { visibility: { articles: "constellation" } });
     expect(lexiconProfile(as(ANA), slug(BEA))!.articles).toBe(true);
+    run("update profiles set tier = 'business' where id = ?", CORA);
     expect(lexiconProfile(as(CORA), slug(BEA))!.articles).toBeUndefined();
+    run("update profiles set tier = 'member' where id = ?", CORA);
     save(BEA, { visibility: { articles: "everyone" }, answers: { instagram: null, linkedin: null } });
     expect(lexiconProfile(as(ANA), slug(BEA))!.socials).toBeUndefined();
   });

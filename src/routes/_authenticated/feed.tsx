@@ -22,7 +22,7 @@ import { conOf } from "@/features/directory/people";
 import { Composer } from "@/features/feed/Composer";
 import { FeedPost } from "@/features/feed/FeedPost";
 import { ProfileLinks } from "@/features/feed/profile-links";
-import { feedPostQuery, feedQuery, type FeedPost as Post } from "@/features/feed/queries";
+import { feedPostQuery, feedQuery, type FeedPage as Feed, type FeedPost as Post } from "@/features/feed/queries";
 import { OPEN_CHANNELS } from "@/features/rooms/channels";
 import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
 import { areaOfPlace } from "@/features/applications/schema";
@@ -83,7 +83,7 @@ function FeedPage() {
   const onShare = (p: Post) => void share({
     // No member's name leaves the site with the link; what it opens is for signed-in members only.
     title: "A post on The Women’s Collective", path: `/feed?post=${encodeURIComponent(p.id)}`,
-    copied: p.lookingFor ? "Link copied. Only members who may see this answer can open it." : "Link copied. Only members can open it.",
+    copied: p.lookingFor ? "Link copied. Only members who may see this answer can open it." : "Link copied. Only members of the writer’s constellation can open it.",
   });
   const draw = (p: Post) => <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts} onShare={onShare} />;
   // The shared post stands above the list, so the list leaves it out, once it is there.
@@ -94,6 +94,9 @@ function FeedPage() {
     if (had.current && !sharedId && document.activeElement === document.body) document.getElementById("main")?.focus({ preventScroll: true });
     had.current = sharedId;
   }, [sharedId]);
+
+  // A post stays in its writer's constellation (src/server/reach.ts); an admin reads every one.
+  const lede = `News, questions and offers from ${viewer.data?.admin ? "every" : "your"} constellation.`;
 
   const filters: [FeedFilter, string][] = [["all", "All posts"], ...(hood ? [["hood", hood] as [FeedFilter, string]] : []), ["asks", "Asks & offers"], ["gatherings", "Events"]];
 
@@ -108,7 +111,7 @@ function FeedPage() {
             <div>
               <span className="twc-eyebrow">{home ?? "Members"}</span>
               <h1>The <i>feed</i></h1>
-              <p className="twc-lede">News, questions and offers from every constellation.</p>
+              <p className="twc-lede">{lede}</p>
             </div>
           </section>
 
@@ -129,7 +132,7 @@ function FeedPage() {
             ) : (
               <ProfileLinks.Provider value={!viewer.data.locked?.directory}>
                 {sharedId && <SharedPost query={shared}>{draw}</SharedPost>}
-                {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Composer />}
+                {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Compose to={head?.to} hood={hood} />}
                 <FilterPills label="Filter the feed" look="words" className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
                 {/* Post-shaped skeletons where the posts go, so nothing jumps when they land. An older page that fails says
                     so under the list (below), not as the whole read failing. */}
@@ -184,13 +187,24 @@ function FeedPage() {
   );
 }
 
+/** The composer, once the feed has said whom her posts reach; a member with no constellation is shown the way to one instead. */
+function Compose({ to, hood }: { to: Feed["to"] | undefined; hood: string | null }) {
+  if (to !== null) return <Composer to={to} />;
+  return (
+    <Notice className="text-sm">
+      {hood ? <p>Posts stay in the writer’s constellation, and {hood} isn’t in one of the five yet.</p>
+        : <p>Posts stay in the writer’s constellation. <TextLink to="/account" hash="where">Choose your neighborhood</TextLink> to read and write yours.</p>}
+    </Notice>
+  );
+}
+
 /** The post a shared link names, first on the page. One that is gone, or that she may not see, says so and leaves the feed below. */
 function SharedPost({ query, children }: { query: { data?: Post; isError: boolean; error: unknown; refetch: () => unknown }; children: (post: Post) => React.ReactNode }) {
   const gone = query.error instanceof Refusal && query.error.status === 404;
   return (
     <section aria-label="The post you opened" className="air-feed-shared">
       <p className="air-feed-shared-h"><span className="twc-eyebrow">The post you opened</span><TextLink look="tool" to="/feed">Just the feed →</TextLink></p>
-      {gone ? <Empty icon="newspaper" title="We couldn’t find that post">It may have been taken down, or its author shares it with fewer members.</Empty>
+      {gone ? <Empty icon="newspaper" title="We couldn’t find that post">It may have been taken down, or it belongs to another constellation.</Empty>
         : query.data ? children(query.data)
           : query.isError ? <LoadError message="We couldn’t load that post right now." onRetry={() => query.refetch()} />
             : <Skeleton shape="post" count={1} label="Loading the post…" />}
@@ -214,7 +228,7 @@ function Upgrade() {
   return (
     <section aria-labelledby="feed-upgrade" className="air-feed-up twc-c-cobalt">
       <h2 id="feed-upgrade">Reach every <i>constellation</i></h2>
-      <p>Business members use the chat rooms of all five constellations, come first in directory search and post their own offers.</p>
+      <p>Business members search the whole directory, use the chat rooms of all five constellations, come first in search and post their own offers.</p>
       <ButtonLink to="/membership" variant="on-cobalt" size="small">Upgrade to Business</ButtonLink>
     </section>
   );

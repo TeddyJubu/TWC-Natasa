@@ -6,7 +6,8 @@
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
 import { AccessError } from "@/server/guard";
-import { allowance, readsDirectory, requireFeature } from "@/server/entitlements";
+import { allowance, requireFeature } from "@/server/entitlements";
+import { reachOf, readsMember } from "@/server/reach";
 import { LIMITS } from "@/features/membership/plans";
 import { appUrl } from "@/server/email";
 import { decide, firstName, notify, oneLine } from "@/server/notify";
@@ -61,7 +62,7 @@ export function introductionEmail(by: string, a: Member, b: Member, note: string
 
 /**
  * Introduces member `a` (the profile she is on) to member `b`, both by catalogue number, with an optional line.
- * Refused: a caller who is not an approved member or admin, a member who is not listed, herself, the same member twice,
+ * Refused: a caller who is not an approved member or admin, a member who is not listed or is outside her reach, herself, the same member twice,
  * a caller whose tier lacks "Introduce me", more than her tier's daily allowance (LIMITS.introductionsPerDay; unlimited for an
  * admin), and two members introduced to each other within PAIR_DAYS.
  */
@@ -75,7 +76,8 @@ export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: tru
   if ([...note].length > NOTE_MAX) throw new AccessError(`Please keep your note to ${NOTE_MAX} characters.`, 400);
   if (na === nb) throw new AccessError("Pick two different members to introduce.", 400);
   const [a, b] = [listed(c, na), listed(c, nb)];
-  if (!a || !b) throw new AccessError("We couldn’t find that member in the directory.", 404);
+  const reach = reachOf(c.db, me);
+  if (!a || !b || !reach(a.id) || !reach(b.id)) throw new AccessError("We couldn’t find that member in the directory.", 404);
   if (a.id === me.id || b.id === me.id) throw new AccessError("You can’t introduce yourself. Say hi on her profile instead.", 400);
   const by = (c.db.prepare("select full_name from profiles where id = ?").get(me.id) as { full_name: string } | undefined)?.full_name ?? "";
   tx(c.db, () => {
@@ -94,20 +96,22 @@ export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: tru
     }
     const row = c.db.prepare("insert into referrals (introducer_id, member_a_id, member_b_id, created_at) values (?, ?, ?, ?) returning id")
       .get(me.id, a.id, b.id, new Date(now).toISOString()) as { id: number };
-    // A profile link only for a recipient it opens for: a Guest-tier member reads no profiles, so hers carry none.
-    for (const to of [a, b]) notify(c.db, { kind: "message.introduction", to: to.email, userId: to.id, person: (to === a ? b : a).full_name, ...introductionEmail(by, a, b, note, readsDirectory(c.db, to)), topic: `introduction:${row.id}` }, now);
+    // Profile links only for a recipient they open for: a Guest-tier member reads no profiles, a Member only her own constellation's.
+    for (const to of [a, b]) notify(c.db, { kind: "message.introduction", to: to.email, userId: to.id, person: (to === a ? b : a).full_name, ...introductionEmail(by, a, b, note, [a, b].every((m) => readsMember(c.db, to, m.id))), topic: `introduction:${row.id}` }, now);
   });
   return { sent: true };
 }
 
-/** The listed members she can introduce member `a` to: neither herself nor `a`, by name. */
+/** The listed members within her reach whom she can introduce member `a` to: neither herself nor `a`, by name. */
 export function introductionChoices(c: Ctx, input: unknown): { catalogueNumber: number; name: string; business: string }[] {
   const me = requireFeature(c.db, c.actor, "introductions");
   const a = number(isObject(input) ? input.a : undefined, "member");
+  const reach = reachOf(c.db, me);
   return (c.db.prepare(
-    `select catalogue_number, full_name, business from profiles
+    `select id, catalogue_number, full_name, business from profiles
      where status = 'approved' and directory_visible = 1 and id <> ? and catalogue_number <> ? order by full_name, catalogue_number`,
-  ).all(me.id, a) as { catalogue_number: number; full_name: string; business: string }[])
+  ).all(me.id, a) as { id: string; catalogue_number: number; full_name: string; business: string }[])
+    .filter((r) => reach(r.id))
     .map((r) => ({ catalogueNumber: r.catalogue_number, name: r.full_name, business: r.business }));
 }
 

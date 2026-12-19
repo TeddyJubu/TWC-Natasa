@@ -17,7 +17,7 @@ const now = () => new Date().toISOString();
 const key = (who: string) => `catalogue-${(db.prepare("select catalogue_number as n from profiles where id = ?").get(who) as { n: number }).n}`;
 function account(who: string, name: string, status: "approved" | "pending" | "declined", listed = true) {
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`, who, name, `${who}@x.test`, now(), now());
-  if (status !== "pending") run("update profiles set status = ?, directory_visible = ?, full_name = ? where id = ?", status, listed ? 1 : 0, name, who);
+  if (status !== "pending") run("update profiles set status = ?, directory_visible = ?, neighborhood = 'Astoria', full_name = ? where id = ?", status, listed ? 1 : 0, name, who);
 }
 const audits = () => db.prepare("select actor_id, kind, subject_id, detail from audit_log where kind = 'member.star_of_the_month' order by id").all() as { actor_id: string; kind: string; subject_id: string; detail: string }[];
 

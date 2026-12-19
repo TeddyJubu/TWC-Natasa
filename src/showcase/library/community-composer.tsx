@@ -9,7 +9,7 @@ const entry: Entry = {
   render: () => (
     <Seeded data={[]}>
       <Stage title="At rest; press Post while it is empty, add a photo to describe it" on="app">
-        <State name="rest" className="w-full items-stretch max-w-[640px] [&>form]:w-full"><Composer /></State>
+        <State name="rest" className="w-full items-stretch max-w-[640px] [&>form]:w-full"><Composer to="nb" /></State>
       </Stage>
     </Seeded>
   ),

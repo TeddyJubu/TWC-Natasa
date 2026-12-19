@@ -4,6 +4,8 @@
 // Who sees it: approved members and admins, and, while the private preview's SITE_PIN is on, anyone past the PIN
 // (owner's decision, 2026-12-19, over 2026-12-01's members only). The gate (src/server/site-pin.ts) answers before this
 // code runs: neither rosterFn nor /media/roster is in pin-open.ts. Lifting the PIN closes it to visitors again.
+// A member without a citywide plan gets the entries of her own constellation and the founder (owner's answer, 2026-12-19:
+// Members see the other constellations, not who is in them; reach.ts), and the leads by name.
 // The founder and the leads are named to a visitor only once they agreed (`consent` in roster.json, a list of full
 // names; nobody by default), PIN or not. A photo is a 404 for anyone who doesn't get its entry.
 // Each entry follows the member it names (owner's answer to question 29, audit A-30): it carries her account's `email`,
@@ -16,11 +18,13 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Ctx } from "@/server/context.server";
 import { dataDir, type DB } from "@/server/db";
-import { readsDirectory } from "@/server/entitlements";
+import { may, readsDirectory } from "@/server/entitlements";
+import { constellationOf, reachOf } from "@/server/reach";
 import { sitePinOn } from "@/server/config";
 import { isAdmin, isMember, type Actor } from "@/server/guard";
 import { imageResponse, notFound, notModified } from "@/server/media";
 import { memberSlug } from "@/features/members/map";
+import { conOfShort } from "@/features/directory/constellations";
 
 export type Constellation = "NB" | "WQ" | "SB" | "UP" | "DT";
 export type RosterMember = {
@@ -89,12 +93,13 @@ function unkeyed(db: DB, s: Stored): Entry[] {
   return (s.members ?? []).filter((m) => FILE.test(m.file) && m.email === undefined && !off.has(nameKey(m.name)));
 }
 
-/** The entries this reader gets, in the file's order. A visitor past the PIN gets no founder: she is named by consent. */
+/** The entries this reader gets, in the file's order: for a member, those her plan reaches. A visitor past the PIN gets no founder: she is named by consent. */
 function entriesFor(db: DB, actor: Actor, s: Stored): Entry[] {
   const member = canSeeRoster(db, actor), preview = sitePinOn();
   if (!member && !preview) return [];
   const seen = new Set([...shown(db, s).entries, ...(preview ? unkeyed(db, s) : [])]);
-  return (s.members ?? []).filter((m) => seen.has(m) && (member || !m.founder));
+  const every = !member || may(db, actor, "citywideDirectory"), own = every || !actor ? undefined : constellationOf(db, actor.id);
+  return (s.members ?? []).filter((m) => seen.has(m) && (member ? every || m.founder || conOfShort(m.constellation) === own : !m.founder));
 }
 
 /** What leaves the server of each entry, field by field: never the email, nor anything else typed into the file. */
@@ -113,12 +118,12 @@ function toMembers(db: DB, entries: Entry[], open = new Map<string, string>()): 
 }
 
 /** Each listed member's page address by her account's address, lower case: the pages this reader can open (as
- *  `lexiconProfile` decides: every listed member's with the directory, else only her own). */
+ *  `lexiconProfile` decides: with the directory, every listed member's within her reach, else only her own). */
 function pages(db: DB, actor: Actor): Map<string, string> {
-  const all = readsDirectory(db, actor);
+  const all = readsDirectory(db, actor), reach = reachOf(db, actor);
   const rows = db.prepare(`select p.id, lower(u.email) as email, p.full_name as name, p.catalogue_number as n from "user" u join profiles p on p.id = u.id
     where p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null`).all() as { id: string; email: string; name: string; n: number }[];
-  return new Map(rows.filter((r) => all || r.id === actor?.id).map((r) => [r.email, memberSlug({ name: r.name, catalogueNumber: r.n })!]));
+  return new Map(rows.filter((r) => (all && reach(r.id)) || r.id === actor?.id).map((r) => [r.email, memberSlug({ name: r.name, catalogueNumber: r.n })!]));
 }
 
 /** What the roster's file alone knows about a member: her field of work, the one line about her, and who founded the club. */
@@ -141,7 +146,7 @@ export function rosterFacts(db: DB): Map<string, RosterFacts> {
   }));
 }
 
-/** The whole roster, founder and leads included: approved members and admins, behind the PIN or not. */
+/** The members' roster, founder and leads included (within her reach, `entriesFor`): approved members and admins, behind the PIN or not. */
 export function canSeeRoster(db: DB, actor: Actor): boolean {
   return isMember(db, actor?.id) || isAdmin(db, actor);
 }

@@ -107,7 +107,7 @@ describe("the body limit on the stream", () => {
     const db = new DatabaseSync(join(server.dataDir, "twc.db"));
     try {
       db.prepare(`update "user" set emailVerified = 1 where email = ?`).run(account.email);
-      db.prepare(`update profiles set status = 'approved' where id = (select id from "user" where email = ?)`).run(account.email);
+      db.prepare(`update profiles set status = 'approved', neighborhood = 'Astoria' where id = (select id from "user" where email = ?)`).run(account.email);
     } finally {
       db.close();
     }

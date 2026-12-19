@@ -35,9 +35,9 @@ beforeAll(() => {
   db = openDb(":memory:");
   for (const [who, name] of [[ADMIN, "Ada"], [BEA, "Bea"], [CARA, "Cara"], [PIA, "Pia"], [BIZ, "Bo"]]) addUser(who, name);
   run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
-  run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Bea' where id = ?", BEA);
-  run("update profiles set status = 'approved', full_name = 'Cara' where id = ?", CARA);
-  run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Bo', tier = 'business' where id = ?", BIZ);
+  run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = 'Bea' where id = ?", BEA);
+  run("update profiles set status = 'approved', neighborhood = 'Sunnyside', full_name = 'Cara' where id = ?", CARA);
+  run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = 'Bo', tier = 'business' where id = ?", BIZ);
 });
 beforeEach(() => { run("delete from articles"); run("delete from article_lifts"); run("delete from feed_posts"); vi.stubEnv("LEXICON_EVERYONE", ""); });
 afterAll(() => vi.unstubAllEnvs());

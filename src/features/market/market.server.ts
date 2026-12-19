@@ -16,6 +16,7 @@ import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import { MARKET_ITEMS, tierHas } from "@/features/membership/plans";
 import { may, readsDirectory, requireFeature } from "@/server/entitlements";
+import { reachOf } from "@/server/reach";
 import { MARKET_KINDS, MARKET_LIMITS, type MarketItemView, type MarketKind, type MarketTab, type OwnMarket } from "./market";
 
 type ItemRow = { id: number; user_id: string; kind: MarketKind; title: string; details: string; price: string; ends_on: string | null };
@@ -29,7 +30,7 @@ function readerOf({ db, actor }: Ctx): Reader | null {
   const admin = isAdmin(db, actor);
   if (!admin && !isMember(db, actor.id)) return null;
   const row = db.prepare("select neighborhood from profiles where id = ?").get(actor.id) as { neighborhood: string | null } | undefined;
-  return { id: actor.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined };
+  return { id: actor.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined, reach: reachOf(db, actor) };
 }
 
 const itemsOf = (db: DB, userId: string) =>

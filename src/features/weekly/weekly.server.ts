@@ -5,8 +5,9 @@
 // are shown to others, and only to a reader who may see that tab of hers, in the feed and on her profile alike.
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
-import { AccessError, isAdmin, requireAdmin, requireMember } from "@/server/guard";
+import { AccessError, isAdmin, requireAdmin, requireMember, type SignedIn } from "@/server/guard";
 import { may, readsDirectory } from "@/server/entitlements";
+import { reachOf } from "@/server/reach";
 import { lockedWording } from "@/features/membership/plans";
 import { bad, isObject, oneOf } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
@@ -42,9 +43,9 @@ const answerCount = (db: DB, week: string) =>
   (db.prepare("select count(*) as n from weekly_answers where week = ?").get(week) as { n: number }).n;
 
 /** The reader as the Lexicon reads her: her account, whether she is an admin, and her constellation. */
-function readerOf(db: DB, me: { id: string }, admin: boolean): Reader {
+function readerOf(db: DB, me: SignedIn, admin: boolean): Reader {
   const row = db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined;
-  return { id: me.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined };
+  return { id: me.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined, reach: reachOf(db, me) };
 }
 
 /** Each owner's visibility for one tab: her own setting, or the tab's default. */

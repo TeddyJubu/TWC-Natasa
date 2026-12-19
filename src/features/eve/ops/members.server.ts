@@ -360,7 +360,7 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
           const me = c.actor!.id;
           const mine = (db.prepare("select neighborhood from profiles where id = ?").get(me) as { neighborhood: string | null } | undefined)?.neighborhood;
           const shown = owner.status === "approved" && owner.listed === 1
-            && canSee({ id: me, admin: true, con: mine ? conOf(mine) : undefined }, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, setting);
+            && canSee({ id: me, admin: true, con: mine ? conOf(mine) : undefined, reach: () => true }, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, setting);
           return card(`${memberLabel(memberRow(db, owner.id))}, her answer for the week of ${i.week}`, [
             { label: "Answer", before: shown ? a.answer : unseen(`she keeps her “${tabLabel(a.tab)}” answers from admins, or isn’t listed.`), after: "Removed" },
           ], { emails: "", notes: [

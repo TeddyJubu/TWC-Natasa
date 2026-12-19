@@ -28,8 +28,9 @@ beforeAll(() => {
   const now = new Date().toISOString();
   for (const [id, email] of [[MEMBER, "m@x.test"], [PENDING, "p@x.test"], [ANN, "ann@x.test"], [FAY, "fay@x.test"]])
     db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`).run(id, email, now, now);
-  db.prepare("update profiles set status = 'approved' where id = ?").run(MEMBER);
-  for (const id of [ANN, FAY]) db.prepare("update profiles set status = 'approved', directory_visible = 1 where id = ?").run(id);
+  // In North Brooklyn, as Ann and Fay are: a Member's plan reads her own constellation.
+  db.prepare("update profiles set status = 'approved', neighborhood = 'Greenpoint' where id = ?").run(MEMBER);
+  for (const id of [ANN, FAY]) db.prepare("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Greenpoint' where id = ?").run(id);
   dir = mkdtempSync(join(tmpdir(), "twc-roster-"));
   mkdirSync(join(dir, "roster"));
   writeRoster();
@@ -222,11 +223,13 @@ describe("an entry follows her account: approved and listed, or not shown", () =
     }));
     const names = (who: ReturnType<typeof actor> | null) => roster({ db, actor: who }).members.map((m) => m.name);
     const rename = (name: string) => db.prepare("update profiles set full_name = ? where id = ?").run(name, PENDING);
-    afterEach(() => { rename(""); });
+    const lives = (hood: string) => db.prepare("update profiles set neighborhood = ? where id = ?").run(hood, MEMBER);
+    afterEach(() => { rename(""); lives("Greenpoint"); });
 
     it("shows, field by field, names no lead, and goes when the PIN is lifted; a deleted account's entry stays off", () => {
       file();
       vi.stubEnv("SITE_PIN", "1234");
+      lives("Astoria"); // Western Queens, as Zoë does
       for (const who of [null, actor(MEMBER)])
         expect(roster({ db, actor: who })).toEqual({ leads: { WQ: "" }, members: [{ name: "Zoë Nokey", hood: "Astoria", constellation: "WQ", photo: PHOTO, industry: "Design" }] });
       expect(serveRosterPhoto(db, null, PHOTO).status).toBe(200);
@@ -263,6 +266,27 @@ describe("an entry follows her account: approved and listed, or not shown", () =
       expect(roster({ db, actor: null }).members[0].founding).toBe(true);
     } finally {
       db.prepare("update profiles set founding = 0 where id = ?").run(ANN);
+    }
+  });
+
+  // Owner's answer, 2026-12-19: a Member sees the other constellations, not who is in them.
+  it("gives a Member the entries of her own constellation, the founder and the leads' names; Business and admins get them all", () => {
+    const names = (id: string) => roster({ db, actor: actor(id) }).members.map((m) => m.name);
+    const put = (hood: string | null, tier: string) => db.prepare("update profiles set neighborhood = ?, tier = ? where id = ?").run(hood, tier, MEMBER);
+    try {
+      for (const hood of ["Astoria", null]) {
+        put(hood, "member");
+        expect(roster({ db, actor: actor(MEMBER) })).toEqual({ leads: { NB: "Fay Example", WQ: "" }, members: [FOUNDER] }); // no page address: she can't open it
+        expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(404);
+        expect(serveRosterPhoto(db, actor(MEMBER), FOUNDER.photo).status).toBe(200);
+      }
+      for (const tier of ["business", "nonprofit"]) {
+        put("Astoria", tier);
+        expect(names(MEMBER)).toEqual(["Ann Example", "Fay Example"]);
+        expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(200);
+      }
+    } finally {
+      put("Greenpoint", "member");
     }
   });
 

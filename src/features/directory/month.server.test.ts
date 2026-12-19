@@ -31,7 +31,8 @@ beforeAll(() => {
   db = openDb(":memory:");
   member(ANA, "Ana", "Astoria");          // Western Queens
   member(BEA, "Bea", "Sunnyside");        // Western Queens
-  member(CORA, "Cora", "Greenpoint");     // North Brooklyn
+  member(CORA, "Cora", "Greenpoint");     // North Brooklyn, on Business: she reads members in every constellation
+  run("update profiles set tier = 'business' where id = ?", CORA);
   member(DORA, "Dora", "Astoria", false); // directory switch off
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Pen', 'pen@x.test', 1, ?, ?)`, PEN, now(), now()); // pending
 });

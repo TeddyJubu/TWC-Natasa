@@ -187,9 +187,10 @@ export const notFound = () => new Response("Not found", { status: 404, headers: 
  * Serves `/media/<bucket>/<name>`. Anything not visible to this actor is a 404 (as if it didn't exist), so the route can't be used to probe for files. `pathname` is the raw URL
  * path, not yet decoded. A visible file carries a weak ETag and Last-Modified, and a matching If-None-Match (or, without
  * one, If-Modified-Since) gets a 304; visibility is checked first, so a hidden file is still a 404. Only files anyone may
- * see are `public`; the rest are `private` (the browser's own cache, never a shared one).
+ * see are `public`; the rest are `private` (the browser's own cache, never a shared one). `readsPosts` is the feed's
+ * constellation rule (`postReach`, reach.ts), handed in by the route because scripts load this file under plain Node.
  */
-export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeaders?: Headers): Response {
+export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeaders?: Headers, readsPosts: (authorId: string) => boolean = () => true): Response {
   let segments: string[];
   try {
     segments = pathname.replace(/^\/media\//, "").split("/").map(decodeURIComponent);
@@ -204,6 +205,8 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   // An article's cover (SYE-61) shows only while it is published, except to its author and admins.
   const cover = bucket === "feed" && isArticleCover(rest.join("/"));
   if (file && cover && !canSeeArticleCover(db, actor, rest.join("/"))) file = null;
+  // A post's photo goes where the post does; an article is read by its own link, so its cover follows the article.
+  if (file && bucket === "feed" && !cover && !readsPosts(rest[0])) file = null;
   // Only neighborhood logos are for anyone; every member file is private.
   const open = bucket === "neighborhood-logos";
   if (!file) return notFound();

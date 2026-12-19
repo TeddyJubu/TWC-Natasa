@@ -319,10 +319,20 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
     { name: "directory: a profile opens", run: async () => {
       await go("/directory");
       const list = page.getByRole("list", { name: "Members", exact: true });
-      await list.waitFor();
+      // On the Member plan she reads her own constellation's members only (src/server/reach.ts): with none of them listed,
+      // or no neighborhood chosen yet, the page says so, and the profile steps follow her own page instead.
+      const alone = page.getByText(/^(Choose your neighborhood first|No constellation where you are yet|No one is listed yet\.)$/);
+      await list.or(alone).first().waitFor();
       const others = list.getByRole("article").filter({ has: page.getByRole("button", { name: /^View profile/ }) }).and(page.locator(`:not([aria-label=${JSON.stringify(name)}])`));
       const count = Math.min(await others.count(), 8);
-      check(count > 0, "The directory shows no other member");
+      if (!count) {
+        const why = await alone.count() ? (await alone.first().innerText()).trim() : "she is the only one listed in her constellation";
+        await go("/account");
+        const dialog = await openOwnCard();
+        profilePath = new URL((await card(dialog).getByRole("link", { name: /^Learn more about / }).first().getAttribute("href")) ?? "", base).pathname;
+        await closeOwnCard(dialog);
+        return `no other member to open (${why}); following her own page`;
+      }
       // The profile steps follow the first member whose dialog has facts in it: a Guest's has none, and her page is a
       // cover with no tabs. Failing that, the first of the eight whose page has tabs.
       const hrefs: string[] = [];

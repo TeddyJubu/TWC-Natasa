@@ -24,7 +24,7 @@ beforeEach(() => {
   db = openDb(":memory:");
   for (const who of [ROSA, LENA, GUEST, PENDING]) {
     db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, '2026-01-01', '2026-01-01')`).run(who, `${who}@x.test`);
-    if (who !== PENDING) set(who, "status = 'approved', directory_visible = 1, tier = 'member'");
+    if (who !== PENDING) set(who, "status = 'approved', directory_visible = 1, neighborhood = 'Astoria', tier = 'member'");
   }
   set(GUEST, "tier = 'guest'");
 });

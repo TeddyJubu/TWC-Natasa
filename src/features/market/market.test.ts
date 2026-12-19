@@ -36,7 +36,8 @@ beforeEach(() => {
   member(ANA, "Ana Petrović", "Astoria");   // Western Queens; Business, so her offers are allowed
   run("update profiles set tier = 'business' where id = ?", ANA);
   member(BEA, "Bea Gomez", "Sunnyside");    // Western Queens
-  member(CORA, "Cora Lee", "Greenpoint");   // North Brooklyn
+  member(CORA, "Cora Lee", "Greenpoint");   // North Brooklyn, on Business: she reads members in every constellation
+  run("update profiles set tier = 'business' where id = ?", CORA);
   member(DORA, "Dora Quiet", "Astoria", false);
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Pen', 'pen@x.test', 1, ?, ?)`, PEN, now(), now());
 });

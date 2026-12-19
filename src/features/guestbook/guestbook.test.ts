@@ -13,7 +13,7 @@ const slug = (who: string) => `m-${(db.prepare("select catalogue_number as n fro
 function member(n: number, name: string): string {
   const who = id(n);
   db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, '', ?, 1, '2026-01-01', '2026-01-01')`).run(who, `${who}@x.test`);
-  db.prepare("update profiles set status = 'approved', directory_visible = 1, full_name = ? where id = ?").run(name, who);
+  db.prepare("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = ? where id = ?").run(name, who);
   return who;
 }
 

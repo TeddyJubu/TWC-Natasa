@@ -70,7 +70,8 @@ describe("her Looking for post", () => {
   });
   it("reaches only readers her Looking for tab lets in", () => {
     looking(ANA, "A photographer");
-    expect([seen(BEA), seen(CORA), seen(ANA)]).toEqual([["A photographer"], ["A photographer"], ["A photographer"]]);
+    // Her post goes to her constellation, as every post does, so Everyone and Members reach no further than that here.
+    expect([seen(BEA), seen(CORA), seen(ANA)]).toEqual([["A photographer"], [], ["A photographer"]]);
     saveLexicon(as(ANA), { visibility: { looking: "constellation" } });
     expect([seen(BEA), seen(CORA), seen(ANA)]).toEqual([["A photographer"], [], ["A photographer"]]);
     saveLexicon(as(ANA), { visibility: { looking: "hidden" } });
@@ -92,13 +93,14 @@ describe("her Looking for post", () => {
     expect(love(as(BEA), { postId: post, on: true }).loves).toBe(1);
   });
   it("leaves no empty page: posts she can't see are passed over to reach older ones", () => {
-    run("insert into feed_posts (id, author_id, kind, body, created_at) values ('old', ?, 'update', 'An older post', '2020-01-01T00:00:00.000Z')", BEA);
+    run("insert into feed_posts (id, author_id, kind, body, created_at) values ('old', ?, 'update', 'An older post', '2020-01-01T00:00:00.000Z')", CORA);
     const hidden = Array.from({ length: 45 }, (_, i) => id(`c${i + 10}`));
     hidden.forEach((who, i) => {
       member(who, `H${i}`, "Greenpoint");
       saveLexicon(as(who), { answers: { looking_for: { kind: "line", text: `Thing ${i}` } }, visibility: { looking: "hidden" } });
     });
-    const page = feed(as(CORA), {});
+    member(id("b9"), "Near", "Greenpoint");
+    const page = feed(as(id("b9")), {});
     expect(page.posts.map((p) => p.body)).toEqual(["An older post"]);
     expect(page.next).toBeNull();
   });

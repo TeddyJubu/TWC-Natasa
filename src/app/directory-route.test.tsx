@@ -35,8 +35,9 @@ const member = (i: number, name: string, neighborhood: string, extra: Record<str
 });
 // 13 members: one more than a sheet holds.
 const MEMBERS = [member(3, "Lucía Ferreira", "Woodside"), ...Array.from({ length: 12 }, (_, i) => member(i + 10, `Member ${i + 10}`, "Astoria"))];
+// On Business, whose directory is all five constellations; a Member's is further down.
 const seed: [unknown[], unknown][] = [
-  [["viewer"], { signedIn: true, member: true, admin: false }],
+  [["viewer"], { signedIn: true, member: true, admin: false, business: true, constellation: "wq" }],
   [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 1 }, avatarUrl: undefined }],
   [["lexicon", "directory"], MEMBERS],
 ];
@@ -217,6 +218,33 @@ describe("/directory", () => {
     size.mockRestore();
   });
 
+
+  // Owner's answer, 2026-12-19: "they can see the constellations but not the members of that constellations for now".
+  describe("on the Member plan, whose members are her own constellation's", () => {
+    const own = (viewer: object, neighborhood: string | null, cards: unknown[] = MEMBERS): [unknown[], unknown][] => [
+      [["viewer"], { signedIn: true, member: true, admin: false, ...viewer }],
+      [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 1, neighborhood }, avatarUrl: undefined }],
+      [["lexicon", "directory"], cards],
+    ];
+    it("says whose members she reads; another constellation is named and shows none, with the way back and the plan that does", () => {
+      renderWithQueries(<Page />, own({ constellation: "wq" }, "Astoria"));
+      expect(document.querySelector(".twc-phd")!.textContent).toBe("Directory & mapWomen-owned, nearbySearch the members of Western Queens, your own constellation.Western Queens only");
+      expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
+      expect(map().querySelectorAll("[data-con]")).not.toHaveLength(0);
+      chooseValue(conSelect(), "nb");
+      expect(screen.getByText("North Brooklyn members see each other")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Upgrade to Business." }).getAttribute("href")).toBe("/membership");
+      expect(screen.queryByText(/No members match|No one is listed/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Back to your constellation" }));
+      expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
+    });
+    it.each([[null, "Choose your neighborhood first"], ["Yonkers", "No constellation where you are yet"]])("with neighborhood %s: %s", (hood, title) => {
+      renderWithQueries(<Page />, own({}, hood, []));
+      expect(screen.getByText(title)).toBeTruthy();
+      expect(screen.queryByText(/No one is listed/)).toBeNull();
+      expect(screen.queryAllByRole("link", { name: "Choose your neighborhood" })).toHaveLength(hood ? 0 : 1);
+    });
+  });
 
   it("keeps the two selects out of any label element", () => {
     renderWithQueries(<Page />, seed);

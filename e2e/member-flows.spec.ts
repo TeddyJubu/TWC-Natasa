@@ -10,7 +10,12 @@ import { COFFEE_EVENT, PASSWORD, startWorld, type World } from "./demo-world";
 let world: World;
 test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
-test.beforeAll(async () => { world = await startWorld(); });
+test.beforeAll(async () => {
+  world = await startWorld();
+  // A Member reads the members and the posts of her own constellation: the owner, the reader, the Guest and the one who
+  // signs in from the owner's page all live in North Brooklyn.
+  for (const i of [1, 2, 4, 5]) world.sql("update profiles set neighborhood = 'Greenpoint' where id = ?", world.member(i).id);
+});
 test.afterAll(async () => {
   for (const page of pages.values()) {
     await page.context().unrouteAll({ behavior: "ignoreErrors" });
@@ -286,6 +291,31 @@ test("two members talk in a chat room: a message arrives by itself, online is op
   await bea.getByRole("group", { name: "Channels" }).getByRole("button", { name: /^Moms/ }).click();
   await expect(bea.getByRole("button", { name: "Join this room" })).toBeVisible();
   await expect(bea.getByText("Only for this room")).toHaveCount(0);
+});
+
+test("a Member of another constellation finds neither the owner nor her posts, and the directory says whose members she sees", async ({ browser }) => {
+  const [owner, far] = [world.member(1), world.member(6)];
+  world.sql("update profiles set tier = 'member', neighborhood = 'Astoria' where id = ?", far.id);
+  world.sql("insert into feed_posts (id, author_id, kind, body, created_at) values ('reach-post', ?, 'update', 'Only for North Brooklyn', ?)", owner.id, new Date().toISOString());
+  const page = await world.signIn(browser, far.email);
+  await go(page, "/directory");
+  await expect(page.getByText("Western Queens only", { exact: true })).toBeVisible();
+  await page.getByRole("searchbox").fill(owner.name.replace(" (Demo)", ""));
+  await expect(page.getByRole("article", { name: owner.name, exact: true })).toHaveCount(0);
+  await page.getByRole("searchbox").fill("");
+  await page.getByRole("combobox", { name: "Constellation" }).click();
+  await page.getByRole("option", { name: "North Brooklyn" }).click();
+  await expect(page.getByText("North Brooklyn members see each other")).toBeVisible();
+  expect((await page.goto(`/members/${owner.slug}`, { waitUntil: "networkidle" }))?.status()).toBe(404);
+  await go(page, "/feed?post=reach-post");
+  await expect(page.getByText("We couldn’t find that post")).toBeVisible();
+  await expect(page.getByText("Only for North Brooklyn")).toHaveCount(0);
+  const reader = await as(browser, "reader");
+  await go(reader, "/feed?post=reach-post");
+  await expect(reader.getByText("Only for North Brooklyn").first()).toBeVisible();
+  world.sql("delete from feed_posts where id = 'reach-post'");
+  await page.context().unrouteAll({ behavior: "ignoreErrors" });
+  await page.context().close();
 });
 
 test("a visitor gets the 404 for a member's page, signs in from it, and lands back on that page", async ({ browser }) => {

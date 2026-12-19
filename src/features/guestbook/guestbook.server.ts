@@ -10,6 +10,7 @@ import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { may, readsDirectory } from "@/server/entitlements";
+import { reachOf, type Reach } from "@/server/reach";
 import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { conOf } from "@/features/directory/people";
@@ -31,7 +32,7 @@ function readerOf(db: DB, actor: Ctx["actor"]): Reader | null {
   const admin = isAdmin(db, actor);
   if (!admin && !isMember(db, actor.id)) return null;
   const row = db.prepare("select neighborhood from profiles where id = ?").get(actor.id) as { neighborhood: string | null } | undefined;
-  return { id: actor.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined };
+  return { id: actor.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined, reach: reachOf(db, actor) };
 }
 
 /** The profile behind a slug: a listed member, or the reader herself (her own page). */
@@ -49,9 +50,10 @@ const NOTES = `select n.id, n.body, n.created_at, n.status, n.writer_id, p.full_
   (p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null) as listed
   from guestbook_notes n left join profiles p on p.id = n.writer_id`;
 
-function note(r: NoteRow): GuestbookNote {
+/** `reach`: the writers whose pages this reader can open; another's name carries no link. */
+function note(r: NoteRow, reach: Reach): GuestbookNote {
   const name = (r.full_name ?? "").trim() || "A member";
-  const slug = r.listed ? memberSlug({ name, catalogueNumber: r.catalogue_number ?? undefined }) : undefined;
+  const slug = r.listed && r.writer_id !== null && reach(r.writer_id) ? memberSlug({ name, catalogueNumber: r.catalogue_number ?? undefined }) : undefined;
   return { id: r.id, body: r.body, at: r.created_at, writer: { name, ...(slug && { slug }) } };
 }
 
@@ -69,7 +71,7 @@ export function guestbook({ db, actor }: Ctx, slug: unknown): GuestbookView | nu
   const own = owner.id === reader.id;
   if (!own && !readsDirectory(db, actor)) return null;
   const notes = (db.prepare(`${NOTES} where n.owner_id = ? and n.status = 'approved' and p.status = 'approved' order by n.created_at desc, n.id desc`)
-    .all(owner.id) as NoteRow[]).filter((r) => r.listed || own || reader.admin).map(note);
+    .all(owner.id) as NoteRow[]).filter((r) => r.listed || own || reader.admin).map((r) => note(r, reader.reach));
   const mineRow = own ? undefined : db.prepare("select id, body, status from guestbook_notes where owner_id = ? and writer_id = ?")
     .get(owner.id, reader.id) as { id: number; body: string; status: string } | undefined;
   const writer = !own && isMember(db, reader.id) && may(db, actor, "guestbook");
@@ -96,7 +98,8 @@ export function ownGuestbook({ db, actor }: Ctx): OwnGuestbook {
   const { me, tier, visibility } = ownerOf(db, actor);
   if (!tierHas(tier, "guestbook")) return { visibility, open: false, pending: [], approved: [], declined: [] };
   const all = db.prepare(`${NOTES} where n.owner_id = ? order by n.created_at desc, n.id desc`).all(me.id) as NoteRow[];
-  const by = (status: string) => all.filter((r) => r.status === status).map(note);
+  const reach = reachOf(db, me);
+  const by = (status: string) => all.filter((r) => r.status === status).map((r) => note(r, reach));
   return { visibility, open: true, pending: by("pending"), approved: by("approved"), declined: by("declined") };
 }
 
