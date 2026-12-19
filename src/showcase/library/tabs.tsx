@@ -52,7 +52,7 @@ const entry: Entry = {
     <>
       <Stage title='look="pill" · a form, an automation' on="app"><Demo /></Stage>
       <Stage title='size="compact" · a toolbar' on="app"><Unread /></Stage>
-      <Stage title='look="outline" · sign in'><Demo look="outline" names={["Log in", "Create account"]} /></Stage>
+      <Stage title='look="outline"'><Demo look="outline" names={["Log in", "Create account"]} /></Stage>
       <Stage title='look="book" · a member’s profile' on="app"><Book /></Stage>
       <Stage title="TabLinks · an admin area, scrolling sideways below lg" on="app">
         <State name="current and others" className="w-full">

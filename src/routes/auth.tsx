@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { getAuthClient } from "@/app/auth-client";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
-import { AuthFrame, authCard, authEyebrow, authH } from "@/app/auth-ui";
+import { AuthFrame, authCard, authEyebrow, authForm, authH } from "@/app/auth-ui";
 import { prefillEmail, readHandoffEmail, readHandoffName } from "@/features/applications/handoff";
 import { googleOn } from "@/app/google-sign-in";
 import { SecondFactorStep } from "@/features/auth/SecondFactor";
@@ -12,7 +12,6 @@ import { signInNext } from "@/app/same-site-path";
 import { Button, Field, FormAlert, Input, Notice, PasswordField, TextButton, TextLink } from "@/ui";
 import { previewOn } from "@/app/site-preview";
 import { viewerQuery } from "@/features/members/queries";
-import { Tab, TabList, TabPanels, Tabs } from "@/ui";
 
 type Mode = "signin" | "signup" | "forgot";
 const MODES: readonly string[] = ["signin", "signup", "forgot"];
@@ -77,7 +76,6 @@ const COPY: Record<Mode, { script: string; title: string; lede: string; submit: 
 /** Beside the Password label: the link's own line height, so the field sits as close as under any other label; its 44px
  *  target grows mostly upwards, into the gap above, and stops at the field. */
 const forgotLink = "relative min-h-0 text-[13px]/5 after:absolute after:inset-x-0 after:-top-4 after:-bottom-2 after:content-['']";
-const TABS = [["signin", "Log in"], ["signup", "Create account"]] as const;
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 type FieldErrors = Partial<Record<"name" | "email" | "password", string>>;
@@ -183,10 +181,13 @@ function AuthPage() {
   // there only on Create account, so it is filled when that form is showing.
   React.useEffect(() => prefill("email", search.email ?? readHandoffEmail()), [search.email]);
   React.useEffect(() => { if (mode === "signup") prefill("name", readHandoffName()); }, [mode]);
-  // Forgot password? and Back to log in unmount themselves: hand focus to the Email field so keyboard and screen-reader users keep their place.
-  const switchTo = (next: Mode) => {
+  // The ways between the forms unmount themselves: once the new form is drawn, focus goes to its first field (Email, or
+  // Full name on Create account), so keyboard and screen-reader users keep their place.
+  const [landing, setLanding] = React.useState<{ id: "name" | "email" } | null>(null);
+  React.useEffect(() => { if (landing) document.getElementById(landing.id)?.focus(); }, [landing]);
+  const switchTo = (next: Mode, id: "name" | "email" = "email") => {
     setMode(next);
-    requestAnimationFrame(() => document.getElementById("email")?.focus());
+    setLanding({ id });
   };
 
   // Already signed in (e.g. back from Google, or a second visit): straight to the account. Never when /account's guard
@@ -268,7 +269,6 @@ function AuthPage() {
   }
 
   const copy = COPY[mode];
-  const showTabs = mode !== "forgot";
   const errorId = error ? "auth-error" : undefined;
   // Each field's own complaint sits under it and the first takes the focus, so no line is announced twice.
   const field = (id: keyof FieldErrors, label: string, control: React.ReactElement<React.ComponentProps<"input">>, extra?: React.ReactNode, hint?: string) => {
@@ -284,10 +284,8 @@ function AuthPage() {
     return (
       <AuthFrame>
         <div className={authCard}>
-          <div className="flex flex-col gap-3 pt-2">
-            <p className={authEyebrow}>two-step sign-in</p>
-            <h1 className={authH}>Enter your code</h1>
-          </div>
+          <p className={authEyebrow}>two-step sign-in</p>
+          <h1 className={authH}>Enter your code</h1>
           <SecondFactorStep
             onSignedIn={() => { emitAuthEvent("SIGNED_IN"); void goOn(); }}
             onRestart={() => { setSecondStep(false); setError(null); }}
@@ -300,69 +298,57 @@ function AuthPage() {
   return (
     <AuthFrame>
       <div className={authCard}>
-        {showTabs && (
-          <Tabs value={mode} onChange={setMode}>
-            <TabList label="Log in or create an account" look="outline">
-              {TABS.map(([m, label]) => <Tab key={m} value={m} id={`tab-${m}`} controls="auth-panel">{label}</Tab>)}
-            </TabList>
-          </Tabs>
+        <p className={authEyebrow}>{copy.script}</p>
+        <h1 id="auth-title" className={authH}>{mode === "signin" ? <>Log in to your <i>constellation</i></> : copy.title}</h1>
+        {copy.lede && <p className="twc-lede">{copy.lede}</p>}
+
+        {/* Off unless the build turns it on and the server has GOOGLE_CLIENT_ID/SECRET: a dead button is worse than none. */}
+        {mode !== "forgot" && import.meta.env.VITE_GOOGLE_AUTH === "true" && googleOn() && (
+          <>
+            <Button variant="outline" onClick={google} className="w-full">
+              <svg aria-hidden viewBox="0 0 24 24" className="size-[18px]"><path fill="currentColor" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3ZM12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Zm-5.6-8c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2L6.4 14ZM12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 6 12 6Z" /></svg>
+              Continue with Google
+            </Button>
+            <div className="flex items-center gap-3 text-[13px] text-sb-muted"><span className="h-px flex-1 bg-sb-ink/25" />or with email<span className="h-px flex-1 bg-sb-ink/25" /></div>
+          </>
         )}
 
-        <TabPanels on={mode}>
-        <div id="auth-panel" role={showTabs ? "tabpanel" : undefined} aria-labelledby={showTabs ? `tab-${mode}` : undefined} className="flex flex-col gap-[18px]">
-          <div className="flex flex-col gap-3 pt-2">
-            <p className={authEyebrow}>{copy.script}</p>
-            <h1 className={authH}>{mode === "signin" ? <>Log in to your <i>constellation</i></> : copy.title}</h1>
-          </div>
-          {copy.lede && <p className="twc-lede">{copy.lede}</p>}
-
-          {/* Off unless the build turns it on and the server has GOOGLE_CLIENT_ID/SECRET: a dead button is worse than none. */}
-          {showTabs && import.meta.env.VITE_GOOGLE_AUTH === "true" && googleOn() && (
+        {/* Named by the heading, so a screen reader says which form she is in as a way below the button moves her into it. */}
+        <form method="post" aria-labelledby="auth-title" onSubmit={submit} noValidate className={authForm}>
+          {!signedUp && (
             <>
-              <Button variant="outline" onClick={google} className="w-full">
-                <svg aria-hidden viewBox="0 0 24 24" className="size-[18px]"><path fill="currentColor" d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3ZM12 22c2.7 0 5-.9 6.6-2.4l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Zm-5.6-8c-.2-.6-.3-1.3-.3-2s.1-1.4.3-2V7.4H3.1a10 10 0 0 0 0 9.2L6.4 14ZM12 6c1.5 0 2.8.5 3.8 1.5l2.9-2.9A10 10 0 0 0 3.1 7.4L6.4 10C7.2 7.7 9.4 6 12 6Z" /></svg>
-                Continue with Google
-              </Button>
-              <div className="flex items-center gap-3 text-[13px] text-sb-muted"><span className="h-px flex-1 bg-sb-ink/25" />or with email<span className="h-px flex-1 bg-sb-ink/25" /></div>
+              {mode === "signup" && field("name", "Full name", <Input autoComplete="name" maxLength={120} />)}
+              {field("email", "Email", <Input type="email" autoComplete="email" placeholder="you@email.com" />)}
+              {mode !== "forgot" && field(
+                "password", "Password",
+                <PasswordField minLength={8} autoComplete={mode === "signup" ? "new-password" : "current-password"} />,
+                mode === "signin" ? <TextButton onClick={() => switchTo("forgot")} className={forgotLink}>Forgot password?</TextButton> : undefined,
+                mode === "signup" ? "At least 8 characters." : undefined,
+              )}
             </>
           )}
+          {error && <FormAlert ref={errorRef} id="auth-error" tabIndex={-1} className="outline-none">{error}</FormAlert>}
+          {notice && (
+            <Notice ref={noticeRef} tabIndex={-1} tone="ok" titleAs="h2" title={notice.title} className="scroll-mt-6 outline-none">
+              <p className="text-[15px]">{notice.text}</p>
+            </Notice>
+          )}
+          {signedUp ? (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-3 max-sm:flex-col max-sm:items-stretch">
+              <Button variant="outline" onClick={() => void resend()} busy={busy} busyLabel="Sending…">Send the link again</Button>
+              <TextButton onClick={() => switchTo("signup")} className="text-sm max-sm:self-center">Use a different email</TextButton>
+            </div>
+          ) : (
+            <Button type="submit" busy={busy} className="self-start">{copy.submit}</Button>
+          )}
+        </form>
 
-          <form method="post" onSubmit={submit} noValidate className="twc-form flex flex-col gap-[18px]">
-            {!signedUp && (
-              <>
-                {mode === "signup" && field("name", "Full name", <Input autoComplete="name" maxLength={120} />)}
-                {field("email", "Email", <Input type="email" autoComplete="email" />)}
-                {mode !== "forgot" && field(
-                  "password", "Password",
-                  <PasswordField minLength={8} autoComplete={mode === "signup" ? "new-password" : "current-password"} />,
-                  mode === "signin" ? <TextButton onClick={() => switchTo("forgot")} className={forgotLink}>Forgot password?</TextButton> : undefined,
-                  mode === "signup" ? "At least 8 characters." : undefined,
-                )}
-              </>
-            )}
-            {error && <FormAlert ref={errorRef} id="auth-error" tabIndex={-1} className="outline-none">{error}</FormAlert>}
-            {notice && (
-              <Notice ref={noticeRef} tabIndex={-1} tone="ok" titleAs="h2" title={notice.title} className="scroll-mt-6 outline-none">
-                <p className="text-[15px]">{notice.text}</p>
-              </Notice>
-            )}
-            {signedUp ? (
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-3 max-sm:flex-col max-sm:items-stretch">
-                <Button variant="outline" onClick={() => void resend()} busy={busy} busyLabel="Sending…">Send the link again</Button>
-                <TextButton onClick={() => switchTo("signup")} className="text-sm max-sm:self-center">Use a different email</TextButton>
-              </div>
-            ) : (
-              <Button type="submit" busy={busy} className="mt-1 sm:self-start">{copy.submit}</Button>
-            )}
-          </form>
-
-          {/* Each is 44px of real height: grown only by twc-hit, the two 20px lines 8px apart would overlap their reach */}
-          <p className="flex flex-col items-center gap-2 text-center text-sm">
-            {mode === "forgot" && <TextButton onClick={() => switchTo("signin")} className="inline-flex min-h-11 items-center">Back to log in</TextButton>}
-            <TextLink to="/join" className="inline-flex min-h-11 items-center">Not a member yet? Apply</TextLink>
-          </p>
-        </div>
-        </TabPanels>
+        <p className="twc-flogin__more">
+          {mode === "signin" && <span>No login yet? <TextButton onClick={() => switchTo("signup", "name")}>Create an account</TextButton></span>}
+          {mode === "signup" && <span>Already have an account? <TextButton onClick={() => switchTo("signin")}>Log in</TextButton></span>}
+          {mode === "forgot" && <span><TextButton onClick={() => switchTo("signin")}>Back to log in</TextButton></span>}
+          <span>Not a member yet? <TextLink to="/join" className="twc-hit">Apply to join</TextLink></span>
+        </p>
       </div>
     </AuthFrame>
   );

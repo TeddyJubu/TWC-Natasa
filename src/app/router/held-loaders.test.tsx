@@ -22,7 +22,7 @@ describe("a navigation whose loader is held", () => {
     const state = held<{ closed: boolean }>();
     server.handle("publicFormStateFn", () => state.promise);
     const { router } = await openApp("/auth");
-    fireEvent.click(screen.getByRole("tab", { name: "Create account" })); // her state on this page
+    fireEvent.click(screen.getByRole("button", { name: "Create an account" })); // her state on this page
     const heading = screen.getByRole("heading", { level: 1 });
     expect(heading.textContent).toMatch(/open your member account/i);
 

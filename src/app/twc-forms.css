@@ -61,9 +61,13 @@
 /* A follow-up question under the answer that opened it: a stone panel, square like the canvas */
 .twc-ffollow { display: flex; flex-direction: column; gap: 20px; padding: 20px; background: var(--color-sb-cream); }
 
-/* ---- Sign-in (canvas .login): one 460px column on a stone section ---- */
-.twc-fauth { padding: var(--twc-space-90) var(--twc-gut); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
+/* ---- Sign-in (the Claude export's .login): one 460px column on a stone section, ruled off from the Star dictionary ---- */
+.twc-fauth { padding: var(--twc-space-90) var(--twc-gut); border-block: var(--twc-border-hairline) solid var(--color-sb-ink); }
 .twc-flogin { box-sizing: border-box; width: 100%; max-width: 460px; margin-inline: auto; }
-@media (max-width: 600px) { .twc-fauth { padding-block: var(--twc-space-60); } .twc-flogin :is(.twc-lede, .twc-notice) { text-wrap: pretty; } }
+/* The other ways in, quiet under the button: each line is 44px of real height, so neither's reach covers the other, and the
+   margins take back the part of it that is only reach. */
+.twc-flogin__more { display: flex; flex-wrap: wrap; gap: 0 var(--twc-space-24); margin-block: -8px -12px; font-size: 14px; color: var(--color-sb-muted); }
+.twc-flogin__more > span { display: inline-flex; align-items: center; gap: 0.35em; min-height: 44px; }
+@media (max-width: 600px) { .twc-flogin :is(.twc-lede, .twc-notice) { text-wrap: pretty; } }
 
 }
