@@ -4,7 +4,7 @@
 // of it is the server's to decide (lexicon.server.ts).
 import * as React from "react";
 import { flushSync } from "react-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Chapter, Checkbox, FilterPills, LineField, QueryGate, RuledHeading, SaveBar, Select, TextButton } from "@/ui";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -68,6 +68,8 @@ type Shared = {
   userId: string; profile: Profile; avatar?: string; adminOnly: boolean;
   /** The point open in the panel at the top of the page: its card has the cobalt edge. */
   point?: StarPoint;
+  /** What she has just answered beside her star: newer than an edit of the same question here. */
+  given?: LexiconPatch;
   /** Add, for a part of the cover: its headshot, or a field of her Directory card. */
   onCover: (part: CoverPart) => void;
   /** This week's question, the last of the extra pages. */
@@ -91,7 +93,7 @@ export function LexiconSection({ adminOnly = false, children, ...rest }: Omit<Sh
   );
 }
 
-function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, onCover, children }: Shared & { saved: OwnLexicon }) {
+function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, onCover, children }: Shared & { saved: OwnLexicon }) {
   const [draft, setDraft] = React.useState<Draft>(saved);
   const [openRows, setOpenRows] = React.useState<ReadonlySet<RowKey>>(new Set());
   // The saved answers can change under the draft (the panel beside her star, her Looking to meet saved from the profile):
@@ -99,7 +101,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, onCover
   const [base, setBase] = React.useState(saved);
   if (base !== saved) {
     setBase(saved);
-    setDraft((d) => rebaseDraft(base, saved, d));
+    setDraft((d) => rebaseDraft(base, saved, d, given));
   }
   // "Saved." stays up for a moment after a save, then the bar leaves.
   const [done, setDoneState] = React.useState(false);
@@ -110,6 +112,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, onCover
     setDoneState(on);
     if (on) doneFlash.current = setTimeout(() => setDoneState(false), 2500);
   };
+  const qc = useQueryClient();
   const save = useSaveLexicon(userId);
   const changes = lexiconChanges(saved, draft);
   const dirty = Object.keys(changes).length > 0;
@@ -151,7 +154,8 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, onCover
     e.preventDefault();
     if (!dirty) return;
     const after = landing();
-    save.mutate(changes, { onSuccess: (next) => { land(after); setDraft(next); setOpenRows(new Set()); setDone(true); } });
+    // What is saved by now, not only what this save answered: the panel beside her star may have saved since it went out.
+    save.mutate(changes, { onSuccess: (next) => { land(after); setDraft(qc.getQueryData(ownLexiconQuery(userId).queryKey) ?? next); setOpenRows(new Set()); setDone(true); } });
   }
 
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
@@ -264,8 +268,9 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, onCover
         </div>
       </div>
 
-      {/* Its fields join by `form`: this week's question, among the cards, has a form of its own. */}
-      <form id={FORM} noValidate onSubmit={submit}>
+      {/* Its fields join by `form`: this week's question, among the cards, has a form of its own. The form draws no box
+          (`contents`), so its bar floats at the window's foot all along the lexicon, not only under it. */}
+      <form id={FORM} noValidate onSubmit={submit} className="contents">
         <SaveBar
           place="float" error={save.isError && errorMessage(save.error)}
           state={save.isPending ? "saving" : save.isError ? "failed" : dirty ? "dirty" : done ? "saved" : "rest"}

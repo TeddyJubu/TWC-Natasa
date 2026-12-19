@@ -107,16 +107,40 @@ describe("the point beside it", () => {
   it("Skip for now moves on without saving, and past the last one to the next point", async () => {
     show(ownWith(), { start: "looking" });
     expect(document.getElementById("panel-looking_for")).toBeTruthy();
-    fireEvent.click(panel().getByRole("button", { name: "Skip for now" }));
+    press(panel().getByRole("button", { name: "Skip for now" }));
     expect(document.getElementById("panel-community_question")).toBeTruthy();
+    expect(document.activeElement?.id).toBe("panel-community_question");
     fireEvent.click(panel().getByRole("button", { name: "Skip for now" }));
     expect(title()).toBe("Favorites");
     expect(lex.saved).toEqual([]);
   });
 
+  it("keeps what she typed while she looks at another question or point", () => {
+    show(ownWith(), { start: "story" });
+    type("live_now", "Astor");
+    press(panel().getByRole("button", { name: "Skip for now" }));
+    expect((document.getElementById("panel-grew_up") as HTMLInputElement).value).toBe("");
+    press(panel().getByRole("button", { name: /^My business/ }));
+    fireEvent.click(screen.getByRole("button", { name: /My story/ }));
+    expect((document.getElementById("panel-live_now") as HTMLInputElement).value).toBe("Astor");
+  });
+
+  it("goes back over what she skipped, with focus on the first of it", async () => {
+    show(ownWith(), { start: "looking" });
+    press(panel().getByRole("button", { name: "Skip for now" }));
+    type("community_question", "Where do you rest?");
+    press(panel().getByRole("button", { name: "Save and continue" }));
+    press(await panel().findByRole("button", { name: "Go back over what you skipped" }));
+    expect(document.activeElement?.id).toBe("panel-looking_for");
+  });
+
   it("says the last answer lights the point, and nothing else does", () => {
     show(ownWith({ what_i_do: { kind: "line", text: "I bake" } }), { start: "business" });
     expect(panel().getByRole("button", { name: "Light this point" })).toBeTruthy();
+    // Past the project and the promotion, the page's other questions don't light it.
+    press(panel().getByRole("button", { name: "Skip for now" }));
+    const asked = document.querySelector("#panel .me-ask [id^=panel-]")!.id;
+    expect(panel().queryByRole("button", { name: "Light this point" }) !== null).toBe(asked === "panel-promotion");
     cleanup();
     show(ownWith({ looking_for: { kind: "line", text: "Shops" } }, ["looking"]), { start: "looking" });
     expect(panel().getByRole("button", { name: "Save answer" })).toBeTruthy();

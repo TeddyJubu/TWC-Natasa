@@ -46,7 +46,8 @@ export function OnYourPage({ userId, profile, avatar, coverUrl, adminOnly = fals
   return (
     <Section look="part" eyebrow={adminOnly ? "As it is saved" : "Preview · what members read"} title={adminOnly ? "What you’ve said" : "On your page"} className="me-page"
       action={!adminOnly && <TextButton look="tool" onClick={onPreview} data-card-opener>View directory card</TextButton>}>
-      {full && <CoverImage userId={userId} url={coverUrl} avatar={avatar} name={profile.full_name} />}
+      {/* On a tier without the full page (a lapsed Member's), only while there is an image of hers to take off. */}
+      {(full || (approved && coverUrl)) && <CoverImage userId={userId} url={coverUrl} avatar={avatar} name={profile.full_name} shown={full} />}
       <Block title="About">
         {bio ? <p className="air-blk__bio">{bio}</p> : (
           <Quiet>Nothing here yet. Say what you make and who for. <TextButton onClick={() => editor.add("words", "bio")}>Add<span className="sr-only"> about you</span></TextButton></Quiet>

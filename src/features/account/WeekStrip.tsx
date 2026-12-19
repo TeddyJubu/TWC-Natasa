@@ -5,31 +5,14 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { Icon, TextAnchor, TextLink } from "@/ui";
 import { placeName } from "@/app/canvas/program";
-import { eventWhen, isoToNyLocal } from "@/features/events/format";
+import { eventWhen } from "@/features/events/format";
 import { eventsQuery, plansQuery, type EventRow } from "@/features/events/queries";
 import { ownGuestbookQuery } from "@/features/guestbook/queries";
 import type { OwnLexicon } from "@/features/lexicon/prompts";
 import { ownMarketQuery } from "@/features/market/queries";
 import { introsQuery, proofNeeded, viewerQuery, type Profile } from "@/features/members/queries";
 import { POINT_LABEL, coverOf, firstOpenPoint, progressOf } from "./star-points";
-
-const DAY = 86_400_000;
-const dayOf = (iso: string) => isoToNyLocal(iso).slice(0, 10);
-/** Days are counted on their own calendar, at noon UTC, so no clock change moves one. */
-const noon = (day: string) => Date.parse(`${day}T12:00:00Z`);
-const name = (day: string, o: Intl.DateTimeFormatOptions) => new Date(noon(day)).toLocaleDateString("en-US", { timeZone: "UTC", ...o });
-
-/** Monday to Sunday around `today` ("2026-12-19"), in order. */
-export function weekOf(today: string): string[] {
-  const monday = noon(today) - ((new Date(noon(today)).getUTCDay() + 6) % 7) * DAY;
-  return Array.from({ length: 7 }, (_, i) => new Date(monday + i * DAY).toISOString().slice(0, 10));
-}
-/** "Dec 14 – 20", "Dec 28 – Jan 3". */
-export function weekRange(days: string[]) {
-  const first = days[0]!, last = days[6]!;
-  const month = (d: string) => name(d, { month: "short" }), day = (d: string) => name(d, { day: "numeric" });
-  return `${month(first)} ${day(first)} – ${month(first) === month(last) ? "" : `${month(last)} `}${day(last)}`;
-}
+import { dayOf, name, weekOf, weekRange } from "./week";
 
 export function WeekStrip({ userId, profile, avatar, lexicon, now = new Date() }: {
   userId: string; profile: Profile; avatar?: string; lexicon?: OwnLexicon; now?: Date;

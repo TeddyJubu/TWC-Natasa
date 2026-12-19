@@ -108,6 +108,7 @@
 .me-checks li { display: flex; align-items: center; gap: 10px; min-height: 41px; padding: 6px 0; border-bottom: 1px solid var(--color-sb-stone-rule); font-size: 14px; font-weight: 600; }
 .me-checks li[data-done] { font-weight: 400; }
 .me-checks__val { flex: 0 1 auto; min-width: 0; max-width: 60%; margin-left: auto; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 400; color: var(--color-sb-blue-ink); }
+.me-checks li:not([data-done]) .me-checks__val { flex: none; } /* "Missing" is never cut: the question wraps instead */
 .me-checks li[data-done] .me-checks__val { color: var(--color-sb-muted); }
 .me-mark { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: 20px; height: 20px; border: 1.5px dashed var(--color-sb-blue-ink); border-radius: 50%; }
 .me-mark[data-done] { border: 0; background: var(--color-sb-ink); color: var(--color-sb-paper); }
@@ -243,8 +244,12 @@ button.me-seen { gap: 6px; padding-right: 9px; }
 .me-row__line:has(> .me-row__val) .me-row__q { flex: none; }
 .me-row__val { flex: 1 1 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 .me-row__line > button { flex: none; font-size: 13px; }
+.me-row__line > .twc-hit::after { inset: min(0px, calc(50% - 22px)); } /* "Add" is a short word: 44px wide to a finger too */
 .me-row__field { display: grid; gap: 10px; padding: 2px 0 16px; }
 .me-row__field .me-pair { grid-template-columns: minmax(0, 1fr); }
+/* The foot's own line closes the list, so the last question draws none. */
+.me-rows:has(+ .me-foot) > .me-row:last-child { border-bottom: 0; }
+.me-rows + .me-foot::before { margin-top: 0; }
 .me-foot { display: grid; justify-items: start; gap: 6px; margin-top: auto; }
 .me-foot::before { content: ""; width: 100%; margin: 20px 0 8px; border-top: 1px solid var(--color-sb-stone-rule); }
 .me-extra { margin-top: 36px; }
@@ -407,6 +412,17 @@ button.me-seen { gap: 6px; padding-right: 9px; }
   .me-row__line:not(:has(> button)) { padding-block: 10px; }
   .me-row:has(.me-row__field) .me-row__line { padding-bottom: 0; }
   .me-signin { padding: 22px 20px; }
+  .me-band--leave > .twc-btn--quiet { padding-inline: 0; } /* words, not a pill, here: they start at the band's edge */
+  /* This week's events are 44px tall to a finger, each with its own room. */
+  .me-after h3 a { min-height: 44px; box-sizing: border-box; padding-block: 0; }
+  .me-after { padding-block: 2px 4px; }
+  .me-after li { align-items: center; padding: 0; }
+  .me-after li a { display: flex; align-items: center; min-height: 44px; box-sizing: border-box; padding-block: 6px; }
+  .me-after small { margin: -6px 0 8px; }
+  .me-day__ev { gap: 0; padding-top: 4px; }
+  .me-day__ev h3 a { display: flex; align-items: center; min-height: 44px; }
+  .me-day__ev p { align-items: center; }
+  .me-day__ev p a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .me-star__ring { animation: none; }

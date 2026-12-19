@@ -329,6 +329,22 @@ describe("/account", () => {
       await waitFor(() => expect(fake.calls).toContainEqual(["removeCoverFn"]));
     });
 
+    it("an answer given beside her star is the one the cards keep, over an older edit still waiting there", async () => {
+      renderAccount({ role_title: "" });
+      editDirectoryCard();
+      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "An old thought" } });
+      fireEvent.change(screen.getByLabelText(/^specialty/i), { target: { value: "Bread" } });
+      const star = within((await screen.findByRole("button", { name: "Skip for now" })).closest("section")!);
+      fireEvent.click(star.getByRole("button", { name: "Skip for now" })); // her headshot
+      fireEvent.change(star.getByLabelText(/^your profession/i), { target: { value: "Baker" } });
+      fake.results = [{ ...base, role_title: "Baker" }];
+      fireEvent.submit(star.getByLabelText(/^your profession/i).closest("form")!);
+      await waitFor(() => expect((screen.getByLabelText(/^role/i) as HTMLInputElement).value).toBe("Baker"));
+      fake.results = [{ ...base, role_title: "Baker", specialty: "Bread" }];
+      fireEvent.click(save());
+      await waitFor(() => expect(fake.calls.filter(([c]) => c === "saveProfileFn").map(([, v]) => v)).toEqual([{ role_title: "Baker" }, { specialty: "Bread" }]));
+    });
+
     it("Show my card opens her membership card, and closes", async () => {
       renderAccount();
       fireEvent.click(within(screen.getByRole("region", { name: "Rosa Diaz" })).getByRole("button", { name: "Show my card" }));
@@ -357,6 +373,11 @@ describe("/account", () => {
       expect(blocks()).toEqual(["About", "I can help with", "I’m looking for", "Event passport"]);
       expect(page().queryByLabelText(/cover image/i)).toBeNull();
       expect(screen.getByRole("heading", { name: "Promote your business" })).toBeTruthy();
+      // One left from a membership she had can still be taken off, not changed.
+      cleanup();
+      renderAccount({}, [], [], false, [[["profile", "u1"], { profile: { ...base, tier: "guest", cover_path: "u1/cover-1.webp" }, avatarUrl: undefined, coverUrl: "/media/avatars/u1/cover-1.webp" }]]);
+      expect(page().getByRole("button", { name: "Remove cover image" })).toBeTruthy();
+      expect(page().queryByLabelText(/change cover image/i)).toBeNull();
     });
 
     it("a lapsed Member still removes the photos she left, and adds none", async () => {
@@ -937,6 +958,10 @@ describe("/account", () => {
       renderAccount();
       const currently = await field("currently");
       expect(lexiconBar().closest(".ui-savebar-strip")!.className).toMatch(/\bsticky\b/);
+      // It can only float along the box it is in: its form draws none, so that box is the lexicon's, questions and all.
+      const form = lexiconBar().closest("form")!;
+      expect(form.className).toBe("contents");
+      expect(form.parentElement!.contains(currently)).toBe(true);
       expect(lexiconBar().hasAttribute("data-away")).toBe(true);
       expect(within(lexicon()).queryByRole("button", { name: "Save lexicon" })).toBeNull();
       fireEvent.change(currently, { target: { value: "launching my spring menu" } });
@@ -1447,6 +1472,16 @@ describe("/account", () => {
       );
       expect(await screen.findByText(/request received/i)).toBeTruthy();
       await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: /request received/i }))); // the form is gone
+    });
+
+    it("refuses a day that has gone, typed by hand, and says so", () => {
+      renderAccount();
+      const date = screen.getByLabelText("Date");
+      fireEvent.change(date, { target: { value: "2020-01-02" } });
+      expect(screen.getByText("Choose today or a later day.")).toBeTruthy();
+      fireEvent.click(button(/request my session/i));
+      expect(document.activeElement).toBe(date);
+      expect(fake.calls).toEqual([]);
     });
 
     it("sends a session that is paid first to Stripe's page, at the server's price (SYE-86)", async () => {

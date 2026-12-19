@@ -13,7 +13,7 @@ import { useSaveProfile, type ProfilePatch } from "@/features/members/mutations"
 import { AccountHeader, PORTRAIT_ID } from "@/features/account/AccountHeader";
 import { OnYourPage, Standing } from "@/features/account/ProfileView";
 import { ProfileStar } from "@/features/account/ProfileStar";
-import { PointPanel } from "@/features/account/PointPanel";
+import { PointPanel, type Given } from "@/features/account/PointPanel";
 import { WeekStrip } from "@/features/account/WeekStrip";
 import { POINT_ORDER, coverOf, firstOpenPoint, progressOf, type CoverPart, type PointProgress } from "@/features/account/star-points";
 import { AccountSettings, AdminProofNotice } from "@/features/account/AccountSettings";
@@ -39,7 +39,7 @@ import { WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import { MarketSection } from "@/features/market/MarketSection";
 import { UnlocksPanel } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
-import { PROFILE_FORM, changedFields, errorMessage, fieldId, landingAfterSave, type CardKey, type ProfileEditor } from "@/features/account/helpers";
+import { PROFILE_FORM, changedFields, errorMessage, fieldId, landingAfterSave, rebaseProfile, type CardKey, type ProfileEditor } from "@/features/account/helpers";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import type { StarPoint } from "@/features/lexicon/prompts";
 import { ownLexiconQuery } from "@/features/lexicon/queries";
@@ -163,6 +163,13 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
   const adminOnly = adminRole && !approved;
   // The welcome is decided when the page opens, so turning the directory on from it never pulls it out from under her.
   const [welcome] = React.useState(() => !profile.directory_visible);
+  // A save from the panel beside her star changes the profile under the draft (`given`: what it has just sent).
+  const [given, setGiven] = React.useState<Given>({});
+  const [base, setBase] = React.useState(profile);
+  if (base !== profile) {
+    setBase(profile);
+    setDraft((d) => rebaseProfile(base, profile, d, given.profile));
+  }
   const changes = changedFields(profile, draft);
   const dirty = Object.keys(changes).length > 0;
 
@@ -196,6 +203,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
     e.preventDefault();
     if (!dirty) return;
     const landing = landingAfterSave(editing, changes);
+    setGiven((g) => ({ ...g, profile: undefined }));
     save.mutate(changes, {
       onSuccess: (next) => {
         land(landing);
@@ -258,10 +266,10 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
       <PhotoQuestion userId={userId} path={waitingPhoto} />
       {approved && welcome && <YoureIn userId={userId} />}
       <AccountHeader userId={userId} profile={profile} avatar={avatar} applied={applied} appliedAt={appliedAt} adminOnly={adminOnly} editor={editor} hoodList={hoodList}>
-        <StarAndPanel userId={userId} profile={profile} avatar={avatar} hoodList={hoodList} adminOnly={adminOnly} point={point} onPoint={setPoint} />
+        <StarAndPanel userId={userId} profile={profile} avatar={avatar} hoodList={hoodList} adminOnly={adminOnly} point={point} onPoint={setPoint} onGive={setGiven} />
       </AccountHeader>
       {approved && <WeekStrip userId={userId} profile={profile} avatar={avatar} lexicon={lexicon} />}
-      <LexiconSection userId={userId} profile={profile} avatar={avatar} adminOnly={adminOnly} point={point} onCover={onCover}>
+      <LexiconSection userId={userId} profile={profile} avatar={avatar} adminOnly={adminOnly} point={point} given={given.lexicon} onCover={onCover}>
         {adminOnly ? admin && <WeeklySection adminOnly /> : approved && <WeeklySection />}
       </LexiconSection>
       <Chapter
@@ -329,8 +337,8 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
 const PANEL_ID = "profile-point";
 
 /** Her star and, beside it, the one point she is on. An admin with no membership has a lexicon too, only for herself. */
-function StarAndPanel({ userId, profile, avatar, hoodList, adminOnly, point, onPoint }: {
-  userId: string; profile: Profile; avatar?: string; hoodList: Neighborhood[]; adminOnly: boolean; point?: StarPoint; onPoint: (point: StarPoint) => void;
+function StarAndPanel({ userId, profile, avatar, hoodList, adminOnly, point, onPoint, onGive }: {
+  userId: string; profile: Profile; avatar?: string; hoodList: Neighborhood[]; adminOnly: boolean; point?: StarPoint; onPoint: (point: StarPoint) => void; onGive: (given: Given) => void;
 }) {
   const state = useQuery(ownLexiconQuery(userId));
   return (
@@ -347,7 +355,7 @@ function StarAndPanel({ userId, profile, avatar, hoodList, adminOnly, point, onP
                 <p>Each point is a page of your lexicon. Finish one to light it.</p>
                 <ProfileStar points={points} lit={saved.star.lit} current={now} panelId={PANEL_ID} onPoint={onPoint} />
               </div>
-              <PointPanel id={PANEL_ID} userId={userId} profile={profile} avatar={avatar} saved={saved} point={now} onPoint={onPoint} hoodList={hoodList} adminOnly={adminOnly} />
+              <PointPanel id={PANEL_ID} userId={userId} profile={profile} avatar={avatar} saved={saved} point={now} onPoint={onPoint} onGive={onGive} hoodList={hoodList} adminOnly={adminOnly} />
             </>
           );
         }}

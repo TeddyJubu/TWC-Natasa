@@ -29,9 +29,9 @@ export function WhereCard({ editor, hood, approved, avatar, hoodList }: {
   const place = slug ? PLACES[slug] : undefined;
   const work = [card.business, card.specialty].filter((x) => x.trim()).join(" · ");
   const editing = editor.isEditing("where");
-  // Opening lands focus on the picker; Done and Cancel hand it back to Edit. `before` is her choice as the picker opened.
+  // Opening lands focus on the picker; Done and Cancel hand it back to Edit. `before` is her choice as the picker opened, and what was saved then.
   const [focus, setFocus] = React.useState<"picker" | "edit" | null>(null);
-  const before = React.useRef(card.neighborhood);
+  const before = React.useRef({ choice: card.neighborhood, hood });
   React.useLayoutEffect(() => {
     if (!focus) return;
     const el = document.getElementById(focus === "picker" ? WHERE_PICKER_ID : editButtonId("where"));
@@ -43,9 +43,14 @@ export function WhereCard({ editor, hood, approved, avatar, hoodList }: {
     }
     setFocus(null);
   }, [focus]);
-  const open = () => { before.current = card.neighborhood; if (!editing) editor.toggle("where"); setFocus("picker"); };
+  const open = () => { before.current = { choice: card.neighborhood, hood }; if (!editing) editor.toggle("where"); setFocus("picker"); };
   const close = () => { if (editor.isEditing("where")) editor.toggle("where"); setFocus("edit"); };
-  const cancel = () => { if (card.neighborhood !== before.current) editor.set({ neighborhood: before.current }); close(); };
+  // One saved meanwhile beside her star stays.
+  const cancel = () => {
+    const back = before.current.choice === before.current.hood ? hood : before.current.choice;
+    if (card.neighborhood !== back) editor.set({ neighborhood: back });
+    close();
+  };
   const edit = <EditButton id={editButtonId("where")} card="where you belong" editing={editing} onClick={editing ? close : open} />;
   const picker = editing && <Picker editor={editor} hood={hood} hoodList={hoodList} onCancel={cancel} />;
 

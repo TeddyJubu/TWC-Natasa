@@ -38,15 +38,22 @@ export function lexiconChanges(saved: Draft, draft: Draft): LexiconPatch {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The draft on top of newly saved data: each field she hasn't changed from the old saved value takes the new one. */
-export function rebaseDraft(oldSaved: Draft, newSaved: Draft, draft: Draft): Draft {
+const words = (v: AnswerValue | undefined) => (filled(v) ? v : undefined);
+
+/**
+ * The draft on top of newly saved data: each field she hasn't changed from the old saved value takes the new one, a field
+ * opened and left empty included. `given` is what she has just answered beside her star: it is her latest word, so it
+ * replaces an older edit of the same thing still waiting here.
+ */
+export function rebaseDraft(oldSaved: Draft, newSaved: Draft, draft: Draft, given: LexiconPatch = {}): Draft {
   const answers: Draft["answers"] = {};
   for (const id of PROMPT_ORDER) {
-    const value = same(draft.answers[id], oldSaved.answers[id]) ? newSaved.answers[id] : draft.answers[id];
+    const moved = !same(oldSaved.answers[id], newSaved.answers[id]);
+    const value = moved && (given.answers?.[id] || same(words(draft.answers[id]), oldSaved.answers[id])) ? newSaved.answers[id] : draft.answers[id];
     if (value !== undefined) answers[id] = value;
   }
   const visibility = { ...draft.visibility };
-  for (const t of TABS) if (draft.visibility[t.id] === oldSaved.visibility[t.id]) visibility[t.id] = newSaved.visibility[t.id];
+  for (const t of TABS) if (given.visibility?.[t.id] || draft.visibility[t.id] === oldSaved.visibility[t.id]) visibility[t.id] = newSaved.visibility[t.id];
   return {
     answers, visibility,
     cardPrompts: same(draft.cardPrompts, oldSaved.cardPrompts) ? newSaved.cardPrompts : draft.cardPrompts,

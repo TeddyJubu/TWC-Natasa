@@ -10,7 +10,8 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 
-import { WeekStrip, weekOf, weekRange } from "./WeekStrip";
+import { WeekStrip } from "./WeekStrip";
+import { weekOf, weekRange } from "./week";
 
 afterEach(cleanup);
 

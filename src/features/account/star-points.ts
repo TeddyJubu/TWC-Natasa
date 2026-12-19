@@ -71,7 +71,7 @@ const SMALL = ["No", "One", "Two", "Three", "Four"];
 /** "One answer left and this point lights up." */
 export function leftLine(p: PointProgress) {
   const left = p.of - p.done;
-  if (p.lit) return "This point is lit. Add more whenever you like.";
+  if (p.lit || left <= 0) return "This point is lit. Add more whenever you like.";
   return left === 1 ? "One answer left and this point lights up." : `${SMALL[left] ?? left} answers and this point lights up.`;
 }
 

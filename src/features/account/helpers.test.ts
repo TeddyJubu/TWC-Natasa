@@ -1,7 +1,8 @@
 // The /account cards' error words (TWCN-21, MEM-7): a call that never got an answer says what the app says for that.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UNREACHABLE } from "@/app/api";
-import { asTags, errorMessage, landingAfterSave } from "./helpers";
+import type { Profile } from "@/features/members/queries";
+import { asTags, errorMessage, landingAfterSave, rebaseProfile } from "./helpers";
 
 describe("landingAfterSave (MEM-1): the Edit button Save and Discard hand focus to", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -27,6 +28,19 @@ describe("landingAfterSave (MEM-1): the Edit button Save and Discard hand focus 
     expect(land({ where: true }, { business: "Studio" })).toBe("account-edit-directory");
     expect(land({}, { neighborhood: null })).toBe("account-edit-directory");
     expect(land({ where: true }, {})).toBe("account-edit-where");
+  });
+});
+
+describe("rebaseProfile: a profile saved beside her star, under the cards' draft", () => {
+  const was = { full_name: "Rosa Diaz", role_title: "", neighborhood: null, bio: "I bake." } as unknown as Profile;
+  const now = { ...was, role_title: "Baker", neighborhood: "Astoria" };
+  it("a field put back as it was follows the new value; her own edits stay", () => {
+    expect(rebaseProfile(was, now, { role_title: "", neighborhood: null, bio: "I bake bread." })).toEqual({ bio: "I bake bread." });
+    expect(rebaseProfile(was, now, { role_title: "Owner" })).toEqual({ role_title: "Owner" });
+  });
+  it("a field she has just answered there wins over an older edit of it, once it is saved", () => {
+    expect(rebaseProfile(was, now, { role_title: "Owner", bio: "I bake bread." }, { role_title: "Baker" })).toEqual({ bio: "I bake bread." });
+    expect(rebaseProfile(was, { ...was, bio: "New." }, { role_title: "Owner" }, { role_title: "Baker" })).toEqual({ role_title: "Owner" });
   });
 });
 

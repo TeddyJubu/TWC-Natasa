@@ -55,6 +55,8 @@ function Booking({ userId }: { userId: string }) {
   // Sending swaps the form for where her request stands: focus goes to that (MEM-1).
   const land = useFocusLanding();
   const [request, setRequest] = React.useState({ preferred_date: "", preferred_time: "Morning", notes: "" });
+  // A day typed by hand can be one that has gone: the calendar offers none, and the form says so itself.
+  const past = request.preferred_date !== "" && request.preferred_date < localDateISO();
   const booking = changing ? null : bookingState.data ?? null;
 
   React.useLayoutEffect(() => {
@@ -64,7 +66,7 @@ function Booking({ userId }: { userId: string }) {
 
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!request.preferred_date) return document.getElementById(DATE_ID)?.focus();
+    if (!request.preferred_date || past) return document.getElementById(DATE_ID)?.focus();
     if (cents !== null) return checkout.mutate(request, { onSuccess: ({ url }) => window.location.assign(url) });
     book.mutate(request, { onSuccess: () => { setChanging(false); land(() => document.getElementById(STANDING_ID)); } });
   }
@@ -100,7 +102,7 @@ function Booking({ userId }: { userId: string }) {
     <form onSubmit={submit} noValidate className="me-fill flex flex-col gap-3">
       {confirming && <Notice role="status" icon="clock">Your payment is being confirmed. Your request appears here in a moment.</Notice>}
       <div className="me-pair">
-        <Field id={DATE_ID} label="Date">
+        <Field id={DATE_ID} label="Date" error={past ? "Choose today or a later day." : undefined}>
           <Input compact type="date" required min={localDateISO()} value={request.preferred_date} onChange={(e) => setRequest({ ...request, preferred_date: e.currentTarget.value })} />
         </Field>
         <Field id="headshot-time" label="Time of day">

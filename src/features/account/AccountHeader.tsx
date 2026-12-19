@@ -27,7 +27,7 @@ const TIER = { guest: "Guest", member: "Member", business: "Business", nonprofit
 export const PORTRAIT_ID = "account-portrait";
 
 /** "Nov 8" in the year she joined, "Nov 2025" after it. */
-export function sinceWhen(iso: string | null, now = new Date()) {
+function sinceWhen(iso: string | null, now = new Date()) {
   if (!iso) return null;
   const part = (d: Date, o: Intl.DateTimeFormatOptions) => d.toLocaleDateString("en-US", { timeZone: "America/New_York", ...o });
   const d = new Date(iso);

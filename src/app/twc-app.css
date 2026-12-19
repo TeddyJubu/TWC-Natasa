@@ -262,6 +262,8 @@
 @media (max-width: 639px) {
   .air-map-hood { top: 12px; bottom: auto; left: 12px; translate: none; }
   .air-map-ctrls { top: auto; bottom: 44px; }
+  /* On her page the map's credits take two lines on a narrow phone: her neighborhood moves to the top, clear of them and of the button. */
+  .air-map:not(:fullscreen) .air-map-hood { top: 12px; bottom: auto; max-width: calc(100% - 24px); box-sizing: border-box; white-space: normal; }
 }
 
 @media (min-width: 1024px) {
