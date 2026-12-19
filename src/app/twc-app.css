@@ -599,12 +599,15 @@ a.air-entry-name:hover { text-decoration: underline; }
 .dmap-wrap figcaption p { font: 400 11.5px/1.45 var(--font-sans); color: var(--bl-air-muted); }
 @media (prefers-reduced-motion: reduce) { .mstar { transition: none; } }
 
-/* /calendar: the canvas's calendar() — the public month grid on the page's ground, serif day numbers, and the
-   grid's own month line kept small (the page head names the month). */
+/* /calendar: the canvas's calendar() — the month grid on the page's ground (its page head names the month). */
 .air-cal .twc-cal th, .air-cal .twc-cal td { background: var(--color-sb-ground); }
 .air-cal .twc-cal td.is-outside { background: var(--color-sb-cream); }
-.air-cal .twc-cal__num { font: 400 22px/1 var(--font-serif); }
-.air-cal .twc-cal-title { font: 400 24px/1.05 var(--font-serif); letter-spacing: -0.01em; }
+/* Room for the program while its month loads: the ink band's own height (twc-home.css: the cards, 36px over, 56px under). */
+.air-cal-wait { min-height: 632px; padding: 36px var(--twc-gut); }
+@media (max-width: 600px) { .air-cal-wait { min-height: 572px; } }
+/* What an event is to her, over its flyer. */
+.twc-evc__ph { position: relative; }
+.twc-evc__tags { position: absolute; inset: 8px 8px auto; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
 
 /* Phones: the small pills, the filters and the text buttons are 44px-tall tap targets too, as the header's links are */
 @media (max-width: 640px) {

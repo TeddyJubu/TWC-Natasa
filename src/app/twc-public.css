@@ -116,8 +116,8 @@
 /* ---- Event kinds (canvas .e.<kind>): a category's colour, on the month grid's chips, its legend and the phone's day
    list only (rows and title bands wear the constellation's field). 0 to 7 are the canvas's eight kinds in the canvas's
    own accents, in the order of CANVAS_KINDS (features/cal/event-state.ts): 0 zoom tomato, 1 coffee khaki, 2 panel lime,
-   3 market blush, 4 meetup butter, 5 workshop lilac, 6 incubator, 7 happy hour sky. Incubator is cobalt on the canvas,
-   where ink fails AA (1.9:1), so it takes the canvas's ink-safe event-kind violet (5.4:1). 8 to 12 are the canvas
+   3 market blush, 4 meetup butter, 5 workshop lilac, 6 incubator cobalt, 7 happy hour sky. Ink fails AA on cobalt, so
+   incubator alone has paper words, as the canvas gives it. 8 to 12 are the canvas
    colours left for categories outside the eight (KIND_EXTRAS), each at least as far from every other kind colour and
    from stone as the canvas's own closest pair (contrast.test.tsx): 13 colours in all, handed out by kindClasses so a
    colour means one category. Stone is no category, or the ones past the thirteenth, which share it and are named. */
@@ -125,10 +125,11 @@
 .twc-kind--0 { background: var(--color-sb-tomato); } .twc-kind--1 { background: var(--color-sb-khaki); }
 .twc-kind--2 { background: var(--color-sb-lime); } .twc-kind--3 { background: var(--color-sb-blush); }
 .twc-kind--4 { background: var(--color-sb-butter); } .twc-kind--5 { background: var(--color-sb-lilac); }
-.twc-kind--6 { background: var(--color-sb-ev-violet); } .twc-kind--7 { background: var(--color-sb-sky); }
+.twc-kind--6 { background: var(--color-sb-cobalt); } .twc-kind--7 { background: var(--color-sb-sky); }
 .twc-kind--8 { background: var(--color-sb-ev-green); } .twc-kind--9 { background: var(--color-sb-sage); }
 .twc-kind--10 { background: var(--color-sb-ev-mint); } .twc-kind--11 { background: var(--color-sb-slate); }
 .twc-kind--12 { background: var(--color-sb-ev-peri); }
+.twc-kind--6 { color: var(--color-sb-paper); }
 
 /* Filter pills (canvas .filters .twc-pill): tracked capitals, filled ink when pressed; still 44px targets */
 
@@ -178,33 +179,41 @@
 /* A results list sits in the gutter; rows run edge to edge like the canvas programme */
 .twc-bleed { margin-inline: calc(var(--twc-gut) * -1); }
 
-/* Month calendar (canvas .cal) as a WAI-ARIA table: 1px ink rules, mono weekdays, condensed day numbers */
+/* Month calendar (canvas .cal; only the members' /calendar draws it) as a WAI-ARIA table: 1px ink rules, mono weekdays,
+   serif day numbers */
 .twc-cal { width: 100%; table-layout: fixed; border-collapse: collapse; border: 1px solid var(--color-sb-ink); }
 .twc-cal th { padding: 8px; border: 1px solid var(--color-sb-ink); background: var(--color-sb-paper); font: 500 10px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; text-align: left; }
-/* A day is tall enough for its most (MAX_PILLS two-line chips and "+N more"), so no week grows when a busy day loads. */
-.twc-cal td { position: relative; height: 132px; min-width: 0; padding: 6px; border: 1px solid var(--color-sb-ink); background: var(--color-sb-paper); vertical-align: top; }
+/* A day is the canvas's 100px and a rule, and holds its most (MAX_PILLS chips and "+N more"), so no week grows when a busy day loads. */
+.twc-cal td { position: relative; height: 101px; min-width: 0; padding: 6px 6px 2px; border: 1px solid var(--color-sb-ink); background: var(--color-sb-paper); vertical-align: top; }
 .twc-cal td.is-outside { background: var(--color-sb-cream); color: var(--color-sb-muted); }
 .twc-cal td:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: -4px; }
-.twc-cal__num { display: inline-grid; min-width: 26px; height: 26px; place-items: center; margin-bottom: 4px; font: 400 22px/1 var(--font-serif); }
-.twc-cal__num.is-today { border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); }
-/* A chip is two lines at most (UX audit CAL-02: many titles start alike, "NBWC: …", and one line cut them to the same
-   few words): small, bold, the title cut with an ellipsis after its second line, its colour from .twc-kind. A stone
-   chip's category stays on the first line beside it, never cut off by a long title (A-45). */
-.twc-cal .twc-e { display: flex; align-items: flex-start; overflow: hidden; margin-top: 2px; padding: 3px 6px; font-size: 11px; font-weight: 600; line-height: 1.3; text-decoration: none; }
-.twc-cal .twc-e__title { display: -webkit-box; min-width: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.twc-cal__num { display: grid; width: fit-content; height: 22px; place-items: center; margin-bottom: 4px; font: 400 22px/1 var(--font-serif); }
+/* Today's disc is drawn past its number, so the day's chips sit where every other day's do. */
+.twc-cal__num.is-today { width: 26px; height: 26px; margin: -3px 0 3px -3px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); }
+/* A chip is one solid line (the canvas's .e): small, bold, its title cut with an ellipsis, its colour from .twc-kind. A
+   stone chip's category stays beside the title, never cut off by a long one (A-45). */
+.twc-cal .twc-e { display: flex; overflow: hidden; padding: 3px 6px; font-size: 11px; font-weight: 600; line-height: 16px; text-decoration: none; }
+.twc-cal .twc-e__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .twc-cal .twc-e__kind { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .twc-cal .twc-e:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: 1px; }
-.twc-cal__more { margin-top: 2px; border: 0; padding: 0; background: none; color: inherit; font: 600 11px var(--font-sans); text-decoration: underline; cursor: pointer; }
-@media (max-width: 600px) { .twc-cal td { height: 64px; padding: 4px; } .twc-cal th { padding: 6px 4px; } .twc-cal__num { font-size: 18px; } }
-/* Phones, where a day shows only how many events it has: the count is a pill under the day's number, in its category's
-   colour when the day has only one (.twc-kind), and an open day's list comes straight under the grid, before the legend. */
-.twc-cal__count { display: inline-grid; place-items: center; box-sizing: border-box; min-width: 22px; height: 22px; padding-inline: 5px; border: 1px solid var(--color-sb-ink); border-radius: var(--twc-radius-pill); font: 600 12px/1 var(--font-sans); }
-.twc-cal__count:not(.twc-kind) { background: var(--color-sb-paper); }
-@media (max-width: 640px) { .twc-cal__more { display: block; margin: 4px auto 0 2px; } .twc-legend { order: 1; } }
-/* Previous, Today, next: at the right, and on a phone across the grid, an arrow at each edge */
+@media (hover: hover) { .twc-cal .twc-e:hover .twc-e__title { text-decoration: underline; text-underline-offset: 2px; } }
+.twc-cal__more { display: block; margin-top: 3px; border: 0; padding: 0; background: none; color: inherit; font: 600 11px/14px var(--font-sans); text-decoration: underline; cursor: pointer; }
+/* Phones: a day's events are the canvas's 6px bars, one each in its kind's colour, under a hairline that shows the pale ones
+   on the ground; the whole day is the button that opens its list, which comes straight under the grid, before the legend. */
+.twc-cal__bars { display: grid; gap: 4px; }
+.twc-cal__line { display: block; height: 6px; box-shadow: inset 0 -1px 0 var(--color-sb-muted); }
+.twc-cal__rest { font: 600 10px/10px var(--font-sans); }
+@media (max-width: 640px) {
+  .twc-cal__more { width: 100%; margin: 0; text-align: left; text-decoration: none; }
+  .twc-legend { order: 1; }
+}
+@media (max-width: 600px) { .twc-cal td { height: 65px; } }
+/* The row over the grid: what leads it (the members' tabs) at the left; an empty month's note; then previous, Today and
+   next at the right. A phone's note has a line of its own under them. */
+.twc-cal__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .twc-cal__bar { display: flex; gap: 8px; margin-left: auto; }
-@media (max-width: 640px) { .twc-cal__bar { width: 100%; justify-content: space-between; } }
-.twc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; }
+@media (max-width: 640px) { .twc-cal__bar { gap: 4px; } .twc-cal__note { order: 1; width: 100%; } }
+.twc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: -4px 0 0; padding: 0; list-style: none; font-size: 12px; }
 .twc-legend .twc-e { display: inline-block; width: 18px; height: 12px; margin-right: 6px; padding: 0; vertical-align: middle; }
 /* Stone on the ground would not read as a swatch: the shared neutral is ruled in ink. */
 .twc-legend .twc-e:not([class*="twc-kind--"]) { box-shadow: inset 0 0 0 1px var(--color-sb-ink); }

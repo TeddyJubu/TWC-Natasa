@@ -26,6 +26,8 @@ export type CalEvent = {
   joinDetails?: string | null;
   /** Who it's for, as an admin set it (SYE-54); null or absent: not said, and visitors RSVP as guests as before. */
   access?: EventAccess | null;
+  /** Only approved members and admins see it. Set on their own list and the event's page, never on a public list (which has none). */
+  membersOnly?: boolean;
 };
 /**
  * Who an event is for (membership spec §3): included for members of its constellation, open to guests through the
