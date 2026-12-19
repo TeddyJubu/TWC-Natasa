@@ -1,5 +1,5 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
-import { bookingFn, eventsFn, headshotPaymentFn, plansFn, publicEventsFn, rsvpsFn } from "./fns";
+import { bookingFn, eventsFn, headshotPaymentFn, passportFn, plansFn, publicEventsFn, rsvpsFn } from "./fns";
 import type { PublicEvent } from "./events.server";
 
 export type { Booking, EventRow, MemberPlan, PublicEvent } from "./events.server";
@@ -37,6 +37,14 @@ export const plansQuery = (userId: string) =>
   queryOptions({
     queryKey: ["rsvps", userId, "plans"],
     queryFn: () => plansFn(),
+  });
+
+/** The events she has been to, by kind ("My profile"); only an event ending adds to it, so it stays fresh for ten minutes. */
+export const passportQuery = (userId: string) =>
+  queryOptions({
+    queryKey: ["rsvps", userId, "passport"],
+    queryFn: () => passportFn(),
+    staleTime: 10 * 60_000,
   });
 
 /** The member's single headshot booking, or null. */

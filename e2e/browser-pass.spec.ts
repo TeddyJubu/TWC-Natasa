@@ -61,10 +61,13 @@ test("a button that says what it is doing keeps its arrow beside its words (Sign
   await open(page, "/");
   const button = page.getByRole("button", { name: "Sign me up" });
   await button.scrollIntoViewIfNeeded();
-  // Both in one frame: the sections above take their real height as they come near, and move the button between two reads.
-  const [box, arrow] = await button.evaluate((b) => [b, b.querySelector("svg")!].map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
-  expect(Math.abs(box.y + box.height / 2 - (arrow.y + arrow.height / 2))).toBeLessThan(3);
-  expect(arrow.x).toBeGreaterThan(box.x + box.width / 2);
+  // Both read at one moment: the page above may still be taking its drawn height as it scrolls by, moving them together.
+  const at = await button.evaluate((el) => {
+    const [box, arrow] = [el.getBoundingClientRect(), el.querySelector("svg")!.getBoundingClientRect()];
+    return { across: arrow.x - (box.x + box.width / 2), down: Math.abs(box.y + box.height / 2 - (arrow.y + arrow.height / 2)) };
+  });
+  expect(at.down).toBeLessThan(3);
+  expect(at.across).toBeGreaterThan(0);
 });
 
 test("the home page draws with no console error or CSP violation, and its scroll-padding is the sticky header's height (C-8)", async ({ page }) => {
@@ -262,6 +265,14 @@ test("a member page's foot (the Star dictionary and the footer) follows the cont
         };
       });
       const where = `${path} at ${width}px`;
+      // Her account button ends the header, level with the bell: another rule for its class once moved it (2026-12-19).
+      const top = await page.evaluate(() => {
+        const of = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const [header, bell, me] = [of(".air-top"), of(".air-bell"), of(".air-top .air-me")];
+        return { end: header.right - parseFloat(getComputedStyle(document.querySelector(".air-top")!).paddingRight) - me.right, level: (bell.top + bell.bottom) / 2 - (me.top + me.bottom) / 2 };
+      });
+      expect(Math.abs(top.end), `${where}: the account button ends the header`).toBeLessThanOrEqual(1);
+      expect(Math.abs(top.level), `${where}: the account button is level with the bell`).toBeLessThanOrEqual(1);
       // Within a pixel: scrollHeight is whole pixels, the boxes fractional.
       const near = (actual: number, expected: number, what: string) => expect(Math.abs(actual - expected), `${where}: ${what} (${actual} vs ${expected})`).toBeLessThanOrEqual(1);
       near(at.page, at.top + at.height, "the page ends with its foot");

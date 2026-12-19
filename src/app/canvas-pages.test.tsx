@@ -9,9 +9,9 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 import { INDEXED } from "@/app/seo";
+import { FOUNDING } from "@/features/membership/tiers-spec";
 import { Refusal } from "@/app/refusal";
 import { rosterQuery } from "@/features/roster/queries";
-import { FOUNDING } from "@/features/membership/tiers-spec";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
