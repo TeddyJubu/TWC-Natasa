@@ -66,17 +66,19 @@ const TIERS: Tier[] = [
 /**
  * The signed-in member's own plan, for her cards (MemberMembership.tsx). `online`: her billing page offers the move to
  * Business now; undefined until that is known. `billing`: membership payments are open, so her plan is on that page.
+ * `standing`: her account page has the Membership section, which an admin's has not (AdminAccount.tsx).
  */
-export type Mine = { plan: Benefits; online?: boolean; billing: boolean };
+export type Mine = { plan: Benefits; online?: boolean; billing: boolean; standing: boolean };
 
 const ORDER: readonly Benefits[] = ["guest", "member", "business"];
 
 /** The foot of a member's card: hers leads to it, a smaller one is hers already, a bigger one to how she gets it today. */
 function MineFoot({ tier, mine }: { tier: Tier; mine: Mine }) {
   if (tier.id === mine.plan) {
-    return mine.billing
-      ? <ButtonLink to="/account/billing" variant="outline">See your membership</ButtonLink>
-      : <ButtonLink to="/account" hash="membership" variant="outline">See your membership</ButtonLink>;
+    if (mine.billing) return <ButtonLink to="/account/billing" variant="outline">See your membership</ButtonLink>;
+    return mine.standing
+      ? <ButtonLink to="/account" hash="membership" variant="outline">See your membership</ButtonLink>
+      : <p className="twc-arch__has">This is your plan</p>;
   }
   if (tier.id === "guest") return <ButtonAnchor href="#letter" variant="outline">Get the letter</ButtonAnchor>;
   if (ORDER.indexOf(tier.id) < ORDER.indexOf(mine.plan)) return <p className="twc-arch__has">Included in your plan</p>;

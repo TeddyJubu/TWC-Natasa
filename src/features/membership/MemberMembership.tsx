@@ -21,6 +21,7 @@ export default function MemberMembership({ me, viewer, own, children }: {
     // Business online only where her billing page really offers it; a failed read falls back to writing to us, which always works.
     online: billing.isPending ? undefined : billing.data?.upgrade != null,
     billing: billing.data?.enabled === true,
+    standing: !viewer.admin,
   };
   return (
     <AppPage trail={false}>

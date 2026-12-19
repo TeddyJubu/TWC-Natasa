@@ -104,6 +104,16 @@ describe("in the member frame", () => {
     expect(foot("Business")).toEqual(["Upgrade to Business", "/contact"]);
   });
 
+  it("an admin who is a member too: her plan, with no link to a section her account page has not, and to billing once payments open", () => {
+    renderWithQueries(<Page />, seed("business", { admin: true }));
+    expect(badge()).toEqual([["Your plan", "Business"]]);
+    expect(foot("Business")).toBeNull();
+    expect(card("Business").getByText("This is your plan")).toBeTruthy();
+    cleanup();
+    renderWithQueries(<Page />, seed("business", { admin: true, bill: billing({ enabled: true }) }));
+    expect(foot("Business")).toEqual(["See your membership", "/account/billing"]);
+  });
+
   it("an admin with no member's profile has the frame and no plan of her own", () => {
     renderWithQueries(<Page />, seed("member", { admin: true, approved: false }));
     expect(screen.getByRole("button", { name: "Rosa Diaz, Admin, account menu" })).toBeTruthy();
