@@ -132,7 +132,9 @@ describe("/feed on a phone", () => {
 describe("the member header on phones", () => {
   it("is two rows: the lockup with the bell and her avatar, then the links from gutter to gutter", () => {
     expect(value("twc-app.css", ".air-top", "flex-wrap", true)).toBe("wrap");
-    expect(value("twc-app.css", ".air-nav", "flex", true)).toBe("1 0 100%");
+    // The screen's width, so a row of links that slides reaches both edges while its first link keeps the gutter.
+    expect(value("twc-app.css", ".air-nav", "flex", true)).toBe("1 0 calc(100% + 2 * var(--twc-gut))");
+    expect(value("twc-app.css", ".air-nav", "padding-inline", true)).toBe("var(--twc-gut)");
     // The bell and avatar follow the lockup in the page (UX audit NAV-05): on phones they keep the DOM's order, so Tab goes
     // along the two rows; where the header is one row, `order` puts them after the links.
     expect(value("twc-app.css", ".air-acts", "order", true)).toBe("0");
