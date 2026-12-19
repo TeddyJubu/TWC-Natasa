@@ -1359,8 +1359,9 @@ running app keeps the list it started with, and would give the role back at her 
 ## CI
 
 `.github/workflows/check.yml` runs on pull requests and on every push to `main` (each commit on `main` keeps its own
-result); a branch is checked through its pull request only, so the required check "typecheck, lint, test, build" runs
-once per head and no cancelled duplicate blocks the merge: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
+result); a branch is checked through its pull request only, so the main job, "typecheck, lint, test, build", runs once per
+head. What GitHub requires on `main` is the `twc-check` status, which `twc-ship` gives a commit after the same steps
+pass on the VPS (`docs/agents/deploy.md`), so this workflow is the second look, not the gate: Node from `.node-version` and bun 1.3.4 (Toolchain, above),
 `bun install --frozen-lockfile`, then typecheck, lint, test, build and the built-server suite. A second job, "eve
 typecheck", installs `eve/` from `eve/bun.lock` and runs `bun run typecheck:eve`. Eve's prompt spec
 (`eve/agent/generated/spec.json`) is checked against the component library it comes from by
