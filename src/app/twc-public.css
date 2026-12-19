@@ -44,14 +44,15 @@
 .twc-panel--wide .twc-panel__acts { display: flex; flex-wrap: wrap; gap: 10px; }
 .twc-panel em { font-style: italic; font-weight: 400; font-stretch: 100%; }
 
-/* ---- Leadership (canvas leadership(): .port, .leadnav): one team's portraits beside the team list ---- */
+/* ---- Leadership (the Claude export's leadership(): .port, .leadnav): one team's portraits beside the team list ---- */
 .twc-lead { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: var(--twc-space-40); align-items: start; }
 .twc-ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--twc-space-24); margin-top: var(--twc-space-28); }
 .twc-port { display: flex; flex-direction: column; margin: 0; }
 .twc-port__ph { display: grid; place-items: center; aspect-ratio: 4 / 5; color: var(--color-sb-ink); font: 400 64px var(--font-serif); }
-.twc-port__cap { display: flex; gap: var(--twc-space-10); margin-top: var(--twc-space-8); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
-.twc-port__cap::before { content: "\2014"; }
-.twc-port h3 { margin: 6px 0 0; font: 400 26px/1 var(--font-serif); }
+.twc-port__cap { margin-top: var(--twc-space-8); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
+.twc-port h3 { margin: 6px 0 0; font: 400 26px/1 var(--font-serif); letter-spacing: normal; }
+.twc-port__wait { height: 32px; } /* the name's line, kept while the roster is on its way, so nothing under it moves */
+.twc-port__act { margin-top: auto; padding-top: var(--twc-space-10); } /* a row's buttons share one line, however its captions wrap */
 @media (max-width: 1100px) { .twc-lead { grid-template-columns: 1fr; } }
 /* Phones: a seat is a row, its mat beside its words, so a whole team and the list under it are a screen, not five */
 @media (max-width: 640px) {
@@ -60,6 +61,7 @@
   .twc-port__ph { grid-row: 1 / -1; justify-self: stretch; align-self: start; font-size: 40px; }
   .twc-port__cap { margin-top: 0; line-height: 1.45; }
   .twc-port h3 { overflow-wrap: anywhere; text-wrap: balance; }
+  .twc-port__act { margin-top: 0; }
 }
 
 /* ---- Partner page (canvas partner(): .field-c, .pkg, .two-col, .twc-qlist, #partnerform) ---- */
