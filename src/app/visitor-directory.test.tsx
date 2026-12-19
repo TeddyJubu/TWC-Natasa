@@ -137,6 +137,22 @@ describe("while the roster is read, and when it can't be", () => {
     expect(shutPanel()).toBeNull();
   });
 
+  it("keeps what she typed and chose before the members arrived, in the same box", async () => {
+    let answer!: (roster: typeof ROSTER) => void;
+    fake.results.push(new Promise((resolve) => { answer = resolve as typeof answer; }));
+    show();
+    const search = screen.getByRole<HTMLInputElement>("searchbox", { name: /^Search the directory/ });
+    search.focus();
+    fireEvent.change(search, { target: { value: "bookkeeper" } });
+    chooseValue(screen.getByRole("combobox", { name: "Neighborhood" }), "wq");
+    search.focus();
+    answer(ROSTER);
+    await screen.findAllByRole("article");
+    expect(names()).toEqual(["Ann Example"]);
+    expect(search.isConnected && search.value).toBe("bookkeeper");
+    expect(document.activeElement).toBe(search);
+  });
+
   it("says so with Try again, which asks again; the rest of the page stays", async () => {
     fake.results.push(new Refusal("Not now", 403, "FORBIDDEN"), ROSTER);
     show();
