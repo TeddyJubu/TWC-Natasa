@@ -181,9 +181,11 @@ const FOOTER: SiteLink[] = [
   { label: "Contact", to: "/contact" },
 ];
 
-/** Site footer, the canvas's `.twc-footer`: a giant "find your people." over four Plex Mono columns (the serif wordmark
- *  with the club's Instagram accounts under it, each with the Instagram logo and opening in a new tab, the five constellations by their full names and the Collective's pages, each on its own line, the small print). No legal links until the pages exist again
- *  (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns become one aligned two-column list (twc.css).
+/** Site footer (owner's request, 2026-12-19: a new layout in the canvas's fonts): a giant "find your people." over four
+ *  columns (the club with its email, the five constellations by their full names, the Collective's pages, the Instagram
+ *  accounts, each with the logo and opening in a new tab), a bold head on a hairline over each list and one item to a
+ *  line, then the small print across the foot. No legal links until the pages exist again
+ *  (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns stack, the pages two to a row (twc.css).
  *  The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
  *  PIN, its links load from the server while the PIN is on: a router Link would draw the unpublished site in the
  *  browser, past the PIN. Once SITE_PIN is unset they are router Links like any page's. */
@@ -194,36 +196,34 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
     <footer className="twc-footer">
       <p className="twc-footer__big">find your people.</p>
       <div className="twc-footer__cols">
-        <div>
-          <div>
-            <p className="twc-footer__wm">The Women’s <i>Collective</i></p>
-            <p className="mt-2">A local-first network of women in business, one neighborhood at a time.</p>
-          </div>
-          <div className="twc-footer__ig sm:mt-2">
-            <p className="twc-footer__label">Instagram</p>
-            <nav aria-label="Instagram">
-              {INSTAGRAM.map((ig) => <a key={ig.href} href={ig.href} target="_blank" rel="noopener noreferrer" aria-label={`Instagram: ${ig.label}`}><Icon name="instagram" />{ig.label}</a>)}
-            </nav>
-          </div>
+        <div className="twc-footer__club">
+          <p className="twc-footer__wm">The Women’s <i>Collective</i></p>
+          <p>A local-first network of women in business, one neighborhood at a time.</p>
+          <p><a href="mailto:info@thewomenscollective.club">info@thewomenscollective.club</a></p>
         </div>
         <div className="twc-footer__cons">
-          <p className="twc-footer__label twc-footer__label--lg">Constellations</p>
+          <p className="twc-footer__label">Constellations</p>
           <p>{link("/constellations", CONSTELLATIONS.map(({ full }, i) => (
             <React.Fragment key={full}>{i > 0 && " "}<span>{full}</span></React.Fragment>
           )))}</p>
         </div>
-        <div>
-          <p className="twc-footer__label twc-footer__label--lg">The Collective</p>
-          <nav aria-label="Footer" className="twc-footer__pages">{FOOTER.map((l) => link(l.to, l.label))}</nav>
-          <p className="sm:mt-2"><a href="mailto:info@thewomenscollective.club">info@thewomenscollective.club</a></p>
+        <div className="twc-footer__pages">
+          <p className="twc-footer__label">The Collective</p>
+          <nav aria-label="Footer">{FOOTER.map((l) => link(l.to, l.label))}</nav>
         </div>
-        <div>
-          <p className="twc-footer__label twc-footer__label--lg">Small print</p>
-          {/* Owner's request, 2026-11-27 */}
-          <p className="mt-2">Member headshots are the property of The Women’s Collective and may not be copied or used on any other platform without our written permission.</p>
-          {/* Named for a member, not the admin tool (owner's decision, 2026-12-16, UX audit GLB-03); the page keeps its own title. */}
-          <p className="sm:mt-2"><a href="/google-data">How we use Google data</a></p>
+        <div className="twc-footer__ig">
+          <p className="twc-footer__label">Instagram</p>
+          <nav aria-label="Instagram">
+            {INSTAGRAM.map((ig) => <a key={ig.href} href={ig.href} target="_blank" rel="noopener noreferrer" aria-label={`Instagram: ${ig.label}`}><Icon name="instagram" />{ig.label}</a>)}
+          </nav>
         </div>
+      </div>
+      <div className="twc-footer__foot">
+        <p className="twc-footer__label">Small print</p>
+        {/* Owner's request, 2026-11-27 */}
+        <p>Member headshots are the property of The Women’s Collective and may not be copied or used on any other platform without our written permission.</p>
+        {/* Named for a member, not the admin tool (owner's decision, 2026-12-16, UX audit GLB-03); the page keeps its own title. */}
+        <p><a href="/google-data">How we use Google data</a></p>
       </div>
     </footer>
   );
