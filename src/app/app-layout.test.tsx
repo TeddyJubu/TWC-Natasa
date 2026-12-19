@@ -305,6 +305,16 @@ describe("bare chrome", () => {
     expect(site).toContain("enabled: !plain");
     expect(src).toContain("return <SiteNav plain={bare && previewOn()} />;");
   });
+  it("marks the page it is on, though no router draws its links", () => {
+    for (const [path, name] of [["/partnerships", "Partner"], ["/auth", "Log in"]] as const) {
+      window.history.replaceState(null, "", path);
+      renderWithQueries(<AppNav bare />);
+      const nav = screen.getByRole("navigation", { name: "Main" });
+      expect([...nav.querySelectorAll("[aria-current=page]")].map((a) => a.textContent), path).toEqual([name]);
+      cleanup();
+    }
+    window.history.replaceState(null, "", "/");
+  });
   it("/join draws the site's nav with every link (owner's decision, 2026-12-13)", () => {
     const Page = component(Join);
     renderWithQueries(<Page />);

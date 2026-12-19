@@ -2,7 +2,7 @@
 // instead; nothing here may import from it.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcSet } from "@/index";
 import { viewerQuery } from "@/features/members/queries";
 import { previewOn } from "@/app/site-preview";
@@ -153,6 +153,8 @@ function SiteNav({ plain }: { plain: boolean }) {
   // A plain nav never asks who is looking (the PIN may leave that function shut); it uses an answer already in hand.
   const query = useQuery({ ...viewerQuery, staleTime: 60_000, enabled: !plain }).data;
   const viewer = hydrated ? query : undefined;
+  // A plain link marks the page itself; the router marks its own.
+  const here = useLocation().pathname;
   const signedIn = viewer?.signedIn === true;
   const member = viewer?.member === true || viewer?.admin === true;
   const ref = React.useRef<HTMLElement>(null);
@@ -170,11 +172,11 @@ function SiteNav({ plain }: { plain: boolean }) {
       {/* Tab leaves a link that is partly in view where it is, so the row brings it out from under the fade itself. */}
       <nav ref={nav} aria-label="Main" className="twc-nav" onFocus={(e) => { if (e.target.matches(":focus-visible")) showInRow(e.currentTarget, e.target); }}>
         {NAV.filter((l) => !l.members || member).map((l) => (plain
-          ? <NavAnchor key={l.to} href={l.to}>{l.label}</NavAnchor>
+          ? <NavAnchor key={l.to} href={l.to} aria-current={here === l.to ? "page" : undefined}>{l.label}</NavAnchor>
           : <NavLink key={l.to} to={l.to}>{l.label}</NavLink>))}
         {signedIn
           ? (plain ? <ButtonAnchor href="/account" size="caps">Account</ButtonAnchor> : <ButtonLink to="/account" size="caps">Account</ButtonLink>)
-          : <>{plain ? <NavAnchor href="/auth">Log in</NavAnchor> : <NavLink to="/auth">Log in</NavLink>}<JoinButton size="caps" arrow={false}>Join</JoinButton></>}
+          : <>{plain ? <NavAnchor href="/auth" aria-current={here === "/auth" ? "page" : undefined}>Log in</NavAnchor> : <NavLink to="/auth">Log in</NavLink>}<JoinButton size="caps" arrow={false}>Join</JoinButton></>}
       </nav>
     </header>
   );
