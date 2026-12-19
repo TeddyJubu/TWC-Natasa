@@ -51,7 +51,9 @@ describe("/constellations", () => {
     const bands = [...main().querySelectorAll("details.twc-cband")];
     expect(bands.map((b) => b.querySelector(".twc-cband__name")!.textContent)).toEqual(
       ["North Brooklyn Women Collective", "Western Queens Women’s Collective", "Brownstone Brooklyn Women’s Collective", "Uptown Manhattan Women’s Collective", "Downtown Manhattan Women’s Collective"]);
-    // The index and short code ("Nº1NB") are drawn, never read out as letters before the band's name (PUB-14).
+    // Each band's index carries its star name, as the Claude export draws it (owner's request, 2026-12-19); drawn, never
+    // read out before the band's name (PUB-14).
+    expect(bands.map((b) => b.querySelector(".twc-cband__no")!.textContent)).toEqual(["Nº1Pleiades", "Nº2Lyra", "Nº3Cassiopeia", "Nº4Andromeda", "Nº5Vega"]);
     for (const b of bands) expect(b.querySelector(".twc-cband__no")!.getAttribute("aria-hidden")).toBe("true");
     const nb = within(bands[0] as HTMLElement);
     expect(nb.getByAltText("Cleo Sample").getAttribute("src")).toBe("/media/roster/cleo.webp");
@@ -65,6 +67,17 @@ describe("/constellations", () => {
     expect(charts[0].querySelector("g.sc-pick title")!.textContent).toBe("Cleo Sample · Potter · Kiln, Williamsburg");
     expect(charts[0].textContent).toContain("1 member");
     expect(charts[0].querySelectorAll(".sc-open")).toHaveLength(0);
+  });
+
+  // The Claude export's order (owner's request, 2026-12-19): the bands straight after the head, the site's own zip search
+  // and invite after them, the Star dictionary last.
+  it("puts the bands right under the page head, then the zip search, the invite and the Star dictionary", () => {
+    show(Constellations);
+    expect([...main().children].map((el) => el.className)).toEqual(["twc-phd", "twc-cbands", "twc-find", "twc-invite", "twc-dict"]);
+    expect([...main().querySelectorAll("section h2")].map((h) => h.textContent)).toEqual(
+      ["Find your constellation", "Want to be listed in the Collective Directory?", "The language of the Collective"]);
+    const sky = [...main().querySelectorAll(".twc-dict__list--sky dt")].map((dt) => dt.textContent);
+    expect(sky).toEqual([...main().querySelectorAll(".twc-cband__no b")].map((b) => b.textContent));
   });
 
   it("with no roster draws open seats only where a constellation isn't live, and names nobody", () => {
