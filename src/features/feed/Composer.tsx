@@ -2,6 +2,7 @@
 // with an optional description, which becomes its alt text) and what kind of post it is as underlined words, and Post in
 // a small ink pill. No kind picked is a plain update. The words go as plain text.
 import * as React from "react";
+import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { errorMessage } from "@/features/account/helpers";
 import { conName, type ConId } from "@/features/directory/constellations";
 import { AVATAR_TYPES } from "@/features/members/mutations";
@@ -16,8 +17,10 @@ const POSTED_MS = 2400;
 /** The kinds she may pick, the canvas's Event first; none of them is an update. */
 const PICKS = ["gathering", "ask", "offer"] as const satisfies readonly FeedKind[];
 
-/** `to`: whom her posts reach, as the feed's read says (`postsTo`, src/server/reach.ts); undefined until it has. */
-export function Composer({ to }: { to?: ConId | "everyone" }) {
+/** `to`: whom her posts reach, as the feed's read says (`postsTo`, src/server/reach.ts); undefined until it has, null
+ *  when they reach nobody. `nowhere` then says why and takes the composer's place, unless she has a draft in it: that
+ *  stays under the line, with no Post, until her posts reach someone again. */
+export function Composer({ to, nowhere }: { to?: ConId | "everyone" | null; nowhere?: React.ReactNode }) {
   const create = useCreatePost();
   const [kind, setKind] = React.useState<FeedKind>("update");
   const [body, setBody] = React.useState("");
@@ -68,9 +71,13 @@ export function Composer({ to }: { to?: ConId | "everyone" }) {
   }
   const empty = !body.trim() && photos.length === 0;
   const missing = blank && empty;
+  const held = to === null; // her posts reach nobody now
+  const drafting = !empty || preparing > 0;
+  // The line above a held draft leads to her profile: she is asked before the draft goes with the page.
+  useUnsavedGuard(held && drafting, "your post");
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (preparing > 0) return; // a photo is still on its way into the draft
+    if (preparing > 0 || held) return; // a photo is still on its way into the draft, or there is nobody to post to
     setProblem(null);
     setPosted(false);
     if (empty) {
@@ -91,10 +98,13 @@ export function Composer({ to }: { to?: ConId | "everyone" }) {
   }
 
   const error = problem ?? (create.isError ? errorMessage(create.error) : null);
+  if (held && !drafting) return nowhere;
   return (
+    <>
+    {held && nowhere}
     <form onSubmit={submit} aria-labelledby="compose-title" aria-busy={preparing > 0} className="air-compose">
       <h2 id="compose-title" className="sr-only">Write a post</h2>
-      <Field id="compose-body" label={`Post to ${to === "everyone" ? "every member" : to ? conName(to) : "your constellation"}`}>
+      <Field id="compose-body" label={held ? "Your draft" : `Post to ${to === "everyone" ? "every member" : to ? conName(to) : "your constellation"}`}>
         <Textarea ref={field} value={body} onChange={(e) => { setBody(e.target.value); setBlank(false); }} maxLength={MAX_POST} rows={2}
           aria-invalid={missing || undefined} aria-describedby={missing ? "compose-blank" : undefined} placeholder="Share news, ask a question, offer help…" />
       </Field>
@@ -126,9 +136,10 @@ export function Composer({ to }: { to?: ConId | "everyone" }) {
         <div className="air-compose-post">
           <DoneNote show={posted}>Posted</DoneNote>
           {/* Its busy words are a node, so the pill is as narrow as the canvas's at rest; it grows to the left, over nothing. */}
-          <Button type="submit" size="small" disabled={preparing > 0} busy={create.isPending} busyLabel={<>Posting…</>}>Post</Button>
+          {!held && <Button type="submit" size="small" disabled={preparing > 0} busy={create.isPending} busyLabel={<>Posting…</>}>Post</Button>}
         </div>
       </div>
     </form>
+    </>
   );
 }

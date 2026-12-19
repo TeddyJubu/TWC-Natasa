@@ -247,6 +247,29 @@ describe("/feed", () => {
     expect(screen.getByRole("alert").textContent).toContain("Your constellation has changed");
   });
 
+  it("keeps her words and photo, with no Post, when she has no constellation left, and posts them once she has one", async () => {
+    Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: () => {} }); // jsdom has neither
+    const { container, queryClient } = renderWithQueries(<Page />, seed());
+    fireEvent.change(screen.getByRole("textbox", { name: "Post to Western Queens" }), { target: { value: "Hello" } });
+    fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [new File(["x"], "a.png", { type: "image/png" })] } });
+    await screen.findByRole("textbox", { name: /Describe photo 1/ });
+    fake.results = [new Refusal("Choose your neighborhood on your profile first.", 409, "NO_CONSTELLATION"), { ...page, to: null }];
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    const draft = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Your draft" });
+    expect(draft.value).toBe("Hello");
+    expect(screen.getByRole("textbox", { name: /Describe photo 1/ })).toBeTruthy();
+    expect(screen.getByText(/^Posts stay in the writer’s constellation/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
+    const sent = () => fake.calls.filter(([path]) => path === "/api/feed").length;
+    fireEvent.submit(draft.closest("form")!); // Enter in a photo's description
+    expect(sent()).toBe(1);
+    act(() => { queryClient.setQueryData(["feed", "all"], { pages: [{ ...page, to: "nb" }], pageParams: [null] }); });
+    fake.results = [{ id: "p3" }, { ...page, to: "nb" }];
+    expect((await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Post to North Brooklyn" })).value).toBe("Hello");
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    await waitFor(() => expect(sent()).toBe(2));
+  });
+
   it("posts nothing while the feed hasn't said whom her posts reach", () => {
     fake.results = [new Promise(() => {})]; // the feed's read, still on its way
     renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "feed"));

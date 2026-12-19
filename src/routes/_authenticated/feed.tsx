@@ -187,14 +187,13 @@ function FeedPage() {
   );
 }
 
-/** The composer, once the feed has said whom her posts reach; a member with no constellation is shown the way to one instead. */
+/** The composer, once the feed has said whom her posts reach; a member with no constellation is shown the way to one instead, above any draft she had started. */
 function Compose({ to, hood }: { to: Feed["to"] | undefined; hood: string | null }) {
-  if (to !== null) return <Composer to={to} />;
   return (
-    <Notice className="text-sm">
+    <Composer to={to} nowhere={<Notice className="text-sm">
       {hood ? <p>Posts stay in the writer’s constellation, and {hood} isn’t in one of the five yet.</p>
         : <p>Posts stay in the writer’s constellation. <TextLink to="/account" hash="where">Choose your neighborhood</TextLink> to read and write yours.</p>}
-    </Notice>
+    </Notice>} />
   );
 }
 
