@@ -85,12 +85,12 @@ const address = (who: string) => `${who}-${Date.now().toString(36)}-${++unique}@
  * Ticks a box once it has stopped moving. `force` is for the pills, whose own input is hidden under their words, but it also
  * skips Playwright's wait for a still element, and the home page scrolls smoothly: the click landed on the button below.
  */
-async function tick(field: ElementHandle<HTMLElement | SVGElement>) {
+async function tick(field: ElementHandle<Node>) {
   await field.scrollIntoViewIfNeeded();
   await field.evaluate((el) => new Promise<void>((resolve) => {
     let top = NaN, still = 0;
     const look = () => {
-      const now = el.getBoundingClientRect().top;
+      const now = (el as Element).getBoundingClientRect().top;
       still = now === top ? still + 1 : 0;
       top = now;
       if (still >= 5) resolve(); else requestAnimationFrame(look);
