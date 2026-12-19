@@ -115,7 +115,11 @@ The Women’s Collective
     s("summary.daily", null, ...pick(summaryMail(base, "Ana", "daily", items, [unsubscribeLine(ANA, "replies")]))),
     s("confirmation.contact", "confirmation.contact", "We got your message", ["Hi Ana,", "", "Thanks for writing to The Women's Collective. We've got your message and will reply when we can.", "", confirmFooter("contact form")].join("\n"), undefined, true),
     s("confirmation.form", "confirmation.form", ...pick(confirmationEmail({ to, name: "Ana Lima", form: "Winter market stalls" }))),
-    s("admin.application", "admin.application", "New application: Ana Lima", ["Ana Lima has sent a membership application.", "", `Read it in the Applications card: ${base}/admin/applications`].join("\n"), undefined, true),
+    s("admin.application", "admin.application", "New application: Ana Lima", [
+      "Ana Lima has sent a membership application.", "", "Email: ana@example.com", "Constellation: North Brooklyn", "Neighborhood: Greenpoint",
+      "Plan: Member", "Role: Baker", "Business: Lima Bakery", "Industry: Food and hospitality", "",
+      `Read it in the Applications card: ${base}/admin/applications`,
+    ].join("\n"), { kind: "admin.application", constellation: "nb" }, true),
     s("admin.contact", "admin.contact", ...pick(contactEmail({ name: "Ana Lima", email: to, message: "Do you have room for one more at the market?", consent: true, topic: "A question about membership" } as never))),
     s("admin.partnership", "admin.partnership", ...pick(partnershipEmail({ name: "Ana Lima", email: to, message: "We'd love to host a workshop.", consent: true, business: "Lima Bakery", interest: "Co-creating an event" } as never))),
     s("admin.headshot", "admin.headshot", ...pick(adminHeadshotMail(base, "Ana Lima"))),
@@ -149,7 +153,7 @@ The Women’s Collective
       { kind: "event_host", event_type: "Happy hour", business: "Lima Bakery", place: "Greenpoint", guests: "25", message: "Tuesdays work best." },
     ] as const).flatMap((r) => {
       const input = { ...r, name: "Ana Lima", email: to, constellation: "North Brooklyn", consent: true as const, honeypot: "" };
-      return [s(`admin.${r.kind}`, `admin.${r.kind}`, ...pick(eventRequestEmail(input))), s(`confirmation.${r.kind}`, `confirmation.${r.kind}`, ...pick(eventConfirmation(input)))];
+      return [s(`admin.${r.kind}`, `admin.${r.kind}`, ...pick(eventRequestEmail(input)), { kind: `admin.${r.kind}`, constellation: "nb" }), s(`confirmation.${r.kind}`, `confirmation.${r.kind}`, ...pick(eventConfirmation(input)))];
     }),
     s("confirmation.partnership", "confirmation.partnership", "Thanks for reaching out about a partnership", ["Hi Ana,", "",
       "Thanks for writing about a partnership with The Women's Collective. We've got your inquiry and will be in touch.", "", confirmFooter("partnerships form")].join("\n"), undefined, true),

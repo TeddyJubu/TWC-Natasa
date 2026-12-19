@@ -262,9 +262,9 @@ describe("erasePerson", () => {
     ]);
   });
 
-  it("drops her decision emails written to her application's address, not her sign-in one (M-7b)", () => {
-    const mail = (to: string, topic: string) =>
-      run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 0, 0, 0)`, to, topic);
+  it("drops her decision emails and admin application alerts (pending or sent), and leaves another applicant's (M-7b)", () => {
+    const mail = (to: string, topic: string, status = "pending") =>
+      run(`insert into outbox (kind, recipient, subject, body, topic, status, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, ?, 0, 0, 0)`, to, topic, status);
     for (const [id, email] of [[ROSA, "rosa@x.test"], [LENA, "lena@x.test"]]) {
       run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, email, AT, AT);
     }
@@ -272,12 +272,15 @@ describe("erasePerson", () => {
     const lenas = one<{ id: string }>(`insert into applications (email, full_name, user_id) values ('lena.work@x.test', 'N', ?) returning id`, LENA).id;
     mail("rosa.work@x.test", `welcome:${rosas}`);
     mail("rosa.work@x.test", `decline:application:${rosas}`);
+    mail("admin1@x.test", `application-alert:${rosas}`, "pending");
+    mail("admin2@x.test", `application-alert:${rosas}`, "sent");
     mail("rosa.work@x.test", `decline:member:${ROSA}`);
     mail("lena.work@x.test", `welcome:${lenas}`);
+    mail("admin1@x.test", `application-alert:${lenas}`, "sent");
     mail("lena.work@x.test", `decline:member:${LENA}`);
     erasePerson(db, { userId: ROSA, email: "rosa@x.test" });
     expect(db.prepare("select topic from outbox order by topic").all().map((r) => ({ ...r })))
-      .toEqual([{ topic: `decline:member:${LENA}` }, { topic: `welcome:${lenas}` }]);
+      .toEqual([{ topic: `application-alert:${lenas}` }, { topic: `decline:member:${LENA}` }, { topic: `welcome:${lenas}` }]);
   });
 
   it("drops the introduction mail of every introduction she is in, and no other (SYE-59)", () => {
