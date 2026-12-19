@@ -140,7 +140,7 @@ function people(c: Ctx, { me, con, channel }: Place, now: number): Pick<Room, "p
   const rows = c.db.prepare(
     `select a.id as author_id, ${AUTHOR}, ${here} as online, count(*) over () as total, sum(${here}) over () as here from profiles a
      where ${ACTIVE} and (a.id = :me or ${here} or a.id in (select author_id from room_messages where constellation = :con and channel = :channel and created_at >= :recent)
-       ${closed ? "" : "or (a.directory_visible = 1 and a.catalogue_number is not null and a.tier in (select value from json_each(:tiers)) and a.neighborhood in (select value from json_each(:hoods)))"})
+       ${closed ? "" : "or (a.status = 'approved' and a.directory_visible = 1 and a.catalogue_number is not null and a.tier in (select value from json_each(:tiers)) and a.neighborhood in (select value from json_each(:hoods)))"})
      ${closed ? "and a.id in (select user_id from room_members where constellation = :con and channel = :channel)" : ""}
      order by a.id = :me desc, online desc, a.full_name collate nocase, a.id limit ${MAX_DOTS}`,
   ).all({

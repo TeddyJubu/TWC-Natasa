@@ -254,6 +254,9 @@ describe("who's here now", () => {
       expect(names(open(FAY, { con: "nb", channel: "food" }, T))).toEqual(["Wren"]);
       run("update profiles set status = 'declined' where id = ?", OLIVE);
       expect(names(open(FAY, WQ, T))).toEqual(["Bea"]);
+      // An admin who is no longer an approved member is not on /directory, so no dot names her either.
+      run("insert into user_roles (user_id, role) values (?, 'admin')", OLIVE);
+      expect(names(open(FAY, WQ, T))).toEqual(["Bea"]);
     } finally { for (const who of [GUEST, AWAY, OLIVE]) run(`delete from "user" where id = ?`, who); }
   });
 

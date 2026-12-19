@@ -135,7 +135,8 @@ export function rosterFacts(db: DB): Map<string, RosterFacts> {
   const ids = new Map((db.prepare(`select id, lower(email) as email from "user"`).all() as { id: string; email: string }[]).map((r) => [r.email, r.id]));
   return new Map(keyed.flatMap((m) => {
     const id = ids.get(m.email.trim().toLowerCase());
-    const industry = m.industry?.trim(), line = m.line?.trim();
+    const said = (v: unknown) => (typeof v === "string" ? v.trim() : ""); // the file is written by hand
+    const industry = said(m.industry), line = said(m.line);
     return id ? [[id, { ...(industry && { industry }), ...(line && { line }), ...(m.founder && { founder: true as const }) }] as const] : [];
   }));
 }

@@ -85,8 +85,14 @@ function FeedPage() {
     copied: p.lookingFor ? "Link copied. Only members who may see this answer can open it." : "Link copied. Only members can open it.",
   });
   const draw = (p: Post) => <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts} onShare={onShare} />;
-  // The shared post stands above the list, so the list leaves it out.
-  const listed = sharedId ? posts.filter((p) => p.id !== sharedId) : posts;
+  // The shared post stands above the list, so the list leaves it out, once it is there.
+  const listed = shared.data && sharedId ? posts.filter((p) => p.id !== sharedId) : posts;
+  // "Just the feed" goes with the post above the list: the focus it held moves to the page, not nowhere.
+  const had = React.useRef(sharedId);
+  React.useEffect(() => {
+    if (had.current && !sharedId && document.activeElement === document.body) document.getElementById("main")?.focus({ preventScroll: true });
+    had.current = sharedId;
+  }, [sharedId]);
 
   const filters: [FeedFilter, string][] = [["all", "All posts"], ...(hood ? [["hood", hood] as [FeedFilter, string]] : []), ["asks", "Asks & offers"], ["gatherings", "Events"]];
 
@@ -127,9 +133,9 @@ function FeedPage() {
                 {/* Post-shaped skeletons where the posts go, so nothing jumps when they land. An older page that fails says
                     so under the list (below), not as the whole read failing. */}
                 <QueryGate query={{ data: feed.data, isError: feed.isError && !feed.isFetchNextPageError, refetch: () => feed.refetch() }} what="posts" rows={3} shape="post">
-                  {posts.length === 0 && (
-                    <Empty icon="newspaper" title={filter === "all" ? "Nothing posted yet" : "No posts here yet"}>
-                      {!viewer.data.locked?.feedPosts && (filter === "all" ? "Be the first: share a win, an ask or an offer." : "Try another filter, or post the first one.")}
+                  {listed.length === 0 && (
+                    <Empty icon="newspaper" title={posts.length ? "No other posts here yet" : filter === "all" ? "Nothing posted yet" : "No posts here yet"}>
+                      {!viewer.data.locked?.feedPosts && (filter === "all" ? `${posts.length ? "Add one" : "Be the first"}: share a win, an ask or an offer.` : "Try another filter, or post the first one.")}
                     </Empty>
                   )}
                   <div className="air-feed-list">
@@ -139,9 +145,9 @@ function FeedPage() {
                   </div>
                 </QueryGate>
                 {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}
-                {posts.length > 0 && (feed.hasNextPage ? (
+                {feed.hasNextPage ? (
                   <ShowMore size="compact" className="mt-6" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
-                ) : <p className="air-feed-end">You’re all caught up</p>)}
+                ) : listed.length > 0 && <p className="air-feed-end">You’re all caught up</p>}
               </ProfileLinks.Provider>
             )}
           </div>

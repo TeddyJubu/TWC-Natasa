@@ -125,6 +125,15 @@ describe("outside it", () => {
     expect(badge()).toEqual([["Most promotion", "Business"]]);
   });
 
+  it("a member whose profile can't be read keeps the public page: never a frame that says she has no plan", async () => {
+    fake.results = [new Error("down"), new Error("down")];
+    renderWithQueries(<Page />, seed("member").filter(([key]) => key[0] !== "profile"));
+    await waitFor(() => expect(fake.calls.filter(([name]) => name === "ownProfileFn")).toHaveLength(2), { timeout: 5000 });
+    await waitFor(() => expect(fake.results).toEqual([]));
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Members" })).toBeNull();
+  });
+
   it("the server's HTML is the same for everyone, even with who is looking in its cache", () => {
     installDomStubs();
     const html = (seeded: Seed) => {

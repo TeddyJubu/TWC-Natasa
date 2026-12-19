@@ -134,7 +134,8 @@ function MembershipPage() {
     if (viewer && !memberFrame()) loadMemberFrame().then((f) => loaded(() => f), () => undefined); // its code didn't come: the page stays as it is
   }, [viewer]);
   const Frame = memberFrame();
-  if (viewer && Frame && me && !own.isPending) return <Frame me={me} viewer={viewer} own={own.data}>{(mine) => <Plans mine={mine} />}</Frame>;
+  // A profile that couldn't be read is undefined, never "no profile" (null): her header and cards would say she has no plan.
+  if (viewer && Frame && me && own.data !== undefined) return <Frame me={me} viewer={viewer} own={own.data}>{(mine) => <Plans mine={mine} />}</Frame>;
   return (
     <AppPage>
       <AppNav />

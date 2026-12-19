@@ -461,6 +461,30 @@ describe("/feed", () => {
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await opened().findByText("From last spring.")).toBeTruthy();
     });
+    it("stays in the list while it can't be read on its own", async () => {
+      fake.results = [new Error("down"), new Error("down")];
+      at("p1");
+      expect(await screen.findByText("We couldn’t load that post right now.", {}, { timeout: 5000 })).toBeTruthy();
+      expect(screen.getAllByText("Wholesale is open again.")).toHaveLength(1);
+    });
+    it("leaves a list with nothing else in it saying so, never blank", async () => {
+      fake.results = [POSTS[0]];
+      search.mockReturnValue({ post: "p1" } as never);
+      renderWithQueries(<Page />, seed().map(([key, data]) => (key[0] === "feed" && (data as { pages?: unknown }).pages
+        ? [key, { ...(data as object), pages: [{ ...(data as { pages: object[] }).pages[0], posts: [POSTS[0]], next: null }] }] : [key, data]) as [unknown[], unknown]));
+      expect(await opened().findByText("Wholesale is open again.")).toBeTruthy();
+      expect(screen.getByText("No other posts here yet")).toBeTruthy();
+      expect(screen.queryByText("You’re all caught up")).toBeNull();
+    });
+    it("hands the focus to the page when she goes back to just the feed", async () => {
+      fake.results = [old];
+      at("old");
+      (await opened().findByRole("link", { name: /Just the feed/ })).focus();
+      search.mockReturnValue({} as never);
+      fake.results = [{ posts: [], next: null, neighborhood: null, week: 0, mine: { posts: 0, loves: 0 } }];
+      fireEvent.click(screen.getByRole("button", { name: "Events" })); // draws the page again, at its own address now
+      await waitFor(() => expect(document.activeElement?.id).toBe("main"));
+    });
     it("is not read for anyone not yet welcomed in", () => {
       at("old", { signedIn: true, member: false, admin: false });
       expect(screen.getByText("Unlocks once you’re welcomed in")).toBeTruthy();
