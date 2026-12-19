@@ -148,9 +148,9 @@ function Past() {
 
   return (
     <section aria-labelledby="past-title" className="twc-sec">
-      <div className="twc-shead twc-shead--meta">
+      <div className="twc-shead">
         <h2 id="past-title" className="twc-h2">Past <i>events</i></h2>
-        <p className="twc-meta">Where we’ve been<br />{past.total === 1 ? "1 event" : `${past.total} events`} so far</p>
+        <p className="twc-meta max-[1101px]:hidden">Where we’ve been<br />{past.total === 1 ? "1 gathering" : `${past.total} gatherings`} so far</p>
       </div>
       {list.isError && !first && <ErrorBanner message="We couldn’t load the calendar right now, so the latest events may be missing here." onRetry={() => list.refetch()} />}
       <PastEvents events={past.shown} business={business} />

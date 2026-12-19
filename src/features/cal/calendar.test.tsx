@@ -8,7 +8,7 @@ import { renderWithQueries } from "@/test/dom";
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { MonthCalendar, MonthCalendarPlaceholder } from "./calendar";
-import { kindClasses } from "./event-state";
+import { gridKinds } from "./event-state";
 import type { CalEvent } from "./types";
 
 afterEach(cleanup);
@@ -52,7 +52,7 @@ describe("MonthCalendar", () => {
     expect(screen.getAllByRole("columnheader")[0].getAttribute("abbr")).toBe(first);
   });
 
-  it("lets a chip's title run to two lines, with the whole of it as its tooltip, in a day tall enough for both chips (CAL-02)", () => {
+  it("shows a chip's title alone, with its time in the link's own text and the whole of it as its tooltip", () => {
     const at = "2026-12-05T23:00:00.000Z";
     const long = "NBWC Listening Session: Small Business Saturday recap";
     renderWithQueries(<MonthCalendar month="2026-12" events={[event("a", at, "America/New_York", long), { ...event("b", at, "America/New_York", "NBWC: Zoom coffee"), status: "CANCELLED" }]}
@@ -62,12 +62,8 @@ describe("MonthCalendar", () => {
     expect(cancelled.getAttribute("title")).toBe("Cancelled: 6:00 PM NBWC: Zoom coffee");
     // The tooltip says what the link's own text says, so a screen reader hears nothing new from it.
     expect(mine.textContent!.replace("✓ ", "")).toBe(mine.getAttribute("title"));
-    const css = readFileSync(`${process.cwd()}/src/app/twc-public.css`, "utf8");
-    expect(css).toMatch(/\.twc-cal \.twc-e__title \{[^}]*-webkit-line-clamp: 2;/);
-    expect(css).not.toMatch(/\.twc-cal \.twc-e \{[^}]*white-space: nowrap/);
-    // Two two-line chips (11px at 1.3, 3px padding, 2px apart), "+N more", the day's number and the cell's padding.
-    const height = Number(css.match(/\.twc-cal td \{[^}]*height: (\d+)px/)![1]);
-    expect(height).toBeGreaterThanOrEqual(12 + 30 + 2 * (2 + 6 + 2 * 11 * 1.3) + 16);
+    expect(mine.querySelector(".twc-e__title")!.textContent).toBe(`✓ ${long}`);
+    expect(mine.querySelector(".sr-only")!.textContent).toContain("6:00 PM");
   });
 
   it("collapses a busy day into +N more, which opens the whole day", () => {
@@ -219,7 +215,8 @@ describe("MonthCalendarPlaceholder", () => {
   it("reserves the grid's bar and weeks, hidden from assistive technology and the keyboard", () => {
     const { container } = renderWithQueries(<><Harness events={[]} /><MonthCalendarPlaceholder month="2026-12" /></>);
     const [real, placeholder] = [...container.querySelectorAll("table")];
-    expect(placeholder.closest("[aria-hidden=true]")).toBeTruthy();
+    expect(placeholder.getAttribute("aria-hidden")).toBe("true");
+    expect(placeholder.parentElement!.querySelector(".twc-cal__bar")!.getAttribute("aria-hidden")).toBe("true");
     expect(placeholder.className).toBe(real.className);
     expect(placeholder.querySelectorAll("tbody tr")).toHaveLength(real.querySelectorAll("tbody tr").length);
     expect(screen.getAllByRole("grid")).toHaveLength(1);
@@ -231,25 +228,56 @@ describe("MonthCalendarPlaceholder", () => {
 describe("event kinds", () => {
   const at = "2026-12-10T15:00:00.000Z";
   const withCategory = (uid: string, category: string, start = at) => ({ ...event(uid, start, "UTC"), category });
-  const legend = () => [...screen.getByRole("list", { name: "Categories" }).querySelectorAll("li")].map((li) => [li.textContent, li.querySelector(".twc-e")!.className.replace("twc-e ", "")]);
+  const wholeLegend = () => [...screen.getByRole("list", { name: "Categories" }).querySelectorAll("li")].map((li) => [li.textContent, li.querySelector(".twc-e")!.className.replace("twc-e ", "")]);
+  /** What the legend names past the canvas's seven kinds. */
+  const legend = () => wholeLegend().slice(7);
+  const SEVEN = [["Constellation Zooms", 0], ["Coffee Connections", 1], ["Constellation Meetups", 4], ["Expert Panels", 2], ["Hands-on Workshops", 5], ["Incubator Growth Sessions", 6], ["Happy Hours", 7]]
+    .map(([name, n]) => [name, `twc-kind twc-kind--${n}`]);
 
-  it("colours each chip by its category and lists every category on screen once in the legend", () => {
-    renderWithQueries(<Harness events={[withCategory("a", "Coffee"), withCategory("b", "Coffee"), withCategory("c", "Panel")]} />);
-    expect(within(cell("2026-12-10")).getAllByRole("link")[0].className).toContain("twc-kind twc-kind--1");
-    expect(legend()).toEqual([["Coffee", "twc-kind twc-kind--1"], ["Panel", "twc-kind twc-kind--2"]]);
+  it("always names the canvas's seven kinds, in its order and colours, on an empty month too", () => {
+    renderWithQueries(<Harness events={[]} />);
+    expect(wholeLegend()).toEqual(SEVEN);
   });
 
-  it("a phone's count wears the day's one category, and is plain on a day of several", () => {
+  it("an event with no category is the kind its title names, singular or plural; one that names none is stone", () => {
+    const bare = (uid: string, title: string, day: number) => ({ ...event(uid, `2026-12-${day}T15:00:00.000Z`, "UTC", title), category: null });
+    renderWithQueries(<Harness events={[bare("z", "NBWC December Zoom", 10), bare("h", "Happy Hours at Talea", 11), bare("n", "Book swap", 12)]} />);
+    const colour = (day: number) => within(cell(`2026-12-${day}`)).getByRole("link").className;
+    expect([colour(10), colour(11), colour(12)]).toEqual(["twc-e twc-kind twc-kind--0", "twc-e twc-kind twc-kind--7", "twc-e twc-kind"]);
+    expect(legend()).toEqual([]);
+    fireEvent.click(within(cell("2026-12-10")).getByRole("button"));
+    expect(within(screen.getByRole("region")).getByText("Constellation Zooms").className).toBe("twc-e twc-kind twc-kind--0");
+  });
+
+  it("no other category wears a colour the legend gives to one of its seven, however many there are", () => {
+    const classes = gridKinds(["Coffee Connection", "Coffee Connections", ...Array.from({ length: 12 }, (_, i) => `Kind ${i}`)]);
+    const seven = new Set(SEVEN.map(([, c]) => c));
+    // The one named as the legend names it is the legend's, whatever sorts first.
+    expect(classes.get("Coffee Connections")).toBe("twc-kind twc-kind--1");
+    for (const [name, c] of classes) if (!SEVEN.some(([n]) => n === name)) expect(seven.has(c), name).toBe(false);
+  });
+
+  it("colours each chip by its category and leaves one the legend already names out of its extras", () => {
+    renderWithQueries(<Harness events={[withCategory("a", "Coffee"), withCategory("b", "Coffee"), withCategory("c", "Panel")]} />);
+    expect(within(cell("2026-12-10")).getAllByRole("link")[0].className).toContain("twc-kind twc-kind--1");
+    expect(wholeLegend()).toEqual(SEVEN);
+  });
+
+  it("a phone's day draws a bar for each event in its kind's colour, at most three, and says the count in words", () => {
     renderWithQueries(<Harness events={[withCategory("a", "Coffee"), withCategory("b", "Coffee"), withCategory("c", "Coffee", "2026-12-11T15:00:00.000Z"), withCategory("d", "Panel", "2026-12-11T18:00:00.000Z")]} />);
-    const count = (day: string) => cell(day).querySelector(".twc-cal__count")!;
-    expect([count("2026-12-10").textContent, count("2026-12-11").textContent]).toEqual(["2", "2"]);
-    expect(count("2026-12-10").className).toContain("twc-kind twc-kind--1");
-    expect(count("2026-12-11").className).not.toContain("twc-kind");
+    const bars = (day: string) => [...cell(day).querySelectorAll(".twc-cal__line")].map((b) => b.className.replace("twc-cal__line twc-kind ", ""));
+    expect([bars("2026-12-10"), bars("2026-12-11")]).toEqual([["twc-kind--1", "twc-kind--1"], ["twc-kind--1", "twc-kind--2"]]);
+    expect(cell("2026-12-11").querySelector(".twc-cal__bars")!.getAttribute("aria-hidden")).toBe("true");
+    expect(within(cell("2026-12-11")).getByRole("button", { name: "2 events on Friday, December 11" })).toBeTruthy();
+    cleanup();
+    renderWithQueries(<Harness events={[1, 2, 3, 4].map((n) => withCategory(`e${n}`, "Coffee"))} />);
+    expect(bars("2026-12-10")).toHaveLength(2);
+    expect(cell("2026-12-10").querySelector(".twc-cal__rest")!.textContent).toBe("+2");
   });
 
   it("takes each colour from the page's whole category list, the same on the chip, in the legend and in the day's list", () => {
     const categories = ["Book club", "Coffee", "Happy hour", "Headshots", "Supper club", "Walk"];
-    const classes = kindClasses(categories);
+    const classes = gridKinds(categories);
     const events = [withCategory("a", "Supper club"), withCategory("b", "Walk", "2026-12-11T15:00:00.000Z")];
     renderWithQueries(<MonthCalendar month="2026-12" events={events} onMonthChange={() => {}} locale="en-US" categories={categories} />);
     // Supper club is the third unknown of the whole list, not the first of this month's two.
@@ -269,9 +297,10 @@ describe("event kinds", () => {
     const classes = legend();
     expect(classes.map(([name]) => name)).toEqual(categories);
     const coloured = classes.filter(([, c]) => c !== "twc-kind");
-    expect(coloured).toHaveLength(13);
-    expect(new Set(coloured.map(([, c]) => c)).size).toBe(13);
-    expect(classes.slice(13).map(([, c]) => c)).toEqual(["twc-kind", "twc-kind", "twc-kind"]);
+    // The five extras and the market's, the one canvas colour the legend doesn't name.
+    expect(coloured).toHaveLength(6);
+    expect(new Set(coloured.map(([, c]) => c)).size).toBe(6);
+    expect(new Set(classes.slice(6).map(([, c]) => c))).toEqual(new Set(["twc-kind"]));
     // A coloured chip is its title; a stone one also says which category it is.
     expect(within(cell("2026-12-01")).getByRole("link").textContent).not.toContain("Kind 00");
     expect(within(cell("2026-12-14")).getByRole("link").textContent).toContain("· Kind 13");
@@ -294,9 +323,9 @@ describe("event kinds", () => {
     expect(css).not.toMatch(/\.twc-daylist \.twc-e \{[^}]*flex: none/);
   });
 
-  it("the legend names only what the grid shows: a neighbouring month's event off the grid is left out", () => {
-    const events = [withCategory("a", "Coffee"), withCategory("lead", "Panel", "2026-11-30T15:00:00.000Z"), withCategory("off", "Workshop", "2026-11-10T15:00:00.000Z")];
+  it("past its seven, the legend names only what the grid shows: a neighbouring month's event off the grid is left out", () => {
+    const events = [withCategory("a", "Film"), withCategory("lead", "Walk", "2026-11-30T15:00:00.000Z"), withCategory("off", "Supper", "2026-11-10T15:00:00.000Z")];
     renderWithQueries(<Harness events={events} />);
-    expect(legend().map(([name]) => name)).toEqual(["Coffee", "Panel"]);
+    expect(legend().map(([name]) => name)).toEqual(["Film", "Walk"]);
   });
 });

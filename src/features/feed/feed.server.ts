@@ -133,6 +133,41 @@ function livePost(c: Ctx, id: unknown): string {
   return postId;
 }
 
+/** The columns a post is drawn from, and the tables they come from. */
+const POST_ROWS = `select p.id, p.kind, p.body, p.photos, p.created_at, p.looking_for, p.author_id, ar.slug as article_slug, ar.title as article_title, ar.body as article_body, ${AUTHOR}
+     from feed_posts p join profiles a on a.id = p.author_id left join articles ar on ar.id = p.article_id`;
+
+/**
+ * The posts as she sees them, for rows she may see (the caller has checked). A fixed number of queries, however many
+ * posts: loves and replies by post id, each author's portrait rule once.
+ */
+function toPosts(c: Ctx, me: string, admin: boolean, rows: PostRow[]): FeedPost[] {
+  const ids = rows.map((r) => r.id);
+  const avatars = avatarRule(c);
+  const loves = lovesOf(c.db, me, ids);
+  const replies = repliesOf(c, me, admin, ids, avatars);
+  return rows.map((r): FeedPost => ({
+    id: r.id, kind: r.kind, body: r.body, createdAt: r.created_at, author: author(r, avatars),
+    photos: (JSON.parse(r.photos) as { name: string; alt: string }[]).map((p) => ({ url: mediaUrl("feed", p.name)!, alt: p.alt })),
+    ...loves.get(r.id)!,
+    replies: replies.get(r.id)!,
+    // An article's post goes with its article: she unpublishes it, an admin removes it.
+    canDelete: !r.article_slug && (admin || r.author_id === me),
+    ...(r.looking_for === 1 ? { lookingFor: true as const } : {}),
+    ...(r.article_slug ? { article: { slug: r.article_slug, title: r.article_title!, excerpt: excerptOf(r.article_body!) } } : {}),
+  }));
+}
+
+/**
+ * The one post a shared link names (/feed?post=<id>), as the feed would show it: members only, and by the feed's own
+ * rules (livePost), so a link never shows a post its reader couldn't have found there. Anything else is a 404.
+ */
+export function feedPost(c: Ctx, input: unknown): FeedPost {
+  const me = requireMember(c.db, c.actor);
+  const id = livePost(c, isObject(input) ? input.id : undefined);
+  return toPosts(c, me.id, isAdmin(c.db, me), [c.db.prepare(`${POST_ROWS} where p.id = ?`).get(id) as PostRow])[0];
+}
+
 /** "<created_at>|<id>": newest first, ties broken by id, so a page boundary never skips or repeats a post. */
 function parseCursor(v: unknown): [string, string] {
   const [at, id, extra] = str(v, "cursor", 100).split("|");
@@ -156,8 +191,7 @@ export function feed(c: Ctx, input: unknown): FeedPage {
   if (filter === "asks") where.push("p.kind in ('ask', 'offer')");
   if (filter === "gatherings") where.push("p.kind = 'gathering'");
   const read = (after: [string, string] | null) => db.prepare(
-    `select p.id, p.kind, p.body, p.photos, p.created_at, p.looking_for, p.author_id, ar.slug as article_slug, ar.title as article_title, ar.body as article_body, ${AUTHOR}
-     from feed_posts p join profiles a on a.id = p.author_id left join articles ar on ar.id = p.article_id
+    `${POST_ROWS}
      where ${[...where, ...(after ? ["(p.created_at, p.id) < (?, ?)"] : [])].join(" and ")} order by p.created_at desc, p.id desc limit ${PAGE + 1}`,
   ).all(...args, ...(after ?? [])) as PostRow[];
   // A Looking for post is her Looking for tab: only a reader that tab lets in sees it. Posts she can't see are passed
@@ -180,26 +214,10 @@ export function feed(c: Ctx, input: unknown): FeedPage {
     if (page.length === PAGE || round === READ_ROUNDS - 1) { next = `${consumed.created_at}|${consumed.id}`; break; }
   }
 
-  // A fixed number of queries per page, however many posts: loves and replies by post id, each author's portrait rule once.
-  const ids = page.map((r) => r.id);
-  const avatars = avatarRule(c);
-  const loves = lovesOf(db, me.id, ids);
-  const replies = repliesOf(c, me.id, admin, ids, avatars);
-  const posts = page.map((r): FeedPost => ({
-    id: r.id, kind: r.kind, body: r.body, createdAt: r.created_at, author: author(r, avatars),
-    photos: (JSON.parse(r.photos) as { name: string; alt: string }[]).map((p) => ({ url: mediaUrl("feed", p.name)!, alt: p.alt })),
-    ...loves.get(r.id)!,
-    replies: replies.get(r.id)!,
-    // An article's post goes with its article: she unpublishes it, an admin removes it.
-    canDelete: !r.article_slug && (admin || r.author_id === me.id),
-    ...(r.looking_for === 1 ? { lookingFor: true as const } : {}),
-    ...(r.article_slug ? { article: { slug: r.article_slug, title: r.article_title!, excerpt: excerptOf(r.article_body!) } } : {}),
-  }));
-
   const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
   const count = (sql: string, ...a: string[]) => (db.prepare(sql).get(...a) as { n: number }).n;
   return {
-    posts,
+    posts: toPosts(c, me.id, admin, page),
     next,
     neighborhood: hood,
     week: count(`select count(*) as n from feed_posts p join profiles a on a.id = p.author_id where ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN} and p.created_at >= ?`, weekAgo),

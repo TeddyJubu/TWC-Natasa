@@ -16,7 +16,7 @@ const ERASED = [
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
   "newsletter_subscribers", "lexicon_answers", "lexicon_keys", "lexicon_tabs", "billing_customers", "billing_setups",
-  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "zoom_hosts", "guestbook_notes", "market_items", "articles", "article_lifts", "star_of_the_month", "weekly_email_off", "notification_prefs", "notifications", "notification_digest", "event_reminders", "push_subscriptions", "push_outbox",
+  "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "zoom_hosts", "guestbook_notes", "market_items", "portfolio_photos", "articles", "article_lifts", "star_of_the_month", "weekly_email_off", "notification_prefs", "notifications", "notification_digest", "event_reminders", "push_subscriptions", "push_outbox",
   "event_tickets", "gmail_messages",
   "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges", "automation_runs", "automation_steps",
   "room_messages", "room_members", "room_presence",
@@ -138,6 +138,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into monday_highlights (week, member_id) select printf('2026-12-%02d', count(*) + 1), ? from monday_highlights`, id);
   run(`insert into zoom_hosts (id, user_id, month, topic, created_at) values (?, ?, '2027-03', 'Pricing', 0)`, mark({ id: `zoom-${id}` }), id);
   run(`insert into market_items (user_id, kind, title) values (?, 'give', 'Monstera cutting')`, id);
+  run("insert into portfolio_photos (user_id, path, alt) values (?, ?, 'A kitchen')", id, `${id}/portfolio-1.png`);
   // A guest she invited, and the invitation's email to the friend's address, which names her (SYE-70).
   const sent = mark(one(`insert into guest_invitations (member_id, event_uid, guest_name, guest_email) values (?, 'uid-1', 'F', ?) returning id`, id, `friend-1-${id}@friends.test`));
   marks.add(`guest-invite:${sent}`);
@@ -262,9 +263,9 @@ describe("erasePerson", () => {
     ]);
   });
 
-  it("drops her decision emails written to her application's address, not her sign-in one (M-7b)", () => {
-    const mail = (to: string, topic: string) =>
-      run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 0, 0, 0)`, to, topic);
+  it("drops her decision emails and admin application alerts (pending or sent), and leaves another applicant's (M-7b)", () => {
+    const mail = (to: string, topic: string, status = "pending") =>
+      run(`insert into outbox (kind, recipient, subject, body, topic, status, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, ?, 0, 0, 0)`, to, topic, status);
     for (const [id, email] of [[ROSA, "rosa@x.test"], [LENA, "lena@x.test"]]) {
       run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, email, AT, AT);
     }
@@ -272,12 +273,15 @@ describe("erasePerson", () => {
     const lenas = one<{ id: string }>(`insert into applications (email, full_name, user_id) values ('lena.work@x.test', 'N', ?) returning id`, LENA).id;
     mail("rosa.work@x.test", `welcome:${rosas}`);
     mail("rosa.work@x.test", `decline:application:${rosas}`);
+    mail("admin1@x.test", `application-alert:${rosas}`, "pending");
+    mail("admin2@x.test", `application-alert:${rosas}`, "sent");
     mail("rosa.work@x.test", `decline:member:${ROSA}`);
     mail("lena.work@x.test", `welcome:${lenas}`);
+    mail("admin1@x.test", `application-alert:${lenas}`, "sent");
     mail("lena.work@x.test", `decline:member:${LENA}`);
     erasePerson(db, { userId: ROSA, email: "rosa@x.test" });
     expect(db.prepare("select topic from outbox order by topic").all().map((r) => ({ ...r })))
-      .toEqual([{ topic: `decline:member:${LENA}` }, { topic: `welcome:${lenas}` }]);
+      .toEqual([{ topic: `application-alert:${lenas}` }, { topic: `decline:member:${LENA}` }, { topic: `welcome:${lenas}` }]);
   });
 
   it("drops the introduction mail of every introduction she is in, and no other (SYE-59)", () => {

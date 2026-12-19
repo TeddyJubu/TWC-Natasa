@@ -27,7 +27,7 @@ export function RoomChat({ place, channel }: { place: RoomRef; channel: Channel 
   if (room.error && !canRetry(room.error)) {
     return <LoadError message={errorMessage(room.error)} onRetry={() => Promise.all([qc.invalidateQueries({ queryKey: ["rooms"] }), room.refetch()])} />;
   }
-  return <QueryGate query={room} what="this room" rows={4}>{(data) => <><RoomDots people={data.people} more={data.more} /><Chat place={place} channel={channel} room={data} /></>}</QueryGate>;
+  return <QueryGate query={room} what="this room" rows={4}>{(data) => <><RoomDots people={data.people} more={data.more} online={data.online} /><Chat place={place} channel={channel} room={data} /></>}</QueryGate>;
 }
 
 function Chat({ place, channel, room }: { place: RoomRef; channel: Channel; room: Room }) {
@@ -85,7 +85,7 @@ function Chat({ place, channel, room }: { place: RoomRef; channel: Channel; room
       {unseen && <Button variant="outline" size="compact" className="air-chat-new" onClick={toFoot}><Icon name="arrow-down" />New messages</Button>}
       <form className="air-chat-in" onSubmit={submit}>
         <LineField value={text} onValue={setText} maxLength={MAX_MESSAGE} aria-label="Message" placeholder={`Message ${channel.name}`} autoComplete="off" enterKeyHint="send" />
-        <Button type="submit" size="compact" busy={send.isPending}>Send</Button>
+        <Button type="submit" size="caps" busy={send.isPending}>Send</Button>
       </form>
       {send.isError && <FormAlert>{errorMessage(send.error)}</FormAlert>}
     </div>

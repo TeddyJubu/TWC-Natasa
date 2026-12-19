@@ -14,6 +14,8 @@ import { bad, isObject, oneOf, str } from "@/server/validate";
 import { conName, type ConId } from "@/features/directory/constellations";
 import { conOf, conOfApplication } from "@/features/directory/people";
 import { ACTIVE, AUTHOR, author, avatarRule, type AuthorRow, type FeedAuthor } from "@/features/feed/feed.server";
+import { TIERS } from "@/features/lexicon/prompts";
+import { tierHas } from "@/features/membership/plans";
 import {
   CHANNELS, CHANNEL_IDS, CON_IDS, MAX_DOTS, MAX_LOADED, MAX_MESSAGE, MESSAGES, ONLINE_MS, RECENT_DAYS, isPrivate, type ChannelId,
 } from "./channels";
@@ -32,7 +34,7 @@ export type Rooms = {
   online: boolean;
 };
 export type RoomMessage = { id: number; author: FeedAuthor; body: string; createdAt: string; canDelete: boolean };
-/** A dot: online now (filled), or someone who wrote here lately. `slug` only as the feed gives an author's. */
+/** A dot: filled while she shows herself as online, else hollow, which says nothing about why. `slug` only as the feed gives an author's. */
 export type RoomPerson = { name: string; slug?: string; online: boolean; me?: true };
 export type Room = {
   messages: RoomMessage[]; /** Older ones remain. */ earlier: boolean;
@@ -121,21 +123,34 @@ function page(c: Ctx, { me, admin, con, channel }: Place, before: number | null)
   };
 }
 
-/** The dots: who is online in this constellation's rooms, then who wrote here lately; in a Private room only who is in it. */
+/** The tiers whose members can open a room at all. */
+const ROOM_TIERS = JSON.stringify(TIERS.filter((t) => tierHas(t, "directory")));
+/** The neighborhoods in this constellation, as JSON. */
+const hoodsOf = (db: Ctx["db"], con: ConId): string =>
+  JSON.stringify((db.prepare("select name from neighborhoods").all() as { name: string }[]).map((r) => r.name).filter((name) => conOf(name) === con));
+
+/**
+ * The dots: herself, who is online in this constellation's rooms, who wrote here lately and, in an open room, the
+ * constellation's members who can open it and are listed in the directory, which everyone here reads. In a Private room
+ * only who is in it, and never one who has neither written nor shown herself: being there is hers to tell.
+ */
 function people(c: Ctx, { me, con, channel }: Place, now: number): Pick<Room, "people" | "more" | "online"> {
   const here = "a.id in (select user_id from room_presence where constellation = :con and seen_at > :since)";
+  const closed = isPrivate(channel);
   const rows = c.db.prepare(
     `select a.id as author_id, ${AUTHOR}, ${here} as online, count(*) over () as total, sum(${here}) over () as here from profiles a
-     where ${ACTIVE} and (${here} or a.id in (select author_id from room_messages where constellation = :con and channel = :channel and created_at >= :recent))
-     ${isPrivate(channel) ? "and a.id in (select user_id from room_members where constellation = :con and channel = :channel)" : ""}
-     order by online desc, a.id = :me desc, a.full_name collate nocase, a.id limit ${MAX_DOTS}`,
-  ).all({ con, channel, me: me.id, since: now - ONLINE_MS, recent: new Date(now - RECENT_DAYS * 86_400_000).toISOString() }) as (AuthorRow & { online: number; total: number; here: number })[];
-  const avatars = avatarRule(c);
+     where ${ACTIVE} and (a.id = :me or ${here} or a.id in (select author_id from room_messages where constellation = :con and channel = :channel and created_at >= :recent)
+       ${closed ? "" : "or (a.status = 'approved' and a.directory_visible = 1 and a.catalogue_number is not null and a.tier in (select value from json_each(:tiers)) and a.neighborhood in (select value from json_each(:hoods)))"})
+     ${closed ? "and a.id in (select user_id from room_members where constellation = :con and channel = :channel)" : ""}
+     order by a.id = :me desc, online desc, a.full_name collate nocase, a.id limit ${MAX_DOTS}`,
+  ).all({
+    con, channel, me: me.id, since: now - ONLINE_MS, recent: new Date(now - RECENT_DAYS * 86_400_000).toISOString(), ...(!closed && { tiers: ROOM_TIERS, hoods: hoodsOf(c.db, con) }),
+  }) as (AuthorRow & { online: number; total: number; here: number })[];
   return {
     more: rows.length ? rows[0].total - rows.length : 0,
     online: rows.length ? rows[0].here : 0,
     people: rows.map((r) => {
-      const { name, slug } = author(r, avatars);
+      const { name, slug } = author(r, () => false); // a dot has no portrait
       return { name, slug, online: r.online === 1, ...(r.author_id === me.id && { me: true as const }) };
     }),
   };

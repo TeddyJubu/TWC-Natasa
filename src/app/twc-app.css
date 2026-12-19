@@ -186,22 +186,52 @@
 .air-panel { background: var(--color-sb-ground); }
 .air-title { font: 400 clamp(36px, 4.4vw, 56px)/0.95 var(--font-serif); letter-spacing: -0.025em; }
 
-/* ---- /account: the profile head (canvas .cover + .phead): two colour fields, her round portrait over their edge ---- */
+/* ---- /account: the profile head (canvas .cover + .phead): tomato and sky, her round portrait over their edge ---- */
 .air-cover { display: grid; grid-template-columns: 1fr 1fr; height: 120px; }
-.air-cover > span:first-child { background: var(--pass, var(--color-sb-band-butter)); }
-.air-cover > span:last-child { background: var(--color-sb-cream); }
 .air-phead { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 24px; margin-top: -56px; padding: 0 8px; scroll-margin-top: 16px; }
-/* Portrait and the card button share the row over the cover's edge; her name runs full width under them. */
 .air-phead-txt { flex: 1 1 220px; min-width: 0; padding-bottom: 6px; }
 .air-phead-txt h1 { font: 400 clamp(2.4rem, 5vw, 4rem)/0.95 var(--font-serif); letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
 .air-phead-txt h1 i { font-style: italic; }
 .air-phead-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-bottom: 10px; }
 .air-tag { margin-top: 10px; font: 500 19px/1.3 var(--font-sans); letter-spacing: -0.01em; text-wrap: balance; }
 .air-role { margin-top: 6px; font-size: 15px; color: var(--bl-air-muted); }
-.air-addr { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); column-gap: 24px; margin-top: 24px; border-top: 1px solid var(--bl-air-navy); }
-.air-addr > div { display: flex; flex-direction: column; min-width: 0; padding: 12px 0 10px; border-bottom: 1px solid var(--bl-air-line); }
-.air-addr dd { overflow: hidden; font: 400 24px/1.1 var(--font-serif); text-overflow: ellipsis; white-space: nowrap; }
 .air-waiting { margin-top: 16px; max-width: 52ch; font-size: 15px; line-height: 1.5; color: var(--bl-air-muted); }
+
+/* The rest of her profile (canvas .two-col: .grid of .blk, then .side), ProfileView.tsx: what she says on the left, her
+   standing on the right; one column on a phone. Never `.air-me`: that is the header's account button, on every member page. */
+.air-mine { display: grid; gap: 28px; margin-top: 32px; }
+.air-mine__main, .air-mine__side { display: grid; align-content: start; gap: 28px; min-width: 0; }
+.air-mine__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.air-blk { min-width: 0; padding-top: 14px; border-top: 1px solid var(--bl-air-navy); }
+.air-blk h2 { margin-bottom: 8px; font: 400 24px/1.05 var(--font-serif); text-wrap: balance; }
+.air-blk p { max-width: 62ch; color: var(--bl-air-muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
+.air-blk .air-blk__bio { font-size: 15px; white-space: pre-line; }
+.air-blk .air-blk__note { margin-top: 2px; font-size: 12px; }
+.air-blk__act, .air-recs + p { margin-top: 12px; }
+.air-blk__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-top: 6px; }
+.air-blk__tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.air-blk__tags .twc-chip { overflow-wrap: anywhere; }
+.air-gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.air-gallery li { position: relative; aspect-ratio: 4 / 5; overflow: hidden; background: var(--color-sb-cream); }
+.air-gallery img { width: 100%; height: 100%; object-fit: cover; }
+.air-gallery__x { position: absolute; top: 8px; right: 8px; }
+.air-recs { display: grid; gap: 16px; margin-top: 10px; }
+.air-recs li { display: flex; gap: 10px; }
+.air-recs figcaption { font: 500 10px/1.4 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
+.air-recs blockquote { max-width: 62ch; font: italic 400 19px/1.25 var(--font-serif); overflow-wrap: anywhere; }
+.air-mine__stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.air-mine__stats .ui-stat { display: grid; gap: 4px; }
+/* The canvas's .field-c: cobalt with paper words for a Member, butter for Business. */
+.air-mine__field { padding: var(--twc-space-30); }
+.air-mine__field h2 { font: 400 34px/0.98 var(--font-serif); letter-spacing: -0.02em; }
+.air-mine__field p { margin: 10px 0 16px; font-size: 14px; line-height: 1.5; }
+.air-mine__card { width: min(480px, 100%); }
+.air-edit-h { margin-top: 64px; scroll-margin-top: 24px; }
+.air-edit-h i { font-style: italic; }
+@media (min-width: 1024px) {
+  .air-mine { grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; margin-top: 40px; }
+  .air-mine__main { gap: 24px; }
+}
 
 /* Directory card: label/value cells on hairlines, three across from lg */
 .air-form { display: grid; border-top: 1px solid var(--bl-air-navy); }
@@ -318,103 +348,145 @@
 @media (min-width: 1280px) { .air-sheet:not(.air-sheet--strip, .air-sheet--pair) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
 /* ---- /rooms (canvas rooms()): her channels in a 240px column, then who's here on stone and the chat under it. Narrower,
-   the column is one list to pick from. ---- */
+   the channels are over the room, as the canvas stacks them. ---- */
 .air-rooms-online { display: grid; justify-items: start; gap: 8px; padding-bottom: 2px; }
 .air-rooms-cons { margin-bottom: var(--twc-space-24); }
 .air-rooms { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--twc-space-40); align-items: start; }
 .air-rooms-ch { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; }
 .air-rooms-list > .ui-word { justify-items: stretch; }
-.air-rooms-pick { display: none; }
-@media (max-width: 1100px) {
-  .air-rooms { grid-template-columns: minmax(0, 1fr); gap: var(--twc-space-18); }
-  .air-rooms-list { display: none; }
-  .air-rooms-pick { display: grid; }
+.air-rooms-body { min-width: 0; scroll-margin-top: 16px; }
+@media (max-width: 1100px) { .air-rooms { grid-template-columns: minmax(0, 1fr); } }
+/* The dots. Each has a share of the field to itself, so none can touch another or its name; where it stands in its share
+   goes by its place in the list (nothing about a person decides it). Hers is in the middle, as the canvas has it. */
+.air-room { position: relative; display: grid; min-height: 240px; padding: 14px 16px 26px; background: var(--color-sb-cream); }
+.air-room ul { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(48px, 1fr); --cols: 4; --mid: 2; }
+.air-room ul[data-crowd="some"] { --cols: 6; --mid: 3; }
+.air-room ul[data-crowd="many"] { --cols: 8; --mid: 4; }
+.air-room ul[data-crowd="full"] { --cols: 12; --mid: 6; }
+.air-room li { display: grid; place-items: center; min-width: 0; padding-inline: 2px; }
+.air-room li[data-me] { grid-area: 2 / var(--mid) / auto / span 2; }
+.air-room li:not([data-me]):nth-child(3n + 2) { place-items: start center; }
+.air-room li:not([data-me]):nth-child(4n + 3) { place-items: end center; }
+/* Up to eleven: scattered over the whole field from the first one on. */
+.air-room ul[data-crowd="few"] { grid-template-rows: repeat(3, minmax(48px, 1fr)); }
+.air-room [data-crowd="few"] > li:not([data-me]):nth-child(3n + 2) { place-items: start; }
+.air-room [data-crowd="few"] > li:not([data-me]):nth-child(3n) { place-items: end; }
+.air-room [data-crowd="few"] > :nth-child(2) { grid-area: 1 / 1; }
+.air-room [data-crowd="few"] > :nth-child(3) { grid-area: 3 / 3; }
+.air-room [data-crowd="few"] > :nth-child(4) { grid-area: 1 / 4; }
+.air-room [data-crowd="few"] > :nth-child(5) { grid-area: 3 / 1; }
+.air-room [data-crowd="few"] > :nth-child(6) { grid-area: 1 / 3; }
+.air-room [data-crowd="few"] > :nth-child(7) { grid-area: 2 / 4; }
+.air-room [data-crowd="few"] > :nth-child(8) { grid-area: 3 / 2; }
+.air-room [data-crowd="few"] > :nth-child(9) { grid-area: 1 / 2; }
+.air-room [data-crowd="few"] > :nth-child(10) { grid-area: 2 / 1; }
+.air-room [data-crowd="few"] > :nth-child(11) { grid-area: 3 / 4; }
+.air-room-quiet { position: absolute; inset: auto 0 6px; text-align: center; font-size: 12.5px; color: var(--bl-air-muted); }
+.air-room li.air-room-more { place-items: center; font-size: 13px; color: var(--bl-air-muted); text-align: center; }
+.air-room-more[data-for="phone"] { display: none; }
+@media (min-width: 641px) and (max-width: 1100px) { .air-room ul[data-crowd="full"] { --cols: 8; --mid: 4; } }
+@media (max-width: 640px) {
+  .air-room { padding-inline: 8px; }
+  .air-room ul:not([data-crowd="few"]) { --cols: 4; --mid: 2; }
+  .air-room li:nth-child(n + 15), .air-room li.air-room-more[data-for="wide"] { display: none; } /* PHONE_DOTS in channels.ts */
+  .air-room li.air-room-more:not([data-for="wide"]) { display: grid; }
+  .air-room ul[data-crowd="few"] { --cols: 3; grid-template-rows: repeat(4, minmax(48px, 1fr)); }
+  .air-room [data-crowd="few"] > li[data-me] { grid-area: 2 / 2; }
+  .air-room [data-crowd="few"] > :nth-child(3) { grid-area: 4 / 3; }
+  .air-room [data-crowd="few"] > :nth-child(4) { grid-area: 1 / 3; }
+  .air-room [data-crowd="few"] > :nth-child(5) { grid-area: 4 / 1; }
+  .air-room [data-crowd="few"] > :nth-child(6) { grid-area: 3 / 2; }
+  .air-room [data-crowd="few"] > :nth-child(7) { grid-area: 2 / 3; }
+  .air-room [data-crowd="few"] > :nth-child(8) { grid-area: 3 / 1; }
+  .air-room [data-crowd="few"] > :nth-child(9) { grid-area: 1 / 2; }
+  .air-room [data-crowd="few"] > :nth-child(10) { grid-area: 4 / 2; }
+  .air-room [data-crowd="few"] > :nth-child(11) { grid-area: 3 / 3; }
 }
-/* The dots, scattered by place in the list (nothing about a person decides where hers is), their names under them. */
-.air-room { display: grid; align-content: center; min-height: 240px; padding: 26px 18px; background: var(--color-sb-cream); }
-.air-room ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 10px 4px; }
-.air-room li { display: grid; justify-items: center; min-width: 0; }
-.air-room li:nth-child(3n + 2) { translate: 6px 12px; }
-.air-room li:nth-child(4n + 3) { translate: -8px -9px; }
-.air-room li:nth-child(5n + 4) { translate: 4px 7px; }
-.air-room-quiet { text-align: center; font-size: 14px; color: var(--bl-air-muted); }
-.air-room .air-room-more { align-self: center; translate: none; font-size: 13px; color: var(--bl-air-muted); }
-.air-who { display: grid; justify-items: center; align-content: center; gap: 5px; min-width: 44px; max-width: 100%; min-height: 44px; border-radius: 2px; }
-.air-who-dot { box-sizing: border-box; width: 16px; height: 16px; border: 1.5px solid var(--bl-air-navy); border-radius: 50%; background: var(--bl-air-paper); transition: scale var(--twc-press-dur) var(--twc-ease); }
+.air-who { display: grid; justify-items: center; align-content: center; gap: 4px; min-width: 44px; max-width: 100%; min-height: 44px; border-radius: 2px; }
+button.air-who { cursor: pointer; touch-action: manipulation; }
+button.air-who[aria-busy] { cursor: progress; }
+.air-who-dot { box-sizing: border-box; width: 16px; height: 16px; border: 1.5px solid var(--bl-air-navy); border-radius: 50%; background: var(--color-sb-ground); transition: scale var(--twc-press-dur) var(--twc-ease); }
 .air-who-dot[data-on] { background: var(--color-sb-tomato); }
-.air-who-dot[data-me] { box-shadow: 0 0 0 2px var(--color-sb-cream), 0 0 0 3.5px var(--bl-air-navy); }
 .air-who-dot[data-me][data-on] { background: var(--bl-air-navy); }
-@media (hover: hover) { a.air-who:hover .air-who-dot { scale: 1.2; } a.air-who:hover .air-who-n { text-decoration: underline; text-underline-offset: 3px; } }
+@media (hover: hover) { button.air-who:hover .air-who-dot { scale: 1.2; } button.air-who:hover .air-who-n { text-decoration: underline; text-underline-offset: 3px; } }
 .air-who-n { max-width: 100%; overflow: hidden; font: 500 10px/1.4 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; text-overflow: ellipsis; white-space: nowrap; }
 /* The chat: the messages scroll in their own box, the newest at its foot, over the pill and Send. */
-.air-chat { position: relative; display: grid; gap: 14px; padding: 18px; border: 1.5px solid var(--bl-air-navy); border-top: 0; background: var(--bl-air-paper); }
+.air-chat { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px; border: 1.5px solid var(--bl-air-navy); border-top: 0; background: var(--bl-air-paper); }
 .air-chat--closed { border-top: 1.5px solid var(--bl-air-navy); }
 .air-chat--closed p { max-width: 60ch; font-size: 14px; line-height: 1.5; }
-.air-chat-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 32px; }
+.air-chat-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
 .air-chat-log { max-height: min(520px, 60vh); overflow-y: auto; overflow-anchor: none; overscroll-behavior: contain; }
 .air-chat-log > ul { display: grid; gap: 14px; }
 .air-chat-more { margin-bottom: 14px; font-size: 13.5px; }
 .air-chat-none { padding: 8px 0; font-size: 14px; color: var(--bl-air-muted); }
 .air-chat-new { position: absolute; left: 50%; bottom: 76px; translate: -50% 0; background: var(--bl-air-paper); }
-.air-chat-in { display: flex; align-items: flex-end; gap: 8px; }
+.air-chat-in { --color-sb-paper: var(--color-sb-ground); display: flex; align-items: flex-end; gap: 8px; } /* the canvas's pill on the ground's colour, over the white sheet */
 .air-chat-in > .twc-input { flex: 1; min-width: 0; max-height: 160px; overflow-y: auto; }
 .air-chat-in > .twc-input:placeholder-shown { white-space: nowrap; }
-.air-chat-in > .twc-btn { min-height: 44px; }
+.air-chat-in > .twc-btn { font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; } /* the canvas's SEND: button.css takes the capitals off on .app-ground */
 .air-msg { display: flex; align-items: flex-start; gap: 10px; }
-.air-msg-h { display: flex; flex-wrap: wrap; gap: 0 8px; font: 500 11px/1.5 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
-.air-msg-n { color: var(--bl-air-navy); overflow-wrap: anywhere; }
+.air-msg-h { display: flex; flex-wrap: wrap; gap: 0 8px; font: 500 10px/2.175 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
+.air-msg-n { overflow-wrap: anywhere; }
 a.air-msg-n { position: relative; border-radius: 2px; text-underline-offset: 3px; }
 a.air-msg-n::after { content: ""; position: absolute; inset: min(0px, calc(50% - 14px)) 0; }
 a.air-msg-n:hover { text-decoration: underline; }
-.air-msg-b { margin-top: 1px; font-size: 15px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: reduce) { .air-who-dot { transition: none; } a.air-who:hover .air-who-dot { scale: none; } }
+.air-msg-b { font-size: 15px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .air-who-dot { transition: none; } button.air-who:hover .air-who-dot { scale: none; } }
 @media (forced-colors: active) { .air-who-dot[data-on] { forced-color-adjust: none; background: Highlight; } }
 
-/* ---- /feed: a page head, the composer and posts on hairlines (canvas .post), the side column (canvas .side) ---- */
-.air-feed-note { display: flex; align-items: center; gap: 9px; padding-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--bl-air-muted); white-space: nowrap; }
-.air-feed-write { margin-top: 20px; }
-.air-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-sb-tomato); }
+/* ---- /feed: the composer and posts on hairlines (canvas .post), the side column (canvas .side) ---- */
 .air-feed-status { margin-top: 32px; }
-.air-feed-filters { margin: 0 0 18px; }
-.twc-notice + .air-feed-filters { margin-top: 18px; } /* a Guest's locked line stands where the composer would */
+/* The filters, quiet words between the composer and the first post: their 44px row sits in the canvas's 28px gap. */
+.air-feed-filters { margin: -14px 0 6px; }
+.twc-notice + .air-feed-filters { margin-top: 8px; } /* a Guest's locked line stands where the composer would */
+/* The post a shared link opened, over the composer. */
+.air-feed-shared { margin-bottom: var(--twc-space-40); border-bottom: 1px solid var(--bl-air-navy); --color-app-accent: var(--color-sb-ink); --link-size: 14px; --link-weight: 400; }
+.air-feed-shared > .air-empty { margin-bottom: 20px; }
+.air-feed-shared-h { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 12px; }
+.air-feed-shared-h .twc-eyebrow { font: 600 12px/16px var(--font-sans); letter-spacing: 0.16em; color: var(--bl-air-navy); }
 .air-feed-list { display: grid; }
+.air-empty + .air-feed-list:not(:empty) { margin-top: var(--twc-space-28); } /* the weekly question under "Nothing posted yet" */
 .air-feed-end { display: flex; align-items: center; gap: 16px; margin-top: 32px; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bl-air-muted); }
 .air-feed-end::before, .air-feed-end::after { content: ""; flex: 1; border-top: 1px solid var(--bl-air-line); }
 
 
 /* A post: under a hairline ink rule, no box. */
-.air-entry { position: relative; padding: 18px 0 20px; border-top: 1px solid var(--bl-air-navy); }
+.air-entry { position: relative; padding: 18px 0 22px; border-top: 1px solid var(--bl-air-navy); }
+/* Like, Comment and Share are 44px tall around the canvas's 19px line, so the room over and under them is taken off here. */
+.air-entry:has(> .air-entry-act:last-child) { padding-bottom: 9px; }
 .air-entry-h + .air-weekly { margin-top: 12px; }
 .air-entry:focus-visible { outline-offset: 4px; }
 .air-entry-h { display: flex; align-items: center; gap: 12px; }
 .air-entry-who { flex: 1; min-width: 0; }
-.air-entry-name { font: 400 22px/1 var(--font-serif); letter-spacing: -0.01em; }
+.air-entry-name { font: 400 22px/1 var(--font-serif); }
+.air-entry-who > .air-entry-name { display: block; width: fit-content; } /* 22px tall, with when and where straight under it */
 a.air-entry-name { position: relative; border-radius: 2px; text-underline-offset: 3px; }
 /* Her name on /feed and the weekly question: a 44px tap target, as .twc-hit draws it, on its own line (SYE-95) */
 a.air-entry-name::after { content: ""; position: absolute; inset: min(0px, calc(50% - 22px)) 0; }
 a.air-entry-name:hover { text-decoration: underline; }
-.air-entry-meta { margin-top: 4px; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.04em; text-transform: uppercase; color: var(--bl-air-muted); }
-.air-entry-b { padding-top: 12px; font-size: 15px; line-height: 1.55; white-space: pre-line; overflow-wrap: anywhere; }
-.air-entry-media { display: grid; gap: 6px; margin-top: 14px; }
+.air-entry-meta { font: 400 11px/1.55 var(--font-plex); color: var(--bl-air-muted); }
+.air-entry-b { padding-top: 12px; font-size: 15px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.air-entry-media { display: grid; gap: 6px; margin-top: 12px; }
 .air-entry-media a { display: block; min-width: 0; }
 .air-entry-media img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--bl-air-tint); }
 .air-entry-media.is-1 img { aspect-ratio: 16 / 9; }
 .air-entry-media.is-2, .air-entry-media.is-3, .air-entry-media.is-4 { grid-template-columns: 1fr 1fr; }
-.air-entry-media.is-2 img { aspect-ratio: 4 / 5; }
+.air-entry-media.is-2 img { aspect-ratio: 7 / 8; }
 .air-entry-media.is-3 > a:first-child { grid-column: 1 / -1; }
 .air-entry-media.is-3 > a:first-child img { aspect-ratio: 16 / 9; }
-.air-entry-loved { padding-top: 12px; font-size: 13px; color: var(--bl-air-muted); }
-.air-entry-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin-top: 10px; }
-/* Like and Comment are ActButtons (src/ui/act.css). A failed love or delete says so under the post. */
+.air-entry-act { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin: 0 -2px; }
+/* Who liked it, at the quiet end of that line. */
+.air-entry-loved { margin-left: auto; padding: 4px 2px; font-size: 12px; color: var(--bl-air-muted); }
+/* Like, Comment and Share are ActButtons (src/ui/act.css). A failed love or delete says so under the post. */
 .air-entry-alert { margin-top: 10px; }
 /* A photo that didn't come: a stone tile with the picture mark, the same shape as the photo would have been. */
 .air-entry-gone { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; background: var(--ui-tint); color: var(--color-sb-muted); }
 .air-entry-media.is-1 .air-entry-gone, .air-entry-media.is-3 > a:first-child .air-entry-gone { aspect-ratio: 16 / 9; }
-.air-entry-media.is-2 .air-entry-gone { aspect-ratio: 4 / 5; }
+.air-entry-media.is-2 .air-entry-gone { aspect-ratio: 7 / 8; }
 .air-entry-gone svg { width: 24px; height: 24px; }
 
 /* Replies: a stone sub-panel under the post, then a pill field and a round send button (canvas .chatin). */
-.air-thread { display: grid; justify-items: start; gap: 12px; margin-top: 12px; padding: 14px; background: var(--bl-air-tint); }
+.air-thread { display: grid; justify-items: start; gap: 12px; margin-top: 2px; padding: 14px; background: var(--bl-air-tint); }
 .air-thread > ul, .air-reply-in { justify-self: stretch; }
 .air-thread-more { font-size: 13.5px; }
 .air-reply { display: flex; align-items: flex-start; gap: 10px; }
@@ -424,16 +496,20 @@ a.air-entry-name:hover { text-decoration: underline; }
 .air-reply-in { display: flex; align-items: center; gap: 8px; }
 .air-reply-in .twc-input { flex: 1; min-width: 0; }
 
-/* The composer (canvas #composer): a label, a square field (the library's Textarea, shorter), then Photo, the kinds and
-   Post on one line. Its label is the canvas's eyebrow, set through the field's label variables. */
+/* The composer (canvas #composer): a label, a square field (the library's Textarea, shorter), the error's own line, then
+   Photo and the kinds as underlined ink words and the small POST pill at the end. The label is the canvas's eyebrow and the
+   words its .link, each set through the variables its component reads. */
 .air-compose { display: grid; gap: 10px; margin-bottom: var(--twc-space-28);
-  --field-label: 600 12px/16px var(--font-sans); --field-label-track: 0.16em; --field-label-ink: var(--color-sb-ink); --field-gap: 10px; }
+  --field-label: 600 12px/16px var(--font-sans); --field-label-track: 0.16em; --field-label-ink: var(--color-sb-ink); --field-gap: 10px;
+  --color-app-accent: var(--color-sb-ink); --link-size: 13px; }
 .air-compose textarea.twc-input { min-height: 90px; }
+.air-compose-err { --field-gap: 6px; min-height: 25px; margin-top: -10px; }
 .air-compose-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 4px; }
 .air-compose-photos li { position: relative; display: grid; gap: 6px; animation: ui-arrive var(--ui-dur) var(--ui-ease); }
 .air-compose-photos .ui-img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--ui-tint); }
 .air-compose-x { position: absolute; top: 6px; right: 6px; }
 .air-compose-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 13px; }
+.air-kinds { display: flex; gap: 14px; }
 .air-compose-post { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 @media (prefers-reduced-motion: reduce) { .air-compose-photos li { animation: none; } }
 
@@ -450,27 +526,28 @@ a.air-entry-name:hover { text-decoration: underline; }
 .air-feed-pass-tally dt { font: 500 10.5px var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; }
 
 /* The side column (canvas .side): small heads, lists on stone rules. */
-.air-feed-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 12px; padding-top: 10px; border-top: 1px solid var(--bl-air-navy); }
-.air-feed-h h2 { font: 400 24px/1 var(--font-serif); letter-spacing: -0.01em; }
-.air-sheet--pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; max-width: 320px; }
-.air-sheet--pair .ui-stamp__foot strong { font-size: 18px; }
+.air-feed-side { --color-app-accent: var(--color-sb-ink); --link-size: 14px; --link-weight: 400; } /* its links are the canvas's: ink, underlined */
+.air-feed-go { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; }
 /* The side column's lists: Coming up as the canvas's evList (a big serif day, a serif title, time and place), and
    neighbors to meet as rows with a round avatar. */
-.air-evlist li { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--bl-air-navy); }
-.air-evlist li:first-child { border-top: 1px solid var(--bl-air-navy); }
+.air-evlist li { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 12px 0; border: 0; border-top: 1px solid var(--bl-air-navy); }
 .air-evlist b { font: 400 30px/1 var(--font-serif); }
-.air-evlist-n { font: 400 20px/1.05 var(--font-serif); }
-.air-card .air-evlist-m { margin-top: 2px; font-size: 12px; color: var(--bl-air-muted); }
+.air-card .air-evlist-n { font: 400 20px/1.1 var(--font-serif); }
+.air-card .air-evlist-m { font-size: 12px; color: var(--bl-air-muted); }
 .air-evlist li { font-size: 14px; }
 /* Her channels in the rooms, and the Business panel (canvas .field-c on cobalt, paper text). */
 .air-card--side .air-feed-chans li { padding: 0; }
-.air-feed-chans a { display: flex; align-items: center; min-height: 44px; font-size: 14px; text-underline-offset: 4px; }
+.air-feed-chans a { display: flex; align-items: center; min-height: 34px; font-size: 14px; text-underline-offset: 4px; }
 .air-feed-chans a:hover { text-decoration: underline; }
-.air-feed-up { --ui-focus: var(--color-sb-paper); padding: var(--twc-space-24); background: var(--color-sb-cobalt); color: var(--color-sb-paper); }
-.air-feed-up h2 { font: 400 34px/0.98 var(--font-serif); letter-spacing: -0.02em; }
+.air-feed-up { display: flex; flex-direction: column; padding: var(--twc-space-30); }
+.air-feed-up h2 { font: 400 34px/0.95 var(--font-serif); letter-spacing: -0.02em; }
 .air-feed-up h2 i { font-style: italic; }
-.air-feed-up p { margin: 10px 0 16px; font-size: 14px; line-height: 1.5; }
-.air-feed-why { margin-top: 14px; font-size: 13px; line-height: 1.5; color: var(--bl-air-muted); }
+.air-feed-up p { margin: 10px 0 16px; font-size: 14px; line-height: 1.45; }
+.air-feed-up .twc-btn { justify-content: flex-start; }
+.air-feed-why { display: grid; gap: 8px; font-size: 13px; line-height: 1.5; color: var(--bl-air-muted); }
+.air-feed-why .air-feed-go { margin-top: 0; }
+/* Beside the feed the side column is for a pointer, as tight as the canvas's; under it, for a finger: 44px rows. */
+@media (max-width: 1100px) { .air-feed-chans a { min-height: 44px; } .air-feed-go { gap: 0 18px; margin-top: 0; } .air-feed-go > a { display: inline-flex; align-items: center; min-height: 44px; } }
 
 
 /* ---- The member card ("View directory card"): the canvas's profile dialog (.dprof): her colour, a 1.5px ink edge and a
@@ -491,66 +568,125 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-like-dots { display: none; }
   .twc-spark { display: none; }
 }
-/* ---- /directory: the canvas's directory() — search, constellation select and neighborhood pills over the Lexicon
-   grid, the constellation map beside it (sticky from 901px; below it on anything narrower, so the people come first), and the dialog a star opens her card in (`CardDialog`). ---- */
+/* ---- /directory: the canvas's directory() as the Claude version draws it (owner's request, 2026-12-18): search, selects
+   and industry pills over the people (.dcard), the constellation map beside them (sticky from 901px, above them on
+   anything narrower), and the profile dialog (.dprof). ---- */
 .dir-cols { display: grid; gap: var(--twc-space-40); align-items: start; }
 @media (min-width: 901px) { .dir-cols { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); } }
+@media (max-width: 900px) { .dir-cols > .dmap-wrap { order: -1; } }
 .dir-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: var(--twc-space-24); }
-.dir-search { flex: 0 1 340px; min-width: 220px; }
-/* The constellation's name beside its select, on one line until a phone stacks them. */
-.dir-hood { flex: 0 0 auto; flex-direction: row; align-items: center; }
-.dir-skel { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 24px; }
-.dir-count { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bl-air-muted); }
-.dir-pager { margin-top: var(--twc-space-40); padding-top: 16px; border-top: 1px solid var(--bl-air-navy); font-weight: 600; }
-.dir-pager-n { display: none; }
-.dir-tomap { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 44px; min-height: 44px; color: var(--bl-air-navy); }
-@media (min-width: 901px) { .dir-tomap { display: none; } }
+.dir-search { flex: 1 1 290px; min-width: 220px; max-width: 340px; }
+/* Set widths, so a longer name chosen never moves the row. */
+.dir-con { flex: none; width: 200px; }
+.dir-hood { flex: none; width: 176px; }
+.dir-people, .dir-skel { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: var(--twc-space-30) var(--twc-space-24); }
+.dir-pills-wait { flex: 1 0 100%; height: 32px; } /* the industry pills' row, while the members load */
+.dir-people { margin: 0; padding: 0; list-style: none; }
+.dir-more { margin: var(--twc-space-40) 0 var(--twc-space-16); }
 
+.dcard { position: relative; display: flex; flex-direction: column; align-items: flex-start; }
+.dcard-ph { width: 100%; aspect-ratio: 4 / 5; margin: 0 0 12px; overflow: hidden; background: var(--color-sb-grey); }
+.dcard-ph > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dcard-mono { display: grid; place-items: center; width: 100%; height: 100%; background: var(--color-sb-lime); color: var(--color-sb-ink); font: 400 56px var(--font-serif); }
+.dcard-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.dcard > .dcard-badges { position: absolute; top: 10px; left: 10px; right: 10px; pointer-events: none; }
+/* The home card's Founding badge, in this row rather than pinned to the photo (canvas `.b-founding`). */
+.dcard-badges .twc-pf-card__badge { position: static; max-width: none; gap: 6px; padding: 4px 10px 4px 5px; border-radius: 4px var(--twc-radius-pill) var(--twc-radius-pill) 4px; white-space: nowrap; }
+.dcard-badges .twc-pf-card__badge svg { width: 22px; }
+.dbadge { padding: 5px 9px 4px; border: 1px solid var(--color-sb-ink); border-radius: var(--twc-radius-pill); background: var(--color-sb-paper); color: var(--color-sb-ink); font: 500 10.5px/1 var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.dbadge.is-founder { background: var(--color-sb-band-lime); }
+.dbadge.is-featured { background: var(--color-sb-butter); }
+.dcard h2 { margin: 0 0 6px; font: 400 24px/1.05 var(--font-serif); overflow-wrap: anywhere; }
+.dcard-job { margin: 0; font: 600 13.5px/1.3 var(--font-sans); color: var(--color-sb-ink); overflow-wrap: anywhere; }
+.dcard-job > span { display: block; font-weight: 400; color: var(--color-sb-muted); }
+.dcard-where { margin: 6px 0 0; font: 400 12px/1.3 var(--font-sans); color: var(--color-sb-muted); }
+.dcard-line { display: -webkit-box; margin: 10px 0 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; font: 400 13.5px/1.4 var(--font-sans); overflow-wrap: anywhere; }
+.dcard-view.dcard-view { position: static; margin-top: 12px; padding: 0 0 3px; border-bottom: 1.5px solid var(--color-sb-ink); font: 500 13px/1 var(--font-sans); text-decoration: none; }
+.dcard-view::before { content: ""; position: absolute; inset: 0 0 auto; aspect-ratio: 4 / 5; } /* her portrait opens it too */
+.dcard-view::after { position: absolute; inset: auto 0 -14px; height: 44px; } /* a finger's target, at the card's foot */
+.dcard:has(> .dcard-view:focus-visible) > .dcard-ph { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+.dcard-ph > img, .dcard-view > span { transition: scale 0.5s cubic-bezier(0.22, 1, 0.36, 1), translate 0.2s; }
+.dcard-view > span { display: inline-block; }
+@media (hover: hover) { .dcard:has(> .dcard-view:hover) > .dcard-ph > img { scale: 1.04; } .dcard-view:hover > span { translate: 3px; } }
+.dcard-more-ph { display: grid; place-items: center; box-sizing: border-box; border: 1.5px dashed var(--color-sb-ink); background: transparent; font: 300 64px/1 var(--font-sans); }
+@media (max-width: 700px) {
+  .dir-people, .dir-skel { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--twc-space-24) 14px; }
+  .dcard h2 { font-size: 20px; }
+  /* Smaller badges, so the longest fits a card of a 360px screen. */
+  .dcard > .dcard-badges { top: 8px; left: 8px; right: 8px; gap: 5px; }
+  .dcard > .dcard-badges > .dbadge { padding: 4px 7px 3px; font-size: 9.5px; letter-spacing: 0.05em; }
+  .dcard > .dcard-badges > .twc-pf-card__badge { gap: 5px; padding: 3px 8px 3px 4px; font-size: 9px; letter-spacing: 0.05em; }
+  .dcard > .dcard-badges > .twc-pf-card__badge svg { width: 18px; }
+}
+@media (max-width: 340px) { .dir-people, .dir-skel { grid-template-columns: minmax(0, 1fr); } }
 
-/* The map (canvas .twc-map.dmap-wrap): a framed sheet on the hard ink shadow; every colour is a class. */
-.dmap-wrap { margin: 0; padding: 10px; border: 1.5px solid var(--bl-air-navy); background: #fbf8ef; box-shadow: 6px 6px 0 var(--bl-air-navy); }
+.dprof { position: relative; display: grid; grid-template-columns: 1.1fr 1fr; gap: var(--twc-space-30); box-sizing: border-box; width: min(860px, 100%); padding: var(--twc-space-30); border: 1.5px solid var(--color-sb-ink); background: var(--color-sb-paper); color: var(--color-sb-ink); box-shadow: 8px 8px 0 var(--color-sb-ink); }
+.dprof-media { display: grid; gap: 10px; align-content: start; }
+.dprof-media--two { grid-template-columns: 1fr 1fr; }
+.dprof .dcard-ph { margin: 0; }
+.dprof-work { display: grid; place-items: center; box-sizing: border-box; border: 1px dashed var(--color-sb-ink); background: transparent; }
+.dcard-ph.dprof-work > img { object-fit: contain; padding: 12px; box-sizing: border-box; }
+.dprof-txt { min-width: 0; }
+.dprof-txt > .dcard-badges { margin: 0 44px 8px 0; }
+.dprof-txt h2 { margin: 4px 36px 10px 0; font: 400 40px/1 var(--font-serif); overflow-wrap: anywhere; }
+.dprof-stickers.dprof-stickers { flex-flow: row wrap; align-items: flex-start; margin-top: 14px; }
+.dprof-line { margin: 16px 0 0; font: 400 17px/1.45 var(--font-serif); overflow-wrap: anywhere; }
+.dprof-now { margin: 14px 0 0; font: 400 13.5px/1.4 var(--font-sans); overflow-wrap: anywhere; }
+.dprof-now > span { color: var(--color-sb-muted); }
+.dprof-ind { margin-top: 16px; font: 400 13px/1.45 var(--font-sans); }
+.dprof-ind dt { margin-bottom: 4px; font: 500 10.5px/1 var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; color: var(--color-sb-muted); }
+.dprof-ind dd { margin: 0; overflow-wrap: anywhere; }
+.dprof-links { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 18px 0 0; font: 500 13px var(--font-sans); }
+.dprof-links a { text-decoration: underline; text-underline-offset: 3px; }
+.dprof-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.dprof-x { position: absolute; top: 4px; right: 6px; display: grid; place-items: center; width: 44px; height: 44px; font: 300 30px/1 var(--font-sans); }
+.dprof-x:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -4px; }
+@media (max-width: 700px) {
+  .dprof { grid-template-columns: minmax(0, 1fr); padding: 50px 20px var(--twc-space-30); } /* the close mark's row above the portrait */
+  .dprof-txt h2 { font-size: 32px; }
+}
+
+/* The map (canvas .twc-map.dmap-wrap, its calmer colours): a framed white sheet on the hard ink shadow; every colour is a class. */
+.dmap-wrap { margin: 0; padding: 10px; border: 1.5px solid var(--bl-air-navy); background: var(--color-sb-paper); box-shadow: 6px 6px 0 var(--bl-air-navy); }
 @media (min-width: 901px) { .dmap-wrap { position: sticky; top: calc(var(--twc-header-h) + 17px); } }
 .dmap-box { position: relative; border: 1.5px solid var(--bl-air-navy); }
 .dmap { display: block; width: 100%; height: auto; aspect-ratio: 600 / 736; }
-.mwater { fill: #3fb3aa; }
-.mland { fill: #f4efe2; stroke: #1f7f78; stroke-width: 1.4px; vector-effect: non-scaling-stroke; paint-order: stroke; }
-.mnj { fill: #e9e4d6; }
-.mpark { stroke: #3f8f4a; stroke-width: 0.6px; vector-effect: non-scaling-stroke; }
-.mpark-fill { fill: #8fd08f; } .mpark-x { stroke: #3f8f4a; }
+.mwater { fill: #c3dfea; }
+.mland { fill: #faf8f2; }
+.mnj { fill: #f1eee6; }
+.mpark { fill: #d5ead0; }
 .mcon { cursor: pointer; }
-.mz { stroke: rgb(21 20 20 / 0.55); stroke-width: 0.6px; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
-.mo { fill: none; stroke: var(--bl-air-navy); stroke-width: 1.6px; vector-effect: non-scaling-stroke; }
-.mcon:hover .mz { filter: brightness(1.07) saturate(1.2); }
+.mz { fill-opacity: 0.8; stroke: #fff; stroke-width: 0.9px; vector-effect: non-scaling-stroke; transition: opacity 0.2s; }
+.mo { fill: none; stroke: var(--bl-air-navy); stroke-width: 1.3px; vector-effect: non-scaling-stroke; }
+.mcon:hover .mz, .mcon.is-on .mz { fill-opacity: 1; }
 .mcon.is-on .mo { stroke-width: 2.6px; }
+.mcon.is-off .mz { opacity: 0.35; }
 .mz-fill--nb { fill: var(--color-sb-band-lime); } .mz-fill--wq { fill: var(--color-sb-band-purple); } .mz-fill--sb { fill: var(--color-sb-sky); }
 .mz-fill--uptown { fill: var(--color-sb-band-butter); } .mz-fill--downtown { fill: var(--color-sb-band-red); }
-.mz-hatch--nb { fill: #2f9e45; opacity: 0.55; } .mz-hatch--wq { fill: #6e4fc0; opacity: 0.55; } .mz-hatch--sb { fill: #1f6fb0; opacity: 0.55; }
-.mz-hatch--uptown { fill: #c9a21a; opacity: 0.55; } .mz-hatch--downtown { fill: #a8201b; opacity: 0.55; }
 .mstreets { pointer-events: none; }
 .mstreets path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
-.ms-minor { stroke: rgb(21 20 20 / 0.22); stroke-width: 0.45px; }
-.ms-ave { stroke: rgb(21 20 20 / 0.42); stroke-width: 0.8px; }
-.ms-hwy-c { stroke: #3a3a3a; stroke-width: 3.4px; }
-.ms-hwy { stroke: #fbf8ef; stroke-width: 1.6px; }
-.ms-br { stroke: #3a3a3a; stroke-width: 2.4px; }
-.mroute { fill: none; stroke: #c2187a; stroke-linecap: round; pointer-events: none; opacity: 0.9; }
-.mhub { fill: none; stroke: #f2c418; paint-order: stroke; }
+.ms-ave { stroke: rgb(21 20 20 / 0.09); stroke-width: 0.6px; }
+.ms-hwy-c { stroke: rgb(21 20 20 / 0.14); stroke-width: 2.2px; }
+.ms-hwy { stroke: #faf8f2; stroke-width: 1px; }
+.ms-br { stroke: rgb(21 20 20 / 0.3); stroke-width: 1.4px; }
+.mhub { fill: #fff; stroke: var(--bl-air-navy); paint-order: stroke; }
 .mhubs, .mlabs { pointer-events: none; }
-.mhubs .mhub { filter: drop-shadow(0 0 0.6px #151414); }
 .mnlab { font-family: var(--font-sans); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; text-anchor: middle; dominant-baseline: middle; fill: var(--bl-air-navy); stroke: #fbf8ef; paint-order: stroke; stroke-linejoin: round; }
 .mcall { cursor: pointer; }
-.mbox { fill: #fbf8ef; stroke: var(--bl-air-navy); stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
+.mbox { fill: #fff; stroke: var(--bl-air-navy); stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
 .mnum { stroke: var(--bl-air-navy); stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
-.mlead { fill: none; stroke: var(--bl-air-navy); stroke-width: 1.2px; vector-effect: non-scaling-stroke; }
+.mlead { fill: none; stroke: var(--bl-air-navy); stroke-width: 1.2px; stroke-dasharray: 2 3; opacity: 0.55; vector-effect: non-scaling-stroke; }
 .mcn { font: 800 17px var(--font-sans); text-anchor: middle; dominant-baseline: middle; fill: var(--bl-air-navy); }
 .mct { font: 800 12.5px var(--font-sans); letter-spacing: 0.04em; text-transform: uppercase; fill: var(--bl-air-navy); }
 .mct--sm { font-size: 11px; }
 .mcs { font: 500 10.5px var(--font-sans); fill: var(--bl-air-muted); }
-.mcall:hover .mbox { fill: #fff; stroke-width: 2.6px; }
+.mcall:hover .mbox { stroke-width: 2.6px; }
 .mnorth path { fill: var(--bl-air-navy); } .mnorth text { font: 800 11px var(--font-sans); text-anchor: middle; fill: var(--bl-air-navy); }
 .mk { cursor: pointer; }
 .mk-hit { fill: transparent; }
-.mstar { fill: var(--bl-air-navy); stroke: #fbf8ef; transition: fill 0.2s; }
+.mstar { fill: var(--bl-air-navy); stroke: #fff; transition: fill 0.2s; }
+.mpin { fill: var(--color-sb-tomato); stroke: var(--bl-air-navy); }
+.mpin-eye { fill: #fff; }
 .mk:hover .mstar { stroke: var(--bl-air-navy); }
 .mk--nb:hover .mstar { fill: var(--color-sb-band-lime); } .mk--wq:hover .mstar { fill: var(--color-sb-band-purple); }
 .mk--sb:hover .mstar { fill: var(--color-sb-sky); } .mk--uptown:hover .mstar { fill: var(--color-sb-band-butter); }
@@ -563,14 +699,17 @@ a.air-entry-name:hover { text-decoration: underline; }
 .dmap-lgd span { display: inline-flex; align-items: center; gap: 6px; }
 .dmap-lgd svg { flex: none; width: auto; height: 15px; }
 .dmap-wrap figcaption p { font: 400 11.5px/1.45 var(--font-sans); color: var(--bl-air-muted); }
-@media (prefers-reduced-motion: reduce) { .mstar { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .mstar, .mz, .dcard-ph > img, .dcard-view > span { transition: none; } .dcard-ph.dcard-ph > img, .dcard-view.dcard-view > span { scale: none; translate: none; } }
 
-/* /calendar: the canvas's calendar() — the public month grid on the page's ground, serif day numbers, and the
-   grid's own month line kept small (the page head names the month). */
+/* /calendar: the canvas's calendar() — the month grid on the page's ground (its page head names the month). */
 .air-cal .twc-cal th, .air-cal .twc-cal td { background: var(--color-sb-ground); }
 .air-cal .twc-cal td.is-outside { background: var(--color-sb-cream); }
-.air-cal .twc-cal__num { font: 400 22px/1 var(--font-serif); }
-.air-cal .twc-cal-title { font: 400 24px/1.05 var(--font-serif); letter-spacing: -0.01em; }
+/* Room for the program while its month loads: the ink band's own height (twc-home.css: the cards, 36px over, 56px under). */
+.air-cal-wait { min-height: 632px; padding: 36px var(--twc-gut); }
+@media (max-width: 600px) { .air-cal-wait { min-height: 572px; } }
+/* What an event is to her, over its flyer. */
+.twc-evc__ph { position: relative; }
+.twc-evc__tags { position: absolute; inset: 8px 8px auto; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
 
 /* Phones: the small pills, the filters and the text buttons are 44px-tall tap targets too, as the header's links are */
 @media (max-width: 640px) {
@@ -578,16 +717,12 @@ a.air-entry-name:hover { text-decoration: underline; }
   /* TWCN-21 (MEM-5): the bell's Mark all read, the Directory card's Add business logo (the composer's Photo is file.css's). */
   .air-bell-head button, label.air-link { display: inline-flex; align-items: center; min-height: 44px; }
 
-  /* /feed's head: Write an article and the week's count on one line. */
+  /* /rooms' head: its title and its count are one column. */
   .air .air-feed-phd { grid-template-columns: auto minmax(0, 1fr); gap: 0 16px; align-items: center; }
   .air-feed-phd > div { display: contents; }
   .air-feed-phd > div > * { grid-column: 1 / -1; }
-  .air-feed-phd > div > .air-feed-write { grid-column: 1; }
-  .air-feed-note { justify-self: end; margin-top: 20px; padding-bottom: 0; }
-  /* A post's head: her name, the flag and the trash on the first line; below, her work, then where and when, each on
+  /* A post's head: her name, the flag and the trash on the first line; below, when and where, then her work, each on
      its own line and as wide as the post (the flag used to squeeze them into a column). */
-  .air-entry { padding: 18px 0 8px; }
-  .air-entry:not(:has(> .air-entry-act)) { padding-bottom: 20px; } /* the weekly question: no 44px row to end on */
   .air-entry-h { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: start; gap: 0; }
   .air-entry-h > .ui-avatar { grid-row: 1 / span 2; margin-right: 12px; }
   .air-entry-h > .twc-flag { margin-left: 12px; }
@@ -597,32 +732,29 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-entry-work, .air-reply-meta, .air-answer-meta { display: block; }
   .air-entry-work > .air-sep, .air-answer-meta > .air-sep { display: none; }
   .air-reply-meta { margin: 3px 0 0; }
+  .air-entry-loved { flex: 1 0 100%; padding: 0 2px 12px; }
   .air-entry-b, .air-entry-loved, .air-reply-b { text-wrap: pretty; }
   .air-entry li .air-entry-b { padding-top: 4px; }
-  .air-entry-act { margin-top: 2px; }
-  .air-thread { margin: 4px 0 12px; }
   /* A post's, a reply's and a weekly answer's 44px trash button: its icon on the post's edge and its circle in the space
      around it. Only there: a row of plain icon buttons elsewhere (mail's toolbar) would overlap its neighbour's reach. */
   .air-entry .air-icon-btn--sm { width: 44px; height: 44px; margin: -11px -14px -11px 0; }
-  /* The composer: Photo and the kinds spread over one line, Post under them; a photo is a row, its description beside it. */
-  .air-compose-foot { gap: 8px 12px; }
-  .air-kinds { flex: 1; flex-wrap: nowrap; justify-content: space-evenly; gap: 0; }
-  .air-compose-post { flex: 1 0 100%; }
-  .air-compose-post > .twc-btn { flex: 1; }
+  /* The composer keeps the canvas's one line: each word is 44px square to a finger. A picked photo is a row, its
+     description beside it. */
+  .air-compose-foot { gap: 0 6px; margin-top: -5px; }
+  .air-kinds { gap: 6px; }
+  .air-compose-foot .air-link { min-width: 44px; }
+  .air-kinds > .air-link { justify-content: center; }
   .air-compose-photos { grid-template-columns: minmax(0, 1fr); }
   .air-compose-photos li { grid-template-columns: 72px minmax(0, 1fr); align-items: center; gap: 10px; }
   .air-compose-x { top: 4px; right: auto; left: 40px; }
 
-  /* /account's head: the portrait keeps its place on the cover, and the words under it line up with the page. The facts
-     are two across, an odd one out (her neighborhood, the longest) on a line of its own, and a long one wraps. */
+  /* /account's head: the portrait keeps its place on the cover, and the words under it line up with the page, her
+     flags on a row of their own. */
   .air-grid { gap: 32px; }
   .air-grid p, .air-cell dd, .air-notify-txt { text-wrap: pretty; }
   .air-phead { padding: 0; }
   .air-phead-av { margin-left: 8px; }
-  .air-phead-tags { gap: 10px; padding-bottom: 0; }
-  .air-addr { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
-  .air-addr > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
-  .air-addr dd { white-space: normal; overflow-wrap: anywhere; }
+  .air-phead-tags { flex-basis: 100%; gap: 10px; padding-bottom: 0; }
 
   /* The map: a smaller note over her pin, so the streets show on both sides, and the controls in one row under it. */
   .air-map { height: 400px; }
@@ -643,16 +775,12 @@ a.air-entry-name:hover { text-decoration: underline; }
   .air-cell--wide > dd { flex-wrap: nowrap; }
   .air-cell--wide > dd:has([role="alert"]) { flex-wrap: wrap; }
 
-  /* /directory's filters, short enough that the first card shows under them: the search and the constellation the full
-     width, then the neighborhoods in one sliding row out to the screen's edges, fading where there is more. */
-  .dir-bar { display: grid; gap: 12px; margin-bottom: 10px; }
-  .dir-search { min-width: 0; }
-  .dir-hood { flex-direction: column; align-items: stretch; }
-  .dir-count { margin-bottom: 0; }
-  /* Its arrows at each end of the row it pages, what the page holds between them */
-  .dir-pager { justify-content: space-between; margin-top: 4px; text-align: center; }
-  .dir-pager p { display: grid; gap: 2px; }
-  .dir-pager-n { display: block; font: 500 11px var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; color: var(--bl-air-muted); }
+  /* /directory's filters: the search the full width, the two selects beside each other, the industries in one sliding row
+     out to the screen's edges, fading where there is more. */
+  .dir-bar { gap: 12px 10px; }
+  .dir-search { flex-basis: 100%; min-width: 0; max-width: none; }
+  .dir-pills-wait { height: 52px; }
+  .dir-con, .dir-hood { flex: 1 1 200px; width: auto; min-width: 0; } /* side by side where both names fit on one line */
   .dmap-wrap figcaption p { font-size: 13px; }
 }
 }

@@ -2,10 +2,11 @@
 // instead; nothing here may import from it.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcSet } from "@/index";
 import { viewerQuery } from "@/features/members/queries";
 import { previewOn } from "@/app/site-preview";
+import { showInRow } from "./show-in-row";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { INSTAGRAM } from "@/app/social";
 import { ButtonAnchor, ButtonLink, Icon, Img, NavAnchor, NavLink, SkipLink } from "@/ui";
@@ -29,9 +30,8 @@ export function AppPage({ children, className, trail = true }: { children: React
   );
 }
 
-/** `wide`: shown only on wider screens; on a phone the link is still in the footer, so the header stays short.
- *  `members`: shown only to approved members and admins. */
-export type SiteLink = { label: string; to: "/constellations" | "/directory" | "/events" | "/leadership" | "/membership" | "/partnerships" | "/about" | "/faq" | "/fellowship" | "/contact"; wide?: boolean; members?: boolean };
+/** `members`: shown only to approved members and admins. */
+export type SiteLink = { label: string; to: "/constellations" | "/directory" | "/events" | "/leadership" | "/membership" | "/partnerships" | "/about" | "/faq" | "/fellowship" | "/contact"; members?: boolean };
 
 // The canvas's visitor nav, in its order, but Directory is for members and admins (owner's decision, 2026-12-01). Hiding
 // the link is only words: the server decides who reads a member.
@@ -39,9 +39,9 @@ const NAV: SiteLink[] = [
   { label: "Constellations", to: "/constellations" },
   { label: "Directory", to: "/directory", members: true },
   { label: "Events", to: "/events" },
-  { label: "Leadership", to: "/leadership", wide: true },
+  { label: "Leadership", to: "/leadership" },
   { label: "Membership", to: "/membership" },
-  { label: "Partner", to: "/partnerships", wide: true },
+  { label: "Partner", to: "/partnerships" },
 ];
 
 /** The boxed club lockup (stars over the name), drawn as an image; its text is the link's. Past the page's first section
@@ -109,18 +109,6 @@ function useCompactHeader(ref: React.RefObject<HTMLElement | null>) {
   return compact;
 }
 
-/** The widest the link row's edge fade gets (`.twc-nav` in twc.css). */
-const NAV_FADE = 44;
-
-/** Scrolls the link row until `link` is in view, clear of the fades; the last one (the pill) by going to the row's end. The member header's row (AirShell) is the same one. */
-export function showInRow(nav: HTMLElement, link: Element) {
-  if (nav.scrollWidth <= nav.clientWidth) return;
-  const a = link.getBoundingClientRect(), row = nav.getBoundingClientRect();
-  if (!a.width) return; // a link left to the footer on a phone
-  if (link === nav.lastElementChild) nav.scrollLeft = nav.scrollWidth;
-  else if (a.left < row.left + (nav.scrollLeft > 0 ? NAV_FADE : 0) || a.right > row.right - NAV_FADE) nav.scrollLeft += a.left + a.width / 2 - (row.left + row.width / 2);
-}
-
 /** Where the link row scrolls (1100px and below), it opens with the current page's link in view, clear of the fades. The
  *  Join and Account pills are left out: nothing marks them as the current page. `links` re-runs it when the links change. */
 function useCurrentLinkInView(ref: React.RefObject<HTMLElement | null>, links: string) {
@@ -134,7 +122,8 @@ function useCurrentLinkInView(ref: React.RefObject<HTMLElement | null>, links: s
 }
 
 /** The site header, the canvas's `.twc-header` (Programme): the club lockup, then Constellations · Directory (members and
- *  admins only) · Events · Leadership · Membership · Partner in Instrument Serif, Log in and the small ink Join pill. Sticky
+ *  admins only) · Events · Leadership · Membership · Partner, Log in and the small ink Join pill, all in Archivo as the Claude
+ *  export sets them (owner's request, 2026-12-19). Sticky
  *  on every width (owner's decision, 2026-12-13); once the page's first section has scrolled under it, it shrinks: the
  *  three-star mark instead of the lockup, and above 1100px smaller links and pill (owner's request, 2026-11-30). At 1100px
  *  and below it is one row whose links scroll sideways (no menu button). */
@@ -154,6 +143,8 @@ function SiteNav({ plain }: { plain: boolean }) {
   // A plain nav never asks who is looking (the PIN may leave that function shut); it uses an answer already in hand.
   const query = useQuery({ ...viewerQuery, staleTime: 60_000, enabled: !plain }).data;
   const viewer = hydrated ? query : undefined;
+  // A plain link marks the page itself; the router marks its own.
+  const here = useLocation().pathname;
   const signedIn = viewer?.signedIn === true;
   const member = viewer?.member === true || viewer?.admin === true;
   const ref = React.useRef<HTMLElement>(null);
@@ -170,13 +161,12 @@ function SiteNav({ plain }: { plain: boolean }) {
         : <Link to="/" activeOptions={{ exact: true }} className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></Link>}
       {/* Tab leaves a link that is partly in view where it is, so the row brings it out from under the fade itself. */}
       <nav ref={nav} aria-label="Main" className="twc-nav" onFocus={(e) => { if (e.target.matches(":focus-visible")) showInRow(e.currentTarget, e.target); }}>
-        {NAV.filter((l) => !l.members || member).map((l) => {
-          const className = l.wide ? "twc-nav__wide" : undefined;
-          return plain ? <NavAnchor key={l.to} href={l.to} className={className}>{l.label}</NavAnchor> : <NavLink key={l.to} to={l.to} className={className}>{l.label}</NavLink>;
-        })}
+        {NAV.filter((l) => !l.members || member).map((l) => (plain
+          ? <NavAnchor key={l.to} href={l.to} aria-current={here === l.to ? "page" : undefined}>{l.label}</NavAnchor>
+          : <NavLink key={l.to} to={l.to}>{l.label}</NavLink>))}
         {signedIn
           ? (plain ? <ButtonAnchor href="/account" size="caps">Account</ButtonAnchor> : <ButtonLink to="/account" size="caps">Account</ButtonLink>)
-          : <>{plain ? <NavAnchor href="/auth">Log in</NavAnchor> : <NavLink to="/auth">Log in</NavLink>}<JoinButton size="caps" arrow={false}>Join the Collective</JoinButton></>}
+          : <>{plain ? <NavAnchor href="/auth" aria-current={here === "/auth" ? "page" : undefined}>Log in</NavAnchor> : <NavLink to="/auth">Log in</NavLink>}<JoinButton size="caps" arrow={false}>Join</JoinButton></>}
       </nav>
     </header>
   );

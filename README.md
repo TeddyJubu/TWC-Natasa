@@ -615,7 +615,7 @@ unlisted, deleted or with no `email`, she is off every chart, card and strip, an
 taken; nothing in the file needs editing when she leaves. While `SITE_PIN` is on, an entry with no `email` at all shows
 too (owner, 2026-12-19), unless an account in the same name is not approved and listed: add the `email` once she has an
 account, so the entry follows it, and take the entry out if she asks to be removed. The email itself never leaves the server. Her `line` shows on
-her card, and a member whose tier reads the directory also gets a "View profile" link there. It is
+her card, and on `/directory` (members only) her `line`, `industry` and `founder` too, for an entry with her `email`, and a member whose tier reads the directory also gets a "View profile" link there. It is
 member data, so it is **never committed** (this repository is public) and never under `public/` or `src/`: on the
 VPS it lives beside the database, and its photos are served only by `/media/roster/<file>`, typed by their bytes
 with `nosniff` as uploads are (a file that is no PNG, JPEG or WebP is a 404). Approved

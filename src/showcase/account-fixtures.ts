@@ -1,5 +1,8 @@
 // Showcase only: fictional data for the member's own pages' specimens (/account, its notifications, an event's Bring a
 // guest). No real member, no real address; every email is on the reserved .invalid domain.
+import coffee from "@/assets/photography/home/tile-coffee-group.webp";
+import garden from "@/assets/photography/home/tile-group-garden.webp";
+import room from "@/assets/photography/home/xp-zoom.webp";
 import type { Booking, EventRow, MemberPlan } from "@/features/events/queries";
 import type { ProfileEditor } from "@/features/account/helpers";
 import type { CardKey } from "@/features/account/helpers";
@@ -8,6 +11,10 @@ import type { BringGuestView } from "@/features/guest-invites/guest-invites";
 import type { Profile } from "@/features/members/queries";
 import type { NotificationsView, PushView } from "@/features/notifications/types";
 import type { OwnLexicon } from "@/features/lexicon/prompts";
+import type { EventPassport } from "@/features/events/passport";
+import type { OwnPortfolio } from "@/features/portfolio/portfolio";
+import type { ProfileStats } from "@/features/leads/types";
+import { ownGuestbooks } from "./community-fixtures";
 import { welcomeLexicon, welcomeProfile } from "./feature-fixtures";
 import type { Seed } from "./Seeded";
 import type { AccountAuthClient } from "@/features/account/account-auth";
@@ -69,12 +76,23 @@ export const accountLexicon: OwnLexicon = {
     what_i_do: { kind: "line", text: "Small-batch tableware for restaurants and homes" },
     business_story: { kind: "story", text: "My grandmother kept a kiln in her garage in Lyon. I was nine the first time she let me open it." },
     services: { kind: "list", items: ["Restaurant tableware", "Wheel lessons"] },
+    can_help: { kind: "list", items: ["Choosing a kiln", "Tableware for a first room", "Glaze recipes"] },
     coffee_or_tea: { kind: "choice", choice: "tea" },
   },
   cardPrompts: ["what_i_do"],
   currently: "Glazing the spring collection",
   star: { points: { cover: true, story: true, business: true, favorites: false, looking: false }, lit: 3, full: false },
 };
+
+/** The portfolio photos of the "My profile" specimens, then their reads: filled in (`acct-full`, `acct-business`) and with nothing yet (`acct-fresh`). Fictional. */
+export const portfolioPhotos = [
+  { id: 1, url: coffee, alt: "Members around a coffee table" }, { id: 2, url: garden, alt: "A workshop in a garden" }, { id: 3, url: room, alt: "A room on a call" },
+];
+const profileSeeds = (id: string, filled: boolean): Seed[] => [
+  [["portfolio", "own", id], { open: true, photos: filled ? portfolioPhotos : [] } satisfies OwnPortfolio],
+  [["rsvps", id, "passport"], { kinds: filled ? [0, 6, 2, 1, 0, 0, 0, 0] : [0, 0, 0, 0, 0, 0, 0, 0], other: 0 } satisfies EventPassport],
+  [["guestbook", "own", id], filled ? { ...ownGuestbooks.full, approved: [...ownGuestbooks.full.approved, ...ownGuestbooks.full.pending] } : ownGuestbooks.empty],
+];
 
 const billingOn: BillingView = {
   enabled: true, status: "active", tier: "member", price: "$85 a year", nextChargeAt: Date.parse("2027-11-02T12:00:00Z"), endsAt: null,
@@ -134,6 +152,11 @@ export const accountSeeds: Seed[] = [
   [["lexicon", "own", "acct-full"], accountLexicon],
   [["lexicon", "own", "acct-fresh"], welcomeLexicon],
   [["lexicon-ai", "helper", "acct-full"], { left: 4 }],
+  ...profileSeeds("acct-full", true), ...profileSeeds("acct-business", true), ...profileSeeds("acct-fresh", false),
+  [["lexicon", "own", "acct-business"], accountLexicon],
+  [["lexicon", "own", "acct-pending"], welcomeLexicon],
+  [["leads", "stats", "acct-business"], { open: true, month: { views: 48, leads: 3 }, weeks: [] } satisfies ProfileStats],
+  [["badges"], { "catalogue-31": ["founding"] }],
   [["billing", "acct-full"], billingOn],
   [["billing", "acct-fresh"], { ...billingOn, enabled: false }],
   [["intros", "acct-full", "Astoria"], []],

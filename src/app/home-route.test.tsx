@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { currentDraw, DRAW_MS, stripMembers } from "@/app/canvas/strip";
 import { hoursOf, programCard, programRow } from "@/app/canvas/program";
@@ -386,6 +386,8 @@ describe("/ (home) structure", () => {
   });
 
   it("a program card stacks its date, gives its hours, its constellation's short name and one word for the foot", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-01T12:00:00.000Z"), toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
     const base = { uid: "u", slug: "s", description: null, category: null, coverImageUrl: null, startTime: "2026-12-14T17:00:00.000Z", endTime: "2026-12-14T18:30:00.000Z",
       timeZone: "America/New_York", location: "West Street Coffee, 67 West St, Greenpoint", capacity: null, status: "SCHEDULED" as const, host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [] };
     const card = (o: Partial<CalEvent> & { title: string }) => programCard({ ...base, ...o });
@@ -405,6 +407,10 @@ describe("/ (home) structure", () => {
     expect(card({ title: "Supper", access: ticketed({}), capacity: 4, spotsLeft: 0 })).toMatchObject({ go: "Details", note: "Sold out" });
     expect(card({ title: "Supper", access: ticketed({ atDoor: true }), capacity: 4, spotsLeft: 0 })).toMatchObject({ go: "Waitlist", note: "Full: see the waitlist" });
     expect(card({ title: "Supper", access: ticketed({ online: true }), status: "CANCELLED" })).toMatchObject({ go: "Details", note: "Cancelled" });
+    // Over: nothing to answer, whatever it was (a calendar month's earlier events).
+    vi.setSystemTime(new Date("2026-12-15T12:00:00.000Z"));
+    expect(card({ title: "Coffee", capacity: 4, spotsLeft: 0 })).toMatchObject({ go: "Details", note: "Ended" });
+    expect(card({ title: "Coffee", status: "CANCELLED" })).toMatchObject({ go: "Details", note: "Cancelled" });
   });
 
   it("a program row says only what the event says: its constellation and place, never a call's link", () => {

@@ -15,7 +15,7 @@ export function Duo({ packagesHere = false }: { packagesHere?: boolean }) {
         <h2>Lead a <i>constellation</i></h2>
         <p className="copy">Every neighborhood is led by two or three women who live there. Uptown and Downtown Manhattan have their ambassadors and are each looking for a programs lead.</p>
         {/* /contact opens on the leadership topic with this seat in her message. */}
-        <ButtonLink to="/contact" search={{ seat: "Ambassador" }}>Apply to be an ambassador <Icon name="arrow" className="twc-arrow" /></ButtonLink>
+        <ButtonLink to="/contact" search={{ seat: "Ambassador" }}>Apply to be an ambassador</ButtonLink>
         <PanelFacts facts={[["Uptown", "One seat open"], ["Downtown", "One seat open"], ["Term", "One year"]]} />
       </div>
       <div className="twc-panel twc-c-blush">

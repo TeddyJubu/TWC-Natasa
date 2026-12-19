@@ -61,9 +61,13 @@ test("a button that says what it is doing keeps its arrow beside its words (Sign
   await open(page, "/");
   const button = page.getByRole("button", { name: "Sign me up" });
   await button.scrollIntoViewIfNeeded();
-  const [box, arrow] = [await button.boundingBox(), await button.locator("svg").boundingBox()];
-  expect(Math.abs(box!.y + box!.height / 2 - (arrow!.y + arrow!.height / 2))).toBeLessThan(3);
-  expect(arrow!.x).toBeGreaterThan(box!.x + box!.width / 2);
+  // Both read at one moment: the page above may still be taking its drawn height as it scrolls by, moving them together.
+  const at = await button.evaluate((el) => {
+    const [box, arrow] = [el.getBoundingClientRect(), el.querySelector("svg")!.getBoundingClientRect()];
+    return { across: arrow.x - (box.x + box.width / 2), down: Math.abs(box.y + box.height / 2 - (arrow.y + arrow.height / 2)) };
+  });
+  expect(at.down).toBeLessThan(3);
+  expect(at.across).toBeGreaterThan(0);
 });
 
 test("the home page draws with no console error or CSP violation, and its scroll-padding is the sticky header's height (C-8)", async ({ page }) => {
@@ -121,12 +125,12 @@ test("on a phone the link row opens on the current page's link, and scrolls to i
     }, label);
     await expect.poll(() => inside(name), path).toBe(true);
     await row.evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
-    await expect.poll(() => inside("Join the Collective"), path).toBe(true);
+    await expect.poll(() => inside("Join"), path).toBe(true);
     // A keyboard reaches the pill in full too.
     await row.evaluate((nav) => { nav.scrollLeft = 0; });
     await page.locator(".twc-header").getByRole("link", { name: "Log in" }).focus();
     await page.keyboard.press("Tab");
-    await expect.poll(() => inside("Join the Collective"), path).toBe(true);
+    await expect.poll(() => inside("Join"), path).toBe(true);
   }
 });
 
@@ -173,7 +177,7 @@ test("/join draws with no console error or CSP violation", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-test("the month view draws its chips at most two lines high in 11px type (C-7, CAL-02), with no console error or CSP violation", async ({ page }) => {
+test("the month view draws its chips one line high in 11px type (C-7), with no console error or CSP violation", async ({ page }) => {
   const problems = await watch(page);
   // /events is a program and a past list now; the month grid lives on the members' /calendar, signed in as the sign-in
   // test is (an account not yet approved reads the public calendar there).
@@ -185,13 +189,12 @@ test("the month view draws its chips at most two lines high in 11px type (C-7, C
   const style = await chip.evaluate((el) => {
     const s = getComputedStyle(el);
     const title = getComputedStyle(el.querySelector(".twc-e__title")!);
-    return { fontSize: s.fontSize, fontWeight: s.fontWeight, display: s.display, overflow: s.overflow, clamp: title.webkitLineClamp, titleOverflow: title.overflow };
+    return { fontSize: s.fontSize, fontWeight: s.fontWeight, display: s.display, overflow: s.overflow, wrap: title.whiteSpace, cut: title.textOverflow };
   });
-  expect(style).toEqual({ fontSize: "11px", fontWeight: "600", display: "flex", overflow: "hidden", clamp: "2", titleOverflow: "hidden" });
-  // The stand-in Cal's first event has a title long enough to wrap: two lines (11px at 1.3, 3px padding), never three.
+  expect(style).toEqual({ fontSize: "11px", fontWeight: "600", display: "flex", overflow: "hidden", wrap: "nowrap", cut: "ellipsis" });
+  // The stand-in Cal's first event has a title too long for a day: still one 16px line and its 3px paddings.
   const box = (await chip.boundingBox())!;
-  expect(box.height).toBeGreaterThan(24);
-  expect(box.height).toBeLessThan(40);
+  expect(Math.round(box.height)).toBe(22);
   expect(await chip.getAttribute("title")).toMatch(/Supper club with a title long enough to be cut short on its chip$/);
   // Chrome's own name for the day holds what it shows: the date and count in words, then the chips (UX audit NEW-2, axe
   // label-content-name-mismatch), and no day carries "+0 more".
@@ -225,32 +228,42 @@ test("signing in on /auth reaches /account with no console error or CSP violatio
 // fold, under 730px of ground, and the page scrolled 576px for nothing. The frame alone fills the window now
 // (twc-app.css): on a short page the footer's foot meets the window's and nothing scrolls; a phone's footer, taller than
 // its screen, follows the content. Measured on the computed layout, which a stylesheet test can't read.
-test("a short member page's footer meets the window's foot, and a phone's follows the content (NEW-3)", async ({ page }) => {
+test("a member page's foot (the Star dictionary and the footer) follows the content, or meets a tall window's foot (NEW-3)", async ({ page }) => {
   const problems = await watch(page);
   // Signed in as the sign-in test is, with the app's Origin; this account isn't approved, so these are locked slots.
   const answer = await page.context().request.post(`${server.origin}/api/auth/sign-in/email`, { headers: { origin: APP_ORIGIN }, data: { email: EMAIL, password: PASSWORD } });
   expect(answer.ok(), await answer.text()).toBe(true);
-  for (const [width, height] of [[1440, 900], [834, 1194], [390, 844]] as const) {
+  for (const [width, height] of [[1440, 2400], [1440, 900], [834, 1194], [390, 844]] as const) {
     await page.setViewportSize({ width, height });
     for (const path of ["/directory", "/zoom"]) {
       await open(page, path);
       await expect(page.locator(".air > footer.twc-footer")).toBeVisible();
       const at = await page.evaluate(() => {
         const footer = document.querySelector(".air > footer.twc-footer")!.getBoundingClientRect();
+        // The Star dictionary stands on the footer on every member page (owner's request, 2026-12-18): the two are the page's foot.
+        const dict = document.querySelector(".air > .twc-dict")!.getBoundingClientRect();
         const main = document.querySelector("main")!.getBoundingClientRect();
         return {
-          top: footer.top + scrollY, height: footer.height, page: document.documentElement.scrollHeight, wrapper: getComputedStyle(document.querySelector(".twc-page")!).minHeight,
+          top: dict.top + scrollY, height: footer.bottom - dict.top, page: document.documentElement.scrollHeight, wrapper: getComputedStyle(document.querySelector(".twc-page")!).minHeight,
           content: main.top + scrollY + [...document.querySelector("main")!.children].reduce((end, el) => Math.max(end, el.getBoundingClientRect().bottom - main.top), 0),
         };
       });
       const where = `${path} at ${width}px`;
+      // Her account button ends the header, level with the bell: another rule for its class once moved it (2026-12-19).
+      const top = await page.evaluate(() => {
+        const of = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const [header, bell, me] = [of(".air-top"), of(".air-bell"), of(".air-top .air-me")];
+        return { end: header.right - parseFloat(getComputedStyle(document.querySelector(".air-top")!).paddingRight) - me.right, level: (bell.top + bell.bottom) / 2 - (me.top + me.bottom) / 2 };
+      });
+      expect(Math.abs(top.end), `${where}: the account button ends the header`).toBeLessThanOrEqual(1);
+      expect(Math.abs(top.level), `${where}: the account button is level with the bell`).toBeLessThanOrEqual(1);
       // Within a pixel: scrollHeight is whole pixels, the boxes fractional.
       const near = (actual: number, expected: number, what: string) => expect(Math.abs(actual - expected), `${where}: ${what} (${actual} vs ${expected})`).toBeLessThanOrEqual(1);
-      near(at.page, at.top + at.height, "the page ends with the footer");
+      near(at.page, at.top + at.height, "the page ends with its foot");
       // The frame alone sets the height (100dvh); the page's 100vh, taller behind a phone's browser bars, stands down.
       expect(at.wrapper, `${where}: the page wrapper leaves the height to the frame`).toBe("0px");
       if (at.content + at.height <= height) near(at.page, height, "a short page is the window's height");
-      else near(at.top, Math.max(at.content, height - at.height), "a tall footer follows the content");
+      else near(at.top, Math.max(at.content, height - at.height), "a tall foot follows the content");
     }
   }
   expect(problems).toEqual([]);

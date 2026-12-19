@@ -108,16 +108,17 @@ test("a member saves a Lexicon answer for her card: it shows on her card's back 
   await expect(await tab(page, "My business")).toContainText(ANSWER);
 });
 
-test("another member turns her card, opens her profile and each tab, shares it, introduces her, and leaves a note she approves", async ({ browser }) => {
+test("another member reads her answer in the directory's dialog, opens her profile and each tab, shares it, introduces her, and leaves a note she approves", async ({ browser }) => {
   const page = await as(browser, "reader");
   const owner = world.member(1);
   const reader = world.member(2);
   await go(page, "/directory");
   await page.getByRole("searchbox").fill(owner.name.replace(" (Demo)", ""));
   const card = page.getByRole("article", { name: owner.name, exact: true });
-  await card.getByRole("button", { name: `Turn over: read ${owner.first}’s lexicon` }).click();
-  await expect(card.locator(".lex-back")).toContainText(ANSWER);
-  await card.getByRole("link", { name: /^Learn more about / }).click();
+  await card.getByRole("button", { name: /^View profile/ }).click();
+  const profile = page.getByRole("dialog", { name: owner.name });
+  await expect(profile.locator("dl")).toContainText(ANSWER);
+  await profile.getByRole("link", { name: /^Learn more about / }).click();
   await expect(page).toHaveURL(new RegExp(`/members/${owner.slug}$`));
   await expect(page.getByRole("heading", { level: 1, name: owner.name })).toBeVisible();
 

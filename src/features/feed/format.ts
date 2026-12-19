@@ -3,13 +3,13 @@ const TZ = "America/New_York";
 const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ }); // 2026-11-11
 const daysBetween = (a: Date, b: Date) => Math.round((Date.parse(day(b)) - Date.parse(day(a))) / 86_400_000);
 
-/** "Just now", "12m", "3h", then by New York day: "Yesterday", "Monday" (this week), "Nov 3", "Nov 3, 2025". */
+/** "Just now", "12 m", "3 h", then by New York day: "Yesterday", "Monday" (this week), "Nov 3", "Nov 3, 2025". */
 export function postedAgo(iso: string, now = new Date()): string {
   const then = new Date(iso);
   const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
   if (minutes < 1) return "Just now";
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;
+  if (minutes < 60) return `${minutes} m`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
   const days = daysBetween(then, now);
   if (days <= 1) return "Yesterday";
   if (days < 7) return then.toLocaleDateString("en-US", { weekday: "long", timeZone: TZ });

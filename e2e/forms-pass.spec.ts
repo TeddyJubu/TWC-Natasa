@@ -125,6 +125,17 @@ async function fillRequired(form: Locator, values: Record<string, string> = {}) 
   }
 }
 
+/** Gives every unanswered library select its first answer: they are design-system selects (listboxes), not native ones. */
+async function chooseSelects(page: Page, form: Locator) {
+  for (const box of await form.getByRole("combobox").all()) {
+    if (!(await box.textContent())?.match(/choose|select/i)) continue;
+    await box.click();
+    const list = page.locator(`[id="${await box.getAttribute("aria-controls")}"]`);
+    await list.getByRole("option").filter({ hasNotText: /^Choose/ }).first().click();
+    await page.keyboard.press("Escape").catch(() => {});
+  }
+}
+
 /** Presses `button` and waits for the POST to `path`; it must answer 2xx. */
 async function send(page: Page, button: Locator, path: RegExp) {
   const answered = page.waitForResponse((r) => r.request().method() === "POST" && path.test(new URL(r.url()).pathname), { timeout: 30_000 });
@@ -182,6 +193,7 @@ for (const [path, button, endpoint] of [
     const form = page.locator("form").filter({ has: page.getByRole("button", { name: button, exact: true }) });
     const before = mailsTo(ALERTS).length;
     await fillRequired(form, { email: address(path.replace(/\W/g, "")) });
+    await chooseSelects(page, form);
     await send(page, form.getByRole("button", { name: button, exact: true }), endpoint);
     await expect(thanks(page)).toBeVisible();
     await expect.poll(() => mailsTo(ALERTS).length, { timeout: 15_000 }).toBeGreaterThan(before);
@@ -286,14 +298,7 @@ test("a visitor books an appointment, answering every kind of question it asks",
   await page.getByRole("list", { name: "Available times" }).getByRole("button").first().click();
   const form = page.getByRole("form", { name: "Your details" });
   await fillRequired(form);
-  // Cal's select questions are design-system selects (listboxes), not native ones.
-  for (const box of await form.getByRole("combobox").all()) {
-    if (!(await box.textContent())?.match(/choose|select/i)) continue;
-    await box.click();
-    const list = page.locator(`[id="${await box.getAttribute("aria-controls")}"]`);
-    await list.getByRole("option").filter({ hasNotText: /^Choose/ }).first().click();
-    await page.keyboard.press("Escape").catch(() => {});
-  }
+  await chooseSelects(page, form);
   await send(page, form.getByRole("button", { name: "Confirm booking" }), /^\/api\/book$/);
   await expect(page).toHaveURL(/\/booking\/[^?]+.*confirmed=1/);
   await expect(page.getByText("You’re booked.")).toBeVisible();

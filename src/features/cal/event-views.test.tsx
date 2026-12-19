@@ -8,7 +8,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 
 import { eventField, programRow } from "@/app/canvas/program";
 import { EventHero, EventList, EventsSkeleton, EventsWidget, KindLegend, LONG_TITLE } from "./events-ui";
-import { kindClasses } from "./event-state";
+import { gridKinds, kindClass } from "./event-state";
 import type { CalEvent } from "./types";
 
 afterEach(cleanup);
@@ -57,11 +57,14 @@ describe("colour means one thing in each place", () => {
     render(<EventList events={[event()]} />);
     expect(within(screen.getByRole("listitem")).getByText("Coffee").className).toContain("twc-chip");
     cleanup();
-    const kinds = kindClasses(["Coffee", "Panel"]);
-    render(<KindLegend events={[event(), call]} kinds={kinds} />);
+    const kinds = gridKinds(["Coffee", "Walk"]);
+    render(<KindLegend events={[event(), { ...call, category: "Walk" }]} kinds={kinds} />);
     const swatches = [...screen.getByRole("list", { name: "Categories" }).querySelectorAll(".twc-e")].map((s) => s.className);
-    expect(swatches).toEqual(["twc-e twc-kind twc-kind--1", "twc-e twc-kind twc-kind--2"]);
-    expect(swatches[0]).not.toBe(swatches[1]);
+    // Its seven kinds, then the one category here that is none of them.
+    expect(swatches).toHaveLength(8);
+    expect(swatches[1]).toBe(`twc-e ${kindClass("Coffee", kinds)}`);
+    expect(swatches[7]).toBe(`twc-e ${kindClass("Walk", kinds)}`);
+    expect(new Set(swatches).size).toBe(8);
   });
 });
 

@@ -2,8 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { INDEXED } from "@/app/seo";
-import { renderWithQueries } from "@/test/dom";
+import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
+import { INTERESTS } from "@/features/contact/partnership";
 
 const sendPartnership = vi.hoisted(() => vi.fn());
 vi.mock("@/features/contact/partnership-mutation", () => ({ sendPartnership }));
@@ -101,25 +102,50 @@ describe("/partnerships", () => {
     expect(href("Ways to partner")).toBe("#packages");
   });
 
-  const picked = () => screen.getAllByRole<HTMLInputElement>("radio").filter((r) => r.checked).map((r) => r.value);
+  const interests = (name = "I’m interested in") => screen.getByRole("combobox", { name });
+  const picked = () => new FormData(screen.getByRole<HTMLFormElement>("form", { name: "Partnership inquiry" })).get("interest") || null;
+
+  it("closes on the pair of panels, then the Star dictionary (owner's request, 2026-12-19)", () => {
+    show(Partnerships);
+    expect([...main().children].slice(-2).map((s) => s.getAttribute("aria-label") ?? s.getAttribute("aria-labelledby"))).toEqual(["Lead or partner", "dictionary-title"]);
+  });
+
+  it("asks name, email, business, interest, message and consent, the interest from one list of every choice", () => {
+    show(Partnerships);
+    const form = screen.getByRole<HTMLFormElement>("form", { name: "Partnership inquiry" });
+    expect([...new Set([...form.elements].map((e) => (e as HTMLInputElement).name))].filter((n) => n && n !== "honeypot"))
+      .toEqual(["name", "email", "business", "interest", "message", "consent"]);
+    expect(interests().textContent).toContain("Choose one");
+    expect(selectOptions(interests()).map((o) => o.dataset.value)).toEqual(["", ...INTERESTS]);
+    expect(screen.queryAllByRole("radio")).toEqual([]);
+  });
+
+  it("keeps an admin's own wording on the form", () => {
+    vi.mocked(Partnerships.useLoaderData).mockReturnValueOnce({ "I’m interested in": "What brings you here?", "Business": "Company", "Send inquiry": "Send" } as never);
+    show(Partnerships);
+    expect(interests("What brings you here?")).toBeTruthy();
+    expect(screen.getByLabelText(/^company/i).getAttribute("name")).toBe("business");
+    expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+  });
 
   it("leads each way somewhere: sponsors to the packages, the others to the form with their interest chosen", () => {
     show(Partnerships);
-    expect(picked()).toEqual([]);
+    expect(picked()).toBeNull();
     expect(href("View sponsor packages")).toBe("#packages");
     expect(document.getElementById("packages")?.textContent).toContain("Founding partner");
     fireEvent.click(screen.getByRole("link", { name: "View sponsor packages" }));
-    expect(picked()).toEqual([]);
+    expect(picked()).toBeNull();
     for (const [button, interest] of [["Pitch a collaboration", "Co-creating an event"], ["Fund a membership", "Funding a membership"]] as const) {
       const link = screen.getByRole("link", { name: button });
       expect(document.getElementById(link.getAttribute("href")!.slice(1))?.contains(screen.getByRole("form", { name: "Partnership inquiry" }))).toBe(true);
       type(/your name/i, "Rosa Diaz");
       fireEvent.click(link);
-      expect(picked()).toEqual([interest]);
+      expect(picked()).toBe(interest);
+      expect(interests().textContent).toBe(interest);
       expect((screen.getByLabelText(/your name/i) as HTMLInputElement).value).toBe("Rosa Diaz");
     }
-    fireEvent.click(screen.getByLabelText("Other"));
-    expect(picked()).toEqual(["Other"]);
+    chooseValue(interests(), "Other");
+    expect(picked()).toBe("Other");
   });
 
   const type = (label: RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -128,7 +154,7 @@ describe("/partnerships", () => {
     type(/your name/i, "Rosa Diaz");
     type(/^email$/i, "rosa@x.test");
     type(/^business/i, "Rosa’s Ceramics");
-    fireEvent.click(screen.getByLabelText("Event sponsorship"));
+    chooseValue(interests(), "Event sponsorship");
     type(/what did you have in mind/i, "A glazing workshop.");
   }
 
@@ -139,7 +165,8 @@ describe("/partnerships", () => {
     expect(name.getAttribute("aria-invalid")).toBe("true");
     expect(document.getElementById(name.getAttribute("aria-describedby")!)?.textContent).toBe("Please tell us your name.");
     expect(screen.getByLabelText(/^business/i).getAttribute("aria-invalid")).toBeNull();
-    expect(screen.getByRole("group", { name: "I’m interested in" }).textContent).toContain("Please choose what you’re interested in.");
+    expect(interests().getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(interests().getAttribute("aria-describedby")!)?.textContent).toBe("Please choose what you’re interested in.");
     expect(screen.getByLabelText(/I’m happy for/).getAttribute("aria-invalid")).toBe("true");
     expect(document.activeElement).toBe(name);
     expect(sendPartnership).not.toHaveBeenCalled();
@@ -148,14 +175,22 @@ describe("/partnerships", () => {
   it("drops a field's complaint once she answers it, in the form or through a \"Ways to partner\" button", () => {
     show(Partnerships);
     submit();
-    const interests = screen.getByRole("group", { name: "I’m interested in" });
     const consent = screen.getByLabelText(/I’m happy for/);
     fireEvent.click(consent);
     expect(consent.getAttribute("aria-invalid")).toBeNull();
-    expect(interests.textContent).toContain("Please choose");
+    expect(interests().getAttribute("aria-invalid")).toBe("true");
     fireEvent.click(screen.getByRole("link", { name: "Fund a membership" }));
-    expect(interests.textContent).not.toContain("Please choose");
+    expect(interests().getAttribute("aria-invalid")).toBeNull();
     expect(screen.getByLabelText(/your name/i).getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("puts her on the interest's list when that is the first thing missing", () => {
+    show(Partnerships);
+    type(/your name/i, "Rosa Diaz");
+    type(/^email$/i, "rosa@x.test");
+    submit();
+    expect(document.activeElement).toBe(interests());
+    expect(sendPartnership).not.toHaveBeenCalled();
   });
 
   it("requires consent before it sends", () => {

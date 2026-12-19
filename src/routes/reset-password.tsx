@@ -2,7 +2,7 @@ import * as React from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
-import { AuthFrame, authCard, authH } from "@/app/auth-ui";
+import { AuthFrame, authCard, authEyebrow, authForm, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
 import { Button, ButtonLink, Field, FormAlert, PasswordField } from "@/ui";
 
@@ -61,7 +61,7 @@ function ResetPassword() {
   return (
     <AuthFrame>
       <div className={authCard}>
-        <span className="twc-eyebrow">Account</span>
+        <span className={authEyebrow}>Account</span>
         <h1 className={authH}>Choose a new password.</h1>
         {status === "checking" && <p role="status" className="text-sb-muted">Checking your reset link…</p>}
         {bad && (
@@ -79,7 +79,7 @@ function ResetPassword() {
         {status === "ready" && (
           <>
             <p className="twc-lede">Set a new password for your member account.</p>
-            <form method="post" onSubmit={submit} className="twc-form flex flex-col gap-[18px]">
+            <form method="post" onSubmit={submit} className={authForm}>
               {/* A server out of reach says nothing about the password, so it isn't the field's error. */}
               <Field id="password" label="New password" hint="At least 8 characters." error={error !== UNREACHABLE_TEXT ? error : undefined}>
                 <PasswordField name="password" minLength={8} required autoComplete="new-password" />

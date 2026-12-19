@@ -8,7 +8,7 @@ const entry: Entry = {
     <>
       <Stage title="Where it is used">
         <State name="a page's own"><JoinButton /></State>
-        <State name='the header: size="caps" arrow={false}'><JoinButton size="caps" arrow={false}>Join the Collective</JoinButton></State>
+        <State name='the header: size="caps" arrow={false}'><JoinButton size="caps" arrow={false}>Join</JoinButton></State>
         <State name="a band: arrow={false}"><JoinButton area="north-brooklyn" arrow={false}>Join North Brooklyn</JoinButton></State>
         <State name='a Lexicon card’s back: size="caps"'><JoinButton size="caps">Join to read more</JoinButton></State>
         <State name='a tier card: variant="outline" arrow={false}'><JoinButton plan="member" variant="outline" arrow={false}>Become a Member</JoinButton></State>

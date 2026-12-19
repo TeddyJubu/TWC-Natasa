@@ -289,50 +289,57 @@ describe("/auth", () => {
     expect(alert.textContent).not.toContain("network down");
   });
 
-  it("switches sign-in / create-account with ARIA tabs: arrows move and select, one tab stop, inside the site chrome", () => {
+  it("is the Claude export's log-in: eyebrow, heading, the two fields, the button, then the quiet ways on, with no tabs", () => {
     renderWithQueries(<Page />);
-    const list = screen.getByRole("tablist", { name: /log in or create an account/i });
-    const [signIn, create] = within(list).getAllByRole("tab");
-    const panel = screen.getByRole("tabpanel");
-    expect([signIn.getAttribute("aria-selected"), create.getAttribute("aria-selected")]).toEqual(["true", "false"]);
-    expect([signIn.tabIndex, create.tabIndex]).toEqual([0, -1]);
-    expect(signIn.getAttribute("aria-controls")).toBe(panel.id);
-    expect(panel.getAttribute("aria-labelledby")).toBe(signIn.id);
-
-    signIn.focus();
-    fireEvent.keyDown(signIn, { key: "ArrowRight" });
-    expect(document.activeElement).toBe(create);
-    expect([signIn.getAttribute("aria-selected"), create.getAttribute("aria-selected")]).toEqual(["false", "true"]);
-    expect([signIn.tabIndex, create.tabIndex]).toEqual([-1, 0]);
-    expect(screen.getByRole("heading", { level: 1, name: "Open your member account" })).toBeTruthy();
-    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(create.id);
-    fireEvent.keyDown(create, { key: "ArrowRight" }); // wraps
-    expect(document.activeElement).toBe(signIn);
-    fireEvent.keyDown(signIn, { key: "End" });
-    expect(document.activeElement).toBe(create);
-    fireEvent.keyDown(create, { key: "Home" });
-    expect(screen.getByRole("heading", { level: 1, name: "Log in to your constellation" })).toBeTruthy();
-    fireEvent.click(create);
-    expect(create.getAttribute("aria-selected")).toBe("true");
-
-    const mains = screen.getAllByRole("main");
-    expect(mains.map((m) => m.id)).toEqual(["main"]);
+    const main = screen.getByRole("main");
+    expect(screen.queryByRole("tab")).toBeNull();
+    const form = screen.getByRole("form", { name: "Log in to your constellation" });
+    const order = [screen.getByText("Members"), screen.getByRole("heading", { level: 1, name: "Log in to your constellation" }), ...form.querySelectorAll("input"),
+      screen.getByRole("button", { name: "Log in" }), screen.getByRole("button", { name: "Create an account" }), screen.getByRole("link", { name: "Apply to join" }),
+      screen.getByRole("region", { name: "The language of the Collective" })];
+    expect(order).toHaveLength(8);
+    order.slice(1).forEach((el, n) => expect(order[n]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING, `${n}`).toBeTruthy());
+    expect(screen.getByLabelText(/^email/i).getAttribute("placeholder")).toBe("you@email.com");
+    // The export's preview-only pieces: a constellation to choose, and "any email and password logs you in".
+    expect(within(main).queryByRole("combobox")).toBeNull();
+    expect(main.textContent).not.toMatch(/preview only/i);
+    // The Star dictionary closes the page, and leads nowhere: /auth is open without the PIN.
+    expect(main.lastElementChild!.querySelector("a, button, img")).toBeNull();
+    expect(screen.getAllByRole("main").map((m) => m.id)).toEqual(["main"]);
     expect(screen.getByRole("banner")).toBeTruthy();
     expect(screen.getByRole("contentinfo")).toBeTruthy();
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
   });
 
-  it("opens in the mode named in the URL: ?mode=forgot (no tabs) and ?mode=signup", () => {
+  it("goes to Create account and back from the lines under the button: what she typed stays, and focus lands in the form, which is named by its heading", async () => {
+    renderWithQueries(<Page />);
+    fill(/^email/i, "rosa@x.test");
+    fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
+    const signUpForm = screen.getByRole("form", { name: "Open your member account" });
+    const name = within(signUpForm).getByLabelText(/full name/i);
+    await vi.waitFor(() => expect(document.activeElement).toBe(name));
+    expect((screen.getByLabelText(/^email/i) as HTMLInputElement).value).toBe("rosa@x.test");
+    expect(screen.queryByRole("button", { name: "Create an account" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    const logInForm = screen.getByRole("form", { name: "Log in to your constellation" });
+    const email = within(logInForm).getByLabelText(/^email/i) as HTMLInputElement;
+    await vi.waitFor(() => expect(document.activeElement).toBe(email));
+    expect(email.value).toBe("rosa@x.test");
+    expect(screen.queryByLabelText(/full name/i)).toBeNull();
+    expect(auth.signIn.email).not.toHaveBeenCalled();
+  });
+
+  it("opens in the mode named in the URL: ?mode=forgot and ?mode=signup", () => {
     search.mockReturnValue({ mode: "forgot" });
     renderWithQueries(<Page />);
     expect(screen.getByRole("heading", { level: 1, name: "Reset your password" })).toBeTruthy();
-    expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.queryByRole("tabpanel")).toBeNull();
+    expect(screen.queryByLabelText(/^password/i)).toBeNull();
+    expect(screen.getByRole("button", { name: "Back to log in" })).toBeTruthy();
     cleanup();
     search.mockReturnValue({ mode: "signup" });
     renderWithQueries(<Page />);
     expect(screen.getByRole("heading", { level: 1, name: "Open your member account" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Create account" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByLabelText(/full name/i)).toBeTruthy();
   });
 
@@ -359,12 +366,12 @@ describe("/auth", () => {
       search.mockReturnValue({ mode: "signup", email: "rosa@x.test" });
       const { container } = renderWithQueries(<Page />);
       await vi.waitFor(() => expect(email().value).toBe("rosa@x.test"));
-      expect(screen.getByRole("tab", { name: "Create account" }).getAttribute("aria-selected")).toBe("true");
+      expect(screen.getByRole("heading", { level: 1, name: "Open your member account" })).toBeTruthy();
       expect((screen.getByLabelText(/full name/i) as HTMLInputElement).value).toBe("");
       // Only the field's value: the address isn't written anywhere on the page.
       expect(container.textContent).not.toContain("rosa@x.test");
       // Switching to Log in keeps it.
-      fireEvent.click(screen.getByRole("tab", { name: "Log in" }));
+      fireEvent.click(screen.getByRole("button", { name: "Log in" }));
       expect(email().value).toBe("rosa@x.test");
     });
 
@@ -379,7 +386,7 @@ describe("/auth", () => {
       window.history.replaceState({ applicantEmail: "bea@x.test", applicantName: "Bea Reviewer" }, "");
       renderWithQueries(<Page />);
       await vi.waitFor(() => expect(email().value).toBe("bea@x.test"));
-      fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
       await vi.waitFor(() => expect((screen.getByLabelText(/full name/i) as HTMLInputElement).value).toBe("Bea Reviewer"));
     });
 
@@ -412,7 +419,7 @@ describe("/auth", () => {
 
   describe("sign-up", () => {
     const signUp = async () => {
-      fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
+      fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
       fill(/full name/i, "Rosa");
       fill(/email/i, "rosa@x.test");
       fill(/^password/i, "longenough");
@@ -527,13 +534,13 @@ describe("/auth after a password reset", () => {
     const note = screen.getByRole("status");
     expect(within(note).getByRole("heading", { name: "Password changed" })).toBeTruthy();
     expect(note.textContent).toContain("Your password is changed. Sign in with your new one.");
-    expect(screen.getByRole("tab", { name: "Log in" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("heading", { level: 1, name: "Log in to your constellation" })).toBeTruthy();
   });
 
-  it("goes when she switches tabs, and never shows without the flag", () => {
+  it("goes when she switches forms, and never shows without the flag", () => {
     search.mockReturnValue({ reset: "done" });
     renderWithQueries(<Page />);
-    fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
     expect(screen.queryByRole("status")).toBeNull();
     cleanup();
     search.mockReturnValue({});
@@ -609,29 +616,29 @@ describe("/auth's own check before sending (PUB-6)", () => {
     expect(screen.queryByText(/please check your email/i)).toBeNull();
   });
 
-  it("Log in asks for both fields, but leaves a short password to the server; the messages go with a tab switch", async () => {
+  it("Log in asks for both fields, but leaves a short password to the server; the messages go when she switches forms", async () => {
     renderWithQueries(<Page />);
     submit(/^log in$/i);
     expect(screen.getByText("Please enter your email.")).toBeTruthy();
     expect(screen.getByText("Please enter your password.")).toBeTruthy();
     await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^email/i)));
     expect(auth.signIn.email).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
     expect(screen.queryByText(/please enter your/i)).toBeNull();
   });
 });
 
 describe("/auth's tab title (PUB-3)", () => {
   const titles = () => (Route.options.head as (c: { match: { search: object } }) => { meta: { title?: string }[] });
-  it("names the form in the URL's mode, and follows the tabs and the code step", async () => {
+  it("names the form in the URL's mode, and follows the form she is on and the code step", async () => {
     expect(titles()({ match: { search: {} } }).meta[0]!.title).toBe("Member Sign In — The Women’s Collective");
     expect(titles()({ match: { search: { mode: "signup" } } }).meta[0]!.title).toBe("Create Account — The Women’s Collective");
     expect(titles()({ match: { search: { mode: "forgot" } } }).meta[0]!.title).toBe("Reset Password — The Women’s Collective");
     renderWithQueries(<Page />);
     expect(document.title).toBe("Member Sign In — The Women’s Collective");
-    fireEvent.click(screen.getByRole("tab", { name: "Create account" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
     expect(document.title).toBe("Create Account — The Women’s Collective");
-    fireEvent.click(screen.getByRole("tab", { name: "Log in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
     fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
     expect(document.title).toBe("Reset Password — The Women’s Collective");
     fireEvent.click(screen.getByRole("button", { name: /back to log in/i }));

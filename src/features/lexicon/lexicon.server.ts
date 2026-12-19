@@ -15,6 +15,7 @@ import { tierHas } from "@/features/membership/plans";
 import { conOf } from "@/features/directory/people";
 import { mondayOf } from "@/features/weekly/weekly";
 import { matchKeys, type MatchKey } from "./normalise";
+import { rosterFacts, type RosterFacts } from "@/features/roster/roster.server";
 import { syncLookingFor } from "@/features/feed/looking-for.server";
 import { summaryState } from "@/features/lexicon-ai/summary.server";
 import {
@@ -180,11 +181,42 @@ function cardOf(p: Person, reader: Reader | null): LexiconCard {
   };
 }
 
+/** Her bio's opening, as one line: its first sentence, cut at a word where that is long. */
+function opening(bio: string): string {
+  const one = bio.trim().replace(/\s+/g, " ");
+  const sentence = /^.+?[.!?](?=\s|$)/.exec(one)?.[0] ?? one;
+  return sentence.length <= LIMITS.line ? sentence : `${sentence.slice(0, LIMITS.line).replace(/\s+\S*$/, "")}…`;
+}
+
+/** What the directory's card and dialog say beyond the Lexicon card. The line is her own "What do you do, in one line?"
+ *  where this reader may see My business, else the roster's, else her bio's opening (as her page shows the bio). */
+function about(p: Person, reader: Reader, facts: RosterFacts | undefined): Pick<LexiconCard, "specialty" | "line" | "industry" | "website" | "socials"> {
+  const r = p.row, does = p.answers.what_i_do;
+  const line = (does && sees(reader, p, "business") ? answerText(does) : "") || facts?.line || opening(r.bio);
+  const socials = socialsOf(p, reader);
+  return {
+    ...(r.specialty.trim() && { specialty: r.specialty.trim() }),
+    ...(line && { line }),
+    ...(facts?.industry && { industry: facts.industry }),
+    ...(r.website.trim() && { website: r.website.trim() }),
+    ...(socials.length > 0 && { socials }),
+  };
+}
+
+/** Her Instagram and LinkedIn, for a reader who may see Articles and socials. */
+function socialsOf(p: Person, reader: Reader): SocialLink[] {
+  return !sees(reader, p, "articles") ? [] : PROMPT_ORDER.flatMap((id) => {
+    const v = p.answers[id];
+    return v?.kind === "link" ? [{ prompt: id, label: PROMPTS[id].label, url: v.url }] : [];
+  });
+}
+
 /**
  * Cards for the directory: listed members, those placed first in search (Business and Nonprofit) ahead, each group in
  * catalogue order; [] for anyone who may not read members. The page's filters keep this order. Each carries what the
- * directory alone needs: her specialty for the search, and the mark of the member an admin picked for this week's
- * Monday Highlights (a pick who is no longer listed, or whose tier can't be picked, marks nobody).
+ * directory alone needs: her specialty, the line about her, her industry (the roster's, where it has her) and her links,
+ * each tab's visibility applied; and the mark of the member an admin picked for this week's Monday Highlights (a pick
+ * who is no longer listed, or whose tier can't be picked, marks nobody).
  */
 export function lexiconDirectory(c: Ctx, now = new Date()): LexiconCard[] {
   requireSession(c.actor);
@@ -192,9 +224,11 @@ export function lexiconDirectory(c: Ctx, now = new Date()): LexiconCard[] {
   if (!reader || !readsDirectory(c.db, c.actor)) return [];
   const people = load(c.db, listedRows(c.db));
   const pick = (c.db.prepare("select member_id from monday_highlights where week = ?").get(mondayOf(now)) as { member_id: string } | undefined)?.member_id;
+  const facts = rosterFacts(c.db);
   const cards = [...people.values()].map((p): LexiconCard => ({
     ...cardOf(p, reader),
-    ...(full(p.row) && p.row.specialty.trim() && { specialty: p.row.specialty.trim() }),
+    ...(facts.get(p.row.id)?.founder && { founder: true as const }),
+    ...(full(p.row) && about(p, reader, facts.get(p.row.id))),
     ...(p.row.id === pick && tierHas(p.row.tier, "mondayHighlights") && { featured: true as const }),
   }));
   return cards.sort((a, b) => Number(placedFirst(b.tier)) - Number(placedFirst(a.tier)));
@@ -266,10 +300,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
     }),
   }));
   const articles = sees(reader, owner, "articles");
-  const socials: SocialLink[] = !articles ? [] : PROMPT_ORDER.flatMap((id) => {
-    const v = owner.answers[id];
-    return v?.kind === "link" ? [{ prompt: id, label: PROMPTS[id].label, url: v.url }] : [];
-  });
+  const socials = socialsOf(owner, reader);
   const both = own || !full(row) ? null : youBoth(owner, people.get(reader.id), reader);
   const neighbors = directoryOn && row.neighborhood
     ? [...people.values()].filter((p) => p.row.id !== row.id && p.row.directory_visible === 1 && p.row.status === "approved" && p.row.neighborhood === row.neighborhood)

@@ -2,14 +2,18 @@
 // members: the constellation bands (Bands.tsx) and the home page's "The women behind the collective".
 import type { ReactNode, RefObject } from "react";
 import type { RosterMember } from "@/features/roster/queries";
+import { starPath } from "@/app/star-chart";
 import { ArrowButton, Img, TextLink, useScrollEnds } from "@/ui";
 import { reduced } from "./reduced";
 
-/** The founding badge's mark: a star with three trails. */
+/** The founding badge's mark, as the Claude export draws it: a star with three trails. */
 const ShootingStar = () => (
-  <svg viewBox="0 0 30 22" aria-hidden><path d="M20 1l2.2 5.2 5.6.5-4.2 3.7 1.3 5.5-4.9-2.9-4.8 2.9 1.2-5.5-4.2-3.7 5.6-.5z" fill="currentColor" />
-    <path d="M12.5 10.5L2 16M14 14.5L4.5 19.5M15.5 17.5L9 21" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+  <svg viewBox="0 0 30 20" aria-hidden><path d="M1.5 18.5C6 16.8 9.5 14.6 12.6 11.4M1.5 13.6C5 12.8 8 11.5 10.6 9.6M6.5 19.2C10 17.6 13 15.6 15.4 13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    <path d={starPath(18.5, 7.6, 6.6)} fill="currentColor" /></svg>
 );
+
+/** "Founding member" over her photo, here and on the member directory's cards: only ever from the flag an admin set. */
+export const FoundingBadge = ({ as: As = "span" }: { as?: "span" | "figcaption" }) => <As className="twc-pf-card__badge"><ShootingStar />Founding member</As>;
 
 /** One member, as the roster sends her. `H` is her name's element: a heading, or "p" where the cards come before their
  *  section's own heading. `id` and `hl` tie a band's card to her star. */
@@ -19,7 +23,7 @@ export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; 
       <H className="twc-pf-card__name">{breakFirst(m.name)}<sup>{String(no).padStart(2, "0")}</sup></H>
       <figure className="twc-pf-card__ph">
         <Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} />
-        {m.founding && <figcaption className="twc-pf-card__badge"><ShootingStar />Founding member</figcaption>}
+        {m.founding && <FoundingBadge as="figcaption" />}
       </figure>
       {m.role && <p className="twc-pf-card__job">{m.role}{m.business && <span>{m.business}</span>}</p>}
       {m.line && <p className="twc-pf-card__desc">{m.line}</p>}
