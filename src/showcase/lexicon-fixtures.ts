@@ -69,6 +69,15 @@ export const lexUptown: LexiconCard = {
   back: { answers: [line("best_advice", "Read it out loud before you send it")], lookingFor: "Illustrators who love the city" },
 };
 
+/** The directory's cards, with what that read alone carries: every badge, the line, industry and links; and one with little. */
+export const lexDirectory: LexiconCard[] = [
+  { ...lexBusiness, featured: true, specialty: "Small homes, reuse", line: "Homes and neighborhood spaces with an eye for daylight and reuse.", industry: "Real estate & home", website: "https://example.com",
+    socials: [{ prompt: "instagram", label: "Instagram", url: "https://www.instagram.com/example" }] },
+  { ...lexAmbassador, founder: true, line: "Mat classes for every body, most mornings before eight.", industry: "Health & wellness" },
+  { ...lexMember, line: "Hand-thrown tableware in small batches.", industry: "Makers & retail" },
+  lexNoPhoto,
+];
+
 /** Another member's full page, seen by a member who shares two things with her. */
 export const lexProfile: LexiconProfile = {
   card: lexBusiness, own: false, memberSince: "2026-03-14T00:00:00Z",

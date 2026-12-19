@@ -140,14 +140,6 @@
   .lex-seat-btn { margin-top: auto; }
   .lex-card--seat .lex-face { min-height: 380px; }
 
-  /* The directory's closing card (canvas .dcard-more): a dashed frame in place of a photo, its words under it, no sheet. */
-  .lex-more { display: flex; flex-direction: column; width: 100%; max-width: 290px; }
-  @media (max-width: 639px) { .lex-more { max-width: none; } }
-  .lex-more-ph { display: grid; place-items: center; aspect-ratio: 4 / 5; margin-bottom: 12px; border: 1.5px dashed var(--color-sb-ink); font: 300 64px/1 var(--font-sans); }
-  .lex-more h2 { margin: 0 0 6px; font: 400 24px/1.05 var(--font-serif); }
-  .lex-more p { margin: 0; font: 500 13.5px/1.3 var(--font-sans); }
-  .lex-more p > span { display: block; font-weight: 400; color: var(--color-sb-muted); }
-
   /* Reduced motion: the faces swap in place, never turning. */
   @media (prefers-reduced-motion: reduce) {
     .lex-inner, .lex-card[data-flipped] .lex-inner { transform: none; transition: none; }
@@ -159,7 +151,7 @@
     .lex-card:not([data-flipped]) .lex-back, .lex-card[data-flipped] .lex-front { visibility: hidden; }
   }
 
-  /* The directory's dialog: one card, larger, with a close button above it. */
+  /* "View directory card" on /account (MemberPass.tsx): one card, larger, with a close button above it. */
   .lex-dialog { position: relative; width: min(320px, 100%); padding-top: 52px; }
   .lex-dialog .lex-card { max-width: none; }
   .lex-dialog-x { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--color-sb-paper); color: var(--color-sb-ink); font: 300 28px/1 var(--font-sans); }

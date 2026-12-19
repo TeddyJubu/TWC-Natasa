@@ -115,7 +115,7 @@ export const ownGuestbooks = {
 /** Stars for the map: placed at neighborhood spots from the drawing, never an address. */
 export const mapPins: MapPin[] = [
   { key: "a", name: "Ines Moreau", hood: "Astoria", con: "wq", caption: "Ceramicist" },
-  { key: "b", name: "Simone Brooks", hood: "Astoria", con: "wq", caption: "Architect" },
+  { key: "b", name: "Simone Brooks", hood: "Astoria", con: "wq", caption: "Architect", business: true },
   { key: "c", name: "Marisol Vega", hood: "Sunnyside", con: "wq", caption: "Florist" },
   { key: "d", name: "Priya Shah", hood: "Long Island City", con: "wq", caption: "Bookkeeper" },
   { key: "e", name: "Odette Lane", hood: "Greenpoint", con: "nb", caption: "" },
