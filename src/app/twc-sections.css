@@ -21,35 +21,37 @@
 /* ---- Constellation band (canvas .twc-band, 01 Programme "folders"): a coloured tab — number, name, status — that
    opens onto a white sheet. Markup: <details class="twc-cband twc-c-band-lime"><summary>…no / .name / .st…</summary>
    <div class="twc-cband__more">…intro, .twc-cband__chart, .twc-pf, .twc-cband__facts…</div></details>. Opens on
-   click/Enter (native details; data-closing while it folds, Bands.tsx). On a wide screen the open folder is the canvas's 1050px. ---- */
+   click/Enter (native details; data-closing while it folds, Bands.tsx). Above 1100px a closed one is the Claude export's
+   74px folder: the tab, its rule, and the edge of the white sheet under it. ---- */
 .twc-cbands { border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
 .twc-cband { position: relative; color: var(--color-sb-ink); box-shadow: var(--twc-shadow-band); border: 1px solid var(--color-sb-ink); interpolate-size: allow-keywords;
-  --band-dur: 560ms; --band-ease: cubic-bezier(0.65, 0, 0.35, 1); } /* the clock Bands.tsx glides the page on */
+  --band-dur: 560ms; --band-ease: cubic-bezier(0.65, 0, 0.35, 1); /* the clock Bands.tsx glides the page on */
+  --band-name: clamp(24px, 3.1vw, 54px); --band-lip: 0px; } /* the sheet's edge a closed folder shows */
 .twc-cband[open] { --band-dur: 760ms; }
 .twc-cband[data-closing] { --band-dur: 560ms; }
 .twc-cband + .twc-cband { border-top: 0; }
-.twc-cband > summary { list-style: none; display: grid; grid-template-columns: 150px 1fr 230px; align-items: start; gap: var(--twc-space-16); min-height: 74px; padding: var(--twc-space-16) var(--twc-gut) 0; cursor: pointer; }
+.twc-cband > summary { list-style: none; display: grid; grid-template-columns: 150px 1fr 230px; align-items: start; column-gap: var(--twc-space-16); padding: var(--twc-space-16) var(--twc-gut) 0; cursor: pointer; }
 .twc-cband > summary::-webkit-details-marker { display: none; }
 .twc-cband > summary:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: -4px; }
 .twc-cband__no { font-size: 20px; font-weight: 500; white-space: nowrap; }
 .twc-cband__no b { margin-left: 10px; font-weight: 700; font-stretch: 80%; text-transform: uppercase; }
-.twc-cband__name { min-width: 0; min-height: 1lh; overflow: hidden; margin: -4px 0 0; text-align: center; white-space: nowrap; font: 800 clamp(24px, 3.1vw, 54px)/0.84 var(--font-display); font-stretch: 62%; letter-spacing: -0.01em; text-transform: uppercase; }
+.twc-cband__name { min-width: 0; min-height: 1lh; overflow: hidden; margin: -4px 0 0; text-align: center; white-space: nowrap; font: 800 var(--band-name)/0.84 var(--font-display); font-stretch: 62%; letter-spacing: -0.01em; text-transform: uppercase; }
 .twc-cband__st { text-align: right; font-size: 20px; font-weight: 500; white-space: nowrap; }
 /* The open/close cue: a + that turns to × while the band is open (the summary already tells screen readers) */
 .twc-cband__cue { margin-left: 14px; transition: rotate var(--band-dur) var(--band-ease); }
 .twc-cband[open][data-closing] .twc-cband__cue { rotate: 0deg; } /* folding, it is still `open` */
 .twc-cband__acts { display: flex; flex-wrap: wrap; gap: var(--twc-space-8); }
 .twc-cband__more { display: grid; grid-template-columns: minmax(0, 380px) 1fr; grid-template-rows: auto 1fr auto; column-gap: var(--twc-space-40); row-gap: var(--twc-space-40); align-items: start;
-  margin: 2px 0 0; padding: var(--twc-space-40) var(--twc-gut); background: var(--color-sb-paper); border-top: 1px solid var(--color-sb-ink); cursor: auto; }
+  padding: var(--twc-space-40) var(--twc-gut); background: var(--color-sb-paper); border-top: 1px solid var(--color-sb-ink); cursor: auto; }
 .twc-cband__more > :first-child { grid-column: 1; grid-row: 1; }
 .twc-cband__facts { display: grid; gap: 14px; grid-column: 1; grid-row: 2; align-self: start; margin-top: calc(-1 * var(--twc-space-16)) !important; }
-.twc-cband__key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; font: 500 11.5px/1.2 var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; }
+.twc-cband__key { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; font: 500 11.5px/1.2 var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; }
 .twc-cband__key span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .twc-cband__key b { font-size: 15px; font-weight: 400; line-height: 1; }
 .twc-cband__chart { grid-column: 2; grid-row: 1 / 3; min-width: 0; }
 .twc-cband__more > .twc-pf { grid-column: 1 / -1; grid-row: 3; }
 .twc-cband__more p.body { font-size: 16px; max-width: 34ch; margin: 0 0 var(--twc-space-16); }
-.twc-cband::details-content { block-size: 0; display: flow-root; overflow: clip; transition: block-size var(--band-dur) var(--band-ease); }
+.twc-cband::details-content { block-size: var(--band-lip); background: var(--color-sb-paper); display: flow-root; overflow: clip; transition: block-size var(--band-dur) var(--band-ease); }
 .twc-cband[open]:not([data-closing])::details-content { block-size: auto; }
 /* The sheet's parts rise in behind the opening edge, one after another, and fade as it folds */
 .twc-cband__more > * { opacity: 0; translate: 0 20px; transition: opacity 220ms ease, translate 560ms var(--twc-ease); }
@@ -60,12 +62,20 @@
 /* An opened band scrolls up to sit just under the sticky header (Bands.tsx useBandFocus), which the page's
    scroll-padding keeps clear (--twc-header-h, twc.css), on every width. */
 .twc-cband { scroll-margin-top: 0; }
-@media (min-width: 1101px) { .twc-cband__more:has(> .twc-pf) { min-height: calc(1050px - 76px); } } /* no card row (a live band with no one to show): no empty sheet */
+@media (min-width: 1101px) {
+  /* The tab is as tall as its type and the sheet's edge makes it up to 74px, border and rule included; the rule is the
+     tab's own, so it stays put as the sheet unrolls. Whole pixels, or the sheet covers the band's bottom edge. */
+  .twc-cband { --band-tab: round(min(71px, 32px + max(29px, var(--band-name) * 0.84 - 4px)), 1px); --band-lip: calc(72px - var(--band-tab)); }
+  .twc-cband:first-child { --band-lip: calc(71px - var(--band-tab)); } /* the first has a border above it too */
+  .twc-cband > summary { box-sizing: border-box; height: calc(var(--band-tab) + 1px); border-bottom: 1px solid var(--color-sb-ink); }
+  .twc-cband__more { border-top: 0; }
+  .twc-cband__more:has(> .twc-pf) { padding-bottom: 69px; } /* the export's 1210px folder */
+}
 @media (max-width: 1100px) {
   .twc-cband > summary { grid-template-columns: 1fr auto; padding: 14px var(--twc-gut) 16px; }
   .twc-cband__no, .twc-cband__st { font-size: 15px; }
-  .twc-cband__name { grid-row: 2; grid-column: 1 / -1; text-align: left; font-size: clamp(24px, 8.6vw, 46px); margin-top: 8px; white-space: normal; text-wrap: balance; } /* a full name on two lines of a phone */
-  .twc-cband__more { grid-template-columns: 1fr; grid-template-rows: none; row-gap: 28px; margin-top: 0; padding: 24px var(--twc-gut) 28px; }
+  .twc-cband__name { grid-row: 2; grid-column: 1 / -1; text-align: left; margin-top: 8px; white-space: normal; }
+  .twc-cband__more { grid-template-columns: 1fr; grid-template-rows: none; row-gap: 28px; padding: 24px var(--twc-gut) 28px; }
   .twc-cband__more > *, .twc-cband__more > :first-child, .twc-cband__more > .twc-pf { grid-column: 1; grid-row: auto; }
   .twc-cband__more p.body { text-wrap: pretty; }
   .twc-cband__facts { order: 1; margin-top: 0 !important; }
@@ -233,28 +243,11 @@
 /* No negative top margin: a benefit that opens on a link would pull it under the summary, and a tap meant to close it would follow the link. */
 }
 
-/* ---- A band's member cards (canvas .pf / .pslide / .pf-card, Bands.tsx): a sliding row under the chart ---- */
+/* ---- A band's small headline, and its member cards as tall as the Claude export's (the cards' own look is twc-home.css) ---- */
 @layer components {
 .twc-cband__head { margin: 0 0 8px; font: 700 13px/1.3 var(--font-sans); letter-spacing: 0.08em; text-transform: uppercase; }
-.twc-cband__more > .twc-pf { grid-column: 1 / -1; min-width: 0; }
-.twc-pf__head { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 14px; }
-.twc-pf__slide { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; overscroll-behavior-x: contain; padding: 8px 2px 14px; scrollbar-width: none; outline: none; }
-.twc-pf__slide::-webkit-scrollbar { display: none; }
-.twc-pf__slide:focus-visible { box-shadow: 0 0 0 2px var(--color-sb-ink); }
-.twc-pf__card { flex: 0 0 236px; height: 430px; display: flex; flex-direction: column; gap: 10px; padding: 16px 14px 14px; border: 1px solid var(--color-sb-ink); color: var(--color-sb-ink); scroll-snap-align: start; user-select: none; transition: translate 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.35s var(--twc-ease); }
-.twc-pf__card:hover { translate: 0 -6px; box-shadow: 5px 6px 0 var(--color-sb-ink); }
-.twc-pf__name { min-height: 2em; margin: 0; font: 400 25px/0.98 var(--font-serif); letter-spacing: -0.005em; text-align: center; text-transform: uppercase; }
-.twc-pf__name sup { margin-left: 3px; font: 500 9px var(--font-plex); letter-spacing: 0.04em; vertical-align: top; }
-.twc-pf__ph { display: grid; place-items: center; flex: none; height: 250px; margin: 0; overflow: hidden; background: rgb(0 0 0 / 0.08); }
-.twc-pf__ph img { display: block; width: 100%; height: 100%; object-fit: cover; transition: scale 0.5s var(--twc-ease); }
-.twc-pf__card:hover .twc-pf__ph img { scale: 1.05; }
-.twc-pf__job { margin: 0; overflow: hidden; font: 500 13px/1.3 var(--font-sans); white-space: nowrap; text-overflow: ellipsis; }
-.twc-pf__job span { display: block; margin-top: 2px; overflow: hidden; color: var(--color-sb-muted); font-size: 11.5px; font-weight: 400; text-overflow: ellipsis; }
-.twc-pf__line { max-width: 30ch; margin: 0; font: 400 10.5px/1.35 var(--font-sans); }
-.twc-pf__tag { align-self: flex-start; max-width: 100%; margin-top: auto; overflow: hidden; padding: 5px 12px 4px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 500 12px/1 var(--font-serif); letter-spacing: 0.02em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
-.twc-pf__card--open { border-style: dashed; }
-.twc-pf__card--open .twc-pf__ph { border: 1px dashed var(--color-sb-ink); background: transparent; font-size: 40px; }
-@media (prefers-reduced-motion: reduce) { .twc-pf__card, .twc-pf__ph img { transition: none; } .twc-pf__slide { scroll-behavior: auto; } }
+.twc-cband .twc-pf-card { min-height: 560px; }
+.twc-cbands + .twc-find { border-top: 0; } /* the last band's own edge is the line */
 }
 
 

@@ -1,16 +1,7 @@
 // The Claude export's Star dictionary (owner's request, 2026-12-18: "add this part too" on /events), in its words: each
-// constellation's sky name, then the club's other star words. Two definition lists beside the headline; styles in
+// constellation's sky name (constellations.ts), then the club's other star words. Two definition lists beside the headline; styles in
 // twc-public.css (.twc-dict).
 import { CONSTELLATIONS } from "./constellations";
-
-/** Each constellation's star name and the line after its full name, in the order of the bands. */
-const SKY: Record<(typeof CONSTELLATIONS)[number]["short"], { star: string; line: string }> = {
-  NB: { star: "Pleiades", line: "The Seven Sisters: our founding circle." },
-  WQ: { star: "Lyra", line: "The lyre: makers, music and a fast-growing table." },
-  SB: { star: "Cassiopeia", line: "The queen on her throne, at home on the stoop." },
-  UP: { star: "Andromeda", line: "A whole galaxy of her own." },
-  DT: { star: "Vega", line: "One of the brightest stars in the night sky." },
-};
 
 const WORDS: [string, string][] = [
   ["Constellation", "Your neighborhood chapter"],
@@ -36,8 +27,8 @@ export function StarDictionary() {
       <dl className="twc-dict__list twc-dict__list--sky">
         {CONSTELLATIONS.map((c) => (
           <div key={c.short}>
-            <dt>{SKY[c.short].star}</dt>
-            <dd>{c.full}. {SKY[c.short].line}</dd>
+            <dt>{c.star}</dt>
+            <dd>{c.full}. {c.sky}</dd>
           </div>
         ))}
       </dl>
