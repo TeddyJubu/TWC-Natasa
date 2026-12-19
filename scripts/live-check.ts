@@ -457,6 +457,8 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       await page.getByRole("navigation", { name: "My account" }).getByRole("button", { name: "Sign out" }).click();
       await page.waitForURL((u) => u.pathname !== "/account");
       await go("/account");
+      // The page asks the server who she is, then goes to the sign-in: that may come after the network has gone quiet once.
+      await page.waitForURL((u) => u.pathname === "/auth", { timeout: 15_000 }).catch(() => undefined);
       check(new URL(page.url()).pathname === "/auth", `After signing out /account opens ${new URL(page.url()).pathname}`);
     } },
   ];
