@@ -38,16 +38,16 @@ export function WeeklyFeedItem() {
   );
 }
 
-/** /account's card: the question and her answer, or a line saying a new one comes on Mondays. `lexicon`: the page carries Your lexicon, where she sets who sees it. */
-export function WeeklySection({ lexicon = true, locked }: { lexicon?: boolean; locked?: React.ReactNode }) {
+/** /account's card: the question and her answer, or a line saying a new one comes on Mondays. `adminOnly`: an admin with no membership, whose answer only she sees. */
+export function WeeklySection({ adminOnly = false, locked }: { adminOnly?: boolean; locked?: React.ReactNode }) {
   // Before she is welcomed in, the card holds the page's locked slot (its nav link still lands here) and reads nothing.
   // Only ever turns the read off: unlocked, the client's own default stands (the workbench's is off, so a demo never reads).
   const q = useQuery({ ...weeklyQuestionQuery, ...(locked ? { enabled: false } : {}) });
   if (locked) return <Section id="weekly" title="This week’s question" subtitle="A new one every Monday, for members.">{locked}</Section>;
   return (
-    <Section id="weekly" title="This week’s question" subtitle="A new one every Monday. Your answer shows on your profile and in the feed.">
+    <Section id="weekly" title="This week’s question" subtitle={adminOnly ? "A new one every Monday. This account isn’t in the directory, so only you see your answer." : "A new one every Monday. Your answer shows on your profile and in the feed."}>
       <QueryGate query={q} what="this week’s question">
-        {(question) => question ? <Answer q={question} headingId="weekly-q-account" heading="h3" lexicon={lexicon} />
+        {(question) => question ? <Answer q={question} headingId="weekly-q-account" heading="h3" adminOnly={adminOnly} />
           : <p className="text-sm text-app-muted">No question this week. A new one comes on Mondays.</p>}
       </QueryGate>
       <MondayEmail />
@@ -72,7 +72,7 @@ export function MondayEmail() {
 }
 
 /** The question, her answer and how to give, change or take it back. */
-function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestion; headingId: string; heading: "h2" | "h3"; lexicon?: boolean }) {
+function Answer({ q, headingId, heading: H, adminOnly = false }: { q: WeeklyQuestion; headingId: string; heading: "h2" | "h3"; adminOnly?: boolean }) {
   const answer = useAnswerWeekly();
   const [draft, setDraft] = React.useState(q.mine ?? "");
   const [editing, setEditing] = React.useState(q.mine === null);
@@ -111,8 +111,8 @@ function Answer({ q, headingId, heading: H, lexicon = true }: { q: WeeklyQuestio
         {q.mine !== null && "Answered. "}
         {q.listed ? <>
           Shown on your profile and in the feed to whoever may see the “{tab}” tab of your lexicon
-          {lexicon && <> (<TextLink to="/account" hash="lexicon">change who</TextLink>)</>}.
-        </> : "Only you see it: others do once your card is listed in the directory."}
+          {" "}(<TextLink to="/account" hash="lexicon">change who</TextLink>).
+        </> : !adminOnly && "Only you see it: others do once your card is listed in the directory."}
       </p>}
       {answer.isError && <FormAlert>{errorMessage(answer.error)}</FormAlert>}
     </div>

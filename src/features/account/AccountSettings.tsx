@@ -1,11 +1,23 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAccountAuth } from "./account-auth";
-import { Button, DoneNote, Field, FormAlert, Notice, PasswordField, Section, TextLink } from "@/ui";
+import { Button, DoneNote, Field, FormAlert, Notice, PasswordField, Section, TextAnchor, TextLink } from "@/ui";
 import { DeleteAccount } from "./DeleteAccount";
 import { useSignOut } from "@/app/layout/sign-out";
 import { TwoStepSettings } from "@/features/auth/SecondFactor";
 import { viewerQuery } from "@/features/members/queries";
+
+/**
+ * Why admin pages sent an admin here (ADM-2): they need two-step sign-in, or a fresh one. /account says it once, right
+ * under her head, and leads to the steps, which are the Two-step sign-in row of Account settings.
+ */
+export function AdminProofNotice({ state, className }: { state: "set-up" | "sign-in-again"; className?: string }) {
+  return (
+    <Notice icon="shield-check" className={className} action={<TextAnchor look="tool" href="#settings">Go to Account settings</TextAnchor>}>
+      {state === "set-up" ? "Admin pages need two-step sign-in. Set it up below." : "Admin pages need a sign-in with your password and the code we email you. Sign in again below."}
+    </Notice>
+  );
+}
 
 /**
  * Account settings, near the page's end: the email she signs in with (changing it goes through the club: an address
@@ -18,12 +30,6 @@ export function AccountSettings({ email }: { email?: string }) {
   const { signOut, error: signOutError } = useSignOut();
   return (
     <Section id="settings" title="Account settings" subtitle="How you sign in, and your account">
-      {/* An admin whose session can't open admin pages yet is sent here from them: this says why (ADM-2). */}
-      {(secondFactor === "set-up" || secondFactor === "sign-in-again") && (
-        <Notice icon="shield-check" className="mb-4 max-w-3xl">
-          {secondFactor === "set-up" ? "Admin pages need two-step sign-in. Set it up below." : "Admin pages need a sign-in with your password and the code we email you. Sign in again below."}
-        </Notice>
-      )}
       {/* Each label stays near its action: the rows end at 720px, not at the window's edge (ACC-12). */}
       <div className="air-rule max-w-3xl">
         {email && (

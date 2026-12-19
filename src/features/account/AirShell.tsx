@@ -12,7 +12,7 @@ import { Avatar, Flag, FormAlert, Icon, Img, menuRowClass, moveAlong, NavLink, P
 import { AppFooter } from "@/app/layout/AppLayout";
 import { showInRow } from "@/app/layout/show-in-row";
 import { StarDictionary } from "@/app/canvas/StarDictionary";
-import { accountItems, focusSectionHeading, useActiveSection } from "@/app/layout/shell-nav";
+import { accountItems, focusSectionHeading, useActiveSection, type NavItem } from "@/app/layout/shell-nav";
 import { ring } from "@/app/layout/app-classes";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
@@ -40,18 +40,20 @@ const NAV_OF: Partial<Record<AirPage, AirPage>> = { "/zoom": "/calendar", "/acco
 /**
  * `page` is where she is: the menu's sections are in-page anchors on /account itself and links back to it from every other
  * page (billing and notifications included). `declined` leaves out the cards /account doesn't show a declined account, and
- * `leads` adds her Business messages (`#leads`) while /account draws them: both choose links, never access.
+ * `leads` and `billing` add her Business messages (`#leads`) and an admin's membership payments (`#billing`) while /account
+ * draws them: all three choose links, never access. That an account holds the admin role, proven or not, is read here from
+ * the viewer, so every page's menu names only what /account draws for it.
  * `waiting`: the page is still waiting for what its main will show (who is looking, its list), so the footer isn't drawn
  * yet: under a loading line it would be in view, and pushed down by whatever came (twc-app.css, `.air-unsettled`). Once
  * drawn it stays: a later wait (another month, another room) never takes it away again.
  */
-export function AirShell({ page = "/account", admin, declined = false, leads = false, waiting = false, name, avatar, catalogueNumber, children }: {
-  page?: AirPage; admin: boolean; declined?: boolean; leads?: boolean; waiting?: boolean; name: string; avatar?: string; catalogueNumber: number | null; children: React.ReactNode;
+export function AirShell({ page = "/account", admin, declined = false, leads = false, billing = false, waiting = false, name, avatar, catalogueNumber, children }: {
+  page?: AirPage; admin: boolean; declined?: boolean; leads?: boolean; billing?: boolean; waiting?: boolean; name: string; avatar?: string; catalogueNumber: number | null; children: React.ReactNode;
 }) {
   const { signOut, error } = useSignOut();
   const [settled, setSettled] = React.useState(!waiting);
   if (!waiting && !settled) setSettled(true);
-  const active = useActiveSection("/account");
+  const active = useActiveSection();
   const header = React.useRef<HTMLElement>(null);
   const edge = React.useRef<HTMLSpanElement>(null);
   useStuckEdge(header, edge);
@@ -61,6 +63,9 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   // Her flag says only what is true: an approved member (who has a number) by her tier, an admin too (owner's request,
   // 2026-12-19; /admin is first in her menu); an admin with no membership is "Admin". Nothing otherwise.
   const flag = catalogueNumber !== null ? (business ? "Business" : "Member") : admin ? "Admin" : null;
+  // She holds the admin role (only such an account carries `secondFactor`) and has no membership: /account draws her the admin's cards.
+  const adminRole = admin || viewer?.secondFactor !== undefined;
+  const adminOnly = adminRole && catalogueNumber === null && viewer?.member !== true;
   // Where the links don't all fit the row slides: it opens with the page's own link in view.
   const nav = React.useRef<HTMLElement>(null);
   const links = `${page} ${flag} ${!!viewer}`;
@@ -80,7 +85,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
         <div className="air-acts">
           <NotificationBell />
           <AccountMenu
-            page={page} admin={admin} declined={declined} leads={leads} active={page === "/account" ? active : null} name={name} avatar={avatar} flag={flag}
+            page={page} admin={admin} items={accountItems({ declined, adminOnly, proven: admin, leads, billing })} active={page === "/account" ? active : null} name={name} avatar={avatar} flag={flag}
             onSignOut={signOut}
           />
         </div>
@@ -89,7 +94,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
             <NavLink key={l.to} to={l.to} current={l.to === (NAV_OF[page] ?? page)}>{l.label}</NavLink>
           ))}
           {/* Once her tier is known, so the word never changes under her. */}
-          {flag && viewer && <NavLink to="/membership" current={page === "/membership"}>{business || admin ? "Membership" : "Upgrade"}</NavLink>}
+          {flag && viewer && <NavLink to="/membership" current={page === "/membership"}>{business || adminRole ? "Membership" : "Upgrade"}</NavLink>}
         </nav>
       </header>
       {error && <FormAlert className="mx-4 mb-3 lg:mx-10">{error}</FormAlert>}
@@ -153,8 +158,8 @@ const moveDown = (e: React.KeyboardEvent<HTMLElement>) => {
  * Her avatar and flag open the account menu: on hover with a mouse (once it rests there), and on click or Enter for touch
  * and keyboard. The arrow keys move along it; Escape (back to her avatar), a click outside or picking an item closes it.
  */
-function AccountMenu({ page, admin, declined, leads, active, name, avatar, flag, onSignOut }: {
-  page: AirPage; admin: boolean; declined: boolean; leads: boolean; active: string | null; name: string; avatar?: string; flag: string | null; onSignOut: () => void;
+function AccountMenu({ page, admin, items, active, name, avatar, flag, onSignOut }: {
+  page: AirPage; admin: boolean; items: NavItem[]; active: string | null; name: string; avatar?: string; flag: string | null; onSignOut: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
   const close = () => setOpen(false);
@@ -177,7 +182,7 @@ function AccountMenu({ page, admin, declined, leads, active, name, avatar, flag,
         <ul>
           {/* First, as her flag may name her tier instead. UX only: /admin's guard and every admin server function check again. */}
           {admin && <li><Link to="/admin" onClick={close} className={menuRowClass()}><Icon name="shield-check" className="size-4" />Admin</Link></li>}
-          {accountItems(declined, admin, leads).map((item) => (
+          {items.map((item) => (
             <li key={item.hash}>
               {page === "/account" ? (
                 <a href={`#${item.hash}`} aria-current={item.hash === active ? "location" : undefined} onClick={() => { close(); landOn(item.hash); }} className={menuRowClass()}>

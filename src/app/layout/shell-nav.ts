@@ -3,13 +3,18 @@
 import * as React from "react";
 import type { IconName } from "./icons";
 
-/** The internal pages. `/admin/forms/edit` stands for any one form's edit page, `/admin/automations/edit` for any one automation's builder. */
-export type ShellPage = "/account" | "/admin" | "/admin/forms" | "/admin/forms/edit" | "/admin/automations/edit" | `/admin/${AdminSection}`;
+/** The admin pages. `/admin/forms/edit` stands for any one form's edit page, `/admin/automations/edit` for any one automation's builder. */
+export type ShellPage = "/admin" | "/admin/forms" | "/admin/forms/edit" | "/admin/automations/edit" | `/admin/${AdminSection}`;
 /**
  * `members`: a card a declined account doesn't get (/account shows her only the head and Account settings). `business`: a
  * card /account draws only for a Business member (or one who still has messages from when she was), named by AirShell's `leads`.
+ * `proven`: one it draws only once an admin's session has passed two-step sign-in. `billing`: only while there is a
+ * membership payment of hers to manage, named by AirShell's `billing`.
  */
-export type NavItem = { label: string; icon: IconName; to: "/account"; hash?: string; members?: true; business?: true };
+export type NavItem = { label: string; icon: IconName; to: "/account"; hash: string; members?: true; business?: true; proven?: true; billing?: true };
+
+/** The small section an admin's /account ends with, before Account settings: the way to /admin, and Eve. */
+const ADMIN_CORNER: NavItem = { label: "Admin and Eve", icon: "shield-check", to: "/account", hash: "admin", proven: true };
 
 /** /account's cards, in page order: every section the page draws for her (account-route.test.tsx checks each one is there). */
 export const MY_ACCOUNT: NavItem[] = [
@@ -27,21 +32,33 @@ export const MY_ACCOUNT: NavItem[] = [
   { label: "Members’ calendar", icon: "calendar", to: "/account", hash: "calendar-feed", members: true },
   { label: "Introductions", icon: "users", to: "/account", hash: "introductions", members: true },
   { label: "Guestbook", icon: "message-circle", to: "/account", hash: "guestbook", members: true },
+  ADMIN_CORNER,
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
   { label: "Messages and profile stats", icon: "inbox", to: "/account", hash: "leads", members: true, business: true },
 ];
-/** /account's cards for an admin (src/features/account/AdminAccount.tsx: her own account, not a member profile). */
+/** /account's cards for an admin who has no membership, in page order: her own details and what the club's tools give her. */
 export const ADMIN_ACCOUNT: NavItem[] = [
   { label: "Profile", icon: "circle-user-round", to: "/account", hash: "profile" },
-  { label: "Members’ calendar", icon: "calendar-days", to: "/account", hash: "calendar-feed" },
+  { label: "Your details", icon: "id-card", to: "/account", hash: "directory-card" },
+  { label: "In your words", icon: "pencil", to: "/account", hash: "words" },
+  { label: "Your lexicon", icon: "notebook-pen", to: "/account", hash: "lexicon" },
+  { label: "This week’s question", icon: "circle-help", to: "/account", hash: "weekly", proven: true },
+  { label: "Your market", icon: "tag", to: "/account", hash: "market", proven: true },
+  { label: "Members’ calendar", icon: "calendar", to: "/account", hash: "calendar-feed", proven: true },
+  { label: "Membership billing", icon: "badge-check", to: "/account", hash: "billing", billing: true },
+  ADMIN_CORNER,
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
 ];
 /**
- * The account menu's items for her: an admin's are her account's cards, a declined account gets only the cards she is
- * shown, and her Business messages are there only while /account draws them (`leads`).
+ * The account menu's items for her, the sections /account draws for her and no other. `adminOnly`: an admin who has no
+ * membership; `proven`: her session has passed two-step sign-in. An admin who is a member has the member's cards and the
+ * Admin section, a declined account only the cards it is shown, and `leads` (her Business messages) and `billing` (her
+ * payments) are there only while /account draws them.
  */
-export const accountItems = (declined: boolean, admin = false, leads = false) =>
-  admin ? ADMIN_ACCOUNT : MY_ACCOUNT.filter((i) => (!declined || !i.members) && (leads || !i.business));
+export const accountItems = ({ declined = false, adminOnly = false, proven = false, leads = false, billing = false }: {
+  declined?: boolean; adminOnly?: boolean; proven?: boolean; leads?: boolean; billing?: boolean;
+}) =>
+  (adminOnly ? ADMIN_ACCOUNT : MY_ACCOUNT).filter((i) => (!declined || !i.members) && (leads || !i.business) && (proven || !i.proven) && (billing || !i.billing));
 
 /** Renamed /account anchors: an old link (in a sent email, a bookmark) still lands on its card. */
 export const LEGACY_ANCHORS: Record<string, string> = { "public-card": "directory-card" };
@@ -101,17 +118,18 @@ export function focusSectionHeading(target: HTMLElement | null) {
   return true;
 }
 
+/** Every card /account can draw, for anyone; the ones it doesn't draw for her are simply not found on the page. */
+const ANCHORS = [...new Set([...MY_ACCOUNT, ...ADMIN_ACCOUNT].map((i) => i.hash))];
+
 /**
- * This page's anchored card nearest the top of the viewport, or the one the URL hash names. One instance per page
- * (in AppShell), so opening the drawer never re-runs the arrival scroll.
+ * /account's card nearest the top of the viewport, or the one the URL hash names. One instance per page (in AirShell),
+ * so opening the menu never re-runs the arrival scroll.
  */
-export function useActiveSection(page: ShellPage) {
-  // Page groups first, so the top card (Profile, Applications) is "here" before anything scrolls.
-  const anchors = MY_ACCOUNT.filter((i) => i.to === page && i.hash).map((i) => i.hash!);
-  const key = anchors.join(" ");
-  const [active, setActive] = React.useState(anchors[0]);
+export function useActiveSection() {
+  // Profile first, so the top card is "here" before anything scrolls.
+  const [active, setActive] = React.useState(ANCHORS[0]!);
   React.useEffect(() => {
-    const ids = key.split(" ");
+    const ids = ANCHORS;
     const fromHash = () => {
       const id = canonical(window.location.hash.slice(1));
       if (ids.includes(id)) setActive(id);
@@ -161,7 +179,7 @@ export function useActiveSection(page: ShellPage) {
       window.removeEventListener("scroll", onScroll);
       observer.disconnect();
     };
-  }, [key]);
+  }, []);
   return active;
 }
 

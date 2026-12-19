@@ -20,8 +20,8 @@ import type { Seed } from "./Seeded";
 import type { AccountAuthClient } from "@/features/account/account-auth";
 import type { PushDriver } from "@/features/notifications/push-driver";
 
-/** One profile in each standing: approved and filled in, approved with nothing yet, waiting on a review, declined. */
-export const accountProfiles: Record<"full" | "fresh" | "pending" | "declined", Profile> = {
+/** One profile in each standing: approved and filled in, approved with nothing yet, waiting on a review, declined; and an admin's account with no membership. */
+export const accountProfiles: Record<"full" | "fresh" | "pending" | "declined" | "admin", Profile> = {
   full: {
     ...welcomeProfile, id: "acct-full", full_name: "Ines Moreau", role_title: "Ceramicist", business: "Moreau Studio", specialty: "Tableware",
     neighborhood: "Astoria", website: "https://moreau.example", bio: "I throw small-batch tableware for restaurants and the people who love them. Ask me about glaze.",
@@ -30,6 +30,7 @@ export const accountProfiles: Record<"full" | "fresh" | "pending" | "declined", 
   fresh: { ...welcomeProfile, id: "acct-fresh", full_name: "Dana Ruiz", role_title: "", business: "", neighborhood: "", catalogue_number: 44 },
   pending: { ...welcomeProfile, id: "acct-pending", full_name: "June Park", status: "pending", catalogue_number: null, member_since: null, card_color: "lilac" },
   declined: { ...welcomeProfile, id: "acct-declined", full_name: "Maya Okafor", status: "declined", catalogue_number: null, member_since: null, card_color: "rose" },
+  admin: { ...welcomeProfile, id: "acct-admin", full_name: "Vera Stone", role_title: "Club manager", business: "", status: "pending", catalogue_number: null, member_since: null },
 };
 
 /** A card editor over a profile with no page behind it: nothing is kept, and the cards stay open or shut as asked. */
@@ -155,6 +156,7 @@ export const accountSeeds: Seed[] = [
   ...profileSeeds("acct-full", true), ...profileSeeds("acct-business", true), ...profileSeeds("acct-fresh", false),
   [["lexicon", "own", "acct-business"], accountLexicon],
   [["lexicon", "own", "acct-pending"], welcomeLexicon],
+  [["lexicon", "own", "acct-admin"], welcomeLexicon],
   [["leads", "stats", "acct-business"], { open: true, month: { views: 48, leads: 3 }, weeks: [] } satisfies ProfileStats],
   [["badges"], { "catalogue-31": ["founding"] }],
   [["billing", "acct-full"], billingOn],
