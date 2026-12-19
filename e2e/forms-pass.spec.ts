@@ -5,7 +5,7 @@
 // e2e/admin-flows.spec.ts, and the member's card, Lexicon, market, article and weekly question in e2e/member-flows.spec.ts.
 import { createHash, randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Browser, type ElementHandle, type Locator, type Page } from "@playwright/test";
 import { PASSWORD, startWorld, type World } from "./demo-world";
 import { startFakeBeehiiv, type FakeBeehiiv } from "./fake-beehiiv";
 
@@ -82,6 +82,25 @@ let unique = 0;
 const address = (who: string) => `${who}-${Date.now().toString(36)}-${++unique}@example.com`;
 
 /**
+ * Ticks a box once it has stopped moving. `force` is for the pills, whose own input is hidden under their words, but it also
+ * skips Playwright's wait for a still element, and the home page scrolls smoothly: the click landed on the button below.
+ */
+async function tick(field: ElementHandle<HTMLElement | SVGElement>) {
+  await field.scrollIntoViewIfNeeded();
+  await field.evaluate((el) => new Promise<void>((resolve) => {
+    let top = NaN, still = 0;
+    const look = () => {
+      const now = el.getBoundingClientRect().top;
+      still = now === top ? still + 1 : 0;
+      top = now;
+      if (still >= 5) resolve(); else requestAnimationFrame(look);
+    };
+    look();
+  }));
+  await field.check({ force: true });
+}
+
+/**
  * Fills every required field of `form` the way a person would: words in text fields and boxes, an address in email,
  * a number in phone, today in dates, the first choice of each radio group and each required tick group, every
  * required single box ticked, and the first real option of each required select. `values` fills fields by name.
@@ -104,10 +123,10 @@ async function fillRequired(form: Locator, values: Record<string, string> = {}) 
       if (info.disabled || /honeypot/i.test(info.name)) continue;
       const given = values[info.name];
       if (info.type === "radio" || info.type === "checkbox") {
-        if (given !== undefined) { if (given === (await field.getAttribute("value"))) await field.check({ force: true }); continue; }
+        if (given !== undefined) { if (given === (await field.getAttribute("value"))) await tick(field); continue; }
         // Every required box is ticked (consents, each guideline); a group of several gets its first answer.
         if (info.checked) continue;
-        if ((info.type === "checkbox" && info.required) || (info.groupSize > 1 && !info.groupAnswered)) await field.check({ force: true });
+        if ((info.type === "checkbox" && info.required) || (info.groupSize > 1 && !info.groupAnswered)) await tick(field);
         continue;
       }
       if (!info.shown) continue;
