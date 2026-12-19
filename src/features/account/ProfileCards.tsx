@@ -7,7 +7,7 @@ import type { Profile } from "@/features/members/queries";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { useRemoveLogo, useUploadLogo } from "@/features/members/mutations";
 import {
-  Counter, EditButton, FactCell, FieldError, FileButton, Img, Input, LineField, Section, Select, TextAnchor, Textarea, TextButton, TextLink, Toggle,
+  Counter, EditButton, FactCell, FieldError, FileButton, Img, Input, LineField, Section, Select, TextAnchor, Textarea, TextButton, TextLink,
   type IconName,
 } from "@/ui";
 import { PROFILE_FORM, editButtonId, errorMessage, fieldId, type ProfileEditor } from "./helpers";
@@ -65,7 +65,7 @@ export function DirectoryCard({ editor, userId, logoPath, logoUrl, hoodList, adm
   return (
     // Named for where it shows: the members-only directory. Nothing here is public. An old #public-card link lands
     // here too (LEGACY_ANCHORS in shell-nav.ts).
-    <Section id="directory-card" title={adminOnly ? "Your details" : "Directory card"} subtitle={adminOnly ? "Your name, role, business and neighborhood go on what you post. The rest is for you and the other admins." : "How neighbors see you in the member directory"} action={<EditButton id={editButtonId("directory")} card={adminOnly ? "your details" : "directory card"} editing={editing} onClick={() => editor.toggle("directory")} />}>
+    <Section id="directory-card" look="part" className="me-facts" eyebrow={adminOnly ? "On what you post" : "What neighbors see"} title={adminOnly ? "Your details" : "Directory card"} action={<EditButton id={editButtonId("directory")} card={adminOnly ? "your details" : "directory card"} editing={editing} onClick={() => editor.toggle("directory")} />}>
       <dl className="air-form">
       {CARD_ROWS.map(text)}
       <FactCell
@@ -119,14 +119,14 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
   // Uploaded on the spot: the words turn while it goes, and the logo takes their place once it lands.
   const pick = (verb: string) => (
     <FileButton
-      link="tool" label={verb} aria-label={`${verb} business logo`} accept="image/jpeg,image/png,image/webp" className="min-w-11 shrink-0 justify-center"
+      link="tool" label={verb} aria-label={`${verb} business logo`} accept="image/jpeg,image/png,image/webp" className="min-w-11 shrink-0 text-right"
       busy={upload.isPending} busyLabel="Uploading…" onFiles={([file]) => upload.mutate(file)}
     />
   );
   return (
     <div className="air-cell air-cell--wide">
       <dt className="air-lbl">Business logo</dt>
-      <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-x-5 gap-y-2">
+      <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-2">
         {path ? (
           <>
             {url && <span className="air-logo"><Img src={url} alt={`${business} logo`} /></span>}
@@ -149,59 +149,34 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
   );
 }
 
-/** Bio and who she'd like to meet: her words large, the ask beside them. Full width for an admin with no membership, who has no Membership card beside it. */
+/** Bio and who she'd like to meet, on the Directory card's own lines. */
 export function WordsCard({ editor, userId, adminOnly = false }: { editor: ProfileEditor; userId: string; adminOnly?: boolean }) {
-  const { card, set } = editor;
+  const { card, set, add } = editor;
   // "Help me write it" for her bio (SYE-94), only while the server says the helper is on for her.
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const editing = editor.isEditing("words");
+  const bio = card.bio.trim(), looking = card.looking_for.trim();
   return (
-    <Section id="words" span={adminOnly ? undefined : 7} title="In your words" subtitle="Short and warm beats long and formal" action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
-      <div className="air-letter air-rule">
-        <div className="min-w-0">
+    <Section id="words" look="part" className="me-facts me-facts--words" eyebrow="Short and warm beats long and formal" title="In your words"
+      action={<EditButton id={editButtonId("words")} card="in your words" editing={editing} onClick={() => editor.toggle("words")} />}>
+      <dl className="air-form">
+        <FactCell label="Bio" htmlFor={editing ? fieldId("bio") : undefined} empty={!editing && !bio} add={!editing && !bio ? { field: "bio", onClick: () => add("words", "bio") } : undefined}>
           {editing ? (
             <>
-              <label htmlFor={fieldId("bio")} className="air-lbl">Bio</label>
               <Textarea id={fieldId("bio")} form={PROFILE_FORM} value={card.bio} maxLength={400} rows={5} aria-describedby="account-bio-count" onChange={(e) => set({ bio: e.currentTarget.value })} />
               <Counter id="account-bio-count" count={card.bio.length} max={400} className="mt-1.5 flex justify-end" />
-              {helper && <HelpMeWrite prompt="bio" left={helper.left} current={card.bio} onUse={(bio) => set({ bio })} />}
+              {helper && <HelpMeWrite prompt="bio" left={helper.left} current={card.bio} onUse={(next) => set({ bio: next })} />}
             </>
-          ) : (
-            <>
-              <span className="air-lbl">Bio</span>
-              {card.bio.trim()
-                ? <p className="air-ruled-serif">{card.bio.trim()}</p>
-                : <EmptyWords field="bio" onAdd={() => editor.add("words", "bio")}>{adminOnly ? "No bio added." : "No bio added. Tell neighbors what you make, who you make it for, and what brought you to the collective."}</EmptyWords>}
-            </>
-          )}
-        </div>
-        <div className="air-to">
-          {editing ? (
-            <>
-              <label htmlFor={fieldId("looking_for")} className="air-lbl">Looking to meet</label>
-              <LineField id={fieldId("looking_for")} form={PROFILE_FORM} value={card.looking_for} maxLength={160} placeholder="e.g. Retail partners and fellow makers" className="sm:mt-2" onValue={(looking_for) => set({ looking_for })} />
-            </>
-          ) : (
-            <>
-              <span className="air-lbl">Looking to meet</span>
-              {card.looking_for.trim()
-                ? <p className="air-ruled">{card.looking_for.trim()}</p>
-                : <EmptyWords field="looking to meet" onAdd={() => editor.add("words", "looking_for")}>{adminOnly ? "No one named yet." : "No one named yet. Who would you love an introduction to?"}</EmptyWords>}
-            </>
-          )}
-        </div>
-      </div>
+          ) : bio ? <p className="whitespace-pre-line">{bio}</p>
+            : adminOnly ? "No bio added." : "No bio added. Tell neighbors what you make, who you make it for, and what brought you to the collective."}
+        </FactCell>
+        <FactCell label="Looking to meet" htmlFor={editing ? fieldId("looking_for") : undefined} empty={!editing && !looking} add={!editing && !looking ? { field: "looking to meet", onClick: () => add("words", "looking_for") } : undefined}>
+          {editing
+            ? <LineField id={fieldId("looking_for")} form={PROFILE_FORM} value={card.looking_for} maxLength={160} placeholder="e.g. Retail partners and fellow makers" onValue={(looking_for) => set({ looking_for })} />
+            : looking || (adminOnly ? "No one named yet." : "No one named yet. Who would you love an introduction to?")}
+        </FactCell>
+      </dl>
     </Section>
-  );
-}
-
-/** An empty bio or ask: a muted line with a trailing Add, like the Directory card's empty rows, never set like her words. */
-function EmptyWords({ field, onAdd, children }: { field: string; onAdd: () => void; children: React.ReactNode }) {
-  return (
-    <div className="air-val air-val--empty air-val--words items-start">
-      <p className="min-w-0 flex-1">{children}</p>
-      <TextButton look="tool" className="shrink-0" onClick={onAdd}>Add<span className="sr-only"> {field}</span></TextButton>
-    </div>
   );
 }
 
@@ -216,8 +191,8 @@ export function MembershipCard({ profile, applied, appliedAt, avatar }: { profil
   const billing = useQuery(billingQuery(profile.id)).data;
   if (profile.status === "declined") return null;
   return (
-    <Section id="membership" span={5} title="Membership" subtitle="Your standing in the collective">
-      <div className="air-rule pt-5">
+    <Section id="membership" look="part" eyebrow="Your standing in the collective" title="Membership">
+      <div>
         <MemberIdCard facts={{
           name: profile.full_name, avatar, profession: profile.role_title, neighborhood: profile.neighborhood ?? "",
           status: approved ? "approved" : "pending", applied,
@@ -243,40 +218,6 @@ export function MembershipCard({ profile, applied, appliedAt, avatar }: { profil
           )}
         </dl>
       ) : null}
-    </Section>
-  );
-}
-
-/**
- * The directory switch; it marks the page unsaved like any other field. The subtitle says in one plain sentence who
- * can see her card with the switch as it stands. No public-website switch: the directory is members-only (owner
- * decision, 2026-11-24), so the stored `public_profile` flag publishes nothing and is no longer offered.
- */
-export function VisibilityCard({ editor, profile }: { editor: ProfileEditor; profile: Profile }) {
-  const { card, set } = editor;
-  const listed = card.directory_visible;
-  const approved = profile.status === "approved";
-  const declined = profile.status === "declined";
-  const audience = declined
-    ? "Only you and the collective’s admins can see your card."
-    : !approved
-      ? "Saved now, used from the day you’re welcomed in."
-      : listed
-        ? "Only members of the collective can see your card."
-        : "Only you and the collective’s admins can see your card.";
-  return (
-    // First after the head: turning this on is the step that makes her findable.
-    <Section id="visibility" title="Visibility" subtitle={audience}>
-      <div className="air-opts air-rule">
-      <Toggle
-        label="Show me in the member directory"
-        description={declined
-          ? "The directory is for members, so your card isn’t listed."
-          : approved ? "Signed-in members can find you and your card." : "Once you’re a member, signed-in members can find you."}
-        checked={listed}
-        onCheckedChange={(on) => set({ directory_visible: on })}
-      />
-      </div>
     </Section>
   );
 }

@@ -115,7 +115,7 @@ describe("where the words lead", () => {
     if (Object.keys(search).length) expect((route!.options.validateSearch as (raw: object) => object)(search)).toMatchObject(search);
     if (hash) {
       const cards = ["account/LexiconSection", "account/HeadshotBooking", "leads/LeadsSection", "market/MarketSection"].map((f) => readFileSync(`src/features/${f}.tsx`, "utf8")).join("\n");
-      expect(cards).toMatch(new RegExp(`<(?:Letter|Section) id="${hash.slice(1)}"`));
+      expect(cards).toMatch(new RegExp(`<(?:Chapter|Letter|Section)\\s+id="${hash.slice(1)}"`));
     }
   });
 

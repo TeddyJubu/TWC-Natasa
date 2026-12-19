@@ -2,6 +2,7 @@ import * as React from "react";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
 import { Button, ButtonLink, Field, FormAlert, Input, PasswordField, TextButton } from "@/ui";
+import { SignInStep, type StepState } from "./SignInStep";
 
 // Two-step sign-in (audit A-23): a 6-digit code we email at each password sign-in (owner's decision, 2026-12-15: email
 // instead of an authenticator app). Better Auth's two-factor endpoints, called by path, so the client bundle stays as
@@ -120,7 +121,7 @@ export function SecondFactorStep({ onSignedIn, onRestart }: { onSignedIn: () => 
 }
 
 /**
- * Account settings' "Two-step sign-in" row, for an account with the admin role. "set-up": her password, then a code
+ * Account settings' third step, "Two-step sign-in", for an account with the admin role. "set-up": her password, then a code
  * we email her, to turn it on (that session becomes an admin's). "sign-in-again": this session didn't pass it (or is
  * past 12 hours), so admin tools wait for a sign-in with the code.
  */
@@ -145,7 +146,6 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
   const [busy, setBusy] = React.useState(false);
   const [resent, setResent] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const headingId = React.useId();
   const first = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => { if (step === "password" || step === "code") first.current?.focus(); }, [step]);
 
@@ -193,28 +193,8 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
     emitAuthEvent("SIGNED_IN"); // her session was replaced by one made with the code: every page asks again
   }
 
-  if (state === "sign-in-again") {
-    return (
-      <div className="air-mrow">
-        <span className="air-lbl">Two-step sign-in</span>
-        <span className="flex min-w-0 flex-col items-end gap-2 text-right">
-          <span className="text-[13px]/[1.5] text-app-muted">Admin tools need a sign-in with your password and the code we email you, and last 12 hours.</span>
-          <Button variant="outline" size="compact" onClick={onSignOut}>Sign out and sign in again</Button>
-          {signOutError && <span role="alert" className="text-sm text-danger">{signOutError}</span>}
-        </span>
-      </div>
-    );
-  }
-  if (state === "on" && step !== "done") {
-    return (
-      <div className="air-mrow">
-        <span className="air-lbl">Two-step sign-in</span>
-        <span className="text-[13px] font-medium text-ink">On</span>
-      </div>
-    );
-  }
   // The reset email gives a Google-only account its password (Better Auth makes the credential); /auth can't ask for
-  // it while she is signed in, so the row asks. Saving it signs her out; she signs in with it and comes back here.
+  // it while she is signed in, so the step asks. Saving it signs her out; she signs in with it and comes back here.
   async function sendPasswordLink() {
     if (!email) return;
     setBusy(true); setError(null);
@@ -224,68 +204,67 @@ export function TwoStepSettings({ state, email, onSignOut, signOutError }: { sta
     setLinkSent(true);
   }
 
+  const as = (standing: StepState, title: string, body: React.ReactNode) => <SignInStep n={3} name="Two-step sign-in" state={standing} title={title}>{body}</SignInStep>;
+  if (state === "sign-in-again") {
+    return as("open", "Sign in again", (
+      <>
+        <p>Admin tools need a sign-in with your password and the code we email you, and last 12 hours.</p>
+        <Button size="compact" onClick={onSignOut}>Sign out and sign in again</Button>
+        {signOutError && <FormAlert>{signOutError}</FormAlert>}
+      </>
+    ));
+  }
+  if (step === "done") {
+    return as("set", "On", (
+      <>
+        <p aria-live="polite">Two-step sign-in is on. Each time you sign in with your password, we’ll email you a code.</p>
+        {/* Only an admin account has this step, and /admin is likely what sent her here (ADM-15). */}
+        <ButtonLink to="/admin" size="compact">Go to admin</ButtonLink>
+      </>
+    ));
+  }
+  if (state === "on") return as("set", "On", <p>After your password, we email you a code at each sign-in.</p>);
   if (step === "idle" && hasPassword === false) {
-    return (
-      <div className="air-mrow">
-        <span className="air-lbl">Two-step sign-in</span>
-        <span className="flex min-w-0 flex-col items-end gap-2 text-right">
-          <span className="text-[13px]/[1.5] text-app-muted">Admin tools need it, and it needs a password. You sign in with Google, so choose a password first.</span>
-          {linkSent
-            ? <span aria-live="polite" className="text-[13px] font-medium text-ink">We’ve emailed you a link to choose a password. Then sign in with it and set this up.</span>
-            : <Button variant="outline" size="compact" onClick={() => void sendPasswordLink()} disabled={!email} busy={busy} busyLabel="Sending…">Email me a link</Button>}
-          {error && <span role="alert" className="text-sm text-danger">{error}</span>}
-        </span>
-      </div>
-    );
+    return as("open", "Not set up", (
+      <>
+        <p>Admin tools need it, and it needs a password. You sign in with Google, so choose a password first.</p>
+        {linkSent
+          ? <p aria-live="polite" className="font-medium text-ink">We’ve emailed you a link to choose a password. Then sign in with it and set this up.</p>
+          : <Button size="compact" onClick={() => void sendPasswordLink()} disabled={!email} busy={busy} busyLabel="Sending…">Email me a link</Button>}
+        {error && <FormAlert>{error}</FormAlert>}
+      </>
+    ));
   }
   if (step === "idle") {
-    return (
-      <div className="air-mrow">
-        <span className="air-lbl">Two-step sign-in</span>
-        <span className="flex min-w-0 flex-col items-end gap-2 text-right">
-          <span className="text-[13px]/[1.5] text-app-muted">Admin tools need it: after your password, we email you a code at each sign-in.</span>
-          {hasPassword && <Button variant="outline" size="compact" onClick={() => setStep("password")}>Set up</Button>}
-        </span>
-      </div>
-    );
+    return as("open", "Not set up", (
+      <>
+        <p>Admin tools need it: after your password, we email you a code at each sign-in.</p>
+        {hasPassword && <Button size="compact" onClick={() => setStep("password")}>Set up two-step sign-in</Button>}
+      </>
+    ));
   }
-  return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3 border-t border-air-line py-4">
-      <h3 id={headingId} className="air-lbl mb-0">Two-step sign-in</h3>
-      {step === "password" && (
-        <form method="post" onSubmit={start} className="flex flex-col gap-3">
-          <Field id="two-step-password" label="Your password" error={error}>
-            <PasswordField ref={first} name="password" required autoComplete="current-password" />
-          </Field>
-          <div className="flex flex-wrap gap-3">
-            <Button type="submit" size="compact" busy={busy}>Continue</Button>
-            <Button variant="outline" size="compact" onClick={() => { setStep("idle"); setError(null); }}>Cancel</Button>
-          </div>
-        </form>
-      )}
-      {step === "code" && (
-        <form method="post" onSubmit={confirm} className="flex flex-col gap-3">
-          <p aria-live="polite" className="text-[13px]/[1.5]">
-            {resent ? "We’ve sent a new code. Use the newest one." : <>We’ve emailed a 6-digit code to {email ?? "your address"}. It works for 10 minutes.</>}
-          </p>
-          <Field id="two-step-code" label="The 6-digit code from the email" error={error}>
-            <Input ref={first} name="code" required inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" />
-          </Field>
-          <div className="flex flex-wrap gap-3">
-            <Button type="submit" size="compact" busy={busy}>Turn on</Button>
-            <Button variant="outline" size="compact" onClick={() => void resend()} disabled={busy}>Send a new code</Button>
-          </div>
-        </form>
-      )}
-      {step === "done" && (
-        <div className="flex flex-col items-start gap-3">
-          <p aria-live="polite" className="text-[13px] font-medium text-ink">
-            Two-step sign-in is on. Each time you sign in with your password, we’ll email you a code.
-          </p>
-          {/* Only an admin account has this row, and /admin is likely what sent her here (ADM-15). */}
-          <ButtonLink to="/admin" size="compact">Go to admin</ButtonLink>
-        </div>
-      )}
-    </section>
-  );
+  return as("open", "Set it up", step === "password" ? (
+    <form method="post" onSubmit={start}>
+      <Field id="two-step-password" label="Your password" error={error}>
+        <PasswordField ref={first} name="password" required autoComplete="current-password" />
+      </Field>
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" size="compact" busy={busy}>Continue</Button>
+        <Button variant="outline" size="compact" onClick={() => { setStep("idle"); setError(null); }}>Cancel</Button>
+      </div>
+    </form>
+  ) : (
+    <form method="post" onSubmit={confirm}>
+      <p aria-live="polite">
+        {resent ? "We’ve sent a new code. Use the newest one." : <>We’ve emailed a 6-digit code to {email ?? "your address"}. It works for 10 minutes.</>}
+      </p>
+      <Field id="two-step-code" label="The 6-digit code from the email" error={error}>
+        <Input ref={first} name="code" required inputMode="numeric" pattern="[0-9 ]{6,7}" autoComplete="one-time-code" />
+      </Field>
+      <div className="flex flex-wrap gap-3">
+        <Button type="submit" size="compact" busy={busy}>Turn on</Button>
+        <Button variant="outline" size="compact" onClick={() => void resend()} disabled={busy}>Send a new code</Button>
+      </div>
+    </form>
+  ));
 }

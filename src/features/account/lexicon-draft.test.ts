@@ -47,4 +47,16 @@ describe("rebaseDraft: newer saved data under the draft", () => {
     expect(next.currently).toBe("on holiday");
     expect(lexiconChanges(fresh, next)).toEqual({ answers: { spot: { kind: "name", name: "Ovenly" } } });
   });
+  it("a question opened and left empty follows what was answered beside her star, instead of taking it off again", () => {
+    const draft = { ...structuredClone(saved), answers: { ...saved.answers, looking_for: { kind: "line" as const, text: "" }, spot: { kind: "name" as const, name: "" } } };
+    const fresh = { ...structuredClone(saved), answers: { ...saved.answers, looking_for: { kind: "line" as const, text: "A venue" } } };
+    // Her favorite spot, cleared on purpose and saved by nobody since, stays cleared.
+    expect(lexiconChanges(fresh, rebaseDraft(saved, fresh, draft))).toEqual({ answers: { spot: null } });
+  });
+  it("what she has just answered beside her star replaces an older edit of the same thing, and nothing else", () => {
+    const draft = { ...structuredClone(saved), answers: { ...saved.answers, looking_for: { kind: "line" as const, text: "An old thought" }, spot: { kind: "name" as const, name: "Ovenly" } } };
+    const fresh = { ...structuredClone(saved), answers: { ...saved.answers, looking_for: { kind: "line" as const, text: "A venue" } } };
+    const given = { answers: { looking_for: fresh.answers.looking_for, spot: { kind: "name" as const, name: "Never saved" } } };
+    expect(lexiconChanges(fresh, rebaseDraft(saved, fresh, draft, given))).toEqual({ answers: { spot: { kind: "name", name: "Ovenly" } } });
+  });
 });

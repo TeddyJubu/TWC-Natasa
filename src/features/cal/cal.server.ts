@@ -586,7 +586,7 @@ export async function sitemapEvents(db: DB): Promise<{ slug: string; updated: st
 
 // ---- The gatherings cards on /account, /feed and the neighborhood pages ----
 
-export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean; ticketed?: boolean;
+export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; ends_at?: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean; ticketed?: boolean;
   /** Paid at the door (SYE-69): the member price as typed (null when none), so a seat is never taken without knowing it costs money. */
   atDoor?: { memberPrice: string | null } };
 
@@ -598,7 +598,7 @@ const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: Readonly
     id: e.uid, slug: e.slug, full: !rsvp && e.capacity != null && e.spotsLeft != null && e.spotsLeft <= 0, title: e.title, description: e.description ?? "",
     location: place.shown ?? "", mode: place.mode,
     // ponytail: a Cal event's category doubles as its neighborhood; add a real field if the two ever need to differ.
-    neighborhood: e.category ?? "", starts_at: e.startTime, kind: "gathering", rsvp,
+    neighborhood: e.category ?? "", starts_at: e.startTime, ...(e.endTime ? { ends_at: e.endTime } : {}), kind: "gathering", rsvp,
     ...(inner?.has(e.uid) ? { membersOnly: true } : {}),
     // Nobody answers a ticketed event until tickets exist (SYE-54): the card says so instead of offering a seat. One
     // paid at the door (SYE-69) takes answers like any other.

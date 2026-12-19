@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // One My profile for everyone (owner's request, 2026-12-19, over 2026-12-15's separate admin account): an admin who is a
 // member gets the member's page for her tier; one with no membership gets the same page with only what is true of her;
-// one whose session isn't proven gets either without the admin's tools, with the reason under the head.
+// one whose session isn't proven gets either without the admin's tools, with the reason at the top.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Profile } from "@/features/members/queries";
@@ -60,7 +60,7 @@ afterEach(() => { cleanup(); fake.reset(); vi.clearAllMocks(); blocker.opts = un
 
 const profile: Profile = {
   id: "u1", full_name: "Nora Example", role_title: "", business: "", neighborhood: null, specialty: "", bio: "", looking_for: "", website: "",
-  avatar_path: null, business_logo_url: null, directory_visible: false, public_profile: false, status: "pending", catalogue_number: null,
+  avatar_path: null, business_logo_url: null, cover_path: null, directory_visible: false, public_profile: false, status: "pending", catalogue_number: null,
   member_since: null, card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "", created_at: "", updated_at: "",
 };
 const member = (tier: Profile["tier"]): Partial<Profile> => ({ status: "approved", catalogue_number: 3, member_since: "2026-01-05T12:00:00Z", directory_visible: true, neighborhood: "Astoria", tier });
@@ -83,8 +83,8 @@ function renderAs(proof: Proof, over: Partial<Profile> = {}, billing: object = n
     [["intros", "u1", mine.neighborhood], []], [["rsvps", "u1", "passport"], { kinds: [0, 0, 0, 0, 0, 0, 0, 0], other: 0 }],
   ]);
 }
-const sections = () => [...screen.getByRole("main").querySelectorAll("section[id]")].map((s) => s.id);
-const flags = () => [...document.querySelectorAll(".air-phead-tags > *")].map((f) => f.textContent);
+const sections = () => [...screen.getByRole("main").querySelectorAll("section[id]")].map((s) => s.id).filter((id) => id !== "profile-point"); // the star's panel is part of Profile
+const flags = () => [...document.querySelectorAll(".me-id__flags > *")].map((f) => f.textContent);
 const openMenu = () => {
   fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
   return within(screen.getByRole("navigation", { name: "My account" })).getAllByRole("link");
@@ -92,8 +92,8 @@ const openMenu = () => {
 const anchors = (links: HTMLElement[]) => links.map((a) => a.getAttribute("href")!).filter((h) => h.includes("#")).map((h) => h.split("#")[1]!);
 const region = (name: string) => within(screen.getByRole("region", { name }));
 
-const MEMBER_CARDS = ["profile", "visibility", "where", "directory-card", "words", "membership", "lexicon", "weekly", "market", "headshot", "events", "calendar-feed", "introductions", "guestbook"];
-const ADMIN_CARDS = ["profile", "directory-card", "words", "lexicon", "weekly", "market", "calendar-feed"];
+const MEMBER_CARDS = ["profile", "visibility", "lexicon", "weekly", "directory-card", "words", "where", "membership", "events", "calendar-feed", "market", "headshot", "guestbook", "introductions"];
+const ADMIN_CARDS = ["profile", "lexicon", "weekly", "directory-card", "words", "calendar-feed", "market"];
 /** What an admin with no membership must never read: an application's words, or a promise of what waits behind one. */
 const APPLICANT = /no application|not approved|under review|being reviewed|my application|your application|welcomed in|until you apply|not yet applied|haven’t applied|weren’t able to offer/i;
 
@@ -133,9 +133,8 @@ describe("an admin with no membership", () => {
     expect(flags()).toEqual(["Admin"]);
     expect(screen.getByText("This account runs the club as an admin. It has no membership, so it isn’t in the directory and has no member card or number.")).toBeTruthy();
     expect(sections()).toEqual([...ADMIN_CARDS, "admin", "settings"]);
-    // The feed's and rooms' author line is her work and neighborhood (feed.server.ts), so neither line may promise otherwise.
+    // The feed's and rooms' author line is her work and neighborhood (feed.server.ts), so the line may not promise otherwise.
     expect(screen.getByText("Your name, role, business and neighborhood show on what you post. Only you and the other admins see the rest.")).toBeTruthy();
-    expect(region("Your details").getByText("Your name, role, business and neighborhood go on what you post. The rest is for you and the other admins.")).toBeTruthy();
     await waitFor(() => expect(asked).toEqual(expect.arrayContaining(["weekly", "market"])));
     // Reads the server answers members only are never sent.
     expect(asked).not.toContain("guestbook");
@@ -193,19 +192,20 @@ describe("before her session is proven", () => {
     "set-up": "Admin pages need two-step sign-in. Set it up below.",
     "sign-in-again": "Admin pages need a sign-in with your password and the code we email you. Sign in again below.",
   } as const;
-  const cases = (["set-up", "sign-in-again"] as const).flatMap((proof) => [[proof, "a member", member("member"), [...MEMBER_CARDS, "settings"], "Member"], [proof, "no membership", {}, ["profile", "directory-card", "words", "lexicon", "settings"], "Admin"]] as const);
+  const TODO = { "set-up": "Set up two-step sign-in for admin pages.", "sign-in-again": "Sign in again to open the admin pages." } as const;
+  const cases = (["set-up", "sign-in-again"] as const).flatMap((proof) => [[proof, "a member", member("member"), [...MEMBER_CARDS, "settings"], "Member"], [proof, "no membership", {}, ["profile", "lexicon", "directory-card", "words", "settings"], "Admin"]] as const);
 
-  it.each(cases)("%s, %s: the page without the admin's tools, the reason once, right under the head", async (proof, _who, over, ids, flag) => {
+  it.each(cases)("%s, %s: the page without the admin's tools, the reason once, where she starts", async (proof, _who, over, ids, flag) => {
     renderAs(proof, over);
     expect(flags()).toEqual([flag]);
     expect(sections()).toEqual([...ids]);
-    const why = screen.getByText(WHY[proof]);
-    expect(screen.getAllByText(/^Admin pages need/)).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "Go to Account settings" }).getAttribute("href")).toBe("#settings");
-    // Under the head, over everything she might fill in; the steps themselves stay in Account settings.
-    expect(why.closest("#profile")).toBeTruthy();
-    expect(why.compareDocumentPosition(screen.getByRole("heading", { name: "About" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(await region("Account settings").findByRole("button", { name: proof === "set-up" ? "Set up" : /sign/i })).toBeTruthy();
+    // A member reads it as today's one thing to do in her week, an admin without one (no week) over her name; the steps
+    // themselves stay in Account settings.
+    const why = screen.getByText(flag === "Member" ? TODO[proof] : WHY[proof], { selector: ":not(span)" });
+    expect(why.closest(flag === "Member" ? ".me-todo" : ".twc-notice")!.querySelector("a")!.getAttribute("href")).toBe("#settings");
+    expect(screen.queryAllByText(WHY[proof])).toHaveLength(flag === "Member" ? 0 : 1);
+    expect(why.compareDocumentPosition(document.getElementById("lexicon")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await region("Account settings").findByRole("button", { name: proof === "set-up" ? "Set up two-step sign-in" : "Sign out and sign in again" })).toBeTruthy();
     expect(screen.queryByRole("complementary", { name: "Eve" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open Eve" })).toBeNull();
     expect(openMenu().map((a) => a.textContent)).not.toContain("Admin");

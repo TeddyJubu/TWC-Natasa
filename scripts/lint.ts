@@ -32,7 +32,8 @@ export const GROUPS: { name: string; args: string[] }[] = [
   },
   { name: "e2e's stand-in servers and admin specs", args: E2E_FIRST },
   { name: "the rest of e2e", args: ["e2e", ...E2E_FIRST.flatMap((glob) => ["--ignore-pattern", glob])] },
-  { name: "everything outside src and e2e", args: [".", "--ignore-pattern", "src/**", "--ignore-pattern", "e2e/**"] },
+  { name: "scripts", args: ["scripts"] },
+  { name: "everything outside src, e2e and scripts", args: [".", ...["src", "e2e", "scripts"].flatMap((dir) => ["--ignore-pattern", `${dir}/**`])] },
 ];
 
 /** Writes the process's peak resident size (kB, as Node reports it on every platform) to LINT_RSS_FILE as it exits. */

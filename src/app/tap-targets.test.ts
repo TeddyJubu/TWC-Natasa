@@ -265,7 +265,7 @@ describe("the phone pass over the Lexicon and Tiers screens (SYE-95)", () => {
     expect(src("features/account/ProfileCards.tsx")).toMatch(/<dd className="flex flex-wrap gap-x-4 gap-y-6">\s*\{billing\.payLink && <TextAnchor look="quiet" className="twc-hit"/);
   });
   it("the Lexicon editor's Show on my card and its choices are 44px tall on phones, Clear and Add 44px wide", () => {
-    const lexicon = src("features/account/LexiconSection.tsx");
+    const lexicon = src("features/account/LexiconSection.tsx") + src("features/account/PromptField.tsx");
     expect(value("../ui/choice.css", ".air-pick", "min-height", true)).toBe("44px"); // at 640px too, as every phone rule
     expect(lexicon).toMatch(/<Checkbox compact checked=\{picked\}/); // compact is .air-pick
     expect(lexicon).toMatch(/<Radio key=\{c\} compact /);

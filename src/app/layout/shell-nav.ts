@@ -20,31 +20,31 @@ const ADMIN_CORNER: NavItem = { label: "Admin and Eve", icon: "shield-check", to
 export const MY_ACCOUNT: NavItem[] = [
   { label: "Profile", icon: "circle-user-round", to: "/account", hash: "profile" },
   { label: "Visibility", icon: "eye", to: "/account", hash: "visibility", members: true },
-  { label: "Where you belong", icon: "map-pin", to: "/account", hash: "where", members: true },
-  { label: "Directory card", icon: "id-card", to: "/account", hash: "directory-card", members: true },
-  { label: "In your words", icon: "pencil", to: "/account", hash: "words", members: true },
-  { label: "Membership", icon: "badge-check", to: "/account", hash: "membership", members: true },
   { label: "Your lexicon", icon: "notebook-pen", to: "/account", hash: "lexicon", members: true },
   { label: "This week’s question", icon: "circle-help", to: "/account", hash: "weekly", members: true },
-  { label: "Your market", icon: "tag", to: "/account", hash: "market", members: true },
-  { label: "Headshot session", icon: "camera", to: "/account", hash: "headshot", members: true },
+  { label: "Directory card", icon: "id-card", to: "/account", hash: "directory-card", members: true },
+  { label: "In your words", icon: "pencil", to: "/account", hash: "words", members: true },
+  { label: "Where you belong", icon: "map-pin", to: "/account", hash: "where", members: true },
+  { label: "Membership", icon: "badge-check", to: "/account", hash: "membership", members: true },
   { label: "Events", icon: "calendar-days", to: "/account", hash: "events", members: true },
   { label: "Members’ calendar", icon: "calendar", to: "/account", hash: "calendar-feed", members: true },
-  { label: "Introductions", icon: "users", to: "/account", hash: "introductions", members: true },
+  { label: "Your market", icon: "tag", to: "/account", hash: "market", members: true },
+  { label: "Headshot session", icon: "camera", to: "/account", hash: "headshot", members: true },
   { label: "Guestbook", icon: "message-circle", to: "/account", hash: "guestbook", members: true },
+  { label: "Introductions", icon: "users", to: "/account", hash: "introductions", members: true },
+  { label: "Messages and profile stats", icon: "inbox", to: "/account", hash: "leads", members: true, business: true },
   ADMIN_CORNER,
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
-  { label: "Messages and profile stats", icon: "inbox", to: "/account", hash: "leads", members: true, business: true },
 ];
 /** /account's cards for an admin who has no membership, in page order: her own details and what the club's tools give her. */
 export const ADMIN_ACCOUNT: NavItem[] = [
   { label: "Profile", icon: "circle-user-round", to: "/account", hash: "profile" },
-  { label: "Your details", icon: "id-card", to: "/account", hash: "directory-card" },
-  { label: "In your words", icon: "pencil", to: "/account", hash: "words" },
   { label: "Your lexicon", icon: "notebook-pen", to: "/account", hash: "lexicon" },
   { label: "This week’s question", icon: "circle-help", to: "/account", hash: "weekly", proven: true },
-  { label: "Your market", icon: "tag", to: "/account", hash: "market", proven: true },
+  { label: "Your details", icon: "id-card", to: "/account", hash: "directory-card" },
+  { label: "In your words", icon: "pencil", to: "/account", hash: "words" },
   { label: "Members’ calendar", icon: "calendar", to: "/account", hash: "calendar-feed", proven: true },
+  { label: "Your market", icon: "tag", to: "/account", hash: "market", proven: true },
   { label: "Membership billing", icon: "badge-check", to: "/account", hash: "billing", billing: true },
   ADMIN_CORNER,
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
@@ -144,7 +144,7 @@ export function useActiveSection() {
     const target = ids.includes(hash) ? document.getElementById(hash) : null;
     if (target) {
       target.scrollIntoView?.();
-      const heading = target.querySelector<HTMLElement>("h1, h2");
+      const heading = target.querySelector<HTMLElement>("h1, h2, h3");
       if (heading && (document.activeElement === document.body || document.activeElement === null)) {
         heading.setAttribute("tabindex", "-1");
         heading.focus({ preventScroll: true });
@@ -157,19 +157,24 @@ export function useActiveSection() {
     const onScroll = () => { if (atEnd()) setActive(last!.id); };
     window.addEventListener("hashchange", fromHash);
     window.addEventListener("scroll", onScroll, { passive: true });
+    const inBand = new Set<Element>();
     // A band across the upper third: whichever anchored card crosses it is "here".
     const observer = new IntersectionObserver(
       (entries) => {
         if (atEnd()) return setActive(last!.id);
-        // Several crossing at once (a jump): the lowest one, the card she arrived at; of two side by side (In your words
-        // and Membership from lg) the first in page order.
+        // Several crossing at once (a jump): the lowest one, the card she arrived at; of two side by side (the
+        // tools from md) the first in page order.
         const hits = entries.filter((e) => e.isIntersecting);
         const here = hits.reduce<IntersectionObserverEntry | undefined>((a, e) => {
           if (!a) return e;
           const lower = e.boundingClientRect.top - a.boundingClientRect.top;
           return lower > 1 || (lower > -1 && e.target.compareDocumentPosition(a.target) & Node.DOCUMENT_POSITION_FOLLOWING) ? e : a;
         }, undefined);
-        if (here) setActive(here.target.id);
+        for (const e of entries) { if (e.isIntersecting) inBand.add(e.target); else inBand.delete(e.target); }
+        if (here) return setActive(here.target.id);
+        // A section inside another left the band (this week's question, scrolling back up to the lexicon around it).
+        const around = [...inBand].filter((el) => entries.some((e) => el.contains(e.target)));
+        if (around.length) setActive(around.at(-1)!.id);
       },
       { rootMargin: "-25% 0px -65% 0px" },
     );

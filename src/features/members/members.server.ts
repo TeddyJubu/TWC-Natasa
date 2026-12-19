@@ -22,7 +22,7 @@ import { syncLookingFor } from "@/features/feed/looking-for.server";
 export type MembershipStatus = "pending" | "approved" | "declined";
 export type Profile = {
   id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; specialty: string;
-  bio: string; looking_for: string; website: string; avatar_path: string | null; business_logo_url: string | null;
+  bio: string; looking_for: string; website: string; avatar_path: string | null; business_logo_url: string | null; cover_path: string | null;
   directory_visible: boolean; public_profile: boolean; status: MembershipStatus; catalogue_number: number | null;
   member_since: string | null; card_color: CardColor; created_at: string; updated_at: string;
   /** Admin-set (0042, ruling 6): never hers to change. */
@@ -36,7 +36,7 @@ export type Profile = {
  * newest one still waiting on a decision (not closed as a duplicate), the date on her membership card while she waits. `waitingPhoto`: the stored name
  * of a portrait put up before she had an account, which /account asks her about ("Is this you?", waiting-photo.server.ts).
  */
-export type ProfileData = { profile: Profile; avatarUrl: string | undefined; logoUrl?: string; hasApplication: boolean; appliedAt?: string; waitingPhoto?: string };
+export type ProfileData = { profile: Profile; avatarUrl: string | undefined; logoUrl?: string; /** Her page's cover image (0082). */ coverUrl?: string; hasApplication: boolean; appliedAt?: string; waitingPhoto?: string };
 type ProfileRow = Omit<Profile, "directory_visible" | "public_profile" | "founding" | "ambassador"> & {
   directory_visible: number; public_profile: number; founding: number; ambassador: number; card_prompts?: string; application_draft_at?: string | null;
 };
@@ -107,7 +107,7 @@ export function ownProfile({ db, actor }: Ctx): ProfileData | null {
   const waiting = db.prepare("select created_at from applications where user_id = ? and status = 'pending' and closed_as is null order by created_at desc, id desc limit 1")
     .get(me.id) as { created_at: string } | undefined;
   return {
-    profile: toProfile(row), avatarUrl: avatar(row.avatar_path), logoUrl: avatar(row.business_logo_url),
+    profile: toProfile(row), avatarUrl: avatar(row.avatar_path), logoUrl: avatar(row.business_logo_url), coverUrl: avatar(row.cover_path),
     hasApplication, appliedAt: waiting?.created_at, waitingPhoto: waitingPhoto(db, me.id) ?? undefined,
   };
 }
@@ -170,13 +170,13 @@ export function saveProfile({ db, actor }: Ctx, patch: unknown): Profile {
   return toProfile(db.prepare("select * from profiles where id = ?").get(me.id) as ProfileRow);
 }
 
-export type ImageKind = "avatar" | "logo";
+export type ImageKind = "avatar" | "logo" | "cover";
 
-const IMAGE_COLUMN = { avatar: "avatar_path", logo: "business_logo_url" } as const;
+const IMAGE_COLUMN = { avatar: "avatar_path", logo: "business_logo_url", cover: "cover_path" } as const;
 
 /**
- * Stores a portrait or business logo in `ownerId`'s folder and points her card at it, then deletes the file it
- * replaced, so each member keeps only her current portrait and logo on disk. Who may do it is the caller's to check:
+ * Stores a portrait, business logo or cover image in `ownerId`'s folder and points her card at it, then deletes the file it
+ * replaced, so each member keeps only her current one of each on disk. Who may do it is the caller's to check:
  * herself (`uploadImage`) or an admin (`setMemberPhoto`, whose log row is written by `also`, in the same transaction).
  */
 export function storeImage(db: DB, ownerId: string, kind: ImageKind, bytes: Uint8Array, also?: () => void): Profile {
@@ -195,7 +195,7 @@ export function storeImage(db: DB, ownerId: string, kind: ImageKind, bytes: Uint
   return toProfile(row);
 }
 
-/** Her own portrait or logo. */
+/** Her own portrait, logo or cover image. */
 export const uploadImage = ({ db, actor }: Ctx, kind: ImageKind, bytes: Uint8Array): Profile =>
   storeImage(db, requireSession(actor).id, kind, bytes);
 
@@ -215,6 +215,8 @@ export function clearImage(db: DB, ownerId: string, kind: ImageKind, also?: () =
 
 /** Her own logo, taken off. */
 export const removeLogo = ({ db, actor }: Ctx): Profile => clearImage(db, requireSession(actor).id, "logo");
+/** Her page's cover image, taken off. */
+export const removeCover = ({ db, actor }: Ctx): Profile => clearImage(db, requireSession(actor).id, "cover");
 /** Her own portrait, taken off: her initials show again. */
 export const removePortrait = ({ db, actor }: Ctx): Profile => clearImage(db, requireSession(actor).id, "avatar");
 
@@ -244,7 +246,7 @@ export function uploadImageRequest(c: Ctx, request: Request): Promise<Response> 
       const { addPortfolioPhoto } = await import("@/features/portfolio/portfolio.server");
       return addPortfolioPhoto(c, form.get("alt"), await fileBytes(form));
     }
-    if (kind !== "avatar" && kind !== "logo") throw bad("upload");
+    if (kind !== "avatar" && kind !== "logo" && kind !== "cover") throw bad("upload");
     return uploadImage(c, kind, await fileBytes(form));
   });
 }

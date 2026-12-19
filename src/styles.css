@@ -11,6 +11,7 @@
 @import "./app/twc-automations.css";
 @import "./app/twc-lexicon.css";
 @import "./app/twc-member-id.css";
+@import "./app/twc-profile.css";
 @import "./features/eve/eve-dock.css";
 /* Eve's chat components have their own Tailwind pass (features/eve/eve.css), loaded with the chat. */
 @source not "./features/eve/genui";
