@@ -21,24 +21,25 @@ const same = (a: MarketItemInput, b: MarketItemInput) =>
 const endLabel = (d: string) =>
   new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${d}T12:00:00Z`));
 
-/** `locked`: before she is welcomed in, the card holds the page's locked slot and reads nothing. */
-export function MarketSection({ userId, locked }: { userId: string; locked?: React.ReactNode }) {
+/** `locked`: before she is welcomed in, the card holds the page's locked slot and reads nothing. `adminOnly`: an admin with no membership, whose listings only she sees. */
+export function MarketSection({ userId, adminOnly = false, locked }: { userId: string; adminOnly?: boolean; locked?: React.ReactNode }) {
   // Only ever turns the read off, so the workbench's reads (off) stay off.
   const own = useQuery({ ...ownMarketQuery(userId), ...(locked ? { enabled: false } : {}) });
-  const subtitle = "Things to sell, swap or give away, and offers just for members. It shows as My market on your profile.";
+  const subtitle = adminOnly ? "Things to sell, swap or give away, and offers. This account isn’t in the directory, so only you see them."
+    : "Things to sell, swap or give away, and offers just for members. It shows as My market on your profile.";
   if (locked) return <Section id="market" title="Your market" subtitle={subtitle}>{locked}</Section>;
   return (
     <Section id="market" rule title="Your market" subtitle={subtitle}>
       <div className="pt-5">
         <QueryGate query={own} what="your market" problem={own.isError ? errorMessage(own.error) : undefined}>
-          {(m) => <Market userId={userId} items={m.items} visibility={m.visibility} limit={m.limit} offers={m.offers} />}
+          {(m) => <Market userId={userId} items={m.items} visibility={m.visibility} limit={m.limit} offers={m.offers} adminOnly={adminOnly} />}
         </QueryGate>
       </div>
     </Section>
   );
 }
 
-function Market({ userId, items, visibility, limit, offers }: { userId: string; items: MarketItemView[]; visibility: Visibility; limit: number; offers: boolean }) {
+function Market({ userId, items, visibility, limit, offers, adminOnly }: { userId: string; items: MarketItemView[]; visibility: Visibility; limit: number; offers: boolean; adminOnly: boolean }) {
   const setVisibility = useSetMarketVisibility(userId);
   const remove = useDeleteMarketItem(userId);
   const [editing, setEditing] = React.useState<MarketItemInput | null>(null);
@@ -72,13 +73,13 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
   }
   return (
     <div className="flex flex-col gap-5">
-      <Field id={visId} label="Who sees My market" className="max-w-sm"
+      {!adminOnly && <Field id={visId} label="Who sees My market" className="max-w-sm"
         hint={offers ? "Member offers are for members only, whoever sees the rest." : <LockedWording text={lockedWording("member", "marketOffers")} />}>
         <Select compact value={visibility} disabled={setVisibility.isPending}
           onValueChange={(v) => { setVisibility.reset(); setVisibility.mutate(v as Visibility); }}>
           {VISIBILITIES.map((v) => <option key={v} value={v}>{seenBy(v)}</option>)}
         </Select>
-      </Field>
+      </Field>}
       {setVisibility.isError && <FormAlert>{errorMessage(setVisibility.error)}</FormAlert>}
       {items.length > 0 ? (
         <ul className="air-rows" aria-label="Your listings">
@@ -100,13 +101,13 @@ function Market({ userId, items, visibility, limit, offers }: { userId: string; 
             </li>
           ))}
         </ul>
-      ) : !editing && <Empty icon={null}>Your market is empty. Add something to sell, swap or give away, or an offer for members.</Empty>}
+      ) : !editing && <Empty icon={null}>{adminOnly ? "No listings yet." : "Your market is empty. Add something to sell, swap or give away, or an offer for members."}</Empty>}
       {remove.isError && <FormAlert>{errorMessage(remove.error)}</FormAlert>}
       {editing ? <ItemForm userId={userId} start={editing} offers={offers} onDone={() => setEditing(null)} />
         : items.length < limit
           ? <div><Button size="compact" data-return={`${visId}-add`} onClick={() => edit("add", EMPTY)}>Add a listing</Button></div>
           : <p className="text-sm text-app-muted" data-return={`${visId}-add`} tabIndex={-1}>You have {limit} listings, the most you can keep. Remove one to add another.</p>}
-      <p className="text-xs text-app-muted">{items.length} of {limit} listings. No payments go through the site: members reach you through your profile.</p>
+      <p className="text-xs text-app-muted">{items.length} of {limit} listings.{!adminOnly && " No payments go through the site: members reach you through your profile."}</p>
     </div>
   );
 }

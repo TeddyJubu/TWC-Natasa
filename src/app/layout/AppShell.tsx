@@ -103,7 +103,7 @@ function useKeptClear(ref: React.RefObject<HTMLElement | null>) {
  * Below lg: the brand, then Eve, her bell, her account and a menu button opening the nav in a modal left drawer (focus
  * trapped, Escape closes). Everything that stays at hand while a page scrolls is here, so nothing floats over the page.
  */
-function MobileBar({ eve = true, ...props }: { page: ShellPage; onSignOut: () => void; eve?: boolean }) {
+function MobileBar(props: { page: ShellPage; onSignOut: () => void }) {
   const [open, setOpen] = React.useState(false);
   const who = React.useContext(WhoContext);
   const belowLg = useBelowLg();
@@ -112,7 +112,7 @@ function MobileBar({ eve = true, ...props }: { page: ShellPage; onSignOut: () =>
   return (
     <header ref={bar} className="air-panel sticky top-0 z-20 flex items-center border-b border-ink px-5 py-2.5 min-[360px]:gap-1 lg:hidden">
       <Brand small className="mr-auto" />
-      {eve && <EveBarButton />}
+      <EveBarButton />
       {who && belowLg && <WhoLinks who={who} bare />}
       <Drawer
         open={open} onOpenChange={setOpen} label="Menu" closeLabel="Close menu" head={<Brand small />}
@@ -128,9 +128,8 @@ function MobileBar({ eve = true, ...props }: { page: ShellPage; onSignOut: () =>
  * Sidebar + page column for an internal page, on the white ground (Archivo throughout: `app-ground` points the
  * script face at it). `children` is the page's one `<main id="main" tabIndex={-1}>`, starting with its
  * `TopBar`; `who` is the signed-in admin for the head. Sign out lives here; a failed sign-out shows above the page.
- * `eve={false}` leaves out the menu bar's Eve button, on a page without Eve (an admin's /account before two-step sign-in).
  */
-export function AppShell({ page, who, eve, children }: { page: ShellPage; who?: Who; eve?: boolean; children: React.ReactNode }) {
+export function AppShell({ page, who, children }: { page: ShellPage; who?: Who; children: React.ReactNode }) {
   const { signOut, error } = useSignOut();
   useButtonSparkles();
   // Cards land below the sticky bar when a sidebar link jumps to them: the menu bar on phones, the TopBar from lg.
@@ -139,7 +138,7 @@ export function AppShell({ page, who, eve, children }: { page: ShellPage; who?: 
       <div className="app-ground air text-ink [&_.air-card]:scroll-mt-22 lg:[&_.air-card]:scroll-mt-28">
         <ConfirmHost />
         <div className="min-h-screen lg:flex">
-          <MobileBar page={page} onSignOut={signOut} eve={eve} />
+          <MobileBar page={page} onSignOut={signOut} />
           <aside className="air-panel sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-1 overflow-y-auto border-r border-ink px-5 pt-6 pb-6 lg:flex">
             <Brand />
             <ShellNav page={page} onSignOut={signOut} />

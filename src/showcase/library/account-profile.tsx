@@ -9,9 +9,9 @@ import { Stage, type Entry } from "@/showcase/library-kit";
 import portrait from "@/showcase/assets/member-elena.jpg";
 
 const none = () => {};
-const Page = ({ profile, avatar }: { profile: Profile; avatar?: string }) => (
-  <AccountHeader userId={profile.id} profile={profile} avatar={avatar} applied>
-    <ProfileView userId={profile.id} profile={profile} avatar={avatar} applied editor={{ add: none }} onPreview={none} />
+const Page = ({ profile, avatar, adminOnly }: { profile: Profile; avatar?: string; adminOnly?: boolean }) => (
+  <AccountHeader userId={profile.id} profile={profile} avatar={avatar} applied={!adminOnly} adminOnly={adminOnly}>
+    <ProfileView userId={profile.id} profile={profile} avatar={avatar} applied={!adminOnly} admin={adminOnly} editor={{ add: none }} onPreview={none} />
   </AccountHeader>
 );
 
@@ -25,6 +25,7 @@ const entry: Entry = {
       <Stage title="A Business member: this month, and her spotlight" on="app" className="block"><Page profile={{ ...accountProfiles.full, id: "acct-business", tier: "business" }} avatar={portrait} /></Stage>
       <Stage title="Nothing filled in yet" on="app" className="block"><Page profile={accountProfiles.fresh} /></Stage>
       <Stage title="Waiting on a review" on="app" className="block"><Page profile={accountProfiles.pending} /></Stage>
+      <Stage title="An admin with no membership: what she has filled in, and who sees it" on="app" className="block"><Page profile={accountProfiles.admin} adminOnly /></Stage>
       <Stage title="Portfolio on her page, as other members see it" on="app" className="block"><PortfolioGallery photos={portfolioPhotos} label="Ines’s portfolio" /></Stage>
     </Seeded>
   ),

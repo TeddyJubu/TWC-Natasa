@@ -82,9 +82,10 @@ test("an admin sets up two-step sign-in, then signs in with her code and reaches
   };
   const page = await visitor(browser);
   await signIn(page);
-  // Before two-step sign-in she lands on her admin account, whose settings say why the admin pages wait.
+  // Before two-step sign-in she lands on My profile, which says under her name why the admin pages wait.
   await page.waitForURL((u) => u.pathname === "/account");
-  await expect(page.getByRole("heading", { level: 1, name: "My account" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: who.name })).toBeVisible();
+  await page.getByRole("link", { name: "Go to Account settings" }).click();
   const settings = page.getByRole("region", { name: "Account settings" });
   await settings.getByRole("button", { name: "Set up" }).click();
   await settings.getByLabel("Your password").fill(PASSWORD);
