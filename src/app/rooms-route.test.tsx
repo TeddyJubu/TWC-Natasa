@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 // /rooms (docs/agents/lexicon.md "Rooms"): the channels, the dots, the chat, a Private room's door, and the states a
 // member, a Guest and someone not approved meet. The server's own rules are src/features/rooms/rooms.test.ts's.
+import { readFileSync } from "node:fs";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { chooseValue, paragraph, renderWithQueries } from "@/test/dom";
+import { paragraph, renderWithQueries } from "@/test/dom";
 import { headingSkips } from "@/test/headings";
 import { Refusal } from "@/app/refusal";
-import { CHANNELS, HEARTBEAT_MS, POLL_MS } from "@/features/rooms/channels";
+import { CHANNELS, HEARTBEAT_MS, PHONE_DOTS, POLL_MS } from "@/features/rooms/channels";
 import type { Room, RoomMessage, Rooms } from "@/features/rooms/queries";
 
 const server = vi.hoisted(() => ({ calls: [] as [string, unknown][], on: {} as Record<string, (data: never) => unknown> }));
@@ -20,10 +21,12 @@ vi.mock("@/features/rooms/fns", async (orig) => {
     return server.on[name](data as never);
   }]));
 });
+vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/badges/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
-vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
-const { confirm } = vi.hoisted(() => ({ confirm: vi.fn() }));
+const { confirm, went } = vi.hoisted(() => ({ confirm: vi.fn(), went: vi.fn() }));
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useNavigate: () => went }));
 vi.mock("@/app/layout/confirm", async (orig) => ({
   ...(await orig<typeof import("@/app/layout/confirm")>()),
   askConfirm: (message: string) => Promise.resolve(confirm(message)),
@@ -45,7 +48,7 @@ const rooms = (extra: Partial<Rooms> = {}): Rooms => ({ con: WQ, neighborhood: "
 const message = (id: number, body: string, extra: Partial<RoomMessage> = {}): RoomMessage => ({ id, body, createdAt: new Date().toISOString(), canDelete: false, author: { name: "Yuna Park", line: "Baker", neighborhood: "Astoria", slug: "yuna-park-12" }, ...extra });
 const room = (extra: Partial<Room> = {}): Room => ({
   messages: [message(1, "Anyone up for a walk?"), message(2, "<b>Me!</b>", { canDelete: true, author: { name: "Rosa", line: "", neighborhood: "Astoria" } })],
-  earlier: false, people: [{ name: "Yuna Park", slug: "yuna-park-12", online: true }, { name: "Cara Diaz", online: false }, { name: "Rosa", online: true, me: true }], more: 0, online: 2, seen: "s1", ...extra,
+  earlier: false, people: [{ name: "Rosa", online: true, me: true }, { name: "Yuna Park", slug: "yuna-park-12", online: true }, { name: "Cara Diaz", online: false }], more: 0, online: 2, seen: "s1", ...extra,
 });
 const seed = (viewer: object = { signedIn: true, member: true, admin: false }, own: object = {}): [unknown[], unknown][] => [
   [["viewer"], viewer],
@@ -61,6 +64,7 @@ beforeEach(() => {
   server.on = { roomsFn: () => rooms(), roomFn: () => room(), heartbeatFn: () => ({ online: true }) };
   address.search = {}; address.seen = [];
   confirm.mockReset().mockReturnValue(true);
+  went.mockReset();
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -91,26 +95,59 @@ describe("/rooms", () => {
     expect(within(screen.getByRole("navigation", { name: "Members" })).getByRole("link", { name: "Rooms" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it("says who is online in words, and links only a dot and an author with a page", async () => {
+  it("says who is online in words; only a dot with a page is a button, and only an author with one a link", async () => {
     renderWithQueries(<Page />, seed());
-    const here = within(await screen.findByRole("list", { name: "In this room" }));
-    expect(here.getAllByRole("link").map((a) => [a.getAttribute("aria-label"), a.getAttribute("href")])).toEqual([["Yuna Park, online", "/members/yuna-park-12"]]);
-    expect(here.getByText("Cara Diaz")).toBeTruthy();
+    const here = within(await screen.findByRole("list", { name: "Members in this room" }));
+    expect(here.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Yuna Park, online"]);
+    expect(here.getByText("Cara Diaz")).toBeTruthy(); // never "offline": why a dot is hollow is hers
     expect(here.getByText("You, online")).toBeTruthy();
+    expect(screen.queryByText("No one is showing as online right now.")).toBeNull();
     const chat = within(screen.getByRole("log"));
     expect(chat.getAllByRole("link").map((a) => a.textContent)).toEqual(["Yuna Park"]);
   });
 
-  it("goes to another channel, in the address when it is open, from the column or the narrow list", async () => {
+  it("opens a member's card from her dot, and goes to her page when there is no card to show", async () => {
+    const card = { key: "catalogue-12", catalogueNumber: 12, slug: "yuna-park-12", name: "Yuna Park", role: "Baker", business: "Park Bread", neighborhood: "Astoria", constellation: "wq", tier: "member", founding: false, ambassador: false, starFull: false, back: { answers: [] } };
+    const first = renderWithQueries(<Page />, [...seed(), [["lexicon", "directory"], [card]], [["badges"], {}]]);
+    fireEvent.click(await screen.findByRole("button", { name: "Yuna Park, online" }));
+    expect(await screen.findByRole("dialog", { name: "Yuna Park" })).toBeTruthy();
+    expect(went).not.toHaveBeenCalled();
+    first.unmount();
+    renderWithQueries(<Page />, [...seed(), [["lexicon", "directory"], []], [["badges"], {}]]);
+    fireEvent.click(await screen.findByRole("button", { name: "Yuna Park, online" }));
+    await waitFor(() => expect(went).toHaveBeenCalledWith({ to: "/members/$slug", params: { slug: "yuna-park-12" } }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("counts the dots past the field's, with a phone's own number", async () => {
+    const people = [{ name: "Rosa", online: false, me: true as const }, ...Array.from({ length: 45 }, (_, i) => ({ name: `Member ${i}`, online: false }))];
+    server.on.roomFn = () => room({ people, more: 4, online: 0 });
+    renderWithQueries(<Page />, seed());
+    await log();
+    expect(screen.getByText("and 4 more").getAttribute("data-for")).toBe("wide");
+    expect(screen.getByText("and 36 more").getAttribute("data-for")).toBe("phone"); // 46 - PHONE_DOTS + 4
+    const css = readFileSync(`${process.cwd()}/src/app/twc-app.css`, "utf8");
+    expect(css).toContain(`.air-room li:nth-child(n + ${PHONE_DOTS + 1})`);
+  });
+
+  it("goes to another channel, in the address when it is open, and on a narrow screen brings the room into view", async () => {
     server.on.roomFn = ({ channel }: { channel: string }) => room({ messages: [message(1, `in ${channel}`)] });
+    const wide = window.matchMedia;
+    const came = vi.fn();
+    Element.prototype.scrollIntoView = came;
     renderWithQueries(<Page />, seed());
     await screen.findByText("in general");
     pick(/^Food/);
     await screen.findByText("in food");
     expect(address.search).toEqual({ con: undefined, channel: "food" });
-    chooseValue(screen.getByRole("combobox", { name: "Channel" }), "jobs");
-    await screen.findByText("in jobs");
-    expect(address.search.channel).toBe("jobs");
+    expect(came).not.toHaveBeenCalled();
+    window.matchMedia = ((query: string) => ({ ...wide(query), matches: true })) as typeof wide;
+    try {
+      pick(/^Jobs/);
+      await screen.findByText("in jobs");
+      expect(address.search.channel).toBe("jobs");
+      expect(came).toHaveBeenCalledWith({ block: "start", behavior: "auto" }); // reduced motion: no glide
+    } finally { window.matchMedia = wide; }
   });
 
   // The chat comes after the channels, taller than its placeholder: a footer drawn with the channels was pushed down
@@ -218,10 +255,11 @@ describe("the chat", () => {
     server.on.roomFn = () => { throw new Refusal("no", 500, "INTERNAL"); };
     renderWithQueries(<Page />, seed());
     expect(await screen.findByText("We couldn’t load this room right now.")).toBeTruthy();
-    server.on.roomFn = () => room({ messages: [], people: [] });
+    server.on.roomFn = () => room({ messages: [], people: [{ name: "Rosa", online: false, me: true }], online: 0 });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/Nothing here yet/)).toBeTruthy();
-    expect(screen.getByText("No one is online here right now.")).toBeTruthy();
+    expect(screen.getByText("No one is showing as online right now.")).toBeTruthy();
+    expect(within(screen.getByRole("list", { name: "Members in this room" })).getByText("You", { selector: ".sr-only" })).toBeTruthy();
   });
 });
 
@@ -237,7 +275,7 @@ describe("a private room", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Moms" })).toBeTruthy();
     expect(screen.getByText(/Only women in Western Queens who have joined this room can read it/)).toBeTruthy();
     expect(screen.queryByRole("log")).toBeNull();
-    expect(screen.queryByRole("list", { name: "In this room" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Members in this room" })).toBeNull();
     expect(address.seen).toEqual([]);
 
     confirm.mockReturnValueOnce(false);

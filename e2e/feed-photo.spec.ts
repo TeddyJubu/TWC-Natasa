@@ -85,6 +85,8 @@ test("a photo the browser can't shrink and that is over 5 MB is refused in the p
   await composer().locator('input[type="file"]').setInputFiles(broken);
   await expect(composer().getByRole("alert")).toHaveText("That photo is over 5 MB. Please choose a smaller one.");
   await expect(composer().getByRole("list", { name: "Photos to post" })).toHaveCount(0);
-  await expect(composer().getByRole("button", { name: "Post" })).toBeDisabled();
+  // Post stays pressable (the canvas's), and with nothing in the draft it only says so.
+  await composer().getByRole("button", { name: "Post" }).click();
+  await expect(composer().getByText("Write something first")).toBeVisible();
   expect(posted).toBe(false);
 });

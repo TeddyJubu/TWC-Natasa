@@ -1,13 +1,15 @@
-// The members' newsfeed (DESIGN.md "Newsfeed"), the canvas's feed(): its page head, the composer, filters and the posts,
-// newest first, with the side column (her constellation, what's coming up, her channels in the rooms, neighbors to meet,
-// her card, and for a Member what Business adds). Approved
-// members and admins only.
+// The members' newsfeed (DESIGN.md "Newsfeed"), the canvas's feed(): its page head, the composer and the posts, newest
+// first, with the side column in the canvas's order (her constellation, what's coming up, her channels in the rooms, and
+// for a Member what Business adds), then what only the site has: neighbors to meet, her pass, the house rule and Write
+// an article. /feed?post=<id>, a post's shared link, opens with that post first. Approved members and admins only.
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { cn, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { ring } from "@/app/layout/app-classes";
+import { Refusal } from "@/app/refusal";
+import { useShareLink } from "@/app/share/share-link";
 import { AirShell } from "@/features/account/AirShell";
 import { DeclinedSlot } from "@/features/account/shared";
 import { eventsQuery, rsvpsQuery } from "@/features/events/queries";
@@ -15,18 +17,24 @@ import { eventWhen } from "@/features/events/format";
 import { OutsideRsvpLink } from "@/features/cal/ui";
 import { introsQuery, profileQuery, viewerQuery, type ProfileData } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
+import { CONSTELLATIONS } from "@/features/directory/constellations";
+import { conOf } from "@/features/directory/people";
 import { Composer } from "@/features/feed/Composer";
 import { FeedPost } from "@/features/feed/FeedPost";
 import { ProfileLinks } from "@/features/feed/profile-links";
-import { feedQuery } from "@/features/feed/queries";
+import { feedPostQuery, feedQuery, type FeedPost as Post } from "@/features/feed/queries";
 import { OPEN_CHANNELS } from "@/features/rooms/channels";
 import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
 import { areaOfPlace } from "@/features/applications/schema";
 import type { FeedFilter } from "@/features/feed/kinds";
 import { LockedWording } from "@/features/membership/LockedWording";
-import { Avatar, ButtonLink, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, QueryGate, Section, ShowMore, TextLink } from "@/ui";
+import { Avatar, ButtonLink, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, QueryGate, Section, ShowMore, Skeleton, TextLink } from "@/ui";
+
+/** `post`: the post a shared link opens the feed with. */
+type Search = { post?: string };
 
 export const Route = createFileRoute("/_authenticated/feed")({
+  validateSearch: (raw: Record<string, unknown>): Search => ({ post: typeof raw.post === "string" && /^[\w-]{1,64}$/.test(raw.post) ? raw.post : undefined }),
   head: () => ({
     meta: [
       { title: "The feed — The Women’s Collective" },
@@ -38,13 +46,23 @@ export const Route = createFileRoute("/_authenticated/feed")({
 });
 
 const no4 = (n: number) => String(n).padStart(4, "0");
-/** Gatherings in the side column. */
-const COMING_UP = 4;
-/** Channels in the side column, the prototype's six. */
+/** Gatherings in the side column, the canvas's three. */
+const COMING_UP = 3;
+/** Channels in the side column, the canvas's six. */
 const CHANNELS_SHOWN = 6;
+/** The weekly question comes after this many posts, so the newest words lead the page. */
+const BEFORE_WEEKLY = 3;
+
+/** "North Brooklyn · Founding 50": her constellation as the site names it, else her area, else nothing. */
+function constellationLine(hood: string | null): string | undefined {
+  const id = hood ? conOf(hood) : undefined;
+  const con = CONSTELLATIONS.find((c) => c.id === id);
+  return con ? `${con.name} · ${con.status.replace(/^Live · /, "")}` : areaOfPlace(hood)?.name;
+}
 
 function FeedPage() {
   const { user } = Route.useRouteContext();
+  const { post: sharedId } = Route.useSearch();
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   const member = viewer.data?.member === true || viewer.data?.admin === true;
@@ -52,37 +70,45 @@ function FeedPage() {
   const rooms = member && !viewer.data?.locked?.directory;
   const name = own?.profile.full_name || user.name || user.email;
   const hood = own?.profile.neighborhood ?? null;
-  const area = areaOfPlace(hood);
+  const home = constellationLine(hood);
   const [filter, setFilter] = React.useState<FeedFilter>("all");
   const [openMember, setOpenMember] = React.useState<MemberProfile | null>(null);
   const feed = useInfiniteQuery({ ...feedQuery(filter), enabled: member });
   const pages = feed.data?.pages ?? [];
   const posts = pages.flatMap((p) => p.posts);
   const head = pages[0];
-  const today = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "America/New_York" });
+  const shared = useQuery({ ...feedPostQuery(sharedId ?? ""), enabled: member && !!sharedId });
+  const { share, toastNode } = useShareLink();
+  const onShare = (p: Post) => void share({
+    // No member's name leaves the site with the link; what it opens is for signed-in members only.
+    title: "A post on The Women’s Collective", path: `/feed?post=${encodeURIComponent(p.id)}`,
+    copied: p.lookingFor ? "Link copied. Only members who may see this answer can open it." : "Link copied. Only members can open it.",
+  });
+  const draw = (p: Post) => <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts} onShare={onShare} />;
+  // The shared post stands above the list, so the list leaves it out, once it is there.
+  const listed = shared.data && sharedId ? posts.filter((p) => p.id !== sharedId) : posts;
+  // "Just the feed" goes with the post above the list: the focus it held moves to the page, not nowhere.
+  const had = React.useRef(sharedId);
+  React.useEffect(() => {
+    if (had.current && !sharedId && document.activeElement === document.body) document.getElementById("main")?.focus({ preventScroll: true });
+    had.current = sharedId;
+  }, [sharedId]);
 
   const filters: [FeedFilter, string][] = [["all", "All posts"], ...(hood ? [["hood", hood] as [FeedFilter, string]] : []), ["asks", "Asks & offers"], ["gatherings", "Events"]];
 
   return (
     <AppPage trail={false}>
       <AirShell
-        page="/feed" waiting={viewer.isPending || (member && feed.isPending)} admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={name} avatar={own?.avatarUrl}
+        page="/feed" waiting={viewer.isPending || (member && (feed.isPending || (!!sharedId && shared.isPending)))} admin={viewer.data?.admin === true} declined={own?.profile.status === "declined"} name={name} avatar={own?.avatarUrl}
         catalogueNumber={own?.profile.status === "approved" ? own.profile.catalogue_number : null}
       >
         <main id="main" tabIndex={-1} className="outline-none">
-          <section className="twc-phd air-feed-phd">
+          <section className="twc-phd">
             <div>
-              <span className="twc-eyebrow">{area ? area.name : "Members"} · {today}</span>
+              <span className="twc-eyebrow">{home ?? "Members"}</span>
               <h1>The <i>feed</i></h1>
-              <p className="twc-lede">News, asks, offers and events from members across Brooklyn, Queens and Manhattan.</p>
-              {/* Its room is kept while we learn who she is, so the page below doesn't move when it shows. */}
-              {(member || viewer.isPending) && (
-                <p className={cn("air-feed-write", !member && "invisible")} aria-hidden={!member || undefined} inert={!member || undefined}>
-                  <ButtonLink to="/my-articles" variant="outline" size="caps">Write an article</ButtonLink>
-                </p>
-              )}
+              <p className="twc-lede">News, questions and offers from every constellation.</p>
             </div>
-            {head && <p className="air-feed-note"><span aria-hidden className="air-dot" />{head.week ? `${head.week} new this week` : "Quiet this week"}</p>}
           </section>
 
           <section className="air-sec">
@@ -101,49 +127,73 @@ function FeedPage() {
               )
             ) : (
               <ProfileLinks.Provider value={!viewer.data.locked?.directory}>
-                {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Composer name={name} />}
-                <FilterPills label="Filter the feed" size="xs" fills className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
-                {filter === "all" && <WeeklyFeedItem />}
+                {sharedId && <SharedPost query={shared}>{draw}</SharedPost>}
+                {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Composer />}
+                <FilterPills label="Filter the feed" look="words" className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
                 {/* Post-shaped skeletons where the posts go, so nothing jumps when they land. An older page that fails says
                     so under the list (below), not as the whole read failing. */}
                 <QueryGate query={{ data: feed.data, isError: feed.isError && !feed.isFetchNextPageError, refetch: () => feed.refetch() }} what="posts" rows={3} shape="post">
-                  {posts.length === 0 ? (
-                    <Empty icon="newspaper" title={filter === "all" ? "Nothing posted yet" : "No posts here yet"}>
-                      {!viewer.data.locked?.feedPosts && (filter === "all" ? "Be the first: share a win, an ask or an offer." : "Try another filter, or post the first one.")}
+                  {listed.length === 0 && (
+                    <Empty icon="newspaper" title={posts.length ? "No other posts here yet" : filter === "all" ? "Nothing posted yet" : "No posts here yet"}>
+                      {!viewer.data.locked?.feedPosts && (filter === "all" ? `${posts.length ? "Add one" : "Be the first"}: share a win, an ask or an offer.` : "Try another filter, or post the first one.")}
                     </Empty>
-                  ) : (
-                    <div className="air-feed-list">{posts.map((p) => <FeedPost key={p.id} post={p} canReply={!viewer.data.locked?.feedPosts} />)}</div>
                   )}
+                  <div className="air-feed-list">
+                    {listed.slice(0, BEFORE_WEEKLY).map(draw)}
+                    {filter === "all" && <WeeklyFeedItem />}
+                    {listed.slice(BEFORE_WEEKLY).map(draw)}
+                  </div>
                 </QueryGate>
                 {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}
-                {posts.length > 0 && (feed.hasNextPage ? (
+                {feed.hasNextPage ? (
                   <ShowMore size="compact" className="mt-6" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
-                ) : <p className="air-feed-end">You’re all caught up</p>)}
+                ) : listed.length > 0 && <p className="air-feed-end">You’re all caught up</p>}
               </ProfileLinks.Provider>
             )}
           </div>
 
           {member && (
-            <aside aria-label="Your constellation and what’s coming up" className="air-side">
+            <aside aria-label="Your constellation and what’s coming up" className="air-side air-feed-side">
               <Section side title="Your constellation">
-                <p className="text-app-muted">{[hood, area?.name].filter(Boolean).join(" · ") || "Choose your neighborhood on your profile."}</p>
-                {rooms && <p className="mt-2"><TextLink to="/rooms" className="inline-flex min-h-11 items-center">Who’s online →</TextLink></p>}
-                <p className={rooms ? undefined : "mt-2"}><TextLink to="/directory" className="inline-flex min-h-11 items-center">Who’s in the directory →</TextLink></p>
+                <p className="text-app-muted">{home ?? "Choose your neighborhood on your profile."}</p>
+                <p className="air-feed-go">
+                  {rooms && <TextLink look="tool" to="/rooms">Who’s online →</TextLink>}
+                  <TextLink look="tool" to="/directory">Who’s in the directory →</TextLink>
+                </p>
               </Section>
               <ComingUp userId={user.id} />
               {rooms && <Channels />}
+              {rooms && !viewer.data?.admin && own?.profile.tier === "member" && <Upgrade />}
               <Neighbors userId={user.id} hood={hood} onOpen={setOpenMember} />
               <FeedPass own={own} name={name} mine={head?.mine} />
-              {rooms && !viewer.data?.admin && own?.profile.tier === "member" && <Upgrade />}
-              <p className="air-feed-why">Keep it neighborly: wins, asks, offers and events. Cold sales pitches get returned to sender.</p>
+              <div className="air-feed-why">
+                <p>Keep it neighborly: wins, asks, offers and events. Cold sales pitches get returned to sender.</p>
+                {head && <p>{head.week ? `${head.week} new this week` : "Quiet this week"}</p>}
+                <p className="air-feed-go"><TextLink look="tool" to="/my-articles">Write an article →</TextLink></p>
+              </div>
             </aside>
           )}
           </div>
           </section>
+          {toastNode}
           <MemberDialog member={openMember} onClose={() => setOpenMember(null)} />
         </main>
       </AirShell>
     </AppPage>
+  );
+}
+
+/** The post a shared link names, first on the page. One that is gone, or that she may not see, says so and leaves the feed below. */
+function SharedPost({ query, children }: { query: { data?: Post; isError: boolean; error: unknown; refetch: () => unknown }; children: (post: Post) => React.ReactNode }) {
+  const gone = query.error instanceof Refusal && query.error.status === 404;
+  return (
+    <section aria-label="The post you opened" className="air-feed-shared">
+      <p className="air-feed-shared-h"><span className="twc-eyebrow">The post you opened</span><TextLink look="tool" to="/feed">Just the feed →</TextLink></p>
+      {gone ? <Empty icon="newspaper" title="We couldn’t find that post">It may have been taken down, or its author shares it with fewer members.</Empty>
+        : query.data ? children(query.data)
+          : query.isError ? <LoadError message="We couldn’t load that post right now." onRetry={() => query.refetch()} />
+            : <Skeleton shape="post" count={1} label="Loading the post…" />}
+    </section>
   );
 }
 
@@ -161,10 +211,10 @@ function Channels() {
 /** What Business adds for a Member, in the words of what the site does for it today. */
 function Upgrade() {
   return (
-    <section aria-labelledby="feed-upgrade" className="air-feed-up">
+    <section aria-labelledby="feed-upgrade" className="air-feed-up twc-c-cobalt">
       <h2 id="feed-upgrade">Reach every <i>constellation</i></h2>
       <p>Business members use the chat rooms of all five constellations, come first in directory search and post their own offers.</p>
-      <ButtonLink to="/membership" variant="on-cobalt" size="caps">Upgrade to Business</ButtonLink>
+      <ButtonLink to="/membership" variant="on-cobalt" size="small">Upgrade to Business</ButtonLink>
     </section>
   );
 }
@@ -216,6 +266,7 @@ function ComingUp({ userId }: { userId: string }) {
   const events = useQuery(eventsQuery);
   const rsvps = new Set(useQuery(rsvpsQuery(userId)).data ?? []);
   const next = (events.data ?? []).slice(0, COMING_UP);
+  const thisMonth = eventWhen(new Date().toISOString()).month;
   if (next.length === 0) return null;
   return (
     <Section side title="Coming up">
@@ -228,7 +279,10 @@ function ComingUp({ userId }: { userId: string }) {
               <b aria-hidden>{when.day}</b>
               <div className="min-w-0">
                 <p className="air-evlist-n">{e.title}</p>
-                <p className="air-evlist-m">{when.weekday}, {when.month} {when.day} · {when.time}{e.location && ` · ${e.location}`}</p>
+                {/* The big day stands for the date while it is this month's; a later month is said. */}
+                <p className="air-evlist-m">
+                  {when.weekday}<span className={when.month === thisMonth ? "sr-only" : undefined}>, {when.month} {when.day}</span> {when.time.toLowerCase()}{e.location && ` · ${e.location}`}
+                </p>
                 {going && <Chip tone="ok" className="mt-1.5">You’re going</Chip>}
                 {e.rsvp && <p className="mt-1.5"><OutsideRsvpLink rsvp={e.rsvp} title={e.title} className={cn("air-link", ring)} /></p>}
               </div>
@@ -236,7 +290,7 @@ function ComingUp({ userId }: { userId: string }) {
           );
         })}
       </ul>
-      <p className="mt-2"><TextLink to="/calendar" className="inline-flex min-h-11 items-center">The calendar →</TextLink></p>
+      <p className="air-feed-go"><TextLink look="tool" to="/calendar">The calendar →</TextLink></p>
     </Section>
   );
 }

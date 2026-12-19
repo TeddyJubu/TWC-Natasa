@@ -6,7 +6,7 @@ import { deletePostFn, deleteReplyFn, loveFn, replyFn } from "./fns";
 import type { FeedKind } from "./kinds";
 import type { FeedPage, FeedPost } from "./queries";
 
-/** Rewrites one post in every cached feed (each filter keeps its own pages); `null` takes it out. */
+/** Rewrites one post in every cached feed (each filter keeps its own pages) and where a shared link shows it; `null` takes it out. */
 function patchPost(qc: QueryClient, id: string, patch: (post: FeedPost) => FeedPost | null) {
   qc.setQueriesData<InfiniteData<FeedPage>>({ queryKey: ["feed"] }, (data) => data && {
     ...data,
@@ -15,6 +15,8 @@ function patchPost(qc: QueryClient, id: string, patch: (post: FeedPost) => FeedP
       posts: page.posts.flatMap((p) => (p.id === id ? [patch(p)].filter((x): x is FeedPost => x !== null) : [p])),
     })),
   });
+  // Her own post, deleted where a shared link shows it: the page says it's gone once that read is asked again.
+  qc.setQueryData<FeedPost>(["feed-post", id], (p) => (p && (patch(p) ?? p)));
 }
 
 export type DraftPhoto = { file: File; alt: string };
@@ -75,6 +77,7 @@ export function useDeletePost(postId: string) {
     mutationFn: () => deletePostFn({ data: { id: postId } }),
     onSuccess: () => {
       patchPost(qc, postId, () => null);
+      void qc.resetQueries({ queryKey: ["feed-post", postId] });
       return qc.invalidateQueries({ queryKey: ["feed"] });
     },
   });

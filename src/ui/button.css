@@ -50,6 +50,9 @@
 @media (max-width: 640px) { .twc-btn--compact { min-height: var(--ui-control-h); } }
 .app-ground .twc-btn { font-family: var(--font-sans); letter-spacing: 0; text-transform: none; }
 .app-ground .twc-btn--sm { font-size: 14px; }
+/* `--small`: the canvas's own small pill, capitals on the signed-in pages too, as the owner's design has them. */
+.twc-btn.twc-btn--small { min-height: 0; padding: 7px 14px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; }
+@media (max-width: 640px) { .twc-btn.twc-btn--small { min-height: var(--ui-control-h); } }
 
 /* Working, then done: the mark takes its place beside the label, and the check draws itself. */
 .ui-spin { flex: none; width: 1.1em; height: 1.1em; animation: ui-spin 800ms linear infinite; }

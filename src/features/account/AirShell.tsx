@@ -1,28 +1,32 @@
-// The members' frame for /feed, /rooms, /directory, /calendar, /zoom and /account (DESIGN.md "Member pages"): the canvas's member
-// header — the lockup on the left; Feed, Rooms, Directory, Calendar and My profile on the right, then her round avatar and
-// her flag (Member, or Admin) opening the account menu (on a phone these sit beside the lockup, over the links) — the
-// page, and the canvas footer. The admin pages keep AppShell's sidebar.
+// The members' frame for /feed, /rooms, /directory, /calendar, /zoom, /account and, signed in, /membership (DESIGN.md "Member pages"): the canvas's member
+// header — the lockup on the left; Feed, Rooms, Directory, Calendar, My profile and Upgrade (Membership once she has
+// Business) on the right, then her round avatar and her flag (Member, Business or Admin) opening the account menu (on a
+// phone these sit beside the lockup, over the links) — the page, the Star dictionary and the canvas footer. The admin pages keep AppShell's sidebar.
 // In the DOM the bell and her avatar come straight after the lockup, so a phone's Tab follows its two rows; CSS `order`
 // puts them after the links where the header is one row (UX audit NAV-05). MemberFrame draws the same order.
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { LOCKUP, cn, initials } from "@/index";
 import { Avatar, Flag, FormAlert, Icon, Img, menuRowClass, moveAlong, NavLink, Popover, PopoverPanel, PopoverTrigger } from "@/ui";
 import { AppFooter } from "@/app/layout/AppLayout";
+import { showInRow } from "@/app/layout/show-in-row";
+import { StarDictionary } from "@/app/canvas/StarDictionary";
 import { accountItems, focusSectionHeading, useActiveSection } from "@/app/layout/shell-nav";
 import { ring } from "@/app/layout/app-classes";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
+import { viewerQuery } from "@/features/members/queries";
 import { NotificationBell } from "@/features/notifications/Bell";
 import { BackToTop } from "./BackToTop";
 
 /** The signed-in pages on this frame. */
 /** Where she is; "/members" is a member's profile page, which no nav link names, and "/zoom" is the Calendar link's other tab. */
-export type AirPage = "/account" | "/account/notifications" | "/account/billing" | "/feed" | "/rooms" | "/directory" | "/calendar" | "/zoom" | "/members";
+export type AirPage = "/account" | "/account/notifications" | "/account/billing" | "/feed" | "/rooms" | "/directory" | "/calendar" | "/zoom" | "/members" | "/membership";
 
-/** The canvas's member nav (Rooms and Directory for members and admins only). Upgrade is left out: the plans are on /membership. */
-const NAV: { to: Exclude<AirPage, "/members" | "/zoom" | "/account/notifications" | "/account/billing">; label: string }[] = [
+/** The canvas's member nav (Rooms and Directory for members and admins only); its last link, to the plans, is worded by her tier in AirShell. */
+const NAV: { to: Exclude<AirPage, "/members" | "/membership" | "/zoom" | "/account/notifications" | "/account/billing">; label: string }[] = [
   { to: "/feed", label: "Feed" },
   { to: "/rooms", label: "Rooms" },
   { to: "/directory", label: "Directory" },
@@ -52,8 +56,17 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   const edge = React.useRef<HTMLSpanElement>(null);
   useStuckEdge(header, edge);
   useButtonSparkles();
-  // Her flag says only what is true: an admin, or an approved member (who has a number). Nothing otherwise.
-  const flag = admin ? "Admin" : catalogueNumber !== null ? "Member" : null;
+  const viewer = useQuery(viewerQuery).data;
+  const business = viewer?.business === true;
+  // Her flag says only what is true: an admin, or an approved member (who has a number), by her tier. Nothing otherwise.
+  const flag = admin ? "Admin" : catalogueNumber !== null ? (business ? "Business" : "Member") : null;
+  // Where the links don't all fit the row slides: it opens with the page's own link in view.
+  const nav = React.useRef<HTMLElement>(null);
+  const links = `${page} ${flag} ${!!viewer}`;
+  React.useEffect(() => {
+    const here = nav.current?.querySelector("[aria-current='page']");
+    if (here) showInRow(nav.current!, here);
+  }, [links]);
   return (
     <div className={cn("app-ground air", waiting && !settled && "air-unsettled")}>
       <ConfirmHost />
@@ -70,15 +83,18 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
             onSignOut={signOut}
           />
         </div>
-        <nav aria-label="Members" className="air-nav">
+        <nav ref={nav} aria-label="Members" className="air-nav" onFocus={(e) => { if (e.target.matches(":focus-visible")) showInRow(e.currentTarget, e.target); }}>
           {NAV.filter((l) => (l.to !== "/directory" && l.to !== "/rooms") || flag).map((l) => (
             <NavLink key={l.to} to={l.to} current={l.to === (NAV_OF[page] ?? page)}>{admin && l.to === "/account" ? "My account" : l.label}</NavLink>
           ))}
+          {/* Once her tier is known, so the word never changes under her. */}
+          {flag && viewer && <NavLink to="/membership" current={page === "/membership"}>{business || admin ? "Membership" : "Upgrade"}</NavLink>}
         </nav>
       </header>
       {error && <FormAlert className="mx-4 mb-3 lg:mx-10">{error}</FormAlert>}
       {children}
       <BackToTop header={header} />
+      <StarDictionary />
       <AppFooter />
     </div>
   );

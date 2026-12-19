@@ -44,14 +44,14 @@ export function ProfileView({ userId, profile, avatar, applied, appliedAt, edito
   const looking = profile.looking_for.trim();
   const tags = looking ? asTags(looking) : null;
   return (
-    <div className="air-me">
-      <div className="air-me__main">
+    <div className="air-mine">
+      <div className="air-mine__main">
         <Block title="About">
           {bio ? <p className="air-blk__bio">{bio}</p> : (
             <Quiet>Nothing here yet. Say what you make and who for. <TextButton onClick={() => editor.add("words", "bio")}>Add<span className="sr-only"> about you</span></TextButton></Quiet>
           )}
         </Block>
-        <div className="air-me__pair">
+        <div className="air-mine__pair">
           <Block title="I can help with"><CanHelp userId={userId} /></Block>
           <Block title="I’m looking for">
             {tags ? <Tags items={tags} /> : looking ? <p>{looking}</p> : (
@@ -62,7 +62,7 @@ export function ProfileView({ userId, profile, avatar, applied, appliedAt, edito
         {approved && <Portfolio userId={userId} full={full} />}
         {full && <Block title="Recommendations"><Recommendations userId={userId} /></Block>}
       </div>
-      <div className="air-me__side">
+      <div className="air-mine__side">
         {approved && <Block title="Event passport"><Passport userId={userId} /></Block>}
         <Block title="Visibility">
           <p>
@@ -148,7 +148,7 @@ function Month({ userId }: { userId: string }) {
     <Block title="This month">
       <QueryGate query={state} what="your profile stats">
         {(stats) => stats.open && (
-          <div className="air-me__stats">
+          <div className="air-mine__stats">
             <Stat value={stats.month.views} label={stats.month.views === 1 ? "profile view" : "profile views"} />
             <Stat value={stats.month.leads} label={stats.month.leads === 1 ? "inquiry" : "inquiries"} />
           </div>
@@ -161,7 +161,7 @@ function Month({ userId }: { userId: string }) {
 /** Business's yearly spotlight (tiers-spec.ts): she tells the club the date through the contact form, as /membership says. */
 function Spotlight() {
   return (
-    <div className="air-me__field twc-c-butter">
+    <div className="air-mine__field twc-c-butter">
       <h2>Your <i>spotlight</i></h2>
       <p>Once a year we feature you, on the date you choose, around a launch or an offer. Tell us yours and we’ll plan it with you.</p>
       <ButtonLink to="/contact" size="caps">Book my spotlight</ButtonLink>
@@ -173,7 +173,7 @@ function Upgrade({ userId }: { userId: string }) {
   // With her card on file the change is hers to make on her billing page; before that, the plans say how.
   const upgrades = !!useQuery(billingQuery(userId)).data?.upgrade;
   return (
-    <div className="air-me__field twc-c-cobalt">
+    <div className="air-mine__field twc-c-cobalt">
       <h2>Promote your <i>business</i></h2>
       <p>Featured listing, a yearly spotlight, offers and profile stats come with Business.</p>
       <ButtonLink to={upgrades ? "/account/billing" : "/membership"} variant="on-cobalt" size="caps">Upgrade · {usd(PRICE.business.year)} a year</ButtonLink>
@@ -189,7 +189,7 @@ function MemberCard({ profile, avatar, applied, appliedAt }: { profile: Profile;
     <>
       <p className="air-blk__act"><Button size="caps" onClick={() => setOpen(true)}><span aria-hidden>✦</span> Show my card</Button></p>
       <DialogShell open={open} onClose={() => setOpen(false)} size="bare" label={approved ? "My member card" : "My application"}>
-        <div className="lex-dialog air-me__card">
+        <div className="lex-dialog air-mine__card">
           <DialogClose bare className="lex-dialog-x" aria-label="Close your member card">×</DialogClose>
           <MemberIdCard facts={{
             name: profile.full_name, avatar, profession: profile.role_title, neighborhood: profile.neighborhood ?? "",

@@ -8,7 +8,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { saveLexicon } from "@/features/lexicon/lexicon.server";
 import { saveProfile } from "@/features/members/members.server";
-import { deletePost, feed, love, reply } from "./feed.server";
+import { deletePost, feed, feedPost, love, reply } from "./feed.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ANA, BEA, CORA, GIA, DORA] = ["b1", "b2", "b3", "b4", "b5"].map(id);
@@ -80,12 +80,15 @@ describe("her Looking for post", () => {
     looking(ANA, "A photographer");
     expect(seen(GIA)).toEqual([]);
   });
-  it("takes no love or reply from a reader her tab leaves out", () => {
+  it("takes no love or reply from a reader her tab leaves out, nor opens for her by its link", () => {
     looking(ANA, "A photographer");
     const { id: post } = db.prepare("select id from feed_posts").get() as { id: string };
     saveLexicon(as(ANA), { visibility: { looking: "constellation" } });
     expect(() => love(as(CORA), { postId: post, on: true })).toThrow(/removed/);
     expect(() => reply(as(CORA), { postId: post, body: "Me!" })).toThrow(/removed/);
+    expect(() => feedPost(as(CORA), { id: post })).toThrow(/removed/);
+    expect(() => feedPost(as(GIA), { id: post })).toThrow(/removed/);
+    expect(feedPost(as(BEA), { id: post })).toMatchObject({ body: "A photographer", lookingFor: true });
     expect(love(as(BEA), { postId: post, on: true }).loves).toBe(1);
   });
   it("leaves no empty page: posts she can't see are passed over to reach older ones", () => {

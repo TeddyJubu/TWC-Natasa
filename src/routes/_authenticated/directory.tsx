@@ -1,8 +1,9 @@
-// The signed-in directory (DESIGN.md "Member directory"): the canvas's `directory()` — its page head, the search,
-// constellation and neighborhood filters, a sheet of Lexicon cards (Nataša's spec §2: each turns over to her answers
-// and Learn more / Say hi; Business members first) beside the constellation map, whose star opens her card in the
-// page's one dialog. Members and admins read the real directory (`lexiconDirectoryQuery`); anyone else signed in
-// sees only a notice (owner's decision, 2026-12-01: members only, behind the preview's PIN too).
+// The signed-in directory (DESIGN.md "Member directory"): the canvas's `directory()` as the Claude version draws it
+// (owner's request, 2026-12-18) — its page head, the search, the constellation and neighborhood selects and the industry
+// pills, the people grid (Business members first, as the server sends them) beside the constellation map. View profile, a
+// portrait or a map star opens her profile in the page's one dialog. Members and admins read the real directory
+// (`lexiconDirectoryQuery`); anyone else signed in sees only a notice (owner's decision, 2026-12-01: members only, behind
+// the preview's PIN too).
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -12,17 +13,17 @@ import { matchesSearch } from "@/features/admin/format";
 import { conName, type ConId } from "@/features/directory/constellations";
 import { DirectoryFilters } from "@/features/directory/DirectoryFilters";
 import { DirectoryMap } from "@/features/directory/DirectoryMap";
-import { CardDialog } from "@/features/directory/directory-people";
-import { CardDeck, LexiconCard, MoreMembersCard } from "@/features/directory/LexiconCard";
+import { People, ProfileDialog } from "@/features/directory/directory-people";
+import { industriesOf } from "@/features/directory/industries";
 import { badgesOf } from "@/features/directory/lexicon-text";
 import { memberBadgesQuery } from "@/features/badges/queries";
 import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
-import { lockedWording } from "@/features/membership/plans";
+import { lockedWording, tierHas } from "@/features/membership/plans";
 import { Locked } from "@/features/account/shared";
-import { Button, Empty, Loading, LoadError, Notice, Pager, Skeleton } from "@/ui";
+import { Button, Empty, Loading, LoadError, Notice, Skeleton } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/directory")({
   head: () => ({
@@ -34,9 +35,6 @@ export const Route = createFileRoute("/_authenticated/directory")({
   }),
   component: DirectoryPage,
 });
-
-/** Cards on one page. */
-const SHEET_SIZE = 12;
 
 function DirectoryPage() {
   const { user } = Route.useRouteContext();
@@ -53,21 +51,19 @@ function DirectoryPage() {
   const all: Card[] = React.useMemo(() => (member ? list.data ?? [] : []), [member, list.data]);
 
   const [con, setCon] = React.useState<ConId | "all">("all");
-  const [hood, setHood] = React.useState("All");
+  const [hood, setHood] = React.useState("");
+  const [industry, setIndustry] = React.useState("All");
   const [query, setQuery] = React.useState("");
-  const [page, setPage] = React.useState(0);
   const [openKey, setOpenKey] = React.useState<string | null>(null);
 
   const inCon = all.filter((p) => con === "all" || p.constellation === con);
   const count = (name: string) => inCon.filter((p) => p.neighborhood === name).length;
   const hoods = [...new Set(inCon.map((p) => p.neighborhood).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const shown = inCon.filter((p) => (hood === "All" || p.neighborhood === hood)
-    && matchesSearch(query, [p.name, p.role, p.business, p.specialty, p.neighborhood, p.constellation && conName(p.constellation), p.currently, p.back.lookingFor, p.back.promotion, ...p.back.answers.map((a) => a.text)]));
-  const pages = Math.max(1, Math.ceil(shown.length / SHEET_SIZE));
-  const sheet = shown.slice(page * SHEET_SIZE, page * SHEET_SIZE + SHEET_SIZE);
+  const shown = inCon.filter((p) => (!hood || p.neighborhood === hood) && (industry === "All" || p.industry === industry)
+    && matchesSearch(query, [p.name, p.role, p.business, p.specialty, p.industry, p.line, p.neighborhood, p.constellation && conName(p.constellation), p.currently, p.back.lookingFor, p.back.promotion, ...p.back.answers.map((a) => a.text)]));
   const open = all.find((p) => p.key === openKey) ?? null;
-  const filter = (next: () => void) => { next(); setPage(0); };
-  const chooseCon = (next: ConId | "all") => filter(() => { setCon(next); setHood("All"); });
+  const chooseCon = (next: ConId | "all") => { setCon(next); setHood(""); };
+  const everyone = () => { chooseCon("all"); setIndustry("All"); setQuery(""); };
 
   const loading = viewer.isPending || (member && list.isPending);
   const failed = viewer.isError || list.isError;
@@ -103,47 +99,35 @@ function DirectoryPage() {
               <LoadError message="We couldn’t load the member directory right now." onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
             ) : viewer.isPending ? (
               // Until we know who is looking, one quiet line: the cards' skeleton only for a member, so a non-member's
-              // page doesn't draw six cards and then fold them into one line (UX audit LCK-02).
+              // page doesn't draw six cards and then fold them into one line (UX audit LCK-02). Hers load inside the
+              // page's own columns, the filters and the map already in place, so nothing moves when they come.
               <Loading>Loading the directory…</Loading>
-            ) : loading ? (
-              <Skeleton shape="card" count={6} label="Loading members…" className="dir-skel" />
             ) : outsider ? null : (
               <div className="dir-cols">
                 <div className="min-w-0">
                   <DirectoryFilters
-                    query={query} onQuery={(next) => filter(() => setQuery(next))} con={con} onCon={chooseCon} hood={hood} onHood={(name) => filter(() => setHood(name))}
-                    hoods={hoods.map((name) => ({ name, count: count(name) }))} inCon={inCon.length} shown={shown.length} total={all.length}
+                    query={query} onQuery={setQuery} con={con} onCon={chooseCon} hood={hood} onHood={setHood} hoods={hoods.map((name) => ({ name, count: count(name) }))}
+                    industry={industry} onIndustry={setIndustry} industries={industriesOf(all)} shown={shown.length} total={all.length} loading={loading}
                   />
-                  {sheet.length === 0 ? (
+                  {loading ? (
+                    <Skeleton shape="card" count={6} label="Loading members…" className="dir-skel" />
+                  ) : shown.length === 0 ? (
                     <Empty title={all.length === 0 ? "No one is listed yet." : "No members match yet."}
-                      action={all.length > 0 && <Button variant="outline" size="compact" onClick={() => filter(() => { setCon("all"); setHood("All"); setQuery(""); })}>Show everyone</Button>}>
-                      {all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, specialty or neighborhood."}
+                      action={all.length > 0 && <Button variant="outline" size="compact" onClick={everyone}>Show everyone</Button>}>
+                      {all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, specialty, industry or neighborhood."}
                     </Empty>
                   ) : (
-                    <CardDeck key={page} label={`Members, page ${page + 1}`}>
-                      {sheet.map((p) => <LexiconCard key={p.key} card={p} headingLevel={2} badges={badgesOf(badges, p.key)} />)}
-                      {/* The canvas's closing card, at the end of the last page; a search shows only who it found. */}
-                      {page === pages - 1 && !query.trim() && <MoreMembersCard />}
-                    </CardDeck>
-                  )}
-                  {pages > 1 && (
-                    <Pager label="Directory pages" atStart={page === 0} atEnd={page >= pages - 1} onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)} className="dir-pager">
-                      <p>
-                        <span aria-live="polite">Page {page + 1} of {pages}</span>
-                        {/* On a phone the page is a row to swipe, which doesn't show how many it holds. */}
-                        <small className="dir-pager-n">{sheet.length > 1 && `${page * SHEET_SIZE + 1}–`}{page * SHEET_SIZE + sheet.length} of {shown.length}</small>
-                      </p>
-                    </Pager>
+                    <People key={[con, hood, industry, query.trim()].join("|")} people={shown} closing={!query.trim()} onOpen={setOpenKey} />
                   )}
                 </div>
                 <DirectoryMap
                   con={con} onCon={chooseCon} onPin={setOpenKey}
-                  pins={all.filter((p) => p.constellation).map((p) => ({ key: p.key, name: p.name, hood: p.neighborhood, con: p.constellation!, caption: [p.role, p.business].filter(Boolean).join(", ") }))}
+                  pins={all.filter((p) => p.constellation).map((p) => ({ key: p.key, name: p.name, hood: p.neighborhood, con: p.constellation!, caption: [p.role, p.business].filter(Boolean).join(", "), business: tierHas(p.tier, "goldRibbon") }))}
                 />
               </div>
             )}
           </section>
-          <CardDialog card={open} badges={open ? badgesOf(badges, open.key) : undefined} onClose={() => setOpenKey(null)} />
+          <ProfileDialog card={open} badges={open ? badgesOf(badges, open.key) : undefined} own={!!open && open.catalogueNumber === own?.profile.catalogue_number} onClose={() => setOpenKey(null)} />
         </main>
       </AirShell>
     </AppPage>

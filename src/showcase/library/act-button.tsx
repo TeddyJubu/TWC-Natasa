@@ -17,7 +17,7 @@ function CommentDemo() {
 
 const entry: Entry = {
   id: "act-button", name: "ActButton", group: "Actions", source: "src/ui/act.tsx",
-  use: "A quiet action under a post: Like (on or off, with its count) and Comment. Its count rolls as it changes; turning a like on pops it once.",
+  use: "A quiet action under a post: Like (on or off, with its count), Comment and Share. Its count rolls as it changes; turning a like on pops it once.",
   render: () => (
     <>
       <Stage title="States" on="app">
@@ -27,6 +27,7 @@ const entry: Entry = {
         <State name="disabled"><ActButton icon="heart" pressed={false} count={0} disabled aria-label="Like, 0">Like</ActButton></State>
         <State name="Comment"><ActButton aria-label="Comment">Comment</ActButton></State>
         <State name="Comment, 2"><ActButton count={2} aria-label="Comment, 2">Comment</ActButton></State>
+        <State name="Share"><ActButton>Share <span aria-hidden>↗</span></ActButton></State>
       </Stage>
       <Stage title="Press them" on="app">
         <State name="Like: pops, counts up"><LikeDemo /></State>

@@ -11,6 +11,13 @@ export const feedFn = createServerFn()
     return serve((c) => f.feed(c, data));
   });
 
+export const feedPostFn = createServerFn()
+  .validator(pass<{ id: string }>)
+  .handler(async ({ data }) => {
+    const [{ serve }, f] = await Promise.all([import("@/server/context.server"), import("./feed.server")]);
+    return serve((c) => f.feedPost(c, data));
+  });
+
 export const loveFn = createServerFn({ method: "POST" })
   .validator(pass<{ postId: string; on: boolean }>)
   .handler(async ({ data }) => {

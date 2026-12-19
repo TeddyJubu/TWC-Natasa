@@ -38,7 +38,7 @@ function Month({ start = THIS_MONTH, empty = false, next, open = false }: { star
 
 const entry: Entry = {
   id: "events-calendar", name: "Month calendar", group: "Events", source: "src/features/cal/calendar.tsx",
-  use: "/events as a calendar and the members’ /calendar: a month of events by category, a day’s list on a phone.",
+  use: "The members’ /calendar: a month of events in their kinds’ colours, a day’s list on a phone.",
   render: () => (
     <>
       <Stage title="A month" className="block">

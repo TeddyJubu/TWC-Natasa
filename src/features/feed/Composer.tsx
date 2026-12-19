@@ -1,26 +1,30 @@
 // The feed's composer (DESIGN.md "Newsfeed"), the canvas's: a label over a square field, then Photo (up to four, each
-// with an optional description, which becomes its alt text), what kind of post it is, and Post. The words go as plain text.
+// with an optional description, which becomes its alt text) and what kind of post it is as underlined words, and Post in
+// a small ink pill. No kind picked is a plain update. The words go as plain text.
 import * as React from "react";
 import { errorMessage } from "@/features/account/helpers";
 import { AVATAR_TYPES } from "@/features/members/mutations";
-import { Button, DoneNote, Field, FileButton, FilterPills, FormAlert, Icon, IconButton, Img, Input, Textarea } from "@/ui";
-import { FEED_KINDS, KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, type FeedKind } from "./kinds";
+import { Button, DoneNote, Field, FieldError, FileButton, FormAlert, Icon, IconButton, Img, Input, TextButton, Textarea } from "@/ui";
+import { KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, type FeedKind } from "./kinds";
 import { photoProblem, preparePhoto, useCreatePost, type DraftPhoto } from "./mutations";
 
 type Picked = DraftPhoto & { url: string };
 
 /** How long "Posted" stays beside Post once her post is in. */
 const POSTED_MS = 2400;
+/** The kinds she may pick, the canvas's Event first; none of them is an update. */
+const PICKS = ["gathering", "ask", "offer"] as const satisfies readonly FeedKind[];
 
-export function Composer({ name }: { name: string }) {
+export function Composer() {
   const create = useCreatePost();
   const [kind, setKind] = React.useState<FeedKind>("update");
   const [body, setBody] = React.useState("");
   const [photos, setPhotos] = React.useState<Picked[]>([]);
   const [problem, setProblem] = React.useState<string | null>(null);
   const [posted, setPosted] = React.useState(false);
+  // Post pressed with nothing in it: the field says so until there is something.
+  const [blank, setBlank] = React.useState(false);
   const field = React.useRef<HTMLTextAreaElement>(null);
-  const first = name.split(/\s+/)[0];
 
   React.useEffect(() => {
     if (!posted) return undefined;
@@ -60,29 +64,38 @@ export function Composer({ name }: { name: string }) {
     // The removed photo's button goes with it: keep her in the draft, on the next photo's description or the field.
     requestAnimationFrame(() => (document.getElementById(`alt-${Math.min(i, photos.length - 2)}`) ?? field.current)?.focus());
   }
+  const empty = !body.trim() && photos.length === 0;
+  const missing = blank && empty;
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (preparing > 0) return; // a photo is still on its way into the draft
     setProblem(null);
     setPosted(false);
+    if (empty) {
+      setBlank(true);
+      field.current?.focus();
+      return;
+    }
     create.mutate({ kind, body: body.trim(), photos }, {
       onSuccess: () => {
         photos.forEach((p) => URL.revokeObjectURL(p.url));
-        setBody(""); setPhotos([]); setKind("update");
+        setBody(""); setPhotos([]); setKind("update"); setBlank(false);
         setPosted(true);
         field.current?.focus();
       },
     });
   }
 
-  const empty = !body.trim() && photos.length === 0;
   const error = problem ?? (create.isError ? errorMessage(create.error) : null);
   return (
     <form onSubmit={submit} aria-labelledby="compose-title" aria-busy={preparing > 0} className="air-compose">
       <h2 id="compose-title" className="sr-only">Write a post</h2>
       <Field id="compose-body" label="Post to every member">
-        <Textarea ref={field} value={body} onChange={(e) => setBody(e.target.value)} maxLength={MAX_POST} rows={3}
-          placeholder={`Share news, ask a question, offer help, ${first}…`} />
+        <Textarea ref={field} value={body} onChange={(e) => { setBody(e.target.value); setBlank(false); }} maxLength={MAX_POST} rows={2}
+          aria-invalid={missing || undefined} aria-describedby={missing ? "compose-blank" : undefined} placeholder="Share news, ask a question, offer help…" />
       </Field>
+      {/* Its line is kept free under the field, so nothing moves when it speaks. */}
+      <div className="air-compose-err"><FieldError id="compose-blank">{missing && "Write something first"}</FieldError></div>
 
       {photos.length > 0 && (
         <ul aria-label="Photos to post" className="air-compose-photos">
@@ -101,12 +114,15 @@ export function Composer({ name }: { name: string }) {
       {error && <FormAlert>{error}</FormAlert>}
 
       <div className="air-compose-foot">
-        <FileButton link="quiet" label="Photo" aria-label={`Photos (up to ${MAX_PHOTOS})`} multiple accept={AVATAR_TYPES.join(",")} onFiles={(files) => void pick(files)}
+        <FileButton link="tool" label="Photo" aria-label={`Photos (up to ${MAX_PHOTOS})`} multiple accept={AVATAR_TYPES.join(",")} onFiles={(files) => void pick(files)}
           disabled={photos.length >= MAX_PHOTOS} busy={preparing > 0} busyLabel="Preparing…" />
-        <FilterPills label="What kind of post" look="words" name="kind" className="air-kinds" value={kind} onChange={setKind} options={FEED_KINDS.map((k) => ({ value: k, label: KINDS[k].label }))} />
+        <div role="group" aria-label="What kind of post" className="air-kinds">
+          {PICKS.map((k) => <TextButton key={k} look="tool" aria-pressed={kind === k} onClick={() => setKind(kind === k ? "update" : k)}>{KINDS[k].label}</TextButton>)}
+        </div>
         <div className="air-compose-post">
           <DoneNote show={posted}>Posted</DoneNote>
-          <Button type="submit" size="compact" disabled={empty || preparing > 0} busy={create.isPending} busyLabel="Posting…">Post</Button>
+          {/* Its busy words are a node, so the pill is as narrow as the canvas's at rest; it grows to the left, over nothing. */}
+          <Button type="submit" size="small" disabled={preparing > 0} busy={create.isPending} busyLabel={<>Posting…</>}>Post</Button>
         </div>
       </div>
     </form>

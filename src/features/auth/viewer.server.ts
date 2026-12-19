@@ -1,7 +1,7 @@
 // Server-only: who is looking. Self-only, like the old is_member() / is_admin(): nobody can ask about another account.
 import type { Ctx } from "@/server/context.server";
 import { hasAdminRole, isAdmin, isDeclined, isMember } from "@/server/guard";
-import { may } from "@/server/entitlements";
+import { entitlements, may } from "@/server/entitlements";
 import { lockedWording } from "@/features/membership/plans";
 
 export type SessionUser = { id: string; email: string; name: string };
@@ -12,6 +12,8 @@ export type SessionUser = { id: string; email: string; name: string };
  */
 export type Viewer = {
   signedIn: boolean; member: boolean; admin: boolean; declined: boolean; secondFactor?: "on" | "set-up" | "sign-in-again";
+  /** Only for a member whose tier has Business benefits (Nonprofit too): what her flag and the member nav say. Never access. */
+  business?: true;
   /** What her tier doesn't have, worded as the page shows it (Tiers §2; src/server/entitlements.ts): only when something is. */
   locked?: Partial<Record<"directory" | "feedPosts", string>>;
 };
@@ -29,6 +31,7 @@ export function viewer({ db, actor }: Ctx): Viewer {
   const locks = member && !admin ? (["directory", "feedPosts"] as const).filter((f) => !may(db, actor, f)) : [];
   const seen: Viewer = {
     signedIn: true, member, admin, declined: !member && !hasAdminRole(db, actor.id) && isDeclined(db, actor.id),
+    ...(member && entitlements(db, actor).benefits === "business" && { business: true as const }),
     ...(locks.length && { locked: Object.fromEntries(locks.map((f) => [f, lockedWording("member", f)])) }),
   };
   if (!hasAdminRole(db, actor.id)) return seen;

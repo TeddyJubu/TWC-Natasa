@@ -6,6 +6,7 @@ import { Link, useLocation } from "@tanstack/react-router";
 import { ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcSet } from "@/index";
 import { viewerQuery } from "@/features/members/queries";
 import { previewOn } from "@/app/site-preview";
+import { showInRow } from "./show-in-row";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { INSTAGRAM } from "@/app/social";
 import { ButtonAnchor, ButtonLink, Icon, Img, NavAnchor, NavLink, SkipLink } from "@/ui";
@@ -106,17 +107,6 @@ function useCompactHeader(ref: React.RefObject<HTMLElement | null>) {
     };
   }, [ref]);
   return compact;
-}
-
-/** The widest the link row's edge fade gets (`.twc-nav` in twc.css). */
-const NAV_FADE = 44;
-
-/** Scrolls the link row until `link` is in view, clear of the fades; the last one (the pill) by going to the row's end. */
-function showInRow(nav: HTMLElement, link: Element) {
-  if (nav.scrollWidth <= nav.clientWidth) return;
-  const a = link.getBoundingClientRect(), row = nav.getBoundingClientRect();
-  if (link === nav.lastElementChild) nav.scrollLeft = nav.scrollWidth;
-  else if (a.left < row.left + (nav.scrollLeft > 0 ? NAV_FADE : 0) || a.right > row.right - NAV_FADE) nav.scrollLeft += a.left + a.width / 2 - (row.left + row.width / 2);
 }
 
 /** Where the link row scrolls (1100px and below), it opens with the current page's link in view, clear of the fades. The

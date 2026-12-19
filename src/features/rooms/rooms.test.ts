@@ -30,7 +30,9 @@ const MOMS = { con: "wq", channel: "moms" };
 const open = (who: string | null, where: object = WQ, now?: number) => room(as(who), where, now) as Room;
 const say = (who: string, body: string, where: object = WQ) => sendMessage(as(who), { ...where, body });
 const bodies = (r: Room) => r.messages.map((m) => m.body);
-const names = (r: Room) => r.people.map((p) => p.name);
+/** The dots but the reader's own, which is always first. */
+const others = (r: Room) => { expect(r.people[0]!.me).toBe(true); return r.people.slice(1); };
+const names = (r: Room) => others(r).map((p) => p.name);
 const refusal = (fn: () => unknown) => {
   try { fn(); } catch (e) { const { status, code, message } = e as { status: number; code: string; message: string }; return { status, code, message }; }
   throw new Error("expected a refusal");
@@ -212,44 +214,84 @@ describe("who's here now", () => {
     seedMessage(BEA, "hi", WQ, new Date(T).toISOString());
     expect(heartbeat(as(BEA), { con: "wq" }, T)).toEqual({ online: false });
     expect(all("select * from room_presence")).toEqual([]);
-    expect(open(CARA, WQ, T)).toMatchObject({ online: 0, people: [{ name: "Bea", online: false }] });
+    expect(open(CARA, WQ, T).online).toBe(0);
+    expect(others(open(CARA, WQ, T))).toMatchObject([{ name: "Bea", online: false }]);
   });
 
   it("keeps her dot filled two minutes past her last heartbeat, and takes it at once when she turns it off", () => {
-    setOnline(as(BEA), { con: "wq", on: true }, T);
-    expect(rooms(as(BEA), {}).online).toBe(true);
-    expect(open(CARA, WQ, T + ONLINE_MS - 1)).toMatchObject({ online: 1, people: [{ name: "Bea", online: true }] });
-    expect(open(CARA, WQ, T + ONLINE_MS)).toMatchObject({ online: 0, people: [] });
-    expect(heartbeat(as(BEA), { con: "wq" }, T + ONLINE_MS)).toEqual({ online: true });
-    expect(open(CARA, WQ, T + ONLINE_MS + 1).online).toBe(1);
-    expect(setOnline(as(BEA), { con: "wq", on: false })).toEqual({ online: false });
-    expect(open(CARA, WQ, T + ONLINE_MS + 1).people).toEqual([]);
+    setOnline(as(CARA), { con: "wq", on: true }, T);
+    expect(rooms(as(CARA), {}).online).toBe(true);
+    const cara = (now: number) => others(open(FAY, WQ, now)).find((p) => p.name === "Cara");
+    expect(cara(T + ONLINE_MS - 1)).toMatchObject({ online: true });
+    expect(cara(T + ONLINE_MS)).toBeUndefined();
+    expect(heartbeat(as(CARA), { con: "wq" }, T + ONLINE_MS)).toEqual({ online: true });
+    expect(open(FAY, WQ, T + ONLINE_MS + 1).online).toBe(1);
+    expect(setOnline(as(CARA), { con: "wq", on: false })).toEqual({ online: false });
+    expect(cara(T + ONLINE_MS + 1)).toBeUndefined();
     // A heartbeat already on its way doesn't bring her back.
-    expect(heartbeat(as(BEA), { con: "wq" }, T + ONLINE_MS + 2)).toEqual({ online: false });
+    expect(heartbeat(as(CARA), { con: "wq" }, T + ONLINE_MS + 2)).toEqual({ online: false });
+  });
+
+  it("draws a listed member the same whether her switch is off, she turned it off, or her page is long closed", () => {
+    const bea = (now: number) => others(open(CARA, WQ, now)).find((p) => p.name === "Bea");
+    const never = bea(T);
+    expect(never).toEqual({ name: "Bea", slug: expect.stringMatching(/^bea-\d+$/), online: false });
+    setOnline(as(BEA), { con: "wq", on: true }, T);
+    expect(bea(T)!.online).toBe(true);
+    expect(bea(T + ONLINE_MS)).toEqual(never);
+    setOnline(as(BEA), { con: "wq", on: false });
+    expect(bea(T)).toEqual(never);
+  });
+
+  it("has hollow dots in an open room for the constellation's listed members who can open it, and no one else", () => {
+    const [GUEST, AWAY, OLIVE] = ["21", "22", "23"].map(id);
+    addUser(GUEST, "Gwen", "guest", "Astoria", 1);
+    addUser(AWAY, "Wren", "member", "Greenpoint", 1);
+    addUser(OLIVE, "Olive", "member", "Sunnyside", 1);
+    try {
+      // Not Cara (her directory switch is off), not Gwen (a Guest opens no room), not Wren (another constellation's).
+      expect(names(open(FAY, WQ, T))).toEqual(["Bea", "Olive"]);
+      expect(names(open(FAY, { con: "nb", channel: "food" }, T))).toEqual(["Wren"]);
+      run("update profiles set status = 'declined' where id = ?", OLIVE);
+      expect(names(open(FAY, WQ, T))).toEqual(["Bea"]);
+      // An admin who is no longer an approved member is not on /directory, so no dot names her either.
+      run("insert into user_roles (user_id, role) values (?, 'admin')", OLIVE);
+      expect(names(open(FAY, WQ, T))).toEqual(["Bea"]);
+    } finally { for (const who of [GUEST, AWAY, OLIVE]) run(`delete from "user" where id = ?`, who); }
+  });
+
+  it("never names one who has only joined a private room: not until she writes there or shows herself", () => {
+    joinRoom(as(BEA), MOMS);
+    joinRoom(as(FAY), MOMS);
+    expect(names(open(FAY, MOMS, T))).toEqual([]);
+    expect(open(FAY, MOMS, T).more).toBe(0);
+    setOnline(as(BEA), { con: "wq", on: true }, T);
+    expect(names(open(FAY, MOMS, T))).toEqual(["Bea"]);
   });
 
   it("shows her in the constellation whose rooms she has open", () => {
     setOnline(as(FAY), { con: "wq", on: true }, T);
-    expect(names(open(CARA, WQ, T))).toEqual(["Fay"]);
+    expect(names(open(CARA, WQ, T))).toEqual(["Fay", "Bea"]); // online first
     heartbeat(as(FAY), { con: "nb" }, T);
-    expect(names(open(CARA, WQ, T))).toEqual([]);
+    expect(names(open(CARA, WQ, T))).toEqual(["Bea"]);
     expect(names(open(DEE, { con: "nb", channel: "food" }, T))).toEqual(["Fay"]);
   });
 
-  it("adds who wrote in this room in the last 30 days, once each, online first", () => {
+  it("adds who wrote in this room in the last 30 days, once each, after the reader and who is online", () => {
     const ago = (days: number) => new Date(T - days * 86_400_000).toISOString();
-    seedMessage(BEA, "one", WQ, ago(29));
-    seedMessage(BEA, "two", WQ, ago(1));
+    seedMessage(CARA, "one", WQ, ago(29));
+    seedMessage(CARA, "two", WQ, ago(1));
     seedMessage(FAY, "long ago", WQ, ago(31));
-    seedMessage(CARA, "elsewhere", { con: "wq", channel: "food" }, ago(1));
-    setOnline(as(CARA), { con: "wq", on: true }, T);
-    expect(open(BEA, WQ, T).people.map((p) => [p.name, p.online, p.me])).toEqual([["Cara", true, undefined], ["Bea", false, true]]);
+    seedMessage(ADMIN, "elsewhere", { con: "wq", channel: "food" }, ago(1));
+    setOnline(as(DEE), { con: "nb", on: true }, T);
+    run("update room_presence set constellation = 'wq' where user_id = ?", DEE);
+    expect(open(BEA, WQ, T).people.map((p) => [p.name, p.online, p.me])).toEqual([["Bea", false, true], ["Dee", true, undefined], ["Cara", false, undefined]]);
   });
 
   it("links a dot only to a page the reader may open: a listed member's", () => {
     seedMessage(BEA, "listed");
     seedMessage(CARA, "not listed");
-    const [bea, cara] = open(FAY).people;
+    const [bea, cara] = others(open(FAY));
     expect(bea).toMatchObject({ name: "Bea", slug: expect.stringMatching(/^bea-\d+$/) });
     expect(cara.slug).toBeUndefined();
     expect(open(FAY).messages.map((m) => !!m.author.slug)).toEqual([true, false]);
@@ -259,7 +301,8 @@ describe("who's here now", () => {
     const many = Array.from({ length: MAX_DOTS + 3 }, (_, i) => id(`7${String(i).padStart(3, "0")}`));
     for (const [i, who] of many.entries()) { addUser(who, `M ${i}`, "member", "Astoria"); seedMessage(who, "hi"); }
     const r = open(BEA);
-    expect([r.people.length, r.more]).toEqual([MAX_DOTS, 3]);
+    expect([r.people.length, r.more]).toEqual([MAX_DOTS, 4]); // and her own
+    expect(r.people[0]).toMatchObject({ name: "Bea", me: true });
     for (const who of many) run(`delete from "user" where id = ?`, who);
   });
 });
@@ -314,7 +357,8 @@ describe("messages", () => {
     seedMessage(CARA, "hi");
     setOnline(as(CARA), { con: "wq", on: true });
     run("update profiles set status = 'declined' where id = ?", CARA);
-    expect(open(BEA)).toMatchObject({ messages: [], people: [], online: 0 });
+    expect(open(BEA)).toMatchObject({ messages: [], online: 0 });
+    expect(names(open(BEA))).toEqual([]);
     run("update profiles set status = 'approved' where id = ?", CARA);
     expect(bodies(open(BEA))).toEqual(["hi"]);
   });

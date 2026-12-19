@@ -12,6 +12,9 @@ const ShootingStar = () => (
     <path d={starPath(18.5, 7.6, 6.6)} fill="currentColor" /></svg>
 );
 
+/** "Founding member" over her photo, here and on the member directory's cards: only ever from the flag an admin set. */
+export const FoundingBadge = ({ as: As = "span" }: { as?: "span" | "figcaption" }) => <As className="twc-pf-card__badge"><ShootingStar />Founding member</As>;
+
 /** One member, as the roster sends her. `H` is her name's element: a heading, or "p" where the cards come before their
  *  section's own heading. `id` and `hl` tie a band's card to her star. */
 export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; no: number; H: "h2" | "h3" | "p"; id?: string; hl?: boolean; signedOut: boolean }) {
@@ -20,7 +23,7 @@ export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; 
       <H className="twc-pf-card__name">{breakFirst(m.name)}<sup>{String(no).padStart(2, "0")}</sup></H>
       <figure className="twc-pf-card__ph">
         <Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} />
-        {m.founding && <figcaption className="twc-pf-card__badge"><ShootingStar />Founding member</figcaption>}
+        {m.founding && <FoundingBadge as="figcaption" />}
       </figure>
       {m.role && <p className="twc-pf-card__job">{m.role}{m.business && <span>{m.business}</span>}</p>}
       {m.line && <p className="twc-pf-card__desc">{m.line}</p>}

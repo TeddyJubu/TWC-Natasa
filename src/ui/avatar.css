@@ -1,9 +1,19 @@
 /* Avatar, Portrait, Stamp (src/ui/avatar.tsx) */
 @layer components {
 /* The face covers its initials, so nothing moves when it comes or fails. */
-.ui-avatar, .ui-portrait { position: relative; display: grid; flex: none; place-items: center; overflow: hidden; background: var(--color-sb-lime); color: var(--color-sb-ink); text-transform: none; }
+.ui-avatar, .ui-portrait { position: relative; display: grid; flex: none; place-items: center; overflow: hidden; background: var(--field, var(--color-sb-lime)); color: var(--color-sb-ink); text-transform: none; }
 :is(.ui-avatar, .ui-portrait) > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; background: inherit; }
-/* Once the face is in, the mat behind it turns stone, so no lime shows round its edge. */
+/* The canvas's FIELDS, in its order; every one carries ink at AA (contrast.test.tsx). Over them, the two rules below win. */
+:where(.ui-avatar[data-field="0"]) { --field: var(--color-sb-tomato); }
+:where(.ui-avatar[data-field="1"]) { --field: var(--color-sb-sky); }
+:where(.ui-avatar[data-field="2"]) { --field: var(--color-sb-blush); }
+:where(.ui-avatar[data-field="3"]) { --field: var(--color-sb-butter); }
+:where(.ui-avatar[data-field="4"]) { --field: var(--color-sb-lime); }
+:where(.ui-avatar[data-field="5"]) { --field: var(--color-sb-khaki); }
+:where(.ui-avatar[data-field="6"]) { --field: var(--color-sb-lilac); }
+:where(.ui-avatar[data-field="7"]) { --field: var(--color-sb-band-butter); }
+:where(.ui-avatar[data-field="8"]) { --field: var(--color-sb-band-lime); }
+/* Once the face is in, the mat behind it turns stone, so no colour shows round its edge. */
 :is(.ui-avatar, .ui-portrait):has(> img:is([data-photo="there"], [data-photo="arrived"])) { background: var(--color-sb-stone-shelf); transition: background-color 0s var(--ui-dur-slow); }
 .ui-avatar--stone, .ui-portrait--stone { background: var(--color-sb-cream); color: var(--color-sb-muted); }
 

@@ -1,6 +1,7 @@
-// The Rooms page's body: the constellations she may open (Business, Nonprofit and admins), the channels (a column, or one
-// list to pick from on a narrow screen) and the room picked. Which room is the caller's to keep.
-import { Field, FilterPills, Flag, Select } from "@/ui";
+// The Rooms page's body: the constellations she may open (Business, Nonprofit and admins), the channels (a column, over the
+// room on a narrow screen) and the room picked. Which room is the caller's to keep.
+import * as React from "react";
+import { FilterPills, Flag } from "@/ui";
 import { channelOf, type ChannelId } from "./channels";
 import type { ConId } from "@/features/directory/constellations";
 import { JoinRoom } from "./JoinRoom";
@@ -16,18 +17,19 @@ export function RoomsPanel({ rooms, channel, onChannel }: { rooms: Rooms & { con
   const place = { con: rooms.con.id, channel };
   const key = `${place.con}:${channel}`;
   const open = channelOf(channel);
+  const room = React.useRef<HTMLDivElement>(null);
+  // Under eleven rows on a narrow screen, the room she picked is below the fold: it comes to her.
+  function pick(id: ChannelId) {
+    onChannel(id);
+    if (!window.matchMedia?.("(max-width: 1100px)").matches) return;
+    const quiet = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    room.current?.scrollIntoView?.({ block: "start", behavior: quiet ? "auto" : "smooth" });
+  }
   return (
     <div className="air-rooms">
-      <div className="min-w-0">
-        <FilterPills look="list" label="Channels" className="air-rooms-list" value={channel} onChange={onChannel}
-          options={rooms.channels.map((c) => ({ value: c.id, label: c.private ? <span className="air-rooms-ch">{c.name}<Flag>Private</Flag></span> : c.name }))} />
-        <Field label="Channel" className="air-rooms-pick">
-          <Select value={channel} onValueChange={(id) => onChannel(id as ChannelId)}>
-            {rooms.channels.map((c) => <option key={c.id} value={c.id}>{c.name}{c.private ? " (private)" : ""}</option>)}
-          </Select>
-        </Field>
-      </div>
-      <div className="min-w-0">
+      <FilterPills look="list" label="Channels" className="air-rooms-list" value={channel} onChange={pick}
+        options={rooms.channels.map((c) => ({ value: c.id, label: c.private ? <span className="air-rooms-ch">{c.name}<Flag>Private</Flag></span> : c.name }))} />
+      <div ref={room} className="air-rooms-body">
         {!chatPlace(rooms, channel)
           ? <JoinRoom key={key} place={place} conName={rooms.con.name} channel={open} />
           : <RoomChat key={key} place={place} channel={open} />}
