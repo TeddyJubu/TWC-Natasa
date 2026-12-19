@@ -82,7 +82,7 @@ describe("a short member page", () => {
     expect(frame.classList.contains("air-unsettled")).toBe(true);
     expect(frame.querySelector(":scope > footer.twc-footer")).toBeTruthy(); // still there, for the frame's rule
     const css = readFileSync(`${process.cwd()}/src/app/twc-app.css`, "utf8");
-    expect(css).toContain("@media (scripting: enabled) { .air-unsettled > .twc-footer { display: none; } }");
+    expect(css).toContain("@media (scripting: enabled) { .air-unsettled > :is(.twc-dict, .twc-footer) { display: none; } }");
     expect(readFileSync(`${process.cwd()}/src/features/account/MemberFrame.tsx`, "utf8")).toContain('className="app-ground air air-unsettled"');
   });
 

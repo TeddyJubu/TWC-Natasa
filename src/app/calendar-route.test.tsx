@@ -144,7 +144,7 @@ describe("/calendar", () => {
     expect(h1.querySelector(".sr-only")?.textContent).toBe("Calendar");
     expect(h1.querySelector("[aria-hidden]")).toBeTruthy();
     expect(screen.queryByRole("grid")).toBeNull();
-    expect(container.querySelector("[aria-hidden] > table.twc-cal")).toBeTruthy();
+    expect(container.querySelector("table.twc-cal[aria-hidden]")).toBeTruthy();
     expect(screen.getByText("Loading events…")).toBeTruthy();
   });
 
@@ -161,7 +161,7 @@ describe("/calendar", () => {
   it("keeps the category filter's room until its categories come, and on a phone the pills keep one sliding line", () => {
     fake.results = Array.from({ length: 6 }, () => new Promise(() => {}));
     const { container } = renderWithQueries(<Page />, seed.slice(0, 3));
-    const room = container.querySelector<HTMLElement>(".air-cal .mb-6")!;
+    const room = container.querySelector<HTMLElement>(".air-cal .mt-8")!;
     expect(room.className).toMatch(/\bmin-h-18\b/);
     expect(room.className).toMatch(/\bmax-sm:min-h-20\b/);
     expect(room.childElementCount).toBe(0);
@@ -169,7 +169,7 @@ describe("/calendar", () => {
     renderWithQueries(<Page />, seed);
     const pills = screen.getByText("Browse by category").parentElement!.querySelector(".ui-picks")!;
     expect(pills.className).toMatch(/\bui-picks--scrolls\b/);
-    expect(pills.closest(".mb-6")!.className).not.toMatch(/min-h-/);
+    expect(pills.closest(".mt-8")!.className).not.toMatch(/min-h-/);
   });
 
   // The Zoom tab, a member's only, came in over a grid already drawn and pushed it down (CLS 0.11 at 834px).
@@ -215,6 +215,45 @@ describe("/calendar", () => {
     expect(screen.getAllByRole("link", { name: /Coffee Connections/ }).length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText(/No events in/)).toBeNull();
     queryClient.clear();
+  });
+
+  it("draws the month's program as the home page's cards, each with what it is to her", async () => {
+    const soon = (uid: string, title: string, more: Partial<CalEvent> = {}): CalEvent =>
+      ({ ...event(uid, title, "2099-12-05T15:00:00.000Z"), endTime: "2099-12-05T17:00:00.000Z", ...more });
+    const events = [
+      soon("g", "Coffee on me"), soon("m", "Inner circle", { membersOnly: true }), soon("c", "Called off", { status: "CANCELLED" }),
+      soon("a", "Guest night", { access: { kind: "guests", memberPrice: null, guestPrice: null }, capacity: 10, spotsLeft: 2 }),
+      { ...soon("o", "Long ago"), startTime: "2099-12-01T15:00:00.000Z", endTime: "2020-01-01T00:00:00.000Z" },
+    ];
+    vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2099-12" } as never);
+    renderWithQueries(<Page />, [...seed.slice(0, 3), [["rsvps", "u1"], ["g"]],
+      [["cal", "member-events", { tab: "all", month: "2099-12", take: 100 }], { events, total: 5, categories: ["Coffee"], host: "Host" }]]);
+    const cards = within(screen.getByRole("list", { name: "Events in December" }));
+    const card = (name: RegExp) => cards.getByRole("link", { name }).closest("li")!;
+    expect([...card(/Coffee on me/).querySelectorAll(".twc-chip")].map((c) => c.textContent)).toEqual(["You’re going"]);
+    expect(cards.getByRole("link", { name: /^Coffee on me ?, Details$/ })).toBeTruthy(); // never an RSVP she has sent
+    expect(cards.getByRole("link", { name: /^Inner circle ?, RSVP$/ })).toBeTruthy();
+    expect([...card(/Inner circle/).querySelectorAll(".twc-chip")].map((c) => c.textContent)).toEqual(["Members only"]);
+    expect([...card(/Guest night/).querySelectorAll(".twc-chip")].map((c) => c.textContent)).toEqual(["Guests welcome", "2 spots left"]);
+    expect(card(/Called off ?, Details/).textContent).toContain("Cancelled");
+    expect(card(/Long ago ?, Details/).textContent).toContain("Ended");
+  });
+
+  it("a month with no events has no band of cards", () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ month: "2027-02" } as never);
+    const { container } = renderWithQueries(<Page />, [...seed, empty("2027-02"), after("2027-02", [])]);
+    expect(container.querySelector(".twc-evcards")).toBeNull();
+    expect(container.querySelector(".air-cal-wait")).toBeNull();
+  });
+
+  it("“Add to my calendar” opens the members' feed, for members and admins alone", async () => {
+    renderWithQueries(<Page />, seed);
+    expect(screen.queryByRole("button", { name: "Subscribe to the members’ calendar" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add to my calendar" }));
+    expect(within(await screen.findByRole("dialog", { name: "Add to my calendar" })).getByRole("button", { name: "Subscribe to the members’ calendar" })).toBeTruthy();
+    cleanup();
+    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: false, admin: false }], ...seed.slice(1, 2)]);
+    expect(screen.queryByRole("button", { name: "Add to my calendar" })).toBeNull();
   });
 
   it("anyone not yet a member keeps the public calendar", () => {

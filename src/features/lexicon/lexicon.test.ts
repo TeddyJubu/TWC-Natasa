@@ -1,6 +1,6 @@
 // The Lexicon's rules on a real database: who reads what (rulings 2 and 6, per-tab visibility, the directory switch),
 // deterministic matching, the profile star and what she may save.
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -127,6 +127,48 @@ describe("ruling 2: nobody but an approved member or admin reads a card or profi
       expect(of()).toEqual([undefined, undefined, undefined]);
     } finally {
       run("update profiles set specialty = '', tier = 'member' where id = ?", ANA);
+    }
+  });
+  it("sends the line about her: her own where My business lets this reader in, else the roster's, else her bio's first sentence", () => {
+    const data = mkdtempSync(join(tmpdir(), "twc-lexicon-roster-"));
+    vi.stubEnv("DATA_DIR", data);
+    const dir = join(data, "roster");
+    const card = (reader: string) => lexiconDirectory(as(reader)).find((c) => c.name === "Ana")!;
+    try {
+      expect(card(BEA).line).toBeUndefined();
+      run("update profiles set bio = ? where id = ?", "I bake bread in Astoria. Then I sell it.", ANA);
+      expect(card(BEA).line).toBe("I bake bread in Astoria.");
+      mkdirSync(dir);
+      writeFileSync(join(dir, "roster.json"), JSON.stringify({ members: [
+        { name: "Ana", email: ` ${ANA}@X.test`, file: "a.webp", line: "Sourdough, daily.", industry: "Food & hospitality", founder: true },
+        { name: "Cora", file: "c.webp", line: "Not hers for sure.", industry: "Creative & media" }, // never keyed: nobody is matched by name
+      ] }));
+      expect(card(BEA)).toMatchObject({ line: "Sourdough, daily.", industry: "Food & hospitality", founder: true });
+      const cora = lexiconDirectory(as(BEA)).find((c) => c.name === "Cora")!;
+      expect([cora.line, cora.industry, cora.founder]).toEqual([undefined, undefined, undefined]);
+      save(ANA, { answers: { what_i_do: { kind: "line", text: "I bake." } }, visibility: { business: "constellation" } });
+      expect(card(BEA).line).toBe("I bake."); // Bea lives in Western Queens too
+      expect(card(CORA).line).toBe("Sourdough, daily.");
+      run("update profiles set tier = 'guest' where id = ?", ANA);
+      expect([card(BEA).line, card(BEA).industry, card(BEA).website]).toEqual([undefined, undefined, undefined]); // the basic card
+      expect(lexiconDirectory(as(PEN))).toEqual([]);
+    } finally {
+      rmSync(data, { recursive: true, force: true });
+      run("update profiles set bio = '', tier = 'member' where id = ?", ANA);
+      save(ANA, { answers: { what_i_do: null }, visibility: { business: "everyone" } });
+    }
+  });
+  it("sends her website, and her socials only to a reader who may see Articles and socials", () => {
+    const card = (reader: string) => lexiconDirectory(as(reader)).find((c) => c.name === "Ana")!;
+    run("update profiles set website = 'https://ana.test' where id = ?", ANA);
+    save(ANA, { answers: { instagram: { kind: "link", url: "https://www.instagram.com/ana" } }, visibility: { articles: "constellation" } });
+    try {
+      expect(card(BEA)).toMatchObject({ website: "https://ana.test", socials: [{ label: "Instagram", url: "https://www.instagram.com/ana" }] });
+      expect(card(CORA).website).toBe("https://ana.test");
+      expect(card(CORA).socials).toBeUndefined();
+    } finally {
+      run("update profiles set website = '' where id = ?", ANA);
+      save(ANA, { answers: { instagram: null }, visibility: { articles: "everyone" } });
     }
   });
   it("lets her open her own page while she is unlisted", () => {

@@ -121,6 +121,26 @@ function pages(db: DB, actor: Actor): Map<string, string> {
   return new Map(rows.filter((r) => all || r.id === actor?.id).map((r) => [r.email, memberSlug({ name: r.name, catalogueNumber: r.n })!]));
 }
 
+/** What the roster's file alone knows about a member: her field of work, the one line about her, and who founded the club. */
+export type RosterFacts = { industry?: string; line?: string; founder?: true };
+
+/**
+ * Those facts by account id, for the member directory's cards (lexiconDirectory, which decides who reads them and lists
+ * only approved members with their switch on). Only an entry keyed to an account counts: one without an `email` is
+ * never matched by name, so nobody is given another woman's industry.
+ */
+export function rosterFacts(db: DB): Map<string, RosterFacts> {
+  const keyed = (stored().members ?? []).filter((m): m is Entry & { email: string } => typeof m.email === "string");
+  if (!keyed.length) return new Map();
+  const ids = new Map((db.prepare(`select id, lower(email) as email from "user"`).all() as { id: string; email: string }[]).map((r) => [r.email, r.id]));
+  return new Map(keyed.flatMap((m) => {
+    const id = ids.get(m.email.trim().toLowerCase());
+    const said = (v: unknown) => (typeof v === "string" ? v.trim() : ""); // the file is written by hand
+    const industry = said(m.industry), line = said(m.line);
+    return id ? [[id, { ...(industry && { industry }), ...(line && { line }), ...(m.founder && { founder: true as const }) }] as const] : [];
+  }));
+}
+
 /** The whole roster, founder and leads included: approved members and admins, behind the PIN or not. */
 export function canSeeRoster(db: DB, actor: Actor): boolean {
   return isMember(db, actor?.id) || isAdmin(db, actor);

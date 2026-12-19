@@ -1,23 +1,25 @@
-// The members' calendar (the canvas's calendar()): its page head naming the month, the ink-ruled month grid with the
-// category legend, then that month's program as colour-field rows. The events are the public calendar's (Cal, through
-// the same server function /events uses), drawn
-// inside the member frame; approved members and admins also get members-only events (listMemberEvents), and anyone else
-// signed in keeps the public list. The month lives in the URL; without one it opens where the next event is. Members and
-// admins also get the members' calendar card (src/features/calendar-feed/) under the month. Until it knows who is looking
-// it shows a waiting line; then the head, the filter and the grid keep their places (a quiet placeholder each), so nothing
-// moves when the month arrives; a month
-// with no events says so and points at the month of the next event after it; a failed read says so at once (Cal reads are tried once).
+// The members' calendar (the Claude export's calendar(), owner's request 2026-12-18): its page head naming the month, with
+// "Add to my calendar" beside it; the ink-ruled month grid and its legend; then that month's program as the home page's
+// tall cards on an ink band. What the export lacks is kept quietly: the Events and Zooms tabs share one row with the
+// month's buttons, and the category filter sits under the legend. The events are the public calendar's (Cal, through
+// the same server function /events uses), drawn inside the member frame; approved members and admins also get
+// members-only events (listMemberEvents), and anyone else signed in keeps the public list. The month lives in the URL;
+// without one it opens where the next event is. "Add to my calendar" opens the members' calendar feed
+// (src/features/calendar-feed/), for members and admins alone, as the feed is. Until it knows who is looking the page
+// shows a waiting line; then the head, the grid and the filter keep their places (a quiet placeholder each), so nothing
+// moves when the month arrives; a month with no events says so, points at the month of the next event after it and draws
+// no band; a failed read says so at once (Cal reads are tried once).
 import * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
-import { Letter } from "@/app/layout/app-ui";
-import { Loading } from "@/ui";
+import { ProgramCards } from "@/app/canvas/ProgramCards";
+import { Button, Dialog, Loading } from "@/ui";
 import { AirShell } from "@/features/account/AirShell";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { MonthCalendar, MonthCalendarPlaceholder } from "@/features/cal/calendar";
-import { CategoryFilter, EventList } from "@/features/cal/events-ui";
+import { CategoryFilter } from "@/features/cal/events-ui";
 import { openingMonth } from "@/features/cal/event-state";
 import { calAfterQuery, calEventsQuery, calNextQuery, memberEventsQuery, useGridEvents } from "@/features/cal/queries";
 import { monthKey } from "@/features/cal/time";
@@ -73,6 +75,9 @@ function CalendarPage() {
   // Her own RSVPs (approved members and admins only): the events she is going to get a tick.
   const mine = useQuery({ ...rsvpsQuery(user.id), enabled: canRsvp, retry: false });
   const going = React.useMemo(() => new Set(mine.data ?? []), [mine.data]);
+  const [adding, setAdding] = React.useState(false);
+  const programId = React.useId();
+  const tabs = canRsvp && <CalendarTabs page="/calendar" className="" />;
   const [name, year] = React.useMemo(() => {
     if (!month) return [undefined, undefined];
     const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1, 15));
@@ -98,6 +103,8 @@ function CalendarPage() {
                   : <><span className="sr-only">Calendar</span><span aria-hidden className="inline-block h-[0.5em] w-[5em] max-w-full bg-sb-cream" /></>}
               </h1>
             </div>
+            {/* Its place is kept until we know who is looking: on a phone it is a row of its own. */}
+            {canRsvp ? <Button variant="outline" onClick={() => setAdding(true)}>Add to my calendar</Button> : !known && <span aria-hidden className="h-11" />}
           </section>
           <section className="air-sec air-cal">
             {/* Until we know who is looking, a waiting line alone: a member's Zoom tab would come in over a grid already
@@ -105,26 +112,29 @@ function CalendarPage() {
                 waits for the month (AirShell's `waiting`). */}
             {!known ? <Loading /> : (
               <>
-                {canRsvp && <CalendarTabs page="/calendar" />}
                 {cal.isError && <ErrorBanner message="We couldn’t load the calendar right now." onRetry={() => cal.refetch()} className="mb-6" />}
-                {/* Its room is kept until the categories come: one row of pills (on a phone, one line that slides), so the grid
+                {month
+                  ? <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle lead={tabs} categories={categories} next={loaded && ahead.data ? ahead.data.events[0] ?? null : undefined} />
+                  : <MonthCalendarPlaceholder month={thisMonth} lead={tabs} />}
+                {/* Its room is kept until the categories come: one row of pills (on a phone, one line that slides), so what is
                     under it doesn't move when they do (UX audit: 0.066 on a phone, where three wrapped rows pushed it down). */}
-                <div className={cn("mb-6", !categories && !cal.isError && "min-h-18 max-sm:min-h-20", categories?.length === 0 && "max-sm:hidden")}>
+                <div className={cn("mt-8 empty:mt-0", !categories && !cal.isError && "min-h-18 max-sm:min-h-20")}>
                   <CategoryFilter categories={categories ?? []} value={category} onChange={setCategory} scrolls />
                 </div>
-                {month
-                  ? <MonthCalendar month={month} events={cal.events} onMonthChange={setMonth} going={going} hideTitle categories={categories} next={loaded && ahead.data ? ahead.data.events[0] ?? null : undefined} />
-                  : <MonthCalendarPlaceholder month={thisMonth} />}
-                {cal.isPending ? <p role="status" className="mt-8 text-sm text-app-muted">Loading events…</p>
-                  : events.length > 0 && <div className="mt-10"><h2 className="sr-only">This month’s events</h2><EventList events={events} going={going} /></div>}
-                {canRsvp && (
-                  <Letter id="calendar-feed" title="Members’ calendar" subtitle="Our events in your own calendar app" className="mt-14 max-w-3xl max-sm:mt-8">
-                    <CalendarFeed userId={user.id} />
-                  </Letter>
-                )}
               </>
             )}
           </section>
+          {known && (cal.isPending ? <p role="status" className="air-cal-wait text-sm text-app-muted">Loading events…</p>
+            : events.length > 0 && (
+              <section aria-labelledby={programId}>
+                <h2 id={programId} className="sr-only">{name ? `Events in ${name}` : "This month’s events"}</h2>
+                <ProgramCards events={events} going={going} label={name ? `Events in ${name}` : "This month’s events"} />
+              </section>
+            ))}
+          {/* Only the cross and Escape close it: the link in it is shown once, and a stray press beside it would lose it. */}
+          <Dialog open={adding} onClose={() => setAdding(false)} closeOnOutsidePress={false} title="Add to my calendar" description="Our events in your own calendar app.">
+            <CalendarFeed userId={user.id} />
+          </Dialog>
         </main>
       </AirShell>
     </AppPage>

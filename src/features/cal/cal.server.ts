@@ -485,12 +485,15 @@ async function listFor(db: DB, input: ListInput, listed: Listed, insider = false
   const outside = outsideRsvps(db);
   const places = eventPlaces(db);
   const access = eventAccess(db);
+  const inner = insider ? membersOnlyUids(db) : undefined; // the members' list says which are theirs alone; a public one has none
   const { now: _clock, ...filters } = input;
   const shown = filterListed(events, filters, show, insider, places);
   const skip = clamp(input.skip, 0, 100_000);
   const take = clamp(input.take, 24, PAGE) || 24;
   return {
-    events: shown.slice(skip, skip + take).map((e) => toPublicEvent(e, acc.name, outside.get(e.uid), insider, places.get(e.uid), access.get(e.uid))),
+    events: shown.slice(skip, skip + take).map((e) => ({
+      ...toPublicEvent(e, acc.name, outside.get(e.uid), insider, places.get(e.uid), access.get(e.uid)), ...(inner?.has(e.uid) ? { membersOnly: true } : {}),
+    })),
     total: shown.length,
     categories: categoriesOf(events.filter(show)),
     host: host?.name ?? events.find(show)?.host?.name ?? null,

@@ -8,7 +8,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { mediaFile, serveMedia, writeMedia } from "@/server/media";
 import { TINY } from "@/test/images";
-import { createPost, deletePost, deleteReply, feed, feedRequest, love, reply, type NewPost } from "./feed.server";
+import { createPost, deletePost, deleteReply, feed, feedPost, feedRequest, love, reply, type NewPost } from "./feed.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ADMIN, BEA, CARA, PENDING] = ["a1", "b1", "c1", "d1"].map(id);
@@ -53,6 +53,28 @@ describe("who may use the feed", () => {
     denied(() => reply(as(null), { postId: p, body: "hi" }));
     denied(() => deletePost(as(PENDING), { id: p }));
     expect(feed(as(BEA), {}).posts[0].loves).toBe(0);
+  });
+});
+
+describe("the one post a shared link names", () => {
+  it("is the post as the feed shows it, to approved members and admins only", () => {
+    const p = post(BEA, "Bread is back", { kind: "offer" });
+    love(as(CARA), { postId: p, on: true });
+    reply(as(CARA), { postId: p, body: "Yes" });
+    expect(feedPost(as(CARA), { id: p })).toEqual(feed(as(CARA), {}).posts[0]);
+    expect([feedPost(as(BEA), { id: p }).canDelete, feedPost(as(CARA), { id: p }).canDelete, feedPost(as(ADMIN), { id: p }).canDelete]).toEqual([true, false, true]);
+    denied(() => feedPost(as(null), { id: p }));
+    denied(() => feedPost(as(PENDING), { id: p }));
+  });
+  it("is a 404 once the post is deleted or its author is out, and for an id that never was", () => {
+    const p = post(CARA, "Hello");
+    const gone = (what: unknown) => { try { feedPost(as(BEA), { id: what }); } catch (error) { return (error as { status?: number }).status; } return 200; };
+    expect(gone(p)).toBe(200);
+    run("update profiles set status = 'declined' where id = ?", CARA);
+    expect(gone(p)).toBe(404);
+    run("update profiles set status = 'approved' where id = ?", CARA);
+    deletePost(as(CARA), { id: p });
+    expect([gone(p), gone("never")]).toEqual([404, 404]);
   });
 });
 

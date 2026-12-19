@@ -30,7 +30,8 @@ export function TextAnchor({ look, className, newTab, children, ...rest }: { loo
   );
 }
 
-/** An action that reads as a link ("Forgot password?", "Discard changes"): a real button, 44px tall to a finger. */
+/** An action that reads as a link ("Forgot password?", "Discard changes"): a real button, 44px tall to a finger. With
+ *  `look="tool"` and `aria-pressed` it is on or off, its word on ink while on (a composer's kinds). */
 export function TextButton({ look, className, type = "button", ...rest }: { look?: TextLook } & React.ComponentProps<"button">) {
   return <button {...rest} type={type} className={textLinkClass(look, cn("twc-hit", className))} />;
 }

@@ -19,6 +19,7 @@ const entry: Entry = {
         {(["sm", "md", "lg", "xl", "2xl"] as const).map((size) => (
           <State key={size} name={size}><div className="flex items-center gap-2"><Avatar size={size} name="Ada Example" src={face} /><Avatar size={size} name="Ada Example" /></div></State>
         ))}
+        <State name="each name its field"><div className="flex items-center gap-2">{["Ada", "Bo", "Cleo", "Dee", "Eva", "Fay", "Gia", "Hana", "Ines"].map((n) => <Avatar key={n} name={n} />)}</div></State>
         <State name='tone="stone"'><Avatar tone="stone" name="Ada Example" /></State>
         <State name="with an icon"><Avatar name=""><Icon name="circle-help" /></Avatar></State>
         <State name="photo that fails"><Avatar size="xl" name="Bo Li" src="/missing.webp" /></State>

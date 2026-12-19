@@ -11,6 +11,7 @@ import { expectNoSkippedHeadings } from "@/test/headings";
 import { INDEXED } from "@/app/seo";
 import { Refusal } from "@/app/refusal";
 import { rosterQuery } from "@/features/roster/queries";
+import { FOUNDING } from "@/features/membership/tiers-spec";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
@@ -248,9 +249,32 @@ describe("/membership", () => {
     }
   });
 
-  it("states that paid membership starts 1 January 2027 and that women who join in 2026 get founding terms", () => {
+  it("is in the Claude export's order: the arches, the price line and founding members, the fuller facts folded, the letter, the Star dictionary", () => {
     show(Membership);
-    expect(main().textContent).toMatch(/Paid membership starts 1 January 2027; nothing is charged before then\. Women who join in 2026 get founding terms\./);
+    expect(main().textContent).toMatch(/One price in every constellation, billed yearly\. Paid membership starts 1 January 2027; nothing is charged before then\. Full refund within 14 days if you haven’t attended an included event\./);
+    expect(within(main()).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Guest", "Member", "Business", "Founding members",
+      "What each tier includes", "Events: included or ticketed", "Payment rules", "How joining works", "The Collective letter", "The language of the Collective"]);
+    // Folded, but in the page: find in page and a search engine read them.
+    const folds = [...main().querySelectorAll(".twc-folds details")] as HTMLDetailsElement[];
+    expect(folds.map((d) => d.open)).toEqual([false, false, false, false]);
+    expect(main().textContent).not.toMatch(/non-refundable|\$100/);
+  });
+
+  it("opens a fold from its button, and from an address that names it", async () => {
+    show(Membership);
+    const button = screen.getByRole("button", { name: "Payment rules" });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    cleanup();
+    window.history.replaceState(null, "", "/#payment-title");
+    try {
+      show(Membership);
+      const rules = screen.getByRole("region", { name: "Payment rules" });
+      expect(rules.querySelector("details")!.open).toBe(true);
+      expect(screen.getByRole("region", { name: "How joining works" }).querySelector("details")!.open).toBe(false);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("words and targets the buttons as the spec's sign-up table (§6): Start free is the letter here, the paid ones open the join flow with the plan chosen", () => {
@@ -293,10 +317,14 @@ describe("/membership", () => {
 
   it("states the founding terms (§4) and the payment rules (§5), cancelling by the club's own address", () => {
     show(Membership);
-    const founding = screen.getByRole("region", { name: "Founding members and upgrades" });
-    expect(founding.textContent).toMatch(/North Brooklyn Founding 50: Member access free in 2027 and a Founding badge\./);
-    expect(founding.textContent).toMatch(/From 2028: she chooses Member at \$85\/year or Business at \$145\/year\./);
-    expect(founding.textContent).not.toMatch(/founder price|\$100|\$295/);
+    const founding = main().querySelector(".twc-founding")!;
+    // Each of FOUNDING's facts, in the export's layout; nothing the export adds (every constellation's first 12, a locked price, $100).
+    expect(FOUNDING).toHaveLength(7);
+    for (const said of [/North Brooklyn Founding 50 and the first 12 Western Queens members are our Founding Members/, /Member access is free in 2027/, /A Founding badge/,
+      /Registered by 31 December 2026\? In any constellation, you keep your free profile and map pin/, /If she upgrades in 2027, her free year simply becomes Business/,
+      /From 2028, she chooses Member at \$85 a year or Business at \$145 a year/, /one free month of it in spring 2027, timed with the first All-Constellation Zoom/,
+      /If you cancel and come back, you pay the standard price/]) expect(founding.textContent).toMatch(said);
+    expect(founding.textContent).not.toMatch(/founder price|locked|every other constellation|as long as|\$100|\$295/);
     const payment = screen.getByRole("region", { name: "Payment rules" });
     expect(payment.textContent).toMatch(/Yearly plans only\./);
     expect(payment.textContent).not.toMatch(/Monthly|minimum/);

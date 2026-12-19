@@ -316,34 +316,41 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       await closeOwnCard(dialog);
       return back ? "turned: it has a back" : "front only: nothing on her card's back yet";
     } },
-    { name: "directory: cards turn", run: async () => {
+    { name: "directory: a profile opens", run: async () => {
       await go("/directory");
-      const list = page.getByRole("list", { name: /^Members, page/ });
+      const list = page.getByRole("list", { name: "Members", exact: true });
       await list.waitFor();
-      const others = list.getByRole("listitem").filter({ hasNot: page.getByRole("article", { name, exact: true }) });
-      // A card turns only when it has a back (LexiconCard.tsx): the first such one turns; a sheet of cards without
-      // backs is a sheet of fronts with Learn more.
-      const withBack = others.filter({ has: page.getByRole("button", { name: /^Turn over/ }) });
-      const scope = (await withBack.count()) ? withBack.first() : (await others.count()) ? others.first() : list.getByRole("listitem").first();
-      const link = scope.getByRole("link", { name: /^Learn more about / });
-      profilePath = new URL((await link.getAttribute("href")) ?? "", base).pathname;
-      if (!(await withBack.count())) {
-        // Fronts only: a Guest's front looks the same and her page is a cover with no tabs, so the profile steps
-        // follow the first one whose page has tabs.
-        const hrefs = await ((await others.count()) ? others : scope).getByRole("link", { name: /^Learn more about / }).evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""));
-        for (const href of hrefs.slice(0, 8)) {
-          await go(href);
-          if (await page.getByRole("tablist", { name: /pages$/ }).count()) {
-            profilePath = new URL(href, base).pathname;
-            return `no card on the page has a back; following ${profilePath}, a page with tabs`;
-          }
+      const others = list.getByRole("article").filter({ has: page.getByRole("button", { name: /^View profile/ }) }).and(page.locator(`:not([aria-label=${JSON.stringify(name)}])`));
+      const count = Math.min(await others.count(), 8);
+      check(count > 0, "The directory shows no other member");
+      // The profile steps follow the first member whose dialog has facts in it: a Guest's has none, and her page is a
+      // cover with no tabs. Failing that, the first of the eight whose page has tabs.
+      const hrefs: string[] = [];
+      for (let i = 0; i < count; i++) {
+        const who = (await others.nth(i).getAttribute("aria-label")) ?? "";
+        await others.nth(i).getByRole("button", { name: /^View profile/ }).click();
+        const dialog = page.getByRole("dialog", { name: who, exact: true });
+        await dialog.waitFor();
+        hrefs.push(new URL((await dialog.getByRole("link", { name: /^Learn more about / }).getAttribute("href")) ?? "", base).pathname);
+        const facts = await dialog.locator("dt").count();
+        await dialog.getByRole("button", { name: "Close", exact: true }).click();
+        await dialog.waitFor({ state: "hidden" });
+        if (facts) {
+          profilePath = hrefs.at(-1)!;
+          return `${who}'s profile opened and closed`;
         }
-        throw new Error("No card on the directory's first page has a back, and none of the first 8 members' pages has tabs");
       }
-      return `turned ${await turn(scope)}'s card`;
+      for (const href of hrefs) {
+        await go(href);
+        if (await page.getByRole("tablist", { name: /pages$/ }).count()) {
+          profilePath = href;
+          return `no profile on the page has facts in it; following ${href}, a page with tabs`;
+        }
+      }
+      throw new Error(`None of the directory's first ${count} profiles has facts in it, and none of their pages has tabs`);
     } },
     { name: "profile: tabs", run: async () => {
-      check(profilePath.startsWith("/members/"), `No profile link on the directory card (${profilePath})`);
+      check(profilePath.startsWith("/members/"), `No profile link in the directory's dialog (${profilePath})`);
       await go(profilePath);
       const tabs = page.getByRole("tablist", { name: /pages$/ }).getByRole("tab");
       const names = (await tabs.allTextContents()).map((t) => t.trim());

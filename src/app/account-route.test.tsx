@@ -1107,10 +1107,10 @@ describe("/account", () => {
       expect(within(nav).getByRole("link", { name: "Profile" }).getAttribute("aria-current")).toBe("location");
       expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Open menu" })).toBeNull();
-      // The canvas's member header: its five pages (no Upgrade: the plans are on /membership), her flag.
+      // The canvas's member header: its six links (Upgrade is the plans, /membership), her flag.
       const pages = within(screen.getByRole("navigation", { name: "Members" })).getAllByRole("link").filter((a) => !a.closest("[aria-label='My account']"));
       expect(pages.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("aria-current")])).toEqual([
-        ["Feed", "/feed", null], ["Rooms", "/rooms", null], ["Directory", "/directory", null], ["Calendar", "/calendar", null], ["My profile", "/account", "page"],
+        ["Feed", "/feed", null], ["Rooms", "/rooms", null], ["Directory", "/directory", null], ["Calendar", "/calendar", null], ["My profile", "/account", "page"], ["Upgrade", "/membership", null],
       ]);
       expect(screen.getByText("Member", { selector: ".twc-flag" })).toBeTruthy();
       expect(document.getElementById("events")).toBeTruthy();

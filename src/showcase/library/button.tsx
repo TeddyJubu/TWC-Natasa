@@ -20,7 +20,7 @@ const entry: Entry = {
     <>
       {(["public", "app"] as const).map((on) => (
         <Stage key={on} title={`Variants and sizes, ${on} pages`} on={on}>
-          {(["md", "caps", "compact"] as const).map((size) => (
+          {(["md", "caps", "compact", "small"] as const).map((size) => (
             <State key={size} name={`size="${size}"`}>
               <div className="flex flex-wrap gap-3">
                 <Button size={size}>Join us</Button>

@@ -208,6 +208,12 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     expect(twc).not.toMatch(/\.twc-stamp--(olive|terracotta) \{[^}]*color: #fff;/);
   });
 
+  it("initials are ink on each of the avatar's nine fields", () => {
+    const fields = [...readFileSync(`${process.cwd()}/src/ui/avatar.css`, "utf8").matchAll(/--field: var\(--color-sb-([\w-]+)\)/g)].map((m) => m[1]!);
+    expect(fields).toHaveLength(9);
+    for (const f of fields) expect(contrast(sb.ink, sb[f]), f).toBeGreaterThanOrEqual(AA);
+  });
+
   it("links on any colour field are ink, since cobalt misses AA on several fields", () => {
     const sections = readFileSync(`${process.cwd()}/src/app/twc-sections.css`, "utf8");
     for (const f of ["sky", "band-purple", "sage", "tomato"]) expect(contrast(sb["blue-ink"], sb[f]), f).toBeLessThan(AA);
@@ -221,17 +227,18 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
   const pub = readFileSync(`${process.cwd()}/src/app/twc-public.css`, "utf8");
   const kinds = [...pub.matchAll(/\.twc-kind--(\d+) \{ background: var\(--color-sb-([\w-]+)\); \}/g)].map((m) => [Number(m[1]), m[2]] as const);
 
-  it("every event kind field is one of the ink-checked fields above", () => {
+  it("every event kind field is one of the ink-checked fields above, but incubator's cobalt, whose words are paper", () => {
     // Thirteen: the canvas's eight kinds, then the five left for categories outside them (KIND_EXTRAS in event-state.ts).
     expect(kinds.map(([n]) => n)).toEqual(Array.from({ length: KIND_COLOURS }, (_, i) => i));
     expect(kinds).toHaveLength(13);
     for (const [, k] of kinds) {
-      expect(fields).toContain(k);
-      expect(contrast(sb.ink, sb[k]), k).toBeGreaterThanOrEqual(AA);
+      if (k !== "cobalt") expect(fields).toContain(k);
+      expect(contrast(k === "cobalt" ? sb.paper : sb.ink, sb[k]), k).toBeGreaterThanOrEqual(AA);
     }
     // The canvas's own accent per kind, in CANVAS_KINDS' order (zoom, coffee, panel, market, meetup, workshop, incubator,
-    // happy hour); incubator's cobalt fails AA under ink, so it is the canvas's ink-safe event-kind violet.
-    expect(kinds.slice(0, 8).map(([, k]) => k)).toEqual(["tomato", "khaki", "lime", "blush", "butter", "lilac", "ev-violet", "sky"]);
+    // happy hour); ink fails AA on incubator's cobalt, so it alone has paper words, as the canvas gives it.
+    expect(kinds.slice(0, 8).map(([, k]) => k)).toEqual(["tomato", "khaki", "lime", "blush", "butter", "lilac", "cobalt", "sky"]);
+    expect(pub).toMatch(/\.twc-kind--6 \{ color: var\(--color-sb-paper\); \}/);
     // The extras: only accents and event-kind tokens, ink text on each.
     expect(kinds.slice(8).map(([, k]) => k)).toEqual(["ev-green", "sage", "ev-mint", "slate", "ev-peri"]);
     expect(contrast(sb.ink, sb.cobalt)).toBeLessThan(AA);

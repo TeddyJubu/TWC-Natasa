@@ -1,4 +1,4 @@
-// ActButton: a quiet action under a post (Like · 3, Comment · 2). Look and motion: act.css.
+// ActButton: a quiet action under a post (Like · 3, Comment · 2, Share). Look and motion: act.css.
 import * as React from "react";
 import { cn } from "@/index";
 import { Changing } from "./change";

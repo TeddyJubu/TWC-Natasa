@@ -1,7 +1,7 @@
 // The canvas program's facts for a real event (docs/design-canvas/, EVENTS + EV_FIELD). Cal stores no
 // constellation, so it is read from what the admin wrote, and an event that doesn't say gets no tag.
 import { queensOptions } from "@/features/applications/schema";
-import { isFull, placeText } from "@/features/cal/event-state";
+import { isEnded, isFull, placeText } from "@/features/cal/event-state";
 import { ticketsOnSale, ticketsSoon, type CalEvent, type EventMode } from "@/features/cal/types";
 import { dayKey } from "@/features/cal/time";
 import { CONSTELLATIONS } from "./constellations";
@@ -90,7 +90,7 @@ export function hoursOf(e: Pick<CalEvent, "startTime" | "endTime" | "timeZone">)
 /** The foot's word, as the event page's RSVP panel answers (`rsvp.tsx`): tickets sold on the site are bought there;
  *  a ticketed event not yet on sale (and not paid at the door) takes no RSVP and has no waitlist, so it says Details. */
 function goOf(e: CalEvent): { go: string; ticketed: boolean } {
-  if (e.status === "CANCELLED") return { go: "Details", ticketed: false };
+  if (e.status === "CANCELLED" || isEnded(e)) return { go: "Details", ticketed: false };
   // Sold out: checkout refuses a new ticket, so the card doesn't offer one.
   if (ticketsOnSale(e.access)) return { go: isFull(e) ? "Details" : "Tickets", ticketed: true };
   if (ticketsSoon(e.access)) return { go: "Details", ticketed: true };
@@ -98,11 +98,11 @@ function goOf(e: CalEvent): { go: string; ticketed: boolean } {
 }
 
 export function programCard(e: CalEvent): ProgramCard {
-  const r = programRow(e), con = constellationOf(e), { go, ticketed } = goOf(e);
+  const r = programRow(e), over = e.status !== "CANCELLED" && isEnded(e), con = constellationOf(e), { go, ticketed } = goOf(e);
   const month = new Intl.DateTimeFormat("en-US", { timeZone: e.timeZone, month: "short" }).format(new Date(e.startTime));
   return {
     ...r, day: `${r.date} ${month}`, short: con === "all" ? "All" : con?.short, hours: hoursOf(e), go,
     // A ticketed event's page has no waitlist, so the card doesn't send her to one: a full one is simply sold out.
-    note: ticketed && r.note !== "Cancelled" ? (isFull(e) ? "Sold out" : null) : r.note,
+    note: over ? "Ended" : ticketed && r.note !== "Cancelled" ? (isFull(e) ? "Sold out" : null) : r.note,
   };
 }

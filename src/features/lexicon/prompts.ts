@@ -162,9 +162,16 @@ export type LexiconCard = {
   back: { answers: AnswerView[]; lookingFor?: string; promotion?: string };
   /** The Guest tier's basic card (§8: photo, name, business): no back, no Currently. */
   basic?: true;
-  /** The directory's cards only: her specialty, which the search reads and no card draws. */
+  /** The directory's cards only, from here down: her specialty, which the search reads and her dialog shows. */
   specialty?: string;
-  /** The directory's cards only: she is this week's Monday Highlights pick ("Featured this week"). */
+  /** One line about her work. */
+  line?: string;
+  /** Her field of work, as the roster has it; none there, none sent. */
+  industry?: string;
+  website?: string; socials?: SocialLink[];
+  /** She founded the Collective (the roster's mark). */
+  founder?: true;
+  /** She is this week's Monday Highlights pick ("Featured this week"). */
   featured?: true;
 };
 

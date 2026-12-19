@@ -2,7 +2,7 @@
    signed-in tools, cobalt words at 13.5px (ink on a colour field, where `.air` turns the accent ink). `.air-link` is its
    old name, still worn by pages' own markup until each moves over; `.twc-hit` (twc.css) makes it 44px to a finger. */
 .air-link {
-  border-radius: 2px; color: var(--color-app-accent); font-size: 13.5px; font-weight: 600;
+  border-radius: 2px; color: var(--color-app-accent); font-size: var(--link-size, 13.5px); font-weight: var(--link-weight, 600);
   text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px;
   transition: color var(--ui-dur-fast) var(--ui-ease), opacity var(--ui-dur-fast) var(--ui-ease);
 }
@@ -11,5 +11,12 @@
 .air-link:active:not(:disabled, [aria-disabled="true"]) { color: var(--color-sb-ink); text-decoration-thickness: 2px; transition-duration: var(--ui-dur-press); }
 .air-link:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
 .air-link:is(:disabled, [aria-disabled="true"]), label.air-link:has(:disabled) { opacity: var(--ui-disabled); cursor: not-allowed; }
+/* On (TextButton with `aria-pressed`): the word in paper on ink, the ink drawn behind it so its neighbours never move. */
+.air-link[aria-pressed="true"], .air-link[aria-pressed="true"]:active:not(:disabled) { isolation: isolate; color: var(--color-sb-paper); text-decoration-color: transparent; }
+.air-link[aria-pressed="true"]::before { content: ""; position: absolute; z-index: -1; inset: calc(50% - 0.85em) -5px; border-radius: 2px; background: var(--ui-fill); }
 @media (prefers-reduced-motion: reduce) { .air-link { transition: none; } }
-@media (forced-colors: active) { .air-link { color: LinkText; } }
+@media (forced-colors: active) {
+  .air-link { color: LinkText; }
+  .air-link[aria-pressed="true"] { forced-color-adjust: none; color: HighlightText; }
+  .air-link[aria-pressed="true"]::before { background: Highlight; }
+}
