@@ -256,10 +256,10 @@
 }
 /* ---- /membership: its fact lists (its tables are FactsTable, src/ui/table.css) ---- */
 .twc-pfacts { display: grid; gap: var(--twc-space-10); max-width: 75ch; padding-left: 1.2em; list-style: disc; font-size: 16px; line-height: 1.5; }
-/* ---- /events: the Star dictionary (StarDictionary.tsx, the Claude export): the headline beside two ruled definition lists
-   on white; side by side under the headline below 1100px, stacked on a phone ---- */
+/* ---- The Star dictionary, last on the visitor's pages (StarDictionary.tsx, the Claude export): under an ink rule, the
+   headline beside two ruled definition lists on white; side by side under the headline below 1100px, stacked on a phone ---- */
 .twc-dict { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.1fr); gap: var(--twc-space-40); align-items: start;
-  padding: var(--twc-space-60) var(--twc-gut); background: var(--color-sb-paper); color: var(--color-sb-ink); }
+  padding: var(--twc-space-60) var(--twc-gut); background: var(--color-sb-paper); color: var(--color-sb-ink); border-top: var(--twc-border-hairline) solid; }
 .twc-dict__head { display: flex; flex-direction: column; gap: 11px; }
 .twc-dict__head .twc-lede { max-width: 32ch; font-size: 14px; line-height: 1.45; }
 .twc-dict__list { margin: 0; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }

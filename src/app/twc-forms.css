@@ -61,8 +61,8 @@
 /* A follow-up question under the answer that opened it: a stone panel, square like the canvas */
 .twc-ffollow { display: flex; flex-direction: column; gap: 20px; padding: 20px; background: var(--color-sb-cream); }
 
-/* ---- Sign-in (the Claude export's .login): one 460px column on a stone section, ruled off from the Star dictionary ---- */
-.twc-fauth { padding: var(--twc-space-90) var(--twc-gut); border-block: var(--twc-border-hairline) solid var(--color-sb-ink); }
+/* ---- Sign-in (the Claude export's .login): one 460px column on a stone section ---- */
+.twc-fauth { padding: var(--twc-space-90) var(--twc-gut); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
 .twc-flogin { box-sizing: border-box; width: 100%; max-width: 460px; margin-inline: auto; }
 /* The other ways in, quiet under the button: each line is 44px of real height, so neither's reach covers the other, and the
    margins take back the part of it that is only reach. */
