@@ -151,7 +151,7 @@ describe("/events", () => {
       expect(img.getAttribute("alt")).toMatch(/^Flyer /);
       expect(img.getAttribute("loading")).toBe("lazy");
     }
-    expect(metaOf("past-title")).toContain("30 events so far");
+    expect(metaOf("past-title")).toContain("30 gatherings so far");
     expect(fake.calls).toEqual([]);
   });
 

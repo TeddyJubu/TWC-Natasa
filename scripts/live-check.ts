@@ -443,11 +443,12 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       await go("/calendar");
       const title = page.getByRole("heading", { level: 1 });
       await expectText(title, /^[A-Z][a-z]+, \d{4}$/, "The calendar names no month");
-      const events = page.getByRole("heading", { level: 2, name: "This month’s events" });
+      const events = page.getByRole("heading", { level: 2, name: /^Events in / });
       const empty = page.getByText(/^No events in /);
       await events.or(empty).first().waitFor();
       check(!(await page.getByText("We couldn’t load the calendar right now.").count()), "The calendar couldn’t load");
-      check(await page.getByRole("region", { name: "Members’ calendar" }).count() === 1, "No Members’ calendar card on a member’s calendar");
+      // Only looked for, never pressed: its dialog is where she makes her private link.
+      check(await page.getByRole("button", { name: "Add to my calendar" }).count() === 1, "No “Add to my calendar” on a member’s calendar");
       return `${(await title.innerText()).trim()}: ${(await events.count()) ? "events listed" : (await empty.first().innerText()).trim()}`;
     } },
     { name: "sign out", run: async () => {

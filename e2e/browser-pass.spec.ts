@@ -61,9 +61,13 @@ test("a button that says what it is doing keeps its arrow beside its words (Sign
   await open(page, "/");
   const button = page.getByRole("button", { name: "Sign me up" });
   await button.scrollIntoViewIfNeeded();
-  const [box, arrow] = [await button.boundingBox(), await button.locator("svg").boundingBox()];
-  expect(Math.abs(box!.y + box!.height / 2 - (arrow!.y + arrow!.height / 2))).toBeLessThan(3);
-  expect(arrow!.x).toBeGreaterThan(box!.x + box!.width / 2);
+  // Both read at one moment: the page above may still be taking its drawn height as it scrolls by, moving them together.
+  const at = await button.evaluate((el) => {
+    const [box, arrow] = [el.getBoundingClientRect(), el.querySelector("svg")!.getBoundingClientRect()];
+    return { across: arrow.x - (box.x + box.width / 2), down: Math.abs(box.y + box.height / 2 - (arrow.y + arrow.height / 2)) };
+  });
+  expect(at.down).toBeLessThan(3);
+  expect(at.across).toBeGreaterThan(0);
 });
 
 test("the home page draws with no console error or CSP violation, and its scroll-padding is the sticky header's height (C-8)", async ({ page }) => {
@@ -121,12 +125,12 @@ test("on a phone the link row opens on the current page's link, and scrolls to i
     }, label);
     await expect.poll(() => inside(name), path).toBe(true);
     await row.evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
-    await expect.poll(() => inside("Join the Collective"), path).toBe(true);
+    await expect.poll(() => inside("Join"), path).toBe(true);
     // A keyboard reaches the pill in full too.
     await row.evaluate((nav) => { nav.scrollLeft = 0; });
     await page.locator(".twc-header").getByRole("link", { name: "Log in" }).focus();
     await page.keyboard.press("Tab");
-    await expect.poll(() => inside("Join the Collective"), path).toBe(true);
+    await expect.poll(() => inside("Join"), path).toBe(true);
   }
 });
 

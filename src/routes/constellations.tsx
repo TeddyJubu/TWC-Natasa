@@ -4,6 +4,7 @@ import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { JoinButton } from "@/app/layout/twc";
 import { Bands } from "@/app/canvas/Bands";
 import { FindConstellation } from "@/app/canvas/FindConstellation";
+import { StarDictionary } from "@/app/canvas/StarDictionary";
 import { viewerQuery } from "@/features/members/queries";
 
 const TITLE = "Constellations — The Women’s Collective";
@@ -23,8 +24,9 @@ export const Route = createFileRoute("/constellations")({
   component: ConstellationsPage,
 });
 
-/** The design canvas's constellations page: its page head, the zip code search (Tiers spec §6), then the five bands
- *  and, for a visitor, the prototype's invite to be listed (owner, 2026-12-16). */
+/** The Claude export's constellations page (owner's request, 2026-12-19): its page head, then the five bands at once;
+ *  after them the site's own zip code search (Tiers spec §6) and, for a visitor, the invite to be listed (owner,
+ *  2026-12-16); the export's Star dictionary closes it. */
 function ConstellationsPage() {
   return (
     <AppPage>
@@ -40,9 +42,10 @@ function ConstellationsPage() {
             </p>
           </div>
         </section>
-        <FindConstellation />
         <Bands cardHeading="h2" />
+        <FindConstellation />
         <Invite />
+        <StarDictionary />
       </main>
       <AppFooter />
     </AppPage>

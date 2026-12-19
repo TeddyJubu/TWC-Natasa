@@ -158,7 +158,7 @@ describe("AppNav", () => {
     expect(home.querySelector("img")!.getAttribute("width")).toBe("770"); // the canvas header's twc-ink.webp
     const nav = screen.getByRole("navigation", { name: "Main" });
     const links = [...nav.querySelectorAll("a")].map((a) => [a.textContent!.trim(), a.getAttribute("href")]);
-    expect(links).toEqual([...NAV, ["Log in", "/auth"], ["Join the Collective", "/join"]]);
+    expect(links).toEqual([...NAV, ["Log in", "/auth"], ["Join", "/join"]]);
     const join = nav.querySelector("a[href='/join']")!;
     expect(join.className.split(" ")).toEqual(expect.arrayContaining(["twc-btn", "twc-btn--sm"]));
     expect(join.querySelector(".twc-arrow")).toBeNull(); // the canvas's header pill carries no arrow
@@ -166,7 +166,7 @@ describe("AppNav", () => {
   });
 
   // Owner's decision, 2026-12-13: "the Nav bar is not functioning constantly. fix it. and use instrument serif for nav
-  // menu items". On phones it scrolled away with the page (static below 1100px, 207px tall at 375px).
+  // menu items" (the typeface since 2026-12-19 the export's). On phones it scrolled away with the page (static below 1100px, 207px tall at 375px).
   const css = () => readFileSync(resolve(process.cwd(), "src/app/twc.css"), "utf8");
   const narrow = () => { const s = css(); const at = s.indexOf("@media (max-width: 1100px) {", s.indexOf("/* 1100px and below: one sticky row")); return s.slice(at, s.indexOf("\n}\n", at)); };
 
@@ -180,15 +180,14 @@ describe("AppNav", () => {
     expect(row).toMatch(/\.twc-nav \{\s*flex-wrap: nowrap;[^}]*overflow-x: auto;/);
     expect(row).toMatch(/\.twc-nav > \* \{ flex: none; \}/);
     expect(row).toMatch(/\.twc-nav a:not\(\.twc-btn\) \{[^}]*min-height: var\(--twc-header-row\);/);
-    // Phones keep Leadership and Partner in the footer, after the row's own rules.
-    expect(s.indexOf("@media (max-width: 640px) {", s.indexOf("/* Phones: Leadership"))).toBeGreaterThan(s.indexOf("/* 1100px and below: one sticky row"));
+    expect(s).not.toMatch(/\.twc-nav a[^{]*\{[^}]*display: none/); // every link is in the row, phones included
   });
 
-  it("sets the menu items in Instrument Serif, and the Join pill stays the canvas pill", () => {
+  // The Claude export's header (owner's request, 2026-12-19), over the Instrument Serif she chose on 2026-12-13.
+  it("sets the menu items in Archivo at 14px, and the Join pill stays the canvas pill", () => {
     const s = css();
-    expect(s).toMatch(/\.twc-nav a:not\(\.twc-btn\) \{[^}]*font: 400 19px\/1\.1 var\(--font-serif\);/);
-    expect(s).toMatch(/\.twc-header--compact \.twc-nav a:not\(\.twc-btn\) \{ font-size: 17px; \}/);
-    expect(narrow()).toMatch(/\.twc-nav a:not\(\.twc-btn\) \{[^}]*font-size: 18px;/);
+    expect(s).toMatch(/\.twc-nav a:not\(\.twc-btn\) \{[^}]*font: 400 14px\/1\.45 var\(--font-sans\);/);
+    expect(s).toMatch(/\.twc-header--compact \.twc-nav a:not\(\.twc-btn\) \{ font-size: 13px; \}/);
     expect(s).not.toMatch(/\.twc-nav[^{]*\.twc-btn[^{]*\{[^}]*font-family/); // the pill keeps .twc-btn's Archivo
     renderWithQueries(<AppNav />, signedOut);
     const nav = screen.getByRole("navigation", { name: "Main" });
@@ -292,7 +291,7 @@ describe("bare chrome", () => {
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect([...nav.querySelectorAll("a")].map((a) => [a.textContent!.trim(), a.getAttribute("href")])).toEqual([
       ["Constellations", "/constellations"], ["Events", "/events"], ["Leadership", "/leadership"], ["Membership", "/membership"],
-      ["Partner", "/partnerships"], ["Log in", "/auth"], ["Join the Collective", "/join"],
+      ["Partner", "/partnerships"], ["Log in", "/auth"], ["Join", "/join"],
     ]);
     expect(screen.getByRole("link", { name: "The Women’s Collective home" }).getAttribute("href")).toBe("/");
     const asked = queryClient.getQueryState(["viewer"]);
@@ -306,11 +305,21 @@ describe("bare chrome", () => {
     expect(site).toContain("enabled: !plain");
     expect(src).toContain("return <SiteNav plain={bare && previewOn()} />;");
   });
+  it("marks the page it is on, though no router draws its links", () => {
+    for (const [path, name] of [["/partnerships", "Partner"], ["/auth", "Log in"]] as const) {
+      window.history.replaceState(null, "", path);
+      renderWithQueries(<AppNav bare />);
+      const nav = screen.getByRole("navigation", { name: "Main" });
+      expect([...nav.querySelectorAll("[aria-current=page]")].map((a) => a.textContent), path).toEqual([name]);
+      cleanup();
+    }
+    window.history.replaceState(null, "", "/");
+  });
   it("/join draws the site's nav with every link (owner's decision, 2026-12-13)", () => {
     const Page = component(Join);
     renderWithQueries(<Page />);
     const links = [...screen.getByRole("navigation", { name: "Main" }).querySelectorAll("a")].map((a) => a.textContent!.trim());
-    expect(links).toEqual(["Constellations", "Events", "Leadership", "Membership", "Partner", "Log in", "Join the Collective"]);
+    expect(links).toEqual(["Constellations", "Events", "Leadership", "Membership", "Partner", "Log in", "Join"]);
   });
   it("AppFooter is the site footer, its links loading from the server (a router Link would pass the PIN)", () => {
     const bare = render(<AppFooter bare />).container.innerHTML;
@@ -416,6 +425,9 @@ describe("account-access pages use the site chrome", () => {
   // AuthFrame is AppPage → AppNav → main → AppFooter, so they get the skip link and the trail from AppPage.
   it("AuthFrame wraps AppPage, AppNav and AppFooter", () => {
     expect(readFileSync(resolve(process.cwd(), "src/app/auth-ui.tsx"), "utf8")).toMatch(/<AppPage>\s*<AppNav bare \/>[\s\S]*<AppFooter bare \/>\s*<\/AppPage>/);
+  });
+  it("AuthFrame closes its main on the Star dictionary, so every sign-in page ends as the Claude export's pages do (owner's request, 2026-12-19)", () => {
+    expect(readFileSync(resolve(process.cwd(), "src/app/auth-ui.tsx"), "utf8")).toMatch(/<StarDictionary \/>\s*<\/main>/);
   });
   it.each(["src/routes/auth.tsx", "src/routes/reset-password.tsx", "src/routes/verified.tsx"])("%s renders in AuthFrame, not its own trail", (file) => {
     const source = readFileSync(resolve(process.cwd(), file), "utf8");

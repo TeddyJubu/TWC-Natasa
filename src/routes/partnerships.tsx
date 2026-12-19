@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Duo } from "@/app/canvas/Duo";
+import { StarDictionary } from "@/app/canvas/StarDictionary";
 import { PartnershipForm } from "@/features/contact/PartnershipForm";
 import type { Interest } from "@/features/contact/partnership";
 import { FormCopyProvider } from "@/features/form-copy/FormCopy";
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/partnerships")({
   component: PartnershipsPage,
 });
 
-// The prototype's partner page (partner(); owner, 2026-12-14), with its packages and prices (owner, 2026-12-16). Its
+// The Claude export's partner page (partner(); owner, 2026-12-14 and 2026-12-19), with its packages and prices (2026-12-16). Its
 // "Partnership in action" stories are flagged there as examples to replace with real ones, so they are left out until real
 // ones exist. What a funded membership costs follows the Member price (plans.ts).
 // `action` is the card's button: to the packages, or to the form with `interest` already chosen.
@@ -109,6 +110,7 @@ function PartnershipsPage() {
         </section>
 
         <Duo packagesHere />
+        <StarDictionary />
       </main>
       <AppFooter bare />
     </AppPage>

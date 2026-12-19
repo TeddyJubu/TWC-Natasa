@@ -165,7 +165,7 @@ test("inbox: a partner's button opens the form with her interest chosen, and her
   await expect(page.getByRole("heading", { name: "Sponsor packages" })).toBeInViewport();
   await page.getByRole("link", { name: "Fund a membership" }).click();
   await expect(page.getByRole("heading", { name: "Talk to us" })).toBeInViewport();
-  await expect(page.getByRole("radio", { name: "Funding a membership" })).toBeChecked();
+  await expect(page.getByRole("combobox", { name: "I’m interested in" })).toHaveText("Funding a membership");
   await page.getByLabel("Your name").fill("Petra Partner");
   await page.getByLabel("Email").fill("petra@example.test");
   await page.getByLabel("What did you have in mind?").fill("One seat for a neighbor.");
