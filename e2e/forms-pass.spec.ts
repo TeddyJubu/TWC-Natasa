@@ -353,7 +353,7 @@ test("a member posts to the feed, loves a post and replies to it, then deletes h
   await go(page, "/feed");
   const words = `A forms-pass post ${Date.now()}`;
   const composer = page.locator("form").filter({ has: page.getByRole("button", { name: /^Post/ }) }).first();
-  await composer.getByLabel("Post to every member").fill(words);
+  await composer.getByLabel(/^Post to /).fill(words);
   await send(page, composer.getByRole("button", { name: /^Post/ }), /^\/api\/feed$/);
   const post = page.getByRole("article").filter({ hasText: words });
   await expect(post).toBeVisible();

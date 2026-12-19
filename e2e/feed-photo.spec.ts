@@ -57,7 +57,7 @@ test("a photo over 8 MB is shrunk in the browser and posted: the upload is under
   await composer().locator('input[type="file"]').setInputFiles(photo);
   await expect(composer().getByRole("list", { name: "Photos to post" }).getByRole("listitem")).toHaveCount(1);
   await composer().getByLabel("Describe photo 1 (optional)").fill("Noise from a camera");
-  await composer().getByLabel("Post to every member").fill("A photo straight off the camera.");
+  await composer().getByLabel(/^Post to /).fill("A photo straight off the camera.");
   const [request] = await Promise.all([
     page.waitForRequest((r) => r.url().endsWith("/api/feed") && r.method() === "POST"),
     composer().getByRole("button", { name: "Post" }).click(),

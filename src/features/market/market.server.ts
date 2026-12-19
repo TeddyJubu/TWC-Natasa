@@ -11,11 +11,11 @@ import { bad, isObject, oneOf } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { firstName } from "@/server/notify";
 import { catalogueFromSlug } from "@/features/members/map";
-import { conOf } from "@/features/directory/people";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import { MARKET_ITEMS, tierHas } from "@/features/membership/plans";
 import { may, readsDirectory, requireFeature } from "@/server/entitlements";
+import { constellationOf, reachOf } from "@/server/reach";
 import { MARKET_KINDS, MARKET_LIMITS, type MarketItemView, type MarketKind, type MarketTab, type OwnMarket } from "./market";
 
 type ItemRow = { id: number; user_id: string; kind: MarketKind; title: string; details: string; price: string; ends_on: string | null };
@@ -28,8 +28,7 @@ function readerOf({ db, actor }: Ctx): Reader | null {
   if (!actor) return null;
   const admin = isAdmin(db, actor);
   if (!admin && !isMember(db, actor.id)) return null;
-  const row = db.prepare("select neighborhood from profiles where id = ?").get(actor.id) as { neighborhood: string | null } | undefined;
-  return { id: actor.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined };
+  return { id: actor.id, admin, con: constellationOf(db, actor.id), reach: reachOf(db, actor) };
 }
 
 const itemsOf = (db: DB, userId: string) =>
@@ -62,7 +61,7 @@ export function marketTab(c: Ctx, slug: string, now = new Date()): MarketTab | n
   const own = owner.id === reader.id;
   // The guest tier reads no other member (Tiers §2 "Directory and chat rooms: No"; SYE-67).
   if (!own && !readsDirectory(c.db, c.actor)) return null;
-  if (!canSee(reader, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, owner.market_visibility)) return null;
+  if (!canSee(reader, { id: owner.id, con: constellationOf(c.db, owner.id) }, owner.market_visibility)) return null;
   const day = today(now);
   // Offers are Business's (entitlements, "marketOffers"): one kept from before a change of tier is hers alone.
   const offers = tierHas(owner.tier, "marketOffers");

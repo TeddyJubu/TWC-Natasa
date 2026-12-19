@@ -5,15 +5,15 @@
 // are shown to others, and only to a reader who may see that tab of hers, in the feed and on her profile alike.
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
-import { AccessError, isAdmin, requireAdmin, requireMember } from "@/server/guard";
+import { AccessError, isAdmin, requireAdmin, requireMember, type SignedIn } from "@/server/guard";
 import { may, readsDirectory } from "@/server/entitlements";
+import { constellationOf, reachOf } from "@/server/reach";
 import { lockedWording } from "@/features/membership/plans";
 import { bad, isObject, oneOf } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
 import { retireHerWeeklyEmail, retireWeeklyEmail } from "./weekly-email.server";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
-import { conOf } from "@/features/directory/people";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { TABS, type Visibility } from "@/features/lexicon/prompts";
 import {
@@ -42,9 +42,8 @@ const answerCount = (db: DB, week: string) =>
   (db.prepare("select count(*) as n from weekly_answers where week = ?").get(week) as { n: number }).n;
 
 /** The reader as the Lexicon reads her: her account, whether she is an admin, and her constellation. */
-function readerOf(db: DB, me: { id: string }, admin: boolean): Reader {
-  const row = db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined;
-  return { id: me.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined };
+function readerOf(db: DB, me: SignedIn, admin: boolean): Reader {
+  return { id: me.id, admin, con: constellationOf(db, me.id), reach: reachOf(db, me) };
 }
 
 /** Each owner's visibility for one tab: her own setting, or the tab's default. */
@@ -86,7 +85,7 @@ export function weeklyQuestion({ db, actor }: Ctx): WeeklyQuestion | null {
   const reader = readerOf(db, me, admin);
   const seen = tabVisibility(db, rows.map((r) => r.id), q.tab);
   const answers: WeeklyAnswerView[] = rows
-    .filter((r) => canSee(reader, { id: r.id, con: r.neighborhood ? conOf(r.neighborhood) : undefined }, seen.get(r.id)!))
+    .filter((r) => canSee(reader, { id: r.id, con: constellationOf(db, r.id) }, seen.get(r.id)!))
     .slice(0, FEED_ANSWERS)
     .map((r) => ({
       slug: memberSlug({ name: r.full_name, catalogueNumber: r.catalogue_number })!,
@@ -145,15 +144,15 @@ export function profileWeekly({ db, actor }: Ctx, slug: string): ProfileWeeklyAn
   if (!admin && !db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(actor.id)) return [];
   const n = catalogueFromSlug(slug);
   if (n === null) return [];
-  const owner = db.prepare(`select id, neighborhood from profiles p where p.catalogue_number = ? and p.status = 'approved' and (p.directory_visible = 1 or p.id = ?)`)
-    .get(n, actor.id) as { id: string; neighborhood: string | null } | undefined;
+  const owner = db.prepare(`select id from profiles p where p.catalogue_number = ? and p.status = 'approved' and (p.directory_visible = 1 or p.id = ?)`)
+    .get(n, actor.id) as { id: string } | undefined;
   if (!owner || (owner.id !== actor.id && !readsDirectory(db, actor))) return [];
   const rows = db.prepare(
     `select q.week, q.question, q.tab, w.answer from weekly_answers w join weekly_questions q on q.week = w.week
      where w.user_id = ? and q.week <= ? order by q.week desc`,
   ).all(owner.id, mondayOf()) as (QuestionRow & { answer: string })[];
   const reader = readerOf(db, actor, admin);
-  const con = owner.neighborhood ? conOf(owner.neighborhood) : undefined;
+  const con = constellationOf(db, owner.id);
   const byTab = new Map(WEEKLY_TABS.map((t) => [t, tabVisibility(db, [owner.id], t).get(owner.id)!]));
   return rows
     .filter((r) => canSee(reader, { id: owner.id, con }, byTab.get(r.tab)!))

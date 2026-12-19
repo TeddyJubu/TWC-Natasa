@@ -9,6 +9,7 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, isMember, requireAdmin, requireMember, type Actor, type SignedIn } from "@/server/guard";
 import { allowance as tierAllowance, requireFeature } from "@/server/entitlements";
+import { reachOf } from "@/server/reach";
 import { checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
@@ -95,8 +96,8 @@ export function readArticle(c: Ctx, slug: unknown): ArticleRead {
     // A visitor gets no cover: the feed bucket serves members only.
     ...summary(row, insider(c.db, c.actor) || mine),
     body: row.body,
-    // Member pages are members' only: a visitor gets her name without the link.
-    author: { name: a?.full_name || "A member", slug: listed(a) && (insider(c.db, c.actor) || mine) ? memberSlug({ name: a!.full_name, catalogueNumber: a!.catalogue_number! }) : undefined },
+    // Member pages are members' only, and a Member opens her own constellation's: anyone else gets her name without the link.
+    author: { name: a?.full_name || "A member", slug: listed(a) && (mine || (insider(c.db, c.actor) && reachOf(c.db, c.actor)(row.author_id))) ? memberSlug({ name: a!.full_name, catalogueNumber: a!.catalogue_number! }) : undefined },
     mine, admin, indexable: lexiconEveryoneOn() && listed(a) && row.status === "published",
     ...(admin ? { authorId: row.author_id } : {}),
   };

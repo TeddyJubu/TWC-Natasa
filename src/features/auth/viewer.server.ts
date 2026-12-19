@@ -2,6 +2,8 @@
 import type { Ctx } from "@/server/context.server";
 import { hasAdminRole, isAdmin, isDeclined, isMember } from "@/server/guard";
 import { entitlementsOf, may } from "@/server/entitlements";
+import { constellationOf } from "@/server/reach";
+import type { ConId } from "@/features/directory/constellations";
 import { lockedWording } from "@/features/membership/plans";
 
 export type SessionUser = { id: string; email: string; name: string };
@@ -14,6 +16,8 @@ export type Viewer = {
   signedIn: boolean; member: boolean; admin: boolean; declined: boolean; secondFactor?: "on" | "set-up" | "sign-in-again";
   /** Only for a member whose stored tier has Business benefits (Nonprofit too), an admin who is one included: what her flag and the member nav say. Never access. */
   business?: true;
+  /** A member's or admin's own constellation, when she has one: whose members and posts her pages name. Never access (reach.ts). */
+  constellation?: ConId;
   /** What her tier doesn't have, worded as the page shows it (Tiers §2; src/server/entitlements.ts): only when something is. */
   locked?: Partial<Record<"directory" | "feedPosts", string>>;
 };
@@ -29,9 +33,11 @@ export function viewer({ db, actor }: Ctx): Viewer {
   const member = isMember(db, actor.id);
   const admin = isAdmin(db, actor);
   const locks = member && !admin ? (["directory", "feedPosts"] as const).filter((f) => !may(db, actor, f)) : [];
+  const constellation = member || admin ? constellationOf(db, actor.id) : undefined;
   const seen: Viewer = {
     signedIn: true, member, admin, declined: !member && !hasAdminRole(db, actor.id) && isDeclined(db, actor.id),
     ...(member && entitlementsOf(db, actor.id).benefits === "business" && { business: true as const }),
+    ...(constellation && { constellation }),
     ...(locks.length && { locked: Object.fromEntries(locks.map((f) => [f, lockedWording("member", f)])) }),
   };
   if (!hasAdminRole(db, actor.id)) return seen;

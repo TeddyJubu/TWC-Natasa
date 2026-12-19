@@ -1,12 +1,15 @@
 // Server-only: the members' newsfeed (/feed; migration 0013, DESIGN.md "Newsfeed"). Approved members and admins read,
 // post, love and reply; a member deletes her own posts and replies, an admin anyone's. Someone no longer approved (and
 // not an admin) drops out of the feed with her posts, loves and replies, and her photos stop being served
-// (canSeeFeedFolder). Bodies and photo descriptions are plain text, never HTML.
+// (canSeeFeedFolder). A post stays in its writer's constellation, whoever reads (reach.ts; owner's answer, 2026-12-19):
+// the feed, a shared link, loves, replies and photos all ask it. Bodies and photo descriptions are plain text, never HTML.
 import { randomUUID } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, requireMember } from "@/server/guard";
 import { readsDirectory, requireFeature } from "@/server/entitlements";
+import { feedWriters, postReach, postsTo, reachOf, type Reach } from "@/server/reach";
+import type { ConId } from "@/features/directory/constellations";
 import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
 import { bad, isObject, oneOf, str } from "@/server/validate";
@@ -36,7 +39,10 @@ export type FeedPost = PostLoves & {
   lookingFor?: true;
 };
 /** `next` is the cursor for older posts (null at the end). `week`: posts in the last seven days; `mine`: her own tally. */
-export type FeedPage = { posts: FeedPost[]; next: string | null; neighborhood: string | null; week: number; mine: { posts: number; loves: number } };
+export type FeedPage = { posts: FeedPost[]; next: string | null; neighborhood: string | null; week: number; mine: { posts: number; loves: number };
+  /** Whom her own posts go to: her constellation, "everyone" (an admin with none), or null until she picks a neighborhood. */
+  to: ConId | "everyone" | null;
+};
 
 export type AuthorRow = {
   author_id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; avatar_path: string | null;
@@ -60,8 +66,9 @@ export function avatarRule(c: Ctx): Avatars {
   };
 }
 
-export function author(row: AuthorRow, avatars: Avatars): FeedAuthor {
-  const listed = row.status === "approved" && row.directory_visible === 1 && row.catalogue_number !== null;
+/** `reach`: the members whose pages this reader's plan and constellation open, so a name never links to a 404. */
+export function author(row: AuthorRow, avatars: Avatars, reach: Reach): FeedAuthor {
+  const listed = row.status === "approved" && row.directory_visible === 1 && row.catalogue_number !== null && reach(row.author_id);
   return {
     name: row.full_name || "A member",
     line: [row.role_title, row.business].filter(Boolean).join(", "),
@@ -99,12 +106,13 @@ function lovesOf(db: DB, me: string, postIds: string[]): Map<string, PostLoves> 
 function repliesOf(c: Ctx, me: string, admin: boolean, postIds: string[], avatars = avatarRule(c)): Map<string, FeedReply[]> {
   const out = new Map(postIds.map((id): [string, FeedReply[]] => [id, []]));
   if (postIds.length === 0) return out;
+  const reach = reachOf(c.db, c.actor);
   const rows = c.db.prepare(
     `select r.post_id, r.id, r.body, r.created_at, r.author_id, ${AUTHOR} from feed_replies r join profiles a on a.id = r.author_id
      where r.post_id in (${marks(postIds)}) and ${ACTIVE} order by r.post_id, r.created_at, r.rowid`,
   ).all(...postIds) as (ReplyRow & { post_id: string })[];
   for (const r of rows) {
-    out.get(r.post_id)!.push({ id: r.id, author: author(r, avatars), body: r.body, createdAt: r.created_at, canDelete: admin || r.author_id === me });
+    out.get(r.post_id)!.push({ id: r.id, author: author(r, avatars, reach), body: r.body, createdAt: r.created_at, canDelete: admin || r.author_id === me });
   }
   return out;
 }
@@ -122,14 +130,19 @@ function lookingVisible(c: Ctx, rows: { author_id: string; neighborhood: string 
   return lookingForReadable(c, rows.map((r) => ({ id: r.author_id, neighborhood: r.neighborhood })));
 }
 
-/** A post that exists, is shown, whose author is still in and that this reader may see, or a 404. */
-function livePost(c: Ctx, id: unknown): string {
-  const postId = str(id, "post", 64);
+/** Whether a post exists, is shown, has an author still in, and is this reader's to see. */
+function readsPost(c: Ctx, postId: string): boolean {
   const row = c.db.prepare(
     `select p.looking_for, p.author_id, a.neighborhood from feed_posts p join profiles a on a.id = p.author_id
      where p.id = ? and ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN}`,
   ).get(postId) as { looking_for: number; author_id: string; neighborhood: string | null } | undefined;
-  if (!row || (row.looking_for === 1 && !lookingVisible(c, [row]).has(row.author_id))) throw GONE();
+  return !!row && postReach(c.db, c.actor)(row.author_id) && (row.looking_for !== 1 || lookingVisible(c, [row]).has(row.author_id));
+}
+
+/** That post's id, or a 404. */
+function livePost(c: Ctx, id: unknown): string {
+  const postId = str(id, "post", 64);
+  if (!readsPost(c, postId)) throw GONE();
   return postId;
 }
 
@@ -143,11 +156,11 @@ const POST_ROWS = `select p.id, p.kind, p.body, p.photos, p.created_at, p.lookin
  */
 function toPosts(c: Ctx, me: string, admin: boolean, rows: PostRow[]): FeedPost[] {
   const ids = rows.map((r) => r.id);
-  const avatars = avatarRule(c);
+  const avatars = avatarRule(c), reach = reachOf(c.db, c.actor);
   const loves = lovesOf(c.db, me, ids);
   const replies = repliesOf(c, me, admin, ids, avatars);
   return rows.map((r): FeedPost => ({
-    id: r.id, kind: r.kind, body: r.body, createdAt: r.created_at, author: author(r, avatars),
+    id: r.id, kind: r.kind, body: r.body, createdAt: r.created_at, author: author(r, avatars, reach),
     photos: (JSON.parse(r.photos) as { name: string; alt: string }[]).map((p) => ({ url: mediaUrl("feed", p.name)!, alt: p.alt })),
     ...loves.get(r.id)!,
     replies: replies.get(r.id)!,
@@ -185,8 +198,12 @@ export function feed(c: Ctx, input: unknown): FeedPage {
   const admin = isAdmin(db, me);
   const hood = (db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined)?.neighborhood ?? null;
 
-  const where = [ACTIVE, SHOWN, LOOKING_SHOWN];
-  const args: (string | number)[] = [];
+  // The writers she reads, as JSON; none named for an admin, who reads every post.
+  const writers = feedWriters(db, me);
+  const within = writers ? "p.author_id in (select value from json_each(?))" : "1";
+  const named = writers ? [JSON.stringify(writers)] : [];
+  const where = [ACTIVE, SHOWN, LOOKING_SHOWN, within];
+  const args: string[] = [...named];
   if (filter === "hood") { where.push(hood ? "a.neighborhood = ?" : "0"); if (hood) args.push(hood); }
   if (filter === "asks") where.push("p.kind in ('ask', 'offer')");
   if (filter === "gatherings") where.push("p.kind = 'gathering'");
@@ -220,7 +237,8 @@ export function feed(c: Ctx, input: unknown): FeedPage {
     posts: toPosts(c, me.id, admin, page),
     next,
     neighborhood: hood,
-    week: count(`select count(*) as n from feed_posts p join profiles a on a.id = p.author_id where ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN} and p.created_at >= ?`, weekAgo),
+    to: postsTo(db, me),
+    week: count(`select count(*) as n from feed_posts p join profiles a on a.id = p.author_id where ${ACTIVE} and ${SHOWN} and ${LOOKING_SHOWN} and ${within} and p.created_at >= ?`, ...named, weekAgo),
     mine: {
       posts: count(`select count(*) as n from feed_posts p where p.author_id = ? and ${SHOWN}`, me.id),
       // Only lovers still in, like each post's own count (lovesOf).
@@ -231,7 +249,8 @@ export function feed(c: Ctx, input: unknown): FeedPage {
   };
 }
 
-export type NewPost = { kind: unknown; body: unknown; photos: { bytes: Uint8Array; alt: unknown }[] };
+/** `to`: whom her composer said the post goes to (`FeedPage.to`), when it said. */
+export type NewPost = { kind: unknown; body: unknown; photos: { bytes: Uint8Array; alt: unknown }[]; to?: unknown };
 
 /**
  * Posts as her. Every photo is checked before any is written; if a write or the insert fails, the files already
@@ -239,6 +258,10 @@ export type NewPost = { kind: unknown; body: unknown; photos: { bytes: Uint8Arra
  */
 export function createPost(c: Ctx, input: NewPost): { id: string } {
   const me = requireFeature(c.db, c.actor, "feedPosts");
+  const to = postsTo(c.db, me);
+  if (!to) throw new AccessError("Choose your neighborhood on your profile first: your posts go to your constellation.", 409, "NO_CONSTELLATION");
+  // Her neighborhood changed after the composer named whom she writes to: she reads the new name before anything is posted.
+  if (input.to !== undefined && input.to !== to) throw new AccessError("Your constellation has changed, so nothing was posted. Check who your post goes to, then post again.", 409, "AUDIENCE_CHANGED");
   const kind = oneOf(input.kind, FEED_KINDS, "post type");
   const body = str(input.body ?? "", "post", MAX_POST).trim();
   if (input.photos.length > MAX_PHOTOS) throw new AccessError(`Up to ${MAX_PHOTOS} photos a post.`, 400);
@@ -298,7 +321,7 @@ export function deletePost(c: Ctx, input: unknown): void {
   for (const p of JSON.parse(row.photos) as { name: string }[]) removeMedia("feed", p.name);
 }
 
-/** Her own reply, or any reply for an admin; returns the post's remaining replies. */
+/** Her own reply, or any reply for an admin; returns the post's remaining replies, none of them once she may no longer read the post. */
 export function deleteReply(c: Ctx, input: unknown): FeedReply[] {
   const me = requireMember(c.db, c.actor);
   const id = str(isObject(input) ? input.id : undefined, "reply", 64);
@@ -307,7 +330,8 @@ export function deleteReply(c: Ctx, input: unknown): FeedReply[] {
   const admin = isAdmin(c.db, me);
   if (row.author_id !== me.id && !admin) throw new AccessError("You can only delete your own replies.");
   c.db.prepare("delete from feed_replies where id = ?").run(id);
-  return repliesOf(c, me.id, admin, [row.post_id]).get(row.post_id)!;
+  // She may have moved since she wrote it (or the writer has): her reply goes, and the others aren't hers to read.
+  return readsPost(c, row.post_id) ? repliesOf(c, me.id, admin, [row.post_id]).get(row.post_id)! : [];
 }
 
 /** Four full-size photos plus the words and the multipart overhead. */
@@ -316,7 +340,7 @@ export const MAX_FEED_REQUEST = MAX_PHOTOS * MAX_UPLOAD_BYTES + 64 * 1024;
 const postLimit = rateLimit(10, 10 * 60 * 1000);
 
 /**
- * POST /api/feed (FormData `kind`, `body`, then `photo` + `alt` pairs): size, membership and the per-member limit are
+ * POST /api/feed (FormData `kind`, `body`, `to`, then `photo` + `alt` pairs): size, membership and the per-member limit are
  * checked before the body is read.
  */
 export function feedRequest(c: Ctx, request: Request): Promise<Response> {
@@ -331,6 +355,6 @@ export function feedRequest(c: Ctx, request: Request): Promise<Response> {
       if (typeof f === "string") throw bad("upload");
       return { bytes: new Uint8Array(await f.arrayBuffer()), alt: alts[i] ?? "" };
     }));
-    return createPost(c, { kind: form.get("kind"), body: form.get("body") ?? "", photos });
+    return createPost(c, { kind: form.get("kind"), body: form.get("body") ?? "", photos, to: form.get("to") ?? undefined });
   });
 }

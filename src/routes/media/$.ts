@@ -20,10 +20,11 @@ export const Route = createFileRoute("/media/$")({
           ]);
           return serveRosterPhoto(getDb(), await actorFrom(request.headers), url.pathname, request.headers);
         }
-        const [{ getDb }, { actorFrom }, { serveMedia }] = await Promise.all([
-          import("@/server/db"), import("@/server/context.server"), import("@/server/media"),
+        const [{ getDb }, { actorFrom }, { serveMedia }, { postReach }] = await Promise.all([
+          import("@/server/db"), import("@/server/context.server"), import("@/server/media"), import("@/server/reach"),
         ]);
-        return serveMedia(getDb(), await actorFrom(request.headers), new URL(request.url).pathname, request.headers);
+        const db = getDb(), actor = await actorFrom(request.headers);
+        return serveMedia(db, actor, url.pathname, request.headers, postReach(db, actor));
       },
     },
   },

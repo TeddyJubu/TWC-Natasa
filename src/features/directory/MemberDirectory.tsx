@@ -3,7 +3,9 @@
 // pills, the people grid (Business members first, as the server sends them) beside the constellation map. View profile, a
 // portrait or a map star opens her profile in the page's one dialog. Members and admins read the real directory
 // (`lexiconDirectoryQuery`); anyone else signed in sees only a notice (owner's decision, 2026-12-01: members only, behind
-// the preview's PIN too). Signed out, the same address is VisitorDirectory (src/routes/directory.tsx).
+// the preview's PIN too). On the Member plan the server sends her own constellation's members only (owner's answer,
+// 2026-12-19; src/server/reach.ts): the other four stay in the select and on the map, and choosing one says whose it is.
+// Signed out, the same address is VisitorDirectory (src/routes/directory.tsx).
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
@@ -22,7 +24,7 @@ import { profileQuery, proofNeeded, viewerQuery } from "@/features/members/queri
 import { LockedWording } from "@/features/membership/LockedWording";
 import { lockedWording, tierHas } from "@/features/membership/plans";
 import { AdminProofSlot, Locked } from "@/features/account/shared";
-import { Button, Empty, Loading, LoadError, Notice, Skeleton } from "@/ui";
+import { Button, Empty, Flag, Loading, LoadError, Notice, Skeleton, TextLink } from "@/ui";
 
 export function MemberDirectory({ user }: { user: { id: string; name: string; email: string } }) {
   const own = useQuery(profileQuery(user.id)).data;
@@ -32,6 +34,9 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
   const locked = viewer.data?.locked?.directory;
   const member = (viewer.data?.member === true || viewer.data?.admin === true) && !locked;
   const proof = proofNeeded(viewer.data);
+  // Whom the server sends her: every constellation's members, or her own constellation's (`home`, when she has one).
+  const citywide = viewer.data?.admin === true || viewer.data?.business === true;
+  const home = viewer.data?.constellation;
   const outsider = viewer.isSuccess && !member;
   const list = useQuery({ ...lexiconDirectoryQuery, ...(member ? {} : { enabled: false }) });
   const badges = useQuery({ ...memberBadgesQuery, ...(member ? {} : { enabled: false }) }).data;
@@ -55,8 +60,9 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
 
   const loading = viewer.isPending || (member && list.isPending);
   const failed = viewer.isError || list.isError;
-  const lead = member
+  const lead = member && citywide
     ? "Search members in all five constellations: a designer in North Brooklyn, a wellness practitioner in Western Queens."
+    : member && home ? `Search the members of ${conName(home)}, your own constellation.`
     : "The women of the Collective, across Brooklyn, Queens and Manhattan.";
 
   return (
@@ -72,6 +78,7 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
               <h1><span className="whitespace-nowrap">Women-owned,</span> <i>nearby</i></h1>
               <p className="twc-lede">{lead}</p>
             </div>
+            {member && !citywide && home && <Flag className="justify-self-start">{conName(home)} only</Flag>}
           </section>
 
           <section className="air-sec">
@@ -99,6 +106,18 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
                   />
                   {loading ? (
                     <Skeleton shape="card" count={6} label="Loading members…" className="dir-skel" />
+                  ) : !citywide && !home ? (
+                    own?.profile.neighborhood ? (
+                      <Empty title="No constellation where you are yet">You see the members of your own constellation here, and {own.profile.neighborhood} isn’t in one of the five yet.</Empty>
+                    ) : (
+                      <Empty title="Choose your neighborhood first" action={<TextLink to="/account" hash="where">Choose your neighborhood</TextLink>}>
+                        You see the members of your own constellation here, and your neighborhood on your profile says which is yours.
+                      </Empty>
+                    )
+                  ) : !citywide && con !== "all" && con !== home ? (
+                    <Empty icon="lock" title={`${conName(con)} members see each other`} action={<Button variant="outline" size="compact" onClick={everyone}>Back to your constellation</Button>}>
+                      You see the members of your own constellation. <LockedWording text="Business members see all five. Upgrade to Business." />
+                    </Empty>
                   ) : shown.length === 0 ? (
                     <Empty title={all.length === 0 ? "No one is listed yet." : "No members match yet."}
                       action={all.length > 0 && <Button variant="outline" size="compact" onClick={everyone}>Show everyone</Button>}>

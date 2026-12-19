@@ -10,9 +10,9 @@ import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
 import { may, placedFirst, readsDirectory } from "@/server/entitlements";
+import { constellationOf, reachOf, type Reach } from "@/server/reach";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { tierHas } from "@/features/membership/plans";
-import { conOf } from "@/features/directory/people";
 import { mondayOf } from "@/features/weekly/weekly";
 import { matchKeys, type MatchKey } from "./normalise";
 import { rosterFacts, type RosterFacts } from "@/features/roster/roster.server";
@@ -32,19 +32,17 @@ type Row = {
   tier: Tier; founding: number; ambassador: number; currently: string; card_prompts: string;
 };
 
-/** Who is reading: the session's account, whether she is an admin, and her constellation. */
-export type Reader = { id: string; admin: boolean; con?: ConId };
+/** Who is reading: the session's account, whether she is an admin, her constellation, and the members within her plan's reach (reach.ts). */
+export type Reader = { id: string; admin: boolean; con?: ConId; reach: Reach };
 
 const LISTED = "status = 'approved' and directory_visible = 1 and catalogue_number is not null";
-const conOfRow = (r: { neighborhood: string | null }) => (r.neighborhood ? conOf(r.neighborhood) : undefined);
 
 /** The reader, when she may read members at all (an approved member or an admin); null otherwise. */
 function readerOf({ db, actor }: Ctx): Reader | null {
   if (!actor) return null;
   const admin = isAdmin(db, actor);
   if (!admin && !isMember(db, actor.id)) return null;
-  const row = db.prepare("select neighborhood from profiles where id = ?").get(actor.id) as { neighborhood: string | null } | undefined;
-  return { id: actor.id, admin, con: row ? conOfRow(row) : undefined };
+  return { id: actor.id, admin, con: constellationOf(db, actor.id), reach: reachOf(db, actor) };
 }
 
 /** "everyone" counts as "members" until the switch is on (owner decision, 2026-11-24). */
@@ -52,16 +50,17 @@ export const effectiveVisibility = (v: Visibility): Visibility => (v === "everyo
 
 /**
  * May this reader see this owner's tab set to `visibility`? She always sees her own; "hidden" is hers alone (admins
- * included); "constellation" needs the reader's constellation to be hers (admins pass); a reader who is not a member
- * (null) sees only "everyone", and only while the switch is on.
+ * included). A reader who is not a member (null) sees only "everyone", and only while the switch is on. A member needs
+ * the owner within her reach first, whatever the tab says (a Member's own constellation, every one on a citywide plan);
+ * then "constellation" needs the reader's constellation to be hers (admins pass).
  */
 export function canSee(reader: Reader | null, owner: { id: string; con?: ConId }, visibility: Visibility): boolean {
   if (reader && reader.id === owner.id) return true;
   const v = effectiveVisibility(visibility);
   if (v === "hidden") return false;
-  if (v === "everyone") return true;
-  if (!reader) return false;
-  if (v === "members") return true;
+  if (!reader) return v === "everyone";
+  if (!reader.reach(owner.id)) return false;
+  if (v !== "constellation") return true;
   return reader.admin || (!!reader.con && reader.con === owner.con);
 }
 
@@ -82,7 +81,7 @@ function load(db: DB, rows: Row[]): Map<string, Person> {
     const tabs = Object.fromEntries(TABS.map((t) => [t.id, t.defaultVisibility])) as Record<TabId, Visibility>;
     const answers: Person["answers"] = {};
     if (row.looking_for.trim()) answers.looking_for = { kind: "line", text: row.looking_for.trim() };
-    out.set(row.id, { row, con: conOfRow(row), answers, tabs, keys: new Map() });
+    out.set(row.id, { row, con: constellationOf(db, row.id), answers, tabs, keys: new Map() });
   }
   for (const t of db.prepare(`select user_id, tab, visibility from lexicon_tabs where user_id in (${marks})`).all(...ids) as { user_id: string; tab: TabId; visibility: Visibility }[]) {
     out.get(t.user_id)!.tabs[t.tab] = t.visibility;
@@ -212,7 +211,7 @@ function socialsOf(p: Person, reader: Reader): SocialLink[] {
 }
 
 /**
- * Cards for the directory: listed members, those placed first in search (Business and Nonprofit) ahead, each group in
+ * Cards for the directory: the listed members within her reach (a Member's own constellation), those placed first in search (Business and Nonprofit) ahead, each group in
  * catalogue order; [] for anyone who may not read members. The page's filters keep this order. Each carries what the
  * directory alone needs: her specialty, the line about her, her industry (the roster's, where it has her) and her links,
  * each tab's visibility applied; and the mark of the member an admin picked for this week's Monday Highlights (a pick
@@ -222,7 +221,7 @@ export function lexiconDirectory(c: Ctx, now = new Date()): LexiconCard[] {
   requireSession(c.actor);
   const reader = readerOf(c);
   if (!reader || !readsDirectory(c.db, c.actor)) return [];
-  const people = load(c.db, listedRows(c.db));
+  const people = load(c.db, listedRows(c.db).filter((r) => reader.reach(r.id)));
   const pick = (c.db.prepare("select member_id from monday_highlights where week = ?").get(mondayOf(now)) as { member_id: string } | undefined)?.member_id;
   const facts = rosterFacts(c.db);
   const cards = [...people.values()].map((p): LexiconCard => ({
@@ -236,11 +235,12 @@ export function lexiconDirectory(c: Ctx, now = new Date()): LexiconCard[] {
 
 /**
  * The page's owner by catalogue number: a listed member, or the reader herself (approved, so numbered) even while
- * her directory switch is off, so she can see her own page.
+ * her directory switch is off, so she can see her own page. Never a member outside her reach.
  */
 function ownerRow(db: DB, reader: Reader, n: number): Row | undefined {
-  return db.prepare(`select * from profiles where catalogue_number = ? and status = 'approved' and (directory_visible = 1 or id = ?)`)
+  const row = db.prepare(`select * from profiles where catalogue_number = ? and status = 'approved' and (directory_visible = 1 or id = ?)`)
     .get(n, reader.id) as Row | undefined;
+  return row && reader.reach(row.id) ? row : undefined;
 }
 
 /** Other listed members the reader may see sharing the owner's favorite (its first key), the reader and owner left out. */
@@ -303,7 +303,7 @@ export function lexiconProfile(c: Ctx, slug: string): LexiconProfile | null {
   const socials = socialsOf(owner, reader);
   const both = own || !full(row) ? null : youBoth(owner, people.get(reader.id), reader);
   const neighbors = directoryOn && row.neighborhood
-    ? [...people.values()].filter((p) => p.row.id !== row.id && p.row.directory_visible === 1 && p.row.status === "approved" && p.row.neighborhood === row.neighborhood)
+    ? [...people.values()].filter((p) => p.row.id !== row.id && p.row.directory_visible === 1 && p.row.status === "approved" && p.row.neighborhood === row.neighborhood && reader.reach(p.row.id))
       .sort((a, b) => a.row.catalogue_number! - b.row.catalogue_number!).slice(0, 4)
     : [];
   return {
@@ -383,7 +383,7 @@ export function lookingForReadable(c: Ctx, owners: { id: string; neighborhood: s
   // A Guest's page is the cover only (§8), so her Looking for line goes nowhere either.
   const fullIds = new Set((c.db.prepare(`select id, tier from profiles where id in (${ids.map(() => "?").join(", ")})`).all(...ids) as { id: string; tier: string }[])
     .filter((r) => tierHas(r.tier, "fullProfile")).map((r) => r.id));
-  return new Set(owners.filter((o) => (fullIds.has(o.id) || o.id === reader.id) && canSee(reader, { id: o.id, con: conOfRow(o) }, set.get(o.id) ?? fallback)).map((o) => o.id));
+  return new Set(owners.filter((o) => (fullIds.has(o.id) || o.id === reader.id) && canSee(reader, { id: o.id, con: constellationOf(c.db, o.id) }, set.get(o.id) ?? fallback)).map((o) => o.id));
 }
 
 // ---------- Her own Lexicon ----------

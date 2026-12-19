@@ -10,9 +10,9 @@ import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { may, readsDirectory } from "@/server/entitlements";
+import { constellationOf, reachOf, type Reach } from "@/server/reach";
 import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
-import { conOf } from "@/features/directory/people";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookView, type OwnGuestbook } from "./types";
@@ -30,8 +30,7 @@ function readerOf(db: DB, actor: Ctx["actor"]): Reader | null {
   if (!actor) return null;
   const admin = isAdmin(db, actor);
   if (!admin && !isMember(db, actor.id)) return null;
-  const row = db.prepare("select neighborhood from profiles where id = ?").get(actor.id) as { neighborhood: string | null } | undefined;
-  return { id: actor.id, admin, con: row?.neighborhood ? conOf(row.neighborhood) : undefined };
+  return { id: actor.id, admin, con: constellationOf(db, actor.id), reach: reachOf(db, actor) };
 }
 
 /** The profile behind a slug: a listed member, or the reader herself (her own page). */
@@ -42,16 +41,17 @@ function ownerBySlug(db: DB, reader: Reader, slug: unknown): Owner | undefined {
     .get(n, reader.id) as Owner | undefined;
 }
 
-const readable = (reader: Reader, owner: Owner) =>
-  tierHas(owner.tier, "guestbook") && canSee(reader, { id: owner.id, con: owner.neighborhood ? conOf(owner.neighborhood) : undefined }, owner.guestbook_visibility);
+const readable = (db: DB, reader: Reader, owner: Owner) =>
+  tierHas(owner.tier, "guestbook") && canSee(reader, { id: owner.id, con: constellationOf(db, owner.id) }, owner.guestbook_visibility);
 
 const NOTES = `select n.id, n.body, n.created_at, n.status, n.writer_id, p.full_name, p.catalogue_number,
   (p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null) as listed
   from guestbook_notes n left join profiles p on p.id = n.writer_id`;
 
-function note(r: NoteRow): GuestbookNote {
+/** `reach`: the writers whose pages this reader can open; another's name carries no link. */
+function note(r: NoteRow, reach: Reach): GuestbookNote {
   const name = (r.full_name ?? "").trim() || "A member";
-  const slug = r.listed ? memberSlug({ name, catalogueNumber: r.catalogue_number ?? undefined }) : undefined;
+  const slug = r.listed && r.writer_id !== null && reach(r.writer_id) ? memberSlug({ name, catalogueNumber: r.catalogue_number ?? undefined }) : undefined;
   return { id: r.id, body: r.body, at: r.created_at, writer: { name, ...(slug && { slug }) } };
 }
 
@@ -65,11 +65,11 @@ export function guestbook({ db, actor }: Ctx, slug: unknown): GuestbookView | nu
   const reader = readerOf(db, actor);
   if (!reader) return null;
   const owner = ownerBySlug(db, reader, slug);
-  if (!owner || !readable(reader, owner)) return null;
+  if (!owner || !readable(db, reader, owner)) return null;
   const own = owner.id === reader.id;
   if (!own && !readsDirectory(db, actor)) return null;
   const notes = (db.prepare(`${NOTES} where n.owner_id = ? and n.status = 'approved' and p.status = 'approved' order by n.created_at desc, n.id desc`)
-    .all(owner.id) as NoteRow[]).filter((r) => r.listed || own || reader.admin).map(note);
+    .all(owner.id) as NoteRow[]).filter((r) => r.listed || own || reader.admin).map((r) => note(r, reader.reach));
   const mineRow = own ? undefined : db.prepare("select id, body, status from guestbook_notes where owner_id = ? and writer_id = ?")
     .get(owner.id, reader.id) as { id: number; body: string; status: string } | undefined;
   const writer = !own && isMember(db, reader.id) && may(db, actor, "guestbook");
@@ -96,7 +96,8 @@ export function ownGuestbook({ db, actor }: Ctx): OwnGuestbook {
   const { me, tier, visibility } = ownerOf(db, actor);
   if (!tierHas(tier, "guestbook")) return { visibility, open: false, pending: [], approved: [], declined: [] };
   const all = db.prepare(`${NOTES} where n.owner_id = ? order by n.created_at desc, n.id desc`).all(me.id) as NoteRow[];
-  const by = (status: string) => all.filter((r) => r.status === status).map(note);
+  const reach = reachOf(db, me);
+  const by = (status: string) => all.filter((r) => r.status === status).map((r) => note(r, reach));
   return { visibility, open: true, pending: by("pending"), approved: by("approved"), declined: by("declined") };
 }
 
@@ -119,7 +120,7 @@ export function writeGuestbookNote({ db, actor }: Ctx, input: unknown): Guestboo
   if (!isObject(input) || Object.keys(input).some((k) => k !== "slug" && k !== "body")) throw bad("note");
   const reader = readerOf(db, actor)!;
   const owner = ownerBySlug(db, reader, input.slug);
-  if (!owner || !readable(reader, owner)) throw new AccessError("We couldn’t find that member.", 404);
+  if (!owner || !readable(db, reader, owner)) throw new AccessError("We couldn’t find that member.", 404);
   if (owner.id === me.id) throw new AccessError("You can’t leave a note on your own page.", 400);
   if (!may(db, me, "guestbook")) throw new AccessError("Guestbook notes come with a paid membership.", 403, "TIER_LOCKED");
   const body = noteText(input.body);

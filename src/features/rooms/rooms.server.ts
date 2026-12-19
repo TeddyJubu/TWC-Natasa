@@ -8,11 +8,12 @@ import type { Ctx } from "@/server/context.server";
 import { logAudit } from "@/server/audit-log";
 import { tx } from "@/server/db";
 import { may, requireFeature } from "@/server/entitlements";
+import { constellationOf, reachOf } from "@/server/reach";
 import { AccessError, isAdmin, requireMember, type SignedIn } from "@/server/guard";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import { conName, type ConId } from "@/features/directory/constellations";
-import { conOf, conOfApplication } from "@/features/directory/people";
+import { conOf } from "@/features/directory/people";
 import { ACTIVE, AUTHOR, author, avatarRule, type AuthorRow, type FeedAuthor } from "@/features/feed/feed.server";
 import { TIERS } from "@/features/lexicon/prompts";
 import { tierHas } from "@/features/membership/plans";
@@ -47,19 +48,12 @@ export type Room = {
 
 type Access = { me: SignedIn; admin: boolean; neighborhood: string | null; own: ConId | null; cons: readonly ConId[] };
 
-/** The constellation she applied through: hers until she picks a neighborhood, which the list may not have yet (the forming ones). */
-function appliedTo(db: Ctx["db"], me: string): ConId | undefined {
-  const row = db.prepare("select neighborhood, answers ->> '$.area' as area from applications where user_id = ? and status = 'approved' order by created_at desc, id desc limit 1")
-    .get(me) as { neighborhood: string; area: string | null } | undefined;
-  return row && conOfApplication(row.area, row.neighborhood);
-}
-
 /** Who she is here: a member whose tier has the rooms, and the constellations she may open, her own first asked. */
 function access({ db, actor }: Ctx): Access {
   const me = requireFeature(db, actor, "directory");
   const row = db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined;
   const neighborhood = row?.neighborhood ?? null;
-  const own = (neighborhood ? conOf(neighborhood) : appliedTo(db, me.id)) ?? null;
+  const own = constellationOf(db, me.id) ?? null;
   return { me, admin: isAdmin(db, me), neighborhood, own, cons: may(db, me, "citywideDirectory") ? CON_IDS : own ? [own] : [] };
 }
 
@@ -114,11 +108,11 @@ function page(c: Ctx, { me, admin, con, channel }: Place, before: number | null)
     `select m.id, m.body, m.created_at, m.author_id, ${AUTHOR} from room_messages m join profiles a on a.id = m.author_id
      where m.constellation = ? and m.channel = ? and m.id < ? and ${ACTIVE} order by m.id desc limit ${MESSAGES + 1}`,
   ).all(con, channel, before ?? Number.MAX_SAFE_INTEGER) as MessageRow[];
-  const avatars = avatarRule(c);
+  const avatars = avatarRule(c), reach = reachOf(c.db, c.actor);
   return {
     earlier: rows.length > MESSAGES,
     messages: rows.slice(0, MESSAGES).reverse().map((r) => ({
-      id: r.id, author: author(r, avatars), body: r.body, createdAt: r.created_at, canDelete: admin || r.author_id === me.id,
+      id: r.id, author: author(r, avatars, reach), body: r.body, createdAt: r.created_at, canDelete: admin || r.author_id === me.id,
     })),
   };
 }
@@ -146,11 +140,12 @@ function people(c: Ctx, { me, con, channel }: Place, now: number): Pick<Room, "p
   ).all({
     con, channel, me: me.id, since: now - ONLINE_MS, recent: new Date(now - RECENT_DAYS * 86_400_000).toISOString(), ...(!closed && { tiers: ROOM_TIERS, hoods: hoodsOf(c.db, con) }),
   }) as (AuthorRow & { online: number; total: number; here: number })[];
+  const reach = reachOf(c.db, c.actor);
   return {
     more: rows.length ? rows[0].total - rows.length : 0,
     online: rows.length ? rows[0].here : 0,
     people: rows.map((r) => {
-      const { name, slug } = author(r, () => false); // a dot has no portrait
+      const { name, slug } = author(r, () => false, reach); // a dot has no portrait
       return { name, slug, online: r.online === 1, ...(r.author_id === me.id && { me: true as const }) };
     }),
   };

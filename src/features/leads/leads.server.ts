@@ -23,6 +23,7 @@ import { bad, isObject } from "@/server/validate";
 import { notify } from "@/server/notify";
 import { retireEmails } from "@/server/outbox";
 import { readsDirectory } from "@/server/entitlements";
+import { reachOf, readsMember } from "@/server/reach";
 import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { LEAD_MAX, type Lead, type LeadForm, type OwnLeads, type ProfileStats, type StatsWeek } from "./types";
@@ -46,13 +47,13 @@ export const nyDay = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { 
 
 type Owner = { id: string; tier: string; full_name: string };
 
-/** A listed approved member behind a slug, other than the reader, whose tier has the lead form; else undefined. */
-function leadOwner(db: DB, me: string, slug: unknown): Owner | undefined {
+/** A listed approved member behind a slug, other than the reader and within her reach, whose tier has the lead form; else undefined. */
+function leadOwner(db: DB, me: SignedIn, slug: unknown): Owner | undefined {
   const n = typeof slug === "string" ? catalogueFromSlug(slug) : null;
   if (n === null) return undefined;
   const row = db.prepare(`select id, tier, full_name from profiles where catalogue_number = ? and status = 'approved' and directory_visible = 1`)
     .get(n) as Owner | undefined;
-  return row && row.id !== me && tierHas(row.tier, "leadForm") ? row : undefined;
+  return row && row.id !== me.id && tierHas(row.tier, "leadForm") && reachOf(db, me)(row.id) ? row : undefined;
 }
 
 /** A sender: an approved member who may read the directory (Tiers §2), with the name her profile has. */
@@ -69,7 +70,7 @@ const firstName = (name: string) => name.trim().split(/\s+/)[0] || "her";
 export function leadForm({ db, actor }: Ctx, slug: unknown): LeadForm | null {
   const sender = senderOf(db, actor);
   if (!sender) return null;
-  const owner = leadOwner(db, sender.me.id, slug);
+  const owner = leadOwner(db, sender.me, slug);
   return owner ? { to: firstName(owner.full_name), from: sender.name } : null;
 }
 
@@ -105,7 +106,7 @@ export function sendLead({ db, actor }: Ctx, input: unknown, now = Date.now()): 
   if (!sender) throw new AccessError("Members only.");
   if (!isObject(input) || Object.keys(input).some((k) => k !== "slug" && k !== "message")) throw bad("message");
   const message = messageText(input.message);
-  const owner = leadOwner(db, me.id, input.slug);
+  const owner = leadOwner(db, me, input.slug);
   if (!owner) throw new AccessError("We couldn’t find that member.", 404);
   if (!sends(me.id)) throw new HttpError("You’ve sent a lot of messages just now. Please try again later.", 429);
   const since = now - DAY_MS;
@@ -225,13 +226,13 @@ export function profileStats({ db, actor }: Ctx, now = Date.now()): ProfileStats
 const seen = new Map<string, Set<string>>();
 
 /**
- * Counts one view of a Business member's page: only by an approved member who may read the directory, never her own or
+ * Counts one view of a Business member's page: only by an approved member who may open it, never her own or
  * an admin's (an admin with a member profile included), and once per reader a day in this process. Nothing about the
  * reader is stored.
  */
 export function countView(db: DB, actor: Ctx["actor"], owner: { id: string; tier: string }, now = Date.now()): void {
   if (!actor || actor.id === owner.id || !tierHas(owner.tier, "profileStats")) return;
-  if (isAdmin(db, actor) || !isMember(db, actor.id) || !readsDirectory(db, actor)) return;
+  if (isAdmin(db, actor) || !isMember(db, actor.id) || !readsMember(db, actor, owner.id)) return;
   const day = nyDay(now);
   if (!seen.has(day)) {
     seen.clear();

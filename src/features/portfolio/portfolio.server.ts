@@ -3,7 +3,8 @@
 // may open a file and the folder goes with her account. They are part of the full profile: a Guest's page is its cover only.
 import type { Ctx } from "@/server/context.server";
 import { afterCommit, tx, type DB } from "@/server/db";
-import { may, readsDirectory, requireFeature } from "@/server/entitlements";
+import { may, requireFeature } from "@/server/entitlements";
+import { readsMember } from "@/server/reach";
 import { AccessError, requireMember } from "@/server/guard";
 import { checkImage, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { bad, isObject } from "@/server/validate";
@@ -23,7 +24,7 @@ export function ownPortfolio({ db, actor }: Ctx): OwnPortfolio {
 
 /**
  * The photos on the page at `slug`, or null when this reader may not see them or there are none: the Lexicon page's own
- * rule (an approved member or admin who reads the directory, a listed owner or herself, a tier with the full profile).
+ * rule (an approved member or admin whose plan and constellation reach her, a listed owner or herself, a tier with the full profile).
  */
 export function memberPortfolio({ db, actor }: Ctx, slug: string): MemberPortfolio | null {
   const n = catalogueFromSlug(slug);
@@ -32,7 +33,7 @@ export function memberPortfolio({ db, actor }: Ctx, slug: string): MemberPortfol
     .get(n, actor.id) as { id: string; tier: string } | undefined;
   if (!owner || !tierHas(owner.tier, "fullProfile")) return null;
   const own = owner.id === actor.id;
-  if (!own && !readsDirectory(db, actor)) return null;
+  if (!readsMember(db, actor, owner.id)) return null;
   const photos = photosOf(db, owner.id);
   return photos.length ? { own, photos } : null;
 }

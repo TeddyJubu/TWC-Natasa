@@ -16,7 +16,7 @@ import { conName } from "./constellations";
 import type { LexiconCard as Card } from "./lexicon-shape";
 import { SAY_HI_HREF } from "./lexicon-text";
 
-/** What a person's card shows: a member's whole Lexicon card, or the roster's facts for a visitor (VisitorDirectory). */
+/** What a person's card shows: the part of her Lexicon card it draws. */
 export type Person = Pick<Card, "name" | "role" | "business" | "neighborhood"> & Partial<Pick<Card, "image" | "line" | "constellation" | "tier" | "founder" | "founding" | "featured">>;
 
 const Portrait = ({ card, alt = "", eager }: { card: Pick<Person, "name" | "image">; alt?: string; eager?: boolean }) => (
@@ -43,7 +43,7 @@ function Job({ card }: { card: Person }) {
   return <p className="dcard-job">{card.role}{card.business && <span>{card.business}</span>}</p>;
 }
 
-/** `children` is what she leads to, at the card's foot: View profile, or a visitor's Log in for more. */
+/** `children` is what she leads to, at the card's foot: View profile. */
 export function PersonCard({ card, children }: { card: Person; children: React.ReactNode }) {
   return (
     <article className="dcard" aria-label={card.name}>
@@ -58,14 +58,13 @@ export function PersonCard({ card, children }: { card: Person; children: React.R
   );
 }
 
-/** The closing card (canvas `.dcard-more`): a dashed frame with a plus, and why it is there. `children`: a visitor's way to join. */
-export function MoreMembersCard({ children }: { children?: React.ReactNode }) {
+/** The closing card (canvas `.dcard-more`): a dashed frame with a plus, and why it is there. */
+export function MoreMembersCard() {
   return (
     <div className="dcard">
       <div className="dcard-ph dcard-more-ph" aria-hidden><span>+</span></div>
       <h2>More members joining</h2>
       <p className="dcard-job">Profiles on the way<span>New members are added as they finish their headshots and profiles.</span></p>
-      {children}
     </div>
   );
 }

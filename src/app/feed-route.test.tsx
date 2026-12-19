@@ -45,7 +45,7 @@ const POSTS = [
     replies: [{ id: "r1", author: author("Claire"), body: "Tagging Rosa", createdAt: new Date().toISOString(), canDelete: false }], canDelete: true,
   },
 ];
-const page = { posts: POSTS, next: null, neighborhood: "Astoria", week: 14, mine: { posts: 12, loves: 31 } };
+const page = { posts: POSTS, next: null, neighborhood: "Astoria", to: "wq", week: 14, mine: { posts: 12, loves: 31 } };
 const seed = (viewer = { signedIn: true, member: true, admin: false }): [unknown[], unknown][] => [
   [["viewer"], viewer],
   [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 11, neighborhood: "Astoria", card_color: "rose" }, hasApplication: true }],
@@ -74,12 +74,32 @@ describe("/feed", () => {
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["The feed"]);
     expect(headingSkips(container)).toEqual([]);
     expect(container.querySelector(".twc-phd .twc-eyebrow")!.textContent).toBe("Western Queens · Live");
-    // Every approved member reads a post, so neither the lede nor the composer's label says it stays in one constellation.
-    expect(container.querySelector(".twc-phd .twc-lede")!.textContent).toBe("News, questions and offers from every constellation.");
+    // A post stays in its writer's constellation (src/server/reach.ts); the composer names it.
+    expect(container.querySelector(".twc-phd .twc-lede")!.textContent).toBe("News, questions and offers from your constellation.");
+    expect(screen.getByRole("textbox", { name: "Post to Western Queens" })).toBeTruthy();
     expect(within(screen.getByRole("complementary")).getByText("14 new this week")).toBeTruthy();
     const pass = screen.getByRole("region", { name: "Your member pass" });
     expect(pass.className).toContain("pass--rose");
     expect(within(pass).getByText("No. 0011")).toBeTruthy();
+  });
+
+  const reaching = (to: unknown, neighborhood: string | null) => [[["feed", "all"], { pages: [{ ...page, to, neighborhood }], pageParams: [null] }]] as [unknown[], unknown][];
+  const rest = (viewer?: object) => seed(viewer as never).filter(([k]) => k[0] !== "feed" && k[0] !== "profile");
+  const own = (neighborhood: string | null) => [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 11, neighborhood, card_color: "rose" }, hasApplication: true }] as [unknown[], unknown];
+  it("an admin reads every constellation's posts, and hers go to every member while she has none of her own", () => {
+    renderWithQueries(<Page />, [...rest({ signedIn: true, member: false, admin: true }), own(null), ...reaching("everyone", null)]);
+    expect(screen.getByText("News, questions and offers from every constellation.")).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Post to every member" })).toBeTruthy();
+  });
+  it("a member with no constellation gets the way to one instead of the composer", () => {
+    renderWithQueries(<Page />, [...rest(), own(null), ...reaching(null, null)]);
+    expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
+    const link = screen.getByRole("link", { name: "Choose your neighborhood" });
+    expect(link.closest("p")!.textContent).toBe("Posts stay in the writer’s constellation. Choose your neighborhood to read and write yours.");
+    cleanup();
+    renderWithQueries(<Page />, [...rest(), own("Yonkers"), ...reaching(null, "Yonkers")]); // a neighborhood outside the five
+    expect(screen.getByText("Posts stay in the writer’s constellation, and Yonkers isn’t in one of the five yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
   });
 
   it("shows each post's kind, words, photo, author link and who loved it", () => {
@@ -179,7 +199,7 @@ describe("/feed", () => {
 
   it("says Write something first when Post has nothing to send, and stops once there is", () => {
     renderWithQueries(<Page />, seed());
-    const field = screen.getByRole("textbox", { name: "Post to every member" });
+    const field = screen.getByRole("textbox", { name: "Post to Western Queens" });
     const send = screen.getByRole("button", { name: "Post" }) as HTMLButtonElement;
     expect(send.disabled).toBe(false);
     fireEvent.click(send);
@@ -199,7 +219,7 @@ describe("/feed", () => {
     fireEvent.click(kinds.getByRole("button", { name: "Offer" }));
     expect(kinds.getByRole("button", { name: "Ask" }).getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(kinds.getByRole("button", { name: "Offer" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Post to every member" }), { target: { value: "Hello" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Post to Western Queens" }), { target: { value: "Hello" } });
     fake.results = [{ id: "p3" }, page];
     fireEvent.click(screen.getByRole("button", { name: "Post" }));
     await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/feed")).toBe(true));
@@ -209,13 +229,54 @@ describe("/feed", () => {
   it("posts her words as the kind she picked", async () => {
     renderWithQueries(<Page />, seed());
     const send = screen.getByRole("button", { name: "Post" });
-    fireEvent.change(screen.getByRole("textbox", { name: "Post to every member" }), { target: { value: "  Kiln night Thursday  " } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Post to Western Queens" }), { target: { value: "  Kiln night Thursday  " } });
     fireEvent.click(within(screen.getByRole("group", { name: "What kind of post" })).getByRole("button", { name: "Event" }));
     fake.results = [{ id: "p3" }, page]; // the post, then the feed's refetch
     fireEvent.click(send);
     await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/feed")).toBe(true));
     const form = fake.calls.find(([path]) => path === "/api/feed")![1] as FormData;
-    expect([form.get("kind"), form.get("body"), form.getAll("photo")]).toEqual(["gathering", "Kiln night Thursday", []]);
+    expect([form.get("kind"), form.get("body"), form.get("to"), form.getAll("photo")]).toEqual(["gathering", "Kiln night Thursday", "wq", []]);
+  });
+
+  it("keeps her words and names the new constellation when hers changed under the page", async () => {
+    renderWithQueries(<Page />, seed());
+    fireEvent.change(screen.getByRole("textbox", { name: "Post to Western Queens" }), { target: { value: "Hello" } });
+    fake.results = [new Refusal("Your constellation has changed, so nothing was posted.", 409, "AUDIENCE_CHANGED"), { ...page, to: "nb" }];
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    expect((await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Post to North Brooklyn" })).value).toBe("Hello");
+    expect(screen.getByRole("alert").textContent).toContain("Your constellation has changed");
+  });
+
+  it("keeps her words and photo, with no Post, when she has no constellation left, and posts them once she has one", async () => {
+    Object.assign(URL, { createObjectURL: () => "blob:preview", revokeObjectURL: () => {} }); // jsdom has neither
+    const { container, queryClient } = renderWithQueries(<Page />, seed());
+    fireEvent.change(screen.getByRole("textbox", { name: "Post to Western Queens" }), { target: { value: "Hello" } });
+    fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [new File(["x"], "a.png", { type: "image/png" })] } });
+    await screen.findByRole("textbox", { name: /Describe photo 1/ });
+    fake.results = [new Refusal("Choose your neighborhood on your profile first.", 409, "NO_CONSTELLATION"), { ...page, to: null }];
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    const draft = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Your draft" });
+    expect(draft.value).toBe("Hello");
+    expect(screen.getByRole("textbox", { name: /Describe photo 1/ })).toBeTruthy();
+    expect(screen.getByText(/^Posts stay in the writer’s constellation/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
+    const sent = () => fake.calls.filter(([path]) => path === "/api/feed").length;
+    fireEvent.submit(draft.closest("form")!); // Enter in a photo's description
+    expect(sent()).toBe(1);
+    act(() => { queryClient.setQueryData(["feed", "all"], { pages: [{ ...page, to: "nb" }], pageParams: [null] }); });
+    fake.results = [{ id: "p3" }, { ...page, to: "nb" }];
+    expect((await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Post to North Brooklyn" })).value).toBe("Hello");
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    await waitFor(() => expect(sent()).toBe(2));
+  });
+
+  it("posts nothing while the feed hasn't said whom her posts reach", () => {
+    fake.results = [new Promise(() => {})]; // the feed's read, still on its way
+    renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "feed"));
+    fireEvent.change(screen.getByRole("textbox", { name: "Post to your constellation" }), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Post" }));
+    expect(screen.getByRole("alert").textContent).toContain("Try again in a moment");
+    expect(fake.calls.some(([path]) => path === "/api/feed")).toBe(false);
   });
 
   it("shrinks each picked photo to 2048px before checking and posting it", async () => {
@@ -241,7 +302,7 @@ describe("/feed", () => {
     resize.calls = [];
     resize.gate = new Promise((done) => { open = done; });
     const { container } = renderWithQueries(<Page />, seed());
-    fireEvent.change(screen.getByRole("textbox", { name: "Post to every member" }), { target: { value: "Market day" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Post to Western Queens" }), { target: { value: "Market day" } });
     const input = container.querySelector<HTMLInputElement>("input[type=file]")!;
     const three = (n: number) => [1, 2, 3].map((i) => new File(["x"], `p${n}-${i}.jpg`, { type: "image/jpeg" }));
     fireEvent.change(input, { target: { files: three(1) } });
@@ -418,14 +479,14 @@ describe("/feed", () => {
     const at = (id: string, viewer?: object) => { search.mockReturnValue({ post: id } as never); return renderWithQueries(<Page />, seed(viewer as never)); };
     const opened = () => within(screen.getByRole("region", { name: "The post you opened" }));
 
-    it("is copied by Share, which says only members can open it", async () => {
+    it("is copied by Share, which says who can open it", async () => {
       const writeText = vi.fn(() => Promise.resolve());
       set("share", undefined); set("clipboard", { writeText });
       renderWithQueries(<Page />, seed());
       const button = within(post(/^Offer from Yuna Park/)).getByRole("button", { name: "Share" });
       expect(button.textContent).toBe("Share ↗");
       fireEvent.click(button);
-      expect(await screen.findByText("Link copied. Only members can open it.")).toBeTruthy();
+      expect(await screen.findByText("Link copied. Only members of the writer’s constellation can open it.")).toBeTruthy();
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/feed?post=p1`);
     });
     it("opens the feed with that post first, over the composer, and shows it once", async () => {

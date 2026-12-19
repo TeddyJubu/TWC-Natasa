@@ -9,6 +9,7 @@ import { AccessError, isAdmin, isMember, requireAdmin, requireSession } from "@/
 import { bad, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { readsDirectory } from "@/server/entitlements";
+import { reachOf } from "@/server/reach";
 import { AWARDED, badgesFor, clubMonth, isAwardedBadge, isMonth, type AwardedBadge, type AwardedByMember, type BadgeId, type BadgesByCard, type StarOfTheMonth } from "./rules";
 
 type Row = { id: string; catalogue_number: number; founding: number; ambassador: number; referrals: number; articles: number };
@@ -18,11 +19,13 @@ const FACTS = `select p.id, p.catalogue_number, p.founding, p.ambassador, p.stat
       (select count(*) from articles a where a.author_id = p.id and a.status = 'published') as articles
     from profiles p`;
 
-/** Every listed member's badges, by card key; {} for a signed-in account that may not read members, and only her own for a tier without the directory (Guest). */
+/** The badges of every listed member within her reach (a Member's own constellation), by card key; {} for a signed-in account that may not read members, and only her own for a tier without the directory (Guest). */
 export function memberBadges({ db, actor }: Ctx, at: Date = new Date()): BadgesByCard {
   const me = requireSession(actor);
   if (!isAdmin(db, me) && !isMember(db, me.id)) return {};
-  const rows = db.prepare(`${FACTS} where p.status = 'approved' and p.catalogue_number is not null and ((? = 1 and p.directory_visible = 1) or p.id = ?)`).all(readsDirectory(db, me) ? 1 : 0, me.id) as Row[];
+  const reach = reachOf(db, me);
+  const rows = (db.prepare(`${FACTS} where p.status = 'approved' and p.catalogue_number is not null and ((? = 1 and p.directory_visible = 1) or p.id = ?)`).all(readsDirectory(db, me) ? 1 : 0, me.id) as Row[])
+    .filter((r) => reach(r.id));
   const star = (db.prepare("select user_id from star_of_the_month where month = ?").get(clubMonth(at)) as { user_id: string } | undefined)?.user_id;
   const awarded = awardedByMember(db);
   return Object.fromEntries(rows.map((r) => [`catalogue-${r.catalogue_number}`, badgesFor({

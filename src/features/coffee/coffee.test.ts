@@ -19,7 +19,7 @@ const user = (who: string, name: string) =>
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`, who, name, `${who}@x.test`, now(), now());
 function member(who: string, name: string, listed = true) {
   user(who, name);
-  run("update profiles set status = 'approved', directory_visible = ?, full_name = ? where id = ?", listed ? 1 : 0, name, who);
+  run("update profiles set status = 'approved', directory_visible = ?, neighborhood = 'Astoria', full_name = ? where id = ?", listed ? 1 : 0, name, who);
 }
 const num = (who: string) => (db.prepare("select catalogue_number as n from profiles where id = ?").get(who) as { n: number }).n;
 const mails = () => db.prepare("select recipient, subject, body, topic from outbox order by id").all() as { recipient: string; subject: string; body: string; topic: string }[];

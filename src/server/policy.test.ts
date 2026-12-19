@@ -137,7 +137,7 @@ beforeAll(() => {
   addUser(B, "member@x.test");
   addUser(C, "pending@x.test");
   run("insert into user_roles (user_id, role) values (?, 'admin')", A);
-  run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Bea' where id = ?", B);
+  run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = 'Bea' where id = ?", B);
   file(B, "avatar-1.png");
   file(C, "avatar-1.png");
   file(C, "logo-old.png");
@@ -244,7 +244,7 @@ describe("access rules (ported from the RLS checks)", () => {
   it("fixture: public member is approved", () => {
     addUser(F, "public@x.test");
     addUser(G, "pendingpublic@x.test");
-    run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Pia' where id = ?", F);
+    run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = 'Pia' where id = ?", F);
     file(F, "avatar-1.png");
     run("update profiles set avatar_path = ? where id = ?", `${F}/avatar-1.png`, F);
     file(G, "avatar-1.png");
@@ -291,9 +291,7 @@ describe("access rules (ported from the RLS checks)", () => {
     expect(memberPage(as(A), cat(E))).toBeNull();
   });
   it("member page neighbors follow the same rule", () => {
-    run("update profiles set neighborhood = 'Astoria' where id in (?, ?)", B, F);
     expect(memberPage(as(A), cat(F))?.neighbors.map((m) => m.name)).toEqual(["Bea"]);
-    run("update profiles set neighborhood = null where id in (?, ?)", B, F);
   });
   it("anon sees no portrait at all", () => expect(allFiles.filter((f) => sees(null, f))).toEqual([]));
   it("hiding from the directory hides her portrait from members", () => {
@@ -402,8 +400,8 @@ describe("access rules (ported from the RLS checks)", () => {
   it("admin joins a profile to its application email", () => {
     addUser(id("14"), "approvedpeer@x.test");
     addUser(id("15"), "pendingpeer@x.test");
-    run("update profiles set status = 'approved', directory_visible = 1 where id = ?", id("14"));
-    run("update profiles set directory_visible = 1 where id = ?", id("11"));
+    run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria' where id = ?", id("14"));
+    run("update profiles set directory_visible = 1, neighborhood = 'Astoria' where id = ?", id("11"));
     expect(adminMembers(as(A)).find((m) => m.id === id("11"))?.email).toBe("later@x.test");
   });
   it("fixture: approved member sees the listed applicant's card", () =>
@@ -537,7 +535,7 @@ describe("access rules (ported from the RLS checks)", () => {
   const [L30, L31, L32] = ["30", "31", "32"].map(id);
   it("profiles.business_logo_url is nullable text", () => {
     for (const [who, email] of [[L30, "logo-a@x.test"], [L31, "logo-b@x.test"], [L32, "logo-hidden@x.test"]]) addUser(who, email);
-    run(`update profiles set status = 'approved', directory_visible = (id <> ?) where id in (?, ?, ?)`, L32, L30, L31, L32);
+    run(`update profiles set status = 'approved', neighborhood = 'Astoria', directory_visible = (id <> ?) where id in (?, ?, ?)`, L32, L30, L31, L32);
     file(L31, "logo-1.png");
     file(L32, "logo-1.png");
     run("update profiles set business_logo_url = ? where id = ?", `${L31}/logo-1.png`, L31);
@@ -827,7 +825,7 @@ describe("lexicon", () => {
   beforeAll(() => {
     addUser(M, "lexicon-member@x.test");
     addUser(P, "lexicon-pending@x.test");
-    run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Lexi' where id = ?", M);
+    run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = 'Lexi' where id = ?", M);
   });
   it("anon and a pending member read no card, profile, Me too or tab", () => {
     saveLexicon(as(M), { answers: { book: { kind: "title", title: "Middlemarch" } }, cardPrompts: ["book"] });
@@ -871,8 +869,8 @@ describe("articles", () => {
     addUser(W, "writer@x.test");
     addUser(Q, "writer-pending@x.test");
     addUser(R, "reader@x.test");
-    run("update profiles set status = 'approved' where id = ?", R);
-    run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Wren' where id = ?", W);
+    run("update profiles set status = 'approved', neighborhood = 'Astoria' where id = ?", R);
+    run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = 'Wren' where id = ?", W);
     article = saveArticle(as(W), { title: "On bread", body: "Words of hers." });
   });
   it("anon and a pending account write, publish and list nothing, and read no draft or words", () => {
@@ -917,7 +915,7 @@ describe("guestbook", () => {
     addUser(X, "guestbook-other@x.test");
     addUser(Q, "guestbook-pending@x.test");
     for (const [who, name] of [[O, "Olive"], [W, "Wren"], [X, "Xena"]]) {
-      run("update profiles set status = 'approved', directory_visible = 1, full_name = ? where id = ?", name, who);
+      run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = ? where id = ?", name, who);
     }
   });
   it("anon and a pending member read no Guestbook, write nothing and have none of their own", () => {
@@ -997,7 +995,7 @@ describe("weekly question", () => {
   beforeAll(() => {
     addUser(M, "weekly-member@x.test");
     addUser(P, "weekly-pending@x.test");
-    run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Wren' where id = ?", M);
+    run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = 'Wren' where id = ?", M);
   });
   // A fixed Wednesday, so every call here is in the same week however near Monday midnight the suite runs.
   beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-09T15:00:00Z")); });
@@ -1040,7 +1038,7 @@ describe("introductions", () => {
   beforeAll(() => {
     for (const [who, mail] of [[X, "intro-x@x.test"], [Y, "intro-y@x.test"], [Z, "intro-z@x.test"]] as const) {
       addUser(who, mail);
-      run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Intro' where id = ?", who);
+      run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = 'Intro' where id = ?", who);
     }
   });
   it("refuses anon and a pending member before anything is stored or sent", () => {
@@ -1061,7 +1059,7 @@ describe("book a coffee", () => {
   beforeAll(() => {
     for (const [who, mail] of [[X, "coffee-x@x.test"], [Y, "coffee-y@x.test"]] as const) {
       addUser(who, mail);
-      run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Coffee' where id = ?", who);
+      run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = 'Coffee' where id = ?", who);
     }
   });
   it("refuses anon and a pending member before anything is stored or sent", () => {
@@ -1128,7 +1126,7 @@ describe("market", () => {
   beforeAll(() => {
     for (const [who, mail] of [[S, "market-s@x.test"], [R, "market-r@x.test"]] as const) {
       addUser(who, mail);
-      run("update profiles set status = 'approved', directory_visible = 1, full_name = 'Mar' where id = ?", who);
+      run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = 'Mar' where id = ?", who);
     }
   });
   it("refuses anon and a pending member: no listing kept, none read", () => {
@@ -1192,14 +1190,14 @@ describe("entitlements by tier", () => {
   beforeAll(() => {
     for (const [who, tier] of [[Gu, "guest"], [Me, "member"], [Bu, "business"], [Np, "nonprofit"]] as const) {
       addUser(who, `tier-${tier}@x.test`);
-      run("update profiles set status = 'approved', directory_visible = 1, full_name = ?, tier = ? where id = ?", `Tier ${tier}`, tier, who);
+      run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = ?, tier = ? where id = ?", `Tier ${tier}`, tier, who);
     }
     addUser(Pe, "tier-pending@x.test");
     addUser(De, "tier-declined@x.test");
     run("update profiles set status = 'declined' where id = ?", De);
     extra.forEach((who, i) => {
       addUser(who, `tier-extra-${i}@x.test`);
-      run("update profiles set status = 'approved', directory_visible = 1, full_name = ? where id = ?", `Extra ${i}`, who);
+      run("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Astoria', full_name = ? where id = ?", `Extra ${i}`, who);
     });
   });
   it("the read model: signed out refused; pending and declined get nothing, worded as waiting for approval", () => {

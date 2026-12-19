@@ -114,7 +114,7 @@ describe("/neighborhoods/:slug head", () => {
 
 describe("/neighborhoods/:slug", () => {
   const visitor = [["viewer"], { signedIn: false, member: false, admin: false }] as [unknown[], unknown];
-  const member = [["viewer"], { signedIn: true, member: true, admin: false }] as [unknown[], unknown];
+  const member = [["viewer"], { signedIn: true, member: true, admin: false, constellation: "wq" }] as [unknown[], unknown];
 
   it("shows visitors no member section and loads no member data", async () => {
     withLoaderData(SlugRoute, { hood: astoria });
@@ -176,14 +176,15 @@ describe("/neighborhoods/:slug", () => {
   it("offers an empty ambassador seat only where her constellation's status says it is still looking for one: none does now", () => {
     const uws: Neighborhood = { slug: "upper-west-side", name: "Upper West Side", color: "#f8de6e", logoUrl: null, active: true };
     withLoaderData(SlugRoute, { hood: uws });
-    renderWithQueries(<SlugPage />, [member, [DIR, []], [["events"], []]]);
+    const reader = [["viewer"], { signedIn: true, member: true, admin: false, constellation: "uptown" }] as [unknown[], unknown];
+    renderWithQueries(<SlugPage />, [reader, [DIR, []], [["events"], []]]);
     expect(screen.queryByText("Ambassador wanted")).toBeNull(); // Uptown has its ambassador (owner, 2026-12-16)
     expect(screen.getByText(/No one from Upper West Side is listed in the directory yet/)).toBeTruthy();
     cleanup();
     const uptown = CONSTELLATIONS.find((c) => c.short === "UP")!, status = uptown.status;
     uptown.status = "Ambassador wanted";
     try {
-      renderWithQueries(<SlugPage />, [member, [DIR, []], [["events"], []]]);
+      renderWithQueries(<SlugPage />, [reader, [DIR, []], [["events"], []]]);
       const seat = within(screen.getByRole("list", { name: "Members in Upper West Side" })).getByRole("article");
       expect(within(seat).getByText("Ambassador wanted")).toBeTruthy();
     } finally {
@@ -199,6 +200,22 @@ describe("/neighborhoods/:slug", () => {
     withLoaderData(SlugRoute, { hood: astoria });
     renderWithQueries(<SlugPage />, [member, [DIR, [card("Lena Ortiz", "Sunnyside")]], [["events"], []]]);
     expect(screen.getByText(/No one from Astoria is listed in the directory yet/)).toBeTruthy();
+  });
+
+  it("tells a Member from another constellation whose members she sees, never that no one is here; Business and an admin read the list", () => {
+    withLoaderData(SlugRoute, { hood: astoria });
+    const as = (viewer: object) => renderWithQueries(<SlugPage />, [[["viewer"], { signedIn: true, member: true, admin: false, ...viewer }], [DIR, []], [["events"], []]]);
+    for (const viewer of [{ constellation: "nb" }, {}]) {
+      as(viewer);
+      expect(screen.getByText(/You see the members of your own constellation/)).toBeTruthy();
+      expect(screen.queryByText(/No one from Astoria/)).toBeNull();
+      cleanup();
+    }
+    for (const viewer of [{ constellation: "nb", business: true }, { admin: true }]) {
+      as(viewer);
+      expect(screen.getByText(/No one from Astoria is listed in the directory yet/)).toBeTruthy();
+      cleanup();
+    }
   });
 
   it("uses the bundled photo for a seed neighborhood and a color tile for one without a photo", () => {

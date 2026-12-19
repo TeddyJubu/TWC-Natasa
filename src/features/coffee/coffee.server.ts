@@ -9,7 +9,8 @@
 import type { Ctx } from "@/server/context.server";
 import { tx } from "@/server/db";
 import { AccessError } from "@/server/guard";
-import { allowance, readsDirectory, requireFeature } from "@/server/entitlements";
+import { allowance, requireFeature } from "@/server/entitlements";
+import { reachOf, readsMember } from "@/server/reach";
 import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/email";
 import { decide, firstName, notify, oneLine } from "@/server/notify";
@@ -31,12 +32,12 @@ const clip = (s: string, max: number) => ([...s].length <= max ? s : `${[...s].s
 
 /**
  * Whether `reader` can open `owner`'s member page: the owner listed (approved, in the directory, with a number) and the
- * reader's tier reading the directory, as /members/:slug decides. An email links a profile only then, never to a 404.
+ * reader's plan and constellation reaching her, as /members/:slug decides. An email links a profile only then, never to a 404.
  */
 export function profileOpensFor(c: Ctx, owner: { id: string }, reader: { id: string; email: string }): boolean {
   const row = c.db.prepare("select status, directory_visible, catalogue_number from profiles where id = ?").get(owner.id) as
     { status: string; directory_visible: number; catalogue_number: number | null } | undefined;
-  return !!row && row.status === "approved" && row.directory_visible === 1 && row.catalogue_number !== null && readsDirectory(c.db, reader);
+  return !!row && row.status === "approved" && row.directory_visible === 1 && row.catalogue_number !== null && readsMember(c.db, reader, owner.id);
 }
 
 /** The email she gets: who asks, her line, the address to reply to, and her profile when `withProfile` (she can open it). */
@@ -58,7 +59,7 @@ export function coffeeEmail(from: Member, to: Member, note: string, withProfile:
 
 /**
  * Asks member `member` (a catalogue number) for a coffee, with an optional one-line note. Refused: anyone not an
- * approved member or admin, a tier without Book a coffee, an unlisted member, herself, more than her daily allowance,
+ * approved member or admin, a tier without Book a coffee, a member unlisted or outside her reach, herself, more than her daily allowance,
  * and the same pair within PAIR_DAYS.
  */
 export function bookCoffee(c: Ctx, input: unknown, now = Date.now()): { sent: true } {
@@ -71,7 +72,7 @@ export function bookCoffee(c: Ctx, input: unknown, now = Date.now()): { sent: tr
   const note = oneLine(raw);
   if ([...note].length > NOTE_MAX) throw new AccessError(`Please keep your note to ${NOTE_MAX} characters.`, 400);
   const to = listed(c, n);
-  if (!to) throw new AccessError("We couldn’t find that member in the directory.", 404);
+  if (!to || !reachOf(c.db, me)(to.id)) throw new AccessError("We couldn’t find that member in the directory.", 404);
   if (to.id === me.id) throw new AccessError("That’s your own profile.", 400);
   const from = c.db.prepare(`select p.id, p.full_name, p.catalogue_number, u.email from profiles p join "user" u on u.id = p.id where p.id = ?`)
     .get(me.id) as Member | undefined;

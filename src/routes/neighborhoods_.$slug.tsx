@@ -21,6 +21,7 @@ import { HoodLogo } from "@/features/neighborhoods/HoodLogo";
 import { areaOfPlace } from "@/features/applications/schema";
 import { breadcrumbLd, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
 import { siteUrl } from "@/app/site-url";
+import { LockedWording } from "@/features/membership/LockedWording";
 import { tierHas } from "@/features/membership/plans";
 import { BackLink, Chip, QueryGate } from "@/ui";
 
@@ -154,6 +155,8 @@ function Members({ hood }: { hood: Neighborhood }) {
   const here = (cards.data ?? []).filter((c) => c.neighborhood === hood.name).sort((a, b) => rank(a) - rank(b) || a.catalogueNumber - b.catalogueNumber);
   const seat = seatOpen(hood.name);
   const showSeat = seat.open && !here.some((c) => c.ambassador);
+  // A Member reads her own constellation's members (src/server/reach.ts): elsewhere the page says so, never "no one".
+  const beyond = !viewer.data?.admin && !viewer.data?.business && !viewer.data?.locked?.directory && (!seat.con || seat.con !== viewer.data?.constellation);
   return (
     <section aria-labelledby="hood-members" className="twc-sec">
       <div className="twc-shead">
@@ -161,7 +164,9 @@ function Members({ hood }: { hood: Neighborhood }) {
         <Link to="/directory" className="twc-link max-sm:-mt-3 max-sm:-mb-6 max-sm:flex max-sm:min-h-11 max-sm:w-fit max-sm:items-center max-sm:gap-1.5 font-plex text-xs uppercase tracking-[0.08em]">See them in the directory <span aria-hidden>→</span></Link>
       </div>
       <QueryGate query={cards} what="members">
-        {here.length === 0 && !showSeat ? (
+        {beyond && here.length === 0 ? (
+          <p className="text-[15px] text-sb-muted">You see the members of your own constellation. <LockedWording text="Business members see all five. Upgrade to Business." /></p>
+        ) : here.length === 0 && !showSeat ? (
           <p className="text-[15px] text-sb-muted">No one from {hood.name} is listed in the directory yet.</p>
         ) : (
           <CardDeck label={`Members in ${hood.name}`}>
