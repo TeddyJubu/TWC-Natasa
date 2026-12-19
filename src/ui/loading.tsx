@@ -54,10 +54,10 @@ type Read<T> = { data: T | undefined; isError: boolean; refetch: () => unknown }
  * What a read shows until its data is in: a quiet line (`rows`: that many skeleton rows, in `shape`), then "We couldn’t
  * load …" with a Try again that keeps its place, and the focus, while it tries. A refresh that fails keeps the data and
  * says so above it. `children` may be a function of the data. `problem` is the server's own sentence, when the page shows
- * that instead.
+ * that instead. `wait` is the page's own stand-in while the read is on its way, for a shape no skeleton draws.
  */
-export function QueryGate<T>({ query, what, problem, rows, shape, children }: {
-  query: Read<T>; what: string; problem?: string; rows?: number; shape?: SkeletonShape; children: React.ReactNode | ((data: T) => React.ReactNode);
+export function QueryGate<T>({ query, what, problem, rows, shape, wait, children }: {
+  query: Read<T>; what: string; problem?: string; rows?: number; shape?: SkeletonShape; wait?: React.ReactNode; children: React.ReactNode | ((data: T) => React.ReactNode);
 }) {
   // A retry turns the read from failed to pending: remembered, so the button she pressed isn't swapped for "Loading…".
   const [failed, setFailed] = React.useState(false);
@@ -65,6 +65,7 @@ export function QueryGate<T>({ query, what, problem, rows, shape, children }: {
   const error = (latest: string) => <LoadError message={problem ?? `We couldn’t load ${latest}${what} right now.`} onRetry={() => query.refetch()} />;
   if (query.data === undefined) {
     if (failed || query.isError) return error("");
+    if (wait !== undefined) return <>{wait}</>;
     return rows ? <Skeleton shape={shape} count={rows} label={`Loading ${what}…`} /> : <Loading className="py-4">Loading {what}…</Loading>;
   }
   return <>{query.isError && error("the latest ")}{typeof children === "function" ? children(query.data) : children}</>;

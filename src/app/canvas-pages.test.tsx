@@ -9,6 +9,7 @@ import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 import { INDEXED } from "@/app/seo";
+import { Refusal } from "@/app/refusal";
 import { rosterQuery } from "@/features/roster/queries";
 
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
@@ -395,6 +396,30 @@ describe("/leadership", () => {
     expect(seats.map((f) => [f.querySelector("figcaption")!.textContent, f.querySelector("h3"), f.querySelector(".twc-port__ph")!.textContent])).toEqual([["Founder & CEO", null, ""]]);
     expect(seats[0].querySelector(".twc-port__wait")).not.toBeNull();
     expect(screen.queryByRole("link", { name: "Apply for this seat" })).toBeNull();
+  });
+
+  it("offers no lead's seat before the roster answers, since it may be taken", () => {
+    vi.spyOn(rosterQuery as unknown as { queryFn: () => Promise<unknown> }, "queryFn").mockReturnValue(new Promise(() => {}));
+    const Page = (Leadership as AnyRoute).options.component as React.ComponentType;
+    renderWithQueries(<Page />, [viewer]);
+    fireEvent.click(screen.getByRole("button", { name: "Western Queens Women’s Collective" }));
+    expect(screen.getAllByRole("link", { name: "Apply for this seat" }).map((l) => new URL(l.getAttribute("href")!, "http://x").searchParams.get("seat"))).toEqual([
+      "Programs Lead, Western Queens Women’s Collective", "Welcome Lead, Western Queens Women’s Collective"]);
+  });
+
+  it("says so when the roster can't be read, and Try again brings the founder", async () => {
+    const read = vi.spyOn(rosterQuery as unknown as { queryFn: () => Promise<unknown> }, "queryFn").mockRejectedValue(new Refusal("No.", 403, "FORBIDDEN"));
+    const Page = (Leadership as AnyRoute).options.component as React.ComponentType;
+    renderWithQueries(<Page />, [viewer]);
+    await screen.findByRole("button", { name: "Try again" });
+    expect(main().textContent).toContain("We couldn’t load leaders right now.");
+    expect(main().querySelector(".twc-port")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Advisory Council" })); // open seats don't wait for the roster
+    expect(screen.getAllByRole("link", { name: "Apply for this seat" })).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "Founder" }));
+    read.mockResolvedValue(ROSTER);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 3, name: "Ann Example" })).toBeTruthy();
   });
 
   it("with no roster names nobody", () => {

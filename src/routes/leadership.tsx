@@ -7,7 +7,7 @@ import { rosterQuery, type Roster } from "@/features/roster/queries";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { StarDictionary } from "@/app/canvas/StarDictionary";
 import founderPortrait from "@/assets/photography/home/natasa-founder.webp";
-import { ButtonLink, FilterPills, Img } from "@/ui";
+import { ButtonLink, FilterPills, Img, QueryGate } from "@/ui";
 
 const TITLE = "Leadership — The Women’s Collective";
 const DESCRIPTION = "Every constellation is led by two or three women from the neighborhood. A citywide Advisory Council helps shape where we go next.";
@@ -30,7 +30,8 @@ export const Route = createFileRoute("/leadership")({
 /** `held`: taken by someone who hasn't agreed to be named publicly. `waiting`: the roster hasn't answered yet, so no word
  *  on who holds it. `photo`: the founder's own portrait, only beside her name. */
 type Seat = { name?: string; role: string; note?: string; held?: boolean; waiting?: boolean; photo?: string };
-type Group = { title: string; note?: string; people: Seat[] };
+/** `vacant`: every seat is open, so nothing in it waits for the roster. */
+type Group = { title: string; note?: string; people: Seat[]; vacant?: boolean };
 const OPEN = (role: string): Seat => ({ role });
 
 /** A team's title: its constellation's full name. */
@@ -44,6 +45,7 @@ function groups(roster: Roster | undefined): Record<string, Group> {
   /** `taken`: someone leads there, so without her name the seat is held, never offered. */
   const lead = (key: keyof Roster["leads"], { taken, fallback }: { taken?: boolean; fallback?: string } = {}): Seat => {
     const name = roster?.leads[key], role = "Constellation Lead";
+    if (!roster) return { role, waiting: true };
     if (name) return isFounder(name) ? { name, role, note: "Founder", photo: founderPortrait } : { name, role, note: "Ambassador" };
     if (name === "" || taken) return { role, held: true };
     return fallback ? { name: fallback, role } : OPEN(role);
@@ -51,15 +53,15 @@ function groups(roster: Roster | undefined): Record<string, Group> {
   return {
     founder: { title: "Founder", people: !founders.length ? [{ role: "Founder & CEO", ...(roster ? { held: true } : { waiting: true }) }]
       : founders.map((f) => ({ name: f.name, role: "Founder & CEO", photo: founderPortrait, note: CONSTELLATIONS.find((c) => c.short === f.constellation)?.name })) },
-    council: { title: "Advisory Council", note: "Five to seven experienced women who advise the founder on programs, partners and growth. They give advice; the founder decides. One-year term.",
+    council: { title: "Advisory Council", vacant: true, note: "Five to seven experienced women who advise the founder on programs, partners and growth. They give advice; the founder decides. One-year term.",
       people: [OPEN("Council Chair"), OPEN("Council member"), OPEN("Council member"), OPEN("Council member")] },
     nb: { title: full("NB"), people: [lead("NB"), OPEN("Programs Lead"), OPEN("Welcome Lead")] },
     wq: { title: full("WQ"), people: [lead("WQ"), OPEN("Programs Lead"), OPEN("Welcome Lead")] },
     sb: { title: full("SB"), people: [lead("SB", { fallback: "Ambassador onboarding" }), OPEN("Programs Lead")] },
     uptown: { title: full("UP"), people: [lead("UP", { taken: true }), OPEN("Programs Lead")] },
     downtown: { title: full("DT"), people: [lead("DT", { taken: true }), OPEN("Programs Lead")] },
-    emeritus: { title: "Emeritus Council", note: "Past leaders who stay connected, mentor new leads and are honored at the Awards.", people: [OPEN("Emeritus")] },
-    awards: { title: "Awards Committee", note: "Selects one woman per constellation for the Collective Awards each autumn.", people: [OPEN("Committee Chair"), OPEN("Committee member")] },
+    emeritus: { title: "Emeritus Council", vacant: true, note: "Past leaders who stay connected, mentor new leads and are honored at the Awards.", people: [OPEN("Emeritus")] },
+    awards: { title: "Awards Committee", vacant: true, note: "Selects one woman per constellation for the Collective Awards each autumn.", people: [OPEN("Committee Chair"), OPEN("Committee member")] },
   };
 }
 
@@ -72,8 +74,8 @@ const initials = (n: string) => n.split(" ").map((w) => w[0]).join("").slice(0, 
 /** The Claude export's leadership page (owner's request, 2026-12-19): the page head, one team at a time, picked from
  *  "Meet the team", then the Star dictionary. */
 function LeadershipPage() {
-  const roster = useQuery(rosterQuery).data;
-  const all = groups(roster);
+  const query = useQuery(rosterQuery);
+  const all = groups(query.data);
   const [key, setKey] = React.useState("founder");
   const g = all[key];
   // Below 1100px the team list sits under the portraits: a pick whose team starts above the screen, or under the sticky
@@ -90,6 +92,21 @@ function LeadershipPage() {
       box.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
     });
   };
+  const seats = (team: Group) => (
+    <div className="twc-ports">
+      {team.people.map((p, i) => {
+        const open = !p.held && !p.waiting && (!p.name || p.name.startsWith("Ambassador "));
+        return (
+          <figure key={`${p.role}-${i}`} className="twc-port">
+            <div className={cn("twc-port__ph", p.photo && "overflow-hidden", open || !p.name ? "bg-sb-cream" : fieldOf(p.name))} aria-hidden="true">{p.photo ? <Img src={p.photo} alt="" className="size-full object-cover" fallback={initials(p.name!)} /> : open ? "+" : p.name ? initials(p.name) : p.held && "✦"}</div>
+            <figcaption className="twc-port__cap">{p.role}{p.note && ` · ${p.note}`}</figcaption>
+            {p.waiting ? <div className="twc-port__wait" /> : <h3>{p.name ?? (p.held ? "Name kept private" : "Open seat")}</h3>}
+            {open && <div className="twc-port__act"><ButtonLink to="/contact" search={{ seat: `${p.role}, ${team.title}` }} variant="outline" size="caps">Apply for this seat</ButtonLink></div>}
+          </figure>
+        );
+      })}
+    </div>
+  );
   return (
     <AppPage>
       <AppNav />
@@ -106,19 +123,7 @@ function LeadershipPage() {
             <div ref={team} aria-live="polite" className="scroll-mt-4">
               <h2 className="twc-h3">{g.title}</h2>
               {g.note && <p className="twc-lede mt-2">{g.note}</p>}
-              <div className="twc-ports">
-                {g.people.map((p, i) => {
-                  const open = !p.held && !p.waiting && (!p.name || p.name.startsWith("Ambassador "));
-                  return (
-                    <figure key={`${p.role}-${i}`} className="twc-port">
-                      <div className={cn("twc-port__ph", p.photo && "overflow-hidden", open || !p.name ? "bg-sb-cream" : fieldOf(p.name))} aria-hidden="true">{p.photo ? <Img src={p.photo} alt="" className="size-full object-cover" fallback={initials(p.name!)} /> : open ? "+" : p.name ? initials(p.name) : p.held && "✦"}</div>
-                      <figcaption className="twc-port__cap">{p.role}{p.note && ` · ${p.note}`}</figcaption>
-                      {p.waiting ? <div className="twc-port__wait" /> : <h3>{p.name ?? (p.held ? "Name kept private" : "Open seat")}</h3>}
-                      {open && <div className="twc-port__act"><ButtonLink to="/contact" search={{ seat: `${p.role}, ${g.title}` }} variant="outline" size="caps">Apply for this seat</ButtonLink></div>}
-                    </figure>
-                  );
-                })}
-              </div>
+              {g.vacant ? seats(g) : <QueryGate query={query} what="leaders" wait={seats(g)}>{seats(g)}</QueryGate>}
             </div>
             <nav aria-label="Meet the team">
               <span className="twc-eyebrow text-sb-ink!">Meet the team</span>
