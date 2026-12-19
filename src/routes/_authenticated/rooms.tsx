@@ -10,7 +10,7 @@ import { AirShell } from "@/features/account/AirShell";
 import { errorMessage } from "@/features/account/helpers";
 import { AdminProofSlot, DeclinedSlot } from "@/features/account/shared";
 import type { ConId } from "@/features/directory/constellations";
-import { profileQuery, viewerQuery, proofNeeded } from "@/features/members/queries";
+import { profileQuery, proofNeeded, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { isCon, isOpenChannel, isPrivate, type ChannelId } from "@/features/rooms/channels";
 import { useHeartbeat, useSetOnline } from "@/features/rooms/mutations";

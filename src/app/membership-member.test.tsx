@@ -117,6 +117,17 @@ describe("in the member frame", () => {
     renderWithQueries(<Page />, seed("member", { admin: true, approved: false }));
     expect(screen.getByRole("button", { name: "Rosa Diaz, Admin, account menu" })).toBeTruthy();
     expect(badge()).toEqual([["Most promotion", "Business"]]);
+    expect([foot("Guest"), foot("Member"), foot("Business")]).toEqual([["Get the letter", "#letter"], null, null]);
+    expect(document.querySelector("main a[href^='/join']")).toBeNull();
+  });
+
+  it.each([["proven", {}], ["before two-step sign-in", { admin: false, secondFactor: "set-up" }]])("an admin on the Member tier (%s) is offered no upgrade", (_state, over) => {
+    renderWithQueries(<Page />, seed("member", { admin: true }).map(([k, v]) => (k[0] === "viewer" ? [k, { ...(v as object), ...over }] : [k, v])) as Seed);
+    expect(badge()).toEqual([["Your plan", "Member"], ["Most promotion", "Business"]]);
+    expect(foot("Member")).toEqual(["See your membership", "/account#membership"]);
+    expect(foot("Business")).toBeNull();
+    expect(screen.queryByText(/Upgrade|can’t switch online/)).toBeNull();
+    expect(screen.getByRole("link", { name: "Membership", current: "page" })).toBeTruthy();
   });
 });
 

@@ -66,8 +66,9 @@ const TIERS: Tier[] = [
 /**
  * The signed-in member's own plan, for her cards (MemberMembership.tsx). `online`: her billing page offers the move to
  * Business now; undefined until that is known. `billing`: membership payments are open, so her plan is on that page.
+ * `admin`: nothing here sells her a plan (owner's request, 2026-12-19); one with no membership has no `plan` either.
  */
-export type Mine = { plan: Benefits; online?: boolean; billing: boolean };
+export type Mine = { plan?: Benefits; online?: boolean; billing: boolean; admin: boolean };
 
 const ORDER: readonly Benefits[] = ["guest", "member", "business"];
 
@@ -78,7 +79,8 @@ function MineFoot({ tier, mine }: { tier: Tier; mine: Mine }) {
     return <ButtonLink to="/account" hash="membership" variant="outline">See your membership</ButtonLink>;
   }
   if (tier.id === "guest") return <ButtonAnchor href="#letter" variant="outline">Get the letter</ButtonAnchor>;
-  if (ORDER.indexOf(tier.id) < ORDER.indexOf(mine.plan)) return <p className="twc-arch__has">Included in your plan</p>;
+  if (mine.plan && ORDER.indexOf(tier.id) < ORDER.indexOf(mine.plan)) return <p className="twc-arch__has">Included in your plan</p>;
+  if (mine.admin) return null;
   const online = tier.id === "business" && mine.online === true;
   const known = tier.id !== "business" || mine.online !== undefined;
   const id = `arch-${tier.id}-how`;

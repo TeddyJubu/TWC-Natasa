@@ -15,7 +15,7 @@ import { AdminProofSlot, DeclinedSlot } from "@/features/account/shared";
 import { eventsQuery, rsvpsQuery } from "@/features/events/queries";
 import { eventWhen } from "@/features/events/format";
 import { OutsideRsvpLink } from "@/features/cal/ui";
-import { introsQuery, profileQuery, viewerQuery, type ProfileData, proofNeeded } from "@/features/members/queries";
+import { introsQuery, profileQuery, proofNeeded, viewerQuery, type ProfileData } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
 import { CONSTELLATIONS } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";

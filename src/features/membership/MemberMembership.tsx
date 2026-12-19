@@ -15,13 +15,16 @@ export default function MemberMembership({ me, viewer, own, children }: {
 }) {
   const profile = own?.profile.status === "approved" ? own.profile : undefined;
   const billing = useQuery({ ...billingQuery(me.id), ...(profile ? {} : { enabled: false }) });
-  // An admin without a member's profile has no plan of her own: she sees the cards as everyone does.
-  const mine: Mine | undefined = profile && {
-    plan: benefitsOf(profile.tier),
+  // The role, proven or not (only such an account carries `secondFactor`): it only chooses what is drawn.
+  const admin = viewer.admin || viewer.secondFactor !== undefined;
+  // An admin without a member's profile has no plan of her own, so none is marked; no card offers an admin one to buy.
+  const mine: Mine | undefined = profile || admin ? {
+    plan: profile && benefitsOf(profile.tier),
     // Business online only where her billing page really offers it; a failed read falls back to writing to us, which always works.
     online: billing.isPending ? undefined : billing.data?.upgrade != null,
     billing: billing.data?.enabled === true,
-  };
+    admin,
+  } : undefined;
   return (
     <AppPage trail={false}>
       <AirShell

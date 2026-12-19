@@ -19,7 +19,7 @@ import { badgesOf } from "@/features/directory/lexicon-text";
 import { memberBadgesQuery } from "@/features/badges/queries";
 import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
-import { profileQuery, viewerQuery, proofNeeded } from "@/features/members/queries";
+import { profileQuery, proofNeeded, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { lockedWording, tierHas } from "@/features/membership/plans";
 import { AdminProofSlot, Locked } from "@/features/account/shared";
