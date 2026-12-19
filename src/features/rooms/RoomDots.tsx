@@ -1,13 +1,13 @@
 // Who's in the room, the prototype's .room: one dot each on a stone ground, tomato while she shows herself as online and
-// hollow otherwise (which never says why), hers in ink while she is online, a first name under each. A dot opens her card,
-// the directory's own, only when the server sent her address (the feed's rule for an author's name).
+// hollow otherwise (which never says why), hers in ink while she is online, a first name under each. A dot opens her profile,
+// the directory's own dialog, only when the server sent her address (the feed's rule for an author's name).
 import * as React from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/index";
 import { ring } from "@/app/layout/app-classes";
 import { memberBadgesQuery } from "@/features/badges/queries";
-import { CardDialog } from "@/features/directory/directory-people";
+import { ProfileDialog } from "@/features/directory/directory-people";
 import { badgesOf } from "@/features/directory/lexicon-text";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
 import { PHONE_DOTS } from "./channels";
@@ -46,7 +46,7 @@ function useCard() {
   }, [none, slug, navigate]);
   return {
     open: setSlug, waiting: card ? null : slug,
-    dialog: <CardDialog card={card} badges={card ? badgesOf(badges, card.key) : undefined} onClose={() => setSlug(null)} />,
+    dialog: <ProfileDialog card={card} badges={card ? badgesOf(badges, card.key) : undefined} onClose={() => setSlug(null)} />,
   };
 }
 
