@@ -101,7 +101,8 @@ describe("AppNav on the server (SYE-95)", () => {
     const html = renderToString(<QueryClientProvider client={serverClient}><RouterProvider router={serverRouter} /></QueryClientProvider>);
     expect(html).toContain("Home page");
     expect(html).toContain("Log in");
-    expect(html).not.toContain("Directory");
+    expect(html).toContain(">Directory<"); // everyone's link (owner's request, 2026-12-19); Account is what only she gets
+    expect(html).not.toContain(">Account<");
 
     const router = makeRouter();
     const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
