@@ -3,11 +3,11 @@
 @layer components {
 .ui-act {
   position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: var(--ui-control-h); padding: 0 2px;
-  border-radius: 2px; color: var(--color-sb-muted); font-size: 13px; font-weight: 500; cursor: pointer;
+  border-radius: 2px; color: var(--color-sb-muted); font-size: 13px; font-weight: 400; cursor: pointer;
   touch-action: manipulation; -webkit-tap-highlight-color: transparent;
   transition: color var(--ui-dur-fast) var(--ui-ease);
 }
-.ui-act > svg { flex: none; width: 18px; height: 18px; transition: scale var(--ui-dur) var(--ui-spring), color var(--ui-dur-fast) var(--ui-ease), fill var(--ui-dur-fast) var(--ui-ease); }
+.ui-act > svg { flex: none; width: 14px; height: 14px; transition: scale var(--ui-dur) var(--ui-spring), color var(--ui-dur-fast) var(--ui-ease), fill var(--ui-dur-fast) var(--ui-ease); }
 /* Under the pointer: ink, and the icon leans up a little, so a row of muted words shows which one she's on. */
 @media (hover: hover) {
   .ui-act:hover:not(:disabled, [aria-busy="true"]) { color: var(--color-sb-ink); }
@@ -21,7 +21,7 @@
 .ui-act[aria-pressed="true"] > span:first-of-type { text-decoration: underline; text-underline-offset: 4px; }
 .ui-act[aria-pressed="true"] > svg { color: var(--color-sb-tomato); fill: currentColor; }
 .ui-act[data-popping] > svg { animation: ui-act-pop 320ms var(--ui-ease); }
-.ui-act__dots { position: absolute; left: 11px; top: 50%; width: 0; height: 0; pointer-events: none; color: var(--color-sb-tomato); }
+.ui-act__dots { position: absolute; left: 9px; top: 50%; width: 0; height: 0; pointer-events: none; color: var(--color-sb-tomato); }
 .ui-act__dots i { position: absolute; left: -3px; top: -3px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0; animation: ui-act-burst 520ms ease-out forwards; }
 .ui-act__dots i:nth-child(1) { --px: 0; --py: -18px; } .ui-act__dots i:nth-child(2) { --px: 16px; --py: -9px; }
 .ui-act__dots i:nth-child(3) { --px: 16px; --py: 9px; } .ui-act__dots i:nth-child(4) { --px: 0; --py: 18px; }
