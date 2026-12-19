@@ -134,7 +134,7 @@ test("on a phone the link row opens on the current page's link, and scrolls to i
   }
 });
 
-test("on a 320px phone the footer is two aligned columns, each link a 44px target and each full name on two lines", async ({ page }) => {
+test("on a 320px phone the footer's pages are two aligned columns, each link a 44px target and each full name on one line", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await open(page, "/faq");
   const footer = await page.locator(".twc-footer").evaluate((el) => {
@@ -146,7 +146,7 @@ test("on a 320px phone the footer is two aligned columns, each link a 44px targe
       pageFits: document.documentElement.scrollWidth <= window.innerWidth,
     };
   });
-  expect(footer).toEqual({ columns: 2, small: 0, names: [36, 36, 36, 36, 36], pageFits: true });
+  expect(footer).toEqual({ columns: 2, small: 0, names: [19, 19, 19, 19, 19], pageFits: true });
 });
 
 // The experience tiles are 3:4.1 until their words need more; the photo or tile beside a taller one used to stay short and
