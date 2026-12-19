@@ -65,7 +65,7 @@ export function QueryGate<T>({ query, what, problem, rows, shape, wait, children
   const error = (latest: string) => <LoadError message={problem ?? `We couldn’t load ${latest}${what} right now.`} onRetry={() => query.refetch()} />;
   if (query.data === undefined) {
     if (failed || query.isError) return error("");
-    if (wait !== undefined) return <>{wait}</>;
+    if (wait !== undefined) return <>{false}{wait}</>; // in the data's own place below, so a piece drawn in both stays, with what she typed
     return rows ? <Skeleton shape={shape} count={rows} label={`Loading ${what}…`} /> : <Loading className="py-4">Loading {what}…</Loading>;
   }
   return <>{query.isError && error("the latest ")}{typeof children === "function" ? children(query.data) : children}</>;

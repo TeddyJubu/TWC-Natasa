@@ -1,5 +1,6 @@
-// What a signed-in page is until it has its data (UX audit GLB-01): the `_authenticated` layout's pendingComponent, so
-// the server's HTML draws it (an `ssr: false` route's fallback) and the browser keeps it until the session is known.
+// What a signed-in page is until it has its data (UX audit GLB-01): the `_authenticated` layout's pendingComponent (and
+// /directory's, for a request with a session cookie), so the server's HTML draws it (an `ssr: false` route's fallback)
+// and the browser keeps it until the session is known.
 // AirShell's frame as it first draws, before anyone is known: the ground, the lockup, the links every account has
 // (Directory and Rooms wait for the viewer, as in AirShell), a blank bell and a blank avatar the size of hers, a loading
 // line in <main>, and the footer. Nothing here reads the session: the server sends this same frame to everyone, signed

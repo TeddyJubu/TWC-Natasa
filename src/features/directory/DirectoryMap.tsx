@@ -4,7 +4,7 @@
 // shapes, streets and the random spots inside each neighborhood come from the canvas (map-geo.json, streets.json);
 // no address, and nobody's position is more precise than her neighborhood. Colours are classes, never style
 // attributes. Choosing a constellation zooms to it (an eased viewBox, none under reduced motion) and dims the other four; a star
-// opens her profile.
+// opens her profile, for members (a visitor has none to open).
 // Drawn small (a phone), its lettering keeps a readable size on screen instead of shrinking with the drawing, and a
 // finger gets help: on the whole map it picks a constellation, zoomed in it opens the star nearest to where it landed.
 // The map is a picture for the pointer: nothing in it is a tab stop or a control a screen reader is offered (an
@@ -63,7 +63,9 @@ const twoLines = (name: string) => { const at = name.lastIndexOf(" "); return at
 type Streets = { ave: string; hwy: string; bridge: string };
 
 export function DirectoryMap({ pins, con, onCon, onPin }: {
-  pins: MapPin[]; con: ConId | "all"; onCon: (con: ConId | "all") => void; onPin: (key: string) => void;
+  pins: MapPin[]; con: ConId | "all"; onCon: (con: ConId | "all") => void;
+  /** Opens her profile. Left out on the visitor's page: a star then only marks her, and nothing is said of who has Business. */
+  onPin?: (key: string) => void;
 }) {
   // The drawing's width on screen: one screen pixel is `u` units of the whole map.
   const box = React.useRef<HTMLDivElement>(null);
@@ -114,7 +116,7 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
   const arm = 7 * k; // a star's centre to its tip
   const middle = (p: MapPin, y: number) => (p.business ? y - 12 * k : y); // where a mark is aimed at
   const stars = placed.map(({ p, x, y }) => (
-    <g key={p.key} className={cn("mk", `mk--${p.con}`)} data-pin={p.key} onClick={() => onPin(p.key)}>
+    <g key={p.key} className={cn("mk", `mk--${p.con}`)} data-pin={p.key} onClick={() => (onPin ? onPin(p.key) : onCon(con === p.con ? "all" : p.con))}>
       <circle cx={x} cy={middle(p, y)} r={f(13)} className="mk-hit" />
       {p.business
         ? <><path d={pinPath(x, y, k)} className="mpin" strokeWidth={f(1.3)} /><circle cx={x} cy={y - 15 * k} r={3.2 * k} className="mpin-eye" /></>
@@ -126,7 +128,7 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
   // A finger covers several stars on the whole map, so there a tap on one zooms to her constellation; zoomed in, it opens
   // the nearest star within reach. A mouse keeps the star under its pointer.
   const tap = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!finger.current) return;
+    if (!finger.current || !onPin) return;
     if (!zoomed) {
       const pin = (e.target as Element).closest("[data-pin]")?.getAttribute("data-pin");
       const on = placed.find(({ p }) => p.key === pin);
@@ -211,11 +213,11 @@ export function DirectoryMap({ pins, con, onCon, onPin }: {
       <figcaption>
         <div className="dmap-lgd">
           <b>Legend</b>
-          <span><svg viewBox="-10 -26 20 28" width="12" height="17" aria-hidden><path d={pinPath(0, 0, 1)} className="mpin" /><circle cy={-15} r={3.2} className="mpin-eye" /></svg>Business member</span>
+          {onPin && <span><svg viewBox="-10 -26 20 28" width="12" height="17" aria-hidden><path d={pinPath(0, 0, 1)} className="mpin" /><circle cy={-15} r={3.2} className="mpin-eye" /></svg>Business member</span>}
           <span><svg viewBox="-9 -9 18 18" width="14" height="14" aria-hidden><path d={sparkPath(0, 0, 8)} className="mstar" /></svg>Member</span>
           <span><svg viewBox="-9 -9 18 18" width="14" height="14" aria-hidden><circle r="6" className="mhub" strokeWidth="2.4" /></svg>Constellation hub</span>
         </div>
-        <p>Tap a constellation to filter the directory, {narrow ? "then" : "or"} a star or a pin to open her profile; the menu and the cards do the same from the keyboard. Members show at their neighborhood only, never an address.</p>
+        <p>{onPin ? <>Tap a constellation to filter the directory, {narrow ? "then" : "or"} a star or a pin to open her profile; the menu and the cards do the same from the keyboard.</> : "Tap a constellation to filter the directory; the menu does the same from the keyboard."} Members show at their neighborhood only, never an address.</p>
       </figcaption>
     </figure>
   );

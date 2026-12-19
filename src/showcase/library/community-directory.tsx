@@ -3,11 +3,12 @@
 import * as React from "react";
 import type { ConId } from "@/features/directory/constellations";
 import { DirectoryFilters } from "@/features/directory/DirectoryFilters";
-import { People, ProfileDialog } from "@/features/directory/directory-people";
+import { MoreMembersCard, People, PersonCard, ProfileDialog } from "@/features/directory/directory-people";
 import { DirectoryMap } from "@/features/directory/DirectoryMap";
 import { industriesOf } from "@/features/directory/industries";
 import { mapPins } from "@/showcase/community-fixtures";
 import { lexDirectory } from "@/showcase/lexicon-fixtures";
+import { TextLink } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 const HOODS = [{ name: "Astoria", count: 2 }, { name: "Long Island City", count: 1 }, { name: "Sunnyside", count: 1 }, { name: "Greenpoint", count: 1 }, { name: "Williamsburg", count: 1 }];
@@ -21,6 +22,31 @@ function Bar() {
   return (
     <DirectoryFilters query={query} onQuery={setQuery} con={con} onCon={setCon} hood={hood} onHood={setHood} hoods={HOODS}
       industry={industry} onIndustry={setIndustry} industries={industriesOf(lexDirectory)} shown={Math.max(0, shown)} total={6} />
+  );
+}
+
+/** The visitor's: one select, cards that lead to sign-in and to joining, a map whose stars open nothing. */
+function Visitor() {
+  const [query, setQuery] = React.useState("");
+  const [con, setCon] = React.useState<ConId | "all">("all");
+  const [industry, setIndustry] = React.useState("All");
+  return (
+    <div className="grid gap-6">
+      <div>
+        <DirectoryFilters query={query} onQuery={setQuery} con={con} onCon={setCon} industry={industry} onIndustry={setIndustry} industries={industriesOf(lexDirectory)} shown={2} total={2} />
+        <ul aria-label="Members, for a visitor" className="dir-people">
+          {lexDirectory.slice(0, 2).map((m) => (
+            <li key={m.key}>
+              <PersonCard card={{ name: m.name, role: m.role, business: m.business, neighborhood: m.neighborhood, constellation: m.constellation, line: m.line, founding: m.founding }}>
+                <TextLink to="/auth" search={{ next: "/directory" }} look="quiet" className="twc-hit dcard-login">Log in for more<span className="sr-only"> about {m.name}</span></TextLink>
+              </PersonCard>
+            </li>
+          ))}
+          <li><MoreMembersCard><TextLink to="/join" look="quiet" className="twc-hit dcard-view">Join the Collective <span aria-hidden>→</span></TextLink></MoreMembersCard></li>
+        </ul>
+      </div>
+      <div className="w-[420px] max-w-full"><DirectoryMap pins={mapPins.map((p) => ({ ...p, business: false }))} con={con} onCon={setCon} /></div>
+    </div>
   );
 }
 
@@ -49,7 +75,7 @@ function Map({ start = "all" }: { start?: ConId | "all" }) {
 
 const entry: Entry = {
   id: "directory", name: "Directory bar, people and map", group: "Members", source: "src/features/directory/DirectoryFilters.tsx",
-  use: "/directory’s search, constellation, neighborhood and industry filters with the count they announce, its people with See more members, and the planning map whose stars and pins open a profile.",
+  use: "/directory’s search, constellation, neighborhood and industry filters with the count they announce, its people with See more members, and the planning map whose stars and pins open a profile. A visitor’s has one select, cards that lead to sign-in and a map that opens nothing.",
   render: () => (
     <>
       <Stage title="The bar (search, choose, filter)" on="app" className="block">
@@ -61,6 +87,9 @@ const entry: Entry = {
       <Stage title="The map" on="app">
         <State name="all five (press a constellation)" className="w-[420px] max-w-full items-stretch"><Map /></State>
         <State name="zoomed to Western Queens" className="w-[420px] max-w-full items-stretch"><Map start="wq" /></State>
+      </Stage>
+      <Stage title="The visitor’s (one select, Log in for more, no pins)" on="app" className="block max-w-[706px]">
+        <Visitor />
       </Stage>
     </>
   ),

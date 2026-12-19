@@ -2,7 +2,7 @@
 // The query cache under the app's real router (audit A-44, A-72): one set of defaults for the app and the tests, the
 // sign-in and admin guards answered from the cache within its 30 s, and a sign-out in another tab clearing all of it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { onlineManager, useQuery } from "@tanstack/react-query";
 import { Refusal } from "@/app/refusal";
 import { queryDefaults, retryOnce } from "@/app/query-defaults";
@@ -12,16 +12,16 @@ import { closeApp, openApp, quietConsole, server, settle, type App } from "@/tes
 
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
+vi.mock("@/features/roster/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 
 // The pages behind the guards are stand-ins; the guards, the root and the router are the app's own.
-vi.mock("@/routes/_authenticated/directory", async () => {
-  const { createFileRoute } = await import("@tanstack/react-router");
+vi.mock("@/features/directory/MemberDirectory", async () => {
   const { directoryQuery } = await import("@/features/members/queries");
-  const Directory = () => {
+  const MemberDirectory = () => {
     const directory = useQuery(directoryQuery);
     return <><h1>The directory</h1><p>{directory.data?.map((m) => m.name).join(", ")}</p></>;
   };
-  return { Route: createFileRoute("/_authenticated/directory")({ component: Directory }) };
+  return { MemberDirectory };
 });
 vi.mock("@/routes/_authenticated/account", async () => {
   const { createFileRoute } = await import("@tanstack/react-router");
@@ -42,6 +42,7 @@ beforeEach(() => {
   Object.assign(world, { signedIn: true, admin: false });
   server.handle("sessionFn", () => (world.signedIn ? USER : null));
   server.handle("viewerFn", () => ({ signedIn: world.signedIn, member: world.signedIn, admin: world.signedIn && world.admin }));
+  server.handle("rosterFn", () => ({ members: [], leads: {} }));
   server.handle("directoryFn", () => {
     if (!world.signedIn) throw new Refusal("Sign in to see the directory.", 401, "UNAUTHORIZED");
     return [{ id: "u2", name: "Ann Example" }];
@@ -131,7 +132,7 @@ describe("offline", () => {
 });
 
 describe("a sign-out in another tab", () => {
-  it("clears this tab's whole cache, members-only and public alike, and the guard sends her to sign-in", async () => {
+  it("clears this tab's whole cache, members-only and public alike, and the directory becomes the visitor's", async () => {
     const app = await openApp("/directory");
     expect(await screen.findByText("Ann Example")).toBeTruthy();
     const cache = app.router.options.context.queryClient;
@@ -146,12 +147,15 @@ describe("a sign-out in another tab", () => {
     const otherTab = await import("@/app/auth-events");
     otherTab.emitAuthEvent("SIGNED_OUT");
 
-    await waitFor(() => expect(app.router.state.location.pathname).toBe("/auth"));
+    // /directory has a page for a visitor (owner's request, 2026-12-19), so she stays on the address.
+    expect(await screen.findByRole("heading", { level: 2, name: "The directory is for members" })).toBeTruthy();
     await settle();
+    expect(app.router.state.location.pathname).toBe("/directory");
     expect(screen.queryByText("Ann Example")).toBeNull();
-    for (const key of [["directory"], ["viewer"], ["feed"], ["cal", "admin", "events", {}], ["cal", "events", {}]]) {
+    for (const key of [["directory"], ["feed"], ["cal", "admin", "events", {}], ["cal", "events", {}]]) {
       expect(cache.getQueryData(key), key.join("/")).toBeUndefined();
     }
+    expect(cache.getQueryData(["viewer"])).toEqual({ signedIn: false, member: false, admin: false }); // the header asked again
     expect(server.count("sessionFn")).toBe(2); // asked again after the sign-out, not answered from the cache
   });
 });

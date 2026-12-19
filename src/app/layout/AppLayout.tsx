@@ -30,14 +30,13 @@ export function AppPage({ children, className, trail = true }: { children: React
   );
 }
 
-/** `members`: shown only to approved members and admins. */
-export type SiteLink = { label: string; to: "/constellations" | "/directory" | "/events" | "/leadership" | "/membership" | "/partnerships" | "/about" | "/faq" | "/fellowship" | "/contact"; members?: boolean };
+export type SiteLink = { label: string; to: "/constellations" | "/directory" | "/events" | "/leadership" | "/membership" | "/partnerships" | "/about" | "/faq" | "/fellowship" | "/contact" };
 
-// The canvas's visitor nav, in its order, but Directory is for members and admins (owner's decision, 2026-12-01). Hiding
-// the link is only words: the server decides who reads a member.
+// The canvas's visitor nav, in its order, the same for everyone (owner's request, 2026-12-19: the Directory link was
+// members' and admins' only). A link opens nothing by itself: the server decides who reads a member.
 const NAV: SiteLink[] = [
   { label: "Constellations", to: "/constellations" },
-  { label: "Directory", to: "/directory", members: true },
+  { label: "Directory", to: "/directory" },
   { label: "Events", to: "/events" },
   { label: "Leadership", to: "/leadership" },
   { label: "Membership", to: "/membership" },
@@ -121,10 +120,9 @@ function useCurrentLinkInView(ref: React.RefObject<HTMLElement | null>, links: s
   }, [ref, links]);
 }
 
-/** The site header, the canvas's `.twc-header` (Programme): the club lockup, then Constellations · Directory (members and
- *  admins only) · Events · Leadership · Membership · Partner, Log in and the small ink Join pill, all in Archivo as the Claude
- *  export sets them (owner's request, 2026-12-19). Sticky
- *  on every width (owner's decision, 2026-12-13); once the page's first section has scrolled under it, it shrinks: the
+/** The site header, the canvas's `.twc-header` (Programme): the club lockup, then Constellations · Directory · Events · Leadership ·
+ *  Membership · Partner, Log in and the small ink Join pill, all in Archivo as the Claude export sets them (owner's request,
+ *  2026-12-19). Sticky on every width (owner's decision, 2026-12-13); once the page's first section has scrolled under it, it shrinks: the
  *  three-star mark instead of the lockup, and above 1100px smaller links and pill (owner's request, 2026-11-30). At 1100px
  *  and below it is one row whose links scroll sideways (no menu button). */
 export function AppNav({ bare = false }: { bare?: boolean }) {
@@ -146,14 +144,13 @@ function SiteNav({ plain }: { plain: boolean }) {
   // A plain link marks the page itself; the router marks its own.
   const here = useLocation().pathname;
   const signedIn = viewer?.signedIn === true;
-  const member = viewer?.member === true || viewer?.admin === true;
   const ref = React.useRef<HTMLElement>(null);
   const compact = useCompactHeader(ref);
   // Once it has shrunk, growing back is a change to show; the header a page opens with is simply there (twc.css).
   const [moved, setMoved] = React.useState(false);
   if (compact && !moved) setMoved(true);
   const nav = React.useRef<HTMLElement>(null);
-  useCurrentLinkInView(nav, `${member} ${signedIn}`);
+  useCurrentLinkInView(nav, String(signedIn));
   return (
     <header ref={ref} className={cn("twc-header", compact && "twc-header--compact", moved && "twc-header--moved")}>
       {plain
@@ -161,7 +158,7 @@ function SiteNav({ plain }: { plain: boolean }) {
         : <Link to="/" activeOptions={{ exact: true }} className="twc-logo" aria-label="The Women’s Collective home"><Lockup /></Link>}
       {/* Tab leaves a link that is partly in view where it is, so the row brings it out from under the fade itself. */}
       <nav ref={nav} aria-label="Main" className="twc-nav" onFocus={(e) => { if (e.target.matches(":focus-visible")) showInRow(e.currentTarget, e.target); }}>
-        {NAV.filter((l) => !l.members || member).map((l) => (plain
+        {NAV.map((l) => (plain
           ? <NavAnchor key={l.to} href={l.to} aria-current={here === l.to ? "page" : undefined}>{l.label}</NavAnchor>
           : <NavLink key={l.to} to={l.to}>{l.label}</NavLink>))}
         {signedIn
