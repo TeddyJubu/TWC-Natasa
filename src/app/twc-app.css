@@ -198,10 +198,10 @@
 .air-waiting { margin-top: 16px; max-width: 52ch; font-size: 15px; line-height: 1.5; color: var(--bl-air-muted); }
 
 /* The rest of her profile (canvas .two-col: .grid of .blk, then .side), ProfileView.tsx: what she says on the left, her
-   standing on the right; one column on a phone. */
-.air-me { display: grid; gap: 28px; margin-top: 32px; }
-.air-me__main, .air-me__side { display: grid; align-content: start; gap: 28px; min-width: 0; }
-.air-me__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+   standing on the right; one column on a phone. Never `.air-me`: that is the header's account button, on every member page. */
+.air-mine { display: grid; gap: 28px; margin-top: 32px; }
+.air-mine__main, .air-mine__side { display: grid; align-content: start; gap: 28px; min-width: 0; }
+.air-mine__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
 .air-blk { min-width: 0; padding-top: 14px; border-top: 1px solid var(--bl-air-navy); }
 .air-blk h2 { margin-bottom: 8px; font: 400 24px/1.05 var(--font-serif); text-wrap: balance; }
 .air-blk p { max-width: 62ch; color: var(--bl-air-muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; text-wrap: pretty; }
@@ -219,18 +219,18 @@
 .air-recs li { display: flex; gap: 10px; }
 .air-recs figcaption { font: 500 10px/1.4 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; color: var(--bl-air-muted); }
 .air-recs blockquote { max-width: 62ch; font: italic 400 19px/1.25 var(--font-serif); overflow-wrap: anywhere; }
-.air-me__stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.air-me__stats .ui-stat { display: grid; gap: 4px; }
+.air-mine__stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.air-mine__stats .ui-stat { display: grid; gap: 4px; }
 /* The canvas's .field-c: cobalt with paper words for a Member, butter for Business. */
-.air-me__field { padding: var(--twc-space-30); }
-.air-me__field h2 { font: 400 34px/0.98 var(--font-serif); letter-spacing: -0.02em; }
-.air-me__field p { margin: 10px 0 16px; font-size: 14px; line-height: 1.5; }
-.air-me__card { width: min(480px, 100%); }
+.air-mine__field { padding: var(--twc-space-30); }
+.air-mine__field h2 { font: 400 34px/0.98 var(--font-serif); letter-spacing: -0.02em; }
+.air-mine__field p { margin: 10px 0 16px; font-size: 14px; line-height: 1.5; }
+.air-mine__card { width: min(480px, 100%); }
 .air-edit-h { margin-top: 64px; scroll-margin-top: 24px; }
 .air-edit-h i { font-style: italic; }
 @media (min-width: 1024px) {
-  .air-me { grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; margin-top: 40px; }
-  .air-me__main { gap: 24px; }
+  .air-mine { grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; margin-top: 40px; }
+  .air-mine__main { gap: 24px; }
 }
 
 /* Directory card: label/value cells on hairlines, three across from lg */

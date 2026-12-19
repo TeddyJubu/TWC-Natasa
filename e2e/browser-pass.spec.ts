@@ -249,6 +249,14 @@ test("a member page's foot (the Star dictionary and the footer) follows the cont
         };
       });
       const where = `${path} at ${width}px`;
+      // Her account button ends the header, level with the bell: another rule for its class once moved it (2026-12-19).
+      const top = await page.evaluate(() => {
+        const of = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+        const [header, bell, me] = [of(".air-top"), of(".air-bell"), of(".air-top .air-me")];
+        return { end: header.right - parseFloat(getComputedStyle(document.querySelector(".air-top")!).paddingRight) - me.right, level: (bell.top + bell.bottom) / 2 - (me.top + me.bottom) / 2 };
+      });
+      expect(Math.abs(top.end), `${where}: the account button ends the header`).toBeLessThanOrEqual(1);
+      expect(Math.abs(top.level), `${where}: the account button is level with the bell`).toBeLessThanOrEqual(1);
       // Within a pixel: scrollHeight is whole pixels, the boxes fractional.
       const near = (actual: number, expected: number, what: string) => expect(Math.abs(actual - expected), `${where}: ${what} (${actual} vs ${expected})`).toBeLessThanOrEqual(1);
       near(at.page, at.top + at.height, "the page ends with its foot");
