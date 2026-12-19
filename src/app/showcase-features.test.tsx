@@ -2,7 +2,7 @@
 // /components shows the member features that shipped with the Lexicon (SYE-80) from seeded demo data: each reads only
 // what the showcase seeded and sends nothing, so a click there never reaches the server.
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 
 const calls = vi.hoisted(() => [] as string[]);
@@ -23,6 +23,12 @@ import { Route } from "@/routes/components";
 const Page = Route.options.component as React.ComponentType;
 afterEach(() => { cleanup(); localStorage.clear(); calls.length = 0; });
 const section = (name: string) => within(document.getElementById(name)!);
+/** The one open dialog, by its attribute: a search by role through the whole page takes seconds on a busy machine. */
+const open = (role: "dialog" | "alertdialog") => {
+  const found = document.querySelectorAll<HTMLElement>(`[role="${role}"]`);
+  expect(found).toHaveLength(1);
+  return found[0]!;
+};
 
 it("shows each new member feature in its states, from seeded data, and sends nothing", async () => {
   renderWithQueries(<Page />);
@@ -56,13 +62,13 @@ it("shows each new member feature in its states, from seeded data, and sends not
 
   // Its own note's Delete asks first, in the page's one confirm dialog.
   fireEvent.click(guestbook.getByRole("button", { name: "Delete my note" }));
-  const ask = await screen.findByRole("alertdialog");
+  const ask = await waitFor(() => open("alertdialog"));
   expect(within(ask).getByText("Delete your note?")).toBeTruthy();
   fireEvent.click(within(ask).getByRole("button", { name: /Cancel|Keep/ }));
 
   fireEvent.click(section("Introduce me").getByRole("button", { name: "Introduce me" }));
-  await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
-  expect(within(screen.getByRole("dialog")).getByText(/Marisol Vega/)).toBeTruthy();
+  const introduce = await waitFor(() => open("dialog"));
+  expect(within(introduce).getByText(/Marisol Vega/)).toBeTruthy();
 
   await new Promise((r) => setTimeout(r, 50));
   expect(calls).toEqual([]);
@@ -70,11 +76,13 @@ it("shows each new member feature in its states, from seeded data, and sends not
 
 it("on a phone the workbench list opens as she searches, folds away from its button with the search kept, and after a jump", () => {
   renderWithQueries(<Page />);
-  const toggle = screen.getByRole("button", { name: /^Components/ });
-  const list = screen.getByRole("navigation", { name: "Components" });
+  // Read inside the workbench's own column: a search by role through the whole page takes seconds on a busy machine.
+  const list = document.querySelector<HTMLElement>('nav[aria-label="Components"]')!;
+  const workbench = within(list.parentElement!);
+  const toggle = workbench.getByRole("button", { name: /^Components/ });
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(list.className).toContain("max-md:hidden");
-  fireEvent.change(screen.getByRole("textbox", { name: "Search components" }), { target: { value: "Guestbook" } });
+  fireEvent.change(workbench.getByRole("textbox", { name: "Search components" }), { target: { value: "Guestbook" } });
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
   expect(list.className).not.toContain("max-md:hidden");
   fireEvent.click(toggle); // closed, and the search still filters the page

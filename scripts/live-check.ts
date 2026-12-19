@@ -228,6 +228,8 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
     await page.getByRole("alertdialog").getByRole("button", { name: "Remove listing" }).click();
     await row.waitFor({ state: "detached" });
   };
+  /** Waits until the card has stopped turning (0.6 s): mid-turn a click lands beside the button it aims at, and the card stays as it is. */
+  const settled = (c: Locator) => c.evaluate(async (el) => { await Promise.allSettled((el.querySelector(".lex-inner")?.getAnimations() ?? []).map((a) => a.finished)); });
   /** Turns the card over and back; `shows` is text its back must carry. */
   const turn = async (scope: Locator, shows: string[] = []) => {
     const c = card(scope);
@@ -236,11 +238,13 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
     check(await c.getAttribute("data-flipped") === null, `${who}'s card opens turned over`);
     await c.getByRole("button", { name: `Read ${first}’s lexicon` }).click();
     await page.waitForFunction((el) => el?.hasAttribute("data-flipped"), await c.elementHandle());
+    await settled(c);
     check(await c.locator(".lex-front").getAttribute("inert") !== null, "The front stays live while the back shows");
     const back = ((await c.locator(".lex-back").textContent()) ?? "").replace(/\s+/g, " ");
     for (const s of shows) check(back.includes(s), `${who}'s card back doesn't show “${s}”`);
     await c.getByRole("button", { name: `Turn ${first}’s card back` }).click();
     await page.waitForFunction((el) => !el?.hasAttribute("data-flipped"), await c.elementHandle());
+    await settled(c);
     return who;
   };
   let profilePath = "";

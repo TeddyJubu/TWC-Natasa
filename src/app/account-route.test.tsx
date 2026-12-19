@@ -114,11 +114,13 @@ function renderAccount(
 }
 
 const button = (name: RegExp | string) => screen.getByRole("button", { name }) as HTMLButtonElement;
-const save = () => button(/save changes/i);
+/** The profile's save bar; its buttons are read inside it, since a search by role through the whole page takes most of a second on a busy machine. */
+const saveBar = () => within(document.getElementById("account-profile")!.closest(".ui-savebar-strip") as HTMLElement);
+const save = () => saveBar().getByRole("button", { name: /save changes/i }) as HTMLButtonElement;
 /** The save bar holds no buttons until something changed. */
-const noSave = () => screen.queryByRole("button", { name: /save changes/i }) === null;
+const noSave = () => saveBar().queryByRole("button", { name: /save changes/i }) === null;
 /** The save bar's own words (other parts of the page have theirs: a loading line, a field's counter, "Password changed"). */
-const status = () => within(document.getElementById("account-profile")!.closest(".ui-savebar-strip") as HTMLElement).getByRole("status").textContent;
+const status = () => saveBar().getByRole("status").textContent;
 const editDirectoryCard = () => fireEvent.click(button("Edit directory card"));
 
 describe("/account", () => {
@@ -332,14 +334,16 @@ describe("/account", () => {
     it("an answer given beside her star is the one the cards keep, over an older edit still waiting there", async () => {
       renderAccount({ role_title: "" });
       editDirectoryCard();
-      fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "An old thought" } });
+      const role = screen.getByLabelText<HTMLInputElement>(/^role/i); // found once: the wait below would search the whole page at every redraw
+      fireEvent.change(role, { target: { value: "An old thought" } });
       fireEvent.change(screen.getByLabelText(/^specialty/i), { target: { value: "Bread" } });
-      const star = within((await screen.findByRole("button", { name: "Skip for now" })).closest("section")!);
+      const star = within((await screen.findByText("Skip for now", { selector: "button" })).closest("section")!);
       fireEvent.click(star.getByRole("button", { name: "Skip for now" })); // her headshot
       fireEvent.change(star.getByLabelText(/^your profession/i), { target: { value: "Baker" } });
       fake.results = [{ ...base, role_title: "Baker" }];
       fireEvent.submit(star.getByLabelText(/^your profession/i).closest("form")!);
-      await waitFor(() => expect((screen.getByLabelText(/^role/i) as HTMLInputElement).value).toBe("Baker"));
+      await waitFor(() => expect(role.value).toBe("Baker"));
+      expect(role.isConnected).toBe(true);
       fake.results = [{ ...base, role_title: "Baker", specialty: "Bread" }];
       fireEvent.click(save());
       await waitFor(() => expect(fake.calls.filter(([c]) => c === "saveProfileFn").map(([, v]) => v)).toEqual([{ role_title: "Baker" }, { specialty: "Bread" }]));
