@@ -5,6 +5,7 @@ import { cn } from "@/index";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { rosterQuery, type Roster } from "@/features/roster/queries";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
+import { StarDictionary } from "@/app/canvas/StarDictionary";
 import founderPortrait from "@/assets/photography/home/natasa-founder.webp";
 import { ButtonLink, FilterPills, Img } from "@/ui";
 
@@ -26,8 +27,9 @@ export const Route = createFileRoute("/leadership")({
   component: LeadershipPage,
 });
 
-/** `held`: taken by someone who hasn't agreed to be named publicly. `photo`: the founder's own portrait, only beside her name. */
-type Seat = { name?: string; role: string; note?: string; held?: boolean; photo?: string };
+/** `held`: taken by someone who hasn't agreed to be named publicly. `waiting`: the roster hasn't answered yet, so no word
+ *  on who holds it. `photo`: the founder's own portrait, only beside her name. */
+type Seat = { name?: string; role: string; note?: string; held?: boolean; waiting?: boolean; photo?: string };
 type Group = { title: string; note?: string; people: Seat[] };
 const OPEN = (role: string): Seat => ({ role });
 
@@ -47,7 +49,7 @@ function groups(roster: Roster | undefined): Record<string, Group> {
     return fallback ? { name: fallback, role } : OPEN(role);
   };
   return {
-    founder: { title: "Founder", people: roster && !founders.length ? [{ role: "Founder & CEO", held: true }]
+    founder: { title: "Founder", people: !founders.length ? [{ role: "Founder & CEO", ...(roster ? { held: true } : { waiting: true }) }]
       : founders.map((f) => ({ name: f.name, role: "Founder & CEO", photo: founderPortrait, note: CONSTELLATIONS.find((c) => c.short === f.constellation)?.name })) },
     council: { title: "Advisory Council", note: "Five to seven experienced women who advise the founder on programs, partners and growth. They give advice; the founder decides. One-year term.",
       people: [OPEN("Council Chair"), OPEN("Council member"), OPEN("Council member"), OPEN("Council member")] },
@@ -67,7 +69,8 @@ const FIELDS = ["bg-sb-tomato", "bg-sb-sky", "bg-sb-blush", "bg-sb-butter", "bg-
 const fieldOf = (n: string) => FIELDS[[...n].reduce((a, c) => a + c.charCodeAt(0), 0) % FIELDS.length];
 const initials = (n: string) => n.split(" ").map((w) => w[0]).join("").slice(0, 2);
 
-/** The design canvas's leadership page: the page head, then one team at a time, picked from "Meet the team". */
+/** The Claude export's leadership page (owner's request, 2026-12-19): the page head, one team at a time, picked from
+ *  "Meet the team", then the Star dictionary. */
 function LeadershipPage() {
   const roster = useQuery(rosterQuery).data;
   const all = groups(roster);
@@ -105,24 +108,25 @@ function LeadershipPage() {
               {g.note && <p className="twc-lede mt-2">{g.note}</p>}
               <div className="twc-ports">
                 {g.people.map((p, i) => {
-                  const open = !p.held && (!p.name || p.name.startsWith("Ambassador "));
+                  const open = !p.held && !p.waiting && (!p.name || p.name.startsWith("Ambassador "));
                   return (
                     <figure key={`${p.role}-${i}`} className="twc-port">
-                      <div className={cn("twc-port__ph", p.photo && "overflow-hidden", open || !p.name ? "bg-sb-cream" : fieldOf(p.name))} aria-hidden="true">{p.photo ? <Img src={p.photo} alt="" className="size-full object-cover" fallback={initials(p.name!)} /> : open ? "+" : p.name ? initials(p.name) : "✦"}</div>
+                      <div className={cn("twc-port__ph", p.photo && "overflow-hidden", open || !p.name ? "bg-sb-cream" : fieldOf(p.name))} aria-hidden="true">{p.photo ? <Img src={p.photo} alt="" className="size-full object-cover" fallback={initials(p.name!)} /> : open ? "+" : p.name ? initials(p.name) : p.held && "✦"}</div>
                       <figcaption className="twc-port__cap">{p.role}{p.note && ` · ${p.note}`}</figcaption>
-                      <h3>{p.name ?? (p.held ? "Name kept private" : "Open seat")}</h3>
-                      {open && <ButtonLink to="/contact" search={{ seat: `${p.role}, ${g.title}` }} variant="outline" size="caps" className="mt-2.5 self-start">Apply for this seat</ButtonLink>}
+                      {p.waiting ? <div className="twc-port__wait" /> : <h3>{p.name ?? (p.held ? "Name kept private" : "Open seat")}</h3>}
+                      {open && <div className="twc-port__act"><ButtonLink to="/contact" search={{ seat: `${p.role}, ${g.title}` }} variant="outline" size="caps">Apply for this seat</ButtonLink></div>}
                     </figure>
                   );
                 })}
               </div>
             </div>
             <nav aria-label="Meet the team">
-              <span className="twc-eyebrow">Meet the team</span>
+              <span className="twc-eyebrow text-sb-ink!">Meet the team</span>
               <FilterPills label="Teams" look="list" className="mt-2.5" value={key} onChange={pick} options={Object.entries(all).map(([value, team]) => ({ value, label: team.title }))} />
             </nav>
           </div>
         </section>
+        <StarDictionary />
       </main>
       <AppFooter />
     </AppPage>
