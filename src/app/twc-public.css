@@ -46,6 +46,7 @@
 
 /* ---- Leadership (the Claude export's leadership(): .port, .leadnav): one team's portraits beside the team list ---- */
 .twc-lead { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: var(--twc-space-40); align-items: start; }
+.twc-lead .ui-load-error { margin-top: var(--twc-space-28); } /* where the portraits would start */
 .twc-ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--twc-space-24); margin-top: var(--twc-space-28); }
 .twc-port { display: flex; flex-direction: column; margin: 0; }
 .twc-port__ph { display: grid; place-items: center; aspect-ratio: 4 / 5; color: var(--color-sb-ink); font: 400 64px var(--font-serif); }
