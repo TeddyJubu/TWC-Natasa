@@ -190,6 +190,32 @@ describe("email.received runs", () => {
     expect(runsOf(aid)).toHaveLength(1);
   });
 
+  it("never takes a message the sync hands over twice for their reply", () => {
+    const two: Graph = { nodes: [trigger, reply("r1", "one"), waitReply("w1", 7), reply("r2", "two"), waitReply("w2", 7), reply("r3", "three")],
+      edges: [edge("t", "r1"), edge("r1", "w1"), edge("w1", "r2"), edge("r2", "w2"), edge("w2", "r3")] } as unknown as Graph;
+    const aid = make(two);
+    const first = mail("m1", "t1", T0, "teddy@example.test");
+    inboundMail(db, first, true, T0);
+    advanceRuns(db, T0);
+    expect(inboundMail(db, first, true, T0 + 60_000)).toEqual({ resumed: 0, started: 0 });
+    const second = mail("m2", "t1", T0 + DAY, "teddy@example.test", { refs: "<m1@x.test>" });
+    expect(inboundMail(db, second, false, T0 + DAY)).toEqual({ resumed: 1, started: 0 });
+    advanceRuns(db, T0 + DAY);
+    for (const again of [first, second]) expect(inboundMail(db, again, false, T0 + DAY + 60_000)).toEqual({ resumed: 0, started: 0 });
+    expect(runsOf(aid)[0]).toMatchObject({ status: "waiting", node_id: "w2" });
+    expect(mails().map((m) => m.body)).toEqual(["one\n", "two\n"]);
+  });
+
+  it("starts nothing for a reply whose conversation isn't held here, nor for the club's own mail with another Reply-To", () => {
+    const aid = make({ nodes: [trigger, reply("r1", "Thanks")], edges: [edge("t", "r1")] } as unknown as Graph);
+    const away = mail("m1", "t-away", T0, "teddy@example.test", { subject: "Automatic reply: Re: Hello", refs: "<m0@x.test>" });
+    expect(inboundMail(db, away, true, T0)).toEqual({ resumed: 0, started: 0 });
+    for (const [name, value] of Object.entries(GMAIL_ENV)) vi.stubEnv(name, value);
+    const ours = { ...mail("m2", "t2", T0, "info@thewomenscollective.club"), reply_to: "teddy@example.test" };
+    expect(inboundMail(db, ours, true, T0)).toEqual({ resumed: 0, started: 0 });
+    expect(runsOf(aid)).toEqual([]);
+  });
+
   it("stops a waiting email run, writing its audit row on the run (never an address)", () => {
     const aid = make(THANKS);
     inboundMail(db, mail("m1", "t1", T0, "teddy@example.test"), true, T0);
