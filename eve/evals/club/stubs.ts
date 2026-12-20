@@ -22,7 +22,7 @@ const CATALOG = {
     op("get_badge_rules", "read", "members", "Show how each badge is earned", "{}"),
     op("list_stars_of_the_month", "read", "members", "List the Stars of the Month", "{}"),
     op("list_weekly_questions", "read", "members", "List the weekly Lexicon questions and how many answered", "{}"),
-    op("list_admin_activity", "read", "people", "List the admin activity log, newest first", "{ query?: string, pages?: 1-10 }"),
+    op("list_admin_activity", "read", "people", "List the admin activity log, newest first", "{ query?: string, pages?: 1-20 }"),
   ],
 };
 
