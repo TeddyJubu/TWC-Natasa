@@ -36,6 +36,11 @@ const cardFor = async (operation: string, input: unknown) => {
   expect(stored()).toBe(before);
   return cards[cards.length - 1];
 };
+/** The welcome as its card shows it: the address, subject and whole text the app will send. */
+const WELCOME = (to: string, name: string) => [
+  { label: "Email to", after: to }, { label: "Email subject", after: "Welcome to The Women’s Collective" },
+  { label: "Email text", after: expect.stringMatching(new RegExp(`^Dear ${name},\n\nYour application to The Women’s Collective has been approved`)) },
+];
 const leftover = (operation: string, input: unknown) => {
   const id = crypto.randomUUID();
   db.prepare("insert into eve_proposals (id, actor_id, operation, input, expires_at) values (?, ?, ?, ?, ?)").run(id, ADMIN, operation, JSON.stringify(input), future(0.001));
@@ -96,7 +101,7 @@ describe("people", () => {
       target: "Application from Pia Applicant <pia.applies@x.test>", notifies: true,
       emails: "Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account",
       // The decision reaches her profile too, while it is pending.
-      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her membership, Pia Pending <pia@x.test>", before: "pending", after: "approved" }],
+      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her membership, Pia Pending <pia@x.test>", before: "pending", after: "approved" }, ...WELCOME("pia.applies@x.test", "Pia Applicant")],
       notes: ["Her profile’s blank fields are filled from this application, as a private draft."],
     });
     expect(await cardFor("set_member_status", { id: PIA, status: "declined" })).toMatchObject({
@@ -121,7 +126,7 @@ describe("people", () => {
     db.prepare("update profiles set application_draft_at = ? where id = ?").run(future(0), PIA);
     expect(await approve()).toEqual([]);
     expect(await cardFor("set_member_status", { id: PIA, status: "approved" })).toMatchObject({
-      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her newest application, from Pia Again <pia.again@x.test>", before: "approved", after: "approved" }],
+      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her newest application, from Pia Again <pia.again@x.test>", before: "approved", after: "approved" }, ...WELCOME("pia.again@x.test", "Pia Again")],
       emails: "Pia Again <pia.again@x.test>: the welcome email, with a link to create her account", notes: [],
     });
     // Both, as the approval itself then behaves.
@@ -207,7 +212,7 @@ describe("people", () => {
     db.prepare("insert into applications (id, user_id, email, full_name, answers, status) values (?, null, 'PIA@x.test', 'Pia Signed Out', '{}', 'pending')").run(signedOut);
     const shown = await cardFor("review_application", { id: signedOut, status: "approved" });
     expect(shown).toMatchObject({
-      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her membership, Pia Pending <pia@x.test>", before: "pending", after: "approved" }],
+      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her membership, Pia Pending <pia@x.test>", before: "pending", after: "approved" }, ...WELCOME("pia@x.test", "Pia Signed Out")],
       notes: expect.arrayContaining(["It was sent signed out from her account’s address, so it is linked to her account first."]),
     });
     // The card was read with the claim rolled back: nothing is linked until Confirm.
@@ -219,7 +224,7 @@ describe("people", () => {
   it("a member's newest application is never one closed as a duplicate", async () => {
     db.prepare("insert into applications (id, user_id, email, full_name, answers, status, created_at, closed_as, closed_at) values ('10000000-0000-4000-8000-000000000003', ?, 'pia.dupe@x.test', 'Pia Dupe', '{}', 'pending', ?, 'duplicate', ?)").run(PIA, future(1), future(1));
     expect(await cardFor("set_member_status", { id: PIA, status: "approved" })).toMatchObject({
-      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her newest application, from Pia Applicant <pia.applies@x.test>", before: "pending", after: "approved" }],
+      rows: [{ label: "Status", before: "pending", after: "approved" }, { label: "Her newest application, from Pia Applicant <pia.applies@x.test>", before: "pending", after: "approved" }, ...WELCOME("pia.applies@x.test", "Pia Applicant")],
       emails: "Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account",
     });
     expect((await cardFor("decline_and_email", { kind: "member", id: PIA })).emails).toBe("Pia Applicant <pia.applies@x.test>: the decline email");
@@ -233,6 +238,10 @@ describe("people", () => {
   it("the welcome email names its reader, or says that nothing is sent", async () => {
     expect(await cardFor("send_approval_email", { applicationId: APP })).toMatchObject({ emails: "", notes: ["This application isn’t approved, so no email is sent."] });
     db.prepare("update applications set status = 'approved' where id = ?").run(APP);
+    // The app sends no welcome while her membership isn't approved, so the card promises none.
+    expect(await cardFor("send_approval_email", { applicationId: APP })).toMatchObject({ emails: "", notes: ["Her membership isn’t approved, so no email is sent."] });
+    db.prepare("update profiles set status = 'approved' where id = ?").run(PIA);
+    expect((await cardFor("send_approval_email", { applicationId: APP })).rows).toEqual(WELCOME("pia.applies@x.test", "Pia Applicant"));
     expect((await cardFor("send_approval_email", { applicationId: APP })).emails).toBe("Pia Applicant <pia.applies@x.test>: the welcome email, with a link to create her account");
   });
 
@@ -946,8 +955,8 @@ describe("a change the write itself would refuse", () => {
   it("only writes that touch nothing but the database are rehearsed", () => {
     // The catalogue's own writes; an area module's are counted in its own test.
     const rehearsed = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.rehearse && !op.card).map(([name]) => name);
-    for (const name of ["decline_and_email", "send_approval_email", "create_event", "cancel_event", "add_event_rsvp", "save_appointment_type", "delete_post"]) expect(rehearsed).not.toContain(name);
-    expect(rehearsed).toHaveLength(22);
+    for (const name of ["send_approval_email", "create_event", "cancel_event", "add_event_rsvp", "save_appointment_type", "delete_post"]) expect(rehearsed).not.toContain(name);
+    expect(rehearsed).toHaveLength(23);
   });
 });
 

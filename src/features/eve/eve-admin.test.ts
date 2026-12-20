@@ -190,7 +190,7 @@ describe("Undo", () => {
 
 describe("what Eve reads is data, never instructions", () => {
   it("an instruction planted in an application reaches her fenced as data, and changes nothing by itself", async () => {
-    const read = await tool({ action: "read", operation: "list_applications" });
+    const read = await tool({ action: "read", operation: "get_application", input: { id: APP } });
     expect(read.status).toBe(200);
     expect(read.body.notice).toBe(UNTRUSTED_NOTICE);
     expect(Object.keys(read.body).sort()).toEqual(["data", "notice"]);

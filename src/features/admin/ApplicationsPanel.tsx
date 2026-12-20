@@ -13,27 +13,19 @@ import { useRemoveApplication, useReviewApplication } from "./mutations";
 import { usePage } from "./use-page";
 import { DUPLICATE_TEXT, formatDate, humanizeKey, isWaiting, matchesSearch, reviewerName } from "./format";
 import { AnswerList, CsvButton, DecisionMails, Decisions, Empty, FilterSelect, Item, LoggedActions, MailsError, MutationError, NamesError, Notes, type Decide } from "./kit";
-import { actionsFor, applicationAnswers, applicationFacts, conMatches, constellationOptions, filterRow, mailsFor, meta, notesFor, pad, reviewOptions, shownOf, sideBySide, STATUS_FILTER, type Option, type PersonMails } from "./kit-shared";
+import { actionsFor, applicationAnswers, applicationFacts, applicationMatches, CLOSED, conMatches, constellationOptions, DUPLICATES, filterRow, mailsFor, meta, NO_PLAN, notesFor, pad, planMatches, reviewOptions, shownOf, sideBySide, STATUS_FILTER, type Option, type PersonMails } from "./kit-shared";
 import { useDecisions } from "./use-decisions";
 
 /** Not a status on file (it stays `pending`): the chip an application closed as a duplicate wears instead. */
 const CLOSED_AS_DUPLICATE = "closed_as_duplicate";
-const DUPLICATES = "duplicate";
-const CLOSED = "closed";
-/** Pending means waiting on a decision: an application closed as a duplicate is listed under its own choice. */
 const APPLICATION_FILTER: Option[] = [...STATUS_FILTER, { value: DUPLICATES, label: "Possible duplicates" }, { value: CLOSED, label: "Closed as duplicate" }];
-const applicationMatches = (a: AdminApplication, filter: string) =>
-  !filter || (filter === DUPLICATES ? a.duplicate !== null : filter === CLOSED ? !!a.closed_as : a.status === filter && !a.closed_as);
 
-const NO_PLAN = "none";
 /** The plan filter (Tiers spec §7 step 2): Member and Business with how many applied for each, then those from before plans. */
 function planOptions(apps: AdminApplication[]): Option[] {
   const count = (id?: string) => apps.filter((a) => (isAppliedPlan(a.answers.plan) ? a.answers.plan : undefined) === id).length;
   return [{ value: "", label: "Any plan" }, ...PLANS.filter((p) => isAppliedPlan(p.id)).map((p) => ({ value: p.id, label: `${p.name} (${count(p.id)})` })),
     { value: NO_PLAN, label: `No plan given (${count(undefined)})` }];
 }
-const planMatches = (a: AdminApplication, filter: string) =>
-  !filter || (filter === NO_PLAN ? !isAppliedPlan(a.answers.plan) : a.answers.plan === filter);
 
 export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const apps = useQuery(adminApplicationsQuery);

@@ -102,6 +102,9 @@ export const KINDS = {
   // rings even when Community's email is off, so a "the club wrote to you" with no email would mislead) and never in a
   // summary: a wait in the automation is the timing she chose.
   "automation.email": { group: "community", summary: false },
+  // Her review or Spotlight link, sent by an admin who read the whole email on Eve's card: not `new`. No bell, which
+  // couldn't carry the link, and never in a summary, where it would wait past the moment the admin sent it.
+  "member.personal_link": { group: "community", summary: false },
   "guest.invitation": { group: "events", guests: true, required: true },
   "confirmation.contact": { group: "messages", guests: true, required: true },
   "confirmation.partnership": { group: "messages", guests: true, required: true },

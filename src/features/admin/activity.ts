@@ -88,6 +88,7 @@ function auditSentence(row: AuditRow, names: Names): string {
       const badge = isAwardedBadge(d.badge) ? `the ${BADGES[d.badge].label} badge` : "a badge";
       return d.awarded === true ? `gave ${person(subject)} ${badge}` : `took ${badge} from ${person(subject)}`;
     }
+    case "member.link_emailed": return `emailed ${person(subject)} a personal ${d.purpose === "spotlight" ? "Spotlight" : "review"} link`;
     case "member.removed": return `removed ${names(subject) ?? "a member"} for good`;
     case "member.photo_set": return d.replaced === true ? `replaced ${whose(subject)} photo` : `added a photo for ${person(subject)}`;
     case "member.photo_removed": return `removed ${whose(subject)} photo`;

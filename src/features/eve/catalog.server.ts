@@ -9,7 +9,7 @@ import { adminFormCopy, saveFormCopy } from "@/features/form-copy/copy.server";
 import { COPY_FIELDS, type CopyForm } from "@/features/form-copy/manifest";
 import { adminFormsState, setMembershipFormOpen } from "@/features/forms-state/forms-state.server";
 import { adminFormResponses, deleteAdminForm, saveAdminForm, setFormOpen } from "@/features/forms/forms.server";
-import { adminReviews, markReviewDone, mintReviewLink, reviewLinkStates, revokeReviewLink } from "@/features/member-links/member-links.server";
+import { adminReviews, markReviewDone, mintReviewLink, revokeReviewLink } from "@/features/member-links/member-links.server";
 import { adminSpotlights } from "@/features/member-links/spotlight.server";
 import { declineAndEmail, type DeclineEmailResult } from "@/features/admin/decline-email.server";
 import { approveAndWelcome, type ApproveAndWelcomeResult } from "@/features/admin/approve-welcome.server";
@@ -190,9 +190,7 @@ function resent(name: string, result: ApprovalEmailResult): Outcome {
 
 const OPERATIONS: Record<string, EveOperation> = {
   // People
-  list_members: read("people", "List members", "{}", (c) => admin.adminMembers(c)),
   list_imported_members: read("people", "List imported members who have not signed up", "{}", (c) => admin.adminImportedMembers(c)),
-  list_applications: read("people", "List applications", "{}", (c) => admin.adminApplications(c)),
   list_notes: read("people", "List private admin notes", "{}", (c) => admin.adminNotes(c)),
   list_logged_actions: read("people", "List logged actions (calls, meetings, headshots)", "{}", (c) => admin.adminLoggedActions(c)),
   // Admin activity (SYE-68): the decisions and logged actions and every audit_log row, as /admin's Activity shows them.
@@ -200,7 +198,6 @@ const OPERATIONS: Record<string, EveOperation> = {
   list_newsletter_subscribers: read("people", "List newsletter subscribers", "{}", (c) => admin.adminNewsletterSubscribers(c)),
   list_member_reviews: read("people", "List member review answers", "{}", (c) => adminReviews(c)),
   list_spotlight_answers: read("people", "List Spotlight answers", "{}", (c) => adminSpotlights(c)),
-  list_personal_link_states: read("people", "Show which members have active personal links", `{ purpose?: "review" | "spotlight" }`, (c, i) => reviewLinkStates(c, i)),
   // Approving is the page's own command (M-4): the approval and the welcome email in one call, so only the owner's pause (welcomeEmailPaused) skips it.
   review_application: write("people", "Set an application's status", `{ id, status: ${STATUS} } (approving sends the welcome email, unless the owner has it paused: the card and the outcome say)`,
     (c, i) => decide(c, "application", i), { notifies: true, outcome: (c, i, result) => decided(c, "application", i, result) }),
@@ -231,7 +228,7 @@ const OPERATIONS: Record<string, EveOperation> = {
 
   // Membership: plans, standing and what each tier gives (plans.ts, entitlements.ts, standing.server.ts)
   get_plans: read("membership", "Show the membership plans, prices and what each tier includes", "{}", (c) => plans(c)),
-  get_member_standing: read("membership", "Show one member's tier, cohort, nonprofit check and what her tier gives her", `{ id }`, (c, i) => memberStanding(c, i)),
+  get_member_standing: read("membership", "Show one member's tier, cohort, nonprofit check and what her tier gives her", `{ id }: standing (tier, tierSource, cohort, nonprofitVerifiedAt, confirmed, syncPending, registeredBy2026, subscription, price, trial), entitlements and articlesThisMonth`, (c, i) => memberStanding(c, i)),
 
   // Member pages (the Lexicon, its tabs, badges, articles)
   get_member_profile: read("members", "Read a member's Lexicon profile page", `{ id }`, onPage(lexiconProfile)),
