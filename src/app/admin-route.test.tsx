@@ -44,6 +44,7 @@ const SectionPage = SectionRoute.options.component as React.ComponentType;
 /** One section's page at /admin/<section>. */
 const sectionPage = (section: AdminSection) => {
   vi.spyOn(SectionRoute, "useParams").mockReturnValue({ section } as never);
+  vi.spyOn(SectionRoute, "useSearch").mockReturnValue({});
   return SectionPage;
 };
 /**

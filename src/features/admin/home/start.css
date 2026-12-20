@@ -1,5 +1,33 @@
-/* Start (Start.tsx): the day, the finder and the Add menu. */
+/* Start (Start.tsx, start-finder.tsx): the day, the finder and the Add menu. */
 @layer components {
-.ahs-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
-.ahs-day { font-size: 16px; line-height: 1.45; color: var(--color-ink); }
+.ahs-top { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; }
+.ahs-day { flex: 999 1 340px; min-width: 0; min-height: 28px; font-size: 15px; line-height: 28px; color: var(--color-ink); overflow-wrap: anywhere; text-wrap: pretty; }
+.ahs-day__date { margin-right: 8px; font: 400 24px/28px var(--font-serif); letter-spacing: -0.01em; }
+.ahs-day__event { font-weight: 600; text-decoration: underline; text-decoration-color: var(--color-app-line); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+/* On a line of their own, the two fill it. The finder's button has a field's shape and words; its keys only where there is a keyboard to press them. */
+.ahs-tools { display: flex; flex: 1 1 420px; gap: 10px; min-width: 0; }
+.ahs-finder { flex: 1; min-width: 0; }
+.ahs-finder:not(:hover) .ahs-finder__words, .ahs-finder:not(:hover) .ahs-finder__keys { color: var(--color-app-muted); }
+.ahs-finder__words { flex: 1; min-width: 0; overflow: hidden; font-weight: 400; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.ahs-finder__keys { font: 400 12px/1 var(--font-plex); }
+@media (max-width: 640px) { .ahs-day__date { display: block; } }
+@media (max-width: 640px), (hover: none), (pointer: coarse) { .ahs-finder__keys { display: none; } }
+
+/* The finder: one height whatever it holds, so the sheet stays still as she types; only what it found scrolls. */
+.ahs-find { display: flex; flex-direction: column; height: min(484px, calc(var(--visual-viewport-height, 100dvh) - 152px)); min-height: 180px; padding-top: 4px; }
+.ahs-find__found { flex: 1; min-height: 0; margin: 16px calc(-1 * var(--dialog-pad)) calc(-1 * var(--dialog-pad)); padding: 0 var(--dialog-pad) var(--dialog-pad); overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--color-app-rule); }
+.ahs-find__group { display: grid; grid-template-columns: 96px minmax(0, 1fr); padding-block: 10px; }
+.ahs-find__group + .ahs-find__group { border-top: 1px solid var(--color-ink); }
+.ahs-find__label { grid-column: 1; padding-top: 12px; font-size: 13px; line-height: 20px; color: var(--color-app-muted); }
+.ahs-find__row { grid-column: 2; justify-content: space-between; gap: 2px 20px; padding: 8px 12px; font-size: 15px; scroll-margin-block: 12px; }
+.ahs-find__row > span { min-width: 0; overflow-wrap: anywhere; }
+.ahs-find__row > small { flex: 0 1 auto; max-width: 60%; font-size: 13px; font-weight: 400; color: var(--color-app-muted); text-align: right; overflow-wrap: anywhere; }
+.ahs-find__none { padding-block: 24px; font-size: 15px; color: var(--color-app-muted); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .ahs-find__group { display: block; }
+  .ahs-find__label { padding-top: 4px; }
+  .ahs-find__row { flex-wrap: wrap; margin-inline: -12px; width: calc(100% + 24px); }
+  .ahs-find__row > small { flex-basis: 100%; max-width: none; text-align: left; }
+}
 }

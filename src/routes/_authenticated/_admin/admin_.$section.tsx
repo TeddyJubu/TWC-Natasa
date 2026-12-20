@@ -44,8 +44,12 @@ const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ 
   activity: { intro: "Everything admins and the site have recorded, newest first: decisions, notes, tiers, cohorts, removals and more. It can’t be edited.", Panel: ActivityPanel, search: true, hint: "A name or anything the line says" },
 };
 
+/** `?q=` opens a section with its search filled in (Home's finder); one without a search box ignores it. */
+type Search = { q?: string };
+
 // `admin_` un-nests it from /admin's page while keeping the `_admin` guard; /admin/forms is a static route, so it wins.
 export const Route = createFileRoute("/_authenticated/_admin/admin_/$section")({
+  validateSearch: (raw: Record<string, unknown>): Search => ({ q: typeof raw.q === "string" && raw.q.trim() && raw.q.length <= 200 ? raw.q : undefined }),
   beforeLoad: async ({ params, context }) => {
     if (!isAdminSection(params.section)) throw notFound();
     // Mail exists only while admin Mail (Gmail) is set up (the counts say so); off, its address is a 404 like any other.
@@ -67,9 +71,11 @@ function SectionPage() {
   const { user } = Route.useRouteContext();
   const section = Route.useParams().section as AdminSection;
   const { intro, Panel, search, hint, wide } = PAGES[section];
-  const [query, setQuery] = React.useState("");
-  // The router keeps this page mounted from one section to the next: start each one with an empty search.
-  React.useEffect(() => { setQuery(""); }, [section]);
+  const { q } = Route.useSearch();
+  const start = search && q ? q : "";
+  const [query, setQuery] = React.useState(start);
+  // The router keeps this page mounted from one section to the next: start each one with its address's search, or none.
+  React.useEffect(() => { setQuery(start); }, [section, start]);
   return (
     <AppPage trail={false}>
       <AppShell page={`/admin/${section}`} who={{ name: user.name || user.email }}>

@@ -1,3 +1,36 @@
 /* Running on its own (Running.tsx), Lately (Lately.tsx) and Everything (Everything.tsx). */
 @layer components {
+/* Running: a checklist. All well is ink on the ground; only a fault has colour. */
+.ahf-run { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 12px; padding: 13px 0; border-top: 1px solid var(--color-app-line); font-size: 15px; line-height: 22px; color: var(--color-app-muted); }
+.ahf-run > svg { width: 18px; height: 18px; margin-top: 2px; }
+.ahf-run b { font-weight: 600; color: var(--color-ink); }
+.ahf-run p { font-variant-numeric: lining-nums tabular-nums; overflow-wrap: anywhere; text-wrap: pretty; }
+.ahf-run[data-wrong] > svg, .ahf-run[data-wrong] b { color: var(--color-sb-danger); }
+.ahf-run__wrong { margin-top: 4px; font-size: 14px; color: var(--color-ink); }
+.ahf-run__wrong a { white-space: nowrap; }
+@media (max-width: 640px) { .ahf-run__wrong a { display: flex; align-items: center; width: fit-content; min-height: 44px; } }
+
+/* Lately: small type, no rules, so it reads after everything beside it. */
+.ahf-log { display: grid; gap: 14px; }
+.ahf-log li { font-size: 14px; line-height: 20px; color: var(--color-ink); overflow-wrap: anywhere; }
+.ahf-log__by { font-size: 13px; line-height: 18px; color: var(--color-app-muted); }
+
+/* Everything: a book's index. Each entry is one line, its name led to its figure. */
+.ahf-index { display: grid; gap: 36px 40px; }
+.ahf-area h3 { padding-bottom: 8px; border-bottom: 1px solid var(--color-ink); font: 400 24px/1.1 var(--font-serif); letter-spacing: -0.01em; color: var(--color-ink); }
+.ahf-area ul { padding-top: 4px; }
+.ahf-entry { position: relative; isolation: isolate; display: flex; align-items: baseline; gap: 8px; min-height: 44px; padding: 11px 0; font-size: 15px; line-height: 22px; color: var(--color-ink); text-decoration: none; }
+.ahf-entry::before { content: ""; position: absolute; inset: 0 -10px; z-index: -1; background: var(--ui-tint); opacity: 0; transition: opacity var(--ui-dur-fast) var(--ui-ease); }
+.ahf-entry:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ahf-entry .twc-chip { flex: none; margin-block: -2px; }
+.ahf-entry > i { flex: 1; min-width: 12px; border-bottom: 1px dotted var(--color-app-muted); }
+.ahf-entry small { font: 400 13px/18px var(--font-sans); color: var(--color-app-muted); }
+.ahf-entry__held { flex: none; font: 400 19px/22px var(--font-serif); font-variant-numeric: lining-nums tabular-nums; }
+.ahf-also .ahf-entry__name { flex: none; }
+.ahf-also { display: grid; margin-top: 28px; padding-top: 4px; border-top: 1px solid var(--color-app-line); }
+@media (hover: hover) { .ahf-entry:hover::before { opacity: 1; } }
+@media (min-width: 640px) { .ahf-index, .ahf-also { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; } }
+@media (min-width: 1024px) and (hover: hover) { .ahf-entry { min-height: 34px; padding-block: 6px; } }
+@media (min-width: 1280px) { .ahf-index { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ahf-index, .ahf-also { column-gap: 32px; } }
+@media (prefers-reduced-motion: reduce) { .ahf-entry::before { transition: none; } }
 }
