@@ -54,28 +54,40 @@
 .me-post__note { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 4px; background: var(--color-sb-cream); font-size: 13px; line-height: 1.4; color: var(--color-sb-muted); }
 .me-post__note svg { flex: none; width: 14px; height: 14px; }
 
-/* Her star, on a field of dots that thins out toward its edges */
+/* Her star, with a light of small squares inside it (StarLight.tsx) */
 .me-starcol { min-width: 0; }
 .me-starcol > p { margin-top: 4px; font-size: 14px; line-height: 1.4; color: var(--color-sb-muted); }
 .me-star { position: relative; width: 100%; max-width: 610px; margin-inline: auto; aspect-ratio: 610 / 627; container-type: inline-size; }
-.me-star::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at center, color-mix(in srgb, var(--color-sb-ink) 34%, transparent) 0.8px, transparent 1.2px) 0 0 / 24px 24px; mask-image: radial-gradient(closest-side, #000 62%, transparent); }
 .me-star__art { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.me-star__body { fill: var(--color-sb-paper); stroke: var(--color-sb-ink); stroke-width: 1.4; stroke-dasharray: 5 4; stroke-linejoin: round; }
-.me-star__arm { fill: var(--color-sb-lime); stroke: var(--color-sb-ink); stroke-width: 2; stroke-linejoin: round; }
-.me-star__tip { fill: var(--color-sb-ground); stroke: var(--color-sb-ink); stroke-width: 1.4; stroke-linejoin: round; transition: fill var(--ui-dur) var(--ui-ease); }
+.me-star__paper { fill: var(--color-sb-paper); }
+.me-star__light { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.me-star__body { fill: none; stroke: var(--color-sb-ink); stroke-width: 1.4; stroke-dasharray: 5 4; stroke-linejoin: round; }
+/* An arm she has just begun is drawn from its foot to its tip and back. */
+.me-star__arm { fill: none; stroke: var(--color-sb-ink); stroke-width: 1.6; stroke-linejoin: round; stroke-dasharray: 1; animation: me-arm-in 900ms var(--ui-ease); }
+@keyframes me-arm-in { from { stroke-dashoffset: 1; } }
+.me-star__tip { fill: var(--color-sb-ground); stroke: var(--color-sb-ink); stroke-width: 1.4; stroke-linejoin: round; transition: fill var(--ui-dur) var(--ui-ease), stroke var(--ui-dur) var(--ui-ease); }
 .me-star__tip[data-lit] { fill: var(--color-sb-ink); }
-.me-star__tip[data-current] { fill: var(--color-sb-blue-ink); stroke: var(--color-sb-blue-ink); }
-.me-star__ring { fill: none; stroke: var(--color-sb-blue-ink); stroke-width: 2; stroke-dasharray: 6 5; transform-box: fill-box; transform-origin: center; animation: me-ring-in var(--ui-dur) var(--ui-ease); }
-@keyframes me-ring-in { from { scale: 0.6; opacity: 0; } }
+.me-star__tip[data-current] { stroke: var(--color-sb-blue-ink); }
+.me-star__tip[data-current][data-lit] { fill: var(--color-sb-blue-ink); }
+/* The ring goes along to the point she opens (the tips of star-light.ts) and turns slowly while the light moves. */
+.me-star__ring { transition: translate 700ms var(--ui-ease); }
+.me-star__ring[data-at="cover"] { translate: 305px 122.35px; }
+.me-star__ring[data-at="story"] { translate: 495.21px 260.55px; }
+.me-star__ring[data-at="business"] { translate: 422.56px 484.15px; }
+.me-star__ring[data-at="looking"] { translate: 187.44px 484.15px; }
+.me-star__ring[data-at="favorites"] { translate: 114.79px 260.55px; }
+.me-star__ring circle { fill: none; stroke: var(--color-sb-blue-ink); stroke-width: 2; stroke-dasharray: 6 5; animation: me-ring-turn 16s linear infinite; }
+.me-star[data-paused] .me-star__ring circle { animation-play-state: paused; }
+@keyframes me-ring-turn { to { rotate: 1turn; } }
+.me-star__pause { position: absolute; top: 0; right: 0; }
 .me-star__score { position: absolute; left: 50%; top: 49.8%; display: grid; justify-items: center; translate: -50% -50%; }
 .me-star__score b { font: 400 clamp(38px, 10cqi, 60px)/1 var(--font-serif); letter-spacing: -0.03em; }
-.me-star__score span { margin-top: 6px; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
+.me-star__score > span { margin-top: 6px; font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
 .me-star__pt { position: absolute; }
 .me-star__pt button { display: grid; justify-items: center; gap: 4px; padding: 4px 6px; border-radius: 4px; text-align: center; cursor: pointer; touch-action: manipulation; }
 .me-star__pt b { font: 400 clamp(21px, 5cqi, 30px)/1 var(--font-serif); letter-spacing: -0.03em; white-space: nowrap; }
 .me-star__pt small { font-size: 13px; line-height: 1.3; color: var(--color-sb-muted); white-space: nowrap; }
-.me-star__pt button[aria-pressed="true"] :is(.me-mono, small) { color: var(--color-sb-blue-ink); }
-.me-star__pt button[aria-pressed="true"] small { font-weight: 600; }
+.me-star__pt button[aria-pressed="true"] small { font-weight: 600; color: var(--color-sb-blue-ink); }
 @media (hover: hover) { .me-star__pt button:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; } }
 .me-star__pt button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 1px; }
 .me-star__pt--cover { left: 50%; bottom: 84.4%; translate: -50% 0; }
@@ -93,7 +105,7 @@
   .me-star__pt--story { right: 0; }
   .me-star__pt--looking { left: 27%; }
   .me-star__pt--business { left: 73%; }
-  .me-star__score span { font-size: 10px; letter-spacing: 0.06em; }
+  .me-star__score > span { font-size: 10px; letter-spacing: 0.06em; }
 }
 @media (max-width: 560px) { .me-star { margin-top: 40px; margin-bottom: 28px; } }
 
@@ -425,7 +437,8 @@ button.me-seen { gap: 6px; padding-right: 9px; }
   .me-day__ev p a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .me-star__ring { animation: none; }
-  .me-star__tip { transition: none; }
+  .me-star__arm, .me-star__ring circle { animation: none; }
+  .me-star__tip, .me-star__ring { transition: none; }
+  .me-star__pause { display: none; } /* the light is a still drawing */
 }
 }

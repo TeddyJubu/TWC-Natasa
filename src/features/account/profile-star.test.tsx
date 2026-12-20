@@ -2,6 +2,7 @@
 // Her profile star and the point beside it on /account (owner's design, 2026-12-19): under the page's own state, over
 // the Lexicon's and the profile's own saves.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import * as React from "react";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useQuery } from "@tanstack/react-query";
@@ -31,6 +32,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 
 import { PointPanel } from "./PointPanel";
 import { ProfileStar } from "./ProfileStar";
+import { TIPS, armAngle, dotSize, glowOf, lightAt, threshold, turnTo, type Glow } from "./star-light";
 import { POINT_ORDER, coverOf, firstOpenPoint, progressOf, type PointProgress } from "./star-points";
 
 const profile: Profile = {
@@ -182,5 +184,63 @@ describe("the point beside it", () => {
     cleanup();
     show(ownWith(), { start: "story", adminOnly: true });
     expect(panel().queryByRole("combobox")).toBeNull();
+  });
+});
+
+describe("the light inside the star", () => {
+  const css = readFileSync(`${process.cwd()}/src/app/twc-profile.css`, "utf8");
+  const progress = (done: Partial<Record<StarPoint, number>>, lit: StarPoint[] = []) =>
+    Object.fromEntries(POINT_ORDER.map((p) => [p, { done: done[p] ?? 0, of: 4, lit: lit.includes(p) }])) as Record<StarPoint, Pick<PointProgress, "done" | "of" | "lit">>;
+  /** The still light, `far` out along an arm. */
+  const along = (glow: Glow, point: StarPoint, far: number) => {
+    const a = armAngle(POINT_ORDER.indexOf(point));
+    return lightAt(far * Math.cos(a), far * Math.sin(a), glow, null, 62);
+  };
+
+  it("leans toward the open point, and more the further she is on it", () => {
+    const glow = glowOf(progress({ cover: 3 }), "cover");
+    for (const p of POINT_ORDER.slice(1)) expect(along(glow, "cover", 90)).toBeGreaterThan(2 * along(glow, p, 90));
+    expect(along(glow, "cover", 90)).toBeGreaterThan(along(glowOf(progress({ cover: 1 }), "cover"), "cover", 90));
+    expect(along(glow, "cover", 90)).toBeGreaterThan(along(glow, "cover", 170));
+  });
+
+  it("a lit point keeps its light to near the tip, whichever one is open", () => {
+    const glow = glowOf(progress({ cover: 4, story: 1 }, ["cover"]), "story");
+    expect(along(glow, "cover", 150)).toBeGreaterThan(0.8);
+    expect(along(glow, "story", 150)).toBeLessThan(0.4);
+  });
+
+  it("moves with time and never past full", () => {
+    const glow = glowOf(progress({}, [...POINT_ORDER]), "cover");
+    const seen = Array.from({ length: 60 }, (_, i) => lightAt(0, -120, glow, i / 10, 62));
+    expect(new Set(seen.map((v) => v.toFixed(3))).size).toBeGreaterThan(10);
+    expect(Math.max(...seen)).toBeLessThanOrEqual(0.97);
+  });
+
+  it("goes the short way round, and a dot grows as the light passes what its square needs", () => {
+    expect(turnTo(armAngle(0), armAngle(4))).toBeCloseTo(armAngle(-1));
+    expect(new Set(Array.from({ length: 64 }, (_, i) => threshold(i % 8, i >> 3))).size).toBe(64);
+    expect([0.2, 0.35, 0.6].map((light) => dotSize(light, 0.3))).toEqual([0, expect.closeTo(0.5), 1]);
+  });
+
+  it("can be paused and played again, which stops the ring too", () => {
+    show(ownWith());
+    const star = document.querySelector(".me-star")!;
+    fireEvent.click(screen.getByRole("button", { name: "Pause the star’s light" }));
+    expect(star.hasAttribute("data-paused")).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Play the star’s light" }));
+    expect(star.hasAttribute("data-paused")).toBe(false);
+    expect(css).toMatch(/\.me-star\[data-paused\] \.me-star__ring circle \{ animation-play-state: paused; \}/);
+  });
+
+  it("the count keeps its size once it has changed: its label's style stops at the label", () => {
+    expect(css).not.toMatch(/\.me-star__score span/);
+  });
+
+  it("the ring's places in the stylesheet are the star's own tips", () => {
+    POINT_ORDER.forEach((p, i) => {
+      const [, x, y] = css.match(new RegExp(`data-at="${p}"\\] \\{ translate: ([\\d.]+)px ([\\d.]+)px`))!;
+      expect([Number(x), Number(y)]).toEqual([expect.closeTo(TIPS[i]![0], 1), expect.closeTo(TIPS[i]![1], 1)]);
+    });
   });
 });

@@ -1,22 +1,15 @@
-// Her profile star on "My profile" (owner's design, 2026-12-19): a paper star on a field of dots, one arm for each page
-// of her Lexicon. An arm she has begun is lime with a solid edge, a lit one carries an ink star at its tip, and the point
-// open in the panel beside it is cobalt in a dashed ring. The drawing is decoration: each point's name is a real button.
+// Her profile star on "My profile" (owner's designs, 2026-12-19 and 2026-12-20): a paper star, one arm for each page of
+// her Lexicon, with a light inside it that leans toward the point she is on (StarLight). An arm she has begun has a solid
+// edge, a lit one carries an ink star at its tip, and the point open in the panel beside it is cobalt in a dashed ring
+// that goes along to the next. The drawing is decoration: each point's name is a real button.
 import * as React from "react";
 import { cn } from "@/index";
+import { Changing, Icon, IconButton } from "@/ui";
 import type { StarPoint } from "@/features/lexicon/prompts";
+import { StarLight } from "./StarLight";
+import { BODY, HOLLOWS, TIPS, xy, type Pt } from "./star-light";
 import { POINT_LABEL, POINT_ORDER, countLine, pointNumber, type PointProgress } from "./star-points";
 
-type Pt = readonly [number, number];
-/** The star's corners on a 610 × 627 field: tip, then the hollow after it, clockwise from the top. */
-const CX = 305, CY = 322.35, OUT = 200, IN = 80;
-const at = (r: number, step: number): Pt => {
-  const a = (Math.PI / 5) * step - Math.PI / 2;
-  return [CX + r * Math.cos(a), CY + r * Math.sin(a)];
-};
-const TIPS = POINT_ORDER.map((_, i) => at(OUT, i * 2));
-const HOLLOWS = POINT_ORDER.map((_, i) => at(IN, i * 2 + 1));
-const xy = (p: Pt) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
-const BODY = `M${TIPS.flatMap((t, i) => [xy(t), xy(HOLLOWS[i]!)]).join("L")}Z`;
 /** One arm, open at its foot: the two edges from the star's heart to its tip. */
 const arm = (i: number) => `M${xy(HOLLOWS[(i + 4) % 5]!)}L${xy(TIPS[i]!)}L${xy(HOLLOWS[i]!)}`;
 /** A small five-pointed star around a tip. */
@@ -30,19 +23,18 @@ export function ProfileStar({ points, lit, current, panelId, onPoint }: {
   /** The panel a point opens in. */
   panelId: string; onPoint: (point: StarPoint) => void;
 }) {
+  const [paused, setPaused] = React.useState(false);
   return (
-    <div className="me-star">
+    <div className="me-star" data-paused={paused || undefined}>
+      <svg viewBox="0 0 610 627" aria-hidden focusable="false" className="me-star__art"><path d={BODY} className="me-star__paper" /></svg>
+      <StarLight points={points} lit={lit} current={current} paused={paused} />
       <svg viewBox="0 0 610 627" aria-hidden focusable="false" className="me-star__art">
         <path d={BODY} className="me-star__body" />
-        {POINT_ORDER.map((p, i) => points[p].done > 0 && <path key={p} d={arm(i)} className="me-star__arm" />)}
-        {POINT_ORDER.map((p, i) => (
-          <React.Fragment key={p}>
-            {p === current && <circle cx={TIPS[i]![0]} cy={TIPS[i]![1]} r={17.5} className="me-star__ring" />}
-            <path d={small(TIPS[i]!, 11)} className="me-star__tip" data-lit={points[p].lit || undefined} data-current={p === current || undefined} />
-          </React.Fragment>
-        ))}
+        {POINT_ORDER.map((p, i) => points[p].done > 0 && <path key={p} d={arm(i)} pathLength={1} className="me-star__arm" />)}
+        <g className="me-star__ring" data-at={current}><circle r={17.5} /></g>
+        {POINT_ORDER.map((p, i) => <path key={p} d={small(TIPS[i]!, 11)} className="me-star__tip" data-lit={points[p].lit || undefined} data-current={p === current || undefined} />)}
       </svg>
-      <p className="me-star__score"><b>{lit}/5</b><span>points lit</span></p>
+      <p className="me-star__score"><b><Changing>{`${lit}/5`}</Changing></b><span>points lit</span></p>
       <ol aria-label="The five points of your star" className="contents">
         {POINT_ORDER.map((p) => (
           <li key={p} className={cn("me-star__pt", `me-star__pt--${p}`)}>
@@ -55,6 +47,9 @@ export function ProfileStar({ points, lit, current, panelId, onPoint }: {
           </li>
         ))}
       </ol>
+      <IconButton look="plain" label={paused ? "Play the star’s light" : "Pause the star’s light"} className="me-star__pause" onClick={() => setPaused(!paused)}>
+        <Icon name={paused ? "play" : "pause"} />
+      </IconButton>
     </div>
   );
 }
