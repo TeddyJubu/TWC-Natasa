@@ -7,14 +7,11 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   // Files: Eve has none to send. The admin uploads on the page; Eve can then set what refers to it.
   "features/admin/approve-welcome.server.ts#approveNow": "The synchronous step inside an approval: Eve's approve card runs it through the page's own function, and its decision card rehearses it (cards.server.ts).",
   "features/admin/decline-email.server.ts#declineNow": "The synchronous step inside decline_and_email: Eve runs it through the page's own function, and her decision card rehearses it (cards.server.ts).",
-  "features/admin/admin.server.ts#neighborhoodLogoRequest": "A neighborhood logo is a file upload from the admin's own device; Eve has no file to send.",
-  "features/admin/admin.server.ts#saveNeighborhoodLogo": "Stores the uploaded logo file for neighborhoodLogoRequest; Eve has no file to send.",
-  "features/members/members.server.ts#uploadImageRequest": "An event cover or a member's photo is a file upload from the admin's own device; Eve has no file to send.",
-  "features/admin/member-photo.server.ts#setMemberPhoto": "Stores the member's photo uploaded through uploadImageRequest; Eve has no file to send, and takes one away with remove_member_photo.",
+  "features/admin/admin.server.ts#neighborhoodLogoRequest": "The upload route the admin's neighborhood-logo attachment goes through; Eve's set_neighborhood_logo takes the stored upload, never the request.",
+  "features/members/members.server.ts#uploadImageRequest": "The upload route the admin's member-photo and event-cover attachments go through; Eve's writes take the stored upload, never the request.",
   // Downloads: the same rows reach Eve through the list reads.
   "features/forms/forms.server.ts#formResponsesCsv": "A CSV download for the admin's device; Eve reads the same answers, every one of them, a page at a time through list_form_responses.",
   // Previews the pages show before a save: Eve's confirm card is that preview, read again at Confirm.
-  "features/cal/cal.server.ts#changePreview": "The event page's preview of whom a change emails; update_event's confirm card reads the same guests itself.",
   "features/cal/cal.server.ts#cancelPreview": "The event page's preview of whom a cancel emails; cancel_event's confirm card reads the same guests itself.",
   "features/cal/cal.server.ts#eventTypeChange": "The first step of saveEventType (save_appointment_type), which reads the type from Cal afresh; not an action of its own.",
   "features/admin/billing-actions.server.ts#paymentAction": "The page's one entry point that hands each payment action to its own function; Eve calls those functions directly.",
@@ -38,6 +35,7 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   "features/eve/eve.server.ts#listProposals": "The admin's own list of the changes Eve has prepared for her.",
   "features/eve/eve.server.ts#listUndos": "The admin's own list of what she can still undo.",
   "features/eve/eve.server.ts#decideProposal": "The admin's own Confirm, Cancel or Undo; the model can never reach it.",
+  "features/eve/uploads.server.ts#stageUpload": "Stores a picture the admin attached in her chat, through the app's upload routes; Eve only ever gets its opaque id.",
   // The owner has not decided yet whether Eve gets these: each line goes, or gets its own reason, with that decision.
   "features/admin/admin.server.ts#adminCsv": "The applications and the members CSV downloads: the owner has not decided yet whether Eve offers them; the admin downloads them on /admin/applications and /admin/members.",
   "features/cal/admin-state.ts#rsvpCsv": "An event's RSVP CSV download, made in the admin's own browser: the owner has not decided yet whether Eve offers it.",

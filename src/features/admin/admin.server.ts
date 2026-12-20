@@ -467,7 +467,12 @@ export function neighborhoodLogoRequest(c: Ctx, request: Request): Promise<Respo
     checkSize(request, 6 * 1024 * 1024);
     requireAdmin(c.db, c.actor);
     const form = await readForm(request);
-    return saveNeighborhoodLogo(c, str(form.get("slug"), "neighborhood", 100), await fileBytes(form));
+    const bytes = await fileBytes(form);
+    if (form.get("eve") === "1") {
+      const { stageUpload } = await import("@/features/eve/uploads.server");
+      return stageUpload(c, "neighborhood-logo", bytes);
+    }
+    return saveNeighborhoodLogo(c, str(form.get("slug"), "neighborhood", 100), bytes);
   });
 }
 
