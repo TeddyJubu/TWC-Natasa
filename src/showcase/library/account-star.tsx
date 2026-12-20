@@ -22,11 +22,15 @@ function Star({ id, profile, avatar, saved }: { id: string; profile: Profile; av
   );
 }
 
+/** As the owner's design draws it: the cover one answer from its light, nothing else begun. */
+const nearly: OwnLexicon = { ...welcomeLexicon, answers: {}, star: { points: { cover: false, story: false, business: false, looking: false, favorites: false }, lit: 0, full: false } };
+
 const entry: Entry = {
   id: "account-star", name: "Her profile star", group: "Members", source: "src/features/account/ProfileStar.tsx",
-  use: "The five points of her star, one for each page of her Lexicon, and the point she is on beside it: what it asks, what is missing, and one question at a time. An arm she has begun is lime, a lit one has an ink star at its tip, the open one is cobalt in a dashed ring.",
+  use: "The five points of her star, one for each page of her Lexicon, and the point she is on beside it: what it asks, what is missing, and one question at a time. The light inside leans toward the open point, whose tip is cobalt in a dashed ring; an arm she has begun has a solid edge, a lit one an ink star at its tip and light all the way to it. Its pause button stops the light; under reduced motion it is still and the button goes.",
   render: () => (
     <Seeded data={accountSeeds}>
+      <Stage title="One answer from the first light" on="app" className="block"><Star id="star-nearly" profile={{ ...accountProfiles.full, role_title: "" }} avatar={portrait} saved={nearly} /></Stage>
       <Stage title="Three points lit" on="app" className="block"><Star id="star-full" profile={accountProfiles.full} avatar={portrait} saved={accountLexicon} /></Stage>
       <Stage title="Nothing answered yet" on="app" className="block"><Star id="star-fresh" profile={accountProfiles.fresh} saved={welcomeLexicon} /></Stage>
     </Seeded>
