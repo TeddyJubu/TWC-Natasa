@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-libra
 import { isRedirect } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { queryDefaults } from "@/app/query-defaults";
+import { Refusal } from "@/app/refusal";
 import { chooseValue, renderWithQueries, selectOptions } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { FORM_CHANGED, SHEET_CHANGED } from "@/features/forms/patch";
@@ -1136,7 +1137,7 @@ describe("/admin", () => {
         members, // members refetch
       ];
       fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
-      await waitFor(() => expect(fake.calls).toContainEqual(["approveAndWelcomeFn", { kind: "application", id: "a1" }]));
+      await waitFor(() => expect(fake.calls).toContainEqual(["approveAndWelcomeFn", { kind: "application", id: "a1", was: "pending" }]));
       const updated = () => within(card("Applications")).getByRole("article");
       await waitFor(() => expect(updated().textContent).toMatch(/Approved/));
       expect(updated().textContent).toMatch(/by Natasa Admin/);
@@ -1237,7 +1238,7 @@ describe("/admin", () => {
       it("Decline without email declines and sends nothing", async () => {
         const { dialog } = await openDecline();
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline without email" }));
-        await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "declined" }]));
+        await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "declined", was: "pending" }]));
         await waitFor(() => expect(within(card("Applications")).getByRole("status").textContent).toBe("Declined Pia Pending. No email was sent."));
         expect(sent()).toEqual([]);
         expect(emailApproval).not.toHaveBeenCalled();
@@ -1248,8 +1249,24 @@ describe("/admin", () => {
         fake.results = [{ queued: true, topic: "decline:application:a1" }];
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline and send email" }));
         expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Declined Pia Pending. The email is on its way; whether it went shows on the row.");
-        expect(sent()).toEqual([["declineAndEmailFn", { kind: "application", id: "a1" }]]);
+        expect(sent()).toEqual([["declineAndEmailFn", { kind: "application", id: "a1", was: "pending" }]]);
         expect(fake.calls.some((c) => c[0] === "reviewApplicationFn")).toBe(false);
+      });
+
+      it("another admin's decision while the question is open is not undone: hers goes with what she was looking at, and the row shows what stands", async () => {
+        fake.results = [[application("a1", "Pia Pending", { email: "pia@x.test" })]];
+        const { queryClient } = renderAdmin({ applications: FETCH });
+        const row = await within(card("Applications")).findByRole("article");
+        fireEvent.click(within(row).getByRole("button", { name: "Decline Pia Pending" }));
+        const approved = application("a1", "Pia Pending", { email: "pia@x.test", status: "approved" });
+        queryClient.setQueryData(["admin", "applications"], [approved]);
+        await waitFor(() => expect(within(card("Applications")).getByRole("article").textContent).toMatch(/Approved/));
+        const refused = "Maya Chen has already approved this application, so this decision wasn’t saved.";
+        fake.results = [new Refusal(refused, 409, "DECIDED_MEANWHILE"), [approved]];
+        fireEvent.click(screen.getByRole("button", { name: "Decline and send email" }));
+        expect((await within(card("Applications")).findByRole("alert")).textContent).toBe(`Pia Pending: ${refused}`);
+        expect(sent()).toEqual([["declineAndEmailFn", { kind: "application", id: "a1", was: "pending" }]]);
+        await waitFor(() => expect(fake.calls.map(([name]) => name)).toContain("adminApplicationsFn"));
       });
 
       it("a failed decline email is an alert on the row that says the person hasn't been told", () => {
@@ -1271,7 +1288,7 @@ describe("/admin", () => {
         expect(dialog.textContent).toMatch(/Dear Lena O\.,/);
         fake.results = [{ queued: true, topic: "decline:member:u2" }];
         fireEvent.click(within(dialog).getByRole("button", { name: "Decline and send email" }));
-        await waitFor(() => expect(sent()).toEqual([["declineAndEmailFn", { kind: "member", id: "u2" }]]));
+        await waitFor(() => expect(sent()).toEqual([["declineAndEmailFn", { kind: "member", id: "u2", was: "pending" }]]));
         expect(fake.calls.some((c) => c[0] === "setMemberStatusFn")).toBe(false);
       });
 
@@ -1298,7 +1315,7 @@ describe("/admin", () => {
       fake.results = [null, [application("a1", "Pia Pending", { status: "pending" })], members];
       confirm.mockReturnValueOnce(true);
       fireEvent.click(within(row).getByRole("button", { name: /undo decline/i }));
-      await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "pending" }]));
+      await waitFor(() => expect(fake.calls).toContainEqual(["reviewApplicationFn", { id: "a1", status: "pending", was: "declined" }]));
       expect(emailApproval).not.toHaveBeenCalled();
       expect((await within(card("Applications")).findByRole("status")).textContent).toBe("Undid the decline for Pia Pending. Back to pending; no email was sent.");
     });
@@ -1946,7 +1963,7 @@ describe("/admin", () => {
     fake.results = [{ applicationId: null, welcome: { queued: false, reason: "no-application" } }];
     fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
     expect(confirm).toHaveBeenCalledWith("Approve Lena Ortiz?");
-    await waitFor(() => expect(fake.calls[0]).toEqual(["approveAndWelcomeFn", { kind: "member", id: "u2" }]));
+    await waitFor(() => expect(fake.calls[0]).toEqual(["approveAndWelcomeFn", { kind: "member", id: "u2", was: "pending" }]));
     // No application on file: she hasn't been told, the card says so, and there is nothing to send again.
     expect((await within(card("All members")).findByRole("alert")).textContent)
       .toBe("Approved Lena Ortiz. There is no application on file to write to, so no welcome email was sent and this person hasn’t been told.");
@@ -1969,7 +1986,7 @@ describe("/admin", () => {
     fake.results = [{ applicationId: "app-9", welcome: { queued: true } }];
     fireEvent.click(within(row).getByRole("button", { name: /approve/i }));
     expect((await within(card("All members")).findByRole("status")).textContent).toBe("Approved Lena Ortiz. The welcome email is on its way; whether it went shows on the row.");
-    expect(fake.calls[0]).toEqual(["approveAndWelcomeFn", { kind: "member", id: "u2" }]);
+    expect(fake.calls[0]).toEqual(["approveAndWelcomeFn", { kind: "member", id: "u2", was: "pending" }]);
     expect(emailApproval).not.toHaveBeenCalled();
   });
 

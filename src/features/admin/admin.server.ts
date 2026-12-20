@@ -1,7 +1,7 @@
 // Server-only: /admin. Every function starts with requireAdmin (the old is_admin() policies).
 import type { Ctx } from "@/server/context.server";
 import { welcomeEmailPaused } from "@/server/config";
-import { tx } from "@/server/db";
+import { tx, type DB } from "@/server/db";
 import { AccessError, requireAdmin } from "@/server/guard";
 import { checkImage, removeMedia, writeMedia } from "@/server/media";
 import { bad, isObject, oneOf, str, type Json } from "@/server/validate";
@@ -197,6 +197,23 @@ export const ONLY_PENDING_CLOSES = "Only a pending application can be closed as 
 export const NOT_A_DUPLICATE = "No other application and no member has this email, so this application isn’t a duplicate. Nothing was changed.";
 export const DECLINE_THE_MEMBER = "She is an approved member, and declining an application never ends a membership. No decision was recorded. To end her membership, decline her in All members.";
 
+/** The code of the 409 for a decision made on a status that has moved on. */
+export const DECIDED_MEANWHILE = "DECIDED_MEANWHILE";
+/**
+ * Refuses a decision made on something that has moved on: `was` is the status the admin was looking at, and if it is
+ * not the one on file, someone has decided since, so hers would undo work she hasn't seen (and email the person twice,
+ * with two answers). It names who did, `by`, when an admin did: a sign-up's claim decides too, and is nobody. A caller
+ * with no page in front of it leaves `was` out, and decides on what is on file.
+ */
+function refuseIfDecided(db: DB, me: string, what: "application" | "membership", was: unknown, on: string, by: string | null | undefined): void {
+  if (was === undefined || oneOf(was, STATUSES, "was") === on) return;
+  const now = oneOf(on, STATUSES, "status");
+  const did = { approved: `already approved this ${what}`, declined: `already declined this ${what}`, pending: `put this ${what} back to pending` }[now];
+  const name = by && (db.prepare("select full_name from profiles where id = ?").get(by) as { full_name: string | null } | undefined)?.full_name?.trim();
+  const said = by === me ? `You have ${did}` : name ? `${name} has ${did}` : `This ${what} is now ${now}`;
+  throw new AccessError(`${said}, so this decision wasn’t saved.`, 409, DECIDED_MEANWHILE);
+}
+
 /**
  * Reviews an application (404 for an id that matches none): its status, this admin as reviewed_by (only a real
  * change writes it), and the linked profile. A decision never moves an approved profile (audit A-07): the profile takes it only while pending or
@@ -204,6 +221,7 @@ export const DECLINE_THE_MEMBER = "She is an approved member, and declining an a
  * application linked to an approved member (it ended her membership), and approving one that comes from an approved
  * member, by its account or its email (it sent a second welcome). Undo-decline (back to pending) of such an
  * application is allowed and leaves her approved. Ending a membership is setMemberStatus.
+ * A decision made on a status that has moved on since the admin's page read it (`was`) is refused before any of that.
  * An application with no account whose address is a verified account's is linked to it first (claimForAccount), so
  * approving it approves her, and the two refusals hold for an application she sent signed out.
  * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
@@ -224,9 +242,11 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () 
   const owner = unlinked && accountFor(db, unlinked.email);
   if (owner) claimForAccount(db, owner);
   tx(db, () => {
-    const app = db.prepare("select user_id, email, closed_as from applications where id = ?").get(id) as { user_id: string | null; email: string; closed_as: string | null } | undefined;
+    const app = db.prepare("select user_id, email, status, reviewed_by, closed_as from applications where id = ?").get(id) as
+      | { user_id: string | null; email: string; status: string; reviewed_by: string | null; closed_as: string | null } | undefined;
     if (!app) throw noSuch("application");
     if (app.closed_as) throw new AccessError(CLOSED_APPLICATION, 409);
+    refuseIfDecided(db, me.id, "application", input.was, app.status, app.reviewed_by);
     const approved = (where: string, value: string) =>
       !!db.prepare(`select 1 from profiles p join "user" u on u.id = p.id where p.status = 'approved' and ${where}`).get(value);
     const linkedMember = !!app.user_id && approved("p.id = ?", app.user_id);
@@ -279,6 +299,11 @@ export function closeAsDuplicate({ db, actor }: Ctx, input: unknown): void {
   });
 }
 
+/** The admin whose decision, on her or on an application of hers, last gave her this status; none when no admin's did. */
+const lastDecider = (db: DB, member: string, status: string) =>
+  (db.prepare(`select actor_id from admin_actions where action = ? and (member_id = ? or application_id in (select id from applications where user_id = ?)) order by id desc limit 1`)
+    .get(status, member, member) as { actor_id: string | null } | undefined)?.actor_id;
+
 /**
  * Sets a profile's status directly. Approve, decline and undo-decline (back to pending) also give her newest
  * application the same decision (0004 / CRM-069), recorded as this admin. Approving prefills blank profile fields
@@ -287,6 +312,7 @@ export function closeAsDuplicate({ db, actor }: Ctx, input: unknown): void {
  * While payments are on, a changed status's billing goes in the same transaction (`billingDecision`): approval queues
  * her start; any other status voids a queued start and queues the cancellation of a live subscription.
  * Returns that newest application's id (null when she has none), for the welcome email.
+ * A decision on a status that has moved on is refused, as reviewApplication's is (`refuseIfDecided`).
  */
 export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (applicationId: string | null) => void): string | null {
   const me = requireAdmin(db, actor);
@@ -297,6 +323,8 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (appl
     // No claim here (audit A-08 is claimed before an application decision, at sign-in and after an import): a decision
     // on her acts on what the admin sees, so the status saved is the one she chose, the decline email goes where its
     // preview said, and an application the admin never looked at is never approved, or copied into her profile, by it.
+    const before = db.prepare("select status from profiles where id = ?").get(id) as { status: string } | undefined;
+    if (before) refuseIfDecided(db, me.id, "membership", input.was, before.status, lastDecider(db, id, before.status));
     const changed = db.prepare("update profiles set status = ? where id = ? and status is not ?").run(status, id, status).changes > 0;
     if (changed) logAction(db, me.id, status, { member_id: id });
     // Her newest application that is not closed as a duplicate: a closed one takes no decision (0028).

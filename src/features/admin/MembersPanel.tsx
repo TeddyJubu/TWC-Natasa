@@ -228,7 +228,7 @@ export function MemberRow({ narrow, member, link, spotlight, notes, actions, app
             pending={decisions.pending}
             declineTo={{ name: decideOn?.full_name ?? member.full_name, email: decideOn?.email ?? member.email ?? null }}
             welcomeTo={decideOn?.email}
-            onDecide={(status, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, sendDeclineEmail })}
+            onDecide={(status, was, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, was, sendDeclineEmail })}
           />
           {!narrow && <DecisionMails {...mails} />}
           {member.status === "approved" && <ReviewLink narrow={narrow} memberId={member.id} name={name} link={link} />}

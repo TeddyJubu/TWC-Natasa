@@ -6,6 +6,7 @@ import { checkLogo, validateNeighborhood } from "./format";
 import { emailApproval } from "./approval-email";
 import type { Decision } from "./decision";
 import { postApi } from "@/app/api";
+import { Refusal } from "@/app/refusal";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
   addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
@@ -16,8 +17,11 @@ import type { LoggedActionKind } from "./format";
 import { removeImportedMemberFn, type PaymentAction } from "./fns";
 import { adminCountsQuery, adminHomeQuery } from "./queries";
 
-/** `sendDeclineEmail` is the admin's explicit choice in the decline dialog; nothing else sends it. */
-export type MemberReview = { id: string; status: MembershipStatus; sendDeclineEmail?: boolean };
+/**
+ * `was` is the status the admin was looking at: the server refuses one that has moved on. `sendDeclineEmail` is her
+ * explicit choice in the decline dialog; nothing else sends it.
+ */
+export type MemberReview = { id: string; status: MembershipStatus; was: MembershipStatus; sendDeclineEmail?: boolean };
 export type Review =
   | MemberReview
   /** An application only: "Close as duplicate", or Reopen. Not a decision; nothing is sent. */
@@ -38,14 +42,14 @@ async function decide(kind: "application" | "member", review: Review): Promise<D
     await closeAsDuplicateFn({ data: review });
     return { did: review.closed ? "closed" : "reopened" };
   }
-  const { id, status, sendDeclineEmail } = review;
-  if (status === "approved") return { did: "approved", ...(await approveAndWelcomeFn({ data: { kind, id } })) };
+  const { id, status, was, sendDeclineEmail } = review;
+  if (status === "approved") return { did: "approved", ...(await approveAndWelcomeFn({ data: { kind, id, was } })) };
   if (status === "declined" && sendDeclineEmail) {
-    const result = await declineAndEmailFn({ data: { kind, id } });
+    const result = await declineAndEmailFn({ data: { kind, id, was } });
     return { did: "declined", email: result.queued ? "queued" : result.reason };
   }
   // The server syncs the linked profile (or her newest application) and records reviewed_at / reviewed_by.
-  await (kind === "application" ? reviewApplicationFn : setMemberStatusFn)({ data: { id, status } });
+  await (kind === "application" ? reviewApplicationFn : setMemberStatusFn)({ data: { id, status, was } });
   return status === "declined" ? { did: "declined", email: "not-asked" } : { did: "pending" };
 }
 
@@ -125,15 +129,18 @@ const NEIGHBORHOOD_KEYS: QueryKey[] = [
   ["neighborhoods"], ["admin", "neighborhoods"], ["admin", "members"], ["directory"], ["public-profiles"], ["intros"], ["profile"], ["events"],
 ];
 
-export const reviewApplicationMutation = (qc: QueryClient) => ({
-  mutationFn: reviewApplication,
-  onSuccess: () => invalidate(qc, [["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"]]),
+const DECISION_KEYS: QueryKey[] = [
+  ["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"],
+];
+/** A decision that conflicts with what is on file (409: another admin has decided) was made on an old page, so the page is read again, behind the refusal. */
+const decisionSettled = (qc: QueryClient) => ({
+  onSuccess: () => invalidate(qc, DECISION_KEYS),
+  onError: (error: Error) => { if (error instanceof Refusal && error.status === 409) void invalidate(qc, DECISION_KEYS); },
 });
 
-export const setMemberStatusMutation = (qc: QueryClient) => ({
-  mutationFn: setMemberStatus,
-  onSuccess: () => invalidate(qc, [["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"]]),
-});
+export const reviewApplicationMutation = (qc: QueryClient) => ({ mutationFn: reviewApplication, ...decisionSettled(qc) });
+
+export const setMemberStatusMutation = (qc: QueryClient) => ({ mutationFn: setMemberStatus, ...decisionSettled(qc) });
 
 // Removing a member takes her from every admin list (her applications, notes, messages and sign-up too), the directory,
 // public cards, intros, the newsfeed (her posts, loves and replies) and the events (her RSVPs). onSettled: a refusal

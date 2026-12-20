@@ -33,6 +33,7 @@ const memberRecipient = (db: DB, id: string): Recipient | undefined => {
  * Declines and queues the email once. Only a real change sends, so a double click or a replay can't email twice, and undoing then
  * declining again is a new decision. Nothing awaits between the status read and the write, so two requests can't both
  * see the change. The email is queued inside the decline's own transaction, so the two land together or not at all.
+ * `was` is the status the admin's page showed: one that has moved on since refuses the decline, and nobody is emailed.
  */
 export async function declineAndEmail(c: Ctx, input: unknown): Promise<DeclineEmailResult> {
   requireAdmin(c.db, c.actor);
@@ -51,12 +52,12 @@ export async function declineAndEmail(c: Ctx, input: unknown): Promise<DeclineEm
     result = { queued: true, topic: to.topic };
   };
   if (kind === "application") {
-    reviewApplication(c, { id, status: "declined" }, () => {
+    reviewApplication(c, { id, status: "declined", was: input.was }, () => {
       const app = c.db.prepare("select email, full_name from applications where id = ?").get(id) as Omit<Recipient, "topic"> | undefined;
       queue(app && { ...app, topic: declineTopic("application", id) });
     });
   } else {
-    setMemberStatus(c, { id, status: "declined" }, () => queue(memberRecipient(c.db, id)));
+    setMemberStatus(c, { id, status: "declined", was: input.was }, () => queue(memberRecipient(c.db, id)));
   }
   return result;
 }

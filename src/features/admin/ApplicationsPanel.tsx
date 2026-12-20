@@ -145,7 +145,7 @@ export function ApplicationDecisions({ app, decisions }: { app: AdminApplication
       pending={decisions.pending}
       declineTo={{ name: app.full_name, email: app.email }}
       welcomeTo={app.email}
-      onDecide={(status, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, sendDeclineEmail })}
+      onDecide={(status, was, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, was, sendDeclineEmail })}
     >
       {/* Only where the server would agree it is one: the flag and closeAsDuplicate read the same facts. */}
       {app.duplicate && (

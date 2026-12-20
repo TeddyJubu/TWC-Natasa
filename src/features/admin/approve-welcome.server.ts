@@ -26,7 +26,7 @@ export type ApproveAndWelcomeResult = { applicationId: string | null; welcome: W
 /**
  * Approves an application, or a member directly, and queues the welcome once. The approval is reviewApplication's or
  * setMemberStatus's own, with their refusals (an application from someone who is already a member is never approved
- * again, so she gets no second welcome). Only a real change sends, so a double click or a replay can't email twice.
+ * again, so she gets no second welcome; nor is one another admin has declined since the page was read, `was`). Only a real change sends, so a double click or a replay can't email twice.
  * Nothing awaits between the status read and the write, so two requests can't both see the change. The welcome is
  * queued in the approval's own transaction (reviewApplication's claim keeps its own, before it, so it outlives a
  * refused decision), and a failed send shows on its outbox row with Send it again. While the welcome is paused the
@@ -54,8 +54,9 @@ export async function approveAndWelcome(c: Ctx, input: unknown): Promise<Approve
     welcome = paused ? { queued: false, reason: "paused" } : queueApprovalEmail(c.db, applicationId);
   };
   let applicationId: string | null = id;
-  if (kind === "application") reviewApplication(c, { id, status: "approved" }, () => queue(id));
-  else applicationId = setMemberStatus(c, { id, status: "approved" }, queue);
+  if (kind === "application") reviewApplication(c, { id, status: "approved", was: input.was }, () => queue(id));
+  // One already approved is answered as such too, whatever the page showed.
+  else applicationId = setMemberStatus(c, { id, status: "approved", was: before.status === "approved" ? undefined : input.was }, queue);
   if (before.status === "approved") return { applicationId, welcome: { queued: false, reason: "already-approved" } };
   if (!applicationId) return { applicationId, welcome: { queued: false, reason: "no-application" } };
   return { applicationId, welcome: welcome ?? { queued: false, reason: "already-approved" } };

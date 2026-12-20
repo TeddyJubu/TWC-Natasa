@@ -45,15 +45,17 @@ export const adminBookingsFn = createServerFn().handler(async () => {
   return serve(m.adminBookings);
 });
 
+// `was`, in this and every decision below: the status her page showed when she pressed, so a decision made meanwhile by
+// another admin is never undone unseen (`refuseIfDecided`).
 export const reviewApplicationFn = createServerFn({ method: "POST" })
-  .validator(pass<{ id: string; status: Status }>)
+  .validator(pass<{ id: string; status: Status; was: Status }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
     return serve((c) => m.reviewApplication(c, data));
   });
 
 export const setMemberStatusFn = createServerFn({ method: "POST" })
-  .validator(pass<{ id: string; status: Status }>)
+  .validator(pass<{ id: string; status: Status; was: Status }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
     return serve((c) => m.setMemberStatus(c, data));
@@ -85,7 +87,7 @@ export const closeAsDuplicateFn = createServerFn({ method: "POST" })
 
 /** Approve and send the welcome, as one command (audit A-12). */
 export const approveAndWelcomeFn = createServerFn({ method: "POST" })
-  .validator(pass<{ kind: "application" | "member"; id: string }>)
+  .validator(pass<{ kind: "application" | "member"; id: string; was: Status }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./approve-welcome.server")]);
     return serve((c) => m.approveAndWelcome(c, data));
@@ -93,7 +95,7 @@ export const approveAndWelcomeFn = createServerFn({ method: "POST" })
 
 /** Declines and sends the kind email, only when the admin chose to send it. */
 export const declineAndEmailFn = createServerFn({ method: "POST" })
-  .validator(pass<{ kind: "application" | "member"; id: string }>)
+  .validator(pass<{ kind: "application" | "member"; id: string; was: Status }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./decline-email.server")]);
     return serve((c) => m.declineAndEmail(c, data));

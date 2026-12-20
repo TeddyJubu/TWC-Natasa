@@ -189,21 +189,22 @@ function decisionConfirm(label: string, status: string, subject: string, welcome
  * Buttons for every outcome except the current one; confirm first (CRM-071); disabled while a change is in flight.
  * With `declineTo` (a person, not a booking), Decline opens the dialog that shows the email and makes sending it a choice.
  */
-export function Decisions<S extends string>({ current, options, subject, pending, onDecide, declineTo, welcomeTo, children }: {
-  current: string; options: { status: S; label: string }[]; subject: string; pending: boolean;
-  onDecide: (status: S, sendDeclineEmail?: boolean) => void; declineTo?: { name: string; email: string | null };
+export function Decisions<S extends string, C extends string>({ current, options, subject, pending, onDecide, declineTo, welcomeTo, children }: {
+  current: C; options: { status: S; label: string }[]; subject: string; pending: boolean;
+  /** `was` is `current` as it stood when she pressed, however long the question stayed open: what she decided on. */
+  onDecide: (status: S, was: C, sendDeclineEmail?: boolean) => void; declineTo?: { name: string; email: string | null };
   /** Where Approve's welcome is written: the application it is decided on. */
   welcomeTo?: string | null;
   /** More buttons for the same row, after the decisions. */
   children?: React.ReactNode;
 }) {
   const welcomePaused = useWelcomePaused();
-  const [declining, setDeclining] = React.useState<S | null>(null);
+  const [declining, setDeclining] = React.useState<{ status: S; was: C } | null>(null);
   // The one pressed shows the work; the others wait with it.
   const [pressed, setPressed] = React.useState<S | null>(null);
   return (
     <div className="flex flex-wrap gap-2.5">
-      {options.filter((o) => o.status !== current).map((o, i) => (
+      {options.filter((o) => (o.status as string) !== current).map((o, i) => (
         <Button
           key={o.status}
           // Decline is never the filled button, even alone where Approve just was.
@@ -212,8 +213,8 @@ export function Decisions<S extends string>({ current, options, subject, pending
           disabled={pending && pressed !== o.status}
           busy={pending && pressed === o.status}
           onClick={() => {
-            if (declineTo && o.status === "declined") setDeclining(o.status);
-            else void askConfirm(decisionConfirm(o.label, o.status, subject, welcomeTo, welcomePaused), o.status === "pending" ? "Undo decline" : o.label, o.status === "declined").then((yes) => { if (yes) { setPressed(o.status); onDecide(o.status); } });
+            if (declineTo && o.status === "declined") setDeclining({ status: o.status, was: current });
+            else void askConfirm(decisionConfirm(o.label, o.status, subject, welcomeTo, welcomePaused), o.status === "pending" ? "Undo decline" : o.label, o.status === "declined").then((yes) => { if (yes) { setPressed(o.status); onDecide(o.status, current); } });
           }}
         >
           {o.label}
@@ -222,10 +223,10 @@ export function Decisions<S extends string>({ current, options, subject, pending
       {children}
       {declineTo && (
         <DialogPresence when={declining}>
-          {(decision) => (
+          {({ status, was }) => (
             <DeclineDialog
               subject={subject} name={declineTo.name} email={declineTo.email} onClose={() => setDeclining(null)}
-              onDecline={(sendEmail) => { setDeclining(null); setPressed(decision); onDecide(decision, sendEmail); }}
+              onDecline={(sendEmail) => { setDeclining(null); setPressed(status); onDecide(status, was, sendEmail); }}
             />
           )}
         </DialogPresence>

@@ -3,13 +3,14 @@
 // after one. The fake server holds the lists, so a decided item leaves the way it does live: by being read again.
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Refusal } from "@/app/refusal";
 import { renderWithQueries } from "@/test/dom";
 import type { AdminZoomHost } from "@/features/zoom/zoom";
 import type { AdminReview } from "@/features/member-links/queries";
 import type { AdminApplication, AdminBooking, InboxMessage } from "../queries";
 
 type Lists = { applications: AdminApplication[]; inbox: InboxMessage[]; reviews: AdminReview[]; bookings: AdminBooking[]; zoom: AdminZoomHost[] };
-const server = vi.hoisted(() => ({ lists: {} as Record<string, { id: string; status?: string }[]>, down: new Set<string>(), sent: [] as unknown[][], refuse: null as string | null, welcome: { queued: true } as object }));
+const server = vi.hoisted(() => ({ lists: {} as Record<string, { id: string; status?: string }[]>, down: new Set<string>(), sent: [] as unknown[][], refuse: null as string | null, decided: null as string | null, welcome: { queued: true } as object }));
 const { confirm } = vi.hoisted(() => ({ confirm: vi.fn((_message: string) => true) }));
 const api = vi.hoisted(() => ({
   read: (list: string) => async () => {
@@ -23,6 +24,7 @@ const api = vi.hoisted(() => ({
   write: (name: string, list: string, status?: string, answer?: () => unknown) => async ({ data }: { data: { id: string; status?: string } }) => {
     server.sent.push([name, data]);
     await (await import("@/test/fake-fns")).serverAnswer();
+    if (server.decided) { server.lists[list] = server.lists[list]!.filter((r) => r.id !== data.id); throw new Refusal(server.decided, 409, "DECIDED_MEANWHILE"); }
     if (server.refuse) throw new Error(server.refuse);
     const to = status ?? data.status;
     server.lists[list] = server.lists[list]!.flatMap((r) => (r.id !== data.id ? [r] : to === "gone" ? [] : [{ ...r, status: to }]));
@@ -94,7 +96,7 @@ async function show(lists: Partial<Lists> = oneOfEach()) {
 
 beforeEach(() => {
   server.down.clear();
-  Object.assign(server, { sent: [], refuse: null, welcome: { queued: true } });
+  Object.assign(server, { sent: [], refuse: null, decided: null, welcome: { queued: true } });
   confirm.mockReset();
   confirm.mockReturnValue(true);
   clock.ahead = 0;
@@ -182,7 +184,7 @@ describe("a decision", () => {
     press(/^Approve Theo Brandt/);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 3, name: "Ana Ruiz" })));
     expect(confirm.mock.calls).toEqual([["Approve Theo Brandt? We’ll email the welcome to a1@x.test."]]);
-    expect(server.sent).toEqual([["approve", { kind: "application", id: "a1" }]]);
+    expect(server.sent).toEqual([["approve", { kind: "application", id: "a1", was: "pending" }]]);
     const said = await screen.findByText("Approved Theo Brandt. The welcome email is on its way; whether it went shows on the row.");
     expect(said.getAttribute("role")).toBe("status");
     expect(lines()).toHaveLength(4);
@@ -216,7 +218,7 @@ describe("a decision", () => {
     await screen.findByText(last);
     expect(confirm.mock.calls.at(-1)![0]).toMatch(/^Confirm Lu Chen to host in January 2027\? The day is .* Members see her name and topic, and we email her\.$/);
     expect(server.sent).toEqual([
-      ["review", { id: "a1", status: "declined" }], ["archive", { id: "i1" }], ["handled", { id: "r1" }], ["booking", { id: "b1", status: "confirmed" }],
+      ["review", { id: "a1", status: "declined", was: "pending" }], ["archive", { id: "i1" }], ["handled", { id: "r1" }], ["booking", { id: "b1", status: "confirmed" }],
       ["zoom", { id: "z1", was: "requested", status: "confirmed", date: "2027-01-14", time: "18:30" }],
     ]);
     expect(sentence()).toBe("Nothing is waiting on you.");
@@ -303,6 +305,20 @@ describe("the next person", () => {
     fireEvent.click(within(part()).getByRole("button", { name: /^Headshots/ }));
     expect(await item("Rosa Lind")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("waits too when her own decision comes second: it says who was first, and nobody is decided on in her place", async () => {
+    server.decided = "Maya Chen has already declined this application, so this decision wasn’t saved.";
+    await show();
+    await item("Theo Brandt");
+    press(/^Approve Theo Brandt/);
+    expect((await screen.findByText(`Theo Brandt: ${server.decided}`)).getAttribute("role")).toBe("alert");
+    const open = within(await item("Theo Brandt"));
+    expect(await open.findByText("This has already been handled, so there is nothing left to decide.")).toBeTruthy();
+    expect(open.queryByRole("button", { name: /^Approve/ })).toBeNull();
+    expect(lines()).toHaveLength(4);
+    fireEvent.click(open.getByRole("button", { name: "Open the next one" }));
+    expect(await item("Ana Ruiz")).toBeTruthy();
   });
 
   it("is nobody when the last one is answered elsewhere", async () => {
