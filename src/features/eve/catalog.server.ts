@@ -42,6 +42,7 @@ import { MAIL_OPS } from "./ops/mail.server";
 import { MEMBER_OPS } from "./ops/members.server";
 import { PAYMENT_OPS } from "./ops/payments.server";
 import { PEOPLE_OPS } from "./ops/people.server";
+import { SITE_OPS } from "./ops/site.server";
 
 export type { EveOperation, Outcome } from "./define.server";
 
@@ -194,7 +195,7 @@ const OPERATIONS: Record<string, EveOperation> = {
   list_notes: read("people", "List private admin notes", "{}", (c) => admin.adminNotes(c)),
   list_logged_actions: read("people", "List logged actions (calls, meetings, headshots)", "{}", (c) => admin.adminLoggedActions(c)),
   // Admin activity (SYE-68): the decisions and logged actions and every audit_log row, as /admin's Activity shows them.
-  list_admin_activity: read("people", "List the admin activity log, newest first", `{ query?: string, pages?: 1-10 }`, (c, i) => adminActivity(c, i)),
+  list_admin_activity: read("people", "List the admin activity log, newest first", `{ query?: string, pages?: 1-20 }`, (c, i) => adminActivity(c, i)),
   list_newsletter_subscribers: read("people", "List newsletter subscribers", "{}", (c) => admin.adminNewsletterSubscribers(c)),
   list_member_reviews: read("people", "List member review answers", "{}", (c) => adminReviews(c)),
   list_spotlight_answers: read("people", "List Spotlight answers", "{}", (c) => adminSpotlights(c)),
@@ -334,7 +335,7 @@ const OPERATIONS: Record<string, EveOperation> = {
 };
 
 /** Every area's operations, one name each: a name used twice fails when the module loads. */
-const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS];
+const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS, SITE_OPS];
 const ALL: [string, EveOperation][] = AREAS.flatMap((area) => Object.entries(area));
 for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1) throw new Error(`Eve's ${name} is defined twice.`);
 

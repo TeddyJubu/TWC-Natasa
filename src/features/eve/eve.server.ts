@@ -6,6 +6,7 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, requireAdmin, sessionActor, type Actor } from "@/server/guard";
 import { logAudit, viaEve } from "@/server/audit-log";
+import { eveWritesOn } from "@/server/config";
 import { checkSize, HttpError, publicError, rateLimit, refusal, respond, type Limiter } from "@/server/request";
 import { isObject } from "@/server/validate";
 import { refuseOtherKeys, type EveCard } from "./cards.server";
@@ -58,11 +59,6 @@ const waitWords = (ms: number) => {
 const overLimit = (what: string, limiter: Limiter, who: string, more = "") =>
   new HttpError(`That’s ${what} in ten minutes, Eve’s limit. It opens again in ${waitWords(limiter.opensIn(who))}.${more}`, 429);
 
-/**
- * Whether Eve may prepare and run changes at all (EVE_ADMIN_WRITES=on). Off, the default, she only reads: the catalogue
- * lists no write, a proposal is refused, and so is Confirm (a waiting change can still be cancelled).
- */
-export const eveWritesOn = (env: Record<string, string | undefined> = process.env): boolean => env.EVE_ADMIN_WRITES?.trim() === "on";
 export const WRITES_OFF = "Eve’s changes are turned off on this site, so she can only look things up. Make the change on its admin page.";
 
 /**

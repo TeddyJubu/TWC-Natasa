@@ -20,7 +20,8 @@ const E2E_ADMIN = ["e2e/admin-*.ts", "e2e/automations*.ts"];
 export const GROUPS: { name: string; args: string[] }[] = [
   { name: "src/features/cal", args: ["src/features/cal"] },
   { name: "src/features/eve/ops", args: ["src/features/eve/ops"] },
-  { name: "the rest of src/features/eve", args: ["src/features/eve", "--ignore-pattern", "src/features/eve/ops/**"] },
+  { name: "src/features/eve/genui", args: ["src/features/eve/genui"] },
+  { name: "the rest of src/features/eve", args: ["src/features/eve", "--ignore-pattern", "src/features/eve/ops/**", "--ignore-pattern", "src/features/eve/genui/**"] },
   { name: "src/features/automations, mail and forms", args: ["src/features/automations", "src/features/mail", "src/features/forms"] },
   { name: "src/features/admin and billing", args: ["src/features/admin", "src/features/billing"] },
   { name: "src/features/lexicon and lexicon-ai", args: ["src/features/lexicon", "src/features/lexicon-ai"] },
