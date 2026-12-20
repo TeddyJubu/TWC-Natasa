@@ -88,7 +88,7 @@ export const adminBookings: AdminBooking[] = [
 ];
 
 export const adminReviews: AdminReview[] = [
-  { id: "r1", member_id: "m-ines", full_name: "Ines Moreau", answers: { business: "Moreau Studio", role: "Ceramicist and teacher", website: "moreau.example.com" }, created_at: "2026-12-05T12:00:00Z" },
+  { id: "r1", member_id: "m-ines", full_name: "Ines Moreau", answers: { business_practice: "Moreau Studio", profession_role: "Ceramicist and teacher", website_social: "moreau.example.com" }, created_at: "2026-12-05T12:00:00Z" },
 ];
 export const reviewHistory: Record<string, PastReview[]> = {
   "m-ines": [{ ...adminReviews[0]!, status: "done", handled_at: "2026-06-02T12:00:00Z", created_at: "2026-06-01T12:00:00Z", id: "r0" }],

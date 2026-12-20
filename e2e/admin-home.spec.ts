@@ -29,7 +29,7 @@ function busyWeek(w: World) {
   message("contact", "Rosalind Achebe", "Hello! I write for a neighborhood paper in Queens and would love to talk with two or three of your members about opening a studio this winter. Could we find half an hour next week?", 0.1, { topic: "Press" });
   message("partnership", "Ana Ruiz", "We bake for events and would love to supply your next salon.", 1, { business: "Ruiz Bakery", collaboration_type: "supply" });
   message("event_proposal", "Theodora Brandt-Okonkwo", "A pottery evening for twelve, with everyone taking a cup home.", 3, { constellation: "North Brooklyn", event_type: "Workshop" });
-  for (const [i, answers] of [{ business: "Moreau Studio", role: "Ceramicist and teacher", website: "moreau.example.test" }, { business: "Vega Florals", looking_for: "A shared cold room near Sunnyside" }].entries()) {
+  for (const [i, answers] of [{ business_practice: "Moreau Studio", profession_role: "Ceramicist and teacher", website_social: "moreau.example.test" }, { business_practice: "Vega Florals", profession_role: "Florist" }].entries()) {
     const id = w.member(10 + i).id;
     w.sql("insert into member_links (id, member_id, purpose, token_hash, expires_at, used_at) values (?, ?, 'review', ?, ?, ?)", `link-${i}`, id, String(i).repeat(64), iso(-20), iso(2));
     w.sql("insert into member_reviews (link_id, member_id, answers, created_at) values (?, ?, ?, ?)", `link-${i}`, id, JSON.stringify(answers), iso(2 + i));
@@ -92,6 +92,12 @@ for (const width of WIDTHS) {
     await admin.setViewportSize({ width, height: 900 });
     await open();
     expect(await admin.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    // The page clips what is too wide, so its own scroll width can't tell: no part, nor any text, link or control in one, ends
+    // past the window, but for a row made to scroll sideways by itself (the filter pills).
+    expect(await admin.evaluate(() => [...document.querySelectorAll("main section, main section :is(h2, h3, p, a, button, svg, li, input)")]
+      .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.right > document.documentElement.clientWidth + 1; })
+      .filter((el) => { for (let up = el.parentElement; up && up.tagName !== "MAIN"; up = up.parentElement) if (/auto|scroll/.test(getComputedStyle(up).overflowX)) return false; return true; })
+      .map((el) => `${el.tagName} ${el.className} ${el.textContent!.slice(0, 40)}`))).toEqual([]);
     if (!SHOTS) return;
     mkdirSync(SHOTS, { recursive: true });
     await admin.screenshot({ path: `${SHOTS}/home-${width}.png`, fullPage: true });

@@ -96,8 +96,9 @@ export const sectionItem = (section: AdminSection) => SECTION_ITEMS[section];
 /** The sidebar after Home: each area opens on its first page, its other pages are tabs. `forms`: /admin/forms is the first tab. */
 export type AdminArea = { label: string; icon: IconName; sections: readonly AdminSection[]; forms?: boolean };
 export const ADMIN_AREAS: AdminArea[] = [
-  // Automations sit beside Mail: the club's outgoing mail, sent on its own to members as they're approved or say they're going.
-  { label: "Inbox", icon: "mail", sections: ["inbox", "mail", "automations"] },
+  { label: "Inbox", icon: "mail", sections: ["inbox", "mail"] },
+  // The emails that send themselves have a row of their own, not a tab under Inbox (owner's ask, 2026-12-20).
+  { label: "Automations", icon: "workflow", sections: ["automations"] },
   { label: "People", icon: "badge-check", sections: ["applications", "members", "photos", "newsletter", "highlights", "neighborhoods"] },
   { label: "Calendar", icon: "calendar-days", sections: ["events", "appointments", "bookings", "zoom"] },
   { label: "Forms", icon: "pencil", sections: ["reviews", "spotlight", "question", "guests"], forms: true },

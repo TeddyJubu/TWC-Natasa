@@ -2,8 +2,8 @@
    beside it; all of them keep to the internal pages' kit (DESIGN.md "Internal tools"): square corners, ink rules, serif
    figures, and colour only where it means something. */
 @layer components {
-.ah { display: grid; gap: 56px; max-width: 1280px; padding: 24px 20px 64px; }
-.ah-pair { display: grid; gap: 56px; }
+.ah { display: grid; grid-template-columns: minmax(0, 1fr); gap: 56px; max-width: 1280px; padding: 24px 20px 64px; }
+.ah-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 56px; }
 @media (min-width: 640px) { .ah { padding: 32px 32px 72px; } }
 @media (min-width: 1280px) {
   .ah { gap: 64px; }
@@ -15,7 +15,7 @@
 .ah-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px; margin-bottom: 20px; }
 .ah-head h2 { font: 400 30px/1 var(--font-serif); letter-spacing: -0.02em; color: var(--color-ink); text-wrap: balance; }
 @media (min-width: 1024px) { .ah-head h2 { font-size: 36px; } }
-.ah-note { margin-top: 8px; max-width: 62ch; font-size: 14px; line-height: 1.45; color: var(--color-app-muted); text-wrap: pretty; }
+.ah-note { margin-top: 8px; max-width: 90ch; font-size: 14px; line-height: 1.45; color: var(--color-app-muted); text-wrap: pretty; }
 .ah-more { display: inline-flex; align-items: center; gap: 6px; border-radius: 2px; font-size: 14px; font-weight: 600; color: var(--color-ink); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 4px; transition: text-decoration-color var(--ui-dur-fast) var(--ui-ease); }
 .ah-more svg { width: 16px; height: 16px; transition: translate var(--ui-dur-fast) var(--ui-ease); }
 .ah-more:focus-visible, .ah-line__in:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }

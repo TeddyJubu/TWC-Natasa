@@ -185,11 +185,11 @@ describe("/admin", () => {
       expect(main.contains(h1[0])).toBe(true);
     });
 
-    it("the sidebar is Home, four areas and Admin activity, with what waits on you as a badge", () => {
+    it("the sidebar is Home, five areas and Admin activity, with what waits on you as a badge", () => {
       renderAdmin({ applications: [application("a1", "Pia Baker"), application("a2", "Lu Smith")] }, [], Page);
       const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
       expect(within(nav).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-        ["Home", "/admin"], ["Inbox", "/admin/inbox"], ["People2, 2 waiting", "/admin/applications"], ["Calendar", "/admin/events"], ["Forms", "/admin/forms"],
+        ["Home", "/admin"], ["Inbox", "/admin/inbox"], ["Automations", "/admin/automations"], ["People2, 2 waiting", "/admin/applications"], ["Calendar", "/admin/events"], ["Forms", "/admin/forms"],
       ]);
       expect(within(nav).getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
       expect(screen.getByRole("link", { name: "Admin activity" }).getAttribute("href")).toBe("/admin/activity");
@@ -217,9 +217,8 @@ describe("/admin", () => {
       ["applications", "People", ["Applications", "All members", "Photos", "Newsletter", "Monday Highlights", "Neighborhoods"]],
       ["bookings", "Calendar", ["Events", "Appointments", "Headshot bookings", "Zoom hosts"]],
       ["spotlight", "Forms", ["Forms", "Member reviews", "Spotlight answers", "Weekly question", "Guest waiver"]],
-      ["automations", "Inbox", ["Inbox", "Automations"]],
     ] as const)("/admin/%s sits under %s, with its area's pages as tabs", (section, area, tabs) => {
-      renderAdmin({}, [[["admin", "automations"], []]], sectionPage(section));
+      renderAdmin({}, [], sectionPage(section));
       expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual([area]);
       const nav = screen.getByRole("navigation", { name: `${area} pages` });
       expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual([...tabs]);
@@ -228,19 +227,27 @@ describe("/admin", () => {
       expect(within(main).getByRole("link", { name: area }).getAttribute("aria-current")).toBe("page");
     });
 
+    it("Automations is a page of its own, named in the sidebar", () => {
+      renderAdmin({}, [[["admin", "automations"], []]], sectionPage("automations"));
+      expect(screen.queryByRole("navigation", { name: /pages$/ })).toBeNull();
+      expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["Automations"]);
+      const here = within(screen.getAllByRole("navigation", { name: "Main" })[0]).getAllByRole("link").filter((a) => a.getAttribute("aria-current") === "page");
+      expect(here.map((a) => a.textContent)).toEqual(["Automations"]);
+    });
+
     it("Admin activity is a page of its own, with no tabs", () => {
       renderAdmin({}, [], sectionPage("activity"));
       expect(screen.queryByRole("navigation", { name: /pages$/ })).toBeNull();
       expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["Admin activity"]);
     });
 
-    it("the Inbox gets a Mail tab only while admin Mail (Gmail) is set up (design TWCN-17 §6); Automations is always there", () => {
+    it("the Inbox gets a Mail tab only while admin Mail (Gmail) is set up (design TWCN-17 §6), and no tabs without it", () => {
       renderAdmin({ counts: { inbox: 0, applications: 0, reviews: 0, bookings: 0, mail: true } }, [], sectionPage("inbox"));
       const tabs = screen.getByRole("navigation", { name: "Inbox pages" });
-      expect(within(tabs).getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([["Inbox", "/admin/inbox"], ["Mail", "/admin/mail"], ["Automations", "/admin/automations"]]);
+      expect(within(tabs).getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([["Inbox", "/admin/inbox"], ["Mail", "/admin/mail"]]);
       cleanup();
       renderAdmin({ counts: { inbox: 0, applications: 0, reviews: 0, bookings: 0, mail: false } }, [], sectionPage("inbox"));
-      expect(within(screen.getByRole("navigation", { name: "Inbox pages" })).getAllByRole("link").map((l) => l.textContent)).toEqual(["Inbox", "Automations"]);
+      expect(screen.queryByRole("navigation", { name: "Inbox pages" })).toBeNull();
     });
 
     it("a list that failed is named on Home, and is never read as nothing waiting", async () => {

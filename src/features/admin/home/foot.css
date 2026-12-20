@@ -31,6 +31,7 @@
 @media (hover: hover) { .ahf-entry:hover::before { opacity: 1; } }
 @media (min-width: 640px) { .ahf-index, .ahf-also { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; } }
 @media (min-width: 1024px) and (hover: hover) { .ahf-entry { min-height: 34px; padding-block: 6px; } }
-@media (min-width: 1280px) { .ahf-index { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ahf-index, .ahf-also { column-gap: 32px; } }
+/* Four columns for five areas: Automations, one line, under Inbox's two. */
+@media (min-width: 1280px) { .ahf-index { grid-template: auto 1fr / repeat(4, minmax(0, 1fr)); } .ahf-area { grid-row: 1 / span 2; } .ahf-area:nth-child(1) { grid-area: 1 / 1; } .ahf-area:nth-child(2) { grid-area: 2 / 1; } .ahf-index, .ahf-also { column-gap: 32px; } }
 @media (prefers-reduced-motion: reduce) { .ahf-entry::before { transition: none; } }
 }

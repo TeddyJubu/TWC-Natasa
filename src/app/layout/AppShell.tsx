@@ -46,7 +46,7 @@ function WhoLinks({ who, bare }: { who: Who; bare?: boolean }) {
   );
 }
 
-/** Home, the four areas, then Admin activity and Sign out; the same markup fills the sidebar and the drawer. */
+/** Home, the areas, then Admin activity and Sign out; the same markup fills the sidebar and the drawer. */
 function ShellNav({ page, onSignOut, onNavigate }: { page: ShellPage; onSignOut: () => void; onNavigate?: () => void }) {
   const counts = useWaitingCounts();
   const here = areaOf(page);

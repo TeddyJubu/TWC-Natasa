@@ -100,7 +100,7 @@ describe("Everything", () => {
   it("has every admin page once, in its area, and her own account", () => {
     renderWithQueries(<Everything />, [home(), COUNTS]);
     expect(hrefs().sort()).toEqual(EVERY);
-    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Inbox", "People", "Calendar", "Forms"]);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Inbox", "Automations", "People", "Calendar", "Forms"]);
     const people = screen.getByRole("heading", { level: 3, name: "People" }).parentElement!;
     expect(within(people).getAllByRole("link").map((a) => a.textContent!.replace(/\s+/g, " ").trim())).toEqual([
       "Applications 2 waiting 171", "All members 148", "Photos missing 19", "Newsletter 612", "Monday Highlights", "Neighborhoods 41",

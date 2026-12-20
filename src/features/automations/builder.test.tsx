@@ -771,7 +771,7 @@ describe("the builder page", () => {
     expect(await screen.findByRole("tab", { name: "Build" })).toBeTruthy();
     expect(screen.getByRole("main").id).toBe("main");
     const nav = screen.getAllByRole("navigation", { name: "Main" })[0]!;
-    expect(within(nav).getByRole("link", { name: "Inbox" }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav).getByRole("link", { name: "Automations" }).getAttribute("aria-current")).toBe("page");
     await act(async () => {});
   });
 
