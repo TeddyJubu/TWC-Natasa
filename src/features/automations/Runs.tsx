@@ -24,7 +24,7 @@ const RUN_WORD: Record<RunStatus, string> = { waiting: "Waiting", done: "Done", 
 /** What happened at a step, in words; an outcome this list doesn't know is shown as the server wrote it. */
 const OUTCOME: Record<string, string> = {
   started: "Started", sent: "Email sent", skipped: "Not sent (her emails are off)", waited: "Waited", yes: "Answered yes", no: "Answered no",
-  stopped: "Stopped", failed: "Couldn’t run",
+  replied: "They replied", no_reply: "No reply in time", stopped: "Stopped", failed: "Couldn’t run",
 };
 
 /** A moment in the club's own time (New York), short. */

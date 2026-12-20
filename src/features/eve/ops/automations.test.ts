@@ -97,6 +97,35 @@ describe("create_automation", () => {
     expect(count()).toBe(1);
   });
 
+  it("builds an email automation in words: a new email from an address containing teddy gets gotcha, then mission accomplished after their reply", async () => {
+    const graph = {
+      nodes: [
+        { id: "start", kind: "trigger", config: { trigger: "email.received" } },
+        { id: "from-teddy", kind: "condition", config: { field: "sender_email", value: "teddy" } },
+        { id: "gotcha", kind: "reply", config: { body: "gotcha" } },
+        { id: "their-reply", kind: "wait_reply", config: { amount: 7, unit: "days" } },
+        { id: "done", kind: "reply", config: { body: "mission accomplished" } },
+      ],
+      edges: [
+        { from: "start", port: "next", to: "from-teddy" }, { from: "from-teddy", port: "yes", to: "gotcha" },
+        { from: "gotcha", port: "next", to: "their-reply" }, { from: "their-reply", port: "next", to: "done" },
+      ],
+    };
+    const card = await cardFor("create_automation", { name: "Reply to teddy", graph });
+    expect(rows(card)).toMatchObject({
+      Name: "Reply to teddy",
+      "Step 1": "Trigger: A new email arrives. Then: Yes or no: Their email address contains “teddy”.",
+      "Step 3, reply words": "gotcha",
+      "Step 4": "Wait for their reply: Wait up to 7 days for a reply. Then: Reply to the email: mission accomplished.",
+      "Step 5, reply words": "mission accomplished",
+    });
+    expect(card.notes.join(" ")).toMatch(/Nothing keeps it from being switched on/);
+    const done = await confirm(card);
+    expect(done).toMatchObject({ ok: true });
+    const id = /id ([0-9a-f-]{36})/.exec(done.outcome!.text)![1]!;
+    expect(getAutomation(ctx(), { id })).toMatchObject({ trigger: "email.received", problems: [], status: "draft" });
+  });
+
   it("refuses a graph it can't read, saying how to write one, and a key it doesn't take", async () => {
     await expect(propose(ctx(), "create_automation", { name: "X", graph: { nodes: [{ id: "Bad Id", kind: "email", config: {} }], edges: [] } }))
       .rejects.toMatchObject({ status: 400, message: expect.stringContaining("Each node needs a unique id") });

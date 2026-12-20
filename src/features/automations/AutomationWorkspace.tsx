@@ -42,6 +42,7 @@ const SWITCH_ON: Record<TriggerKind, string> = {
   "member.approved": "Each member approved from now on will get these emails. Members approved before now won’t.",
   "event.going": "Each member who answers Going to an event from now on will get these emails. Answers given before now don’t count.",
   manual: "Only the members you add on the People tab will get these emails. Nobody gets them until you add her.",
+  "email.received": "Each person who writes to one of the club’s addresses from now on gets these replies. Emails that arrived before now don’t count.",
 };
 
 /** Switching back on with runs that were waiting: they carry on, their waits moved on by the time it was off. */
@@ -447,7 +448,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
             <DialogPresence when={open && nodeById(graph, open) ? open : null}>
               {(id) => {
                 const opened = nodeById(graph, id);
-                return opened && <StepDialog node={opened} neighborhoods={neighborhoods} onClose={() => setOpen(null)} onChange={(patch, field) => apply(setConfig(graph, id, patch), `${id}:${field}`)} />;
+                return opened && <StepDialog node={opened} neighborhoods={neighborhoods} trigger={triggerOf(graph)?.config.trigger} onClose={() => setOpen(null)} onChange={(patch, field) => apply(setConfig(graph, id, patch), `${id}:${field}`)} />;
               }}
             </DialogPresence>
             <p role="status" aria-live="polite" className="sr-only">{said}</p>

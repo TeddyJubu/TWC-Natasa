@@ -22,7 +22,7 @@ import { read, write, type EveOperation, type Outcome } from "../define.server";
 
 const quoted = (values: readonly string[]) => values.map((v) => `"${v}"`).join(" | ");
 /** The graph's shape for the model, from graph.ts's own lists, so it never drifts from what parseGraph reads. */
-const GRAPH = `{ nodes: [{ id: a short lower-case name such as "welcome" (a-z, 0-9, - or _, at most 40 characters; unique), kind: "trigger" | "email" | "wait" | "condition", config }], edges: [{ from: node id, port: "next" (a condition's are "yes" and "no"), to: node id }] } (config by kind: trigger { trigger: ${quoted(Object.keys(TRIGGERS))} }; email { subject (at most ${LIMITS.subject} characters), body: plain text, at most ${LIMITS.body} characters, which may use ${Object.keys(MERGE_TAGS).map((t) => `{{${t}}}`).join(", ")} }; wait { amount: whole number, unit: ${quoted(Object.keys(WAIT_UNITS))} } (1 minute to 90 days); condition { field: ${quoted(Object.keys(CONDITION_FIELDS))}, value: "" for has_photo and directory_listed, a neighborhood's slug from get_automation_options, or a whole number of days for member_days }. Exactly one trigger; each way out carries at most one arrow, none leads into the trigger or back to a step already passed; a way out with no arrow ends the run there; at most ${LIMITS.nodes} nodes. Leave out x and y: the canvas lays the steps out, and steps already on it keep their places)`;
+const GRAPH = `{ nodes: [{ id: a short lower-case name such as "welcome" (a-z, 0-9, - or _, at most 40 characters; unique), kind: "trigger" | "email" | "reply" | "wait" | "wait_reply" | "condition", config }], edges: [{ from: node id, port: "next" (a condition's are "yes" and "no"), to: node id }] } (config by kind: trigger { trigger: ${quoted(Object.keys(TRIGGERS))} }; email { subject (at most ${LIMITS.subject} characters), body: plain text, at most ${LIMITS.body} characters, which may use ${Object.keys(MERGE_TAGS).map((t) => `{{${t}}}`).join(", ")} }; reply { body: plain text, at most ${LIMITS.body} characters, sent as a reply in the sender's conversation with the subject "Re: their subject" }; wait { amount: whole number, unit: ${quoted(Object.keys(WAIT_UNITS))} } (1 minute to 90 days); wait_reply { amount: whole number, unit: ${quoted(Object.keys(WAIT_UNITS))} } (1 minute to 90 days: how long it waits for their reply before it stops; a reply moves it on at once); condition { field: ${quoted(Object.keys(CONDITION_FIELDS))}, value: "" for has_photo and directory_listed, a neighborhood's slug from get_automation_options, a whole number of days for member_days, or for sender_email the text their email address must contain (capitals ignored) }. A member trigger (member.approved, event.going, manual) uses email, wait and member conditions (has_photo, directory_listed, neighborhood, member_days). The email.received trigger (a new conversation at a club address; replies resume its waiting run) uses reply, wait_reply and sender_email, never email, wait or a member condition. Exactly one trigger; each way out carries at most one arrow, none leads into the trigger or back to a step already passed; a way out with no arrow ends the run there; at most ${LIMITS.nodes} nodes. Leave out x and y: the canvas lays the steps out, and steps already on it keep their places)`;
 
 /** Why a graph written in words can't be read, for the model to fix: parseGraph only says that it can't. */
 const UNREADABLE = "That graph couldn’t be read. Each node needs a unique id (a-z, 0-9, - or _, at most 40 characters), a kind (trigger, email, wait or condition) and its config; each arrow goes from a node’s way out (next, or a condition’s yes or no) to another node, one arrow per way out and none into the trigger; at most 40 nodes. Read get_automation for one as stored.";
@@ -62,11 +62,11 @@ function line(graph: Graph, node: GraphNode, choices: Choice[]): string {
   return `${nodeName(node, choices)}. ${ways.join(" ")}`;
 }
 
-/** Each step in reading order, then each email's words: what the card shows for a graph. */
+/** Each step in reading order, then each email's (or reply's) words: what the card shows for a graph. */
 function stepRows(graph: Graph, choices: Choice[]): CardRow[] {
   return readingOrder(graph).flatMap((node, i): CardRow[] => [
     { label: `Step ${i + 1}`, after: line(graph, node, choices) },
-    ...(node.kind === "email" ? [{ label: `Step ${i + 1}, email words`, after: node.config.body.trim() || "None yet" }] : []),
+    ...(node.kind === "email" || node.kind === "reply" ? [{ label: `Step ${i + 1}, ${node.kind === "reply" ? "reply" : "email"} words`, after: node.config.body.trim() || "None yet" }] : []),
   ]);
 }
 
@@ -78,10 +78,10 @@ function changedSteps(was: Graph, now: Graph, choices: Choice[]): CardRow[] {
   const old = new Map(was.nodes.map((n) => [n.id, n]));
   const kept = readingOrder(now).flatMap((node, i): CardRow[] => {
     const prior = old.get(node.id);
-    const words = (n: GraphNode | undefined) => (n?.kind === "email" ? n.config.body.trim() || "None yet" : "None");
+    const words = (n: GraphNode | undefined) => (n?.kind === "email" || n?.kind === "reply" ? n.config.body.trim() || "None yet" : "None");
     return [
       { label: `Step ${i + 1}`, before: prior ? line(was, prior, choices) : "None", after: line(now, node, choices) },
-      ...(node.kind === "email" ? [{ label: `Step ${i + 1}, email words`, before: words(prior), after: words(node) }] : []),
+      ...(node.kind === "email" || node.kind === "reply" ? [{ label: `Step ${i + 1}, ${node.kind === "reply" ? "reply" : "email"} words`, before: words(prior), after: words(node) }] : []),
     ];
   });
   const gone = readingOrder(was).flatMap((node, i): CardRow[] =>
@@ -90,7 +90,11 @@ function changedSteps(was: Graph, now: Graph, choices: Choice[]): CardRow[] {
 }
 
 const reaches = (status: AutomationStatus, trigger: Automation["trigger"]) =>
-  status === "on" ? `Members it starts for from now on${trigger ? ` (when ${TRIGGERS[trigger].label.replace(/^A /, "a ").replace(/^An /, "an ")})` : ""} get its emails as changed` : "";
+  status === "on"
+    ? trigger === "email.received"
+      ? "People who write to a club address from now on get its replies as changed"
+      : `Members it starts for from now on${trigger ? ` (when ${TRIGGERS[trigger].label.replace(/^A /, "a ").replace(/^An /, "an ")})` : ""} get its emails as changed`
+    : "";
 
 // ---------- create_automation ----------
 

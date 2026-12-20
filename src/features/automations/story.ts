@@ -223,6 +223,7 @@ export function says(node: GraphNode, neighborhoods: readonly Choice[] = []): st
   const { field, value } = node.config;
   if (field === "neighborhood") return value ? `Does she live in ${neighborhoods.find((h) => h.value === value)?.label ?? value}?` : "Which neighborhood does she live in?";
   if (field === "member_days") return value ? `Has she been a member for ${value} ${value === "1" ? "day" : "days"} or more?` : "Has she been a member for a while?";
+  if (field === "sender_email") return value.trim() ? `Does their email address contain “${value.trim()}”?` : "What should their email address contain?";
   return CONDITION_FIELDS[field].ask;
 }
 
@@ -241,7 +242,7 @@ export function timing(graph: Graph): Map<string, { min: number; max: number }> 
   for (const node of forward(graph) ?? []) {
     const here = at.get(node.id);
     if (!here) continue;
-    const held = node.kind === "wait" ? waitMs(node.config) : 0;
+    const held = node.kind === "wait" || node.kind === "wait_reply" ? waitMs(node.config) : 0;
     for (const e of graph.edges) {
       if (e.from !== node.id) continue;
       const was = at.get(e.to);
@@ -263,6 +264,7 @@ const STARTS: Record<TriggerKind, string> = {
   "member.approved": "When a member is approved",
   "event.going": "When a member says she’s going to an event",
   manual: "When you add a member",
+  "email.received": "When a new email arrives",
 };
 
 /** The whole automation in one sentence: "When a member is approved, she gets 2 to 4 emails over 11 days." */
@@ -283,8 +285,8 @@ export function gist(graph: Graph): string {
       out = { min: Math.min(yes.min, no.min), max: Math.max(yes.max, no.max), last: Math.max(yes.last, no.last) };
     } else {
       const rest = ahead(nextOf(graph, node.id, "next"));
-      if (node.kind === "email") out = { min: rest.min + 1, max: rest.max + 1, last: Math.max(0, rest.last) };
-      else if (node.kind === "wait") out = { ...rest, last: rest.last < 0 ? -1 : rest.last + waitMs(node.config) };
+      if (node.kind === "email" || node.kind === "reply") out = { min: rest.min + 1, max: rest.max + 1, last: Math.max(0, rest.last) };
+      else if (node.kind === "wait" || node.kind === "wait_reply") out = { ...rest, last: rest.last < 0 ? -1 : rest.last + waitMs(node.config) };
       else out = rest;
     }
     memo.set(node.id, out);
@@ -294,5 +296,6 @@ export function gist(graph: Graph): string {
   const when = STARTS[start.config.trigger];
   if (!max) return `${when}, nothing is sent yet. Add an email.`;
   const emails = min === max ? count(max, "email") : `${min === 0 ? "up to" : `${min} to`} ${count(max, "email")}`;
-  return `${when}, she gets ${emails} ${last === 0 ? "right away" : max === 1 ? `after ${lasting(last)}` : `over ${lasting(last)}`}.`;
+  const who = start.config.trigger === "email.received" ? "it sends" : "she gets";
+  return `${when}, ${who} ${emails} ${last === 0 ? "right away" : max === 1 ? `after ${lasting(last)}` : `over ${lasting(last)}`}.`;
 }

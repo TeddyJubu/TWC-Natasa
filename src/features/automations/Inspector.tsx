@@ -1,7 +1,7 @@
 // The map's inspector: the chosen step's settings (StepFields.tsx), where each of its ways out goes ("Then go to", the
 // keyboard's way to join steps), and Delete step. Edits go back to the editor as patches.
 import { Button, Field, Icon, Select } from "@/ui";
-import { NODE_LABELS, PORT_LABELS, nextOf, portsOf, type Graph, type GraphNode, type Port } from "./graph";
+import { NODE_LABELS, PORT_LABELS, nextOf, portsOf, triggerOf, type Graph, type GraphNode, type Port } from "./graph";
 import { KIND_ICON, targetsFor, type Choice } from "./edit";
 import { StepFields } from "./StepFields";
 
@@ -57,7 +57,7 @@ export function Inspector({ node, graph, neighborhoods, nameOf, onChange, onJoin
         <Icon name={KIND_ICON[node.kind]} className="size-4.5" />
         <h2 id={`step-${node.id}-title`} tabIndex={-1} className="font-display text-[22px]/[1.2] text-ink outline-none">{NODE_LABELS[node.kind]}</h2>
       </div>
-      <StepFields key={node.id} node={node} neighborhoods={neighborhoods} onChange={change} />
+      <StepFields key={node.id} node={node} neighborhoods={neighborhoods} trigger={triggerOf(graph)?.config.trigger} onChange={change} />
       <WaysOut node={node} graph={graph} nameOf={nameOf} onJoin={(port, to) => onJoin(node.id, port, to)} />
       {node.kind === "trigger"
         ? <p className={meta}>Every automation starts with its trigger, so it can’t be removed.</p>

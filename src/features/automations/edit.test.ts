@@ -27,7 +27,7 @@ function sample(): Graph {
 
 describe("adding a step", () => {
   it("the palette offers every kind but the trigger", () => {
-    expect(STEP_KINDS).toEqual(["email", "wait", "condition"]);
+    expect(STEP_KINDS).toEqual(["email", "reply", "wait", "wait_reply", "condition"]);
   });
 
   it("gets an id graph.ts reads, default settings and a free spot inside the canvas", () => {

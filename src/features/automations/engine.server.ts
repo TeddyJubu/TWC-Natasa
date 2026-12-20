@@ -6,11 +6,13 @@
 // ends it. Each run's advance is its own transaction; a step that throws fails that run alone.
 import { randomUUID } from "node:crypto";
 import { afterCommit, tx, type DB } from "@/server/db";
-import { appUrl } from "@/server/email";
+import { appUrl, siteFrom } from "@/server/email";
+import { gmailConfig } from "@/server/gmail";
 import { firstName, notify, oneLine } from "@/server/notify";
-import { retireEmails } from "@/server/outbox";
+import { enqueueEmail, retireEmails } from "@/server/outbox";
+import { clubAddressOf, firstAddress } from "@/features/mail/club";
 import {
-  LIMITS, fillTags, nextOf, parseGraph, triggerOf, waitMs, type ConditionConfig, type EmailConfig, type Graph, type MergeTag, type TriggerKind,
+  LIMITS, fillTags, nextOf, parseGraph, triggerOf, waitMs, type ConditionConfig, type EmailConfig, type Graph, type MergeTag, type ReplyConfig, type TriggerKind,
 } from "./graph";
 
 /** How often the worker looks, and how many due runs one look advances at most. */
@@ -31,7 +33,39 @@ export const topicOf = (automationId: string) => `automation:${automationId}`;
  */
 export const eventTopicOf = (automationId: string, eventUid: string) => `automation:${automationId}:event:${eventUid}`;
 
-export type Outcome = "started" | "sent" | "skipped" | "waited" | "yes" | "no" | "done" | "stopped" | "failed";
+export type Outcome = "started" | "sent" | "skipped" | "waited" | "yes" | "no" | "done" | "stopped" | "failed" | "replied" | "no_reply";
+
+/** What an incoming email's headers give the engine: who wrote, where to reply, and how it threads. */
+export type InboundMail = {
+  id: string; thread_id: string; internal_date: number; from_addr: string; reply_to: string; subject: string; message_id: string; refs: string;
+};
+
+/** Whether a cached Gmail message is mail someone wrote to the club: in the inbox, not sent, not spam or trash. */
+export const isInboundMail = (row: Pick<InboundMail, "id"> & { inbox: number; sent: number; spam: number; trash: number }): boolean =>
+  row.inbox === 1 && row.sent === 0 && row.spam === 0 && row.trash === 0;
+
+/** Where a reply to an incoming message goes: her Reply-To, else her address. */
+const replyAddressOf = (row: Pick<InboundMail, "reply_to" | "from_addr">) => firstAddress(row.reply_to || row.from_addr) || firstAddress(row.from_addr);
+
+/** "Re: <their subject>", on one line, at most 300 characters. */
+const replySubject = (subject: string) => {
+  const s = oneLine(subject) || "(no subject)";
+  return (/^re:/i.test(s) ? s : `Re: ${s}`).slice(0, 300);
+};
+
+/** References for a reply: the original's own, then its Message-ID, kept within Cloudflare's 2,048 bytes. */
+function referencesOf(refs: string, parent: string): string {
+  const ids = [...refs.split(/\s+/), parent].filter((x) => /^<[^<>\s]{1,996}>$/.test(x));
+  while (ids.join(" ").length > 2000) ids.shift();
+  return ids.join(" ");
+}
+
+/** The club address a reply goes out from: the one the message came to, else EMAIL_FROM's. */
+function replyFromOf(row: { from_addr: string; to_addr: string; cc_addr: string }): string {
+  const config = gmailConfig();
+  const came = config ? clubAddressOf(new Map([["from", row.from_addr], ["to", row.to_addr], ["cc", row.cc_addr]]), config.club) : null;
+  return came ?? (firstAddress(siteFrom()) || "info@thewomenscollective.club");
+}
 
 /** The values an email's `{{tags}}` take for one person, from her name: links are absolute addresses at APP_URL. */
 export function tagValues(name: string): Record<MergeTag, string> {
@@ -99,7 +133,7 @@ export const wakeAfterCommit = (db: DB) => afterCommit(db, wake);
  * `onBy` (ms) keeps to automations last switched on at or before that time: for a start that comes after the moment
  * she became a member (startIfNewlyApproved), only the automations that were on at that moment.
  */
-export function startRuns(db: DB, trigger: Exclude<TriggerKind, "manual">, { userId, subject, onBy }: { userId: string; subject: string; onBy?: number }, now = Date.now()): number {
+export function startRuns(db: DB, trigger: Exclude<TriggerKind, "manual" | "email.received">, { userId, subject, onBy }: { userId: string; subject: string; onBy?: number }, now = Date.now()): number {
   const joined = db.isTransaction;
   try {
     return tx(db, () => {
@@ -129,6 +163,66 @@ export function startRuns(db: DB, trigger: Exclude<TriggerKind, "manual">, { use
     console.error(`[automations] ${trigger} not started: ${(error as Error | null)?.name ?? "error"}`);
     return 0;
   }
+}
+
+/**
+ * A new incoming message to a club address, inside the caller's transaction (the Gmail sync stores it and calls this):
+ * resumes any waiting email.received run in that conversation that stands at a "wait for their reply" step, and, when
+ * this is a new conversation (`newConversation`), starts a run in every on automation with the email.received trigger.
+ * A reply never starts another run. Never replies to the club's own addresses (no mail loop). Returns how many runs
+ * resumed and started; wakes the worker once the transaction commits.
+ */
+export function inboundMail(db: DB, message: InboundMail, newConversation: boolean, now = Date.now()): { resumed: number; started: number } {
+  return tx(db, () => {
+    let resumed = 0;
+    let started = 0;
+    const address = replyAddressOf(message);
+    const config = gmailConfig();
+    const own = !address || address === config?.account.toLowerCase() || !!config?.club.includes(address);
+    if (own) return { resumed, started };
+    const waiting = db.prepare(
+      `select r.id, r.automation_id, r.version, r.node_id, r.due_at from automation_runs r join automations a on a.id = r.automation_id
+       where r.trigger_kind = 'email.received' and r.thread_id = ? and r.status = 'waiting' and a.status = 'on'`,
+    ).all(message.thread_id) as { id: string; automation_id: string; version: number; node_id: string; due_at: number }[];
+    const graphs: Graphs = new Map();
+    for (const run of waiting) {
+      const graph = graphOf(db, { automation_id: run.automation_id, version: run.version }, graphs);
+      const node = graph?.nodes.find((n) => n.id === run.node_id);
+      if (!graph || !node || node.kind !== "wait_reply") continue;
+      // A reply that arrived after the wait ran out loses to the timeout; the worker ends that run.
+      if (message.internal_date && message.internal_date > run.due_at) continue;
+      const next = nextOf(graph, node.id, "next");
+      step(db, run.id, node.id, "replied", now);
+      if (next === null) {
+        end(db, run.id, "done", now);
+      } else {
+        db.prepare("update automation_runs set node_id = ?, due_at = ?, mail_id = ?, arrived = 1, updated_at = ? where id = ?")
+          .run(next, now, message.id, now, run.id);
+      }
+      resumed += 1;
+    }
+    if (newConversation) {
+      const automations = db.prepare(
+        "select id, version, graph from automations where status = 'on' and trigger_kind = 'email.received' order by created_at, id",
+      ).all() as { id: string; version: number; graph: string }[];
+      for (const automation of automations) {
+        const graph = readGraph(automation.graph);
+        const trigger = graph && triggerOf(graph);
+        if (!trigger) continue;
+        const id = randomUUID();
+        const added = db.prepare(
+          `insert or ignore into automation_runs (id, automation_id, version, user_id, trigger_kind, subject_ref, email, thread_id, mail_id, node_id, status, due_at, started_at, updated_at, arrived)
+           values (?, ?, ?, null, 'email.received', ?, ?, ?, ?, ?, 'waiting', ?, ?, ?, 0)`,
+        ).run(id, automation.id, automation.version, message.id.slice(0, 200), address, message.thread_id, message.id, trigger.id, now, now, now).changes > 0;
+        if (added) {
+          step(db, id, trigger.id, "started", now);
+          started += 1;
+        }
+      }
+    }
+    if (resumed || started) wakeAfterCommit(db);
+    return { resumed, started };
+  });
 }
 
 /** How long after her approval a sign-in still counts as the one that made her a member (see startIfNewlyApproved). */
@@ -194,9 +288,14 @@ export function stopEventRuns(db: DB, eventUid: string, userId?: string, now = D
   });
 }
 
-/** Whether her profile answers a condition yes, read from the database now. */
-function answers(db: DB, userId: string, condition: ConditionConfig, now: number): boolean {
-  const p = db.prepare("select avatar_path, directory_visible, neighborhood, member_since from profiles where id = ?").get(userId) as
+/** Whether the run answers a condition yes, read from the database now (or, for an email, from its sender's address). */
+function answers(db: DB, run: Run, condition: ConditionConfig, now: number): boolean {
+  if (condition.field === "sender_email") {
+    const needle = condition.value.trim().toLowerCase();
+    return !!needle && (run.email ?? "").toLowerCase().includes(needle);
+  }
+  if (run.user_id === null) return false;
+  const p = db.prepare("select avatar_path, directory_visible, neighborhood, member_since from profiles where id = ?").get(run.user_id) as
     { avatar_path: string | null; directory_visible: number; neighborhood: string | null; member_since: string | null } | undefined;
   if (!p) return false;
   switch (condition.field) {
@@ -217,6 +316,7 @@ function answers(db: DB, userId: string, condition: ConditionConfig, now: number
 
 /** Hands one email to notify() for her: true when it was queued, false when notify declined (her group turned off). */
 function sendTo(db: DB, run: Run, config: EmailConfig, now: number): boolean {
+  if (run.user_id === null) throw new Error("NoAccount");
   const who = db.prepare(`select u.email, coalesce(nullif(trim(p.full_name), ''), u.name, '') as name from "user" u join profiles p on p.id = u.id where u.id = ?`)
     .get(run.user_id) as { email: string; name: string } | undefined;
   if (!who) throw new Error("NoAccount");
@@ -226,14 +326,34 @@ function sendTo(db: DB, run: Run, config: EmailConfig, now: number): boolean {
   return notify(db, { kind: "automation.email", to: who.email, userId: run.user_id, ...mail, topic: run.trigger_kind === "event.going" ? eventTopicOf(run.automation_id, run.subject_ref) : topicOf(run.automation_id) }, now);
 }
 
-/** The engine's own reasons a run fails: the only error messages it logs (a database's could name a value). */
-const OWN_CODES = new Set(["GraphUnreadable", "TooManySteps", "NoSuchNode", "NoAccount", "BadEmail"]);
+/** Queues a reply to the latest incoming message of an email.received run, in its conversation, from the club address. */
+function sendReply(db: DB, run: Run, config: ReplyConfig, now: number): boolean {
+  if (!run.email || !run.mail_id) throw new Error("NoMessage");
+  const row = db.prepare("select id, thread_id, subject, message_id, refs, from_addr, to_addr, cc_addr from gmail_messages where id = ?").get(run.mail_id) as
+    { id: string; thread_id: string; subject: string; message_id: string; refs: string; from_addr: string; to_addr: string; cc_addr: string } | undefined;
+  if (!row) throw new Error("NoMessage");
+  const text = `${config.body.replace(/\s+$/, "")}\n`;
+  if (!text.trim()) throw new Error("BadEmail");
+  const parent = /^<[^<>\s]{1,996}>$/.test(row.message_id.trim()) ? row.message_id.trim() : undefined;
+  const headers = parent ? { "In-Reply-To": parent, References: referencesOf(row.refs, parent) } : undefined;
+  enqueueEmail(db, {
+    to: run.email, subject: replySubject(row.subject), text, from: { address: replyFromOf(row) }, look: { reply: true },
+    ...(headers ? { headers } : {}), topic: topicOf(run.automation_id),
+  }, now);
+  return true;
+}
 
-type Run = { id: string; automation_id: string; version: number; user_id: string; trigger_kind: TriggerKind; subject_ref: string; node_id: string; due_at: number };
+/** The engine's own reasons a run fails: the only error messages it logs (a database's could name a value). */
+const OWN_CODES = new Set(["GraphUnreadable", "TooManySteps", "NoSuchNode", "NoAccount", "BadEmail", "NoMessage"]);
+
+type Run = {
+  id: string; automation_id: string; version: number; user_id: string | null; trigger_kind: TriggerKind; subject_ref: string;
+  email: string | null; thread_id: string | null; mail_id: string | null; node_id: string; due_at: number; arrived: number;
+};
 
 /** The graph of each version a batch walks, read once. */
 type Graphs = Map<string, Graph | null>;
-function graphOf(db: DB, run: Run, graphs: Graphs): Graph | null {
+function graphOf(db: DB, run: Pick<Run, "automation_id" | "version">, graphs: Graphs): Graph | null {
   const key = `${run.automation_id}@${run.version}`;
   if (!graphs.has(key)) {
     const row = db.prepare("select graph from automation_versions where automation_id = ? and version = ?").get(run.automation_id, run.version) as { graph: string } | undefined;
@@ -243,24 +363,26 @@ function graphOf(db: DB, run: Run, graphs: Graphs): Graph | null {
 }
 
 function end(db: DB, runId: string, status: "done" | "stopped" | "failed", now: number) {
-  db.prepare("update automation_runs set status = ?, node_id = null, due_at = null, updated_at = ? where id = ? and status = 'waiting'").run(status, now, runId);
+  db.prepare("update automation_runs set status = ?, node_id = null, due_at = null, arrived = 0, updated_at = ? where id = ? and status = 'waiting'").run(status, now, runId);
 }
 
 /**
  * Walks one due run from where it stands, in its own transaction, until it holds at a wait or ends. A run that comes
  * due at a wait has waited it out; the trigger moves on to its first step. A member no longer approved is stopped.
+ * A reply run has no member to check; a wait for their reply that runs out ends it (`no_reply`).
  */
 function advance(db: DB, runId: string, now: number, graphs: Graphs): void {
   let at: string | null = null;
   try {
     tx(db, () => {
       const run = db.prepare(
-        `select r.id, r.automation_id, r.version, r.user_id, r.trigger_kind, r.subject_ref, r.node_id, r.due_at from automation_runs r join automations a on a.id = r.automation_id
+        `select r.id, r.automation_id, r.version, r.user_id, r.trigger_kind, r.subject_ref, r.email, r.thread_id, r.mail_id, r.node_id, r.due_at, r.arrived
+         from automation_runs r join automations a on a.id = r.automation_id
          where r.id = ? and r.status = 'waiting' and a.status = 'on' and r.due_at <= ?`,
       ).get(runId, now) as Run | undefined;
       if (!run) return;
       at = run.node_id;
-      if (!approved(db, run.user_id)) {
+      if (run.user_id !== null && !approved(db, run.user_id)) {
         step(db, run.id, run.node_id, "stopped", now);
         end(db, run.id, "stopped", now);
         return;
@@ -268,7 +390,7 @@ function advance(db: DB, runId: string, now: number, graphs: Graphs): void {
       const graph = graphOf(db, run, graphs);
       if (!graph) throw new Error("GraphUnreadable");
       let id = run.node_id;
-      let arrived = false;
+      let arrived = run.arrived === 1;
       for (let hop = 0; ; hop += 1) {
         if (hop > MAX_HOPS) throw new Error("TooManySteps");
         at = id;
@@ -278,16 +400,28 @@ function advance(db: DB, runId: string, now: number, graphs: Graphs): void {
         if (node.kind === "wait") {
           if (arrived) {
             const ms = Math.min(LIMITS.waitMaxMs, Math.max(LIMITS.waitMinMs, waitMs(node.config)));
-            db.prepare("update automation_runs set node_id = ?, due_at = ?, updated_at = ? where id = ?").run(id, now + ms, now, run.id);
+            db.prepare("update automation_runs set node_id = ?, due_at = ?, arrived = 0, updated_at = ? where id = ?").run(id, now + ms, now, run.id);
             return;
           }
           step(db, run.id, id, "waited", now);
           next = nextOf(graph, id, "next");
+        } else if (node.kind === "wait_reply") {
+          if (arrived) {
+            const ms = Math.min(LIMITS.waitMaxMs, Math.max(LIMITS.waitMinMs, waitMs(node.config)));
+            db.prepare("update automation_runs set node_id = ?, due_at = ?, arrived = 0, updated_at = ? where id = ?").run(id, now + ms, now, run.id);
+            return;
+          }
+          step(db, run.id, id, "no_reply", now);
+          end(db, run.id, "done", now);
+          return;
         } else if (node.kind === "email") {
           step(db, run.id, id, sendTo(db, run, node.config, now) ? "sent" : "skipped", now);
           next = nextOf(graph, id, "next");
+        } else if (node.kind === "reply") {
+          step(db, run.id, id, sendReply(db, run, node.config, now) ? "sent" : "skipped", now);
+          next = nextOf(graph, id, "next");
         } else if (node.kind === "condition") {
-          const yes = answers(db, run.user_id, node.config, now);
+          const yes = answers(db, run, node.config, now);
           step(db, run.id, id, yes ? "yes" : "no", now);
           next = nextOf(graph, id, yes ? "yes" : "no");
         } else {

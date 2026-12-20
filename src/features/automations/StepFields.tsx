@@ -6,7 +6,7 @@ import { Button, ChoiceButton, Choices, Field, FormAlert, Icon, Input, Select, T
 import { errorMessage } from "@/features/account/helpers";
 import {
   CONDITION_FIELDS, LIMITS, MERGE_TAGS, TRIGGERS, WAIT_UNITS, isConditionField, isTriggerKind, isWaitUnit,
-  type ConditionNode, type EmailNode, type GraphNode, type MergeTag, type TriggerNode, type WaitNode, type WaitUnit,
+  type ConditionNode, type EmailNode, type GraphNode, type MergeTag, type ReplyNode, type TriggerKind, type TriggerNode, type WaitConfig, type WaitNode, type WaitReplyNode, type WaitUnit,
 } from "./graph";
 import type { Choice } from "./edit";
 import { useSendTestEmail } from "./queries";
@@ -126,9 +126,8 @@ const WAITS: readonly { name: string; amount: number; unit: WaitUnit }[] = [
   { name: "1 week", amount: 7, unit: "days" }, { name: "2 weeks", amount: 14, unit: "days" }, { name: "30 days", amount: 30, unit: "days" },
 ];
 
-function WaitFields({ node, onChange }: { node: WaitNode; onChange: Change<WaitNode> }) {
-  const id = (f: string) => `step-${node.id}-${f}`;
-  const { amount, unit } = node.config;
+function WaitLength({ id, config, onChange }: { id: (f: string) => string; config: WaitConfig; onChange: (patch: Partial<WaitConfig>, field: string) => void }) {
+  const { amount, unit } = config;
   return (
     <div className="flex flex-col gap-4">
       <div role="group" aria-labelledby={id("picks")} className="flex flex-col gap-2">
@@ -159,19 +158,54 @@ function WaitFields({ node, onChange }: { node: WaitNode; onChange: Change<WaitN
   );
 }
 
-function ConditionFields({ node, neighborhoods, onChange }: { node: ConditionNode; neighborhoods: readonly Choice[] | null; onChange: Change<ConditionNode> }) {
-  const id = (f: string) => `step-${node.id}-${f}`;
-  const wants = CONDITION_FIELDS[node.config.field].value;
+function WaitFields({ node, onChange }: { node: WaitNode; onChange: Change<WaitNode> }) {
+  return <WaitLength id={(f) => `step-${node.id}-${f}`} config={node.config} onChange={onChange} />;
+}
+
+function WaitReplyFields({ node, onChange }: { node: WaitReplyNode; onChange: Change<WaitReplyNode> }) {
   return (
     <>
-      <Choices name={id("field")} type="radio" look="rows" legend="Ask about her" value={[node.config.field]}
-        hint="The site answers by itself, for each member, when she gets here."
-        options={Object.entries(CONDITION_FIELDS).map(([value, f]) => ({ value, label: f.ask }))}
+      <p className={meta}>It moves on as soon as they reply. If they don’t reply in time, it stops there.</p>
+      <WaitLength id={(f) => `step-${node.id}-${f}`} config={node.config} onChange={onChange} />
+    </>
+  );
+}
+
+function ReplyFields({ node, onChange }: { node: ReplyNode; onChange: Change<ReplyNode> }) {
+  const id = (f: string) => `step-${node.id}-${f}`;
+  const { body } = node.config;
+  return (
+    <>
+      <p className={meta}>It goes as a reply to their email, from the club’s address, keeping the conversation together. Subject: “Re: their subject”.</p>
+      <Field id={id("body")} label="Words" count={body.length} max={LIMITS.body}>
+        <Textarea value={body} maxLength={LIMITS.body} rows={9} placeholder="Write it the way you’d say it to them."
+          onChange={(e) => onChange({ body: e.currentTarget.value }, "body")} />
+      </Field>
+    </>
+  );
+}
+
+function ConditionFields({ node, neighborhoods, trigger, onChange }: { node: ConditionNode; neighborhoods: readonly Choice[] | null; trigger?: TriggerKind; onChange: Change<ConditionNode> }) {
+  const id = (f: string) => `step-${node.id}-${f}`;
+  const wants = CONDITION_FIELDS[node.config.field].value;
+  const forEmail = trigger === "email.received";
+  const fields = Object.entries(CONDITION_FIELDS).filter(([value]) => forEmail === (value === "sender_email"));
+  return (
+    <>
+      <Choices name={id("field")} type="radio" look="rows" legend={forEmail ? "Ask about the email" : "Ask about her"} value={[node.config.field]}
+        hint={forEmail ? "The site answers by itself, for each email, when it arrives." : "The site answers by itself, for each member, when she gets here."}
+        options={fields.map(([value, f]) => ({ value, label: f.ask }))}
         onValueChange={([v]) => { if (isConditionField(v)) onChange({ field: v, value: "" }, "field"); }} />
       {wants === "number" && (
         <Field id={id("days")} label="Days" hint="Yes when she has been a member for this many days or more.">
           <Input type="number" inputMode="numeric" min={1} max={9999} step={1} value={node.config.value}
             onChange={(e) => onChange({ value: e.currentTarget.value.replace(/\D/g, "").slice(0, 4) }, "value")} />
+        </Field>
+      )}
+      {wants === "text" && (
+        <Field id={id("contains")} label="Their email address contains" hint="Yes when their address has these letters in it. Capitals don’t matter.">
+          <Input value={node.config.value} maxLength={80} placeholder="teddy"
+            onChange={(e) => onChange({ value: e.currentTarget.value }, "value")} />
         </Field>
       )}
       {wants === "neighborhood" && (
@@ -191,9 +225,13 @@ function ConditionFields({ node, neighborhoods, onChange }: { node: ConditionNod
 }
 
 /** The settings of one step, whatever its kind. `neighborhoods` is null when they couldn't load. */
-export function StepFields({ node, neighborhoods, onChange }: { node: GraphNode; neighborhoods: readonly Choice[] | null; onChange: (patch: Partial<GraphNode["config"]>, field: string) => void }) {
+export function StepFields({ node, neighborhoods, trigger, onChange }: {
+  node: GraphNode; neighborhoods: readonly Choice[] | null; trigger?: TriggerKind; onChange: (patch: Partial<GraphNode["config"]>, field: string) => void;
+}) {
   if (node.kind === "trigger") return <TriggerFields node={node} onChange={onChange} />;
   if (node.kind === "email") return <EmailFields node={node} onChange={onChange} />;
+  if (node.kind === "reply") return <ReplyFields node={node} onChange={onChange} />;
   if (node.kind === "wait") return <WaitFields node={node} onChange={onChange} />;
-  return <ConditionFields node={node} neighborhoods={neighborhoods} onChange={onChange} />;
+  if (node.kind === "wait_reply") return <WaitReplyFields node={node} onChange={onChange} />;
+  return <ConditionFields node={node} neighborhoods={neighborhoods} trigger={trigger} onChange={onChange} />;
 }

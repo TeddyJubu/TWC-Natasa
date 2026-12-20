@@ -19,11 +19,13 @@ const E2E_SERVERS = ["e2e/fake-*.ts"];
 const E2E_ADMIN = ["e2e/admin-*.ts", "e2e/automations*.ts"];
 export const GROUPS: { name: string; args: string[] }[] = [
   { name: "src/features/cal", args: ["src/features/cal"] },
-  { name: "src/features/eve", args: ["src/features/eve"] },
+  { name: "src/features/eve/ops", args: ["src/features/eve/ops"] },
+  { name: "the rest of src/features/eve", args: ["src/features/eve", "--ignore-pattern", "src/features/eve/ops/**"] },
+  { name: "src/features/automations, mail and forms", args: ["src/features/automations", "src/features/mail", "src/features/forms"] },
   { name: "src/features/admin and billing", args: ["src/features/admin", "src/features/billing"] },
   {
     name: "the rest of src/features",
-    args: ["src/features", ...["cal", "eve", "admin", "billing"].flatMap((dir) => ["--ignore-pattern", `src/features/${dir}/**`])],
+    args: ["src/features", ...["cal", "eve", "admin", "billing", "automations", "mail", "forms"].flatMap((dir) => ["--ignore-pattern", `src/features/${dir}/**`])],
   },
   { name: "src/app", args: ["src/app"] },
   { name: "src/routes and src/server", args: ["src/routes", "src/server"] },

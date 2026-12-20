@@ -140,7 +140,7 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "automation.switched_off": return `switched ${automationName(d.name)} off`;
     case "automation.duplicated": return `made ${automationName(d.name)} as a copy, a draft`;
     case "automation.deleted": return `deleted ${automationName(d.name)} with ${plural(num(d.runs), "run")}${num(d.retired) ? ` (${plural(num(d.retired), "unsent email")} taken back)` : ""}`;
-    case "automation.run_stopped": return `stopped ${whose(subject)} run of ${automationName(d.name)}`;
+    case "automation.run_stopped": return subject ? `stopped ${whose(subject)} run of ${automationName(d.name)}` : `stopped a run of ${automationName(d.name)}`;
     case "automation.members_added": return `added ${plural(num(d.started), "member")} to ${automationName(d.name)}${num(d.asked) > num(d.started) ? ` (${num(d.asked) - num(d.started)} passed by: not approved, or already added)` : ""}`;
     case "automation.test_sent": return "sent herself a test of an automation email";
     case "review.handled": return `marked ${whose(d.member)} review handled`;

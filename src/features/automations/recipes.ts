@@ -11,6 +11,7 @@ const SIGN = "The Women’s Collective";
 const email = (id: string, subject: string, ...paragraphs: string[]) =>
   ({ id, kind: "email", x: 0, y: 0, config: { subject, body: paragraphs.length ? [...paragraphs, SIGN].join("\n\n") : "" } });
 const wait = (id: string, amount: number, unit: WaitUnit) => ({ id, kind: "wait", x: 0, y: 0, config: { amount, unit } });
+const reply = (id: string, body: string) => ({ id, kind: "reply", x: 0, y: 0, config: { body } });
 const ask = (id: string, field: ConditionField) => ({ id, kind: "condition", x: 0, y: 0, config: { field, value: "" } });
 const start = (trigger: TriggerKind) => ({ id: "trigger", kind: "trigger", x: 0, y: 0, config: { trigger } });
 
@@ -67,6 +68,10 @@ export const RECIPES: readonly Recipe[] = [
   {
     id: "chosen", icon: "users", name: "Write to members I pick", about: "One email, written by you, to the members you add.",
     graph: make([start("manual"), email("email-1", "")], ["trigger > email-1"]),
+  },
+  {
+    id: "reply", icon: "reply", name: "Reply to a new email", about: "Answers someone who writes to a club address, in their own conversation. You write the words.",
+    graph: make([start("email.received"), reply("reply-1", "")], ["trigger > reply-1"]),
   },
   { id: "blank", icon: "plus", name: "Start from nothing", about: "An empty page. You add every step.", graph: make([start("member.approved")], []) },
 ];
