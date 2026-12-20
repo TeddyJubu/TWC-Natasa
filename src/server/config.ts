@@ -114,3 +114,9 @@ export const weeklyEmailOn = (env: Env = process.env) => env.WEEKLY_EMAIL === "o
  * an admin's own Send it again still goes. Read at each approval, so a restart flips it.
  */
 export const welcomeEmailPaused = (env: Env = process.env) => env.WELCOME_EMAIL?.trim().toLowerCase() === "off";
+
+/**
+ * Whether Eve may prepare and run changes at all (EVE_ADMIN_WRITES=on). Off, the default, she only reads: the catalogue
+ * lists no write, a proposal is refused, and so is Confirm (a waiting change can still be cancelled).
+ */
+export const eveWritesOn = (env: Env = process.env): boolean => env.EVE_ADMIN_WRITES?.trim() === "on";
