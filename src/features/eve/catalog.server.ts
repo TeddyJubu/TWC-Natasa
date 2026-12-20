@@ -33,9 +33,11 @@ import { paymentsEnabled } from "@/server/stripe.server";
 import { memberSlug } from "@/features/members/map";
 import { isObject, str } from "@/server/validate";
 import { appointmentCard, cancelCard, changeCard, CARDS, keepOnline, type CardSpec } from "./cards.server";
+import { batchOperation } from "./batch.server";
 import { read, readWhole, write, type EveOperation, type Outcome } from "./define.server";
 import { AUTOMATION_OPS } from "./ops/automations.server";
 import { COMMUNITY_OPS } from "./ops/community.server";
+import { DOWNLOAD_OPS } from "./ops/downloads.server";
 import { EVENT_OPS } from "./ops/events.server";
 import { FORM_OPS } from "./ops/forms.server";
 import { MAIL_OPS } from "./ops/mail.server";
@@ -43,6 +45,7 @@ import { MEMBER_OPS } from "./ops/members.server";
 import { PAYMENT_OPS } from "./ops/payments.server";
 import { PEOPLE_OPS } from "./ops/people.server";
 import { SITE_OPS } from "./ops/site.server";
+import { UPLOAD_OPS } from "./ops/uploads.server";
 
 export type { EveOperation, Outcome } from "./define.server";
 
@@ -335,7 +338,7 @@ const OPERATIONS: Record<string, EveOperation> = {
 };
 
 /** Every area's operations, one name each: a name used twice fails when the module loads. */
-const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS, SITE_OPS];
+const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS, SITE_OPS, DOWNLOAD_OPS, UPLOAD_OPS];
 const ALL: [string, EveOperation][] = AREAS.flatMap((area) => Object.entries(area));
 for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1) throw new Error(`Eve's ${name} is defined twice.`);
 
@@ -345,10 +348,15 @@ for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1
  * that serves the site's member pages to an admin, or a check that reads a row before the page's function runs, never
  * answers anyone else.
  */
-export const EVE_OPERATIONS: Record<string, EveOperation> = Object.fromEntries(ALL.map(([name, op]) => {
+const MERGED: Record<string, EveOperation> = Object.fromEntries(ALL.map(([name, op]) => {
   const run: EveOperation["run"] = (c, input, agreed) => { requireAdmin(c.db, c.actor); return op.run(c, input, agreed); };
   if (op.kind === "read") return [name, { ...op, run }];
   const spec = op.card ?? (Object.hasOwn(CARDS, name) ? (CARDS as Record<string, CardSpec>)[name] : undefined);
   if (!spec) throw new Error(`Eve's ${name} has no confirm card.`);
   return [name, { ...op, ...spec, run }];
 }));
+const BATCH = batchOperation(MERGED);
+export const EVE_OPERATIONS: Record<string, EveOperation> = {
+  ...MERGED,
+  batch_change: { ...BATCH, run: (c, input, agreed) => { requireAdmin(c.db, c.actor); return BATCH.run(c, input, agreed); } },
+};

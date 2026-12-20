@@ -94,6 +94,12 @@
 .eve-text { max-height: 14rem; overflow-y: auto; padding: 0.5rem 0.625rem; border: 1px solid var(--border); background: var(--background); line-height: 1.5; }
 .eve-when { color: var(--muted-foreground); }
 .eve-fields > div:not(.eve-row-long) > dd + dd { grid-column: 2; }
+/* A batch lists every record in one box that scrolls inside the card, so Confirm stays in reach. */
+.eve-batch { display: flex; flex-direction: column; gap: 0.5rem; max-height: 20rem; overflow-y: auto; padding: 0 0.25rem 0 0; list-style: none; }
+.eve-batch-item { display: flex; flex-direction: column; gap: 0.25rem; }
+.eve-batch-item + .eve-batch-item { padding-top: 0.5rem; border-top: 1px solid var(--border); }
+.eve-batch-name { font-size: 0.8125rem; font-weight: 600; overflow-wrap: anywhere; }
+.eve-batch .eve-fields { max-height: none; overflow: visible; }
 .eve-thumb { display: block; width: min(100%, 10rem); height: auto; border: 1px solid var(--border); }
 .eve-before { color: var(--muted-foreground); text-decoration: line-through; }
 .eve-same { color: var(--muted-foreground); }
@@ -103,7 +109,14 @@
 .eve-once { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--border); font-size: 0.8125rem; }
 .eve-link { display: flex; align-items: center; gap: 0.5rem; }
 .eve-link > input { min-width: 0; flex: 1; }
-.eve-compose { display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); }
+.eve-compose { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); }
+.eve-compose-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.eve-compose-tools > :first-child { min-width: 0; flex: 1 1 9rem; }
+.eve-compose-row { display: flex; align-items: flex-end; gap: 0.5rem; }
+.eve-pending { display: flex; flex-direction: column; max-height: 9rem; overflow-y: auto; }
+.eve-pending > li { min-width: 0; }
+.eve-chat[data-drop] { outline: 2px dashed var(--primary); outline-offset: -6px; }
+.eve-attached { display: block; margin-top: 0.25rem; font-size: 0.75rem; opacity: 0.8; }
 .eve-system { align-self: center; max-width: 100%; color: var(--muted-foreground); font-size: 0.8125rem; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
 .eve-done { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.875rem; }
 .eve-done p { min-width: 0; overflow-wrap: anywhere; }
@@ -116,7 +129,7 @@
 /* Focus (ADM-4): the kit's 2px ring outside every control. shadcn's own ring, a half-ink shadow fading in with no
    offset, was invisible on the ink buttons. Same weight as these utilities, and after them, so it wins. */
 :is(.eve-root, [data-radix-popper-content-wrapper]) :is(button, textarea, input, select, a[href], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="combobox"]):focus-visible,
-.eve-root :is([data-focus], .eve-text):focus-visible {
+.eve-root :is([data-focus], .eve-text, .eve-batch):focus-visible {
   outline: 2px solid var(--ring); outline-offset: 2px; --tw-ring-shadow: 0 0 #0000;
 }
 

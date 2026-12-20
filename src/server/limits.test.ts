@@ -70,6 +70,15 @@ describe("rateLimit", () => {
     expect(perResource("client", "y".repeat(200) + "different tail", 0)).toBe(false);
   });
 
+  it("counts a batch atomically, consuming nothing when the whole batch doesn't fit", () => {
+    const allow = rateLimit(5, 1000);
+    expect(allow("a", undefined, 0, 3)).toBe(true);
+    expect(allow("a", undefined, 1, 3)).toBe(false); // only two left: nothing is consumed
+    expect(allow("a", undefined, 2, 2)).toBe(true);
+    expect(allow("a", undefined, 3)).toBe(false);
+    expect(allow("a", undefined, 1001, 3)).toBe(true); // the three at 0 have expired, the two at 2 have not
+  });
+
   it("refuses a map too small to hold a client and a resource together", () => {
     expect(() => rateLimit(1, 1000, { maxKeys: 1 })).toThrow(/at least 2/);
   });

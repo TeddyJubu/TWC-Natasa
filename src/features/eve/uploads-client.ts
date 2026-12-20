@@ -1,0 +1,43 @@
+// The browser's side of Eve's attached pictures: shrink one as the page that takes that kind of file does, and send it
+// through that page's upload route with the `eve` marker so it is kept for the chat instead of applied at once.
+import { postApi } from "@/app/api";
+import { FEED_RESIZE, LOGO_RESIZE, PORTRAIT_RESIZE, resizeImage } from "@/app/resize-image";
+import { checkLogo } from "@/features/admin/format";
+
+export type EveUploadKind = "member-photo" | "event-cover" | "neighborhood-logo";
+export type EveUploadMeta = { id: string; kind: EveUploadKind; bytes: number; width: number; height: number };
+
+export const UPLOAD_KINDS: readonly { value: EveUploadKind; label: string }[] = [
+  { value: "member-photo", label: "Member photo" },
+  { value: "event-cover", label: "Event cover" },
+  { value: "neighborhood-logo", label: "Neighborhood logo" },
+];
+/** The same files the pages take: JPG, PNG or WebP for a photo or cover; PNG or WebP for a logo (checkLogo). */
+export const acceptFor = (kind: EveUploadKind) => (kind === "neighborhood-logo" ? "image/png,image/webp" : "image/jpeg,image/png,image/webp");
+
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/** The picked file, shrunk upright with the page's own resize options and checked as it checks it. */
+export async function prepareUpload(picked: File, kind: EveUploadKind): Promise<File> {
+  if (kind === "neighborhood-logo") {
+    checkLogo(picked);
+    const file = await resizeImage(picked, LOGO_RESIZE);
+    checkLogo(file);
+    return file;
+  }
+  if (!IMAGE_TYPES.includes(picked.type)) throw new Error("Please choose a JPG, PNG or WebP image.");
+  const file = await resizeImage(picked, kind === "event-cover" ? FEED_RESIZE : PORTRAIT_RESIZE);
+  if (file.size > MAX_IMAGE_BYTES) throw new Error("That image is over 5 MB. Please choose a smaller one.");
+  return file;
+}
+
+/** Sends the prepared file through its page's upload route, staged for Eve, and answers only its opaque id and facts. */
+export function sendUpload(file: File, kind: EveUploadKind): Promise<EveUploadMeta> {
+  const form = new FormData();
+  form.set("eve", "1");
+  form.set("file", file);
+  if (kind === "neighborhood-logo") return postApi<EveUploadMeta>("/api/neighborhood-logos", form);
+  form.set("kind", kind);
+  return postApi<EveUploadMeta>("/api/images", form);
+}

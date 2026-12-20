@@ -35,13 +35,15 @@ export type EveOperation = {
   keys?: CardSpec["keys"];
   describe?: CardSpec["describe"];
   rehearse?: CardSpec["rehearse"];
+  /** The card's own opt-in to batch cards (cards.server.ts's CardSpec). */
+  batch?: CardSpec["batch"];
   /** A write's card, for an operation defined outside cards.server.ts's CARDS (the area modules carry their own). */
   card?: CardSpec;
   /**
    * Where the app can undo this write: the inverse change, read from the database just before the write runs (a value
    * as it was). After Confirm the admin may undo it for a while; the undo is a new proposal she confirms like any other.
    */
-  undo?: (c: Ctx, input: Record<string, unknown>) => Undo | null;
+  undo?: (c: Ctx, input: Record<string, unknown>) => Undo | null | Promise<Undo | null>;
   /**
    * `agreed` is passed at Confirm to a write that reads again what it is about to do after its first `await`: it
    * hands over the card for that, before writing anything, and the call throws if it isn't the card the admin saw.

@@ -1,8 +1,9 @@
 // Every admin action has an Eve operation, or a reason it hasn't (TWCN-20). The admin actions are found in the code
 // itself (src/test/admin-actions.ts): functions that reach requireAdmin, themselves or through another function; powers
 // given by an `isAdmin(` branch; admin checks inside a route or a server function; and CSV downloads. An operation
-// "has" one when the catalogue or an area module (ops/*.server.ts) imports it from its own module and uses it. Then
-// every write's card is compared with the fields its page sends (page-fields.ts), and every operation is run as a
+// "has" one when the catalogue or an area module (ops/*.server.ts) imports it from its own module and uses it, and
+// a download is Eve's through offer_download, which names the page's function the admin's browser fetches it from
+// (FETCHED_FROM). Then every write's card is compared with the fields its page sends (page-fields.ts), and every operation is run as a
 // member and as an admin whose session isn't proven, and each must be refused (403).
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -18,6 +19,7 @@ import { PAYMENTS_PENDING } from "./ops/payments.server";
 import { MEMBERS_PENDING } from "./ops/members.server";
 import { EVENTS_PENDING } from "./ops/events.server";
 import { MAIL_PENDING } from "./ops/mail.server";
+import { FETCHED_FROM } from "./ops/downloads.server";
 
 const SRC = join(__dirname, "..", "..");
 const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
@@ -45,6 +47,8 @@ function usedByEve(): Set<string> {
       for (const call of body.matchAll(new RegExp(`\\b${m[1]}\\.(\\w+)\\b`, "g"))) used.add(`${m[2]}.ts#${call[1]}`);
     }
   }
+  // A download card's file comes to the admin's browser from the page's own function, never through Eve's code.
+  for (const key of Object.values(FETCHED_FROM)) used.add(key);
   return used;
 }
 
@@ -60,6 +64,8 @@ describe("Eve's coverage of the admin actions", () => {
     expect(required).toEqual(expect.arrayContaining(["features/admin/admin.server.ts#addNote", "features/cal/cal.server.ts#saveAdminEvent", "features/mail/mail.server.ts#replyMail", "features/admin/admin.server.ts#adminCsv"]));
     expect(branches).toEqual(expect.arrayContaining(["features/rooms/rooms.server.ts#deleteMessage", "features/mail/routes.server.ts#gmailAttachmentRequest", "features/feed/feed.server.ts#deletePost"]));
     expect(downloads).toEqual(["features/admin/admin.server.ts#adminCsv", "features/cal/admin-state.ts#rsvpCsv", "features/forms/forms.server.ts#formResponsesCsv"]);
+    // Every file a download card fetches is an admin action the finder knows, so a misspelt one can't stand in for it.
+    expect(actions).toEqual(expect.arrayContaining(Object.values(FETCHED_FROM)));
   });
 
   it("gives every admin action an operation, or a named reason", () => {
@@ -126,7 +132,8 @@ describe("the finder", () => {
 });
 
 describe("Eve can send what each page sends", () => {
-  const writes = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.kind === "write");
+  // A batch is one card for items of other writes and has no admin page of its own.
+  const writes = Object.entries(EVE_OPERATIONS).filter(([name, op]) => op.kind === "write" && name !== "batch_change");
   /** `<operation>.<field>` for each field its page's function takes and Eve's card doesn't; a nested one counts as taken. */
   const missing = writes.flatMap(([name, op]) => (PAGE_FIELDS[name] ?? [])
     .filter((field) => !op.keys!.some((key) => key === field || key.startsWith(`${field}.`))).map((field) => `${name}.${field}`));

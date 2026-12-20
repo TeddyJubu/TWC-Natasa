@@ -232,13 +232,23 @@ export function uploadImageRequest(c: Ctx, request: Request): Promise<Response> 
     // An event's cover (admins): stored on the site, its address saved on the event by the editor.
     if (kind === "event-cover") {
       requireAdmin(c.db, c.actor);
-      return { url: storeUploadedCover(await fileBytes(form)) };
+      const bytes = await fileBytes(form);
+      if (form.get("eve") === "1") {
+        const { stageUpload } = await import("@/features/eve/uploads.server");
+        return stageUpload(c, "event-cover", bytes);
+      }
+      return { url: storeUploadedCover(bytes) };
     }
     // A member's portrait set by an admin, who names her: `member` (an account) or `imported` (a record not claimed yet) or `application` (an approved one with no account).
     if (kind === "member-photo") {
       requireAdmin(c.db, c.actor);
+      const bytes = await fileBytes(form);
+      if (form.get("eve") === "1") {
+        const { stageUpload } = await import("@/features/eve/uploads.server");
+        return stageUpload(c, "member-photo", bytes);
+      }
       const { setMemberPhoto } = await import("@/features/admin/member-photo.server");
-      setMemberPhoto(c, Object.fromEntries(["member", "imported", "application"].filter((key) => form.has(key)).map((key) => [key, form.get(key)])), await fileBytes(form));
+      setMemberPhoto(c, Object.fromEntries(["member", "imported", "application"].filter((key) => form.has(key)).map((key) => [key, form.get(key)])), bytes);
       return { saved: true };
     }
     // One of her portfolio photos, with her words for what it shows (src/features/portfolio/).

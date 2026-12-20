@@ -84,6 +84,26 @@ describe("Eve's confirm card", () => {
     expect(screen.getAllByRole("img").map((img) => [img.getAttribute("src"), img.getAttribute("alt")])).toEqual([["/media/avatars/r/avatar-1.png", "Photo, now"]]);
   });
 
+  it("a batch lists every record by name with its own before and after, in one list that scrolls inside the card", () => {
+    const decide = vi.fn();
+    const batch = [
+      { target: "Message from Vera Visitor", rows: [{ label: "Status", before: "new", after: "archived" }] },
+      { target: "Message from Omar Guest", rows: [{ label: "Status", before: "new", after: "archived" }], notes: ["A note for this record."] },
+    ];
+    render(<ProposalCard proposal={{ ...proposal, label: "Change several records at once", notifies: false, destructive: false, target: "2 records: Archive an inbox message", rows: [], emails: "", notes: ["There is no Undo for this batch."], batch }} busy={false} onDecide={decide} />);
+    const list = screen.getByRole("group", { name: "Records in this batch" });
+    expect(list.tagName).toBe("OL");
+    expect(list.className).toBe("eve-batch");
+    expect(list.tabIndex).toBe(0);
+    expect(list.textContent).toContain("Message from Vera Visitor");
+    expect(list.textContent).toContain("Message from Omar Guest");
+    expect(list.textContent).toContain("Now: new → Becomes: archived");
+    expect(list.textContent).toContain("A note for this record.");
+    expect(screen.getByText("There is no Undo for this batch.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(decide).toHaveBeenCalledWith("confirm");
+  });
+
   it("warns when the page behind has unsaved edits to the same record", () => {
     render(<ProposalCard proposal={{ ...proposal, area: "automations" }} busy={false} unsaved onDecide={vi.fn()} />);
     expect(screen.getByText(/^You have unsaved edits to this automation on this page\./)).toBeTruthy();

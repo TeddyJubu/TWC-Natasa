@@ -92,6 +92,9 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   remove_application: fields<Sent<typeof admin.removeApplicationFn>>({ id: true, confirm: true }),
   remove_imported_member: fields<Sent<typeof admin.removeImportedMemberFn>>({ id: true, confirm: true }),
   remove_member_photo: fields<Sent<typeof admin.removeMemberPhotoFn>>({ member: true, imported: true, application: true, confirm: true }),
+  set_member_photo: ["member", "imported", "application"],
+  set_neighborhood_logo: ["slug"],
+  set_event_cover: ["uid", "version", "business", "event.coverImageUrl"],
   remove_member: fields<Sent<typeof admin.removeMemberFn>>({ id: true, confirm: true }),
   remove_message: fields<Sent<typeof admin.removeMessageFn>>({ id: true, confirm: true }),
   set_founding_cohort: fields<Sent<typeof admin.setFoundingCohortFn>>({ id: true, cohort: true }),
@@ -154,6 +157,7 @@ export const FIELD_REASONS: Record<string, string> = {
   "switch_automation_off.on": "This one only switches off: switching an automation on is the owner's open decision.",
   "switch_automation_off.version": "The card reads the automation again at Confirm and refuses one that changed.",
   "remove_weekly_question.answers": "How many answers the page was showing: Eve's card counts them, and is read again at Confirm.",
+  "set_event_cover.event.coverImageUrl": "The cover is the picture attached in the chat: Eve sends the upload's opaque id, and the server stores it and saves its URL.",
 };
 
 // ===== PENDING: the gaps found on 2026-12-20, being closed on other branches. =====
