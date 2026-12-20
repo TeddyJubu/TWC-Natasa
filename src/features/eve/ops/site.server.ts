@@ -23,12 +23,12 @@ import { read, type EveOperation } from "../define.server";
  */
 export const PAGE_NOTES: Record<HomePage, { purpose: string; hers?: string; search?: true }> = {
   inbox: { purpose: "Contact messages, partnership inquiries, event ideas and offers to host.", search: true },
-  mail: { purpose: "The club’s Gmail: read, answer, write and file mail.", hers: "Connect or disconnect Gmail (Google’s own consent screen), and open or download attachments." },
+  mail: { purpose: "The club’s Gmail: read, answer, write and file mail.", hers: "Connect or disconnect Gmail (Google’s own consent screen), and press Download on an attachment (offer_download puts its download card in her chat)." },
   automations: { purpose: "Emails that send themselves, each with its steps, the people in it and its settings.", hers: "Switch an automation on or off, add members to one, send a test email." },
-  applications: { purpose: "Everyone who asked to join: approve, decline, notes and contact log.", hers: "Download the applications as a CSV.", search: true },
+  applications: { purpose: "Everyone who asked to join: approve, decline, notes and contact log.", hers: "Press Download for the applications CSV (offer_download puts its download card in her chat).", search: true },
   reviews: { purpose: "Members’ answers to their review links, to apply and mark handled." },
   bookings: { purpose: "Headshot sessions members asked for, to confirm, decline or refund." },
-  members: { purpose: "Every member: standing, tier, neighborhood, badges, notes, review and Spotlight links.", hers: "Download the members as a CSV.", search: true },
+  members: { purpose: "Every member: standing, tier, neighborhood, badges, notes, review and Spotlight links.", hers: "Press Download for the members CSV (offer_download puts its download card in her chat).", search: true },
   photos: { purpose: "Members’ portraits.", hers: "Upload portraits, several at once or one person’s." },
   newsletter: { purpose: "Who is on the newsletter list, read-only.", hers: "Nothing is sent from here: the newsletter is written and sent in Beehiiv itself.", search: true },
   highlights: { purpose: "Monday Highlights: the member picked for each Monday and the facts to copy." },
@@ -40,7 +40,7 @@ export const PAGE_NOTES: Record<HomePage, { purpose: string; hers?: string; sear
   zoom: { purpose: "Members who asked to host one of the club’s Zooms, to confirm or decline." },
   neighborhoods: { purpose: "The neighborhoods members choose from, with their colours and logos.", hers: "Upload a neighborhood’s logo." },
   activity: { purpose: "Everything admins and the site have recorded, newest first; it can’t be edited.", search: true },
-  forms: { purpose: "The club’s forms, built-in and custom: whether each is open, its wording, questions and answers.", hers: "Download a form’s answers as a CSV, on that form’s own page." },
+  forms: { purpose: "The club’s forms, built-in and custom: whether each is open, its wording, questions and answers.", hers: "Press Download for a form’s answers as a CSV, on that form’s own page (offer_download puts its download card in her chat)." },
 };
 
 /** The tabs of a form's and an automation's page, and the built-in forms (site.test.ts holds them to the pages' own lists). */
@@ -50,9 +50,9 @@ export const BUILT_IN_FORMS = ["application", "review", "contact", "partnership"
 
 /** The addresses that take an id or an option; `<…>` is what to fill in. */
 export const RECORD_PAGES = [
-  { name: "One event", address: "/admin/events/<uid>", purpose: "Change, publish or cancel it and see its RSVPs. uid: from list_events.", hers: "Upload its cover, download its RSVPs as a CSV." },
+  { name: "One event", address: "/admin/events/<uid>", purpose: "Change, publish or cancel it and see its RSVPs. uid: from list_events.", hers: "Upload its cover; press Download for its RSVPs as a CSV (offer_download puts its download card in her chat)." },
   { name: "New event", address: "/admin/events/new", purpose: "An empty event to fill in; /admin/events/new?from=<uid> starts it as a copy of that event." },
-  { name: "One form", address: "/admin/forms/<id>", purpose: `Its answers, questions and settings; ?tab=${FORM_TABS.join(", ?tab=")} opens one. id: from list_forms, or a built-in form’s name (${BUILT_IN_FORMS.join(", ")}), which has no tabs.`, hers: "Download its answers as a CSV." },
+  { name: "One form", address: "/admin/forms/<id>", purpose: `Its answers, questions and settings; ?tab=${FORM_TABS.join(", ?tab=")} opens one. id: from list_forms, or a built-in form’s name (${BUILT_IN_FORMS.join(", ")}), which has no tabs.`, hers: "Press Download for its answers as a CSV (offer_download puts its download card in her chat)." },
   { name: "One automation", address: "/admin/automations/<id>", purpose: `Its builder, people and settings; ?tab=${AUTOMATION_TABS.join(", ?tab=")} opens one. id: from list_automations.`, hers: "Switch it on or off, add members, send a test email." },
 ];
 

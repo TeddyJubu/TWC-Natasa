@@ -265,3 +265,25 @@ describe("the message field", () => {
     expect(field.value).toBe("");
   });
 });
+
+describe("Eve's download cards", () => {
+  it("are drawn from the server's list, and her Dismiss takes one away there, focus back in the message field", async () => {
+    let downloads = [{ id: "d1", label: "The members", name: "twc-members-2099-01-01.csv", rows: 3, columns: 9, madeAt: "2099-01-01T00:00:00.000Z", request: { kind: "members" } }];
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/eve-proposals" && init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)));
+        downloads = [];
+        return Response.json({ ok: true });
+      }
+      if (url === "/api/eve-proposals") return Response.json({ proposals: [], undos: [], downloads });
+      return new Response("{}", { status: 503 });
+    }));
+    renderWithQueries(<EveChat onClose={() => {}} />);
+    expect(await screen.findByRole("region", { name: "Download: The members" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss the download: The members" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Download: The members" })).toBeNull());
+    expect(posts).toEqual([{ id: "d1", decision: "dismiss_download" }]);
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Message Eve" }));
+  });
+});
