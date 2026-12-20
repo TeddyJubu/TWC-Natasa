@@ -14,12 +14,14 @@ import * as admin from "@/features/admin/admin.server";
 import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { accountFor } from "@/features/members/claim";
 import * as cal from "@/features/cal/cal.server";
+import { cleanNote } from "@/features/cal/event-mail.server";
 import { eventAccess } from "@/features/cal/event-settings.server";
 import { formatRange } from "@/features/cal/time";
-import { checkEvent, checkRsvp, EVENT_ACCESS_LABEL, RSVP_PLACE_NAME, type CheckResult, type EventAccess, type EventMode, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
+import { checkEvent, checkRsvp, EVENT_ACCESS_LABEL, formatCents, RSVP_PLACE_NAME, type CheckResult, type EventAccess, type EventMode, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
+import { decide, newNotificationsOn, reaches } from "@/server/notify";
 import { paymentsEnabled } from "@/server/stripe.server";
 
 /** One value on a card. `before` is what is stored now; without it the value is new. */
@@ -291,6 +293,9 @@ const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => stri
   { keys: ["description"], label: "Description", value: (e) => e.description ?? "None", onlyIfSet: (e) => !!e.description },
   { keys: ["coverImageUrl"], label: "Cover image", value: (e) => e.coverImageUrl ?? "None", onlyIfSet: (e) => !!e.coverImageUrl },
 ];
+/** Every field a new event is made with, as its card shows them. */
+export const newEventRows = (e: EventView): CardRow[] =>
+  EVENT_ROWS.filter((r) => !r.onlyIfSet || r.onlyIfSet(e)).map((r) => ({ label: r.label, after: r.value(e) }));
 const EVENT_KEYS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId",
   "access", "access.kind", "access.memberPrice", "access.guestPrice", "access.atDoor", "access.online"].map((k) => `event.${k}`);
 export const EVENT_MOVED_ON = "This event has changed since it was read, so this change would be refused. Read the event again (get_event) and make the change on the version it has now.";
@@ -338,14 +343,62 @@ export function appointmentCard(i: In, { now, type: t }: cal.EventTypeChange): E
   ], { notes: [now && "A field that was left out stays as it is."], about: `Appointment type: ${now?.title ?? t.title}` });
 }
 
-/** The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to do. */
-export function cancelCard(i: In, { event, emailed, past }: cal.CancelPreview): EveCard {
-  const cancelled = event.status === "CANCELLED";
-  return card(eventLabel(event), [{ label: "Status", before: cancelled ? "Cancelled" : "Scheduled", after: "Cancelled" }, ...business(i)], {
+/** The note's length on the page's own dialog: a longer one is refused, never cut short under the admin's name. */
+const CANCEL_NOTE_MAX = 1000;
+function cancelNote(input: unknown): void {
+  if (!isObject(input) || input.note === undefined) return;
+  if (typeof input.note !== "string") throw bad("note");
+  if (input.note.trim().length > CANCEL_NOTE_MAX) throw new AccessError("Please keep the note under 1,000 characters.", 400);
+}
+
+/**
+ * The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to
+ * do. An event already cancelled has none, as its page has no Cancel button then.
+ */
+export function cancelCard(i: In, { event, emailed, past, refunds }: cal.CancelPreview): EveCard {
+  if (event.status === "CANCELLED") throw new AccessError("This event is already cancelled.", 409);
+  // As the mail will carry it, word for word.
+  const note = cleanNote(i.note);
+  const tickets = plural(refunds.tickets, "ticket");
+  return card(eventLabel(event), [
+    { label: "Status", before: "Scheduled", after: "Cancelled" },
+    ...(refunds.tickets ? [{ label: "Tickets paid online", after: tickets }, { label: "Refunded in full", after: formatCents(refunds.cents) }] : []),
+    ...(note ? [{ label: "Note in the email", after: note }] : []),
+    ...business(i),
+  ], {
     about: `Event: ${event.title}`,
-    emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist` : "",
-    notes: [emailed === 0 && (cancelled ? "It is already cancelled: nobody is emailed." : past ? "It has ended: nobody is emailed." : "Nobody has answered or is waiting: nobody is emailed."), "Its waitlist is cleared."],
+    emails: !emailed ? "" : `${plural(emailed, "person", "people")}: ${past ? "" : `everyone Going or Maybe, ${refunds.tickets ? "" : "and "}everyone on its waitlist`}${
+      refunds.tickets ? `${past ? "" : ", and "}everyone with a ticket paid online, whose email says it is refunded` : ""}`,
+    notes: [
+      emailed === 0 && (past ? "It has ended: nobody is emailed." : "Nobody has answered or is waiting: nobody is emailed."),
+      emailed === 0 && note && "So nobody reads the note.",
+      refunds.tickets > 0 && `Stripe refunds ${refunds.tickets === 1 ? "the ticket" : "every one of them"}${paymentsEnabled() ? "" : " once payments are on again"}. A refund can’t be taken back.`,
+      event.rsvp && `Guests on ${RSVP_PLACE_NAME[event.rsvp.place]} must be told there.`,
+      "Its waitlist is cleared.",
+    ],
   });
+}
+
+type HeadshotRequest = {
+  user_id: string; preferred_date: string; preferred_time: string; status: string; payment_id: string | null; included_year: string | null;
+  paid: string | null; cents: number | null; refunded: number | null;
+};
+/** What her session cost her, as its payment stands. */
+function headshotPaid(r: HeadshotRequest): string {
+  if (r.cents === null) return r.included_year ? "Nothing: it is included in her plan" : "Nothing on this site";
+  const back = r.refunded ? ` (${formatCents(r.refunded)} of it already refunded)` : "";
+  return `${formatCents(r.cents)}${r.paid === "refunding" ? ", a refund is under way" : r.paid === "refunded" ? ", refunded" : r.paid === "refund_failed" ? `, an earlier refund failed${back}` : back}`;
+}
+/** Who hears of a decision, as setBookingStatus tells her (tellHeadshotDecided): once, and by notify()'s own rules. */
+function headshotTold(db: DB, r: HeadshotRequest, m: Member, status: string): { emails: string; note: string | null } {
+  if (status === "requested" || r.status === status) return { emails: "", note: r.status === status ? "It already has this status: nothing changes and she isn’t told again." : "She isn’t told." };
+  const notice = { kind: "headshot.decided" as const, to: m.email ?? "", userId: r.user_id };
+  const email = decide(db, notice);
+  const also = reaches(db, notice);
+  const places = [also.bell && "on her bell", also.push && "on her devices"].filter(Boolean).join(" and ");
+  if (email.send) return { emails: `${who(m.name, m.email)}: her headshot request is ${status}${email.summary ? `, in her ${email.summary} summary` : ""}`, note: places ? `It shows ${places} too.` : null };
+  if (places) return { emails: "", note: `She isn’t emailed, by her own choice for Events, but it shows ${places}.` };
+  return { emails: "", note: `She isn’t told${!newNotificationsOn() ? ": this site doesn’t send news of a headshot decision yet" : m.status !== "approved" ? ": she isn’t an approved member" : ", by her own choice for Events"}. Tell her yourself.` };
 }
 
 export const CARDS = {
@@ -584,12 +637,9 @@ export const CARDS = {
   },
   create_event: {
     keys: ["business", ...EVENT_KEYS],
-    describe: (_c, i) => {
-      const e = ok(checkEvent(i.event, true));
-      return card(null, [
-        ...EVENT_ROWS.filter((r) => !r.onlyIfSet || r.onlyIfSet(e)).map((r) => ({ label: r.label, after: r.value(e) })),
-        ...business(i),
-      ], { about: `Event: ${e.title}`, notes: ["A new event has no guests yet: nobody is emailed."] });
+    describe: async (_c, i) => {
+      const e = ok(checkEvent((await cal.knownCategory(i)).event, true));
+      return card(null, [...newEventRows(e), ...business(i)], { about: `Event: ${e.title}`, notes: ["A new event has no guests yet: nobody is emailed."] });
     },
   },
   update_event: {
@@ -598,7 +648,8 @@ export const CARDS = {
     describe: async (c, i) => changeCard(i, await cal.changePreview(c, keepOnline(c.db, i))),
   },
   cancel_event: {
-    keys: ["uid", "business"],
+    keys: ["uid", "note", "business"],
+    check: cancelNote,
     describe: async (c, i) => cancelCard(i, await cal.cancelPreview(c, i)),
   },
   add_event_rsvp: {
@@ -608,13 +659,17 @@ export const CARDS = {
       const lookup = { uid: i.uid, ...(i.business === undefined ? {} : { business: i.business }) };
       const event = await cal.adminEvent(c, lookup);
       const mine = (await cal.adminRsvps(c, lookup)).find((x) => x.email.trim().toLowerCase() === r.email.trim().toLowerCase());
+      // As confirmGuest decides: nothing goes out for a draft, or an event that is over or cancelled.
+      const silent = event.rsvp ? "RSVPs aren’t taken here" : event.visibility === "draft" ? "It is a draft" : event.status !== "SCHEDULED" ? "It is cancelled" : cal.isPast(event) ? "It has ended" : null;
+      const joins = r.status !== "NOT_GOING" && !!event.joinDetails?.trim();
       return card(eventLabel(event), [
         row("Guest", mine && mine.name.trim() !== r.name && who(mine.name, mine.email), who(r.name, r.email)),
         row("Answer", mine && ANSWER[mine.status], ANSWER[r.status]),
         row("Plus-ones", mine && String(mine.plusOnes), String(r.plusOnes ?? 0)),
         ...(mine?.note || r.note ? [row("Note", mine && (mine.note || "None"), r.note || "None")] : []),
         ...business(i),
-      ], { about: `Event: ${event.title}`, notes: [
+      ], { about: `Event: ${event.title}`, emails: silent ? "" : `${who(r.name, r.email)}: her answer, the event’s details${joins ? ", how to join" : ""} and her link to change it`, notes: [
+        silent && `${silent}: she isn’t emailed.`,
         mine ? "She has already answered: this replaces her whole answer, her note and plus-ones included." : "She hasn’t answered yet.",
         event.rsvp && `RSVPs for this event are on ${RSVP_PLACE_NAME[event.rsvp.place]}: this will be refused.`,
         r.status === "GOING" && "Going takes her off the waitlist.",
@@ -631,12 +686,17 @@ export const CARDS = {
     rehearse: true,
     keys: ["id", "status"],
     describe: ({ db }, i) => {
-      const request = db.prepare("select user_id, preferred_date, preferred_time, status from headshot_bookings where id = ?").get(idOf(i.id, "booking")) as
-        | { user_id: string; preferred_date: string; preferred_time: string; status: string } | undefined;
+      const request = db.prepare(`select b.user_id, b.preferred_date, b.preferred_time, b.status, b.payment_id, b.included_year, t.status as paid, t.cents, t.refunded_cents as refunded
+        from headshot_bookings b left join event_tickets t on t.id = b.payment_id where b.id = ?`).get(idOf(i.id, "booking")) as HeadshotRequest | undefined;
       if (!request) throw missing("headshot request");
       if (typeof i.status !== "string" || !["requested", "confirmed", "declined"].includes(i.status)) throw bad("status");
       const m = memberRow(db, request.user_id);
-      return card(`Headshot request from ${who(m.name, m.email)}, ${request.preferred_date} ${request.preferred_time}`, [{ label: "Status", before: request.status, after: i.status }], { notes: [NO_EMAIL] });
+      const paid = headshotPaid(request);
+      const told = headshotTold(db, request, m, i.status);
+      return card(`Headshot request from ${who(m.name, m.email)}, ${request.preferred_date} ${request.preferred_time}`, [{ label: "Status", before: request.status, after: i.status }, { label: "She paid", before: paid, after: paid }], { emails: told.emails, notes: [
+        told.note,
+        i.status === "declined" && (request.paid === "seated" || request.paid === "refund_failed") && "Declining doesn’t refund it. To give the money back, refund the session instead (refund_headshot), which declines the request too.",
+      ] });
     },
   },
   save_form: {
@@ -778,5 +838,5 @@ export const CARDS = {
 } satisfies Record<string, CardSpec>;
 
 /** The card helpers the area modules (ops/*.server.ts) build their own cards with, so every card reads the same way. */
-export { card, missing, idOf, text, yesNo, plural, day, who, NO_EMAIL, memberRow, applicationRow, memberLabel, applicationLabel };
+export { card, missing, idOf, text, yesNo, plural, day, who, ok, business, eventLabel, NO_EMAIL, memberRow, applicationRow, memberLabel, applicationLabel };
 export type { In, Member, Application };
