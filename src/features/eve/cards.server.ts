@@ -36,6 +36,8 @@ import { effectsOf, mailRows, waitingMail, type Effects } from "./decision-facts
  * the pictures those words stand for, as /media/ paths on this site: drawn for the admin only (`safeImage`).
  */
 export type CardRow = { label: string; before?: string; after: string; beforeImage?: string; afterImage?: string };
+/** One record in a batch card: its name and its own rows, read by the batched operation's own describe. */
+export type EveBatchItem = { target: string; rows: CardRow[]; notes?: string[] };
 export type EveCard = {
   /** Who or what the change acts on; null for something new. */
   target: string | null;
@@ -52,6 +54,8 @@ export type EveCard = {
   nothing?: true;
   /** A reply's text that the admin may take over into the Mail page's own composer to edit there, instead of confirming. */
   composer?: { id: string; text: string };
+  /** A batch card's records, each listed by name with its own rows; `target` then names the whole batch and `rows` is empty. */
+  batch?: EveBatchItem[];
 };
 type In = Record<string, unknown>;
 export type Describe = (c: Ctx, input: In) => EveCard | Promise<EveCard>;
@@ -68,6 +72,11 @@ export type CardSpec = {
    * emails the welcome) can name instead the synchronous database step it starts with, which is rehearsed alone.
    */
   rehearse?: true | ((c: Ctx, input: In) => unknown);
+  /**
+   * Opts this quiet change into one batch card for many records (batch.server.ts). Never set on a write that emails,
+   * notifies, moves money or is destructive: those stay one per card.
+   */
+  batch?: true;
 };
 
 /** Refuses a key the operation doesn't take, so nothing rides along on a card that doesn't show it. */
@@ -81,8 +90,8 @@ export function refuseOtherKeys(input: unknown, keys: readonly string[], prefix 
   }
 }
 
-const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string; nothing?: boolean; composer?: { id: string; text: string } } = {}): EveCard =>
-  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}), ...(more.nothing ? { nothing: true as const } : {}), ...(more.composer ? { composer: more.composer } : {}) });
+const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string; nothing?: boolean; composer?: { id: string; text: string }; batch?: EveBatchItem[] } = {}): EveCard =>
+  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}), ...(more.nothing ? { nothing: true as const } : {}), ...(more.composer ? { composer: more.composer } : {}), ...(more.batch ? { batch: more.batch } : {}) });
 /** Rows that are a write's whole change and none of which moves (`nothing`). */
 const unmoved = (rows: CardRow[]) => rows.every((r) => r.before !== undefined && r.before === r.after);
 const missing = (what: string) => new AccessError(`That ${what} wasn’t found.`, 404);
@@ -600,6 +609,7 @@ export const CARDS = {
   },
   set_member_neighborhood: {
     rehearse: true,
+    batch: true,
     keys: ["id", "neighborhood"],
     describe: ({ db }, i) => {
       const m = memberRow(db, idOf(i.id, "member"));
@@ -611,6 +621,7 @@ export const CARDS = {
   },
   add_note: {
     rehearse: true,
+    batch: true,
     keys: ["applicationId", "memberId", "body"],
     check: oneSubjectOnly,
     describe: ({ db }, i) => {
@@ -632,6 +643,7 @@ export const CARDS = {
   },
   add_logged_action: {
     rehearse: true,
+    batch: true,
     keys: ["applicationId", "memberId", "kind", "actionDate", "action_date", "note"],
     check: oneSubjectOnly,
     describe: ({ db }, i) => {
@@ -642,6 +654,7 @@ export const CARDS = {
   },
   edit_logged_action: {
     rehearse: true,
+    batch: true,
     keys: ["id", "kind", "actionDate", "action_date", "note"],
     describe: ({ db }, i) => {
       const stored = loggedRow(db, i.id);
@@ -656,6 +669,7 @@ export const CARDS = {
   },
   remove_logged_action: {
     rehearse: true,
+    batch: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const stored = loggedRow(db, i.id);
@@ -665,6 +679,7 @@ export const CARDS = {
   },
   restore_logged_action: {
     rehearse: true,
+    batch: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const stored = loggedRow(db, i.id);
@@ -696,6 +711,7 @@ export const CARDS = {
   },
   mark_review_done: {
     rehearse: true,
+    batch: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const review = db.prepare("select member_id, status, created_at from member_reviews where id = ?").get(idOf(i.id, "review")) as { member_id: string; status: string; created_at: string } | undefined;
@@ -705,6 +721,7 @@ export const CARDS = {
   },
   archive_message: {
     rehearse: true,
+    batch: true,
     keys: ["id"],
     describe: ({ db }, i) => {
       const message = db.prepare("select * from inbox_messages where id = ?").get(idOf(i.id, "message")) as
@@ -727,6 +744,7 @@ export const CARDS = {
   },
   update_neighborhood: {
     rehearse: true,
+    batch: true,
     keys: ["slug", "name", "color", "sort_order", "active"],
     describe: ({ db }, i) => {
       const slug = String(i.slug ?? "");
@@ -864,6 +882,7 @@ export const CARDS = {
   },
   set_form_open: {
     rehearse: true,
+    batch: true,
     keys: ["id", "open", "message"],
     describe: ({ db }, i) => {
       const f = formRow(db, i.id);

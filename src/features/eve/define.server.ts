@@ -35,6 +35,8 @@ export type EveOperation = {
   keys?: CardSpec["keys"];
   describe?: CardSpec["describe"];
   rehearse?: CardSpec["rehearse"];
+  /** The card's own opt-in to batch cards (cards.server.ts's CardSpec). */
+  batch?: CardSpec["batch"];
   /** A write's card, for an operation defined outside cards.server.ts's CARDS (the area modules carry their own). */
   card?: CardSpec;
   /**

@@ -79,6 +79,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
     (c, i) => admin.closeAsDuplicate(c, i), {
       card: {
         rehearse: true,
+        batch: true,
         keys: ["id", "closed"],
         describe: ({ db }, i) => {
           if (typeof i.closed !== "boolean") throw bad("application");
@@ -316,6 +317,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
     (c, i) => setFoundingCohort(c, i), {
       card: {
         rehearse: true,
+        batch: true,
         keys: ["id", "cohort"],
         describe: ({ db }, i) => {
           const s = standingOf(db, i);
@@ -337,6 +339,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
   set_nonprofit_verified: write("people", "Mark a member's nonprofit status verified, or clear it", "{ id, verified: boolean }", (c, i) => setNonprofitVerified(c, i), {
     card: {
       rehearse: true,
+      batch: true,
       keys: ["id", "verified"],
       describe: ({ db }, i) => {
         const s = standingOf(db, i);
