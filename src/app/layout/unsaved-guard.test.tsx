@@ -11,6 +11,7 @@ vi.mock("@tanstack/react-router", () => ({ useBlocker: (opts: BlockerOpts) => { 
 vi.mock("./confirm", () => ({ askConfirm: ask }));
 
 import { useUnsavedGuard } from "./unsaved-guard";
+import { hasUnsavedWork } from "./unsaved-work";
 
 afterEach(() => { cleanup(); ask.mockReset(); blocker.opts = undefined; });
 const away: Move = { current: { pathname: "/admin/forms/f1" }, next: { pathname: "/admin/people" } };
@@ -29,6 +30,17 @@ describe("useUnsavedGuard", () => {
     expect(ask).toHaveBeenCalledWith("Leave this page? Your unsaved changes to this event will be lost.", "Leave", true, "Stay");
     ask.mockResolvedValueOnce(true);
     await expect(blocker.opts!.shouldBlockFn(away)).resolves.toBe(false);
+  });
+
+  it("counts as the page's unsaved work while it is dirty and on the page, however many guards it has", () => {
+    const { rerender } = renderHook(({ dirty }) => useUnsavedGuard(dirty, "this form"), { initialProps: { dirty: false } });
+    expect(hasUnsavedWork()).toBe(false);
+    rerender({ dirty: true });
+    const other = renderHook(() => useUnsavedGuard(true, "this form’s wording"));
+    rerender({ dirty: false });
+    expect(hasUnsavedWork()).toBe(true);
+    other.unmount();
+    expect(hasUnsavedWork()).toBe(false);
   });
 
   it("never asks for a move that keeps the pathname (a page's own tabs, search or hash change only those)", async () => {
