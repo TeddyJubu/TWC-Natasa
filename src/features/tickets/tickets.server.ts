@@ -15,7 +15,7 @@ import { HttpError } from "@/server/request";
 import { createRefund, paymentsEnabled, retrieveRefund, stripeConfig } from "@/server/stripe.server";
 import { CHECKOUT_MS, LEASE_MS, MAX_TRIES, RETRY_MS, listRefunds, markPaid, openCheckout, queueRefund, retryOrGiveUp, runWork, type OneOffRow, type Purpose, type WorkDeps } from "@/features/one-off/one-off.server";
 import { POLICY } from "@/features/billing/plans";
-import { CalError, releaseTicketSeat, rsvpAnswer, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
+import { CalError, eventsByUid, releaseTicketSeat, rsvpAnswer, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
 import { eventAccess } from "@/features/cal/event-settings.server";
 import { formatCents, isEmail } from "@/features/cal/types";
 import { benefitsOf } from "@/features/membership/plans";
@@ -334,6 +334,26 @@ export function adminTickets({ db, actor }: Ctx, input: unknown): AdminTicket[] 
   return (db.prepare("select id, name, email, kind, cents, status, refund_reason, paid_at from event_tickets where event_uid = ? and paid_at is not null order by paid_at desc").all(uid) as
     { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; status: TicketStatus; refund_reason: string | null; paid_at: number | null }[])
     .map((r) => ({ id: r.id, name: r.name, email: r.email, kind: r.kind, cents: r.cents, status: r.status, refundReason: r.refund_reason, paidAt: r.paid_at }));
+}
+
+export type FoundTicket = AdminTicket & { eventUid: string; eventTitle: string | null; eventStart: string | null };
+
+/**
+ * Every ticket paid online by a buyer, across all events and newest first: each word of `buyer` is in the name or the
+ * address she bought it with. Both are cleared a month after the event (sweepTicketDetails), so an older ticket isn't
+ * found by them. The event's title and start are null when the calendar can't be read.
+ */
+export async function adminBuyerTickets({ db, actor }: Ctx, input: unknown): Promise<FoundTicket[]> {
+  requireAdmin(db, actor);
+  const buyer = (input as { buyer?: unknown } | null)?.buyer;
+  const words = typeof buyer === "string" ? buyer.toLowerCase().split(/\s+/).filter(Boolean) : [];
+  if (!words.length) throw refused("Whose tickets? Send the buyer’s name or email.", 400, "BAD_REQUEST");
+  const uids = (db.prepare("select distinct event_uid from event_tickets where purpose = 'ticket' and paid_at is not null").all() as { event_uid: string }[]).map((r) => r.event_uid);
+  const found = uids.flatMap((uid) => adminTickets({ db, actor }, { uid }).map((t) => ({ ...t, eventUid: uid })))
+    .filter((t) => { const who = `${t.name ?? ""} ${t.email ?? ""}`.toLowerCase(); return words.every((w) => who.includes(w)); })
+    .sort((a, b) => (b.paidAt ?? 0) - (a.paidAt ?? 0));
+  const events = found.length ? await eventsByUid(found.map((t) => t.eventUid)) : new Map<string, RawEvent>();
+  return found.map((t) => ({ ...t, eventTitle: events.get(t.eventUid)?.title ?? null, eventStart: events.get(t.eventUid)?.startTime ?? null }));
 }
 
 /**
