@@ -11,6 +11,11 @@ import { tx } from "@/server/db";
 import { bad, isObject } from "@/server/validate";
 import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
 import * as admin from "@/features/admin/admin.server";
+import { queueApprovalEmail } from "@/features/admin/approval-email.server";
+import { approveNow, type ApproveAndWelcomeResult } from "@/features/admin/approve-welcome.server";
+import { declineNow } from "@/features/admin/decline-email.server";
+import { reviewOptions } from "@/features/admin/kit-shared";
+import { welcomeTopic } from "@/features/admin/mail-topics";
 import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { accountFor } from "@/features/members/claim";
 import * as cal from "@/features/cal/cal.server";
@@ -19,6 +24,7 @@ import { checkEvent, checkRsvp, EVENT_ACCESS_LABEL, RSVP_PLACE_NAME, type CheckR
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
+import { effectsOf, mailRows, waitingMail, type Effects } from "./decision-facts.server";
 
 /** One value on a card. `before` is what is stored now; without it the value is new. */
 export type CardRow = { label: string; before?: string; after: string };
@@ -91,6 +97,18 @@ const statusOf = (value: unknown): string => {
   return value;
 };
 
+/** The page offers pending only as "Undo decline" (reviewOptions), so a card never takes anyone else back to it. */
+function refusePending(now: string, status: string): void {
+  if (status === "pending" && now !== status && !reviewOptions(now).some((o) => o.status === status)) {
+    throw new AccessError("Only a declined application or member can go back to pending. To end an approved membership, decline her.", 409);
+  }
+}
+/** The topic of the welcome an approval queued: none while it is paused, or with no application to write to. */
+const welcomeOf = ({ applicationId, welcome }: ApproveAndWelcomeResult) => (applicationId && welcome.queued ? welcomeTopic(applicationId) : null);
+/** Everyone a decision emails: the reader of its own email, and her price to confirm when her start is held. */
+const emailsOf = (mine: string | false | null | undefined, { reconfirm }: Effects) =>
+  [mine, reconfirm && `${reconfirm}: a link to confirm her new price before anything is charged`].filter(Boolean).join("; and ");
+
 type Member = { name: string | null; email: string | null; status: string; neighborhood: string | null };
 function memberRow(db: DB, id: string): Member {
   const row = db.prepare(`select p.full_name as name, u.email, p.status, p.neighborhood from profiles p left join "user" u on u.id = p.id where p.id = ?`).get(id) as Member | undefined;
@@ -119,6 +137,17 @@ function draftNote(db: DB, userId: string, approving: string, name: (source: "th
   if (!source) return null;
   const filled = `Her profile’s blank fields are filled from ${name(source.id === approving ? "this" : "another")}`;
   return profile.listed === 1 ? `${filled}. She chose to be listed in the directory, so members see them once she is approved.` : `${filled}, as a private draft.`;
+}
+/** What a decline acts on, as declineAndEmail reads it: an application, or a member. */
+function declining(db: DB, i: In) {
+  if (i.kind !== "application" && i.kind !== "member") throw bad("kind");
+  const id = idOf(i.id, i.kind);
+  if (i.kind === "application") {
+    const subject = applicationRow(db, id);
+    return { kind: i.kind, id, subject, label: applicationLabel(subject) };
+  }
+  const subject = memberRow(db, id);
+  return { kind: i.kind, id, subject, label: memberLabel(subject) };
 }
 const memberLabel = (m: Member) => `Member: ${who(m.name, m.email)}`;
 const applicationLabel = (a: Application) => `Application from ${who(a.name, a.email)}`;
@@ -339,14 +368,17 @@ export const CARDS = {
       const id = idOf(i.id, "application");
       const a = applicationRow(db, id);
       const status = statusOf(i.status);
+      refusePending(a.status, status);
       // Sent signed out by a verified account, it is linked to that account first (claimForAccount), and her profile
       // can take the claim's outcome as well as this decision: what it becomes is read from the decision rolled back.
       const owner = a.status !== status ? a.user_id ?? accountFor(db, a.email) ?? null : null;
       const profile = owner ? memberRow(db, owner) : null;
-      const becomes = owner ? tx(db, () => {
+      const effects = a.status !== status ? effectsOf(db, { owner, applicationId: id }, () => {
+        if (status === "approved") return welcomeOf(approveNow(c, { kind: "application", id }));
         admin.reviewApplication(c, { id, status });
-        return (db.prepare("select status from profiles where id = ?").get(owner) as { status: string }).status;
-      }, "rollback") : null;
+        return null;
+      }) : null;
+      const becomes = effects?.status;
       const moves = profile && becomes !== profile.status;
       // approveAndWelcome writes the welcome to this application's address only when this approval is new, and not while it is paused.
       const approves = a.status !== status && status === "approved";
@@ -354,10 +386,12 @@ export const CARDS = {
       return card(applicationLabel(a), [
         { label: "Status", before: a.status, after: status },
         ...(profile && moves && becomes ? [{ label: `Her membership, ${who(profile.name, profile.email)}`, before: profile.status, after: becomes }] : []),
-      ], { emails: welcome ? `${who(a.name, a.email)}: the welcome email, with a link to create her account` : "", notes: [
+        ...(effects ? [...effects.rows, ...mailRows(effects.mail)] : []),
+      ], { emails: effects ? emailsOf(welcome && `${who(a.name, a.email)}: the welcome email, with a link to create her account`, effects) : "", notes: [
         a.status === status ? "It already has this status: nothing changes." : !welcome && (approves ? WELCOME_PAUSED : NO_EMAIL),
         owner && !a.user_id && "It was sent signed out from her account’s address, so it is linked to her account first.",
         a.status !== status && status === "approved" && a.user_id && draftNote(db, a.user_id, id, (source) => (source === "this" ? "this application" : "her newest approved application, not this one")),
+        ...(effects?.notes ?? []),
       ] });
     },
   },
@@ -365,51 +399,75 @@ export const CARDS = {
     // approveAndWelcome's own database step for a member is setMemberStatus, whatever the status.
     rehearse: (c, i) => admin.setMemberStatus(c, i),
     keys: ["id", "status"],
-    describe: ({ db }, i) => {
+    describe: (c, i) => {
+      const { db } = c;
       const id = idOf(i.id, "member");
       const m = memberRow(db, id);
       const status = statusOf(i.status);
+      refusePending(m.status, status);
       const changed = m.status !== status;
       const newest = newestApplication(db, id);
       // approveAndWelcome writes the welcome to her newest application only when this approval is new, and not while it is paused.
       const approves = changed && status === "approved";
       const welcome = approves && !welcomeEmailPaused();
+      const effects = changed ? effectsOf(db, { owner: id }, () => {
+        if (approves) return welcomeOf(approveNow(c, { kind: "member", id }));
+        admin.setMemberStatus(c, { id, status });
+        return null;
+      }) : null;
       return card(memberLabel(m), [
         { label: "Status", before: m.status, after: status },
         // setMemberStatus gives her newest application the same decision.
         ...(changed && newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: status }] : []),
-      ], { emails: welcome && newest ? `${who(newest.name, newest.email)}: the welcome email, with a link to create her account` : "", notes: [
+        ...(effects ? [...effects.rows, ...mailRows(effects.mail)] : []),
+      ], { emails: effects ? emailsOf(welcome && newest && `${who(newest.name, newest.email)}: the welcome email, with a link to create her account`, effects) : "", notes: [
         !changed ? "She already has this status: nothing changes." : !approves ? NO_EMAIL : !newest ? "She has no application on file that isn’t closed as a duplicate, so no welcome email is sent and she isn’t told." : !welcome && WELCOME_PAUSED,
         changed && status === "approved" && newest && draftNote(db, id, newest.id, () => "her newest application"),
+        ...(effects?.notes ?? []),
       ] });
     },
   },
   decline_and_email: {
+    // declineAndEmail's own step: a closed duplicate, or an application from someone who is already a member, gets no card.
+    rehearse: (c, i) => { declining(c.db, i); return declineNow(c, i); },
     keys: ["kind", "id"],
-    describe: ({ db }, i) => {
-      if (i.kind !== "application" && i.kind !== "member") throw bad("kind");
-      const id = idOf(i.id, i.kind);
-      const subject = i.kind === "application" ? applicationRow(db, id) : memberRow(db, id);
-      const label = i.kind === "application" ? applicationLabel(subject as Application) : memberLabel(subject as Member);
+    describe: (c, i) => {
+      const { db } = c;
+      const { kind, id, subject, label } = declining(db, i);
       const rows = [{ label: "Status", before: subject.status, after: "declined" }];
       if (subject.status === "declined") return card(label, rows, { emails: "", notes: ["Already declined: nothing changes and nobody is emailed."] });
-      // The address declineAndEmail writes to: the application's own, or for a member her newest application's, else her account's.
-      const newest = i.kind === "member" ? newestApplication(db, id) : undefined;
+      // For a member, setMemberStatus gives her newest application the same decision; for an application, its account's pending membership follows.
+      const newest = kind === "member" ? newestApplication(db, id) : undefined;
+      const owner = kind === "member" ? id : (subject as Application).user_id ?? accountFor(db, subject.email ?? "") ?? null;
+      const profile = kind === "application" && owner ? memberRow(db, owner) : null;
+      const effects = effectsOf(db, { owner, applicationId: kind === "application" ? id : undefined }, () => {
+        const result = declineNow(c, { kind, id });
+        return result.queued ? result.topic : null;
+      });
       const to = newest ?? subject;
-      // For a member, setMemberStatus gives her newest application the same decision.
-      return card(label, [...rows, ...(newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: "declined" }] : [])], {
-        emails: to.email ? `${who(to.name, to.email)}: the decline email` : "",
-        notes: [!to.email && "There is no address on file: she is declined without an email."],
+      return card(label, [
+        ...rows,
+        ...(newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: "declined" }] : []),
+        ...(profile && effects.status && effects.status !== profile.status ? [{ label: `Her membership, ${who(profile.name, profile.email)}`, before: profile.status, after: effects.status }] : []),
+        ...effects.rows, ...mailRows(effects.mail),
+      ], {
+        emails: effects.mail ? `${who(to.name, to.email)}: the decline email` : "",
+        notes: [!effects.mail && "There is no address on file: she is declined without an email.", ...effects.notes],
       });
     },
   },
   send_approval_email: {
     keys: ["applicationId"],
     describe: ({ db }, i) => {
-      const a = applicationRow(db, idOf(i.applicationId, "application"));
-      return a.status === "approved"
-        ? card(applicationLabel(a), [], { emails: `${who(a.name, a.email)}: the welcome email, with a link to create her account` })
-        : card(applicationLabel(a), [{ label: "Status", after: a.status }], { emails: "", notes: ["This application isn’t approved, so no email is sent."] });
+      const id = idOf(i.applicationId, "application");
+      const a = applicationRow(db, id);
+      // The page's own step, rolled back: what it queues, or the one already waiting to go, is the email shown.
+      const waiting = waitingMail(db, welcomeTopic(id)) !== null;
+      const mail = tx(db, () => (queueApprovalEmail(db, id).queued ? waitingMail(db, welcomeTopic(id)) : null), "rollback");
+      return mail
+        ? card(applicationLabel(a), mailRows(mail), { emails: `${who(a.name, a.email)}: the welcome email, with a link to create her account`, notes: [waiting && "It is already waiting to be sent: confirming adds no second one."] })
+        : card(applicationLabel(a), [{ label: "Status", after: a.status }], { emails: "", notes: [a.status === "approved"
+          ? "Her membership isn’t approved, so no email is sent." : "This application isn’t approved, so no email is sent."] });
     },
   },
   set_member_neighborhood: {

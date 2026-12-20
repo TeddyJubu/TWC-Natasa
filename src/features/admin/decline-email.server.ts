@@ -37,6 +37,11 @@ const memberRecipient = (db: DB, id: string): Recipient | undefined => {
  */
 export async function declineAndEmail(c: Ctx, input: unknown): Promise<DeclineEmailResult> {
   requireAdmin(c.db, c.actor);
+  return declineNow(c, input);
+}
+
+/** declineAndEmail's whole step, synchronous, so Eve's card can run it in a transaction it rolls back (reviewApplication and setMemberStatus check the admin). */
+export function declineNow(c: Ctx, input: unknown): DeclineEmailResult {
   if (!isObject(input)) throw bad("decline");
   const kind = oneOf(input.kind, ["application", "member"] as const, "kind");
   const id = str(input.id, kind, 64);

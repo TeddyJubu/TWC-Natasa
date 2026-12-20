@@ -35,6 +35,11 @@ export type ApproveAndWelcomeResult = { applicationId: string | null; welcome: W
 // Async for its callers (the page's server function, Eve, the lifecycle suite), though nothing in it waits now.
 export async function approveAndWelcome(c: Ctx, input: unknown): Promise<ApproveAndWelcomeResult> {
   requireAdmin(c.db, c.actor);
+  return approveNow(c, input);
+}
+
+/** approveAndWelcome's whole step, synchronous, so Eve's card can run it in a transaction it rolls back (reviewApplication and setMemberStatus check the admin). */
+export function approveNow(c: Ctx, input: unknown): ApproveAndWelcomeResult {
   if (!isObject(input)) throw bad("approval");
   const kind = oneOf(input.kind, ["application", "member"] as const, "kind");
   const id = str(input.id, kind, 64);

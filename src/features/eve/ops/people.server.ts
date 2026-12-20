@@ -19,18 +19,12 @@ import { TIERS, type Tier } from "@/features/lexicon/prompts";
 import { COHORTS, COHORT_SEATS, isPlanKey, PLANS, type Cohort } from "@/features/billing/plans";
 import { LIVE, tierFor } from "@/features/billing/sync.server";
 import { card, day, idOf, memberLabel, memberRow, missing, plural, who, yesNo, type CardRow, type In } from "../cards.server";
+import { planName, subscriptionStays, tierName } from "../decision-facts.server";
 import { read, write, type EveOperation } from "../define.server";
 import { revision } from "./members.server";
 
-const TIER_NAME: Record<string, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
-export const tierName = (tier: string) => TIER_NAME[tier] ?? tier;
 const COHORT_NAME: Record<Cohort, string> = { nb50: "North Brooklyn Founding 50", wq12: "First 12 Western Queens", registered_2026: "Registered by 31 December 2026" };
 const cohortName = (cohort: Cohort | null) => (cohort ? COHORT_NAME[cohort] : "None");
-export const planName = (plan: string) => {
-  if (!isPlanKey(plan)) return plan;
-  const p = PLANS[plan];
-  return `${plan.startsWith("founder_") ? "Founder " : ""}${tierName(p.tier)} ${p.period === "year" ? "yearly" : "monthly"}`;
-};
 const source = (s: string) => (s === "admin" ? "An admin" : "Her payment");
 /** The page's own confirmation, added here: the model never sends `confirm` (no card takes it). */
 export const confirmed = (i: unknown) => ({ ...(isObject(i) ? i : {}), confirm: true });
@@ -265,6 +259,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
             ...(i.tier !== undefined ? [{ label: "Tier", before: tierName(old.tier), after: tierName(i.tier as string) }] : []),
             // Setting a tier takes it off her payment even when the tier stays, so that is a change the card shows.
             ...(i.tier !== undefined && old.tier_source === "payment" ? [{ label: "Tier set by", before: "Her payment", after: "An admin" }] : []),
+            ...(i.tier !== undefined ? subscriptionStays(db, i.id) : []),
             ...(typeof i.founding === "boolean" ? [{ label: "Founding member", before: yesNo(old.founding === 1), after: yesNo(i.founding) }] : []),
             ...(typeof i.ambassador === "boolean" ? [{ label: "Ambassador", before: yesNo(old.ambassador === 1), after: yesNo(i.ambassador) }] : []),
           ];
@@ -347,7 +342,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           const target = memberLabel(memberRow(db, s.id));
           const rows: CardRow[] = [{ label: "Tier set by", before: source(s.tier_source), after: source(to) }];
           if (s.tier_source === to) return card(target, rows, { emails: "", notes: ["Already set: nothing changes."] });
-          if (to === "admin") return card(target, [...rows, { label: "Tier", after: tierName(s.tier) }], { emails: "", notes: ["Her tier stays as it is: her payment and syncs from Stripe no longer change it until an admin hands it back."] });
+          if (to === "admin") return card(target, [...rows, { label: "Tier", after: tierName(s.tier) }, ...subscriptionStays(db, s.id)], { emails: "", notes: ["Her tier stays as it is: her payment and syncs from Stripe no longer change it until an admin hands it back."] });
           const back = handBackFacts(db, s.id, s.tier);
           return card(target, [...rows, ...back.rows, ...(s.business_trial_until ? [{ label: "Business trial month", before: `Until ${day(s.business_trial_until)}`, after: "Ended" }] : [])], {
             emails: "", notes: ["Her tier then follows her subscription; with no live subscription she becomes a Guest.", ...back.notes],
