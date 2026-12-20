@@ -1,3 +1,112 @@
-/* The club (Club.tsx): the growth chart, the constellations, the plans, the founding seats and the payments. */
+/* The club (Club.tsx, club-growth.tsx): the growth chart, the constellations, the plans, the founding seats and the
+   payments. It is arranged by the room it has, not by the window: the admin's sidebar takes some of that. */
 @layer components {
+.ahc { container-type: inline-size; min-width: 0; }
+.ahc-spread { display: grid; grid-template-columns: minmax(0, 1fr); gap: 36px 24px; }
+.ahc-spread > * { min-width: 0; }
+.ahc h3 { margin-bottom: 14px; font: 400 22px/1.1 var(--font-serif); letter-spacing: -0.01em; color: var(--color-ink); }
+.ahc b { font-weight: 400; }
+.ahc-quiet { font-size: 13px; line-height: 1.45; color: var(--color-app-muted); text-wrap: pretty; }
+
+/* Growth: today's number, the month being read, the chart */
+.ahc-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 8px; }
+.ahc-today { display: flex; align-items: flex-end; gap: 12px; font-size: 15px; line-height: 1.35; }
+.ahc-today b { font: 400 76px/0.78 var(--font-serif); font-variant-numeric: lining-nums tabular-nums; letter-spacing: -0.03em; }
+.ahc-today small { display: block; font-size: 13px; color: var(--color-app-muted); }
+.ahc-read { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
+.ahc-read p { font-size: 13px; line-height: 1.4; color: var(--color-app-muted); text-align: center; font-variant-numeric: lining-nums tabular-nums; }
+.ahc-read p b { display: block; font-size: 15px; font-weight: 600; color: var(--color-ink); }
+.ahc-chart { position: relative; margin-bottom: 14px; }
+.ahc-grid { display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 10px; padding-top: 34px; border-radius: 2px; cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-tap-highlight-color: transparent; }
+.ahc-grid:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 4px; }
+.ahc-grid svg { display: block; width: 100%; overflow: visible; }
+.ahc-grid text { font: 400 12px var(--font-sans); font-variant-numeric: lining-nums tabular-nums; fill: var(--color-app-muted); }
+.ahc-axis, .ahc-plot { height: 200px; }
+.ahc-guide { stroke: var(--color-air-line); stroke-width: 1; }
+.ahc-guide--zero { stroke: var(--color-ink); }
+.ahc-line { fill: none; stroke: var(--color-ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ahc-at { stroke: var(--color-ink); stroke-width: 1; stroke-dasharray: 2 3; }
+.ahc-dot { fill: var(--color-ink); }
+.ahc-dot--at { fill: var(--color-air-paper); stroke: var(--color-ink); stroke-width: 2; }
+/* A ring of the ground round it, so a guide line never runs through the number */
+.ahc-grid .ahc-last { font: 400 24px var(--font-serif); fill: var(--color-ink); paint-order: stroke; stroke: var(--color-sb-ground); stroke-width: 6px; stroke-linejoin: round; }
+.ahc-barhead { grid-column: 2; margin-top: 18px; font-size: 12px; color: var(--color-app-muted); }
+.ahc-bars { grid-column: 2; height: 58px; border-bottom: 1px solid var(--color-ink); }
+.ahc-bars rect { fill: color-mix(in srgb, var(--color-ink) 32%, transparent); }
+.ahc-bars [data-at] rect { fill: var(--color-ink); }
+.ahc-grid [data-at] text, .ahc-grid text[data-at] { fill: var(--color-ink); font-weight: 600; }
+.ahc-foot { grid-column: 2; height: 36px; }
+.ahc-grid .ahc-foot--all { display: none; }
+
+/* Where members are: one scale, each constellation in its own colour */
+.ahc-con { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 6px 12px; min-height: 44px; padding: 7px 0; color: var(--color-ink); font-size: 15px; line-height: 1.3; text-decoration: none; }
+.ahc-con::before { content: ""; position: absolute; inset: 0 -10px; z-index: -1; background: var(--ui-tint); opacity: 0; transition: opacity var(--ui-dur-fast) var(--ui-ease); }
+.ahc-con:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+@media (hover: hover) { .ahc-con:hover::before { opacity: 1; } }
+.ahc-con b { font: 400 22px/1 var(--font-serif); font-variant-numeric: lining-nums tabular-nums; }
+.ahc-con svg { grid-column: 1 / -1; display: block; width: 100%; height: 14px; overflow: visible; border-left: 1px solid var(--color-ink); }
+.ahc-con rect { fill: var(--color-air-paper); stroke: var(--color-ink); stroke-width: 1; }
+[data-con] > .ahc-con rect { fill: var(--con); }
+
+/* Plans: one whole in four parts, from paper to ink */
+.ahc-whole { display: block; width: 100%; height: 30px; overflow: visible; outline: 1px solid var(--color-ink); }
+.ahc-plans rect { stroke: var(--color-ink); stroke-width: 1; }
+.ahc-plans [data-plan="guest"] { fill: var(--color-air-paper); }
+.ahc-plans [data-plan="member"] { fill: var(--color-air-line); }
+.ahc-plans [data-plan="business"] { fill: var(--color-app-muted); }
+.ahc-plans [data-plan="nonprofit"] { fill: var(--color-ink); }
+.ahc-plans ul { margin-top: 10px; }
+.ahc-plans li { display: flex; align-items: center; gap: 10px; min-height: 34px; font-size: 15px; }
+.ahc-plans li + li { border-top: 1px solid var(--color-app-rule); }
+.ahc-plans li svg { flex: none; width: 12px; height: 12px; overflow: visible; }
+.ahc-plans li b { margin-left: auto; font: 400 22px/1 var(--font-serif); font-variant-numeric: lining-nums tabular-nums; }
+
+/* Founding seats: one mark a seat, filled when it is taken */
+.ahc-cohort + .ahc-cohort { margin-top: 22px; }
+.ahc-cohort p { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin-bottom: 8px; font-size: 15px; line-height: 1.35; }
+.ahc-cohort b { font: 400 22px/1.1 var(--font-serif); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.ahc-seats { display: grid; grid-template-columns: repeat(10, minmax(0, 18px)); gap: 5px; }
+[data-con="wq"] > .ahc-seats { grid-template-columns: repeat(12, minmax(0, 18px)); }
+.ahc-seats i { aspect-ratio: 1; border: 1px solid color-mix(in srgb, var(--color-ink) 38%, transparent); }
+.ahc-seats i[data-taken] { border-color: var(--color-ink); background: var(--con); }
+
+/* The people on the old site's list */
+.ahc-file { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--color-app-rule); font-size: 14px; }
+.ahc-file a { color: var(--color-app-muted); text-decoration: underline; text-decoration-color: var(--color-air-line); text-underline-offset: 4px; border-radius: 2px; }
+.ahc-file a:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+@media (hover: hover) { .ahc-file a:hover { color: var(--color-ink); text-decoration-color: currentColor; } }
+
+/* Room for every month's name, and for the month being read across from today's number */
+@container (min-width: 500px) {
+  .ahc-axis, .ahc-plot { height: 240px; }
+  .ahc-grid .ahc-foot--all { display: block; }
+  .ahc-grid .ahc-foot--few { display: none; }
+  .ahc-read { width: auto; }
+  .ahc-read p { text-align: right; }
+  .ahc-step { display: none; }
+}
+/* Two columns under the chart, a rule between them */
+@container (min-width: 600px) {
+  .ahc-spread { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 40px 48px; }
+  .ahc-growth { grid-column: 1 / -1; }
+  .ahc-plans, .ahc-payments { position: relative; }
+  .ahc-plans::before, .ahc-payments::before { content: ""; position: absolute; inset: 0 auto 0 -24px; border-left: 1px solid var(--color-app-rule); }
+}
+/* The whole spread: the chart seven twelfths and the constellations as tall as it, then one rule over three, four and five
+   twelfths, so payments stand under the constellations */
+@container (min-width: 880px) {
+  .ahc-spread { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 44px 36px; }
+  .ahc-growth { grid-column: span 7; }
+  .ahc-where { grid-column: span 5; display: flex; flex-direction: column; }
+  .ahc-where ul { flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+  .ahc-con svg { height: 20px; }
+  .ahc-axis, .ahc-plot { height: 270px; }
+  .ahc-plans { grid-column: span 3; }
+  .ahc-founding { grid-column: span 4; }
+  .ahc-payments { grid-column: span 5; }
+  .ahc-plans, .ahc-founding, .ahc-payments { position: relative; padding-top: 24px; }
+  .ahc-plans::before { inset: 0 auto auto 0; width: 100cqw; border-left: 0; border-top: 1px solid var(--color-ink); }
+  .ahc-founding::before, .ahc-payments::before { content: ""; position: absolute; inset: 0 auto 0 -18px; border-left: 1px solid var(--color-app-rule); }
+}
+@media (prefers-reduced-motion: reduce) { .ahc-con::before { transition: none; } }
 }
