@@ -215,6 +215,11 @@ export const spoken = (text: string) => fillTags(text, BLANKS);
 /** Every tag, with the sample member's name and the site's own pages at `origin`. */
 export const sampleTags = (origin: string): Record<MergeTag, string> =>
   ({ ...SAMPLE, account_link: `${origin}/account`, events_link: `${origin}/events`, directory_link: `${origin}/directory` }) satisfies Record<keyof typeof MERGE_TAGS, string>;
+/** An email as the made-up member would get it, its tags filled: the builder's preview and Eve's confirm card. */
+export const previewEmail = (config: { subject: string; body: string }, origin: string): { subject: string; text: string } => {
+  const tags = sampleTags(origin);
+  return { subject: fillTags(config.subject, tags).trim(), text: fillTags(config.body, tags) };
+};
 
 /** A step's one line on its card, as a person would say it. */
 export function says(node: GraphNode, neighborhoods: readonly Choice[] = []): string {
