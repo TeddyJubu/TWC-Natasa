@@ -7,6 +7,7 @@ import { Button, Field, FormAlert, Input, LoadError, Loading, TextLink } from "@
 import { Card, Chip, MailTo } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { errorMessage } from "@/features/account/helpers";
+import { useKept } from "@/features/admin/kit-shared";
 import { useDayField } from "./day-field";
 import { adminZoomHostsQuery, useDecideZoomHost } from "./queries";
 import { dayName, monthName, monthSpan, rivalsOf, wishOf, zoomNotes, ZOOM_TIER, type AdminZoomHost } from "./zoom";
@@ -71,7 +72,7 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
 /** The day and time a confirm needs, then Confirm and Decline (or Save the day and Take back): its request's, and Home's. */
 export function ZoomAnswer({ z, decide }: { z: AdminZoomHost; decide: Pick<ReturnType<typeof useDecideZoomHost>, "isPending" | "variables" | "mutate"> }) {
   const id = React.useId();
-  const [day, setDay] = React.useState<{ date: string; time: string } | null>(null);
+  const [day, setDay] = useKept<{ date: string; time: string } | null>(`zoom-day-${z.id}`, null); // on Home, while she looks at another line
   const confirmed = z.status === "confirmed";
   const held = confirmed ? { date: z.date ?? "", time: z.time ?? "" } : { date: z.preferredDate ?? "", time: z.preferredTime ?? "" };
   const { date, time } = day ?? held;

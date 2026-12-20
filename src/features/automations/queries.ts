@@ -34,11 +34,12 @@ export const idOf = (answer: unknown): string => (typeof answer === "string" ? a
 export const startedOf = (answer: unknown): number =>
   typeof answer === "number" ? answer : Number((answer as { started?: unknown; count?: unknown } | null)?.started ?? (answer as { count?: unknown } | null)?.count ?? 0);
 
-/** After a write: the list, and this automation when it is named. */
+/** After a write: the list, Home's count of them, and this automation when it is named. */
 function useRefresh() {
   const qc = useQueryClient();
   return (id?: string) => Promise.all([
     qc.invalidateQueries({ queryKey: LIST, exact: true }),
+    qc.invalidateQueries({ queryKey: ["admin", "home"] }),
     id ? qc.invalidateQueries({ queryKey: [...LIST, id] }) : undefined,
   ]);
 }

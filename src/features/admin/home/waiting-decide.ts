@@ -28,9 +28,14 @@ function useOutcomes() {
   return { outcomes: list as Outcome[], tell, dismiss: (id: number) => setList((was) => was.filter((o) => o.id !== id)) };
 }
 
-/** `onSend` hears that a decision is on its way. Its item leaves once the lists have been read again, then its outcome shows. */
-export function useWaitingDecisions(onSend: () => void) {
-  const { outcomes, tell, dismiss } = useOutcomes();
+/**
+ * `onSend` hears which item a decision is on its way for, `onRefuse` that it was refused. The item leaves once the lists
+ * have been read again, then its outcome shows. `fresh`: the open item has only just taken a decided one's place, so a
+ * press is the second half of a double one, meant for that one: the two actions that ask nothing first ignore it.
+ */
+export function useWaitingDecisions({ onSend, onRefuse, fresh }: { onSend: (key: string) => void; onRefuse: (key: string) => void; fresh: () => boolean }) {
+  const { outcomes, tell: add, dismiss } = useOutcomes();
+  const tell = (key: string, said: DecisionText, refused: boolean) => { if (refused) onRefuse(key); add(key, said, refused); };
   const review = useReviewApplication();
   const archive = useArchiveMessage();
   const handled = useMarkReviewDone();
@@ -38,7 +43,7 @@ export function useWaitingDecisions(onSend: () => void) {
   const zoom = useDecideZoomHost();
   /** Runs one of the sections' mutations and keeps what came of it, in words. */
   const run = <V,>(mutation: UseMutationResult<unknown, Error, V>, input: V, item: WaitingItem, done: string) => {
-    onSend();
+    onSend(item.key);
     mutation.mutate(input, {
       onSuccess: () => tell(item.key, { text: done, ok: true }, false),
       onError: (error) => tell(item.key, { text: `${item.name}: ${errorMessage(error)}`, ok: false }, true),
@@ -47,9 +52,9 @@ export function useWaitingDecisions(onSend: () => void) {
   const applications = useDecisions(review, (said, { id }, refused) => tell(`applications:${id}`, said, refused));
   return {
     outcomes, dismiss,
-    applications: { pending: applications.pending, decide: (name, input) => { onSend(); applications.decide(name, input); } } satisfies Decide,
-    archive: { pending: archive.isPending, send: (item: WaitingItem, id: string) => run(archive, id, item, `Archived the message from ${item.name}.`) },
-    handled: { pending: handled.isPending, send: (item: WaitingItem, id: string) => run(handled, id, item, `Marked the review from ${item.name} as handled.`) },
+    applications: { pending: applications.pending, decide: (name, input) => { onSend(`applications:${input.id}`); applications.decide(name, input); } } satisfies Decide,
+    archive: { pending: archive.isPending, send: (item: WaitingItem, id: string) => fresh() || run(archive, id, item, `Archived the message from ${item.name}.`) },
+    handled: { pending: handled.isPending, send: (item: WaitingItem, id: string) => fresh() || run(handled, id, item, `Marked the review from ${item.name} as handled.`) },
     booking: {
       pending: booking.isPending,
       send: (item: WaitingItem, id: string, status: "confirmed" | "declined") =>

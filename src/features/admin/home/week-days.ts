@@ -3,7 +3,7 @@ import { dayKey, formatDay, formatTime, zoneLabel } from "@/features/cal/time";
 import type { AdminCalEvent } from "@/features/cal/types";
 
 /** The club's own zone: what "today" means on Home. */
-const CLUB_ZONE = "America/New_York";
+export const CLUB_ZONE = "America/New_York";
 const DAY = 86_400_000;
 
 /** A day ("2026-12-20") as a printed diary names it. */

@@ -56,9 +56,9 @@ export function saveMemberPhoto(person: Person, file: File): Promise<{ saved: tr
   return postApi("/api/images", form);
 }
 
-/** Every screen that shows her portrait, and her star, whose cover needs one. */
+/** Every screen that shows her portrait, and her star, whose cover needs one; Home counts who has none. */
 export const refreshPhotos = (qc: QueryClient) =>
-  Promise.all([["admin", "members"], ["admin", "imported-members"], ["admin", "applications"], ["directory"], ["intros"], ["public-profiles"], ["lexicon"], ["profile"], ["feed"]]
+  Promise.all([["admin", "members"], ["admin", "imported-members"], ["admin", "applications"], ["admin", "home"], ["directory"], ["intros"], ["public-profiles"], ["lexicon"], ["profile"], ["feed"]]
     .map((queryKey) => qc.invalidateQueries({ queryKey })));
 
 export const useRemoveMemberPhoto = () => {

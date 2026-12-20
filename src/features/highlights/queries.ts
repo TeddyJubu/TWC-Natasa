@@ -14,8 +14,11 @@ function useHighlightsChange<I>(fn: (input: I) => Promise<AdminHighlights>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    // This week's pick marks her card in the directory.
-    onSuccess: (h) => { qc.setQueryData(adminHighlightsQuery.queryKey, h); return qc.invalidateQueries({ queryKey: ["lexicon", "directory"] }); },
+    // This week's pick marks her card in the directory, and the admin's Home names both weeks'.
+    onSuccess: (h) => {
+      qc.setQueryData(adminHighlightsQuery.queryKey, h);
+      return Promise.all([qc.invalidateQueries({ queryKey: ["lexicon", "directory"] }), qc.invalidateQueries({ queryKey: ["admin", "home"] })]);
+    },
     // Refused (no longer eligible, a past Monday): show what now stands.
     onError: () => qc.invalidateQueries({ queryKey: adminHighlightsQuery.queryKey }),
   });

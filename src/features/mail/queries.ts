@@ -105,5 +105,5 @@ export const useConnectGmail = () => useMutation({
 
 export const useDisconnectGmail = () => {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: () => disconnectGmailFn(), onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "mail"] }) });
+  return useMutation({ mutationFn: () => disconnectGmailFn(), onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ["admin", "mail"] }), qc.invalidateQueries({ queryKey: ["admin", "home"] })]) });
 };

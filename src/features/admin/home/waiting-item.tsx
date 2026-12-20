@@ -37,9 +37,10 @@ const Answers = ({ entries }: { entries: ReturnType<typeof formatAnswers> }) => 
 );
 const Words = ({ children }: { children: string }) => <p className="ahw-words">{children}</p>;
 
-export function OpenItem({ item, members, zooms, decide, heading, onBack }: {
+export function OpenItem({ item, members, zooms, decide, heading, onBack, onNext }: {
   item: WaitingItem; members: AdminMember[] | undefined; zooms: AdminZoomHost[]; decide: WaitingDecisions;
   heading: React.Ref<HTMLHeadingElement>; /** The way back to the list, where the item is open over it. */ onBack?: () => void;
+  /** The way on from an item that stopped waiting without her (another admin answered it): it has nothing left to decide. */ onNext?: () => void;
 }) {
   const id = React.useId();
   const row = ROW_ID[item.kind];
@@ -59,10 +60,20 @@ export function OpenItem({ item, members, zooms, decide, heading, onBack }: {
         <div className="ahw-body"><Body item={item} members={members} zooms={zooms} /></div>
       </div>
       <footer className="ahw-foot">
-        <div className="ahw-acts"><Answer item={item} decide={decide} /></div>
-        <Link to="/admin/$section" params={{ section: item.kind }} hash={row ? `${row}-${item.row.id}` : undefined} className="ah-more twc-hit">
-          Open in {sectionItem(item.kind).label}<Icon name="arrow-right" />
-        </Link>
+        {onNext ? (
+          <>
+            <p role="alert" className="ahw-gone">This has already been handled, so there is nothing left to decide.</p>
+            <Button variant="outline" size="compact" onClick={onNext}>Open the next one</Button>
+          </>
+        ) : (
+          <>
+            <div className="ahw-acts"><Answer item={item} decide={decide} /></div>
+            {/* Applications shows twenty at a time, newest first: her name brings her row onto the page. */}
+            <Link to="/admin/$section" params={{ section: item.kind }} search={item.kind === "applications" ? { q: item.name } : {}} hash={row ? `${row}-${item.row.id}` : undefined} className="ah-more twc-hit">
+              Open in {sectionItem(item.kind).label}<Icon name="arrow-right" />
+            </Link>
+          </>
+        )}
       </footer>
     </article>
   );

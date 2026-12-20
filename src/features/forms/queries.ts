@@ -1,6 +1,6 @@
 // Custom forms on the client: the admin's answers list, open/close, create/edit and CSV (requireAdmin on the
 // server), and the public POST.
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
 import { adminFormResponsesFn, deleteAdminFormFn, formResponsesCsvFn, saveAdminFormFn, setFormOpenFn } from "./fns";
 import type { AdminForm } from "./forms.server";
@@ -13,13 +13,16 @@ export type { CreateFormInput, FormPatch };
 /** Every form with its answer count and newest answers. */
 export const adminFormResponsesQuery = queryOptions({ queryKey: ["admin", "form-responses"], queryFn: () => adminFormResponsesFn() });
 
+/** After a write: the list, and the admin's Home, which counts the forms and who answered them. */
+const refreshForms = (qc: QueryClient) => Promise.all([["admin", "form-responses"], ["admin", "home"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
+
 export type FormOpenInput = { id: string; open: boolean; message?: string };
 
 export function useSetFormOpen() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: FormOpenInput) => setFormOpenFn({ data }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "form-responses"] }),
+    onSuccess: () => refreshForms(qc),
   });
 }
 
@@ -27,7 +30,7 @@ export function useCreateAdminForm() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: CreateFormInput) => saveAdminFormFn({ data }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "form-responses"] }),
+    onSuccess: () => refreshForms(qc),
   });
 }
 
@@ -56,7 +59,7 @@ export function useSaveAdminForm() {
         }
       }
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "form-responses"] }),
+    onSuccess: () => refreshForms(qc),
   });
 }
 
@@ -64,7 +67,7 @@ export function useDeleteAdminForm() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => deleteAdminFormFn({ data: { id } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "form-responses"] }),
+    onSuccess: () => refreshForms(qc),
   });
 }
 

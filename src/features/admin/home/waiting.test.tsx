@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Home's "Waiting on you": one list of five kinds, the open item with its section's own decisions, and what happens right
 // after one. The fake server holds the lists, so a decided item leaves the way it does live: by being read again.
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithQueries } from "@/test/dom";
 import type { AdminZoomHost } from "@/features/zoom/zoom";
@@ -74,8 +74,16 @@ const list = () => within(part()).getByRole("list", { name: /^Waiting on you/ })
 const lines = () => within(list()).getAllByRole("button");
 const line = (name: string) => within(list()).getByRole("button", { name: new RegExp(`${name}`) });
 const item = (name: string) => screen.findByRole("article", { name });
+/** Half a second and more after an item opened by itself, when its one-press decisions are taken again. */
+const clock = { now: performance.now.bind(performance), ahead: 0 };
+const settled = async (name: string) => { await item(name); clock.ahead += 600; };
 const press = (name: RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const sentence = () => part().querySelector(".ah-block__note [role=status], [role=status]")!.textContent;
+/** Another admin, another tab: the lists are this now, and Home reads them again. */
+async function elsewhere(view: ReturnType<typeof renderWithQueries>, lists: Partial<Lists>) {
+  server.lists = { ...none(), ...lists };
+  await act(() => view.queryClient.invalidateQueries());
+}
 async function show(lists: Partial<Lists> = oneOfEach()) {
   server.lists = { ...none(), ...lists };
   const view = renderWithQueries(<Waiting />);
@@ -89,8 +97,10 @@ beforeEach(() => {
   Object.assign(server, { sent: [], refuse: null, welcome: { queued: true } });
   confirm.mockReset();
   confirm.mockReturnValue(true);
+  clock.ahead = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => clock.now() + clock.ahead);
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.mocked(performance.now).mockRestore(); });
 
 describe("the list", () => {
   it("holds every kind, longest waiting first, each line saying who, what and about what; only what waits is in it", async () => {
@@ -139,7 +149,7 @@ describe("the open item", () => {
     expect(open.getByText("A small bakery")).toBeTruthy();
     expect(open.getByText(/Check before approving\.$/)).toBeTruthy();
     expect(open.getByRole("link", { name: "a1@x.test" }).getAttribute("href")).toBe("mailto:a1@x.test");
-    expect(open.getByRole("link", { name: /^Open in Applications/ }).getAttribute("href")).toBe("/admin/applications#application-a1");
+    expect(open.getByRole("link", { name: /^Open in Applications/ }).getAttribute("href")).toBe("/admin/applications?q=Theo+Brandt#application-a1"); // twenty a page there: her name brings her row onto it
   });
 
   it("a message in full, a review's answers, a headshot's day and payment, and a Zoom host's wish with the fields its confirm needs", async () => {
@@ -193,9 +203,9 @@ describe("a decision", () => {
     await item("Theo Brandt");
     press(/^Decline Theo Brandt/);
     fireEvent.click(await screen.findByRole("button", { name: "Decline without email" }));
-    await item("Ana Ruiz");
+    await settled("Ana Ruiz");
     press(/^Archive the message from Ana Ruiz/);
-    await item("Ines Moreau");
+    await settled("Ines Moreau");
     press(/^Mark the review from Ines Moreau as handled/);
     await item("Rosa Lind");
     press(/^Confirm Rosa Lind’s session/);
@@ -221,8 +231,10 @@ describe("a decision", () => {
     press(/^Approve Theo Brandt/);
     const unsent = /^Approved Theo Brandt\. There is no application on file/;
     expect((await screen.findByText(unsent)).getAttribute("role")).toBe("alert");
+    await settled("Ana Ruiz");
     press(/^Archive the message from Ana Ruiz/);
     expect(await screen.findByText("Archived the message from Ana Ruiz.")).toBeTruthy();
+    await settled("Ines Moreau");
     press(/^Mark the review from Ines Moreau as handled/);
     expect(await screen.findByText("Marked the review from Ines Moreau as handled.")).toBeTruthy();
     // One good outcome takes the last one's place; the unsent email stays under it.
@@ -245,6 +257,71 @@ describe("a decision", () => {
     expect(await screen.findByText("Archived the message from Ana Ruiz.")).toBeTruthy();
     expect(screen.queryByText(/Someone else answered/)).toBeNull();
   });
+});
+
+describe("the next person", () => {
+  const two = () => ({ inbox: [...oneOfEach().inbox, message("i2", "Bea Holt", "2026-11-06T15:00:00Z")] });
+
+  it("takes no second half of a double press on Archive, which was meant for the one before", async () => {
+    await show(two());
+    await item("Ana Ruiz");
+    press(/^Archive the message from Ana Ruiz/);
+    await item("Bea Holt");
+    press(/^Archive the message from Bea Holt/);
+    expect(server.sent).toEqual([["archive", { id: "i1" }]]);
+    await settled("Bea Holt");
+    press(/^Archive the message from Bea Holt/);
+    await waitFor(() => expect(server.sent).toHaveLength(2));
+  });
+
+  it("waits while the open one was answered elsewhere: it stays, says so and has nothing to press but the way on", async () => {
+    const view = await show(two());
+    const archive = within(await item("Ana Ruiz")).getByRole("button", { name: /^Archive/ });
+    archive.focus();
+    await elsewhere(view, { inbox: two().inbox.slice(1) });
+    const open = within(await item("Ana Ruiz"));
+    expect(open.getByRole("alert").textContent).toBe("This has already been handled, so there is nothing left to decide.");
+    expect(open.queryByRole("button", { name: /^Archive/ })).toBeNull();
+    expect(open.getByText("Could we talk about a story?")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 3, name: "Ana Ruiz" }));
+    expect(lines()).toHaveLength(1);
+    fireEvent.click(open.getByRole("button", { name: "Open the next one" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 3, name: "Bea Holt" })));
+    expect(server.sent).toEqual([]);
+  });
+
+  it("stays put when someone else’s item is answered elsewhere, and opens from its line or by the filter as ever", async () => {
+    const view = await show();
+    fireEvent.click(line("Ines Moreau"));
+    await item("Ines Moreau");
+    await elsewhere(view, { ...oneOfEach(), applications: [] });
+    await waitFor(() => expect(lines()).toHaveLength(4));
+    expect(await item("Ines Moreau")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await elsewhere(view, { ...oneOfEach(), applications: [], reviews: [] });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    fireEvent.click(within(part()).getByRole("button", { name: /^Headshots/ }));
+    expect(await item("Rosa Lind")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("is nobody when the last one is answered elsewhere", async () => {
+    const view = await show({ inbox: oneOfEach().inbox });
+    await item("Ana Ruiz");
+    await elsewhere(view, {});
+    expect(await screen.findByText(/^All done\./)).toBeTruthy();
+    expect(screen.queryByRole("article")).toBeNull();
+  });
+});
+
+it("a Zoom host’s day, once changed, is kept while another line is open", async () => {
+  await show();
+  fireEvent.click(line("Lu Chen"));
+  fireEvent.change(within(await item("Lu Chen")).getByLabelText(/^New York time/), { target: { value: "19:15" } });
+  fireEvent.click(line("Ana Ruiz"));
+  await item("Ana Ruiz");
+  fireEvent.click(line("Lu Chen"));
+  expect(within(await item("Lu Chen")).getByLabelText<HTMLInputElement>(/^New York time/).value).toBe("19:15");
 });
 
 describe("a list that failed", () => {
@@ -288,6 +365,18 @@ describe("below 1024px", () => {
     press(/^Archive the message from Ana Ruiz/);
     const next = await screen.findByRole("dialog", { name: "Member review from Ines Moreau" });
     expect(await within(next).findByText("Archived the message from Ana Ruiz.")).toBeTruthy();
+  });
+
+  it("once the last one is decided, nothing opens over the page by itself when something new arrives", async () => {
+    narrow();
+    const view = await show({ inbox: oneOfEach().inbox });
+    fireEvent.click(line("Ana Ruiz"));
+    await screen.findByRole("dialog");
+    press(/^Archive the message from Ana Ruiz/);
+    expect(await screen.findByText(/^All done\./)).toBeTruthy();
+    await elsewhere(view, { reviews: oneOfEach().reviews });
+    await waitFor(() => expect(lines()).toHaveLength(1));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("a long queue shows its first stretch, then all of it with the focus on the first new line", async () => {

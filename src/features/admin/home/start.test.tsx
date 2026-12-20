@@ -60,6 +60,19 @@ describe("the day", () => {
     await waitFor(() => expect(day()).toBe(`Sunday, December 20 ${said}`));
   });
 
+  it("is New York's, wherever she is: in London it is already the 21st, and tonight's event is still today's", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    vi.setSystemTime(Date.parse("2026-12-21T01:30:00Z"));
+    try {
+      expect(new Date().getDate()).toBe(21);
+      render([COUNTS, ...cal([event("Late talk", 9)])]); // 9 PM on the 20th in New York
+      await waitFor(() => expect(day()).toBe("Sunday, December 20 Late talk at 9:00 PM."));
+    } finally {
+      if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
+  });
+
   it("is the date alone when the calendar can't be read", async () => {
     fake.results = [new Error("Cal is down")];
     render([COUNTS]);

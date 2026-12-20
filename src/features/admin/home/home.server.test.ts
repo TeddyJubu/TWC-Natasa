@@ -69,6 +69,17 @@ describe("the figures on /admin", () => {
     expect(growth.at(-1)!.total).toBe(approved);
   });
 
+  it("take no formatter per member: a club of thousands is counted with one", () => {
+    for (let i = 0; i < 30; i++) person({ since: ago(i) });
+    person({ since: "soon" }); // not a date: a member all the same, in no month
+    const made = vi.spyOn(Intl, "DateTimeFormat");
+    const { growth, approved } = home().members;
+    expect(made.mock.calls.length).toBeLessThan(30);
+    made.mockRestore();
+    expect(approved).toBe(31);
+    expect(growth.at(-1)!.total).toBe(31);
+  });
+
   it("place members by constellation and plan, and count every founding seat", () => {
     person({ hood: "Greenpoint", tier: "member", cohort: "nb50" });
     person({ hood: "Astoria", tier: "business", cohort: "wq12", photo: true });

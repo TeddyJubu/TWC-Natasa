@@ -75,10 +75,10 @@ function useAdminWeeksChange<I>(fn: (input: I) => Promise<AdminWeeks>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    // The server's answer is the list; this week's question and the profiles' answers may have changed too.
+    // The server's answer is the list; this week's question (the admin's Home has it too) and the profiles' answers may have changed.
     onSuccess: (weeks) => {
       qc.setQueryData(adminWeeksQuery.queryKey, weeks);
-      return Promise.all([qc.invalidateQueries({ queryKey: weeklyQuestionQuery.queryKey }), qc.invalidateQueries({ queryKey: ["weekly", "profile"] })]);
+      return Promise.all([weeklyQuestionQuery.queryKey, ["weekly", "profile"], ["admin", "home"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
     },
     // Refused (answered meanwhile, or removed already): every weekly read shows what now stands.
     onError: () => qc.invalidateQueries({ queryKey: ["weekly"] }),

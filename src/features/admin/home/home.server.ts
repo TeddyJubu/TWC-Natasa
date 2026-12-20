@@ -22,8 +22,14 @@ const count = (db: DB, sql: string, ...args: (string | number)[]) => Number((db.
 /** The tables keep text times in two spellings, UTC both; julianday() reads either. */
 const SINCE = "julianday(?)";
 
-/** The month someone joined, in New York; a record from the old site holds a date alone, which has no hour to shift. */
-const monthOf = (since: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(since) ? since.slice(0, 7) : monthKey(since, CLUB_ZONE));
+/** One for every row: building a formatter for each is what would make this read slow in a club of thousands. */
+const NEW_YORK_MONTH = new Intl.DateTimeFormat("en-CA", { timeZone: CLUB_ZONE, year: "numeric", month: "2-digit" });
+/** The month someone joined, in New York; a record from the old site holds a date alone, which has no hour to shift. "" for no date. */
+function monthOf(since: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(since)) return since.slice(0, 7);
+  const at = Date.parse(since);
+  return Number.isNaN(at) ? "" : NEW_YORK_MONTH.format(at);
+}
 
 function membersOf(db: DB, now: number): HomeMembers {
   const rows = db.prepare("select member_since, neighborhood, tier, founding_cohort from profiles where status = 'approved'").all() as

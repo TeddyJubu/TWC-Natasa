@@ -49,7 +49,9 @@ export function Waiting() {
   );
 }
 
-type ItemProps = Pick<React.ComponentProps<typeof OpenItem>, "item" | "decide" | "heading" | "onBack">;
+type ItemProps = Pick<React.ComponentProps<typeof OpenItem>, "item" | "decide" | "heading" | "onBack" | "onNext">;
+/** How long an item that opened by itself takes no one-press decision: the second half of a double press comes sooner. */
+const SETTLE_MS = 500;
 
 /** The list, the open item and what came of the last decisions. `whole`: every list is in, so none left is nothing waiting. */
 function Worktable({ items, whole, item: draw }: { items: WaitingItem[]; whole: boolean; item: (props: ItemProps) => React.ReactNode }) {
@@ -60,30 +62,52 @@ function Worktable({ items, whole, item: draw }: { items: WaitingItem[]; whole: 
   if (filter !== "all" && !kinds.includes(filter)) setFilter("all"); // its last one was decided
   const shown = filter === "all" || !kinds.includes(filter) ? items : items.filter((i) => i.kind === filter);
 
-  // The open item, followed through the list: when it leaves, the one that came after it opens.
+  // The open item, followed through the list. When it leaves by her own decision, the one that came after it opens. When
+  // it leaves any other way (another admin answered it) it stays, with nothing left to press, until she moves on: the
+  // next person must never slide under a press that was meant for this one.
   const keys = shown.map((i) => i.key);
-  const [at, setAt] = React.useState<{ open: string | null; keys: string[] }>({ open: keys[0] ?? null, keys });
-  const open = at.open !== null && keys.includes(at.open) ? at.open : nextOpen(at.keys, at.open, keys);
-  if (open !== at.open || keys.join() !== at.keys.join()) setAt({ open, keys });
-  const item = shown.find((i) => i.key === open);
+  const [at, setAt] = React.useState<{ open: string | null; keys: string[]; item?: WaitingItem }>({ open: keys[0] ?? null, keys, item: shown[0] });
+  const [decided, setDecided] = React.useState<ReadonlySet<string>>(new Set());
+  const gone = at.open !== null && !!at.item && shown.length > 0 && !decided.has(at.open) && !items.some((i) => i.key === at.open);
+  const open = at.open !== null && (gone || keys.includes(at.open)) ? at.open : nextOpen(at.keys, at.open, keys);
+  const item = gone ? at.item : shown.find((i) => i.key === open);
+  const were = gone ? at.keys : keys; // its place among them, for what comes next
+  if (open !== at.open || item !== at.item || were.join() !== at.keys.join()) setAt({ open, keys: were, item });
+  if (over && !item) setOver(false); // or the next thing to arrive would open over the page by itself
 
   const heading = React.useRef<HTMLHeadingElement>(null);
   const table = React.useRef<HTMLDivElement>(null);
   /** Why the open item is about to change: she pressed another, or she decided this one. */
   const landing = React.useRef<"pressed" | "decided" | null>(null);
-  const decide = useWaitingDecisions(() => { landing.current = "decided"; });
+  /** When the open item last took a decided one's place. */
+  const tookOver = React.useRef(-SETTLE_MS);
+  const mark = (key: string, sent: boolean) => setDecided((was) => { const now = new Set(was); if (sent) now.add(key); else now.delete(key); return now; });
+  const decide = useWaitingDecisions({
+    onSend: (key) => { landing.current = "decided"; mark(key, true); },
+    onRefuse: (key) => mark(key, false),
+    fresh: () => performance.now() - tookOver.current < SETTLE_MS,
+  });
+  React.useLayoutEffect(() => { if (landing.current === "decided") tookOver.current = performance.now(); }, [open]);
   React.useEffect(() => {
     const why = landing.current;
     landing.current = null;
     if (!why) return;
     return land(heading, why === "pressed");
   }, [open]);
+  // Its buttons went with whoever answered it, and the focus with them if it was on one.
+  React.useEffect(() => (gone ? land(heading, false) : undefined), [gone]);
   const press = (key: string) => {
     if (alone) setOver(true);
     if (key === open) return heading.current?.focus({ preventScroll: true });
     landing.current = "pressed";
-    setAt({ open: key, keys });
+    setAt({ open: key, keys, item: shown.find((i) => i.key === key) });
   };
+  const next = () => {
+    landing.current = "pressed";
+    tookOver.current = performance.now();
+    setAt({ open: nextOpen(at.keys, open, keys), keys });
+  };
+  const onNext = gone ? next : undefined;
 
   const kept = React.useState(() => new Map<string, unknown>())[0];
   const outcomes = decide.outcomes.length > 0 && (
@@ -95,7 +119,7 @@ function Worktable({ items, whole, item: draw }: { items: WaitingItem[]; whole: 
   return (
     <KeptState.Provider value={kept}>
       {item && kinds.length > 1 && (
-        <FilterPills<Filter> label="Show" size="sm" scrolls className="ahw-pills" value={filter} onChange={setFilter}
+        <FilterPills<Filter> label="Show" size="sm" scrolls className="ahw-pills" value={filter} onChange={(to) => { setFilter(to); if (gone) setAt({ open: null, keys }); }}
           options={[{ value: "all", label: "All", count: items.length }, ...kinds.map((kind) => ({
             value: kind, label: <><KindMark kind={kind} />{KINDS[kind].label}</>, count: items.filter((i) => i.kind === kind).length,
           }))]} />
@@ -105,14 +129,14 @@ function Worktable({ items, whole, item: draw }: { items: WaitingItem[]; whole: 
       {item && (
         <div ref={table} className="ahw-table" data-few={items.length < 4 || undefined}>
           <WaitingList items={shown} open={alone ? null : open} alone={alone} onOpen={press} />
-          {!alone && <div className="ahw-pane">{outcomes}<React.Fragment key={item.key}>{draw({ item, decide, heading })}</React.Fragment></div>}
+          {!alone && <div className="ahw-pane">{outcomes}<React.Fragment key={item.key}>{draw({ item, decide, heading, onNext })}</React.Fragment></div>}
         </div>
       )}
       <DialogPresence when={showOver && item}>
         {(shownItem) => (
           <DialogShell size="lg" label={`${shownItem.word} from ${shownItem.name}`} onClose={() => setOver(false)} initialFocus={() => heading.current}
-            finalFocus={() => table.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(open ?? "")}"]`) ?? document.querySelector<HTMLElement>("#home-waiting .ahw-outcomes [tabindex]")}>
-            <div className="ahw-over">{outcomes}<React.Fragment key={shownItem.key}>{draw({ item: shownItem, decide, heading, onBack: () => setOver(false) })}</React.Fragment></div>
+            finalFocus={() => table.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(open ?? "")}"]`) ?? table.current?.querySelector<HTMLElement>("[data-row][tabindex='0']") ?? document.querySelector<HTMLElement>("#home-waiting .ahw-outcomes [tabindex]")}>
+            <div className="ahw-over">{outcomes}<React.Fragment key={shownItem.key}>{draw({ item: shownItem, decide, heading, onBack: () => setOver(false), onNext })}</React.Fragment></div>
           </DialogShell>
         )}
       </DialogPresence>

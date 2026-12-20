@@ -11,6 +11,7 @@ import { useMailOn } from "../waiting";
 import { Finder } from "./start-finder";
 import { useNow } from "./start-now";
 import { HOME_EVENTS } from "./Week";
+import { CLUB_ZONE } from "./week-days";
 
 const FIND = "mod+k";
 /** The shortcut keeps out of any field she is writing in, and out of Eve's chat. */
@@ -64,7 +65,7 @@ function dayWords(e: AdminCalEvent, days: number) {
   return `on ${new Date(e.startTime).toLocaleDateString("en-US", { timeZone: e.timeZone, ...(days < 7 ? { weekday: "long" } : { month: "long", day: "numeric" }) })}`;
 }
 
-/** The date, then what is on today, or what comes next. Only the date while the calendar is on its way or can't be read. */
+/** The club's date (New York's, as the seven days below count), then what is on today, or what comes next. Only the date while the calendar is on its way or can't be read. */
 function Today() {
   const now = useNow();
   const { data } = useQuery({ ...adminCalEventsQuery(HOME_EVENTS), retry: false });
@@ -72,7 +73,7 @@ function Today() {
   const coming = data?.events.filter((e) => e.status !== "CANCELLED" && e.visibility !== "draft" && Date.parse(e.endTime) > now);
   return (
     <p className="ahs-day">
-      <span className="ahs-day__date">{new Date(now).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}</span>
+      <span className="ahs-day__date">{new Date(now).toLocaleDateString("en-US", { timeZone: CLUB_ZONE, weekday: "long", month: "long", day: "numeric" })}</span>
       {coming && <> <span>{onToday(coming, now)}</span></>}
     </p>
   );
