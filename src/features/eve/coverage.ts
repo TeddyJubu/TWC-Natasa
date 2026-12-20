@@ -21,8 +21,8 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   "features/notifications/push.server.ts#setPushPref": "The admin's own browser-push choices on Account → Notifications: account settings, which Eve never changes.",
   // Email automations (/admin/automations): Eve reads them and prepares new ones, changes, copies and deletions as
   // confirm cards (ops/automations.server.ts). Every act that sends mail stays the admin's own on the builder.
-  "features/automations/automations.server.ts#setAutomationStatus": "Switching an automation on is what lets it email members; it stays the admin's own act on the builder, never a change Eve prepares.",
-  "features/automations/automations.server.ts#stopRun": "Stopping a member's run is done from the People tab beside her run's history; Eve reads that history with list_automation_runs.",
+  // setAutomationStatus and stopRun have operations that only hold mail back, so they are no exceptions here:
+  // switch_automation_off always sends `on: false` (switching one ON is never Eve's), stop_automation_run stops one run.
   "features/automations/automations.server.ts#memberChoices": "The People tab's name search for adding members by hand; Eve has no enrolment to make, so no picker to fill.",
   "features/automations/automations.server.ts#enrollMembers": "Adding members to a manual automation emails each of them; it stays the admin's own act of sending, never one Eve prepares.",
   "features/automations/automations.server.ts#sendTestEmail": "Sends the email being drawn, saved or not, to the admin's own address; it belongs to the builder in her own browser.",

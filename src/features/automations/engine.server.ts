@@ -169,8 +169,11 @@ export function startRuns(db: DB, trigger: Exclude<TriggerKind, "manual" | "emai
  * A new incoming message to a club address, inside the caller's transaction (the Gmail sync stores it and calls this):
  * resumes any waiting email.received run in that conversation that stands at a "wait for their reply" step, and, when
  * this is a new conversation (`newConversation`), starts a run in every on automation with the email.received trigger.
- * A reply never starts another run. Never replies to the club's own addresses (no mail loop). Returns how many runs
- * resumed and started; wakes the worker once the transaction commits.
+ * A reply never starts another run, nor does one whose conversation isn't held here (an out-of-office answer under its
+ * own subject, an answer to older mail): its References say it answers something. Never replies to mail from the club's
+ * own addresses, whatever its Reply-To (no mail loop). The sync may hand over a message twice (a run stopped partway
+ * reads Gmail's history again): one a run already stands on, or an older one, never counts as their reply. Returns how
+ * many runs resumed and started; wakes the worker once the transaction commits.
  */
 export function inboundMail(db: DB, message: InboundMail, newConversation: boolean, now = Date.now()): { resumed: number; started: number } {
   return tx(db, () => {
@@ -178,12 +181,15 @@ export function inboundMail(db: DB, message: InboundMail, newConversation: boole
     let started = 0;
     const address = replyAddressOf(message);
     const config = gmailConfig();
-    const own = !address || address === config?.account.toLowerCase() || !!config?.club.includes(address);
+    const isOwn = (a: string) => a === config?.account.toLowerCase() || !!config?.club.includes(a);
+    const own = !address || isOwn(address) || isOwn(firstAddress(message.from_addr));
     if (own) return { resumed, started };
     const waiting = db.prepare(
       `select r.id, r.automation_id, r.version, r.node_id, r.due_at from automation_runs r join automations a on a.id = r.automation_id
-       where r.trigger_kind = 'email.received' and r.thread_id = ? and r.status = 'waiting' and a.status = 'on'`,
-    ).all(message.thread_id) as { id: string; automation_id: string; version: number; node_id: string; due_at: number }[];
+       left join gmail_messages m on m.id = r.mail_id
+       where r.trigger_kind = 'email.received' and r.thread_id = ? and r.status = 'waiting' and a.status = 'on'
+         and r.mail_id <> ? and (m.internal_date is null or m.internal_date <= ?)`,
+    ).all(message.thread_id, message.id, message.internal_date) as { id: string; automation_id: string; version: number; node_id: string; due_at: number }[];
     const graphs: Graphs = new Map();
     for (const run of waiting) {
       const graph = graphOf(db, { automation_id: run.automation_id, version: run.version }, graphs);
@@ -201,7 +207,7 @@ export function inboundMail(db: DB, message: InboundMail, newConversation: boole
       }
       resumed += 1;
     }
-    if (newConversation) {
+    if (newConversation && !message.refs.trim()) {
       const automations = db.prepare(
         "select id, version, graph from automations where status = 'on' and trigger_kind = 'email.received' order by created_at, id",
       ).all() as { id: string; version: number; graph: string }[];
