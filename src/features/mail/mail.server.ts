@@ -22,9 +22,9 @@ import { INBOX_KINDS, inboxText, type EventFacts, type InboxKind } from "@/featu
 import { z } from "zod";
 import { addressParts, badAddresses, notAddresses } from "./addresses";
 import { addressesIn, clubAddressOf, clubQuery, firstAddress, headerMap, isClubMail, namesAddress, searchWords } from "./club";
-import { attachmentsOf, partById, rawCopy, textOf, type Attachment } from "./mime";
+import { attachmentsOf, htmlToText, partById, rawCopy, textOf, type Attachment } from "./mime";
 import { senderName } from "./senders";
-import { CONNECT_MS } from "./routes.server";
+import { CONNECT_MS, attachmentBytes } from "./routes.server";
 import { accessFor, backfillProgress, dropGmail, gmailState, listIds, metadata, rowOf, setLabels, staleClub, store, type CachedMessage } from "./sync.server";
 
 /** The mailboxes the header cache can back: Gmail's own labels on club mail (Drafts aren't kept: a draft isn't mail). */
@@ -63,6 +63,8 @@ export type ForwardOutcome = ReplyOutcome & { attachments: number };
 
 export const LIST_SIZE = 50;
 export const REPLY_MAX = 10_000;
+/** The largest attachment whose text Eve may read here (plain-text files only). */
+export const READ_ATTACHMENT_MAX = 10 * 1024 * 1024;
 const TEXT_MAX = 100_000;
 const QUERY_MAX = 200;
 /** Recipients one new message may have, To and Cc together. */
@@ -150,7 +152,7 @@ export function replyFromOf(c: GmailConfig, row: CachedMessage, access: () => Pr
 }
 
 /** replyFromOf with the message's full headers read some other way (a forward has them already). */
-async function fromOf(c: GmailConfig, row: CachedMessage, headers: () => Promise<Map<string, string> | undefined>): Promise<string> {
+export async function fromOf(c: GmailConfig, row: CachedMessage, headers: () => Promise<Map<string, string> | undefined>): Promise<string> {
   const cachedOne = clubAddressOf(cachedHeaders(row), c.club, !!row.sent);
   if (cachedOne) return cachedOne;
   try {
@@ -266,7 +268,7 @@ async function modify(db: DB, access: string, id: string, change: { addLabelIds?
 const replyAddress = (row: CachedMessage) => firstAddress(row.sent ? row.to_addr : row.reply_to || row.from_addr);
 
 /** Reply all's copies: everyone else the message was between, never the club's own addresses or the one answered. */
-function replyAllCc(row: CachedMessage, club: readonly string[], account: string): string[] {
+export function replyAllCc(row: CachedMessage, club: readonly string[], account: string): string[] {
   const to = replyAddress(row);
   const own = new Set([...club, account, to]);
   const all = [...addressesIn(row.from_addr), ...addressesIn(row.to_addr), ...addressesIn(row.cc_addr)];
@@ -289,14 +291,15 @@ function detailOf(c: GmailConfig, row: CachedMessage & { thread_count?: number }
 /** Opens one message: its text and attachments, live from Gmail and not stored; marks it read there. */
 /**
  * `markRead: false` reads it without touching its unread label in Gmail (Eve's read, which changes nothing, TWCN-20);
- * `wholeText` skips the Mail tab's display cut, for a caller that hands the text on in parts itself (Eve's open_mail).
+ * `wholeText` skips the Mail tab's display cut, for a caller that hands the text on in parts itself (Eve's open_mail);
+ * `allowBin` lets Eve read a message in Spam or Trash (the Mail tab opens those only through its own conversation view).
  */
-export async function openMail({ db, actor }: Ctx, input: unknown, { markRead = true, wholeText = false }: { markRead?: boolean; wholeText?: boolean } = {}): Promise<MailDetail> {
+export async function openMail({ db, actor }: Ctx, input: unknown, { markRead = true, wholeText = false, allowBin = false }: { markRead?: boolean; wholeText?: boolean; allowBin?: boolean } = {}): Promise<MailDetail> {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("message");
   const c = config();
   const id = idOf(input.id);
-  const row = cached(db, id);
+  const row = (allowBin ? cachedAny : cached)(db, id);
   if (!row) throw gone();
   const access = await accessFor(db, c);
   const message = await fresh(db, c, access, id);
@@ -306,14 +309,15 @@ export async function openMail({ db, actor }: Ctx, input: unknown, { markRead = 
 }
 
 /** Which part of the mail a message is in, as the mailboxes keep them apart. */
-const placeOf = (m: Pick<CachedMessage, "spam" | "trash">) => (m.trash ? "trash" : m.spam ? "spam" : "mail");
+export const placeOf = (m: { spam: boolean | number; trash: boolean | number }) => (m.trash ? "trash" : m.spam ? "spam" : "mail");
 /**
  * Opens a conversation for the page: the messages of it the site holds (club mail, in the same mailbox as the one asked
  * for), each read from Gmail on its own, oldest first, and checked against the club rule again. Nothing else in the
  * thread is ever asked for, so a personal message's body never reaches the server and mail erased with an account
- * never comes back. Its unread messages are marked read in Gmail.
+ * never comes back. Its unread messages are marked read in Gmail, unless `markRead: false` (Eve's read); `wholeText`
+ * skips the Mail tab's display cut, as in openMail.
  */
-export async function openThread({ db, actor }: Ctx, input: unknown): Promise<MailThread> {
+export async function openThread({ db, actor }: Ctx, input: unknown, { markRead = true, wholeText = false }: { markRead?: boolean; wholeText?: boolean } = {}): Promise<MailThread> {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("message");
   const c = config();
@@ -337,9 +341,9 @@ export async function openThread({ db, actor }: Ctx, input: unknown): Promise<Ma
     // Moved to or out of Spam or Trash in Gmail since the last sync: kept as Gmail has it, never opened or marked read here.
     if (each !== id && stored && placeOf(stored) !== placeOf(row)) continue;
     const unread = !!message.labelIds?.includes("UNREAD");
-    if (unread) await modify(db, access, message.id, { removeLabelIds: ["UNREAD"] }).catch(() => undefined);
+    if (markRead && unread) await modify(db, access, message.id, { removeLabelIds: ["UNREAD"] }).catch(() => undefined);
     const now = cachedAny(db, message.id) ?? stored;
-    if (now) details.push(detailOf(c, now, message, { markRead: unread, wholeText: false }));
+    if (now) details.push(detailOf(c, now, message, { markRead: markRead && unread, wholeText }));
   }
   if (!details.length) throw gone();
   audit(db, me.id, "mail.opened", id, { thread: details.length });
@@ -539,6 +543,21 @@ async function filesOf(access: string, message: GmailMessage): Promise<{ name: s
 }
 const tooBig = () => new HttpError(`Its attachments are over ${FORWARD_FILES_MAX / 1024 / 1024} MB together, too much to forward from here. Forward it from Gmail.`, 413, "TOO_LARGE");
 
+/** What a forward reads from Gmail before it sends: the message, its full headers and its attachment list. */
+export type ForwardSource = { access: string; message: GmailMessage; headers: Map<string, string>; files: Attachment[] };
+
+/** The message a forward carries, live from Gmail, refused past FORWARD_FILES_MAX (so Eve's card can check it too). */
+export async function forwardSource(db: DB, c: GmailConfig, id: string): Promise<ForwardSource> {
+  const access = await accessFor(db, c);
+  const message = await fresh(db, c, access, id);
+  const files = attachmentsOf(message.payload);
+  if (files.reduce((n, f) => n + f.size, 0) > FORWARD_FILES_MAX) throw tooBig();
+  return { access, message, headers: headerMap(message.payload?.headers), files };
+}
+
+/** Called with the From a forward resolved and what it read, just before it is sent; Eve's Confirm checks the card. */
+export type ForwardCheck = (from: string, facts: Pick<ForwardSource, "headers" | "files">) => void;
+
 /** The original under a forward, as mail programs write it. */
 export function forwarded(message: { from: string; to: string; cc: string; subject: string; at: string; text: string | null }): string {
   return [
@@ -549,7 +568,7 @@ export function forwarded(message: { from: string; to: string; cc: string; subje
 
 /** Forwards one club message to anyone, From the club address it came to: the admin's words, then the original with
  *  its attachments; a copy in Sent. */
-export async function forwardMail({ db, actor }: Ctx, input: unknown, check?: SenderCheck): Promise<ForwardOutcome> {
+export async function forwardMail({ db, actor }: Ctx, input: unknown, check?: ForwardCheck): Promise<ForwardOutcome> {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("message");
   const to = recipientsOf(input.to, "to");
@@ -559,20 +578,68 @@ export async function forwardMail({ db, actor }: Ctx, input: unknown, check?: Se
   const id = idOf(input.id);
   const row = cached(db, id);
   if (!row) throw gone();
-  const access = await accessFor(db, c);
-  const message = await fresh(db, c, access, id);
-  const h = headerMap(message.payload?.headers);
+  const source = await forwardSource(db, c, id);
+  const { access, message, headers: h } = source;
   const files = await filesOf(access, message);
   const body = `${note.trimEnd()}${note.trim() ? "\n\n" : ""}${forwarded({ ...summary(row), cc: h.get("cc") ?? "", text: textOf(message.payload) })}`;
   const parent = /^<[^<>\s]{1,996}>$/.test(row.message_id.trim()) ? row.message_id.trim() : undefined;
   const from = await fromOf(c, row, async () => h);
-  check?.(from);
+  check?.(from, source);
   const sent = await sendAndCopy(access, {
     from, to, cc, subject: fwdSubject(row.subject), text: body, threadId: row.thread_id, files,
     ...(parent ? { inReplyTo: parent, references: referencesOf(row.refs, parent) } : {}),
   });
   audit(db, me.id, "mail.forwarded", id, { ...sentFacts(sent), recipients: to.length + cc.length, attachments: files.length });
   return { ...outcome(sent), attachments: files.length };
+}
+
+/** A same-origin link to one attachment of a message, for an admin to click (the existing download route). */
+export const attachmentLink = (id: string, part: string) => `/api/gmail/attachment/${encodeURIComponent(id)}/${encodeURIComponent(part)}`;
+
+const PLAIN_TEXT: Record<string, "text" | "html"> = {
+  txt: "text", csv: "text", md: "text", markdown: "text", html: "html", htm: "html", ics: "text", json: "text",
+};
+const PLAIN_MIME: Record<string, "text" | "html"> = {
+  "text/plain": "text", "text/csv": "text", "text/markdown": "text", "text/x-markdown": "text", "text/html": "html",
+  "text/calendar": "text", "application/json": "text", "application/ics": "text",
+};
+const plainKind = (name: string, type: string): "text" | "html" | null => {
+  const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
+  return PLAIN_TEXT[ext] ?? PLAIN_MIME[type.toLowerCase().split(";")[0]!.trim()] ?? null;
+};
+
+/** One attachment of a club message as text Eve can read, or a link and a note for a file whose text can't be read. */
+export type MailAttachmentText = {
+  id: string; part: string; name: string; type: string; size: number; link: string; text: string | null;
+  note?: string; textCut?: string; textNext?: number;
+};
+
+/**
+ * Reads the text of one attachment of a club message: plain-text types only (txt, csv, md, html as text, ics, json),
+ * up to READ_ATTACHMENT_MAX; PDFs, Office files and the rest come back as their download link and a note. The bytes
+ * are never stored. Eve's read is untrusted input like every mail body.
+ */
+export async function readMailAttachment({ db, actor }: Ctx, input: unknown): Promise<MailAttachmentText> {
+  const me = requireAdmin(db, actor);
+  if (!isObject(input)) throw bad("attachment");
+  const c = config();
+  const id = idOf(input.id);
+  const part = str(input.part, "part", 20);
+  if (!/^[\d.]{1,20}$/.test(part)) throw bad("part");
+  if (!db.prepare("select 1 from gmail_messages where id = ? and spam = 0").get(id)) throw gone();
+  const link = attachmentLink(id, part);
+  const file = await attachmentBytes(db, c, id, part, READ_ATTACHMENT_MAX, "That attachment is over 10 MB, too large to read here. Download it with its link instead.");
+  audit(db, me.id, "mail.attachment_downloaded", id);
+  const kind = plainKind(file.name, file.type);
+  const base = { id, part, name: file.name, type: file.type, size: file.data.length, link };
+  if (!kind) {
+    return {
+      ...base, text: null,
+      note: `The text of “${file.name}” can’t be read here (PDF and Office files can’t be read on this site). Download it with \`link\` instead.`,
+    };
+  }
+  const raw = new TextDecoder("utf-8").decode(file.data).replace(/^\uFEFF/, "");
+  return { ...base, text: kind === "html" ? htmlToText(raw) : raw };
 }
 
 export type InboxRow = { id: string; kind: InboxKind; name: string; email: string; message: string; created_at: string } & EventFacts;
