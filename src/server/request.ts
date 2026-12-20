@@ -13,8 +13,11 @@ export function clientIp(headers: Headers): string {
   return headers.get(clientIpHeader())?.trim() || "unknown";
 }
 
-/** A limit's counts: `allow(client, resource?)` counts one request; `size` is how many keys it is holding. */
-export type Limiter = ((client: string, resource?: string, now?: number) => boolean) & { readonly size: number };
+/**
+ * A limit's counts: `allow(client, resource?)` counts one request; `size` is how many keys it is holding; `opensIn(client)`
+ * is how many milliseconds until that client's own limit takes another, 0 when it would now.
+ */
+export type Limiter = ((client: string, resource?: string, now?: number) => boolean) & { readonly size: number; readonly opensIn: (client: string, now?: number) => number };
 
 export type LimitOptions = {
   /** Requests one client may make to any one resource in the window (`allow(client, resource)`); `limit` if unset. */
@@ -76,7 +79,11 @@ export function rateLimit(limit: number, windowMs: number, options: LimitOptions
     if (!count(who, limit, now)) return false;
     return resource === undefined || count(`${who}\n${resource.slice(0, MAX_KEY)}`, perResource, now);
   };
-  return Object.defineProperty(allow, "size", { get: () => recent.size }) as Limiter;
+  const opensIn = (client: string, now = Date.now()): number => {
+    const kept = (recent.get(client.slice(0, MAX_KEY)) ?? []).filter((t) => now - t < windowMs);
+    return kept.length < limit ? 0 : kept[kept.length - limit]! + windowMs - now;
+  };
+  return Object.defineProperties(allow, { size: { get: () => recent.size }, opensIn: { value: opensIn } }) as Limiter;
 }
 
 /** Refuses a body over `max` bytes, or of unknown size, from its Content-Length alone (nothing is read). */

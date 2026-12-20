@@ -13,6 +13,7 @@ import {
 import { ring } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
+import { useOpenMessage } from "@/features/eve/page-now";
 import { postedAgo, postedAt } from "@/features/feed/format";
 import {
   mailOverviewQuery, useChangeMail, useConnectGmail, useDisconnectGmail,
@@ -65,6 +66,7 @@ export function MailPanel({ message }: { message?: string } = {}) {
   const [address, setAddress] = React.useState("");
   const [openId, setOpenId] = React.useState<string | null>(message ?? null);
   const [pendingDraft, setPendingDraft] = React.useState<{ id: string; text: string } | null>(null);
+  useOpenMessage(openId);
   const [compose, setCompose] = React.useState<ComposeWhat | null>(null);
   // Unsent replies live here, by conversation, so reading another one, searching or changing mailbox keeps them; so do
   // a closed Compose's and Forward's. The open editor guards its own words; while they are unsaved it is the one guard

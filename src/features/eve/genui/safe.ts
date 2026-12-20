@@ -5,9 +5,12 @@
 export const isSitePath = (value: unknown): value is string =>
   typeof value === "string" && /^\/(?![/\\])[^\s\\]*$/.test(value);
 
-/** Only this site's uploads may load as images. */
+/**
+ * Only this site's uploads may load as images: the one check for Eve's answers and her confirm cards. The path is the
+ * one way the server reads it, with no `.` or `..` step, doubled slash or encoded dot or slash that would leave /media/.
+ */
 export const safeImage = (value: unknown): string | undefined =>
-  isSitePath(value) && value.startsWith("/media/") ? value : undefined;
+  isSitePath(value) && value.startsWith("/media/") && !/\/\.{1,2}(?:\/|$)|\/\/|%(?:2e|2f|5c)/i.test(value.split(/[?#]/, 1)[0]!) ? value : undefined;
 
 /** Site paths and plain mailto links stay clickable. Anything else is shown as text. */
 export const safeHref = (value: unknown): string | undefined => {

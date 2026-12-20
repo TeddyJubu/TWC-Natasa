@@ -1,4 +1,9 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { storeUploadedCover } from "@/server/covers";
+import { TINY } from "@/test/images";
 import { openDb, type DB } from "@/server/db";
 import { runOutbox } from "@/server/outbox";
 import type { Ctx } from "@/server/context.server";
@@ -389,6 +394,18 @@ describe("events and appointments", () => {
     expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
     await runOutbox(db); // the event mails are outbox rows (E-15a): its worker sends them
     expect(send.mock.calls.map((c) => c[0].to).sort()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+  });
+
+  it("shows an event's cover as a picture from this site: the one it has, and a new one only when it was uploaded here", async () => {
+    vi.stubEnv("APP_URL", "https://club.test");
+    vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-cards-")));
+    event = { ...event, coverImageUrl: "https://images.example/a.jpg" };
+    const cover = async (coverImageUrl: string | null) => (await cardFor("update_event", { uid: "e1", version: 0, event: { coverImageUrl } })).rows.find((r) => r.label === "Cover image");
+    const was = expect.stringMatching(/^\/media\/covers\/e1\?v=/) as string;
+    expect(await cover(null)).toEqual({ label: "Cover image", before: "https://images.example/a.jpg", after: "None", beforeImage: was });
+    expect(await cover("https://images.example/b.jpg")).toEqual({ label: "Cover image", before: "https://images.example/a.jpg", after: "https://images.example/b.jpg", beforeImage: was });
+    const uploaded = storeUploadedCover(TINY.jpg);
+    expect(await cover(uploaded)).toMatchObject({ beforeImage: was, afterImage: uploaded.slice("https://club.test".length) });
   });
 
   it("a cancel emails only the list its card showed: a guest who answers at the last moment stops it", async () => {

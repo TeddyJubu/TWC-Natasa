@@ -26,6 +26,8 @@ import { read, write, type EveOperation } from "../define.server";
 import { revision } from "./members.server";
 import { PEOPLE_LISTS } from "./people-lists.server";
 
+/** A stored portrait's address, for the card that takes it away (src/server/media.ts serves it to admins). */
+const portrait = (path: string) => `/media/avatars/${path}`;
 const COHORT_NAME: Record<Cohort, string> = { nb50: "North Brooklyn Founding 50", wq12: "First 12 Western Queens", registered_2026: "Registered by 31 December 2026" };
 const cohortName = (cohort: Cohort | null) => (cohort ? COHORT_NAME[cohort] : "None");
 const source = (s: string) => (s === "admin" ? "An admin" : "Her payment");
@@ -115,7 +117,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           { label: "Application", before: `${a.status}${a.closed_as ? ", closed as a duplicate" : ""}, sent ${day(a.created_at)}`, after: "Removed, with its answers" },
           ...(notes ? [{ label: "Notes on it", before: String(notes), after: "Deleted" }] : []),
           ...(actions ? [{ label: "Logged actions on it", before: String(actions), after: "Deleted" }] : []),
-          ...(a.photo_path ? [{ label: "Photo waiting for her", before: "Uploaded", after: "Deleted" }] : []),
+          ...(a.photo_path ? [{ label: "Photo waiting for her", before: "Uploaded", after: "Deleted", beforeImage: portrait(a.photo_path) }] : []),
           ...(mails.length ? [{ label: "Decision emails", before: plural(mails.length, "email") + (waiting ? `, ${waiting} still waiting to be sent` : ""), after: waiting ? "Deleted; the waiting one is never sent" : "Deleted" }] : []),
         ], { notes: [
           "Its answers, notes, logged actions and decision email history are deleted, and a decision email still waiting to be sent is cancelled; her account and membership don’t change.",
@@ -151,7 +153,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
         const actions = n(`select count(*) as n from logged_actions where application_id in (${imported})`);
         return card(`Imported member: ${who(row.name, row.email)}`, [
           { label: "Record", before: "Not signed up yet", after: "Removed" },
-          ...(photos.length ? [{ label: "Photo waiting for her", before: "Uploaded", after: "Deleted" }] : []),
+          ...photos.map((path) => ({ label: "Photo waiting for her", before: "Uploaded", after: "Deleted", beforeImage: portrait(path) })),
           ...([["Spotlight answers", answers], ["Old-site applications", applications], ["Notes on them", notes], ["Logged actions on them", actions]] as const)
             .filter(([, k]) => k > 0).map(([label, k]) => ({ label, before: String(k), after: "Deleted" })),
         ], { notes: [
@@ -176,7 +178,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           const from = waits && db.prepare(target.kind === "imported" ? "select full_name as name, email from legacy_members where legacy_id = ?" : "select full_name as name, email from applications where id = ?")
             .get(target.id) as { name: string; email: string };
           return card(from ? `${target.kind === "imported" ? "Imported member:" : "Application from"} ${who(from.name, from.email)}` : memberLabel(memberRow(db, target.id)), [
-            { label: "Photo", before: waits ? "Waiting for her to say it is her" : "On her profile", after: "Removed" },
+            { label: "Photo", before: waits ? "Waiting for her to say it is her" : "On her profile", after: "Removed", beforeImage: portrait(target.photo) },
           ], { notes: [
             waits ? "The rest of her record stays as it is." : "Her initials show instead. Nothing else on her profile changes, and she can add a photo herself.",
             "The photo can’t be restored from here.",

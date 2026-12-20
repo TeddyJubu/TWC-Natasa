@@ -1,6 +1,7 @@
 // OpenUI's chat client speaking Eve's session protocol, through the app's admin-only proxy at /api/eve.
 // The conversation stays in this tab's memory: nothing is written to browser storage or a third-party service.
 // OpenUI ships an adapter for an older Eve stream, so this one reads the current format (stream version 27).
+import { pageNow } from "./page-now";
 import { EventType, type AGUIEvent, type ChatLLM, type Message } from "@openuidev/react-headless";
 
 const PREFIX = "/api/eve/v1";
@@ -101,7 +102,8 @@ export function createEveLLM(): ChatLLM {
       const post = (to: Cursor) => fetch(to.sessionId ? `${PREFIX}/session/${encodeURIComponent(to.sessionId)}` : `${PREFIX}/session`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ message: latest ? textOf(latest).trim() : "", ...(noteOf(latest) ? { note: noteOf(latest) } : {}) }),
+        // Her own message carries the page she is on, for the proxy to check and put in its own words (page-context.ts).
+        body: JSON.stringify({ message: latest ? textOf(latest).trim() : "", ...(noteOf(latest) ? { note: noteOf(latest) } : { page: pageNow() }) }),
         // Not aborted by Stop: once Eve has the message, its session and delivery are what the cancel needs.
       });
       let delivered = await post(cursor);

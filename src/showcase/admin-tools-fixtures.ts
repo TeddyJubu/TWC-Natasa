@@ -6,7 +6,7 @@ import type { Graph } from "@/features/automations/graph";
 import type { Automation, AutomationRun, AutomationSummary, RunsPage } from "@/features/automations/types";
 import { automationOptionsQuery, automationQuery, automationRunsQuery, automationsQuery } from "@/features/automations/queries";
 import type { Proposal } from "@/features/eve/ProposalCard";
-import type { ChatMessage, ChatNotice, ChatUndo } from "@eve-chat";
+import type { ChatLink, ChatMessage, ChatNotice, ChatUndo } from "@eve-chat";
 import type { Seed } from "./Seeded";
 
 // ── Mail ────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -138,6 +138,21 @@ export const PROPOSAL: Proposal = {
   id: "p1", label: "Change the start time", area: "Events", notifies: true, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z",
   target: "Thursday supper", rows: [{ label: "Starts", before: "6:30 pm", after: "7:00 pm" }], emails: "18 people: everyone Going or Maybe, and everyone on its waitlist, with the new time, place or joining details", notes: [], seen: "s1",
 };
-export const LINK_NOTICE: ChatNotice = { text: "Here’s the one-time sign-in link. It works once, for 15 minutes.", url: "https://club.example.test/once/7f3a" };
+/** A card with an email's whole body, read in its own box, and one with pictures and a page that has unsaved edits. */
+export const EMAIL_PROPOSAL: Proposal = {
+  id: "p2", label: "Send a new email from one of the club's addresses", area: "mail", notifies: true, destructive: true, expiresAt: "2026-12-15T10:00:00.000Z", target: "To: Rosa Park <rosa@example.test>",
+  rows: [{ label: "From", after: "hello@example.test" }, { label: "Subject", after: "Your table on Thursday" }, { label: "Message", after: `Hi Rosa,\n\nThank you for saying yes to Thursday’s supper. Here is what to expect:\n\n${["Doors open at 6:30 pm, and we sit down at seven.", "The kitchen knows about your nut allergy.", "Bring a book you loved this year. We swap them after dessert.", "The nearest stop is Greenpoint Avenue, five minutes away."].map((line) => `– ${line}`).join("\n")}\n\nIf anything changes, just answer this email.\n\nWarmly,\nThe Women’s Collective` }],
+  emails: "Rosa Park <rosa@example.test>", notes: [], seen: "s2",
+};
+export const PICTURE_PROPOSAL: Proposal = {
+  id: "p3", label: "Change an event", area: "events", notifies: true, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z", target: "Thursday supper",
+  rows: [{ label: "Cover image", before: "https://club.example.test/media/event-covers/old.webp", after: "None", beforeImage: "/media/covers/supper?v=1" }], emails: "", notes: ["No guest is emailed."], seen: "s3",
+};
+export const UNSAVED_PROPOSAL: Proposal = {
+  id: "p4", label: "Change an email automation's name or steps", area: "automations", notifies: false, destructive: false, expiresAt: "2026-12-15T10:00:00.000Z", target: "Automation: Welcome",
+  rows: [{ label: "Name", before: "Welcome", after: "Welcome to the club" }], emails: "", notes: [], seen: "s4", page: "/admin/automations/a1",
+};
+export const LINK: ChatLink = { id: "l1", label: "Create a personal review or Spotlight link", url: "https://club.example.test/review?t=7f3a" };
 export const ERROR_NOTICE: ChatNotice = { text: "That change didn’t go through: the event was edited since. Ask again to see it as it is now.", error: true };
-export const UNDO: ChatUndo = { id: "d1", label: "Undo", text: "Moved Thursday’s supper to 7:00 pm.", until: Date.now() + 15 * 60_000 };
+export const UNDOS: ChatUndo[] = ["Opened the supper form.", "Set Rosa’s neighborhood to Greenpoint.", "Renamed the Welcome automation.", "Closed the Join form.", "Moved Ana to Astoria."].map((text, i) => ({ id: `u${i}`, label: text, text }));
+export const UNDO: ChatUndo = { id: "d1", label: "Undo", text: "Moved Thursday’s supper to 7:00 pm." };
