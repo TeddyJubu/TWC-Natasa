@@ -9,13 +9,12 @@ import { askConfirm } from "@/app/layout/confirm";
 import { errorMessage } from "@/features/account/helpers";
 import { useDayField } from "./day-field";
 import { adminZoomHostsQuery, useDecideZoomHost } from "./queries";
-import { dayName, monthName, monthSpan, type AdminZoomHost } from "./zoom";
+import { dayName, monthName, monthSpan, rivalsOf, wishOf, zoomNotes, ZOOM_TIER, type AdminZoomHost } from "./zoom";
 
 /** Her request's state on its chip, worded as every other admin chip is (Pending, Approved). */
 const STATUS_LABEL = { requested: "Requested", confirmed: "Confirmed", declined: "Declined" } as const;
 
 const meta = "text-[13px]/[1.5] text-app-muted";
-const TIER: Record<string, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
 
 export function ZoomHostsPanel() {
   const query = useQuery(adminZoomHostsQuery);
@@ -37,7 +36,7 @@ export function ZoomHostsPanel() {
         : groups.filter(([, rows]) => rows.length > 0).map(([title, rows]) => (
           <section key={title} aria-label={title}>
             <h3 className="pt-5 font-display text-lg text-ink">{title}</h3>
-            <ul className="divide-y divide-app-rule">{rows.map((z) => <li key={z.id}><Request z={z} decide={decide} refused={refused?.id === z.id ? refused.message : null} rivals={list.filter((o) => o.month === z.month && o.id !== z.id && o.status !== "declined").length} /></li>)}</ul>
+            <ul className="divide-y divide-app-rule">{rows.map((z) => <li key={z.id}><Request z={z} decide={decide} refused={refused?.id === z.id ? refused.message : null} rivals={rivalsOf(z, list)} /></li>)}</ul>
           </section>
         ))}
     </Card>
@@ -47,6 +46,31 @@ export function ZoomHostsPanel() {
 /** One request: who and what, the day she'd like, and the answer. `rivals`: others standing for the same month. */
 function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: number; decide: ReturnType<typeof useDecideZoomHost>; refused: string | null }) {
   const id = React.useId();
+  const confirmed = z.status === "confirmed";
+  const month = monthName(z.month);
+  return (
+    <article aria-labelledby={`${id}-name`} className="flex flex-col gap-3.5 py-5">
+      {/* On phones the chip is always under the words, as on Headshot bookings, never beside only the short ones. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 max-sm:flex-col max-sm:justify-start">
+        <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
+          <h4 id={`${id}-name`} className="text-base font-medium text-ink">{z.name}, {month}</h4>
+          <p className="text-[15px]/[1.45] text-ink">{z.topic}</p>
+          <p className={meta}><MailTo email={z.email} />{z.tier && ` · ${ZOOM_TIER[z.tier] ?? z.tier}`}</p>
+          <p className={meta}>{confirmed ? dayName(z.date, z.time) ?? "Day to be set" : wishOf(z)}</p>
+          {z.note && <p className="mt-1 text-sm whitespace-pre-line text-ink">{z.note}</p>}
+          {zoomNotes(z, rivals).map((note) => <p key={note} className={meta}>{note}</p>)}
+        </div>
+        <Chip tone={confirmed ? "ok" : z.status === "requested" ? "pending" : "no"}>{STATUS_LABEL[z.status]}</Chip>
+      </div>
+      {refused && <FormAlert>{refused}</FormAlert>}
+      <ZoomAnswer z={z} decide={decide} />
+    </article>
+  );
+}
+
+/** The day and time a confirm needs, then Confirm and Decline (or Save the day and Take back): its request's, and Home's. */
+export function ZoomAnswer({ z, decide }: { z: AdminZoomHost; decide: Pick<ReturnType<typeof useDecideZoomHost>, "isPending" | "variables" | "mutate"> }) {
+  const id = React.useId();
   const [day, setDay] = React.useState<{ date: string; time: string } | null>(null);
   const confirmed = z.status === "confirmed";
   const held = confirmed ? { date: z.date ?? "", time: z.time ?? "" } : { date: z.preferredDate ?? "", time: z.preferredTime ?? "" };
@@ -54,7 +78,6 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
   const moved = date !== held.date || time !== held.time;
   const month = monthName(z.month);
   const dayField = useDayField(date, () => setDay({ date: "", time: "" }));
-  const wish = dayName(z.preferredDate, z.preferredTime);
   const canConfirm = !z.past && z.active;
   const when = dayName(date || null, time || null);
   const answer = async (status: "confirmed" | "declined") => {
@@ -66,22 +89,7 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
     if (await askConfirm(question, label, status === "declined")) decide.mutate({ id: z.id, was: z.status, status, ...(status === "confirmed" && { date, time }) }, { onSuccess: () => setDay(null) });
   };
   return (
-    <article aria-labelledby={`${id}-name`} className="flex flex-col gap-3.5 py-5">
-      {/* On phones the chip is always under the words, as on Headshot bookings, never beside only the short ones. */}
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 max-sm:flex-col max-sm:justify-start">
-        <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
-          <h4 id={`${id}-name`} className="text-base font-medium text-ink">{z.name}, {month}</h4>
-          <p className="text-[15px]/[1.45] text-ink">{z.topic}</p>
-          <p className={meta}><MailTo email={z.email} />{z.tier && ` · ${TIER[z.tier] ?? z.tier}`}</p>
-          <p className={meta}>{confirmed ? dayName(z.date, z.time) ?? "Day to be set" : wish ? `She’d like ${wish}` : "No day in mind"}</p>
-          {z.note && <p className="mt-1 text-sm whitespace-pre-line text-ink">{z.note}</p>}
-          {z.status === "requested" && rivals > 0 && <p className={meta}>{rivals === 1 ? "Another request stands" : `${rivals} other requests stand`} for {month}. You can confirm more than one.</p>}
-          {!z.active && <p className={meta}>She isn’t a member any more.</p>}
-          {z.past && z.status === "requested" && <p className={meta}>{month} has passed, so it can only be declined.</p>}
-        </div>
-        <Chip tone={confirmed ? "ok" : z.status === "requested" ? "pending" : "no"}>{STATUS_LABEL[z.status]}</Chip>
-      </div>
-      {refused && <FormAlert>{refused}</FormAlert>}
+    <>
       {canConfirm && z.status !== "declined" && (
         <div className="flex flex-wrap items-end gap-3">
           <Field id={`${id}-date`} label="Day (optional)" className="max-sm:flex-1">
@@ -108,6 +116,6 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
           )}
         </div>
       )}
-    </article>
+    </>
   );
 }

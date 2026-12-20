@@ -1,3 +1,89 @@
-/* Waiting on you (Waiting.tsx). */
+/* Waiting on you (Waiting.tsx): one worktable, a sheet of paper in an ink frame. From lg two panes with an ink line
+   between them, the list and the open item; below it the list alone, and the item in a dialog (`.ahw-over`). */
 @layer components {
+/* As tall as leaves the decisions on the first screen under the page's own head. */
+#home-waiting { --ahw-tall: clamp(30rem, calc(100dvh - 26.5rem), 43rem); }
+.ahw-failed > * { margin-bottom: 16px; }
+.ahw-pills { margin-bottom: 14px; }
+.ahw-mark { flex: none; display: inline-block; width: 10px; height: 10px; box-shadow: inset 0 0 0 1px var(--color-ink); }
+[aria-pressed="true"] > .ahw-mark { box-shadow: none; }
+
+.ahw-table { border: 1px solid var(--color-ink); background: var(--color-sb-paper); }
+.ahw-list { min-width: 0; }
+.ahw-pane, .ahw-over { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+@media (min-width: 1024px) {
+  /* A set height, so nothing below it moves as she works down the list; a short list keeps to what it holds. */
+  .ahw-table { display: grid; grid-template: minmax(0, 1fr) / clamp(17rem, 34%, 22rem) minmax(0, 1fr); height: var(--ahw-tall); scroll-margin-top: 112px; }
+  .ahw-table[data-few] { height: auto; min-height: 24rem; max-height: 43rem; }
+  .ahw-pane { border-left: 1px solid var(--color-ink); }
+}
+
+/* ---- A line ---- */
+.ahw-row { position: relative; border-bottom: 1px solid var(--color-app-rule); padding: 0 16px; }
+.ahw-list li:last-child { border-bottom: 0; }
+.ahw-row > button { align-items: flex-start; padding: 11px 0 12px; }
+.ahw-row > button::before { inset: 0 -16px; }
+.ahw-row svg { display: none; }
+.ahw-row__top { display: flex; align-items: baseline; gap: 12px; }
+.ahw-row__name { flex: 1; min-width: 0; overflow: hidden; font-size: 19px; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }
+.ahw-row time { flex: none; font: 400 12px/1.2 var(--font-sans); font-variant-numeric: tabular-nums; color: var(--color-app-muted); }
+.ahw-row__kind { display: flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 13px; line-height: 1.35; color: var(--color-ink); }
+.ahw-row__dup { margin-left: auto; font-weight: 600; }
+.ahw-row__about { display: block; margin-top: 2px; overflow: hidden; font-size: 13px; line-height: 1.35; color: var(--color-app-muted); text-overflow: ellipsis; white-space: nowrap; }
+/* The open one wears its kind's colour, as the head across from it does */
+.ahw-row[data-open]::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--color-ink); }
+.ahw-row[data-open] > button::before { opacity: 0; }
+.ahw-more { align-items: stretch; padding: 14px 16px 16px; border-top: 1px solid var(--color-app-rule); }
+
+/* ---- The open item ---- */
+.ahw-item { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.ahw-read { container-type: inline-size; }
+.ahw-read::before { border-top: 0; }
+.ahw-back { flex: none; padding: 8px 20px 0; }
+.ahw-head { padding: 20px 28px 18px; border-bottom: 1px solid var(--color-ink); color: var(--color-ink); }
+.ahw-head h3 { font: 400 clamp(34px, 7cqi, 46px)/1 var(--font-serif); letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
+.ahw-head h3:focus { outline: none; }
+.ahw-head h3:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 4px; }
+.ahw-head p { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 8px; font-size: 14px; line-height: 1.4; }
+.ahw-head b { font-weight: 600; }
+.ahw-body { display: grid; gap: 22px; padding: 22px 28px 28px; color: var(--color-ink); }
+.ahw-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 14px 24px; }
+.ahw-facts [data-long] { grid-column: 1 / -1; }
+.ahw-facts [data-long] dd { max-width: 62ch; white-space: pre-line; }
+.ahw-facts dt { font-size: 13px; line-height: 1.4; color: var(--color-app-muted); }
+.ahw-facts dd { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.ahw-words { max-width: 62ch; font-size: 16px; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; text-wrap: pretty; }
+.ahw-topic { max-width: 30ch; font: 400 26px/1.12 var(--font-serif); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.ahw-note { font-size: 14px; line-height: 1.45; color: var(--color-app-muted); text-wrap: pretty; }
+.ahw-foot { display: flex; flex: none; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 14px 24px; padding: 14px 28px; border-top: 1px solid var(--color-ink); }
+.ahw-foot > .ah-more { min-height: 36px; }
+.ahw-acts { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; }
+
+/* ---- What came of a decision: over the next item, until it is dismissed ---- */
+.ahw-outcomes { flex: none; }
+.ahw-outcome { background: var(--color-sb-cream); animation: ahw-in var(--ui-dur) var(--ui-ease); }
+.ah-block > .ahw-outcomes { margin-bottom: 16px; border: 1px solid var(--color-ink); border-bottom: 0; }
+@keyframes ahw-in { from { opacity: 0; } }
+
+.ahw-done { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-block: 1px solid var(--color-app-rule); font-size: 15px; line-height: 1.45; color: var(--color-app-muted); }
+.ahw-done svg { flex: none; width: 20px; height: 20px; color: var(--color-ink); }
+
+.ahw-table--wait .ahw-list, .ahw-table--wait .ahw-pane { overflow: hidden; padding: 0 16px; }
+.ahw-table--wait .ahw-pane { padding: 4px 28px; }
+/* The filter's place, and an item without the photo a post has. */
+.ahw-table--wait { margin-top: 70px; }
+.ahw-table--wait .ui-skel__post { border-top: 0; }
+.ahw-table--wait .ui-skel__post > i:nth-child(n + 6) { display: none; }
+@media not all and (min-width: 1024px) { .ahw-table--wait .ahw-pane { display: none; } }
+
+/* ---- Over the page ---- */
+.ahw-over { flex: 1 1 auto; }
+@media (max-width: 640px) {
+  .ahw-head { padding: 12px 20px 18px; }
+  .ahw-body { padding: 20px 20px 24px; }
+  .ahw-foot { padding: 14px 20px 16px; }
+  .ahw-foot > .ah-more { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .ahw-outcome { animation: none; } }
+@media (forced-colors: active) { .ahw-mark { border: 1px solid CanvasText; } }
 }

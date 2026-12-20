@@ -148,7 +148,7 @@ function renderAdmin(over: Partial<Record<AdminKey, unknown>> = {}, extra: [unkn
   if (data.counts === undefined) data.counts = countsOf(data);
   // "review-history" is the members' review history, read under ["admin", "reviews", "history"]; "activity", Activity's first page.
   const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : k === "activity" ? ["admin", "actions", "activity", { query: "", pages: 1 }] : ["admin", k], v] as [unknown[], unknown]);
-  return renderWithQueries(<Component />, [...seed, [["cal", "admin", "events", HOME_EVENTS], { events: [], total: 0, categories: [] }], ...extra]);
+  return renderWithQueries(<Component />, [...seed, [["cal", "admin", "events", HOME_EVENTS], { events: [], total: 0, categories: [] }], [["zoom", "admin"], []], ...extra]);
 }
 const renderForms = (over: Partial<Record<AdminKey, unknown>> = {}) => renderAdmin(over, [], FormsPage);
 /** One form's edit page at /admin/forms/<formId>; `copy` seeds the wording read for a built-in form. */
@@ -163,6 +163,8 @@ const demoForm = (over: Record<string, unknown> = {}) => ({
   opens_at: null, closes_at: null, max_responses: null, confirm: false, state: over.open === false ? "closed" : "open", ...over,
 });
 const card = (name: string) => screen.getByRole("region", { name });
+/** Who waits on Home, in the list's order. */
+const waitingLines = () => within(within(card("Waiting on you")).getByRole("list", { name: /^Waiting on you/ })).getAllByRole("button").map((b) => b.querySelector(".ahw-row__name")!.textContent);
 /** One member in All members: her row and, under it, her Details and Notes across the table (ADM-1). */
 const memberRow = (name: RegExp) => within(card("All members")).getByRole("rowheader", { name }).closest("tbody")!;
 
@@ -202,12 +204,12 @@ describe("/admin", () => {
       expect(fake.calls).toEqual([["adminCountsFn"]]);
     });
 
-    it("an application closed as a duplicate waits on nobody: it is not in the badge or on Home's count", () => {
+    it("an application closed as a duplicate waits on nobody: it is not in the badge or on Home", () => {
       renderAdmin({ applications: [application("a1", "Pia Baker"), application("a2", "Lu Smith", CLOSED)] }, [], Page);
       const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
       expect(within(nav).getByRole("link", { name: /People/ }).textContent).toBe("People1, 1 waiting");
       expect(screen.getByRole("status").textContent).toBe("1 application is waiting on you.");
-      expect(within(within(card("Waiting on you")).getByRole("link", { name: "Applications" }).closest("article")!).getByText("1")).toBeTruthy();
+      expect(waitingLines()).toEqual(["Pia Baker"]);
     });
 
     it.each([
@@ -240,16 +242,17 @@ describe("/admin", () => {
       expect(within(screen.getByRole("navigation", { name: "Inbox pages" })).getAllByRole("link").map((l) => l.textContent)).toEqual(["Inbox", "Automations"]);
     });
 
-    it("Home shows a card only for what waits, and a failed list is never read as nothing waiting", async () => {
+    it("a list that failed is named on Home, and is never read as nothing waiting", async () => {
       fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ inbox: FETCH }, [], Page);
       await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Some of this couldn’t load, so there may be more waiting."));
       const waiting = within(card("Waiting on you"));
-      expect(waiting.getByRole("link", { name: "Inbox" }).closest("article")!.textContent).toMatch(/Couldn’t load/);
-      expect(waiting.queryByRole("link", { name: "Applications" })).toBeNull();
+      expect(waiting.getByText("We couldn’t load messages right now.")).toBeTruthy();
+      expect(waiting.getByRole("button", { name: "Try again" })).toBeTruthy();
+      expect(waiting.queryByText(/^All done/)).toBeNull();
     });
 
-    it("the overview says what waits on you, and marks those cards", () => {
+    it("the overview says what waits on you, and lists only that", () => {
       renderAdmin({
         inbox: [
           { id: "m1", kind: "contact", name: "Ana", email: "ana@x.test", topic: "Press", business: null, collaboration_type: null, message: "Hi", status: "new", created_at: "2026-11-01T15:00:00Z" },
@@ -258,11 +261,8 @@ describe("/admin", () => {
         applications: [application("a1", "Pia Baker"), application("a2", "Lu Smith", { status: "approved" })],
       }, [], Page);
       expect(screen.getByRole("status").textContent).toBe("1 message and 1 application are waiting on you.");
-      const tile = (name: string) => within(card("Waiting on you")).getByRole("link", { name }).closest("article")!;
-      expect(within(tile("Inbox")).getByText("to answer")).toBeTruthy();
-      expect(within(tile("Applications")).getByText("2 in all")).toBeTruthy();
-      expect(within(card("Waiting on you")).queryByRole("link", { name: "Member reviews" })).toBeNull();
-      expect(screen.getByText("Nothing new in Member reviews, Headshot bookings or Zoom hosts.")).toBeTruthy();
+      expect(waitingLines()).toEqual(["Pia Baker", "Ana"]);
+      expect(within(card("Waiting on you")).getByRole("article", { name: "Pia Baker" })).toBeTruthy();
     });
 
     it("Home is eight parts in order, every admin page among them, and one that can't load leaves the rest standing", async () => {

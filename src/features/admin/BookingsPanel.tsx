@@ -7,10 +7,10 @@ import { cn } from "@/index";
 import { Button, Field, Input, QueryGate, TextButton } from "@/ui";
 import { formatCents } from "@/features/cal/types";
 import { formatDay } from "./format";
-import { useRefundHeadshot, useSetBookingStatus } from "./mutations";
+import { useRefundHeadshot, useSetBookingStatus, type BookingReview } from "./mutations";
 import { adminBookingsQuery, adminMembersQuery, type AdminBooking } from "./queries";
 import { Decisions, Empty, Item, MutationError, NamesError } from "./kit";
-import { meta } from "./kit-shared";
+import { meta, paymentText } from "./kit-shared";
 
 const BOOKING_OPTIONS = [{ status: "confirmed" as const, label: "Confirm" }, { status: "declined" as const, label: "Decline" }];
 
@@ -33,15 +33,11 @@ export function BookingsPanel() {
   );
 }
 
-/** A request's payment, in words (SYE-86); null for one with none. */
-const PAYMENT_WORDS: Record<string, string> = {
-  seated: "Paid", refunding: "Refund under way", refunded: "Refunded", refund_failed: "Refund failed: press Refund session to try again",
-};
-
 export function BookingRow({ booking, name, email }: { booking: AdminBooking; name: string; email: string | null }) {
   const setStatus = useSetBookingStatus();
   const refund = useRefundHeadshot();
   const [reason, setReason] = React.useState<string | null>(null);
+  const payment = paymentText(booking);
   const refundable = booking.payment_status === "seated" || booking.payment_status === "refund_failed";
   const reasonId = `refund-reason-${booking.id}`;
   return (
@@ -50,9 +46,7 @@ export function BookingRow({ booking, name, email }: { booking: AdminBooking; na
       details={<>
         <p className={cn(meta, "break-words")}>{email && <><MailTo email={email} /> · </>}{formatDay(booking.preferred_date)} · {booking.preferred_time}</p>
         {booking.notes && <p className="mt-1 text-sm break-words text-ink">{booking.notes}</p>}
-        {booking.payment_status && booking.payment_cents !== null && (
-          <p className={meta}>{formatCents(booking.payment_cents)} · {PAYMENT_WORDS[booking.payment_status] ?? booking.payment_status}</p>
-        )}
+        {payment && <p className={meta}>{payment}</p>}
       </>}
     >
       <MutationError mutation={setStatus} />
@@ -78,13 +72,12 @@ export function BookingRow({ booking, name, email }: { booking: AdminBooking; na
           <Button variant="outline" size="compact" disabled={refund.isPending} onClick={() => setReason(null)}>Cancel</Button>
         </form>
       ))}
-      <Decisions
-        current={booking.status}
-        options={BOOKING_OPTIONS}
-        subject={`${name}’s session`}
-        pending={setStatus.isPending}
-        onDecide={(status) => setStatus.mutate({ id: booking.id, status })}
-      />
+      <BookingDecisions booking={booking} name={name} pending={setStatus.isPending} onDecide={(status) => setStatus.mutate({ id: booking.id, status })} />
     </Item>
   );
+}
+
+/** Confirm and Decline, whichever she doesn't have: its row's, and Home's. */
+export function BookingDecisions({ booking, name, pending, onDecide }: { booking: AdminBooking; name: string; pending: boolean; onDecide: (status: BookingReview["status"]) => void }) {
+  return <Decisions current={booking.status} options={BOOKING_OPTIONS} subject={`${name}’s session`} pending={pending} onDecide={onDecide} />;
 }

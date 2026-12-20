@@ -13,9 +13,9 @@ import { isEmail } from "@/features/cal/types";
 import { localDateISO } from "@/features/events/format";
 import { useAddLoggedAction, useAddNote, useDeleteNote, useDownloadCsv, useEditLoggedAction, useRemoveLoggedAction, useResendWelcome, useRestoreLoggedAction, type LoggedActionInput, type NoteInput, type Review } from "./mutations";
 import type { AdminNote, LoggedAction, MailState } from "./queries";
-import { decisionText, resendText, type Decision } from "./decision";
+import { resendText, type Decision, type DecisionText } from "./decision";
 import { DeclineDialog } from "./DeclineDialog";
-import { errorMessage, meta, pad, part, useKept, type Option, type PersonMails } from "./kit-shared";
+import { errorMessage, meta, pad, part, saidOf, useKept, type Option, type PersonMails } from "./kit-shared";
 import { useWelcomePaused } from "./waiting";
 import { formatDate, humanizeKey, LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, type AnswerEntry, type LoggedActionKind } from "./format";
 
@@ -107,6 +107,11 @@ export type Decide<R extends Review = Review> = { pending: boolean; decide: (nam
 
 /** The outcome line: what the decision did, as an alert when the person still hasn't been told or it was refused. */
 export function DecisionOutcome({ name, decision, error, onDismiss }: { name: string; decision: Decision | undefined; error: unknown; onDismiss: () => void }) {
+  return <OutcomeLine {...saidOf(name, decision, error)} onDismiss={onDismiss} />;
+}
+
+/** What came of a decision, in one line that stays until it is dismissed. */
+export function OutcomeLine({ text, ok, onDismiss, className }: DecisionText & { onDismiss: () => void; className?: string }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const line = React.useRef<HTMLParagraphElement>(null);
   // The button that was pressed may be gone with its row, so the answer is brought into view, and takes the focus
@@ -116,11 +121,10 @@ export function DecisionOutcome({ name, decision, error, onDismiss }: { name: st
     const lost = !document.activeElement || document.activeElement === document.body;
     if (lost) line.current?.focus({ preventScroll: true });
   }, []);
-  const said = decision ? decisionText(name, decision) : { text: `${name}: ${errorMessage(error)}`, ok: false };
   return (
-    <div ref={ref} className={cn(pad, "flex scroll-mt-28 flex-wrap items-center gap-2.5 border-b border-app-rule py-3.5")}>
-      <Icon name={said.ok ? "check" : "circle-alert"} className={cn("size-4 shrink-0", said.ok ? "text-ink" : "text-danger")} />
-      <p ref={line} tabIndex={-1} role={said.ok ? "status" : "alert"} className={cn("min-w-0 flex-1 basis-64 rounded-sm text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent", said.ok ? "text-ink" : "text-danger")}>{said.text}</p>
+    <div ref={ref} className={cn(pad, "flex scroll-mt-28 flex-wrap items-center gap-2.5 border-b border-app-rule py-3.5", className)}>
+      <Icon name={ok ? "check" : "circle-alert"} className={cn("size-4 shrink-0", ok ? "text-ink" : "text-danger")} />
+      <p ref={line} tabIndex={-1} role={ok ? "status" : "alert"} className={cn("min-w-0 flex-1 basis-64 rounded-sm text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-accent", ok ? "text-ink" : "text-danger")}>{text}</p>
       <Button variant="outline" size="compact" aria-label="Dismiss this message" onClick={onDismiss}>Dismiss</Button>
     </div>
   );
@@ -454,17 +458,18 @@ export function LoggedActions({ subject, name, actions }: {
 /** An answer that is an email address, and not a link to a page with an @handle in it (a Spotlight video's). */
 const isAddress = (answer: string) => isEmail(answer) && !/[/:]/.test(answer);
 
+/** One answer as it is read: a list of the options she ticked, an address to write to, or her words. */
+export const AnswerValue = ({ value }: { value: AnswerEntry["value"] }) =>
+  Array.isArray(value) ? <ul className="list-disc pl-5">{value.map((v, i) => <li key={i}>{v}</li>)}</ul>
+    : isAddress(value.trim()) ? <MailTo email={value.trim()} /> : value;
+
 export function AnswerList({ entries }: { entries: AnswerEntry[] }) {
   return (
     <dl className={cn(part, "grid gap-x-8 gap-y-3 wrap-anywhere max-md:grid-cols-[minmax(0,1fr)] max-md:[&>dd]:-mt-2.5 md:grid-cols-[minmax(10rem,0.4fr)_1fr]")}>
       {entries.map((e) => (
         <React.Fragment key={e.key}>
           <dt className="text-[13px] text-app-muted">{e.label}</dt>
-          <dd className="text-sm break-words text-ink">
-            {Array.isArray(e.value)
-              ? <ul className="list-disc pl-5">{e.value.map((v, i) => <li key={i}>{v}</li>)}</ul>
-              : isAddress(e.value.trim()) ? <MailTo email={e.value.trim()} /> : e.value}
-          </dd>
+          <dd className="text-sm break-words text-ink"><AnswerValue value={e.value} /></dd>
         </React.Fragment>
       ))}
     </dl>
