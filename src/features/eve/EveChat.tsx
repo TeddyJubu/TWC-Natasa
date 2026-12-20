@@ -16,6 +16,8 @@ import { pageNow } from "./page-now";
 import { useUnsavedWork } from "../../app/layout/unsaved-work";
 import { CopyButton, Disclosure, Input, Loading } from "../../ui";
 import { ProposalCard, type Proposal } from "./ProposalCard";
+import { DownloadCard } from "./DownloadCard";
+import type { DownloadOffer } from "./download-file";
 import { doneLine } from "./proposal-change";
 import { putReplyDraft } from "../mail/drafts";
 import "./eve.css";
@@ -57,7 +59,7 @@ function Answer({ text, streaming, onSend }: { text: string; streaming: boolean;
 }
 
 function useProposals() {
-  const [waiting, setWaiting] = React.useState<{ proposals: Proposal[]; undos: ChatUndo[] }>({ proposals: [], undos: [] });
+  const [waiting, setWaiting] = React.useState<{ proposals: Proposal[]; undos: ChatUndo[]; downloads: DownloadOffer[] }>({ proposals: [], undos: [], downloads: [] });
   // Reads overlap (the poll, and one after each decision): an answer older than the one drawn is dropped, so a card or
   // an Undo that is gone never comes back for a moment.
   const asked = React.useRef(0);
@@ -67,12 +69,12 @@ function useProposals() {
     const turn = ++asked.current;
     const response = await fetch("/api/eve-proposals").catch(() => null);
     if (!response?.ok) return null;
-    const body = await response.json().catch(() => null) as { proposals?: Proposal[]; undos?: ChatUndo[] } | null;
+    const body = await response.json().catch(() => null) as { proposals?: Proposal[]; undos?: ChatUndo[]; downloads?: DownloadOffer[] } | null;
     if (!body?.proposals) return null;
     const undos = body.undos ?? [];
     if (turn > drawn.current) {
       drawn.current = turn;
-      setWaiting({ proposals: body.proposals, undos });
+      setWaiting({ proposals: body.proposals, undos, downloads: body.downloads ?? [] });
     }
     return undos;
   }, []);
@@ -91,7 +93,7 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   const processMessage = useThread((s) => s.processMessage);
   const cancelMessage = useThread((s) => s.cancelMessage);
   const queryClient = useQueryClient();
-  const { proposals, undos, refresh } = useProposals();
+  const { proposals, undos, downloads, refresh } = useProposals();
   const unsaved = useUnsavedWork();
   const [draft, setDraft] = React.useState("");
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -124,7 +126,7 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   React.useEffect(() => {
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, proposals, isRunning]);
+  }, [messages, proposals, downloads.length, isRunning]);
   useKeepPlace(log);
 
   const send = (text: string) => {
@@ -216,6 +218,20 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
     setFocusTo(response?.ok && body?.proposalId ? `card-${body.proposalId}` : "notice");
   };
 
+  // A download card goes only on her Dismiss, at the server, so another tab or a reload doesn't bring it back.
+  const dismissDownload = async (offer: DownloadOffer) => {
+    const response = await fetch("/api/eve-proposals", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: offer.id, decision: "dismiss_download" }),
+    }).catch(() => null);
+    await refresh();
+    if (!response?.ok && response?.status !== 404) {
+      setNotice({ text: "That download card couldn’t be dismissed. Try again.", error: true });
+      setFocusTo("notice");
+      return;
+    }
+    input.current?.focus();
+  };
+
   const dismissLink = (link: ChatLink) => {
     setLinks((list) => list.filter((l) => l.id !== link.id));
     input.current?.focus();
@@ -224,6 +240,7 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   return (
     <ChatView
       messages={messages} isRunning={isRunning} threadError={threadError} proposals={proposals} busyId={busyId} notice={notice} links={links} undos={undos}
+      downloads={downloads} onDismissDownload={(offer) => void dismissDownload(offer)}
       unsavedPage={unsaved ? window.location.pathname.replace(/\/$/, "") : null} onDismissLink={dismissLink}
       draft={draft} setDraft={setDraft} onSend={send} onStop={() => cancelMessage()} onClose={onClose}
       onDecide={(proposal, decision) => void decide(proposal, decision)} onOpenInComposer={(proposal) => void openInComposer(proposal)} onUndo={(done) => void undo(done)} logRef={log} inputRef={input}
@@ -234,6 +251,8 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
 export type ChatViewProps = {
   messages: Message[]; isRunning: boolean; threadError?: { message: string } | null; proposals: Proposal[]; busyId: string | null;
   notice: ChatNotice | null; links?: ChatLink[]; undos: ChatUndo[];
+  /** The download cards Eve made her, as the server lists them: Download fetches from the page's own download. */
+  downloads?: DownloadOffer[]; onDismissDownload?: (offer: DownloadOffer) => void;
   /** The open page's path while it has unsaved edits: a card for the record it edits warns. */
   unsavedPage?: string | null;
   draft: string; setDraft: (draft: string) => void;
@@ -244,7 +263,7 @@ export type ChatViewProps = {
 
 /** The chat as drawn: its head, the conversation with Eve's cards and notices, and the message field. No reads, no writes. */
 export function ChatView({
-  messages, isRunning, threadError, proposals, busyId, notice, links = [], undos, unsavedPage = null, draft, setDraft, onSend, onStop, onClose, onDecide, onOpenInComposer, onUndo, onDismissLink, logRef, inputRef,
+  messages, isRunning, threadError, proposals, busyId, notice, links = [], undos, downloads = [], onDismissDownload, unsavedPage = null, draft, setDraft, onSend, onStop, onClose, onDecide, onOpenInComposer, onUndo, onDismissLink, logRef, inputRef,
 }: ChatViewProps) {
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
   const last = visible[visible.length - 1];
@@ -292,6 +311,7 @@ export function ChatView({
           <ProposalCard key={proposal.id} proposal={proposal} busy={busyId === proposal.id} unsaved={!!proposal.page && proposal.page === unsavedPage} onDecide={(decision) => onDecide(proposal, decision)}
             onOpenInComposer={onOpenInComposer && (() => onOpenInComposer(proposal))} />
         ))}
+        {downloads.map((offer) => <DownloadCard key={offer.id} offer={offer} onDismiss={() => onDismissDownload?.(offer)} />)}
         {notice && (
           <div role={notice.error ? "alert" : "status"} tabIndex={-1} data-focus="notice" className={notice.error ? "eve-warn" : "eve-notice"}>
             <p>{notice.text}</p>
