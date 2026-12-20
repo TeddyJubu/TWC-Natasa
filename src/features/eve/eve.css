@@ -103,7 +103,14 @@
 .eve-once { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; border: 1px solid var(--border); font-size: 0.8125rem; }
 .eve-link { display: flex; align-items: center; gap: 0.5rem; }
 .eve-link > input { min-width: 0; flex: 1; }
-.eve-compose { display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); }
+.eve-compose { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; border-top: 1px solid var(--border); }
+.eve-compose-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.eve-compose-tools > :first-child { min-width: 0; flex: 1 1 9rem; }
+.eve-compose-row { display: flex; align-items: flex-end; gap: 0.5rem; }
+.eve-pending { display: flex; flex-direction: column; max-height: 9rem; overflow-y: auto; }
+.eve-pending > li { min-width: 0; }
+.eve-chat[data-drop] { outline: 2px dashed var(--primary); outline-offset: -6px; }
+.eve-attached { display: block; margin-top: 0.25rem; font-size: 0.75rem; opacity: 0.8; }
 .eve-system { align-self: center; max-width: 100%; color: var(--muted-foreground); font-size: 0.8125rem; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
 .eve-done { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.875rem; }
 .eve-done p { min-width: 0; overflow-wrap: anywhere; }
