@@ -1,3 +1,86 @@
-/* Next seven days (Week.tsx) and In the community (Community.tsx). */
+/* Next seven days (Week.tsx, `ahn-`) and In the community (Community.tsx, `ahm-`). The diary is exact: ruled, small,
+   in ink. The community is its warmer sibling: larger serif, and the page's one colour field outside the requests. */
 @layer components {
+.ahn-ways { display: flex; gap: 6px 20px; }
+.ahn-add { font-weight: 400; }
+
+/* The strip. It follows its own width, not the window's: beside the community at 1280 it is narrower than alone at 1024. */
+.ahn { container: ahn / inline-size; }
+.ahn-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-block: 1px solid var(--color-ink); }
+.ahn-day { display: flex; flex-direction: column; min-width: 0; padding: 10px 2px 10px; text-align: center; }
+.ahn-day + .ahn-day { border-left: 1px solid var(--color-app-rule); }
+.ahn-day[data-today] { background: var(--color-air-paper); box-shadow: inset 0 3px 0 var(--color-ink); }
+.ahn-day__date span { display: block; font-size: 12px; line-height: 1.3; color: var(--color-app-muted); }
+.ahn-day__date b { display: block; margin-top: 4px; font: 400 30px/1 var(--font-serif); font-variant-numeric: lining-nums tabular-nums; letter-spacing: -0.02em; color: var(--color-ink); }
+.ahn-day[data-today] .ahn-day__date span { font-weight: 600; color: var(--color-ink); }
+.ahn-day[data-quiet]:not([data-today]) .ahn-day__date b { color: var(--color-app-muted); }
+/* A phone's day: one short ink bar for each event, hollow when it is off */
+.ahn-marks { display: flex; align-items: center; justify-content: center; gap: 3px; margin-top: 8px; font-size: 11px; line-height: 6px; font-weight: 600; color: var(--color-ink); }
+.ahn-marks i { box-sizing: border-box; width: 8px; height: 6px; border: 1px solid var(--color-ink); background: var(--color-ink); }
+.ahn-marks i[data-off] { background: transparent; }
+.ahn-slot, .ahn-rest { display: none; }
+@container ahn (min-width: 440px) {
+  .ahn-day { min-height: 148px; padding: 12px 2px 12px 6px; text-align: left; }
+  .ahn-day__date b { font-size: 40px; }
+  .ahn-marks { display: none; }
+  .ahn-slot { display: block; margin-top: 10px; border-radius: 2px; font-size: 11.5px; line-height: 1.3; color: var(--color-ink); text-decoration: none; }
+  .ahn-slot small { display: block; margin-bottom: 1px; font-size: 11px; color: var(--color-app-muted); }
+  .ahn-slot span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: break-word; hyphens: auto; hyphenate-limit-chars: 10 4 4; font-weight: 500; text-decoration: underline transparent; text-underline-offset: 2px; transition: text-decoration-color var(--ui-dur-fast) var(--ui-ease); }
+  .ahn-rest { display: block; margin-top: 8px; font-size: 12px; color: var(--color-app-muted); }
+}
+@container ahn (min-width: 560px) { .ahn-day { padding: 12px 6px 12px 8px; } .ahn-slot { font-size: 12px; } }
+.ahn-slot:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+@media (hover: hover) { .ahn-slot:hover span { text-decoration-color: currentColor; } }
+
+/* What is coming: its date, what it is, how full */
+.ahn-none { margin-top: 20px; font-size: 15px; color: var(--color-ink); }
+.ahn .air-empty, .ahn-wait { margin-top: 20px; }
+.ahn-ev { position: relative; isolation: isolate; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 6px 12px; padding: 14px 0; border-bottom: 1px solid var(--color-app-rule); }
+.ahn-ev:has(+ .ahn-ev[data-again]) { border-bottom: 0; }
+.ahn-ev[data-again]::after { content: ""; position: absolute; top: 0; right: 0; left: 68px; border-top: 1px solid var(--color-app-rule); }
+.ahn-ev__date { padding-top: 4px; font-size: 13px; line-height: 1.35; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-ink); }
+.ahn-ev__what { min-width: 0; overflow-wrap: anywhere; }
+.ahn-ev h3 { font: 400 22px/1.12 var(--font-serif); letter-spacing: -0.01em; color: var(--color-ink); text-wrap: pretty; }
+.ahn-ev h3 a { color: inherit; text-decoration: none; }
+.ahn-ev h3 a::before { content: ""; position: absolute; z-index: -1; inset: 0 -10px; background: var(--ui-tint); opacity: 0; transition: opacity var(--ui-dur-fast) var(--ui-ease); }
+.ahn-ev h3 a::after { content: ""; position: absolute; z-index: 1; inset: 0; } /* the whole line is the link */
+.ahn-ev h3 a:focus-visible { outline: none; }
+.ahn-ev h3 a:focus-visible::after { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+@media (hover: hover) { .ahn-ev:hover h3 a::before { opacity: 1; } }
+.ahn-ev__what > p { margin-top: 3px; font-size: 14px; line-height: 1.4; color: var(--color-app-muted); }
+.ahn-ev__what > .ahn-ev__chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ahn-ev__going { grid-column: 2; max-width: 220px; font-size: 13px; line-height: 1.4; color: var(--color-app-muted); }
+.ahn-ev__going b { font: 400 22px/1 var(--font-serif); font-variant-numeric: lining-nums tabular-nums; color: var(--color-ink); }
+.ahn-ev__going p + p, .ahn-meter + p { color: var(--color-ink); }
+.ahn-meter { display: block; width: 100%; height: 6px; margin: 6px 0; fill: var(--color-sb-stone-rule); }
+.ahn-meter__in { fill: var(--color-ink); }
+@container ahn (min-width: 440px) {
+  .ahn-ev { grid-template-columns: 56px minmax(0, 1fr) 124px; column-gap: 16px; }
+  .ahn-ev[data-again]::after { left: 72px; }
+  .ahn-ev__going { grid-column: 3; }
+}
+
+/* The community: the question first, at the size of something said aloud */
+.ahm-q { display: flex; flex-direction: column; padding: 18px 20px 14px; border: 1px solid var(--color-ink); color: var(--color-ink); }
+.ahm-q__words { margin: 14px 0 24px; font: 400 34px/1.04 var(--font-serif); letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: balance; }
+.ahm-q__words[data-long] { font-size: 26px; line-height: 1.12; }
+.ahm-q__foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; margin-top: auto; font-size: 14px; }
+.ahm-part { margin-top: 32px; }
+.ahm-part h3 { padding-bottom: 8px; border-bottom: 1px solid var(--color-ink); font: 600 14px/1.4 var(--font-sans); letter-spacing: 0; color: var(--color-ink); }
+.ahm-picks > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 2px 16px; padding: 10px 0 12px; border-bottom: 1px solid var(--color-app-rule); }
+.ahm-picks dt { grid-column: 1 / -1; font-size: 13px; color: var(--color-app-muted); }
+.ahm-picks dd:not(.ahm-picks__go) { font: 400 24px/1.1 var(--font-serif); letter-spacing: -0.01em; color: var(--color-ink); overflow-wrap: anywhere; }
+.ahm-picks dd[data-none] { color: var(--color-app-muted); }
+/* Six figures as a run of words, not a table of them: the figure in the serif, what it counts beside it */
+.ahm-run { display: flex; flex-wrap: wrap; gap: 0 22px; padding-top: 6px; }
+.ahm-fig { display: inline-flex; align-items: baseline; gap: 6px; min-height: 44px; padding-top: 6px; box-sizing: border-box; border-radius: 2px; font-size: 15px; color: var(--color-ink); }
+.ahm-fig b { font: 400 30px/1 var(--font-serif); letter-spacing: -0.01em; font-variant-numeric: lining-nums tabular-nums; }
+.ahm-fig b[data-none] { color: var(--color-app-muted); }
+a.ahm-fig { text-decoration: none; }
+a.ahm-fig span, a.ahm-fig:not(:has(span)) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+a.ahm-fig:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+@media (hover: hover) { a.ahm-fig:hover span, a.ahm-fig:not(:has(span)):hover { text-decoration-thickness: 2px; } }
+.ahm-quiet { margin-top: 14px; font: 400 26px/1.1 var(--font-serif); letter-spacing: -0.01em; color: var(--color-ink); }
+.ahm-quiet__more { margin-top: 6px; font-size: 14px; line-height: 1.45; color: var(--color-app-muted); text-wrap: pretty; }
+@media (prefers-reduced-motion: reduce) { .ahn-slot span, .ahn-ev h3 a::before { transition: none; } }
 }
