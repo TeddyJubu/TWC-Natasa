@@ -14,10 +14,11 @@ export function clientIp(headers: Headers): string {
 }
 
 /**
- * A limit's counts: `allow(client, resource?)` counts one request; `size` is how many keys it is holding; `opensIn(client)`
- * is how many milliseconds until that client's own limit takes another, 0 when it would now.
+ * A limit's counts: `allow(client, resource?)` counts one request (or `count`, atomically, when no resource is named);
+ * `size` is how many keys it is holding; `opensIn(client)` is how many milliseconds until that client's own limit takes
+ * another, 0 when it would now.
  */
-export type Limiter = ((client: string, resource?: string, now?: number) => boolean) & { readonly size: number; readonly opensIn: (client: string, now?: number) => number };
+export type Limiter = ((client: string, resource?: string, now?: number, count?: number) => boolean) & { readonly size: number; readonly opensIn: (client: string, now?: number) => number };
 
 export type LimitOptions = {
   /** Requests one client may make to any one resource in the window (`allow(client, resource)`); `limit` if unset. */
@@ -63,20 +64,22 @@ export function rateLimit(limit: number, windowMs: number, options: LimitOptions
     recent.delete(recent.keys().next().value as string);
     return true;
   };
-  const count = (key: string, max: number, now: number): boolean => {
+  const count = (key: string, max: number, now: number, n = 1): boolean => {
     const kept = (recent.get(key) ?? []).filter((t) => now - t < windowMs);
     if (!recent.has(key) && !room(now)) return false;
     recent.delete(key);
-    if (kept.length >= max) {
+    if (kept.length + n > max) {
       recent.set(key, kept);
       return false;
     }
-    recent.set(key, [...kept, now]);
+    recent.set(key, [...kept, ...Array.from({ length: n }, () => now)]);
     return true;
   };
-  const allow = (client: string, resource?: string, now = Date.now()) => {
+  const allow = (client: string, resource?: string, now = Date.now(), n = 1) => {
     const who = client.slice(0, MAX_KEY);
-    if (!count(who, limit, now)) return false;
+    if (!Number.isInteger(n) || n < 1) return false;
+    if (resource !== undefined && n !== 1) throw new Error("rateLimit: a resource request counts one at a time.");
+    if (!count(who, limit, now, n)) return false;
     return resource === undefined || count(`${who}\n${resource.slice(0, MAX_KEY)}`, perResource, now);
   };
   const opensIn = (client: string, now = Date.now()): number => {

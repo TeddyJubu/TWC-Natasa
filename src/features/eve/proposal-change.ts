@@ -5,8 +5,9 @@ const clip = (value: string) => (value.length > 60 ? `${value.slice(0, 59)}…` 
 const changed = (row: Proposal["rows"][number]) => row.before === undefined || row.before !== row.after;
 
 /** What a card acts on and the first of what it changes, for the line that says it was done (ADM-10). */
-export function changeOf(proposal: Pick<Proposal, "target" | "rows">): string {
-  const rows = proposal.rows.filter(changed).slice(0, 2)
+export function changeOf(proposal: Pick<Proposal, "target" | "rows"> & { batch?: Proposal["batch"] }): string {
+  const all = proposal.rows.length ? proposal.rows : (proposal.batch ?? []).flatMap((item) => item.rows);
+  const rows = all.filter(changed).slice(0, 2)
     .map((row) => (row.before === undefined ? `${row.label}: ${clip(row.after)}` : `${row.label}: ${clip(row.before)} → ${clip(row.after)}`));
   return [proposal.target, ...rows].filter(Boolean).join("; ");
 }
@@ -16,7 +17,7 @@ const MAX_DONE = 400;
  * The line beside a confirmed change: what it really did when the write says (an email that didn't go included), and
  * what it acted on and changed. One wording for the chat and for the Undo the server keeps.
  */
-export function doneLine(label: string, card: Pick<Proposal, "target" | "rows">, outcome?: { text: string }): string {
+export function doneLine(label: string, card: Pick<Proposal, "target" | "rows"> & { batch?: Proposal["batch"] }, outcome?: { text: string }): string {
   const change = changeOf(card);
   const line = `${outcome ? outcome.text : `Done: ${label}.`}${change ? ` ${change}.` : ""}`;
   return line.length > MAX_DONE ? `${line.slice(0, MAX_DONE - 1)}…` : line;

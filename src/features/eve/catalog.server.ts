@@ -33,6 +33,7 @@ import { paymentsEnabled } from "@/server/stripe.server";
 import { memberSlug } from "@/features/members/map";
 import { isObject, str } from "@/server/validate";
 import { appointmentCard, cancelCard, changeCard, CARDS, keepOnline, type CardSpec } from "./cards.server";
+import { batchOperation } from "./batch.server";
 import { read, readWhole, write, type EveOperation, type Outcome } from "./define.server";
 import { AUTOMATION_OPS } from "./ops/automations.server";
 import { COMMUNITY_OPS } from "./ops/community.server";
@@ -345,10 +346,15 @@ for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1
  * that serves the site's member pages to an admin, or a check that reads a row before the page's function runs, never
  * answers anyone else.
  */
-export const EVE_OPERATIONS: Record<string, EveOperation> = Object.fromEntries(ALL.map(([name, op]) => {
+const MERGED: Record<string, EveOperation> = Object.fromEntries(ALL.map(([name, op]) => {
   const run: EveOperation["run"] = (c, input, agreed) => { requireAdmin(c.db, c.actor); return op.run(c, input, agreed); };
   if (op.kind === "read") return [name, { ...op, run }];
   const spec = op.card ?? (Object.hasOwn(CARDS, name) ? (CARDS as Record<string, CardSpec>)[name] : undefined);
   if (!spec) throw new Error(`Eve's ${name} has no confirm card.`);
   return [name, { ...op, ...spec, run }];
 }));
+const BATCH = batchOperation(MERGED);
+export const EVE_OPERATIONS: Record<string, EveOperation> = {
+  ...MERGED,
+  batch_change: { ...BATCH, run: (c, input, agreed) => { requireAdmin(c.db, c.actor); return BATCH.run(c, input, agreed); } },
+};

@@ -11,8 +11,9 @@ import { checkSize, HttpError, publicError, rateLimit, refusal, respond, type Li
 import { isObject } from "@/server/validate";
 import { refuseOtherKeys, type EveCard } from "./cards.server";
 import { EVE_OPERATIONS } from "./catalog.server";
+import { BATCH_OPERATION } from "./batch.server";
 import type { EveOperation, Outcome, Undo } from "./define.server";
-import { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
+import { BATCH_MAX, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
 import { pageContext, recordPage } from "./page-context";
 import { doneLine } from "./proposal-change";
 
@@ -37,8 +38,16 @@ const MESSAGE_LIMIT = 40;
 let messages = rateLimit(MESSAGE_LIMIT, WINDOW_MS);
 /** Eve's writes per admin: changes prepared, and changes run by her Confirm, each in ten minutes. One every ten seconds: faster than anyone reads a card, so only a loop meets it. */
 export const WRITE_LIMIT = 60;
+/** Each item in a batch counts as this many cards toward WRITE_LIMIT, prepared and confirmed: a batch of n is n cards. */
+export const BATCH_CARD_COST = 1;
 let proposals = rateLimit(WRITE_LIMIT, WINDOW_MS);
 let confirms = rateLimit(WRITE_LIMIT, WINDOW_MS);
+/** How many cards a change costs toward the write limits: one, or one per item in a batch. */
+const cardsIn = (op: EveOperation, input: unknown): number => {
+  if (op !== EVE_OPERATIONS[BATCH_OPERATION]) return BATCH_CARD_COST;
+  const n = isObject(input) && Array.isArray(input.items) ? input.items.length : 1;
+  return (n >= 1 && n <= BATCH_MAX ? n : 1) * BATCH_CARD_COST;
+};
 /** For tests: the write limits, and her messages', start again. */
 export function resetWriteLimits(): void {
   messages = rateLimit(MESSAGE_LIMIT, WINDOW_MS);
@@ -310,8 +319,8 @@ const operation = (name: unknown, kind: EveOperation["kind"]): EveOperation => {
 
 /** What Eve may do here: every read, and the writes only while EVE_ADMIN_WRITES is on. */
 export const eveCatalog = () => Object.entries(EVE_OPERATIONS).filter(([, op]) => op.kind === "read" || eveWritesOn())
-  .map(([name, { kind, area, label, input, notifies, destructive }]) =>
-    ({ name, kind, area, label, input, ...(notifies ? { notifies } : {}), ...(destructive ? { destructive } : {}) }));
+  .map(([name, { kind, area, label, input, notifies, destructive, batch }]) =>
+    ({ name, kind, area, label, input, ...(notifies ? { notifies } : {}), ...(destructive ? { destructive } : {}), ...(batch ? { batch: true } : {}) }));
 
 /**
  * Stores a change for the admin to confirm. One that can't be put on a card is refused here instead: a key the
@@ -322,7 +331,7 @@ export async function propose(c: Ctx, name: unknown, input: unknown, now = Date.
   const me = requireAdmin(db, c.actor);
   if (!eveWritesOn()) throw new AccessError(WRITES_OFF, 403);
   const op = operation(name, "write");
-  if (!proposals(me.id)) throw overLimit(`${WRITE_LIMIT} changes prepared`, proposals, me.id);
+  if (!proposals(me.id, undefined, undefined, cardsIn(op, input ?? {}))) throw overLimit(`${WRITE_LIMIT} changes prepared`, proposals, me.id);
   const text = JSON.stringify(input ?? {});
   if (text.length > MAX_INPUT) throw new AccessError(`That change is ${chars(text.length)} characters, over the ${chars(MAX_INPUT)} one change may hold. Make it in smaller changes.`, 400);
   await cardOf(c, op, input ?? {});
@@ -374,7 +383,21 @@ function changedOn(card: EveCard): { about?: string; fields?: string } {
     .map((r) => (yesNo(r.before) && yesNo(r.after) ? `${r.label.slice(0, 60)}: ${r.before} → ${r.after}` : r.label.slice(0, 60)));
   return { about: card.about.slice(0, 160), fields: fields.join("; ") };
 }
-const seenOf = (card: EveCard) => createHash("sha256").update(JSON.stringify([card.target, card.rows, card.emails, card.notes, card.composer])).digest("hex").slice(0, 32);
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 32);
+const seenOf = (card: EveCard) => {
+  const whole = digest([card.target, card.rows, card.emails, card.notes, card.composer, card.batch]);
+  // A batch keeps each item's own digest too, so a refusal can say which record changed.
+  return card.batch?.length ? `batch:${whole}:${card.batch.map((item) => digest([item.target, item.rows, item.notes])).join(",")}` : whole;
+};
+/** Which record of a batch changed since its card was made, from the seen value it was confirmed with; null if none can be told. */
+function changedBatchItem(card: EveCard, seen: string, current: string): string | null {
+  if (!card.batch?.length || !seen.startsWith("batch:") || !current.startsWith("batch:")) return null;
+  const parts = (value: string) => value.split(":")[2]?.split(",") ?? [];
+  const was = parts(seen);
+  const now = parts(current);
+  for (let index = 0; index < card.batch.length; index++) if (was[index] !== now[index]) return card.batch[index]!.target;
+  return null;
+}
 export const CARD_CHANGED = "What this change would do is no longer what its card said. Read the card again, then confirm.";
 /** Thrown by a write that was handed a different card than the one confirmed, before it wrote anything. */
 class CardChanged extends Error {
@@ -436,7 +459,11 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
   if (!row) throw new AccessError("That request wasn’t found.", 404);
   const op = Object.hasOwn(EVE_OPERATIONS, row.operation) ? EVE_OPERATIONS[row.operation] : undefined;
   if (!op || op.kind !== "write") throw new AccessError("That request wasn’t found.", 404);
-  if (decision === "confirm" && !confirms(me.id)) throw overLimit(`${WRITE_LIMIT} changes confirmed`, confirms, me.id, " Nothing was changed, and the card is still here.");
+  if (decision === "confirm") {
+    let parsed: unknown = null;
+    try { parsed = JSON.parse(row.input); } catch { parsed = null; }
+    if (!confirms(me.id, undefined, undefined, cardsIn(op, parsed))) throw overLimit(`${WRITE_LIMIT} changes confirmed`, confirms, me.id, " Nothing was changed, and the card is still here.");
+  }
   const next = decision === "confirm" ? "running" : "cancelled";
   const clearInput = decision === "cancel" ? ", input = '{}'" : "";
   const claimed = c.db.prepare(`update eve_proposals set status = ?, decided_at = ?${clearInput} where id = ? and actor_id = ? and status = 'pending' and expires_at > ?`)
@@ -468,7 +495,10 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
   } catch (error) {
     throw refused(`This change can’t be confirmed: ${publicError(error).message.slice(0, 300)}`);
   }
-  if (current !== seen) throw refused(CARD_CHANGED);
+  if (current !== seen) {
+    const item = changedBatchItem(shown, typeof seen === "string" ? seen : "", current);
+    throw refused(item ? `This batch can’t be confirmed: ${item} changed since the card was made. Nothing was changed. Read the card again, then confirm.` : CARD_CHANGED);
+  }
   try {
     const given = checkInput(op, input);
     // What puts it back, read before it runs; kept on the done row for UNDO_MS with the words its Undo line has.

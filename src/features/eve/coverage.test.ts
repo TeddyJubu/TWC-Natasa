@@ -126,7 +126,8 @@ describe("the finder", () => {
 });
 
 describe("Eve can send what each page sends", () => {
-  const writes = Object.entries(EVE_OPERATIONS).filter(([, op]) => op.kind === "write");
+  // A batch is one card for items of other writes and has no admin page of its own.
+  const writes = Object.entries(EVE_OPERATIONS).filter(([name, op]) => op.kind === "write" && name !== "batch_change");
   /** `<operation>.<field>` for each field its page's function takes and Eve's card doesn't; a nested one counts as taken. */
   const missing = writes.flatMap(([name, op]) => (PAGE_FIELDS[name] ?? [])
     .filter((field) => !op.keys!.some((key) => key === field || key.startsWith(`${field}.`))).map((field) => `${name}.${field}`));
