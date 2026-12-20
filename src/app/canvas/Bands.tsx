@@ -14,6 +14,7 @@ import { JoinButton } from "@/app/layout/twc";
 import { StarChart } from "@/app/StarChart";
 import { CONSTELLATIONS } from "./constellations";
 import { ProfileCard, ProfileSlider } from "./ProfileCards";
+import { currentDraw, drawnMembers } from "./strip";
 import { reduced } from "./reduced";
 import { ButtonLink, DisclosureMark } from "@/ui";
 
@@ -26,11 +27,12 @@ export function Bands({ cardHeading = "h3" }: { cardHeading?: "h2" | "h3" }) {
   const roster = useQuery(rosterQuery).data;
   const signedOut = useQuery(viewerQuery).data?.signedIn === false;
   const focus = useBandFocus();
+  const [draw] = useState(currentDraw); // kept while she is on the page, so no card moves under her
   return (
     <div className="twc-cbands">
       {CONSTELLATIONS.map((c, i) => (
         <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]} focus={focus} signedOut={signedOut}
-          members={(roster?.members ?? []).filter((m) => m.constellation === c.short && !m.founder)} />
+          members={drawnMembers((roster?.members ?? []).filter((m) => m.constellation === c.short && !m.founder), draw)} />
       ))}
     </div>
   );
