@@ -4,6 +4,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/index";
+import { askConfirm } from "@/app/layout/confirm";
 import {
   Avatar, Button, DisclosureMark, Field, FormAlert, Icon, IconButton, LoadError, Loading, Menu, MenuItem, MenuPanel, MenuTrigger, TextAnchor, TextButton,
   Textarea, Toggle, type IconName,
@@ -42,8 +43,11 @@ export function MailReader({ id, row, draftFor, pendingDraft, onPendingDraft, on
     // A reply handed over from Eve's card fills this conversation's composer once its thread is known.
     if (seeded.current || !thread.data || !pendingDraft || pendingDraft.id !== id) return;
     seeded.current = true;
-    draftFor(thread.data.threadId).setDraft(pendingDraft.text);
-    onPendingDraft?.();
+    const draft = draftFor(thread.data.threadId);
+    const take = () => { draft.setDraft(pendingDraft.text); onPendingDraft?.(); };
+    // Words she is already writing here are never replaced without asking.
+    if (!draft.draft.trim() || draft.draft === pendingDraft.text) take();
+    else void askConfirm("Replace the reply you’re writing with Eve’s?", "Replace", true, "Keep mine").then((yes) => (yes ? take() : onPendingDraft?.()));
   }, [thread.data, id, pendingDraft, draftFor, onPendingDraft]);
   if (thread.data === undefined) {
     return thread.isError

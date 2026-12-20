@@ -313,7 +313,9 @@ export const MessageSchema = z.object({
 export type GmailMessage = z.infer<typeof MessageSchema>;
 
 /** The headers the site keeps or checks (the club rule reads the last four). */
-export const METADATA_HEADERS = ["From", "To", "Cc", "Reply-To", "Subject", "Message-ID", "References", "Content-Type", "Delivered-To", "X-Forwarded-To", "X-Original-To"];
+export const METADATA_HEADERS = ["From", "To", "Cc", "Reply-To", "Subject", "Message-ID", "References", "Content-Type", "Delivered-To", "X-Forwarded-To", "X-Original-To",
+  // RFC 3834: what tells an automation a machine sent the mail (an auto-reply, a list, bulk), so it never answers one.
+  "Auto-Submitted", "Precedence", "List-Id", "List-Unsubscribe"];
 
 export const parseMessage = (value: unknown) => parse(MessageSchema, value);
 export const parseOr = <T,>(schema: z.ZodType<T>, value: unknown) => parse(schema, value);

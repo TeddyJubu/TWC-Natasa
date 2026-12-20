@@ -7,7 +7,7 @@ import type { Ctx } from "@/server/context.server";
 import { runOutbox } from "@/server/outbox";
 import { GMAIL_ENV } from "@/test/fake-gmail";
 import { automationRuns, createAutomation, getAutomation, saveAutomation, setAutomationStatus, stopRun } from "./automations.server";
-import { advanceRuns, inboundMail, topicOf } from "./engine.server";
+import { advanceRuns, inboundMail, isAutomatedMail, topicOf } from "./engine.server";
 import { parseGraph, problems, type Graph } from "./graph";
 
 const ADMIN = "00000000-0000-4000-8000-00000000000a";
@@ -214,6 +214,29 @@ describe("email.received runs", () => {
     const ours = { ...mail("m2", "t2", T0, "info@thewomenscollective.club"), reply_to: "teddy@example.test" };
     expect(inboundMail(db, ours, true, T0)).toEqual({ resumed: 0, started: 0 });
     expect(runsOf(aid)).toEqual([]);
+  });
+
+  it("never answers a machine's mail: an auto-reply, a list or bulk mail, or a noreply sender (RFC 3834)", () => {
+    const aid = make({ nodes: [trigger, reply("r1", "Thanks")], edges: [edge("t", "r1")] } as unknown as Graph);
+    expect(inboundMail(db, { ...mail("m1", "t1", T0, "teddy@example.test"), automated: 1 }, true, T0)).toEqual({ resumed: 0, started: 0 });
+    for (const from of ["noreply@stripe.test", "no-reply@cal.test", "MAILER-DAEMON@mx.test", "bounces+123@list.test", "do-not-reply@bank.test"]) {
+      expect(inboundMail(db, mail(`m-${from}`, `t-${from}`, T0, from), true, T0), from).toEqual({ resumed: 0, started: 0 });
+    }
+    expect(runsOf(aid)).toEqual([]);
+    // A person whose address only starts like one is still answered.
+    expect(inboundMail(db, mail("m9", "t9", T0, "nora@example.test"), true, T0)).toEqual({ resumed: 0, started: 1 });
+  });
+
+  it("reads a machine's mail from its headers, and a person's as a person's", () => {
+    const h = (o: Record<string, string>) => new Map(Object.entries(o));
+    expect(isAutomatedMail(h({ "auto-submitted": "auto-replied" }))).toBe(true);
+    expect(isAutomatedMail(h({ "auto-submitted": "auto-generated" }))).toBe(true);
+    expect(isAutomatedMail(h({ precedence: "bulk" }))).toBe(true);
+    expect(isAutomatedMail(h({ precedence: "list" }))).toBe(true);
+    expect(isAutomatedMail(h({ "list-id": "<news.example.test>" }))).toBe(true);
+    expect(isAutomatedMail(h({ "list-unsubscribe": "<mailto:u@example.test>" }))).toBe(true);
+    expect(isAutomatedMail(h({ "auto-submitted": "no" }))).toBe(false);
+    expect(isAutomatedMail(h({ from: "teddy@example.test" }))).toBe(false);
   });
 
   it("stops a waiting email run, writing its audit row on the run (never an address)", () => {

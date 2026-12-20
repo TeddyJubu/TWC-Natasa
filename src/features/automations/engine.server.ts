@@ -38,7 +38,20 @@ export type Outcome = "started" | "sent" | "skipped" | "waited" | "yes" | "no" |
 /** What an incoming email's headers give the engine: who wrote, where to reply, and how it threads. */
 export type InboundMail = {
   id: string; thread_id: string; internal_date: number; from_addr: string; reply_to: string; subject: string; message_id: string; refs: string;
+  /** 1 when a machine sent it (the sync reads its RFC 3834 headers). */
+  automated?: number;
 };
+
+/**
+ * RFC 3834: mail a machine sent is never answered automatically: an auto-reply or other `Auto-Submitted` mail, `Precedence`
+ * bulk or list mail, and anything from a mailing list (`List-Id`, `List-Unsubscribe`).
+ */
+export function isAutomatedMail(h: { get(name: string): string | undefined }): boolean {
+  const auto = (h.get("auto-submitted") ?? "").trim().toLowerCase();
+  return (auto !== "" && auto !== "no") || /^(bulk|list|junk|auto_reply)$/i.test((h.get("precedence") ?? "").trim()) || !!h.get("list-id") || !!h.get("list-unsubscribe");
+}
+/** An address only a machine sends from, which nobody reads (a reply there bounces or reaches a robot). */
+export const isMachineAddress = (address: string) => /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounces?)([+._-]|@)/i.test(address);
 
 /** Whether a cached Gmail message is mail someone wrote to the club: in the inbox, not sent, not spam or trash. */
 export const isInboundMail = (row: Pick<InboundMail, "id"> & { inbox: number; sent: number; spam: number; trash: number }): boolean =>
@@ -183,7 +196,8 @@ export function inboundMail(db: DB, message: InboundMail, newConversation: boole
     const config = gmailConfig();
     const isOwn = (a: string) => a === config?.account.toLowerCase() || !!config?.club.includes(a);
     const own = !address || isOwn(address) || isOwn(firstAddress(message.from_addr));
-    if (own) return { resumed, started };
+    // A machine's mail neither starts a run nor counts as their reply (an out-of-office answer, a receipt, a newsletter).
+    if (own || message.automated === 1 || isMachineAddress(address) || isMachineAddress(firstAddress(message.from_addr))) return { resumed, started };
     const waiting = db.prepare(
       `select r.id, r.automation_id, r.version, r.node_id, r.due_at from automation_runs r join automations a on a.id = r.automation_id
        left join gmail_messages m on m.id = r.mail_id

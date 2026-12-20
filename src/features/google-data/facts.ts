@@ -33,6 +33,7 @@ export const STORED_MESSAGE: Record<string, string> = {
   trash: "whether it is in the trash",
   attachments: "whether it has attachments (yes or no, never the files)",
   starred: "whether it is starred",
+  automated: "whether a machine sent it (an auto-reply, a newsletter or other list mail), read from its headers, so no automation answers it",
 };
 
 /** Each column the site keeps about the connection itself (gmail_state, migration 0066), in the page's words. */
