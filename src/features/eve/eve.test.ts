@@ -7,6 +7,7 @@ import { saveAdminForm } from "@/features/forms/forms.server";
 import { setStarOfTheMonth } from "@/features/badges/badges.server";
 import { clubMonth } from "@/features/badges/rules";
 import { mondayOf } from "@/features/weekly/weekly";
+import { COPY_FIELDS } from "@/features/form-copy/manifest";
 import { EVE_OPERATIONS } from "./catalog.server";
 import { CARD_CHANGED, countMessage, grantEve, resetEveGrants, resetWriteLimits, decideProposal, eveCatalog, listProposals, propose, proxyEve, redact, resetSessionSweep, shapeRead, signEveToken, SESSION_AUDIENCE, sweepOldSessions, TOOL_AUDIENCE, toolRequest, uncountMessage, verifyEveToken } from "./eve.server";
 import { isSitePath, safeCssColor, safeCssKey, safeHref, safeImage } from "./genui/safe";
@@ -226,6 +227,26 @@ describe("Eve changes an existing event or form only as a patch on a version", (
     const forms = await (await tool(token, { action: "read", operation: "list_forms", input: {} })).json() as { result: { id: string; version: number }[] };
     expect(JSON.stringify(forms)).toContain(`"id":"${id}"`);
     expect(JSON.stringify(forms)).toContain(`"version":1`);
+  });
+
+  it("a long form's questions and a built-in form's texts arrive whole, and a form's answers page themselves", async () => {
+    const questions = Array.from({ length: 60 }, (_, n) => ({ key: `q${n}`, type: "short" as const, label: `Question ${n}` }));
+    const { id } = saveAdminForm(as(ADMIN), { name: "Long", slug: "long", questions });
+    const add = db.prepare("insert into custom_form_responses (form_id, form_version, answers, email, created_at) values (?, 1, ?, null, ?)");
+    for (let n = 0; n < 130; n++) add.run(id, JSON.stringify({ q0: n === 0 ? "Vegan, please" : `Guest ${n}`, q1: "x".repeat(700) }), new Date(Date.UTC(2027, 0, 1, 0, n)).toISOString());
+    const token = signEveToken(ADMIN, TOOL_AUDIENCE, SECRET);
+    const ask = async (operation: string, input: unknown, more = {}) => ((await (await tool(token, { action: "read", operation, input, ...more })).json()) as { data: unknown }).data;
+    expect((await ask("get_form", { id }) as { questions: unknown[] }).questions).toHaveLength(60);
+    expect(await ask("get_form_wording", { form: "application" })).toHaveLength(COPY_FIELDS.application.length);
+    expect(COPY_FIELDS.application.length).toBeGreaterThan(25);
+    // The list of forms never carries an answer, so a busy form can't make it too large.
+    const list = await ask("list_forms", {}) as { items: Record<string, unknown>[] };
+    expect(list.items).toMatchObject([{ id, total: 130, questionCount: 60 }]);
+    expect(JSON.stringify(list)).not.toContain("Guest");
+    // The oldest answer, past the newest 100, whether the query came in the input or beside it.
+    const vegan = { total: 130, matches: 1, next: null, items: [{ entries: [{ label: "Question 0", value: "Vegan, please" }, { label: "Question 1" }] }] };
+    expect(await ask("list_form_responses", { id, query: "VEGAN" })).toMatchObject(vegan);
+    expect(await ask("list_form_responses", { id }, { query: "vegan please" })).toMatchObject(vegan);
   });
 
   it("a rename through Eve leaves every other field of a form as stored", async () => {

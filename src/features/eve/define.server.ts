@@ -24,6 +24,11 @@ export type EveOperation = {
    * email that didn't go is never reported as "Done". `ok` is false when someone still hasn't been told.
    */
   outcome?: (c: Ctx, input: Record<string, unknown>, result: unknown) => Outcome;
+  /**
+   * A read whose answer is one whole thing, not a list to look through: it reaches the model unpaged, and query, offset
+   * and limit go to the operation, which pages its own rows or has none (a form's questions must all arrive together).
+   */
+  whole?: boolean;
   /** Refuses an input this operation never takes, when it is proposed: no card is made for it. */
   check?: (input: unknown) => void;
   /** Every write has both (cards.server.ts, or `card` here): the keys it takes, and its confirm card read from the database. */
@@ -45,6 +50,8 @@ export type EveOperation = {
 };
 
 export const read = (area: string, label: string, input: string, run: EveOperation["run"]): EveOperation => ({ kind: "read", area, label, input, run });
+/** A read that is never cut to a page (`whole`). */
+export const readWhole = (...args: Parameters<typeof read>): EveOperation => ({ ...read(...args), whole: true });
 export type WriteFlags = Pick<EveOperation, "notifies" | "destructive" | "revealResult" | "check" | "outcome" | "card" | "undo">;
 export const write = (area: string, label: string, input: string, run: EveOperation["run"], flags: WriteFlags = {}): EveOperation =>
   ({ kind: "write", area, label, input, run, ...flags });
