@@ -36,6 +36,8 @@ export type EveCard = {
    * nothing, so the chat offers only Dismiss (ADM-17). Any other card keeps Confirm, whatever its rows say.
    */
   nothing?: true;
+  /** A reply's text that the admin may take over into the Mail page's own composer to edit there, instead of confirming. */
+  composer?: { id: string; text: string };
 };
 type In = Record<string, unknown>;
 export type Describe = (c: Ctx, input: In) => EveCard | Promise<EveCard>;
@@ -65,8 +67,8 @@ export function refuseOtherKeys(input: unknown, keys: readonly string[], prefix 
   }
 }
 
-const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string; nothing?: boolean } = {}): EveCard =>
-  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}), ...(more.nothing ? { nothing: true as const } : {}) });
+const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string; nothing?: boolean; composer?: { id: string; text: string } } = {}): EveCard =>
+  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}), ...(more.nothing ? { nothing: true as const } : {}), ...(more.composer ? { composer: more.composer } : {}) });
 /** Rows that are a write's whole change and none of which moves (`nothing`). */
 const unmoved = (rows: CardRow[]) => rows.every((r) => r.before !== undefined && r.before === r.after);
 const missing = (what: string) => new AccessError(`That ${what} wasn’t found.`, 404);

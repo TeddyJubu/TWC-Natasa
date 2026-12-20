@@ -311,7 +311,7 @@ function changedOn(card: EveCard): { about?: string; fields?: string } {
     .map((r) => (yesNo(r.before) && yesNo(r.after) ? `${r.label.slice(0, 60)}: ${r.before} → ${r.after}` : r.label.slice(0, 60)));
   return { about: card.about.slice(0, 160), fields: fields.join("; ") };
 }
-const seenOf = (card: EveCard) => createHash("sha256").update(JSON.stringify([card.target, card.rows, card.emails, card.notes])).digest("hex").slice(0, 32);
+const seenOf = (card: EveCard) => createHash("sha256").update(JSON.stringify([card.target, card.rows, card.emails, card.notes, card.composer])).digest("hex").slice(0, 32);
 export const CARD_CHANGED = "What this change would do is no longer what its card said. Read the card again, then confirm.";
 /** Thrown by a write that was handed a different card than the one confirmed, before it wrote anything. */
 class CardChanged extends Error {
