@@ -20,6 +20,12 @@ export const Route = createFileRoute("/media/$")({
           ]);
           return serveUploadedCover(getDb(), await actorFrom(request.headers), url.pathname);
         }
+        if (url.pathname.startsWith("/media/eve/")) {
+          const [{ getDb }, { actorFrom }, { serveEveUpload }] = await Promise.all([
+            import("@/server/db"), import("@/server/context.server"), import("@/server/eve-uploads"),
+          ]);
+          return serveEveUpload(getDb(), await actorFrom(request.headers), url.pathname);
+        }
         if (url.pathname.startsWith("/media/roster/")) {
           const [{ getDb }, { actorFrom }, { serveRosterPhoto }] = await Promise.all([
             import("@/server/db"), import("@/server/context.server"), import("@/features/roster/roster.server"),

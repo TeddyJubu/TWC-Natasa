@@ -9,12 +9,13 @@ import { SafeMarkdown } from "./genui/components/markdown-renderer";
 import { isSitePath } from "./genui/safe";
 import { Button } from "./genui/ui/button";
 import { Textarea } from "./genui/ui/textarea";
-import { createEveLLM, NOTE_PREFIX } from "./eve-llm";
+import { createEveLLM, NOTE_PREFIX, UPLOAD_PREFIX } from "./eve-llm";
 import { useKeepPlace } from "./keep-place";
 import { MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
 import { pageNow } from "./page-now";
+import { acceptFor, prepareUpload, sendUpload, UPLOAD_KINDS, type EveUploadKind, type EveUploadMeta } from "./uploads-client";
 import { useUnsavedWork } from "../../app/layout/unsaved-work";
-import { CopyButton, Disclosure, Input, Loading } from "../../ui";
+import { CopyButton, Disclosure, FileButton, FileRow, Input, Loading, Select } from "../../ui";
 import { ProposalCard, type Proposal } from "./ProposalCard";
 import { DownloadCard } from "./DownloadCard";
 import type { DownloadOffer } from "./download-file";
@@ -28,6 +29,8 @@ export type ChatNotice = { text: string; error?: boolean };
 export type ChatLink = { id: string; label: string; url: string };
 /** A change she can still undo, as the server lists it: it decides for how long. */
 export type ChatUndo = { id: string; label: string; text: string };
+/** One picture attached in the chat, being shrunk and uploaded, uploaded with its opaque id, or refused with why. */
+export type PendingUpload = { key: string; kind: EveUploadKind; name: string; preview?: string; bytes?: number; upload?: EveUploadMeta; busy: boolean; error?: string };
 
 type Decision = { ok: boolean; label: string; error?: string; result?: { url?: unknown; expires_at?: unknown }; outcome?: { text: string; ok: boolean }; undo?: true; note?: string; proposalId?: string };
 
@@ -103,8 +106,52 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   // Where focus goes once a decision's answer is drawn (its outcome line, its Undo line or the card Undo made), so a
   // keyboard never falls out of the panel when the pressed button goes away.
   const [focusTo, setFocusTo] = React.useState<string | null>(null);
+  const [kind, setKind] = React.useState<EveUploadKind>("member-photo");
+  const [pending, setPending] = React.useState<PendingUpload[]>([]);
+  const pendingNow = React.useRef<PendingUpload[]>([]);
   const log = React.useRef<HTMLDivElement>(null);
   const input = React.useRef<HTMLTextAreaElement>(null);
+
+  const updatePending = React.useCallback((change: (list: PendingUpload[]) => PendingUpload[]) => {
+    pendingNow.current = change(pendingNow.current);
+    setPending(pendingNow.current);
+  }, []);
+  const patchPending = React.useCallback((key: string, patch: Partial<PendingUpload>) => updatePending((list) => list.map((p) => (p.key === key ? { ...p, ...patch } : p))), [updatePending]);
+  const dropPending = React.useCallback((key: string) => updatePending((list) => list.filter((p) => {
+    if (p.key === key && p.preview) URL.revokeObjectURL?.(p.preview);
+    return p.key !== key;
+  })), [updatePending]);
+  const preparing = React.useRef(Promise.resolve());
+  // One at a time: decoding several phone photos together could exhaust a phone.
+  const addFiles = React.useCallback((files: File[]) => {
+    const chosen = kind;
+    for (const picked of files) {
+      const key = crypto.randomUUID();
+      updatePending((list) => [...list, { key, kind: chosen, name: picked.name, busy: true }]);
+      preparing.current = preparing.current.then(async () => {
+        if (!pendingNow.current.some((p) => p.key === key)) return;
+        try {
+          const file = await prepareUpload(picked, chosen);
+          const preview = typeof URL.createObjectURL === "function" ? URL.createObjectURL(file) : undefined;
+          if (!pendingNow.current.some((p) => p.key === key)) {
+            if (preview) URL.revokeObjectURL?.(preview);
+            return;
+          }
+          patchPending(key, { preview, bytes: file.size });
+          const upload = await sendUpload(file, chosen);
+          if (pendingNow.current.some((p) => p.key === key)) patchPending(key, { upload, busy: false });
+        } catch (error) {
+          if (pendingNow.current.some((p) => p.key === key)) {
+            patchPending(key, { busy: false, error: error instanceof Error ? error.message : "That picture couldn’t be attached." });
+          }
+        }
+      });
+    }
+  }, [kind, patchPending, updatePending]);
+  React.useEffect(() => () => {
+    for (const p of pendingNow.current) if (p.preview) URL.revokeObjectURL?.(p.preview);
+    pendingNow.current = [];
+  }, []);
 
   // Every open lands in the message field (ADM-13). The panel may be shown a frame after it is opened: tried again then,
   // unless focus is in the panel by now.
@@ -132,14 +179,19 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   const send = (text: string) => {
     const message = text.trim();
     if (!message || isRunning) return;
+    if (pending.some((p) => p.busy || p.error)) return;
+    const ids = pending.flatMap((p) => (p.upload ? [p.upload.id] : []));
     // Said here, with her draft kept, rather than cut at the field or lost to the server's refusal.
-    if (new TextEncoder().encode(JSON.stringify({ message, page: pageNow() })).length > MAX_MESSAGE_BYTES) {
+    if (new TextEncoder().encode(JSON.stringify({ message, page: pageNow(), ...(ids.length ? { uploads: ids } : {}) })).length > MAX_MESSAGE_BYTES) {
       setNotice({ text: MESSAGE_TOO_LONG, error: true });
       return;
     }
     setNotice(null);
     setDraft("");
-    void processMessage({ role: "user", content: message });
+    for (const p of pendingNow.current) if (p.preview) URL.revokeObjectURL?.(p.preview);
+    pendingNow.current = [];
+    setPending([]);
+    void processMessage({ role: "user", content: message, ...(ids.length ? { name: `${UPLOAD_PREFIX}${ids.join(",")}` } : {}) });
   };
 
   const decide = async (proposal: Proposal, decision: "confirm" | "cancel") => {
@@ -243,6 +295,7 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
       downloads={downloads} onDismissDownload={(offer) => void dismissDownload(offer)}
       unsavedPage={unsaved ? window.location.pathname.replace(/\/$/, "") : null} onDismissLink={dismissLink}
       draft={draft} setDraft={setDraft} onSend={send} onStop={() => cancelMessage()} onClose={onClose}
+      kind={kind} onKindChange={setKind} pending={pending} onAddFiles={addFiles} onRemovePending={dropPending}
       onDecide={(proposal, decision) => void decide(proposal, decision)} onOpenInComposer={(proposal) => void openInComposer(proposal)} onUndo={(done) => void undo(done)} logRef={log} inputRef={input}
     />
   );
@@ -257,14 +310,20 @@ export type ChatViewProps = {
   unsavedPage?: string | null;
   draft: string; setDraft: (draft: string) => void;
   onSend: (text: string) => void; onStop: () => void; onClose: () => void;
+  kind?: EveUploadKind; onKindChange?: (kind: EveUploadKind) => void; pending?: PendingUpload[]; onAddFiles?: (files: File[]) => void; onRemovePending?: (key: string) => void;
   onDecide: (proposal: Proposal, decision: "confirm" | "cancel") => void; onOpenInComposer?: (proposal: Proposal) => void; onUndo: (done: ChatUndo) => void; onDismissLink?: (link: ChatLink) => void;
   logRef?: React.Ref<HTMLDivElement>; inputRef?: React.Ref<HTMLTextAreaElement>;
 };
 
 /** The chat as drawn: its head, the conversation with Eve's cards and notices, and the message field. No reads, no writes. */
 export function ChatView({
-  messages, isRunning, threadError, proposals, busyId, notice, links = [], undos, downloads = [], onDismissDownload, unsavedPage = null, draft, setDraft, onSend, onStop, onClose, onDecide, onOpenInComposer, onUndo, onDismissLink, logRef, inputRef,
+  messages, isRunning, threadError, proposals, busyId, notice, links = [], undos, downloads = [], onDismissDownload, unsavedPage = null, draft, setDraft, onSend, onStop, onClose,
+  kind = "member-photo", onKindChange, pending = [], onAddFiles, onRemovePending, onDecide, onOpenInComposer, onUndo, onDismissLink, logRef, inputRef,
 }: ChatViewProps) {
+  const dragDepth = React.useRef(0);
+  const [dragging, setDragging] = React.useState(false);
+  const leaveDrop = () => { dragDepth.current = 0; setDragging(false); };
+  const attachmentsBlock = pending.some((p) => p.busy || p.error);
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
   const last = visible[visible.length - 1];
   const earlier = undos.slice(0, -UNDOS_SHOWN);
@@ -276,7 +335,18 @@ export function ChatView({
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      className="eve-chat flex h-full min-h-0 flex-col" data-drop={dragging || undefined}
+      onDragEnter={(event) => { if (event.dataTransfer.types.includes("Files")) { dragDepth.current += 1; setDragging(true); } }}
+      onDragOver={(event) => event.preventDefault()}
+      onDragLeave={() => { dragDepth.current -= 1; if (dragDepth.current <= 0) leaveDrop(); }}
+      onDrop={(event) => {
+        event.preventDefault();
+        leaveDrop();
+        const files = [...event.dataTransfer.files];
+        if (files.length && !isRunning) onAddFiles?.(files);
+      }}
+    >
       <header className="eve-head">
         <div className="min-w-0">
           <h2 className="eve-title">Eve</h2>
@@ -301,7 +371,9 @@ export function ChatView({
           if (message.role === "user") {
             return message.name?.startsWith(NOTE_PREFIX)
               ? <p key={message.id} className="eve-system">{text}</p>
-              : <p key={message.id} className="eve-user">{text}</p>;
+              : message.name?.startsWith(UPLOAD_PREFIX)
+                ? <p key={message.id} className="eve-user">{text}<span className="eve-attached">Picture attached</span></p>
+                : <p key={message.id} className="eve-user">{text}</p>;
           }
           if (!text.trim()) return null;
           return <div key={message.id} className="eve-answer"><Answer text={text} streaming={isRunning && message === last} onSend={onSend} /></div>;
@@ -335,25 +407,61 @@ export function ChatView({
       </div>
 
       <form className="eve-compose" onSubmit={(event) => { event.preventDefault(); onSend(draft); }}>
-        <Textarea
-          ref={inputRef}
-          aria-label="Message Eve"
-          placeholder="Ask Eve…"
-          rows={1}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            // 229: in Safari the Enter that confirms a typed candidate comes after the composition has ended.
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-              event.preventDefault();
-              onSend(draft);
-            }
-          }}
-          className="max-h-32 min-h-10 resize-none text-sm"
-        />
-        {isRunning
-          ? <Button type="button" size="icon" variant="outline" aria-label="Stop Eve" onClick={onStop}><Square /></Button>
-          : <Button type="submit" size="icon" aria-label="Send message" disabled={!draft.trim()}><ArrowUp /></Button>}
+        <div className="eve-compose-tools">
+          <Select compact aria-label="Picture is for" value={kind} disabled={isRunning} onValueChange={(next) => onKindChange?.(next as EveUploadKind)}>
+            {UPLOAD_KINDS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </Select>
+          <FileButton variant="outline" size="compact" label="Attach picture" accept={acceptFor(kind)} disabled={isRunning} onFiles={(files) => onAddFiles?.(files)} />
+        </div>
+        {pending.length > 0 && (
+          <ul className="eve-pending" aria-label="Pictures to attach">
+            {pending.map((p) => (
+              <li key={p.key}>
+                <FileRow
+                  name={`${p.name} · ${UPLOAD_KINDS.find((option) => option.value === p.kind)?.label ?? p.kind}`}
+                  bytes={p.bytes} src={p.preview} state={p.busy ? "uploading" : p.error ? "refused" : "done"} error={p.error}
+                  onRemove={() => onRemovePending?.(p.key)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="eve-compose-row">
+          <Textarea
+            ref={inputRef}
+            aria-label="Message Eve"
+            placeholder={pending.length ? "Say what the picture is for…" : "Ask Eve…"}
+            rows={1}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onPaste={(event) => {
+              const data = event.clipboardData;
+              const files = [...(data?.files ?? [])];
+              if (!files.length && data?.items) {
+                for (const item of data.items) {
+                  if (item.kind !== "file") continue;
+                  const file = item.getAsFile();
+                  if (file) files.push(file);
+                }
+              }
+              if (files.length) {
+                event.preventDefault();
+                onAddFiles?.(files);
+              }
+            }}
+            onKeyDown={(event) => {
+              // 229: in Safari the Enter that confirms a typed candidate comes after the composition has ended.
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                onSend(draft);
+              }
+            }}
+            className="max-h-32 min-h-10 resize-none text-sm"
+          />
+          {isRunning
+            ? <Button type="button" size="icon" variant="outline" aria-label="Stop Eve" onClick={onStop}><Square /></Button>
+            : <Button type="submit" size="icon" aria-label="Send message" disabled={!draft.trim() || attachmentsBlock}><ArrowUp /></Button>}
+        </div>
       </form>
     </div>
   );

@@ -52,14 +52,14 @@ function itemFailure(error: unknown, index: number, item: In): unknown {
   return error;
 }
 
-function undoBatch(c: Ctx, ops: Record<string, EveOperation>, input: unknown): Undo | null {
+async function undoBatch(c: Ctx, ops: Record<string, EveOperation>, input: unknown): Promise<Undo | null> {
   const { op, items } = resolveBatch(ops, input);
   if (!op.undo) return null;
   const steps: Undo[] = [];
   for (const item of items) {
     let step: Undo | null = null;
     try {
-      step = op.undo(c, item);
+      step = await op.undo(c, item);
     } catch {
       return null;
     }
@@ -94,7 +94,7 @@ async function describeBatch(c: Ctx, ops: Record<string, EveOperation>, input: u
     batch,
     notes: [
       "Each record is read again when you confirm; if any of them changed since this card was made, none of them changes.",
-      ...(undoBatch(c, ops, input) ? [] : ["There is no Undo for this batch."]),
+      ...((await undoBatch(c, ops, input)) ? [] : ["There is no Undo for this batch."]),
     ],
     nothing: made.every((item) => item.nothing === true),
   });

@@ -1,5 +1,8 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TINY } from "@/test/images";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { isPinOpen } from "@/server/pin-open";
@@ -11,6 +14,7 @@ import { COPY_FIELDS } from "@/features/form-copy/manifest";
 import { EVE_OPERATIONS } from "./catalog.server";
 import { CARD_CHANGED, countMessage, grantEve, resetEveGrants, resetWriteLimits, decideProposal, eveCatalog, listProposals, MAX_RESULT, propose, PROPOSAL_MS, proxyEve, redact, resetSessionSweep, shapeRead, signEveToken, SESSION_AUDIENCE, sweepOldSessions, TOOL_AUDIENCE, toolRequest, uncountMessage, verifyEveToken } from "./eve.server";
 import { MAX_MESSAGE_BYTES } from "./limits";
+import { resetUploads, stageUpload } from "./uploads.server";
 import { isSitePath, safeCssColor, safeCssKey, safeHref, safeImage } from "./genui/safe";
 
 const SECRET = "s".repeat(40);
@@ -482,6 +486,22 @@ describe("the browser's proxy to Eve", () => {
     const id = (await propose(as(ADMIN), "add_note", { memberId: MEMBER, body: "note" })).proposalId;
     const { note } = await decideProposal(as(ADMIN), id, "cancel");
     expect(await send({ message: "x", note: id, page: { path: "/admin" } })).toEqual({ message: note });
+  });
+
+  it("tells Eve only the attached picture's opaque id and facts, never its address, and refuses another admin's upload id", async () => {
+    vi.stubEnv("DATA_DIR", mkdtempSync(join(tmpdir(), "twc-eve-proxy-")));
+    resetUploads();
+    const upload = stageUpload(as(ADMIN), "member-photo", TINY.png);
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => { sent.push(JSON.parse(String(init?.body))); return Response.json({ sessionId: "session-upload" }); }));
+    expect((await proxyEve(as(ADMIN), say({ message: "This is Rosa", uploads: [upload.id] }), "v1/session")).status).toBe(200);
+    const forwarded = sent.pop() as { message: string; clientContext?: string; uploads?: unknown };
+    expect(forwarded).toEqual({ message: "This is Rosa", clientContext: expect.stringMatching(new RegExp(`upload id ${upload.id}[^]*kind member-photo[^]*2×2 pixels`)) });
+    expect(forwarded.uploads).toBeUndefined();
+    expect(JSON.stringify(forwarded)).not.toMatch(/\/media\/|uploads\/eve/);
+    const refused = await proxyEve(as(OTHER_ADMIN), say({ message: "Use it", uploads: [upload.id] }), "v1/session");
+    expect(refused.status).toBe(404);
+    resetUploads();
   });
 
   it("says which limit was reached and when it opens again; a message too long says so, and is never counted", async () => {

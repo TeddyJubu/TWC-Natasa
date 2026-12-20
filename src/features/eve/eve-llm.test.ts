@@ -99,6 +99,12 @@ describe("Eve's chat client", () => {
     expect(await post(user("Hi"))).toEqual({ message: "Hi" });
   });
 
+  it("carries attached picture ids on the message name in its post, never in her words or anything else", async () => {
+    const post = async (messages: Message[]) => { await createEveLLM().send({ messages, threadId: "t1", signal: new AbortController().signal } as never); return bodies.pop(); };
+    expect(await post([{ id: "u1", role: "user", name: "uploads:aaaa,bbbb", content: "This is Rosa" }] as unknown as Message[]))
+      .toEqual({ message: "This is Rosa", uploads: ["aaaa", "bbbb"] });
+  });
+
   it("\"Stop\" posts Eve's cancel, naming the turn it saw", async () => {
     lines = [consumed("d1", "turn_1"), text("turn_1", "Looking that up")];
     open = true;

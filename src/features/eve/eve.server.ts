@@ -16,6 +16,7 @@ import type { EveOperation, Outcome, Undo } from "./define.server";
 import { BATCH_MAX, MAX_MESSAGE_BYTES, MESSAGE_TOO_LONG } from "./limits";
 import { pageContext, recordPage } from "./page-context";
 import { doneLine } from "./proposal-change";
+import { uploadContext } from "./uploads.server";
 
 const ISSUER = "twc-app";
 export const SESSION_AUDIENCE = "twc-eve";
@@ -503,7 +504,7 @@ export async function decideProposal(c: Ctx, id: unknown, decision: unknown, see
     const given = checkInput(op, input);
     // What puts it back, read before it runs; kept on the done row for UNDO_MS with the words its Undo line has.
     let undo: Undo | null = null;
-    try { undo = op.undo?.(c, given) ?? null; } catch { undo = null; }
+    try { undo = (await op.undo?.(c, given)) ?? null; } catch { undo = null; }
     const agreed = (card: () => EveCard) => {
       let made: EveCard;
       try {
@@ -617,9 +618,11 @@ export async function proxyEve(c: Ctx & { sessionId?: string }, request: Request
         if (isObject(sent)) {
           // The page she is on goes as Eve's context for this one turn, in the server's words (pageContext): the chat's
           // own `page` never reaches Eve, nor does a context the browser wrote itself.
-          const { note: named, page, clientContext: _hers, ...rest } = sent;
+          const { note: named, page, uploads: attached, clientContext: _hers, ...rest } = sent;
           note = named === undefined ? null : takeNote(me.id, named, Date.now());
-          const context = note === null && typeof rest.message === "string" && rest.message ? pageContext(page) : null;
+          const context = note === null && typeof rest.message === "string" && rest.message
+            ? [pageContext(page), uploadContext(me.id, attached)].filter(Boolean).join("\n") || null
+            : null;
           body = JSON.stringify({ ...rest, ...(note === null ? {} : { message: note }), ...(context ? { clientContext: context } : {}) });
         }
       }
