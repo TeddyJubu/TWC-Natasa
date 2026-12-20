@@ -32,5 +32,6 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   "features/eve/eve.server.ts#toolRequest": "Eve's own calls into the app; every operation goes through it.",
   "features/eve/eve.server.ts#propose": "Eve preparing a change; every write goes through it.",
   "features/eve/eve.server.ts#listProposals": "The admin's own list of the changes Eve has prepared for her.",
+  "features/eve/eve.server.ts#listUndos": "The admin's own list of what she can still undo.",
   "features/eve/eve.server.ts#decideProposal": "The admin's own Confirm, Cancel or Undo; the model can never reach it.",
 };

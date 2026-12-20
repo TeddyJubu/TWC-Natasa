@@ -15,6 +15,16 @@ describe("rateLimit", () => {
     expect(allow("a", undefined, 1001)).toBe(true);
   });
 
+  it("says how long until a client's own limit opens again, without counting anything", () => {
+    const allow = rateLimit(2, 1000);
+    expect(allow.opensIn("a", 0)).toBe(0);
+    allow("a", undefined, 0);
+    allow("a", undefined, 400);
+    expect([allow.opensIn("a", 600), allow.opensIn("a", 999), allow.opensIn("a", 1000), allow.opensIn("b", 600)]).toEqual([400, 1, 0, 0]);
+    expect(allow("a", undefined, 1000)).toBe(true);
+    expect(allow.opensIn("a", 1000)).toBe(400);
+  });
+
   it("counts every resource against the client first, so a new resource earns no more tries (C's 40-id run)", () => {
     const allow = rateLimit(30, 10 * 60_000, { perResource: 10 });
     const answers = Array.from({ length: 40 }, (_, i) => allow("203.0.113.9", `event-${i}`, 0));
