@@ -223,19 +223,19 @@ function page(items: unknown[], query: string, offset: number, limit: number) {
   return { total: hits.length, offset, items: hits.slice(offset, offset + limit) };
 }
 
-/** A read's answer for the model: no credentials, one page of each list, and a bounded size. */
-export function shapeRead(result: unknown, options: { query?: unknown; offset?: unknown; limit?: unknown } = {}): unknown {
+/** A read's answer for the model: no credentials, one page of each list (all of a `whole` one), and a bounded size. */
+export function shapeRead(result: unknown, options: { query?: unknown; offset?: unknown; limit?: unknown } = {}, whole = false): unknown {
   const query = typeof options.query === "string" ? options.query.slice(0, 120) : "";
   const offset = Number.isInteger(options.offset) && (options.offset as number) > 0 ? (options.offset as number) : 0;
   const limit = Number.isInteger(options.limit) ? Math.min(Math.max(options.limit as number, 1), MAX_PAGE) : PAGE;
   const clean = redact(result);
-  const shaped = Array.isArray(clean)
+  const shaped = whole ? clean : Array.isArray(clean)
     ? page(clean, query, offset, limit)
     : isObject(clean)
       ? Object.fromEntries(Object.entries(clean).map(([key, v]) => [key, Array.isArray(v) ? page(v, query, offset, limit) : v]))
       : clean;
   const text = JSON.stringify(shaped ?? null);
-  if (text.length > MAX_RESULT) return { tooLarge: true, message: "That result is too large. Search with a query or ask for a smaller limit." };
+  if (text.length > MAX_RESULT) return whole ? { tooLarge: true, message: "That is too large to read here, so nothing was read. Point the admin to its page." } : { tooLarge: true, message: "That result is too large. Search with a query or ask for a smaller limit." };
   return shaped ?? null;
 }
 
@@ -464,7 +464,13 @@ export async function toolRequest(db: DB, request: Request): Promise<Response> {
     const body = await request.json().catch(() => null) as unknown;
     if (!isObject(body)) throw new AccessError("Invalid request.", 400);
     if (body.action === "catalog") return { operations: eveCatalog() };
-    if (body.action === "read") return { notice: UNTRUSTED_NOTICE, data: shapeRead(await operation(body.operation, "read").run(c, body.input ?? {}), body) };
+    if (body.action === "read") {
+      const op = operation(body.operation, "read");
+      // A whole read does its own paging, wherever the model put the query: beside the input or in it.
+      const { query, offset, limit } = body;
+      const input = op.whole && isObject(body.input ?? {}) ? { query, offset, limit, ...(body.input ?? {}) } : body.input ?? {};
+      return { notice: UNTRUSTED_NOTICE, data: shapeRead(await op.run(c, input), body, op.whole) };
+    }
     if (body.action === "propose") return propose(c, body.operation, body.input);
     throw new AccessError("Invalid request.", 400);
   });

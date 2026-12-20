@@ -8,6 +8,7 @@ import { AccessError, requireAdmin } from "@/server/guard";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { toCsv, type AnswerEntry } from "@/features/admin/format";
+import { wallToIso } from "@/features/cal/time";
 import { confirmFooter, confirmSubmitter, firstName, oneLine } from "@/server/notify";
 import { checkAnswers, choicesOf, type Answers, type Question } from "./schema";
 import { FORM_CHANGED, VERSION_NEEDED } from "./patch";
@@ -173,6 +174,45 @@ export function responseEntries(questions: Question[], answers: Answers): Answer
   ];
 }
 
+/** A page of answers: how many match, and where the next page starts (null at the end). */
+export type FormAnswers = { total: number; matches: number; offset: number; next: number | null; items: (AdminFormResponse & { cut?: true })[] };
+/** One page's size in characters, and what a long answer is cut to when a single response is larger than that. */
+const ANSWERS_SIZE = 40_000;
+const ANSWER_CUT = 300;
+
+/**
+ * Every answer one form has, newest first, a page at a time: `query` keeps the responses whose answers hold every word,
+ * searched over all of them before the page is taken. A page ends early rather than grow past ANSWERS_SIZE, so `next`,
+ * never offset + limit, is where to read on. Deleted or old questions' answers show under their key, as on the page.
+ */
+export function adminFormAnswers({ db, actor }: Ctx, input: unknown): FormAnswers {
+  requireAdmin(db, actor);
+  if (!isObject(input)) throw bad("form");
+  const form = db.prepare("select questions from custom_forms where id = ?").get(str(input.id, "form", 8)) as { questions: string } | undefined;
+  if (!form) throw new AccessError("That form wasn’t found.", 404);
+  const questions = JSON.parse(form.questions) as Question[];
+  const terms = input.query === undefined || input.query === null ? [] : str(input.query, "query", 120).toLowerCase().split(/\s+/).filter(Boolean);
+  const offset = Number.isInteger(input.offset) ? Math.max(input.offset as number, 0) : 0;
+  const limit = Number.isInteger(input.limit) ? Math.min(Math.max(input.limit as number, 1), 50) : 25;
+  const all = (db.prepare("select id, answers, created_at from custom_form_responses where form_id = ? order by created_at desc, rowid desc")
+    .all(input.id as string) as { id: string; answers: string; created_at: string }[])
+    .map((r): AdminFormResponse => ({ id: r.id, created_at: r.created_at, entries: responseEntries(questions, JSON.parse(r.answers) as Answers) }));
+  const found = terms.length === 0 ? all : all.filter((r) => {
+    const said = r.entries.flatMap((e) => e.value).join("\n").toLowerCase();
+    return terms.every((t) => said.includes(t));
+  });
+  const items: FormAnswers["items"] = [];
+  let size = 0;
+  for (const r of found.slice(offset, offset + limit)) {
+    const length = JSON.stringify(r).length;
+    if (items.length > 0 && size + length > ANSWERS_SIZE) break;
+    items.push(length <= ANSWERS_SIZE ? r : { ...r, cut: true, entries: r.entries.map((e) => (typeof e.value === "string" && e.value.length > ANSWER_CUT ? { ...e, value: `${e.value.slice(0, ANSWER_CUT)}…` } : e)) });
+    size += length;
+  }
+  const next = offset + items.length;
+  return { total: all.length, matches: found.length, offset, next: items.length > 0 && next < found.length ? next : null, items };
+}
+
 // ponytail: the newest 100 per form in the card; CSV (CRM-130) exports every answer.
 const SHOWN = 100;
 
@@ -199,11 +239,19 @@ export function adminFormResponses({ db, actor }: Ctx): AdminForm[] {
   });
 }
 
-/** A schedule time: blank/null is none; anything else must be a real date, stored as ISO UTC. */
-function when(value: unknown, what: string): string | null {
+const SCHEDULE_TIME = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.\d{1,9})?\s?(Z|[+-]\d{2}:?\d{2})?)?$/i;
+/**
+ * A schedule time: blank/null is none; anything else must be a real date, stored as ISO UTC. One that names its zone
+ * ("…Z", "…-05:00") is that instant; one without is New York's clock, where the club is, never the server's, and a day
+ * alone is its midnight there. Eve's cards read it here too, so they show the time that is stored.
+ */
+export function scheduleTime(value: unknown, what: string): string | null {
   if (value === undefined || value === null || value === "") return null;
-  const date = typeof value === "string" && value.length <= 40 ? new Date(value) : null;
-  if (!date || Number.isNaN(date.getTime())) throw new AccessError(`The ${what} isn’t a date we can read.`, 400);
+  const [, day, time = "00:00", zone] = (typeof value === "string" && SCHEDULE_TIME.exec(value.trim())) || [];
+  // Read as a wall clock first, whatever the zone: it refuses a day or an hour that doesn't exist.
+  const local = day ? wallToIso(`${day}T${time}`, zone ? "UTC" : "America/New_York") : null;
+  const date = new Date(local && zone ? `${day}T${time}${zone.toUpperCase().replace(/^([+-]\d{2})(\d{2})$/, "$1:$2")}` : local ?? NaN);
+  if (Number.isNaN(date.getTime())) throw new AccessError(`The ${what} isn’t a date we can read.`, 400);
   return date.toISOString();
 }
 
@@ -274,8 +322,8 @@ export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
     const open = flag("open", "open");
     const one_per_email = flag("one_per_email", "one answer per email");
     const confirm = flag("confirm", "confirmation");
-    const opens_at = sent("opens_at") ? when(input.opens_at, "opening time") : from.opens_at;
-    const closes_at = sent("closes_at") ? when(input.closes_at, "closing time") : from.closes_at;
+    const opens_at = sent("opens_at") ? scheduleTime(input.opens_at, "opening time") : from.opens_at;
+    const closes_at = sent("closes_at") ? scheduleTime(input.closes_at, "closing time") : from.closes_at;
     if (opens_at && closes_at && closes_at <= opens_at) throw new AccessError("The closing time must come after the opening time.", 400);
     const max_responses = sent("max_responses") ? answerLimit(input.max_responses) : from.max_responses;
     if (!stored && !("questions" in input)) throw bad("questions");

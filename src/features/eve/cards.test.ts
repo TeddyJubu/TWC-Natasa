@@ -605,10 +605,11 @@ describe("events and appointments", () => {
     });
     db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values (?, 1, '{\"day\":\"fri\"}', null)").run(id);
     // Only the wording, the key and a choice's value both changed too.
-    const shown = await cardFor("update_form", { id, expected_version: 1, questions: [{ key: "preferred_day", type: "radio", label: "Which day works best?", choices: [{ value: "mon", label: "Monday" }, { value: "friday", label: "Friday" }] }] });
+    const shown = await cardFor("update_form", { id, expected_version: 1, questions: [{ key: "preferred_day", type: "radio", label: "Which day works best?", choices: [{ value: "mon", label: "Monday" }, { value: "friday", label: "Friday" }] }], remove_questions: ["day"] });
     expect(shown.rows).toEqual([{ label: "Question 1", before: "Which day? (radio, optional; key day): Monday [mon] / Friday [fri]", after: "Which day works best? (radio, optional; key preferred_day): Monday [mon] / Friday [friday]" }]);
     expect(shown.notes).toEqual([
       "Only what is listed changes: everything else stays as it is.",
+      "Removes 1 question: “Which day?”.",
       "The 1 answer already given is kept as stored.",
       "No question keeps “Which day?” (key day): answers to it show only under the old key, outside the form’s columns.",
     ]);
@@ -639,14 +640,14 @@ describe("events and appointments", () => {
       rows: [{ label: "Name", before: "Supper RSVP", after: "Supper RSVP (spring)" }, { label: "Web address", before: "/f/supper-rsvp", after: "/f/spring-supper" }],
       notes: ["Only what is listed changes: everything else stays as it is.", "Its old web address, /f/supper-rsvp, forwards to the new one."],
     });
-    const asked = await cardFor("update_form", { id, expected_version: 1, confirm: true, questions: [{ key: "name", type: "short", label: "Your name", required: true, help: "As on your card." }] });
+    const asked = await cardFor("update_form", { id, expected_version: 1, confirm: true, questions: [{ key: "name", type: "short", label: "Your name", required: true, help: "As on your card." }], remove_questions: ["email"] });
     expect(asked.rows).toEqual([
       { label: "Emails a confirmation", before: "No", after: "Yes" },
       { label: "Question 1", before: "Your name (short, required; key name)", after: "Your name (short, required; key name)" },
       { label: "Question 1, help", before: "None", after: "As on your card." },
       { label: "Question 2", before: "Email (email, required; key email)", after: "Removed" },
     ]);
-    expect(asked).toMatchObject({ emails: null, notes: ["Only what is listed changes: everything else stays as it is.", "It asks for a confirmation email but has no email question, so nobody is sent one."] });
+    expect(asked).toMatchObject({ emails: null, notes: ["Only what is listed changes: everything else stays as it is.", "Removes 1 question: “Email”.", "It asks for a confirmation email but has no email question, so nobody is sent one."] });
     await expect(propose(ctx(), "update_form", { id, expected_version: 0, name: "Old copy" })).rejects.toThrow("This form changed since you opened it");
     expect(await decideProposal(ctx(), renamed.id, "confirm", renamed.seen)).toMatchObject({ ok: true });
     expect(db.prepare("select name, slug, open, max_responses, version from custom_forms where id = ?").get(id)).toEqual({ name: "Supper RSVP (spring)", slug: "spring-supper", open: 0, max_responses: 12, version: 2 });
@@ -665,12 +666,58 @@ describe("forms and the feed", () => {
     const day = { key: "pick", type: "radio", label: "Which day?", help: "We meet at 8.", choices: [{ value: "a", label: "Monday" }, { value: "b", label: "Friday" }] };
     const shown = await cardFor("save_form", { name: "Coffee chat", slug: "coffee-chat", confirm: true, questions: [day, { key: "sure", type: "yesno", label: "Sure?", required: true }] });
     expect(shown.rows).toEqual(expect.arrayContaining([
-      { label: "Name", after: "Coffee chat" }, { label: "Web address", after: "/f/coffee-chat" }, { label: "Open", after: "Yes" }, { label: "Answer limit", after: "No limit" },
+      { label: "Name", after: "Coffee chat" }, { label: "Web address", after: "/f/coffee-chat" }, { label: "Open", after: "No" }, { label: "Answer limit", after: "No limit" },
       { label: "Question 1", after: "Which day? (radio, optional): Monday / Friday" }, { label: "Question 1, help", after: "We meet at 8." },
       { label: "Question 2", after: "Sure? (yesno, required): Yes / No" },
     ]));
     // Describing it stored nothing.
     expect(db.prepare("select count(*) as n from custom_forms").get()).toEqual({ n: 0 });
+  });
+
+  it("a new form is closed unless it was asked for open, and its card says which", async () => {
+    const questions = [{ key: "name", type: "short", label: "Your name" }];
+    const open = (slug: string) => db.prepare("select open from custom_forms where slug = ?").get(slug);
+    const draft = await cardFor("save_form", { name: "Draft", slug: "draft", questions });
+    expect(await decideProposal(ctx(), draft.id, "confirm", draft.seen)).toMatchObject({ ok: true });
+    expect(open("draft")).toEqual({ open: 0 });
+    const live = await cardFor("save_form", { name: "Live", slug: "live", open: true, questions });
+    expect(live.rows).toContainEqual({ label: "Open", after: "Yes" });
+    expect(await decideProposal(ctx(), live.id, "confirm", live.seen)).toMatchObject({ ok: true });
+    expect(open("live")).toEqual({ open: 1 });
+    await expect(propose(ctx(), "save_form", { name: "Odd", slug: "odd", open: null, questions })).rejects.toThrow("Invalid open.");
+  });
+
+  it("both form cards show the stored schedule in New York time, across the clock change", async () => {
+    const shown = await cardFor("save_form", { name: "Spring", slug: "spring", opens_at: "2027-03-13T19:00", closes_at: "2027-03-14T19:00", questions: [{ key: "name", type: "short", label: "Your name" }] });
+    expect(shown.rows).toEqual(expect.arrayContaining([
+      { label: "Opens", after: "Sat, Mar 13, 2027 · 7:00 PM EST (New York time)" }, { label: "Closes", after: "Sun, Mar 14, 2027 · 7:00 PM EDT (New York time)" },
+    ]));
+    expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
+    const saved = db.prepare("select id, opens_at, closes_at from custom_forms where slug = 'spring'").get() as { id: string };
+    expect(saved).toMatchObject({ opens_at: "2027-03-14T00:00:00.000Z", closes_at: "2027-03-14T23:00:00.000Z" });
+    const moved = await cardFor("update_form", { id: saved.id, expected_version: 1, opens_at: null, closes_at: "2027-11-07T19:00" });
+    expect(moved.rows).toEqual([
+      { label: "Opens", before: "Sat, Mar 13, 2027 · 7:00 PM EST (New York time)", after: "No set time" },
+      { label: "Closes", before: "Sun, Mar 14, 2027 · 7:00 PM EDT (New York time)", after: "Sun, Nov 7, 2027 · 7:00 PM EST (New York time)" },
+    ]);
+  });
+
+  it("a question left out of update_form is refused unless it is named as removed", async () => {
+    const id = form();
+    const [name, email] = [{ key: "name", type: "short", label: "Your name", required: true }, { key: "email", type: "email", label: "Email", required: true }];
+    const ask = (more: Record<string, unknown>) => propose(ctx(), "update_form", { id, expected_version: 1, ...more });
+    await expect(ask({ questions: [name] })).rejects.toThrow(/This would drop “Email” \(key email\)/);
+    await expect(ask({ questions: [name], remove_questions: ["name"] })).rejects.toThrow(/This would drop “Email”/);
+    // Naming one that stays, or sending no questions at all, would be a removal that doesn't happen.
+    await expect(ask({ questions: [name, email], remove_questions: ["email"] })).rejects.toThrow(/remove_questions names email/);
+    await expect(ask({ name: "New name", remove_questions: ["email"] })).rejects.toThrow(/remove_questions names email/);
+    await expect(ask({ questions: [name], remove_questions: "email" })).rejects.toThrow("Invalid remove_questions.");
+    expect(await listProposals(ctx())).toEqual([]);
+    expect((await cardFor("update_form", { id, expected_version: 1, questions: [email, name] })).notes).toEqual(["Only what is listed changes: everything else stays as it is."]);
+    const removal = await cardFor("update_form", { id, expected_version: 1, questions: [name], remove_questions: ["email"] });
+    expect(removal.notes).toContain("Removes 1 question: “Email”.");
+    expect(await decideProposal(ctx(), removal.id, "confirm", removal.seen)).toMatchObject({ ok: true });
+    expect(JSON.parse((db.prepare("select questions from custom_forms where id = ?").get(id) as { questions: string }).questions)).toEqual([name]);
   });
 
   it("a confirmation email is promised only to the people the form can write to", async () => {

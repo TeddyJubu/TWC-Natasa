@@ -171,12 +171,16 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
   const openInComposer = async (proposal: Proposal) => {
     const composer = proposal.composer;
     if (!composer) return;
-    putReplyDraft(composer.id, composer.text);
     setBusyId(proposal.id);
-    await fetch("/api/eve-proposals", {
+    const response = await fetch("/api/eve-proposals", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: proposal.id, decision: "cancel" }),
     }).catch(() => null);
     setBusyId(null);
+    if (!response?.ok) {
+      setNotice({ text: "The reply couldn’t be moved to Mail, because its card here wasn’t cancelled. Try again.", error: true });
+      return;
+    }
+    putReplyDraft(composer.id, composer.text);
     await refresh();
     window.location.assign(`/admin/mail?message=${encodeURIComponent(composer.id)}`);
   };

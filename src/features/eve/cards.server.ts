@@ -14,10 +14,10 @@ import * as admin from "@/features/admin/admin.server";
 import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { accountFor } from "@/features/members/claim";
 import * as cal from "@/features/cal/cal.server";
-import { formatRange } from "@/features/cal/time";
+import { formatDay, formatRange, formatTime, zoneLabel } from "@/features/cal/time";
 import { checkEvent, checkRsvp, EVENT_ACCESS_LABEL, RSVP_PLACE_NAME, type CheckResult, type EventAccess, type EventMode, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
-import { saveAdminForm } from "@/features/forms/forms.server";
+import { saveAdminForm, scheduleTime } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
 
 /** One value on a card. `before` is what is stored now; without it the value is new. */
@@ -193,6 +193,12 @@ function wholeForm(db: DB, id: unknown): WholeForm {
   if (!row) throw missing("form");
   return row;
 }
+/** A form's opening or closing time on New York's clock, where the club is: "Sun, Mar 14, 2027 · 7:00 PM EDT (New York time)". */
+const scheduled = (iso: string | null) => {
+  if (!iso) return "No set time";
+  const at = { iso, timeZone: "America/New_York", locale: "en-US" };
+  return `${formatDay(at)} · ${formatTime(at)} ${zoneLabel(at)} (New York time)`;
+};
 /** A form's settings as a card shows them, by the input key that sets each. */
 const FORM_ROWS: { key: (typeof FORM_FIELDS)[number]; label: string; value: (f: WholeForm) => string }[] = [
   { key: "name", label: "Name", value: (f) => f.name },
@@ -201,8 +207,8 @@ const FORM_ROWS: { key: (typeof FORM_FIELDS)[number]; label: string; value: (f: 
   { key: "thanks", label: "Thank-you words", value: (f) => f.thanks || "None" },
   { key: "closed_message", label: "Closed message", value: (f) => f.closed_message || "The default words" },
   { key: "one_per_email", label: "One answer per email", value: (f) => yesNo(f.one_per_email === 1) },
-  { key: "opens_at", label: "Opens", value: (f) => f.opens_at ?? "No set time" },
-  { key: "closes_at", label: "Closes", value: (f) => f.closes_at ?? "No set time" },
+  { key: "opens_at", label: "Opens", value: (f) => scheduled(f.opens_at) },
+  { key: "closes_at", label: "Closes", value: (f) => scheduled(f.closes_at) },
   { key: "max_responses", label: "Answer limit", value: (f) => (f.max_responses === null ? "No limit" : String(f.max_responses)) },
   { key: "confirm", label: "Emails a confirmation", value: (f) => yesNo(f.confirm === 1) },
 ];
@@ -224,7 +230,44 @@ const confirmation = (questions: Question[]) => {
   };
 };
 const formLabel = (f: Form) => `Form: ${f.name} (/f/${f.slug}), ${plural(f.answers, "answer")}`;
+/**
+ * `questions` replaces the whole list, so one left out would go without a word: every question that goes is named in
+ * `remove_questions`, and nothing else is. Read against the stored form once the save has accepted its version.
+ */
+function removedOnPurpose(was: Question[], now: Question[], named: unknown): Question[] {
+  const kept = new Set(now.map((q) => q.key));
+  const gone = was.filter((q) => !kept.has(q.key));
+  const removing = named === undefined ? [] : named;
+  if (!Array.isArray(removing) || !removing.every((key) => typeof key === "string")) throw bad("remove_questions");
+  const unnamed = gone.filter((q) => !removing.includes(q.key));
+  if (unnamed.length > 0) throw new AccessError(`This would drop ${unnamed.map((q) => `“${q.label}” (key ${q.key})`).join(", ")}. Send every question that stays, as get_form gives it, and name in remove_questions only the keys the admin asked to remove.`, 400);
+  const staying = removing.filter((key) => !gone.some((q) => q.key === key));
+  if (staying.length > 0) throw new AccessError(`remove_questions names ${staying.join(", ")}, which this change doesn’t remove. Send questions without it, or leave it out of remove_questions.`, 400);
+  return gone;
+}
 const formAbout = (f: { name: string; slug: string }) => `Form: ${f.name} (/f/${f.slug})`;
+/** A new form's card: everything it will be. `notes` says what its maker should know besides. */
+function newFormCard(i: In, notes: string[] = []): EveCard {
+  const questions = checkQuestions(i.questions);
+  const said = (label: string, value: unknown): CardRow[] => (text(value) ? [{ label, after: text(value) }] : []);
+  const limit = i.max_responses === undefined || i.max_responses === null || i.max_responses === "" ? "No limit" : String(i.max_responses);
+  const confirm = i.confirm === true ? confirmation(questions) : null;
+  return card(null, [
+    { label: "Name", after: text(i.name) },
+    { label: "Web address", after: `/f/${text(i.slug)}` },
+    // As the operation makes it: closed, unless it is sent open.
+    { label: "Open", after: yesNo(i.open === true) },
+    { label: "One answer per email", after: yesNo(i.one_per_email === true) },
+    { label: "Opens", after: scheduled(scheduleTime(i.opens_at, "opening time")) },
+    { label: "Closes", after: scheduled(scheduleTime(i.closes_at, "closing time")) },
+    { label: "Answer limit", after: limit },
+    ...said("Intro", i.intro), ...said("Thank-you words", i.thanks), ...said("Closed message", i.closed_message),
+    ...questions.flatMap((q: Question, n: number): CardRow[] => [
+      { label: `Question ${n + 1}`, after: questionLine(q) },
+      ...(q.help ? [{ label: `Question ${n + 1}, help`, after: q.help }] : []),
+    ]),
+  ], { emails: confirm?.emails ?? null, notes: [confirm?.note, ...notes], about: `Form: ${text(i.name)} (/f/${text(i.slug)})` });
+}
 /** Open or closed, and the closed words as setFormOpen and setMembershipFormOpen keep them: empty on opening keeps the last. */
 function openRows(input: In, before: { open: boolean; message: string }): CardRow[] {
   if (input.open !== true && input.open !== false) throw bad("open");
@@ -625,30 +668,10 @@ export const CARDS = {
   save_form: {
     rehearse: true,
     keys: ["name", "slug", "intro", "thanks", "closed_message", "open", "one_per_email", "opens_at", "closes_at", "max_responses", "confirm", "questions"],
-    describe: (_c, i) => {
-      const questions = checkQuestions(i.questions);
-      const said = (label: string, value: unknown): CardRow[] => (text(value) ? [{ label, after: text(value) }] : []);
-      const limit = i.max_responses === undefined || i.max_responses === null || i.max_responses === "" ? "No limit" : String(i.max_responses);
-      const confirm = i.confirm === true ? confirmation(questions) : null;
-      return card(null, [
-        { label: "Name", after: text(i.name) },
-        { label: "Web address", after: `/f/${text(i.slug)}` },
-        // As saveAdminForm reads it: a form is open unless it is sent closed.
-        { label: "Open", after: yesNo(i.open === undefined ? true : i.open === true) },
-        { label: "One answer per email", after: yesNo(i.one_per_email === true) },
-        { label: "Opens", after: text(i.opens_at) || "No set time" },
-        { label: "Closes", after: text(i.closes_at) || "No set time" },
-        { label: "Answer limit", after: limit },
-        ...said("Intro", i.intro), ...said("Thank-you words", i.thanks), ...said("Closed message", i.closed_message),
-        ...questions.flatMap((q: Question, n: number): CardRow[] => [
-          { label: `Question ${n + 1}`, after: questionLine(q) },
-          ...(q.help ? [{ label: `Question ${n + 1}, help`, after: q.help }] : []),
-        ]),
-      ], { emails: confirm?.emails ?? null, notes: [confirm?.note], about: `Form: ${text(i.name)} (/f/${text(i.slug)})` });
-    },
+    describe: (_c, i) => newFormCard(i),
   },
   update_form: {
-    keys: ["id", "expected_version", ...FORM_FIELDS],
+    keys: ["id", "expected_version", ...FORM_FIELDS, "remove_questions"],
     check: existingFormOnly,
     describe: (c, i) => {
       const before = wholeForm(c.db, i.id);
@@ -660,6 +683,7 @@ export const CARDS = {
       }, "rollback");
       const was = JSON.parse(before.questions) as Question[];
       const now = JSON.parse(after.questions) as Question[];
+      const removed = removedOnPurpose(was, now, i.remove_questions);
       const confirm = after.confirm === 1 && (i.confirm !== undefined || i.questions !== undefined) ? confirmation(now) : null;
       return card(formLabel(before), [
         ...FORM_ROWS.filter((r) => i[r.key] !== undefined).map((r) => row(r.label, r.value(before), r.value(after))),
@@ -673,10 +697,10 @@ export const CARDS = {
         notes: [
           ONLY_LISTED,
           after.slug !== before.slug && `Its old web address, /f/${before.slug}, forwards to the new one.`,
+          removed.length > 0 && `Removes ${plural(removed.length, "question")}: ${removed.map((q) => `“${q.label}”`).join(", ")}.`,
           ...(i.questions === undefined || before.answers === 0 ? [] : (() => {
             // Answers are stored by question key and choice value: one that no longer exists leaves its answers unlabelled.
-            const keys = new Set(now.map((q) => q.key));
-            const gone = was.filter((q) => !keys.has(q.key)).map((q) => `“${q.label}” (key ${q.key})`);
+            const gone = removed.map((q) => `“${q.label}” (key ${q.key})`);
             const values = new Map(now.map((q) => [q.key, new Set(choicesOf(q).map((choice) => choice.value))]));
             const lost = was.flatMap((q) => (values.has(q.key) ? choicesOf(q).filter((choice) => !values.get(q.key)!.has(choice.value)).map((choice) => `“${choice.label}” [${choice.value}] of “${q.label}”`) : []));
             return [
@@ -762,5 +786,5 @@ export const CARDS = {
 } satisfies Record<string, CardSpec>;
 
 /** The card helpers the area modules (ops/*.server.ts) build their own cards with, so every card reads the same way. */
-export { card, missing, idOf, text, yesNo, plural, day, who, NO_EMAIL, memberRow, applicationRow, memberLabel, applicationLabel };
+export { card, newFormCard, missing, idOf, text, yesNo, plural, day, who, NO_EMAIL, memberRow, applicationRow, memberLabel, applicationLabel };
 export type { In, Member, Application };

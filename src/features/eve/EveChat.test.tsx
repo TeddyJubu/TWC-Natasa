@@ -142,6 +142,25 @@ describe("Open in composer", () => {
       sessionStorage.clear();
     }
   });
+
+  it("stays in the chat when the card couldn't be cancelled, so the reply can't be sent twice", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign, hash: "" });
+    sessionStorage.clear();
+    const REPLY = { ...PROPOSAL, id: "p-reply", label: "Reply to a Gmail message", composer: { id: "m1", text: "A long reply to edit" } };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
+      (url === "/api/eve-proposals" && init?.method !== "POST" ? Response.json({ proposals: [REPLY] }) : new Response("{}", { status: 503 }))));
+    try {
+      renderWithQueries(<EveChat onClose={() => {}} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open in composer" }));
+      await screen.findByText(/wasn’t cancelled/);
+      expect(assign).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem("twc-mail-reply-draft:m1")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      sessionStorage.clear();
+    }
+  });
 });
 
 describe("the message field", () => {

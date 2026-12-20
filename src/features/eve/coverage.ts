@@ -7,7 +7,7 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   "features/members/members.server.ts#uploadImageRequest": "An event cover or a member's photo is a file upload from the admin's own device; Eve has no file to send.",
   "features/admin/member-photo.server.ts#setMemberPhoto": "Stores the member's photo uploaded through uploadImageRequest; Eve has no file to send, and takes one away with remove_member_photo.",
   // Downloads: the same rows reach Eve through the list reads.
-  "features/forms/forms.server.ts#formResponsesCsv": "A CSV download for the admin's device; Eve reads the same answers through list_forms.",
+  "features/forms/forms.server.ts#formResponsesCsv": "A CSV download for the admin's device; Eve reads the same answers, every one of them, a page at a time through list_form_responses.",
   // Previews the pages show before a save: Eve's confirm card is that preview, read again at Confirm.
   "features/cal/cal.server.ts#changePreview": "The event page's preview of whom a change emails; update_event's confirm card reads the same guests itself.",
   "features/cal/cal.server.ts#cancelPreview": "The event page's preview of whom a cancel emails; cancel_event's confirm card reads the same guests itself.",

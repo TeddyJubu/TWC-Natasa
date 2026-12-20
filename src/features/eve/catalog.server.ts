@@ -5,6 +5,7 @@ import * as admin from "@/features/admin/admin.server";
 import * as cal from "@/features/cal/cal.server";
 import { feed, deletePost, deleteReply } from "@/features/feed/feed.server";
 import { adminFormCopy, saveFormCopy } from "@/features/form-copy/copy.server";
+import { COPY_FIELDS, type CopyForm } from "@/features/form-copy/manifest";
 import { adminFormsState, setMembershipFormOpen } from "@/features/forms-state/forms-state.server";
 import { adminFormResponses, deleteAdminForm, saveAdminForm, setFormOpen } from "@/features/forms/forms.server";
 import { adminReviews, markReviewDone, mintReviewLink, reviewLinkStates, revokeReviewLink } from "@/features/member-links/member-links.server";
@@ -30,10 +31,11 @@ import { entitlementsOf } from "@/server/entitlements";
 import { memberSlug } from "@/features/members/map";
 import { isObject, str } from "@/server/validate";
 import { appointmentCard, cancelCard, changeCard, CARDS, type CardSpec } from "./cards.server";
-import { read, write, type EveOperation, type Outcome } from "./define.server";
+import { read, readWhole, write, type EveOperation, type Outcome } from "./define.server";
 import { AUTOMATION_OPS } from "./ops/automations.server";
 import { COMMUNITY_OPS } from "./ops/community.server";
 import { EVENT_OPS } from "./ops/events.server";
+import { FORM_OPS } from "./ops/forms.server";
 import { MAIL_OPS } from "./ops/mail.server";
 import { MEMBER_OPS } from "./ops/members.server";
 import { PAYMENT_OPS } from "./ops/payments.server";
@@ -60,6 +62,7 @@ const BUSINESS = `business?: string`;
 const LOGGED = `kind: "headshot_invite" | "headshot_booked" | "headshot_done" | "email_sent" | "call" | "meeting" | "other", actionDate: "YYYY-MM-DD", note?: string`;
 const EVENT_FIELDS = `title, slug, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, mode: "in_person" | "online" | "hybrid" (how people come: say it whenever the place changes), location: the address, shown to everyone (none for online; never a link), joinDetails: the call's link or dial-in (online or hybrid; send mode with it, or it is dropped; only members, admins and guests who answer get it), capacity: number|null, visibility: "draft" | "link" | "members" | "public", showAttendees: boolean, rsvp: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null }, access: null | { kind: "members" | "guests" | "ticketed", memberPrice: string|null, guestPrice: string|null, atDoor?: true } (Who it’s for; prices exactly as the admin words them, such as "$30"; a ticketed event needs one price or both; atDoor: true means paid in person at the door, so members and guests still RSVP here; ticketed without atDoor means "Tickets open soon" and nobody RSVPs; members-only and ticketed need the club's own calendar)`;
 const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, mode: "in_person" | "online" | "hybrid" (how people come: say it whenever the place changes), location: the address, shown to everyone (none for online; never a link), joinDetails: the call's link or dial-in (online or hybrid; send mode with it, or it is dropped; only members, admins and guests who answer get it), capacity: number|null, visibility: "draft" | "link" | "members" | "public", showAttendees: boolean, rsvp?: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null } (null or left out = on this site), access?: null | { kind: "members" | "guests" | "ticketed", memberPrice: string|null, guestPrice: string|null, atDoor?: true } (Who it’s for; prices exactly as the admin words them, such as "$30"; a ticketed event needs one price or both; atDoor: true means paid in person at the door, so members and guests still RSVP here; ticketed without atDoor means "Tickets open soon" and nobody RSVPs; members-only and ticketed need the club's own calendar) }`;
+const SCHEDULE = `opens_at and closes_at are "YYYY-MM-DDTHH:MM" on New York's clock, as the admin says them: never convert them`;
 const QUESTION = `{ key: lower_snake, type: ${QUESTION_TYPES.map((type) => `"${type}"`).join(" | ")}, label, required?, help?, choices?: [{ value: lower_snake, label }] (dropdown, radio and checkboxes need choices) }`;
 
 /** The plans as /membership states them (plans.ts): prices, what each tier includes, and its counted allowances. */
@@ -242,9 +245,12 @@ const OPERATIONS: Record<string, EveOperation> = {
   set_headshot_request: write("events", "Confirm or decline a headshot request", `{ id, status: "confirmed" | "declined" }`, (c, i) => admin.setBookingStatus(c, i)),
 
   // Forms
-  list_forms: read("forms", "List custom forms with their answers", "{}", (c) => adminFormResponses(c)),
-  // A form's definition without its answers: what update_form needs, however many answers the form has.
-  get_form: read("forms", "Get one custom form's settings, questions and version", "{ id }", (c, i) => {
+  // Counts only: a busy form's answers are list_form_responses', its words and questions get_form's.
+  list_forms: read("forms", "List custom forms with their settings and how many answers each has", "{}", (c) =>
+    adminFormResponses(c).map(({ responses: _answers, questions, intro: _intro, thanks: _thanks, ...form }) => ({ ...form, questionCount: questions.length }))),
+  // A form's definition without its answers: what update_form needs, however many answers the form has, and whole, since
+  // the questions it sends replace the list.
+  get_form: readWhole("forms", "Get one custom form's settings, every question and version", "{ id } (opens_at and closes_at are in UTC)", (c, i) => {
     const id = isObject(i) ? i.id : undefined;
     const form = adminFormResponses(c).find((f) => f.id === id);
     if (!form) throw new AccessError("That form wasn’t found.", 404);
@@ -252,13 +258,18 @@ const OPERATIONS: Record<string, EveOperation> = {
     return definition;
   }),
   list_membership_form_state: read("forms", "Show whether Join and Review are open", "{}", (c) => adminFormsState(c)),
-  get_form_wording: read("forms", "Read a built-in form's wording", `{ form: "application" | "review" | "contact" | "partnership" }`, (c, i) => adminFormCopy(c, i)),
+  // Every text the page's Wording editor shows: `default` is save_form_wording's key, `current` what the page says now.
+  get_form_wording: readWhole("forms", "Read every editable text of a built-in form", `{ form: "application" | "review" | "contact" | "partnership" }`, (c, i) => {
+    const changed = adminFormCopy(c, i);
+    return COPY_FIELDS[(isObject(i) ? i.form : i) as CopyForm].map((f) => ({ group: f.group, default: f.text, current: changed[f.text] ?? f.text }));
+  }),
   // Two operations for the same reason: save_form never takes an id (a new form's missing fields take defaults), and
   // update_form is saveAdminForm's patch on a version: a field left out stays as stored, so a rename can't reopen a
-  // closed form or clear its schedule (audit A-03). Opening and closing stay with set_form_open.
-  save_form: write("forms", "Create a custom form", `{ name, slug, intro?, thanks?, closed_message?, open?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions: [${QUESTION}] } (new forms only: update_form changes an existing one; set_form_open opens or closes one)`,
-    (c, i) => { newFormOnly(i); return saveAdminForm(c, isObject(i) ? { ...i, id: undefined } : i); }, { check: newFormOnly }),
-  update_form: write("forms", "Change a custom form", `{ id, expected_version, name?, slug?, intro?, thanks?, closed_message?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions?: [${QUESTION}] } (expected_version: the form's version as get_form gave it; send only the fields that change, a field left out stays as it is; questions, when sent, replace the whole list, so send every question that should remain with its key and its choices' values unchanged (answers are stored under them); null clears opens_at, closes_at or max_responses; set_form_open opens or closes it)`,
+  // closed form or clear its schedule (audit A-03). Opening and closing stay with set_form_open. A new form is closed
+  // unless it is sent open, as the page's New form makes it, and its card says which.
+  save_form: write("forms", "Create a custom form", `{ name, slug, intro?, thanks?, closed_message?, open?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions: [${QUESTION}] } (it is made closed: send open: true only when the admin asked for it open; ${SCHEDULE}; new forms only: update_form changes an existing one; set_form_open opens or closes one)`,
+    (c, i) => { newFormOnly(i); return saveAdminForm(c, isObject(i) ? { ...i, id: undefined, open: i.open === undefined ? false : i.open } : i); }, { check: newFormOnly }),
+  update_form: write("forms", "Change a custom form", `{ id, expected_version, name?, slug?, intro?, thanks?, closed_message?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions?: [${QUESTION}], remove_questions?: [key] } (expected_version: the form's version as get_form gave it; send only the fields that change, a field left out stays as it is; questions, when sent, replace the whole list, so send every question that should remain with its key and its choices' values unchanged (answers are stored under them), and a question left out is refused unless remove_questions names its key, which is only for one the admin asked to remove; ${SCHEDULE}; null clears opens_at, closes_at or max_responses; set_form_open opens or closes it)`,
     (c, i) => saveAdminForm(c, i)),
   set_form_open: write("forms", "Open or close a custom form", `{ id, open: boolean, message? }`, (c, i) => setFormOpen(c, i),
     { undo: (c, i) => {
@@ -274,7 +285,7 @@ const OPERATIONS: Record<string, EveOperation> = {
     } }),
   delete_form: write("forms", "Delete a custom form and all its answers", `{ id }`, (c, i) => deleteAdminForm(c, i), { destructive: true }),
   set_membership_form_open: write("forms", "Open or close Join or Review", `{ kind: "application" | "review", open: boolean, message? }`, (c, i) => setMembershipFormOpen(c, i)),
-  save_form_wording: write("forms", "Change a built-in form's wording", `{ form, values: { "<default text>": "<new text>" } }`, (c, i) => saveFormCopy(c, i)),
+  save_form_wording: write("forms", "Change a built-in form's wording", `{ form, values: { "<default text>": "<new text>" } } (each key is a "default" from get_form_wording, word for word; "" puts the default back)`, (c, i) => saveFormCopy(c, i)),
 
   // Newsfeed
   read_feed: read("feed", "Read or search the members' newsfeed", `{ filter?: "all" | "hood" | "asks" | "gatherings", author?: the writer's name, words?: words in the post or its replies, from?: "YYYY-MM-DD", until?: "YYYY-MM-DD" (New York days, both included), cursor?: string|null } (these search the whole feed, while query searches only the page that came back; next is the cursor for older posts)`, (c, i) => feed(c, i, isObject(i) ? i : {})),
@@ -283,7 +294,7 @@ const OPERATIONS: Record<string, EveOperation> = {
 };
 
 /** Every area's operations, one name each: a name used twice fails when the module loads. */
-const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS];
+const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS];
 const ALL: [string, EveOperation][] = AREAS.flatMap((area) => Object.entries(area));
 for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1) throw new Error(`Eve's ${name} is defined twice.`);
 
