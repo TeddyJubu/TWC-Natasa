@@ -22,13 +22,15 @@ export type Draft = { draft: string; setDraft: (text: string) => void; clearDraf
 
 const size = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
 
-export function MailReader({ id, row, draftFor, onForward, onClose }: {
+export function MailReader({ id, row, draftFor, pendingDraft, onPendingDraft, onForward, onClose }: {
   id: string; row: MailSummary | undefined; draftFor: (key: string) => Draft;
+  pendingDraft?: { id: string; text: string } | null; onPendingDraft?: () => void;
   onForward: (subject: string, messages: Source[]) => void; onClose: () => void;
 }) {
   const qc = useQueryClient();
   const thread = useQuery(mailThreadQuery(id));
   const wasUnread = React.useRef(!!row?.unread);
+  const seeded = React.useRef(false);
   React.useEffect(() => {
     // Opening it marked it read in Gmail: the lists and counts are asked again so the row turns read.
     if (thread.data && wasUnread.current) {
@@ -36,6 +38,13 @@ export function MailReader({ id, row, draftFor, onForward, onClose }: {
       void qc.invalidateQueries({ queryKey: ["admin", "mail"], predicate: (q) => q.queryKey[2] !== "open" });
     }
   }, [thread.data, qc]);
+  React.useEffect(() => {
+    // A reply handed over from Eve's card fills this conversation's composer once its thread is known.
+    if (seeded.current || !thread.data || !pendingDraft || pendingDraft.id !== id) return;
+    seeded.current = true;
+    draftFor(thread.data.threadId).setDraft(pendingDraft.text);
+    onPendingDraft?.();
+  }, [thread.data, id, pendingDraft, draftFor, onPendingDraft]);
   if (thread.data === undefined) {
     return thread.isError
       ? <LoadError message={errorWords(thread.error)} onRetry={() => thread.refetch()} className="m-4" />

@@ -118,6 +118,32 @@ describe("opening Eve", () => {
   });
 });
 
+describe("Open in composer", () => {
+  it("hands a reply's text to the Mail page in this tab, cancels the card, and keeps the text out of the URL", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign, hash: "" });
+    sessionStorage.clear();
+    const REPLY = { ...PROPOSAL, id: "p-reply", label: "Reply to a Gmail message", composer: { id: "m1", text: "A long reply to edit" } };
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/eve-proposals" && (!init || init.method !== "POST")) return Response.json({ proposals: [REPLY] });
+      if (url === "/api/eve-proposals") { posts.push(JSON.parse(String(init?.body ?? "{}"))); return Response.json({ ok: false, label: REPLY.label }); }
+      return new Response("{}", { status: 503 });
+    }));
+    try {
+      renderWithQueries(<EveChat onClose={() => {}} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Open in composer" }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("/admin/mail?message=m1"));
+      expect(String(assign.mock.calls[0]![0])).not.toContain("A long reply");
+      expect(sessionStorage.getItem("twc-mail-reply-draft:m1")).toBe("A long reply to edit");
+      expect(posts).toContainEqual({ id: "p-reply", decision: "cancel" });
+    } finally {
+      vi.unstubAllGlobals();
+      sessionStorage.clear();
+    }
+  });
+});
+
 describe("the message field", () => {
   it("Enter sends, but not the Enter that confirms a typed candidate, which Safari reports as key code 229", async () => {
     const sent = serve({});

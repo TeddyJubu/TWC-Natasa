@@ -56,6 +56,15 @@ describe("Eve's confirm card", () => {
     expect(changesNothing({ ...same, problem: "gone" })).toBe(false);
   });
 
+  it("a reply's card offers to take its text into the Mail page's composer instead of confirming", () => {
+    const decide = vi.fn();
+    const open = vi.fn();
+    render(<ProposalCard proposal={{ ...proposal, composer: { id: "m1", text: "Hello" } }} busy={false} onDecide={decide} onOpenInComposer={open} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open in composer" }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
   it("a change that can't be shown says why and can only be cancelled", () => {
     const decide = vi.fn();
     render(<ProposalCard proposal={{ ...proposal, target: null, rows: [], emails: null, notes: [], problem: "That event wasn’t found." }} busy={false} onDecide={decide} />);

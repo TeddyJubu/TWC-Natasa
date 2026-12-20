@@ -14,6 +14,7 @@ import { useKeepPlace } from "./keep-place";
 import { CopyButton, Input, Loading } from "../../ui";
 import { ProposalCard, type Proposal } from "./ProposalCard";
 import { changeOf } from "./proposal-change";
+import { putReplyDraft } from "../mail/drafts";
 import "./eve.css";
 
 /** A passing line under the conversation; `url` is a one-time link, shown only here and only once. */
@@ -165,6 +166,21 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
     tell();
   };
 
+  // Take a reply's text over into the Mail page's own composer: the words stay in this tab (sessionStorage), never in
+  // the URL; the proposal is cancelled so it can't be confirmed later and send stale words.
+  const openInComposer = async (proposal: Proposal) => {
+    const composer = proposal.composer;
+    if (!composer) return;
+    putReplyDraft(composer.id, composer.text);
+    setBusyId(proposal.id);
+    await fetch("/api/eve-proposals", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: proposal.id, decision: "cancel" }),
+    }).catch(() => null);
+    setBusyId(null);
+    await refresh();
+    window.location.assign(`/admin/mail?message=${encodeURIComponent(composer.id)}`);
+  };
+
   // Undo prepares the change that puts it back, as a new card to confirm: the server reads it from what was there before.
   const undo = async (done: { id: string; label: string }) => {
     setUndos((list) => list.filter((u) => u.id !== done.id));
@@ -183,7 +199,7 @@ function Conversation({ open, onClose }: { open: boolean; onClose: () => void })
     <ChatView
       messages={messages} isRunning={isRunning} threadError={threadError} proposals={proposals} busyId={busyId} notice={notice} undos={undos}
       draft={draft} setDraft={setDraft} onSend={send} onStop={() => cancelMessage()} onClose={onClose}
-      onDecide={(proposal, decision) => void decide(proposal, decision)} onUndo={(done) => void undo(done)} logRef={log} inputRef={input}
+      onDecide={(proposal, decision) => void decide(proposal, decision)} onOpenInComposer={(proposal) => void openInComposer(proposal)} onUndo={(done) => void undo(done)} logRef={log} inputRef={input}
     />
   );
 }
@@ -192,13 +208,13 @@ export type ChatViewProps = {
   messages: Message[]; isRunning: boolean; threadError?: { message: string } | null; proposals: Proposal[]; busyId: string | null;
   notice: ChatNotice | null; undos: ChatUndo[]; draft: string; setDraft: (draft: string) => void;
   onSend: (text: string) => void; onStop: () => void; onClose: () => void;
-  onDecide: (proposal: Proposal, decision: "confirm" | "cancel") => void; onUndo: (done: ChatUndo) => void;
+  onDecide: (proposal: Proposal, decision: "confirm" | "cancel") => void; onOpenInComposer?: (proposal: Proposal) => void; onUndo: (done: ChatUndo) => void;
   logRef?: React.Ref<HTMLDivElement>; inputRef?: React.Ref<HTMLTextAreaElement>;
 };
 
 /** The chat as drawn: its head, the conversation with Eve's cards and notices, and the message field. No reads, no writes. */
 export function ChatView({
-  messages, isRunning, threadError, proposals, busyId, notice, undos, draft, setDraft, onSend, onStop, onClose, onDecide, onUndo, logRef, inputRef,
+  messages, isRunning, threadError, proposals, busyId, notice, undos, draft, setDraft, onSend, onStop, onClose, onDecide, onOpenInComposer, onUndo, logRef, inputRef,
 }: ChatViewProps) {
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
   const last = visible[visible.length - 1];
@@ -236,7 +252,8 @@ export function ChatView({
         })}
         {isRunning && <Loading>Eve is working…</Loading>}
         {proposals.map((proposal) => (
-          <ProposalCard key={proposal.id} proposal={proposal} busy={busyId === proposal.id} onDecide={(decision) => onDecide(proposal, decision)} />
+          <ProposalCard key={proposal.id} proposal={proposal} busy={busyId === proposal.id} onDecide={(decision) => onDecide(proposal, decision)}
+            onOpenInComposer={onOpenInComposer && (() => onOpenInComposer(proposal))} />
         ))}
         {notice && (
           <div role={notice.error ? "alert" : "status"} tabIndex={-1} data-focus="notice" className={notice.error ? "eve-warn" : "eve-notice"}>

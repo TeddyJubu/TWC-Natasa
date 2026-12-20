@@ -11,9 +11,13 @@ export type Proposal = {
   problem?: string;
   /** Set by the server only when confirming would change nothing. */
   nothing?: true;
+  /** A reply's text the admin may take over into the Mail page's own composer to edit there, instead of confirming. */
+  composer?: { id: string; text: string };
 };
 
-export function ProposalCard({ proposal, busy, onDecide }: { proposal: Proposal; busy: boolean; onDecide: (decision: "confirm" | "cancel") => void }) {
+export function ProposalCard({ proposal, busy, onDecide, onOpenInComposer }: {
+  proposal: Proposal; busy: boolean; onDecide: (decision: "confirm" | "cancel") => void; onOpenInComposer?: () => void;
+}) {
   const idle = changesNothing(proposal);
   return (
     <section aria-label={`Confirm: ${proposal.label}`} tabIndex={-1} data-focus={`card-${proposal.id}`} className="eve-card">
@@ -40,6 +44,9 @@ export function ProposalCard({ proposal, busy, onDecide }: { proposal: Proposal;
       <div className="flex justify-end gap-2">
         {idle ? <Button variant="outline" size="sm" disabled={busy} onClick={() => onDecide("cancel")}>Dismiss</Button> : (
           <>
+            {proposal.composer && onOpenInComposer && (
+              <Button variant="outline" size="sm" disabled={busy || !!proposal.problem} onClick={onOpenInComposer}>Open in composer</Button>
+            )}
             <Button variant="outline" size="sm" disabled={busy} onClick={() => onDecide("cancel")}>Cancel</Button>
             <Button variant={proposal.destructive ? "destructive" : "default"} size="sm" disabled={busy || !!proposal.problem} onClick={() => onDecide("confirm")}>Confirm</Button>
           </>
