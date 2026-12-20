@@ -39,6 +39,8 @@ export const PUBLIC_FNS = new Set([
   // A member's invited guest (SYE-70) has no PIN: her emailed link is the credential.
   "src/features/guest-invites/fns.ts--openGuestInviteFn",
   "src/features/guest-invites/fns.ts--acceptGuestInviteFn",
+  // The home page's North Brooklyn member number: one count, nothing about any member.
+  "src/features/member-count/fns.ts--openMemberCountFn",
 ]);
 const fnName = (entry: string) => entry.slice(entry.indexOf("--") + 2);
 const OPEN_FNS = new Set([...PUBLIC_FNS].map((e) => `/_serverFn/open-${fnName(e)}`));

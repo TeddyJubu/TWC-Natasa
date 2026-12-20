@@ -8,6 +8,7 @@
 // a signed-out visitor gets "Log in for more" instead. "Founding member" is the flag an admin set, never assumed.
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { memberCountQuery } from "@/features/member-count/queries";
 import { viewerQuery } from "@/features/members/queries";
 import { rosterQuery, type RosterMember } from "@/features/roster/queries";
 import { JoinButton } from "@/app/layout/twc";
@@ -25,11 +26,12 @@ const JOIN_AREA: Record<Con["short"], string> = { NB: "north-brooklyn", WQ: "que
 export function Bands({ cardHeading = "h3" }: { cardHeading?: "h2" | "h3" }) {
   const roster = useQuery(rosterQuery).data;
   const signedOut = useQuery(viewerQuery).data?.signedIn === false;
+  const count = useQuery(memberCountQuery).data ?? null;
   const focus = useBandFocus();
   return (
     <div className="twc-cbands">
       {CONSTELLATIONS.map((c, i) => (
-        <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]} focus={focus} signedOut={signedOut}
+        <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]} focus={focus} signedOut={signedOut} count={c.open ? count : null}
           members={(roster?.members ?? []).filter((m) => m.constellation === c.short && !m.founder)} />
       ))}
     </div>
@@ -120,7 +122,7 @@ function useBandFocus() {
 
 /** One constellation (canvas bands()): a native <details> folder whose sheet holds the words, the star chart and the
  *  sliding profile cards; a member's spark and card light up together (data-m), and a spark shows her card. */
-function Band({ c, no, lead, members, H, focus, signedOut }: { c: Con; no: number; H: "h2" | "h3"; lead?: string; members: RosterMember[]; focus: ReturnType<typeof useBandFocus>; signedOut: boolean }) {
+function Band({ c, no, lead, members, H, focus, signedOut, count }: { count: number | null; c: Con; no: number; H: "h2" | "h3"; lead?: string; members: RosterMember[]; focus: ReturnType<typeof useBandFocus>; signedOut: boolean }) {
   const [hl, setHl] = useState<string | null>(null);
   const slider = useRef<HTMLDivElement>(null);
   const ids = members.map((_, i) => `${c.short.toLowerCase()}-${String(i + 1).padStart(2, "0")}`);
@@ -136,13 +138,26 @@ function Band({ c, no, lead, members, H, focus, signedOut }: { c: Con; no: numbe
   };
   const by = lead ?? c.led; // "" (a lead who hasn't agreed to be named) draws no line
   const seats = c.live ? 0 : c.seat?.open ?? 0;
+  const status = count ? `${c.status} · ${count} members` : c.status;
   const cards = members.length ? members.length + 1 : seats; // her members and "More members", or the open seats
+  if (!c.open) {
+    // Frozen for now: the band names the group and says "Coming soon", but nothing opens, joins or links from it.
+    return (
+      <details className={`twc-cband twc-cband--frozen ${c.field}`}>
+        <summary onClick={(e) => e.preventDefault()} aria-disabled="true">
+          <span className="twc-cband__no" aria-hidden="true">Nº{no}<b>{c.star}</b></span>
+          <span className="twc-cband__name">{c.full}</span>
+          <span className="twc-cband__st">{c.status}</span>
+        </summary>
+      </details>
+    );
+  }
   return (
     <details className={`twc-cband ${c.field}`} onToggle={(e) => focus.onToggle(e.currentTarget)}>
       <summary onClick={focus.onTab}>
         <span className="twc-cband__no" aria-hidden="true">Nº{no}<b>{c.star}</b></span>
         <span className="twc-cband__name">{c.full}</span>
-        <span className="twc-cband__st">{c.status}<DisclosureMark look="plus" className="twc-cband__cue" /></span>
+        <span className="twc-cband__st">{status}<DisclosureMark look="plus" className="twc-cband__cue" /></span>
       </summary>
       <div className="twc-cband__more" onMouseOver={(e) => setHl((e.target as Element).closest<HTMLElement>("[data-m]")?.dataset.m ?? null)} onMouseLeave={() => setHl(null)}>
         <div>
@@ -181,7 +196,7 @@ function Band({ c, no, lead, members, H, focus, signedOut }: { c: Con; no: numbe
           ))}
         </ProfileSlider>}
         <div className="twc-cband__facts">
-          <p className="twc-meta">Status<br />{c.status}</p>
+          <p className="twc-meta">Status<br />{status}</p>
           {by && <p className="twc-meta">Led by<br />{by}</p>}
           <p className="twc-cband__key">
             <span><b aria-hidden>★</b> Neighborhood</span> <span><b aria-hidden>✦</b> Member</span>{!c.live && <> <span><b aria-hidden>☆</b> Open seat</span></>}
