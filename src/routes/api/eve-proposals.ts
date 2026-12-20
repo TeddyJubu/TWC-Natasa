@@ -13,12 +13,13 @@ export const Route = createFileRoute("/api/eve-proposals")({
         return respond(async () => ({ proposals: await listProposals(c), undos: listUndos(c), downloads: listDownloads(c) }));
       },
       POST: async ({ request }: { request: Request }) => {
-        const [{ getDb }, { actorFrom }, { decideProposal }, { dismissDownload }, { checkSize, respond }] = await Promise.all([
+        const [{ getDb }, { actorFrom }, { decideProposal }, { dismissDownload }, { checkSize, respond }, { DECISION_BYTES }] = await Promise.all([
           import("@/server/db"), import("@/server/context.server"), import("@/features/eve/eve.server"), import("@/features/eve/ops/downloads.server"), import("@/server/request"),
+          import("@/features/eve/limits"),
         ]);
         const c = { db: getDb(), actor: await actorFrom(request.headers) };
         return respond(async () => {
-          checkSize(request, 512);
+          checkSize(request, DECISION_BYTES);
           const body = await request.json().catch(() => null) as { id?: unknown; decision?: unknown; seen?: unknown } | null;
           if (body?.decision === "dismiss_download") return dismissDownload(c, body.id);
           return decideProposal(c, body?.id, body?.decision, body?.seen);

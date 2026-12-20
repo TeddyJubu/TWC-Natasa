@@ -1,7 +1,7 @@
 // Pictures attached in Eve's chat: staged through the app's own upload routes under an opaque id tied to the admin who
 // attached them, kept for an hour, limited per admin, served only to that admin, and described to the model by id and
 // facts alone (never a file's bytes or address).
-import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,6 +52,20 @@ beforeEach(() => {
 afterEach(() => { resetUploads(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("attaching a picture", () => {
+  it("removes a picture staged before a restart once it is as old as an upload may be, and keeps a fresh one", () => {
+    const eve = join(dir, "uploads", "eve");
+    mkdirSync(eve, { recursive: true });
+    const old = join(eve, `${"a".repeat(32)}.png`);
+    const fresh = join(eve, `${"b".repeat(32)}.png`);
+    for (const file of [old, fresh]) writeFileSync(file, TINY.png);
+    const then = (Date.now() - UPLOAD_MS - 60_000) / 1000;
+    utimesSync(old, then, then);
+    listUploads(as(ADMIN));
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+  });
+
+
   it("stages a member photo through /api/images with its checks and returns only its opaque id and facts", async () => {
     const { status, body } = await upload(ADMIN, { kind: "member-photo", eve: "1", file: new Blob([TINY.png], { type: "image/png" }) });
     expect(status).toBe(200);

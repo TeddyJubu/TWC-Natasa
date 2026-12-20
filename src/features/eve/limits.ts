@@ -6,3 +6,5 @@ export const MESSAGE_TOO_LONG = `That message is over ${MAX_MESSAGE_BYTES / 1024
 
 /** At most 50 records in one batch card: long enough for a whole inbox list, short enough to read and confirm once. */
 export const BATCH_MAX = 50;
+/** A decision's body: its id and answer, and the card's `seen`, which for a batch carries one 32-character digest per record. */
+export const DECISION_BYTES = 512 + 33 * BATCH_MAX;

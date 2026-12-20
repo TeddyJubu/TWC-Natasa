@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { AccessError } from "@/server/guard";
-import { BATCH_MAX } from "./limits";
+import { BATCH_MAX, DECISION_BYTES } from "./limits";
 import { card } from "./cards.server";
 import { batchOperation, BATCH_OPERATION } from "./batch.server";
 import { EVE_OPERATIONS } from "./catalog.server";
@@ -41,6 +41,13 @@ beforeEach(() => {
   db.prepare("update profiles set full_name = 'Pia Pending', status = 'approved', neighborhood = null where id = ?").run(PIA);
 });
 afterEach(() => { vi.unstubAllEnvs(); });
+
+it("a Confirm of the largest batch fits the decision route's body limit", () => {
+  // The chat sends back the card's seen value: "batch:" + its digest + one 32-character digest per record.
+  const seen = `batch:${"f".repeat(32)}:${Array.from({ length: BATCH_MAX }, () => "e".repeat(32)).join(",")}`;
+  const body = JSON.stringify({ id: "00000000-0000-4000-8000-000000000000", decision: "confirm", seen });
+  expect(new TextEncoder().encode(body).length).toBeLessThanOrEqual(DECISION_BYTES);
+});
 
 describe("a batch confirm card", () => {
   it("lists every record by name with its own before and after, and confirms them together", async () => {

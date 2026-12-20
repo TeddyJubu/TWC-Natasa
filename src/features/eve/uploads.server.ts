@@ -3,7 +3,7 @@
 // opaque id tied to that admin for 60 minutes. The model sees only the id, kind, byte size and pixel dimensions; the
 // files' bytes and addresses never go to it.
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Ctx } from "@/server/context.server";
 import { dataDir } from "@/server/db";
@@ -52,6 +52,14 @@ function sweep(now = Date.now()): void {
     if (now - upload.createdAt <= UPLOAD_MS) continue;
     records.delete(id);
     if (!upload.coverUrl) rmSync(fileOf(upload), { force: true });
+  }
+  // A picture staged before a restart has no record left: its file goes once it is as old as an upload may be.
+  let names: string[] = [];
+  try { names = readdirSync(dir()); } catch { return; }
+  for (const name of names) {
+    const file = join(dir(), name);
+    if (records.has(name.split(".")[0]!)) continue;
+    try { if (now - statSync(file).mtimeMs > UPLOAD_MS) rmSync(file, { force: true }); } catch { /* gone already */ }
   }
 }
 
