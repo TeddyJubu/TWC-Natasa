@@ -17,7 +17,7 @@ function save(blob: Blob, name: string): void {
 }
 
 /** Fetches and saves the file exactly as its page's Download does. */
-export async function fetchDownload(request: DownloadRequest, name: string): Promise<void> {
+async function fetchDownload(request: DownloadRequest, name: string): Promise<void> {
   switch (request.kind) {
     case "applications":
     case "members":
