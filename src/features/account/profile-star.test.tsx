@@ -32,7 +32,7 @@ vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), 
 
 import { PointPanel } from "./PointPanel";
 import { ProfileStar } from "./ProfileStar";
-import { TIPS, armAngle, dotSize, glowOf, lightAt, threshold, turnTo, type Glow } from "./star-light";
+import { TIPS, armAngle, dotSize, glowOf, lightOf, threshold, turnTo, type Glow } from "./star-light";
 import { POINT_ORDER, coverOf, firstOpenPoint, progressOf, type PointProgress } from "./star-points";
 
 const profile: Profile = {
@@ -194,7 +194,7 @@ describe("the light inside the star", () => {
   /** The still light, `far` out along an arm. */
   const along = (glow: Glow, point: StarPoint, far: number) => {
     const a = armAngle(POINT_ORDER.indexOf(point));
-    return lightAt(far * Math.cos(a), far * Math.sin(a), glow, null, 62);
+    return lightOf(glow, null, 62)(far * Math.cos(a), far * Math.sin(a));
   };
 
   it("leans toward the open point, and more the further she is on it", () => {
@@ -212,7 +212,7 @@ describe("the light inside the star", () => {
 
   it("moves with time and never past full", () => {
     const glow = glowOf(progress({}, [...POINT_ORDER]), "cover");
-    const seen = Array.from({ length: 60 }, (_, i) => lightAt(0, -120, glow, i / 10, 62));
+    const seen = Array.from({ length: 60 }, (_, i) => lightOf(glow, i / 10, 62)(0, -120));
     expect(new Set(seen.map((v) => v.toFixed(3))).size).toBeGreaterThan(10);
     expect(Math.max(...seen)).toBeLessThanOrEqual(0.97);
   });

@@ -5,10 +5,10 @@ import * as React from "react";
 import type { StarPoint } from "@/features/lexicon/prompts";
 import { reduced } from "@/app/canvas/reduced";
 import type { PointProgress } from "./star-points";
-import { BODY, FIELD, dotSize, glowOf, lightAt, smooth, threshold, turnTo, type Glow } from "./star-light";
+import { BODY, FIELD, dotSize, glowOf, lightOf, smooth, threshold, turnTo, type Glow } from "./star-light";
 
 /** A square's side on the full-size star (never under 4 CSS pixels on a narrow one), how strong its colour is, and the shortest time between two drawings. */
-const CELL = 6, INK = 0.22, FRAME_MS = 30;
+const CELL = 6, INK = 0.22, FRAME_MS = 48;
 /** A point lighting up: how long the ring of light takes from the heart past the tips, in seconds. */
 const BURST = 1.1;
 const SHADES = 8;
@@ -68,8 +68,9 @@ export function StarLight({ points, lit, current, paused }: {
       ctx.clip(star);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       const ring = burst < 0 ? 0 : (burst / BURST) * 250;
+      const lightAt = lightOf(shown, moving ? time : null, from);
       for (const c of cells) {
-        let light = lightAt(c.x, c.y, shown, moving ? time : null, from);
+        let light = lightAt(c.x, c.y);
         if (burst >= 0) light = Math.min(light + 0.8 * Math.exp(-(((Math.hypot(c.x, c.y) - ring) / 26) ** 2)), 1);
         const size = Math.round(dotSize(light, c.needs) * side);
         if (!size) continue;

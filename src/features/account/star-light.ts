@@ -39,25 +39,30 @@ const SOFT = 0.1;
 export const dotSize = (light: number, needs: number) => Math.min(Math.max((light - needs) / SOFT, 0), 1);
 export const smooth = (from: number, to: number, v: number) => { const x = Math.min(Math.max((v - from) / (to - from), 0), 1); return x * x * (3 - 2 * x); };
 
-/** How much of a beam reaches a place, its distance taken from the line the beam runs along. */
-function reaches(x: number, y: number, { level, angle, reach }: Beam, from: number) {
-  if (level <= 0) return 0;
-  const cos = Math.cos(angle), sin = Math.sin(angle);
-  const along = Math.min(Math.max(x * cos + y * sin, from), from + reach * 90);
-  const dx = x - along * cos, dy = y - along * sin;
-  return level / (1 + (dx * dx + dy * dy) / 2600);
+/** How much of a beam reaches a place, its distance taken from the line the beam runs along; its sums done once. */
+function reaching({ level, angle, reach }: Beam, from: number) {
+  const cos = Math.cos(angle), sin = Math.sin(angle), to = from + reach * 90;
+  return (x: number, y: number) => {
+    const along = Math.min(Math.max(x * cos + y * sin, from), to);
+    const dx = x - along * cos, dy = y - along * sin;
+    return level / (1 + (dx * dx + dy * dy) / 2600);
+  };
 }
 
 /**
- * The light at a place, measured from the star's heart. `time` in seconds moves it: slow rings run out from the heart
- * and the beam sways; null is the still star. `from` is where a beam starts, just outside the clear heart.
+ * The light at each place, measured from the star's heart, for one drawing. `time` in seconds moves it: slow rings run
+ * out from the heart and the beam sways; null is the still star. `from` is where a beam starts, just outside the clear heart.
  */
-export function lightAt(x: number, y: number, glow: Glow, time: number | null, from: number) {
+export function lightOf(glow: Glow, time: number | null, from: number) {
   const { beam } = glow;
-  let light = reaches(x, y, time === null ? beam : { ...beam, angle: beam.angle + 0.16 * Math.sin(time * 0.7), level: beam.level * (1 + 0.08 * Math.sin(time * 1.1)) }, from);
-  for (let i = 0; i < glow.arms.length; i++) light = Math.max(light, reaches(x, y, { level: glow.arms[i]!, angle: armAngle(i), reach: glow.reach[i]! }, from));
-  if (time !== null) light *= 1 + 0.28 * Math.sin(Math.hypot(x, y) / 17 - time * 2.4);
-  return Math.min(light + 0.03, 0.97);
+  const beams = [time === null ? beam : { ...beam, angle: beam.angle + 0.16 * Math.sin(time * 0.7), level: beam.level * (1 + 0.08 * Math.sin(time * 1.1)) },
+    ...glow.arms.map((level, i) => ({ level, angle: armAngle(i), reach: glow.reach[i]! }))].filter((b) => b.level > 0).map((b) => reaching(b, from));
+  return (x: number, y: number) => {
+    let light = 0;
+    for (const reaches of beams) light = Math.max(light, reaches(x, y));
+    if (time !== null) light *= 1 + 0.28 * Math.sin(Math.hypot(x, y) / 17 - time * 2.4);
+    return Math.min(light + 0.03, 0.97);
+  };
 }
 
 /** The short way round from one angle to another. */

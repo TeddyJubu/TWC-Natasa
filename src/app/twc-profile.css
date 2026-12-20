@@ -76,7 +76,7 @@
 .me-star__ring[data-at="business"] { translate: 422.56px 484.15px; }
 .me-star__ring[data-at="looking"] { translate: 187.44px 484.15px; }
 .me-star__ring[data-at="favorites"] { translate: 114.79px 260.55px; }
-.me-star__ring circle { fill: none; stroke: var(--color-sb-blue-ink); stroke-width: 2; stroke-dasharray: 6 5; animation: me-ring-turn 16s linear infinite; }
+.me-star__ring circle { fill: none; stroke: var(--color-sb-blue-ink); stroke-width: 2; stroke-dasharray: 6 5; animation: me-ring-turn 16s steps(240) infinite; } /* 15 small steps a second, not one for every frame */
 .me-star[data-paused] .me-star__ring circle { animation-play-state: paused; }
 @keyframes me-ring-turn { to { rotate: 1turn; } }
 .me-star__pause { position: absolute; top: 0; right: 0; }
