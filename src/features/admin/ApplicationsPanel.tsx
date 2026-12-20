@@ -7,13 +7,13 @@ import { Card, MailTo } from "@/app/layout/app-ui";
 import { cn } from "@/index";
 import { Button, Chip, Disclosure, LoadError, QueryGate } from "@/ui";
 import { conOfApplication } from "@/features/directory/people";
-import { PLANS, isAppliedPlan, planName } from "@/features/membership/plans";
+import { PLANS, isAppliedPlan } from "@/features/membership/plans";
 import { adminApplicationsQuery, adminLoggedActionsQuery, adminMembersQuery, adminNotesQuery, decisionMailsQuery, type AdminApplication, type AdminMember, type AdminNote, type LoggedAction } from "./queries";
 import { useRemoveApplication, useReviewApplication } from "./mutations";
 import { usePage } from "./use-page";
-import { applicationOrigin, DUPLICATE_TEXT, formatAnswers, formatDate, humanizeKey, isWaiting, matchesSearch, reviewerName } from "./format";
+import { DUPLICATE_TEXT, formatAnswers, formatDate, humanizeKey, isWaiting, matchesSearch, reviewerName } from "./format";
 import { AnswerList, CsvButton, DecisionMails, Decisions, Empty, FilterSelect, Item, LoggedActions, MailsError, MutationError, NamesError, Notes, type Decide } from "./kit";
-import { actionsFor, conMatches, constellationOptions, filterRow, mailsFor, meta, notesFor, pad, reviewOptions, shownOf, sideBySide, STATUS_FILTER, type Option, type PersonMails } from "./kit-shared";
+import { actionsFor, applicationFacts, conMatches, constellationOptions, filterRow, mailsFor, meta, notesFor, pad, reviewOptions, shownOf, sideBySide, STATUS_FILTER, type Option, type PersonMails } from "./kit-shared";
 import { useDecisions } from "./use-decisions";
 
 /** Not a status on file (it stays `pending`): the chip an application closed as a duplicate wears instead. */
@@ -89,15 +89,10 @@ export function ApplicationRow({ app, members, notes, actions, decisions, mails 
       headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}
       details={<>
         <p className={cn(meta, "break-words")}><MailTo email={app.email} /> · {app.neighborhood || "No neighborhood given"} · <span className="whitespace-nowrap">Submitted {formatDate(app.created_at)}</span></p>
-        <p className={meta}>{applicationOrigin(app.answers)} · {planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given"} · {app.user_id ? "Linked to an account" : "No account yet"}{app.card && ` · ${app.card === "saved" ? "Card saved" : app.card === "reconfirm" ? "Card saved, waiting for her to confirm her new price" : "No card"}`}</p>
+        <p className={meta}>{applicationFacts(app).join(" · ")}</p>
       </>}
     >
-      {app.duplicate && (
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Chip tone="pending">Possible duplicate</Chip>
-          <p className={meta}>{DUPLICATE_TEXT[app.duplicate]}. Check before approving.</p>
-        </div>
-      )}
+      <DuplicateWarning app={app} />
       {app.status !== "pending" && (
         <p className={meta}>{humanizeKey(app.status)} {formatDate(app.reviewed_at)}{by && ` by ${by}`}</p>
       )}
@@ -123,27 +118,44 @@ export function ApplicationRow({ app, members, notes, actions, decisions, mails 
           </Button>
         </div>
       ) : (
-        <Decisions
-          current={app.status}
-          options={reviewOptions(app.status)}
-          subject={app.full_name}
-          pending={decisions.pending}
-          declineTo={{ name: app.full_name, email: app.email }}
-          welcomeTo={app.email}
-          onDecide={(status, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, sendDeclineEmail })}
-        >
-          {/* Only where the server would agree it is one: the flag and closeAsDuplicate read the same facts. */}
-          {app.duplicate && (
-            <Button variant="outline" size="compact" aria-label={`Close ${app.full_name}’s application as a duplicate`} disabled={decisions.pending}
-              onClick={() => void askConfirm(`Close ${app.full_name}’s application as a duplicate? It stays on file and leaves the pending list. No email is sent.`, "Close as duplicate")
-                .then((yes) => { if (yes) decisions.decide(app.full_name, { id: app.id, closed: true }); })}>
-              Close as duplicate
-            </Button>
-          )}
-        </Decisions>
+        <ApplicationDecisions app={app} decisions={decisions} />
       )}
       <RemoveApplication id={app.id} name={app.full_name} claimable={app.status === "approved" && !app.user_id} busy={decisions.pending} />
     </Item>
+  );
+}
+
+/** Why this may be someone already here, to check before approving. */
+export function DuplicateWarning({ app }: { app: AdminApplication }) {
+  return app.duplicate && (
+    <div className="flex flex-wrap items-center gap-2.5">
+      <Chip tone="pending">Possible duplicate</Chip>
+      <p className={meta}>{DUPLICATE_TEXT[app.duplicate]}. Check before approving.</p>
+    </div>
+  );
+}
+
+/** Approve, Decline (and Undo decline), and Close as duplicate on one that may be: its row's, and Home's. */
+export function ApplicationDecisions({ app, decisions }: { app: AdminApplication; decisions: Decide }) {
+  return (
+    <Decisions
+      current={app.status}
+      options={reviewOptions(app.status)}
+      subject={app.full_name}
+      pending={decisions.pending}
+      declineTo={{ name: app.full_name, email: app.email }}
+      welcomeTo={app.email}
+      onDecide={(status, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, sendDeclineEmail })}
+    >
+      {/* Only where the server would agree it is one: the flag and closeAsDuplicate read the same facts. */}
+      {app.duplicate && (
+        <Button variant="outline" size="compact" aria-label={`Close ${app.full_name}’s application as a duplicate`} disabled={decisions.pending}
+          onClick={() => void askConfirm(`Close ${app.full_name}’s application as a duplicate? It stays on file and leaves the pending list. No email is sent.`, "Close as duplicate")
+            .then((yes) => { if (yes) decisions.decide(app.full_name, { id: app.id, closed: true }); })}>
+          Close as duplicate
+        </Button>
+      )}
+    </Decisions>
   );
 }
 

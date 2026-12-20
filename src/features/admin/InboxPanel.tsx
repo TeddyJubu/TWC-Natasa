@@ -7,13 +7,12 @@ import { cn } from "@/index";
 import { Button, Disclosure, FilterPills, QueryGate } from "@/ui";
 import { InboxReply } from "@/features/mail/InboxReply";
 import { inboxText } from "@/features/contact/inbox-kinds";
-import { interestOf } from "@/features/contact/schema";
 import { adminInboxQuery, type InboxMessage } from "./queries";
 import { useArchiveMessage, useRemoveMessage } from "./mutations";
 import { useMailOn } from "./waiting";
-import { formatDate, humanizeKey, matchesSearch } from "./format";
+import { formatDate, matchesSearch } from "./format";
 import { Empty, Item, MutationError } from "./kit";
-import { meta, pad, part, shownOf } from "./kit-shared";
+import { inboxAbout, meta, pad, part, shownOf } from "./kit-shared";
 
 type View = "new" | "archived";
 
@@ -48,15 +47,12 @@ export function InboxRow({ message: m }: { message: InboxMessage }) {
   const archive = useArchiveMessage();
   const remove = useRemoveMessage();
   const mailOn = useMailOn();
-  const about = m.kind === "contact" ? m.topic
-    : m.kind === "partnership" ? [`Partnership: ${interestOf(m.message) ?? humanizeKey(m.collaboration_type ?? "other")}`, m.business].filter(Boolean).join(" · ")
-    : [m.kind === "event_host" ? `Would host: ${m.event_type}` : `Event idea: ${m.event_type}`, m.business, m.constellation].filter(Boolean).join(" · ");
   const busy = archive.isPending || remove.isPending;
   return (
     <Item
       headingId={`message-${m.id}`} title={m.name} status={m.kind}
       details={<p className={cn(meta, "break-words")}>
-        <MailTo email={m.email} /> · {about} · <span className="whitespace-nowrap">Received {formatDate(m.created_at)}</span>
+        <MailTo email={m.email} /> · {inboxAbout(m)} · <span className="whitespace-nowrap">Received {formatDate(m.created_at)}</span>
         {m.replied_at && <> · Replied {formatDate(m.replied_at)}{m.replied_by ? ` by ${m.replied_by}` : ""}</>}
       </p>}
     >

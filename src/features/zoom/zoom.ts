@@ -46,3 +46,22 @@ export const dayName = (date: string | null, time: string | null): string | null
   date && `${utc(date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })}${time ? `, ${timeName(time)} New York time` : ""}`;
 /** A month's first and last day, for a date field. */
 export const monthSpan = (month: string) => ({ min: `${month}-01`, max: new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).toISOString().slice(0, 10) });
+
+/** Her plan beside her request. */
+export const ZOOM_TIER: Record<string, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
+/** The day she asked for. */
+export const wishOf = (z: Pick<AdminZoomHost, "preferredDate" | "preferredTime">): string => {
+  const wish = dayName(z.preferredDate, z.preferredTime);
+  return wish ? `She’d like ${wish}` : "No day in mind";
+};
+/** What an admin should know before answering. `rivals`: others standing for the same month. */
+export function zoomNotes(z: AdminZoomHost, rivals: number): string[] {
+  const month = monthName(z.month), asked = z.status === "requested";
+  return [
+    ...(asked && rivals > 0 ? [`${rivals === 1 ? "Another request stands" : `${rivals} other requests stand`} for ${month}. You can confirm more than one.`] : []),
+    ...(!z.active ? ["She isn’t a member any more."] : []),
+    ...(z.past && asked ? [`${month} has passed, so it can only be declined.`] : []),
+  ];
+}
+/** How many others stand for the month of `z`. */
+export const rivalsOf = (z: AdminZoomHost, list: AdminZoomHost[]): number => list.filter((o) => o.month === z.month && o.id !== z.id && o.status !== "declined").length;

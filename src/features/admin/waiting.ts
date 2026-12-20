@@ -1,8 +1,9 @@
-// What needs an admin's decision right now: the Home page's cards read the four lists; the sidebar's badges read only
-// their counts, from one server function (audit A-44), so a page that shows none of the lists downloads none of them.
+// What needs an admin's decision right now: Home reads the five lists; the sidebar's badges read only their counts, from
+// one server function (audit A-44), so a page that shows none of the lists downloads none of them.
 import { useQuery } from "@tanstack/react-query";
 import type { AdminSection } from "@/app/layout/shell-nav";
 import { adminReviewsQuery } from "@/features/member-links/queries";
+import { adminZoomHostsQuery } from "@/features/zoom/queries";
 import { adminApplicationsQuery, adminBookingsQuery, adminCountsQuery, adminInboxQuery } from "./queries";
 import { isWaiting } from "./format";
 
@@ -11,8 +12,7 @@ export function useWaiting() {
   const applications = useQuery(adminApplicationsQuery);
   const reviews = useQuery(adminReviewsQuery);
   const bookings = useQuery(adminBookingsQuery);
-  // Home shows no more of the Zoom requests than how many wait, which the sidebar's counts already say.
-  const zoom = useQuery(adminCountsQuery);
+  const zoom = useQuery(adminZoomHostsQuery);
   // null until a list has loaded, so "not known yet" never reads as "nothing waiting".
   const counts: Partial<Record<AdminSection, number | null>> = {
     inbox: inbox.data?.filter((m) => m.status === "new").length ?? null,
@@ -20,7 +20,7 @@ export function useWaiting() {
     applications: applications.data?.filter(isWaiting).length ?? null,
     reviews: reviews.data?.length ?? null,
     bookings: bookings.data?.filter((b) => b.status === "requested").length ?? null,
-    zoom: zoom.data?.zoom ?? null,
+    zoom: zoom.data?.filter((z) => z.status === "requested").length ?? null,
   };
   return { inbox, applications, reviews, bookings, zoom, counts };
 }

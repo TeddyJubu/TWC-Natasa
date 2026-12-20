@@ -1,12 +1,42 @@
 // What the admin cards share that isn't drawn: class strings, filters, matching and kept state. The pieces they draw are in ./kit.
 import * as React from "react";
 import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
-import type { AdminNote, LoggedAction, MailState } from "./queries";
+import { formatCents } from "@/features/cal/types";
+import { interestOf } from "@/features/contact/schema";
+import { planName } from "@/features/membership/plans";
+import { decisionText, type Decision, type DecisionText } from "./decision";
+import { applicationOrigin, humanizeKey } from "./format";
+import type { AdminApplication, AdminBooking, AdminNote, InboxMessage, LoggedAction, MailState } from "./queries";
 
 export type PersonMails = { name: string; welcome: { applicationId: string; mail: MailState } | null; decline: MailState | null; resendable?: boolean };
 
 export const errorMessage = (error: unknown) =>
   (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
+
+/** What a decision on an application or a member did, or why it was refused. */
+export const saidOf = (name: string, decision: Decision | undefined, error: unknown): DecisionText =>
+  decision ? decisionText(name, decision) : { text: `${name}: ${errorMessage(error)}`, ok: false };
+
+/** What an application says beside its answers: where it came from, the plan, the account and the card. */
+export const applicationFacts = (app: AdminApplication): string[] => [
+  applicationOrigin(app.answers),
+  planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given",
+  app.user_id ? "Linked to an account" : "No account yet",
+  ...(app.card ? [app.card === "saved" ? "Card saved" : app.card === "reconfirm" ? "Card saved, waiting for her to confirm her new price" : "No card"] : []),
+];
+
+/** What an inbox message is about, in one line. */
+export const inboxAbout = (m: InboxMessage): string | null => m.kind === "contact" ? m.topic
+  : m.kind === "partnership" ? [`Partnership: ${interestOf(m.message) ?? humanizeKey(m.collaboration_type ?? "other")}`, m.business].filter(Boolean).join(" · ")
+  : [m.kind === "event_host" ? `Would host: ${m.event_type}` : `Event idea: ${m.event_type}`, m.business, m.constellation].filter(Boolean).join(" · ");
+
+/** A headshot request's payment, in words (SYE-86). */
+const PAYMENT_WORDS: Record<string, string> = {
+  seated: "Paid", refunding: "Refund under way", refunded: "Refunded", refund_failed: "Refund failed: press Refund session to try again",
+};
+/** "$75 · Paid"; null for a request with no payment. */
+export const paymentText = (b: AdminBooking): string | null =>
+  b.payment_status && b.payment_cents !== null ? `${formatCents(b.payment_cents)} · ${PAYMENT_WORDS[b.payment_status] ?? b.payment_status}` : null;
 
 export const meta = "text-[13px]/[1.5] text-app-muted";
 export const pad = "px-5 sm:px-7";
