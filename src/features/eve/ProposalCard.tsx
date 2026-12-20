@@ -7,9 +7,13 @@ import { changesNothing } from "./proposal-change";
 
 /** `beforeImage` and `afterImage` are this site's own pictures for those words (/media/ only, `safeImage`). */
 export type ProposalRow = { label: string; before?: string; after: string; beforeImage?: string; afterImage?: string };
+/** One record of a batch card: its name and its own rows and notes, read by its operation's own card logic. */
+export type ProposalBatchItem = { target: string; rows: ProposalRow[]; notes?: string[] };
 export type Proposal = {
   id: string; label: string; area: string; notifies: boolean; destructive: boolean; expiresAt: string;
   target: string | null; rows: ProposalRow[]; emails: string | null; notes: string[];
+  /** A batch card's records, each listed by name with its own before and after. */
+  batch?: ProposalBatchItem[];
   /** Names what the card says: Confirm sends it back, and the server runs the change only if it would still say the same. */
   seen: string;
   problem?: string;
@@ -68,6 +72,21 @@ export function ProposalCard({ proposal, busy, unsaved = false, onDecide, onOpen
         <dl className="eve-fields">
           {proposal.rows.map((row, index) => <Row key={`${index}:${row.label}`} row={row} />)}
         </dl>
+      )}
+      {proposal.batch && proposal.batch.length > 0 && (
+        <ol role="group" aria-label="Records in this batch" tabIndex={0} className="eve-batch">
+          {proposal.batch.map((item, index) => (
+            <li key={`${index}:${item.target}`} className="eve-batch-item">
+              <p className="eve-batch-name">{item.target}</p>
+              {item.rows.length > 0 && (
+                <dl className="eve-fields">
+                  {item.rows.map((row, rowIndex) => <Row key={`${rowIndex}:${row.label}`} row={row} />)}
+                </dl>
+              )}
+              {item.notes && item.notes.length > 0 && <ul className="eve-notes">{item.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+            </li>
+          ))}
+        </ol>
       )}
       {proposal.notes.length > 0 && <ul className="eve-notes">{proposal.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
       {proposal.emails ? <p className="eve-warn">Emails {proposal.emails}.</p>
