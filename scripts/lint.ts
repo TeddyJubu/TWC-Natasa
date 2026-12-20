@@ -23,9 +23,11 @@ export const GROUPS: { name: string; args: string[] }[] = [
   { name: "the rest of src/features/eve", args: ["src/features/eve", "--ignore-pattern", "src/features/eve/ops/**"] },
   { name: "src/features/automations, mail and forms", args: ["src/features/automations", "src/features/mail", "src/features/forms"] },
   { name: "src/features/admin and billing", args: ["src/features/admin", "src/features/billing"] },
+  { name: "src/features/lexicon and lexicon-ai", args: ["src/features/lexicon", "src/features/lexicon-ai"] },
+  { name: "src/features/account, auth, applications, directory and members", args: ["src/features/account", "src/features/auth", "src/features/applications", "src/features/directory", "src/features/members"] },
   {
     name: "the rest of src/features",
-    args: ["src/features", ...["cal", "eve", "admin", "billing", "automations", "mail", "forms"].flatMap((dir) => ["--ignore-pattern", `src/features/${dir}/**`])],
+    args: ["src/features", ...["cal", "eve", "admin", "billing", "automations", "mail", "forms", "lexicon", "lexicon-ai", "account", "auth", "applications", "directory", "members"].flatMap((dir) => ["--ignore-pattern", `src/features/${dir}/**`])],
   },
   { name: "src/app", args: ["src/app"] },
   { name: "src/routes and src/server", args: ["src/routes", "src/server"] },
