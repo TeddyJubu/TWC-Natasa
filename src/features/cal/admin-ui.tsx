@@ -9,12 +9,12 @@ import { linkClass, ring } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { useNarrow } from "@/app/layout/narrow";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
+import { copySlug, placeFields } from "./event-copy";
 import { matchCategory, nextWeekly, rsvpCsv, rsvpTotals, STATUS_LABEL, useAdminBusiness } from "./admin-state";
 import { addCalRsvpFn, cancelCalEventFn, saveCalEventFn, saveCalEventTypeFn } from "./fns";
 import {
   adminBusinessesQuery, adminCalBookingsQuery, adminCalEventsQuery, adminCalEventTypesQuery, adminCalRsvpsQuery, adminCalWaitlistQuery, invalidateCal,
 } from "./queries";
-import { locationKind, publicLocation } from "./event-state";
 import { formatRange, isoToWall, timeZones, wallToIso } from "./time";
 import {
   checkEvent, checkEventType, checkRsvp, EVENT_ACCESS, EVENT_ACCESS_LABEL, EVENT_VISIBILITIES, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_PLACES, RSVP_STATUSES, slugify,
@@ -202,21 +202,6 @@ export function GatheringsPanel() {
   );
 }
 
-/**
- * How people come, as the editor starts it (E-9): what was saved, or for an event saved before, a reading of its old
- * location that only fills the fields in. The admin's save is what makes it a stored fact. A new event starts in person.
- */
-function placeFields(source?: AdminCalEvent): { mode: EventMode; address: string; joinDetails: string } {
-  if (source?.placeKept && source.mode) {
-    return { mode: source.mode, address: source.mode === "online" ? "" : source.location ?? "", joinDetails: source.joinDetails ?? "" };
-  }
-  const old = source?.location?.trim() ?? "";
-  if (!old || locationKind(old) === "place") return { mode: "in_person", address: old, joinDetails: "" };
-  // A link-free "Online" says nothing about how to join; anything else is the call's details.
-  // Cal's internal `integrations:*` value is no link anyone can use, as the server reads it too.
-  return { mode: "online", address: "", joinDetails: publicLocation(old) === old || /^integrations:/i.test(old) ? "" : old };
-}
-
 /** The editor's fields for an event, a copy of one (`template`: a week on, without its web address), or a blank one. */
 function editorFields(event?: AdminCalEvent, template?: AdminCalEvent) {
   const source = event ?? template;
@@ -340,7 +325,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
     // Enter in a field submits too, whatever the button says.
     if (moved || save.isPending) return undefined;
     // A copy keeps its title, so its web address gets the new date unless the admin typed one.
-    const slug = d.slug || (template && !event ? `${d.title} ${d.start.slice(0, 10)}` : "");
+    const slug = d.slug || (template && !event ? copySlug(d.title, d.start) : "");
     const raw = {
       title: d.title, slug, description: d.description, category: matchCategory(d.category, known), coverImageUrl: d.coverImageUrl,
       mode: d.mode, location: d.mode === "online" ? "" : d.address, joinDetails: d.mode === "in_person" ? "" : d.joinDetails,
