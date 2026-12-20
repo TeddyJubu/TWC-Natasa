@@ -5,7 +5,8 @@
 // the feed, a shared link, loves, replies and photos all ask it. Bodies and photo descriptions are plain text, never HTML.
 import { randomUUID } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
-import { tx, type DB } from "@/server/db";
+import { afterCommit, tx, type DB } from "@/server/db";
+import { logAudit } from "@/server/audit-log";
 import { AccessError, isAdmin, requireMember } from "@/server/guard";
 import { readsDirectory, requireFeature } from "@/server/entitlements";
 import { feedWriters, postReach, postsTo, reachOf, type Reach } from "@/server/reach";
@@ -13,6 +14,7 @@ import type { ConId } from "@/features/directory/constellations";
 import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
 import { bad, isObject, oneOf, str } from "@/server/validate";
+import { matchesSearch } from "@/features/admin/format";
 import { memberSlug } from "@/features/members/map";
 import { excerptOf } from "@/features/articles/format";
 import { lookingForReadable } from "@/features/lexicon/lexicon.server";
@@ -188,8 +190,41 @@ function parseCursor(v: unknown): [string, string] {
   return [at, id];
 }
 
-/** One page of the feed, newest first, with each post's loves and replies. */
-export function feed(c: Ctx, input: unknown): FeedPage {
+/** What an admin's moderation read searches the feed by (Eve's read_feed; the page never sends one). Days are New York's, both included. */
+export type FeedSearch = { author?: unknown; words?: unknown; from?: unknown; until?: unknown };
+
+const clubDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
+/** A real calendar day, YYYY-MM-DD; "" when none was sent. */
+function searchDay(v: unknown): string {
+  if (v === undefined || v === null || v === "") return "";
+  const ms = typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T00:00:00Z`) : NaN;
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== v) throw bad("date");
+  return v as string;
+}
+const searchText = (v: unknown, what: string) => (v === undefined || v === null ? "" : str(v, what, 120).trim());
+
+/**
+ * The ids of the posts a search matches, or null when it names nothing: every word of `author` in the writer's name,
+ * every word of `words` in the post or its shown replies, as the admin pages' own search reads them. Only a first cut:
+ * the feed's own rules still decide which of them the reader sees.
+ */
+function searched(db: DB, search: FeedSearch): string[] | null {
+  const author = searchText(search.author, "author"), words = searchText(search.words, "words");
+  const from = searchDay(search.from), until = searchDay(search.until);
+  if (!author && !words && !from && !until) return null;
+  const rows = db.prepare(
+    `select p.id, p.body, p.created_at, w.full_name,
+       (select group_concat(f.body, char(10)) from feed_replies f join profiles a on a.id = f.author_id where f.post_id = p.id and ${ACTIVE}) as replies
+     from feed_posts p join profiles w on w.id = p.author_id`,
+  ).all() as { id: string; body: string; created_at: string; full_name: string; replies: string | null }[];
+  return rows.filter((r) => {
+    const day = clubDay.format(new Date(r.created_at));
+    return (!from || day >= from) && (!until || day <= until) && matchesSearch(author, [r.full_name]) && matchesSearch(words, [r.body, r.replies]);
+  }).map((r) => r.id);
+}
+
+/** One page of the feed, newest first, with each post's loves and replies. `search` narrows it before it is paged. */
+export function feed(c: Ctx, input: unknown, search: FeedSearch = {}): FeedPage {
   const me = requireMember(c.db, c.actor);
   const { db } = c;
   const options = isObject(input) ? input : {};
@@ -207,6 +242,8 @@ export function feed(c: Ctx, input: unknown): FeedPage {
   if (filter === "hood") { where.push(hood ? "a.neighborhood = ?" : "0"); if (hood) args.push(hood); }
   if (filter === "asks") where.push("p.kind in ('ask', 'offer')");
   if (filter === "gatherings") where.push("p.kind = 'gathering'");
+  const found = searched(db, search);
+  if (found) { where.push("p.id in (select value from json_each(?))"); args.push(JSON.stringify(found)); }
   const read = (after: [string, string] | null) => db.prepare(
     `${POST_ROWS}
      where ${[...where, ...(after ? ["(p.created_at, p.id) < (?, ?)"] : [])].join(" and ")} order by p.created_at desc, p.id desc limit ${PAGE + 1}`,
@@ -308,7 +345,7 @@ export function reply(c: Ctx, input: unknown): FeedReply[] {
   return repliesOf(c, me.id, isAdmin(c.db, me), [postId]).get(postId)!;
 }
 
-/** Her own post, or any post for an admin; its loves, replies and photos go with it. */
+/** Her own post, or any post for an admin (one audit_log row of ids when it is another's); its loves, replies and photos go with it. */
 export function deletePost(c: Ctx, input: unknown): void {
   const me = requireMember(c.db, c.actor);
   const id = str(isObject(input) ? input.id : undefined, "post", 64);
@@ -316,12 +353,15 @@ export function deletePost(c: Ctx, input: unknown): void {
   if (!row) throw GONE();
   if (row.article_id) throw new AccessError("This post is an article’s: unpublish the article, or an admin removes it.", 409);
   if (row.author_id !== me.id && !isAdmin(c.db, me)) throw new AccessError("You can only delete your own posts.");
-  c.db.prepare("delete from feed_posts where id = ?").run(id);
-  // After the delete: a failed delete never loses a photo the post still shows.
-  for (const p of JSON.parse(row.photos) as { name: string }[]) removeMedia("feed", p.name);
+  tx(c.db, () => {
+    c.db.prepare("delete from feed_posts where id = ?").run(id);
+    if (row.author_id !== me.id) logAudit(c.db, { actor: me.id, kind: "feed.post_removed", subject: { type: "feed_post", id }, detail: { author: row.author_id } });
+    // After the commit: a failed delete never loses a photo the post still shows.
+    afterCommit(c.db, () => { for (const p of JSON.parse(row.photos) as { name: string }[]) removeMedia("feed", p.name); });
+  });
 }
 
-/** Her own reply, or any reply for an admin; returns the post's remaining replies, none of them once she may no longer read the post. */
+/** Her own reply, or any reply for an admin (one audit_log row of ids when it is another's); returns the post's remaining replies, none of them once she may no longer read the post. */
 export function deleteReply(c: Ctx, input: unknown): FeedReply[] {
   const me = requireMember(c.db, c.actor);
   const id = str(isObject(input) ? input.id : undefined, "reply", 64);
@@ -329,7 +369,10 @@ export function deleteReply(c: Ctx, input: unknown): FeedReply[] {
   if (!row) throw new AccessError("That reply has been removed.", 404);
   const admin = isAdmin(c.db, me);
   if (row.author_id !== me.id && !admin) throw new AccessError("You can only delete your own replies.");
-  c.db.prepare("delete from feed_replies where id = ?").run(id);
+  tx(c.db, () => {
+    c.db.prepare("delete from feed_replies where id = ?").run(id);
+    if (row.author_id !== me.id) logAudit(c.db, { actor: me.id, kind: "feed.reply_removed", subject: { type: "feed_reply", id }, detail: { author: row.author_id, post: row.post_id } });
+  });
   // She may have moved since she wrote it (or the writer has): her reply goes, and the others aren't hers to read.
   return readsPost(c, row.post_id) ? repliesOf(c, me.id, admin, [row.post_id]).get(row.post_id)! : [];
 }

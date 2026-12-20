@@ -177,6 +177,24 @@ export function setGuestbookVisibility({ db, actor }: Ctx, input: unknown): OwnG
   return ownGuestbook({ db, actor });
 }
 
+/** A note as it shows on a member's page, and whose page it is on. */
+export type ClubNote = GuestbookNote & { page: { id: string; name: string } };
+
+/**
+ * Admins only: the notes on every listed member's Guestbook, newest first, each read through `guestbook()` as her page
+ * shows it to an admin. A Guestbook set to hidden is left out whoever is asking, the admin's own included.
+ */
+export function adminGuestbookNotes(c: Ctx): ClubNote[] {
+  requireAdmin(c.db, c.actor);
+  const owners = c.db.prepare(
+    `select id, full_name, catalogue_number from profiles p where status = 'approved' and directory_visible = 1 and catalogue_number is not null
+     and guestbook_visibility <> 'hidden' and exists (select 1 from guestbook_notes n where n.owner_id = p.id and n.status = 'approved')`,
+  ).all() as { id: string; full_name: string; catalogue_number: number }[];
+  return owners
+    .flatMap((o) => (guestbook(c, String(o.catalogue_number))?.notes ?? []).map((n) => ({ ...n, page: { id: o.id, name: o.full_name || "A member" } })))
+    .sort((a, b) => (a.at === b.at ? b.id - a.id : a.at < b.at ? 1 : -1));
+}
+
 /** Admins only: removes any note, with one audit_log row (ids only) in the same transaction. */
 export function adminRemoveGuestbookNote({ db, actor }: Ctx, input: unknown): { ok: true } {
   const admin: SignedIn = requireAdmin(db, actor);

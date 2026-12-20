@@ -738,9 +738,10 @@ export const CARDS = {
   delete_post: {
     keys: ["id"],
     describe: ({ db }, i) => {
-      const post = db.prepare("select p.body, p.photos, p.created_at, a.full_name as name, (select count(*) from feed_replies r where r.post_id = p.id) as replies from feed_posts p left join profiles a on a.id = p.author_id where p.id = ?")
-        .get(idOf(i.id, "post")) as { body: string; photos: string; created_at: string; name: string | null; replies: number } | undefined;
+      const post = db.prepare("select p.body, p.photos, p.created_at, p.article_id, a.full_name as name, (select count(*) from feed_replies r where r.post_id = p.id) as replies from feed_posts p left join profiles a on a.id = p.author_id where p.id = ?")
+        .get(idOf(i.id, "post")) as { body: string; photos: string; created_at: string; article_id: string | null; name: string | null; replies: number } | undefined;
       if (!post) throw missing("post");
+      if (post.article_id) throw new AccessError(`This post is an article’s and goes only with it. To take the article down, use remove_article with id “${post.article_id}”.`, 409);
       let photos = 0;
       try { photos = (JSON.parse(post.photos) as unknown[]).length; } catch { photos = 0; }
       return card(`Post by ${post.name?.trim() || "a member"}, ${day(post.created_at)}`, [{ label: "Post", before: post.body || "(photos only)", after: "Deleted" }], {

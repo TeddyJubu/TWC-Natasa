@@ -32,6 +32,7 @@ import { isObject, str } from "@/server/validate";
 import { appointmentCard, cancelCard, changeCard, CARDS, type CardSpec } from "./cards.server";
 import { read, write, type EveOperation, type Outcome } from "./define.server";
 import { AUTOMATION_OPS } from "./ops/automations.server";
+import { COMMUNITY_OPS } from "./ops/community.server";
 import { EVENT_OPS } from "./ops/events.server";
 import { MAIL_OPS } from "./ops/mail.server";
 import { MEMBER_OPS } from "./ops/members.server";
@@ -276,13 +277,13 @@ const OPERATIONS: Record<string, EveOperation> = {
   save_form_wording: write("forms", "Change a built-in form's wording", `{ form, values: { "<default text>": "<new text>" } }`, (c, i) => saveFormCopy(c, i)),
 
   // Newsfeed
-  read_feed: read("feed", "Read the members' newsfeed", `{ filter?: "all" | "hood" | "asks" | "gatherings", cursor?: string|null }`, (c, i) => feed(c, i)),
+  read_feed: read("feed", "Read or search the members' newsfeed", `{ filter?: "all" | "hood" | "asks" | "gatherings", author?: the writer's name, words?: words in the post or its replies, from?: "YYYY-MM-DD", until?: "YYYY-MM-DD" (New York days, both included), cursor?: string|null } (these search the whole feed, while query searches only the page that came back; next is the cursor for older posts)`, (c, i) => feed(c, i, isObject(i) ? i : {})),
   delete_post: write("feed", "Delete a newsfeed post", `{ id }`, (c, i) => deletePost(c, i), { destructive: true }),
   delete_reply: write("feed", "Delete a newsfeed reply", `{ id }`, (c, i) => deleteReply(c, i), { destructive: true }),
 };
 
 /** Every area's operations, one name each: a name used twice fails when the module loads. */
-const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, MAIL_OPS, AUTOMATION_OPS];
+const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS];
 const ALL: [string, EveOperation][] = AREAS.flatMap((area) => Object.entries(area));
 for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1) throw new Error(`Eve's ${name} is defined twice.`);
 
