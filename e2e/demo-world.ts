@@ -42,8 +42,8 @@ export async function startWorld({ payments = false, mail = false, beehiiv, even
   payments?: boolean; mail?: boolean;
   /** A stand-in Beehiiv's origin, for the newsletter sign-up. */
   beehiiv?: string;
-  /** More stand-in Cal events (e.g. a full one, with `capacity`). */
-  events?: { uid: string; title: string; hours: number; capacity?: number }[];
+  /** More stand-in Cal events (e.g. a full one, with `capacity`), `hours` after three days from now at 11 pm UTC; `going` people already coming. */
+  events?: { uid: string; title: string; hours: number; capacity?: number; going?: number }[];
   /** More server settings. */
   env?: Record<string, string>;
 } = {}): Promise<World> {

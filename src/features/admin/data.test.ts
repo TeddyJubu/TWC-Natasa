@@ -61,7 +61,7 @@ describe("admin mutations", () => {
     expect(fake.calls).toEqual([["approveAndWelcomeFn", { kind: "application", id: "a1" }]]);
     expect(emailApproval).not.toHaveBeenCalled();
     expect(decision).toEqual({ did: "approved", applicationId: "a1", welcome: { queued: true } });
-    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"], ["admin", "counts"]]);
+    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"], ["admin", "counts"], ["admin", "home"]]);
   });
 
   it("a decline sends no email", async () => {
@@ -101,7 +101,7 @@ describe("admin mutations", () => {
     fake.results = [null];
     await new MutationObserver(qc, setMemberStatusMutation(qc)).mutate({ id: "u1", status: "declined" });
     expect(fake.calls).toEqual([["setMemberStatusFn", { id: "u1", status: "declined" }]]);
-    expect(keys(spy)).toEqual([["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"], ["admin", "counts"]]);
+    expect(keys(spy)).toEqual([["admin", "members"], ["admin", "applications"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"], ["admin", "counts"], ["admin", "home"]]);
   });
 
   it("approving a member is the same one call, and carries back what the server did", async () => {
@@ -130,7 +130,7 @@ describe("admin mutations", () => {
     fake.results = [undefined];
     await new MutationObserver(qc, removeApplicationMutation(qc)).mutate("a1");
     expect(fake.calls).toEqual([["removeApplicationFn", { id: "a1", confirm: true }]]);
-    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "notes"], ["admin", "logged-actions"], ["admin", "decision-mails"], ["admin", "counts"]]);
+    expect(keys(spy)).toEqual([["admin", "applications"], ["admin", "notes"], ["admin", "logged-actions"], ["admin", "decision-mails"], ["admin", "counts"], ["admin", "home"]]);
   });
 
   it("removing a member sends confirm: true and refreshes every list she was on, after a refusal too", async () => {
@@ -150,7 +150,7 @@ describe("admin mutations", () => {
     fake.results = [null];
     await new MutationObserver(qc, setBookingStatusMutation(qc)).mutate({ id: "b1", status: "confirmed" });
     expect(fake.calls).toEqual([["setBookingStatusFn", { id: "b1", status: "confirmed" }]]);
-    expect(keys(spy)).toEqual([["admin", "bookings"], ["admin", "counts"]]); // and the sidebar's badges (A-44)
+    expect(keys(spy)).toEqual([["admin", "bookings"], ["admin", "counts"], ["admin", "home"]]); // and the sidebar's badges (A-44)
   });
 
   it("rejects with the server's error and invalidates nothing", async () => {
@@ -162,7 +162,7 @@ describe("admin mutations", () => {
 
   // Listed literally on purpose: a rename cascades to profiles and events, so every cache showing one refreshes.
   const hoodKeys = [
-    ["neighborhoods"], ["admin", "neighborhoods"], ["admin", "members"], ["directory"], ["public-profiles"], ["intros"], ["profile"], ["events"], ["admin", "counts"],
+    ["neighborhoods"], ["admin", "neighborhoods"], ["admin", "members"], ["directory"], ["public-profiles"], ["intros"], ["profile"], ["events"], ["admin", "counts"], ["admin", "home"],
   ];
 
   it("creating a neighborhood saves the row first, then uploads the logo for that slug", async () => {

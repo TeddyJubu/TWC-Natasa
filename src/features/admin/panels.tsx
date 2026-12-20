@@ -1,6 +1,6 @@
 // /admin's panels, one file each; this keeps the one address the routes and tests import them from.
 export { ActivityPanel } from "./ActivityPanel";
-export { AdminOverview } from "./AdminOverview";
+export { AdminHome } from "./home/AdminHome";
 export { ApplicationsPanel } from "./ApplicationsPanel";
 export { BookingsPanel } from "./BookingsPanel";
 export { BackToForms, BuiltInFormPanel, CustomFormPanel } from "./FormPage";

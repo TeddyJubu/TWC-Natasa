@@ -3,7 +3,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AppPage } from "@/app/layout/AppLayout";
 import { AppShell, TopBar } from "@/app/layout/AppShell";
 import { isAdminSection } from "@/app/layout/shell-nav";
-import { AdminOverview } from "@/features/admin/panels";
+import { AdminHome } from "@/features/admin/panels";
 
 export const Route = createFileRoute("/_authenticated/_admin/admin")({
   head: () => ({
@@ -16,8 +16,8 @@ export const Route = createFileRoute("/_authenticated/_admin/admin")({
 });
 
 /**
- * Home: only what waits on a decision. The `_admin`
- * guard only lets admins in. An old /admin#<card> link (alert emails, bookmarks) forwards to that card's page; the
+ * Home: the whole club on one page, what waits on a decision first (src/features/admin/home/). The `_admin` guard only
+ * lets admins in. An old /admin#<card> link (alert emails, bookmarks) forwards to that card's page; the
  * hash never reaches the server, so this happens here.
  */
 function AdminPage() {
@@ -32,10 +32,8 @@ function AdminPage() {
     <AppPage trail={false}>
       <AppShell page="/admin" who={{ name: user.name || user.email }}>
         <main id="main" tabIndex={-1} className="outline-none">
-          <TopBar title="Home" heading />
-          <div className="flex max-w-250 flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
-            <AdminOverview />
-          </div>
+          <TopBar title="Home" heading wide />
+          <AdminHome />
         </main>
       </AppShell>
     </AppPage>

@@ -125,20 +125,21 @@ function appointments(now: number) {
 }
 
 /** `more`: events beside the two, on the same evening (the member flows add a Coffee Connection, which takes a guest). */
-export async function startFakeCal(now = Date.now(), more: { uid: string; title: string; hours: number; capacity?: number }[] = []): Promise<FakeCal> {
+export async function startFakeCal(now = Date.now(), more: { uid: string; title: string; hours: number; capacity?: number; going?: number }[] = []): Promise<FakeCal> {
   const start = new Date(now + 3 * DAY);
   start.setUTCHours(23, 0, 0, 0);
   const host = { name: "Host", username: "twc" };
-  const event = (uid: string, title: string, hours: number, capacity: number | null = null): Event => {
+  const event = (uid: string, title: string, hours: number, capacity: number | null = null, going = 0): Event => {
     const from = new Date(start.getTime() + hours * 3_600_000);
     return {
       uid, slug: uid, title, description: "A browser-pass event.", category: null, coverImageUrl: null,
       startTime: from.toISOString(), endTime: new Date(from.getTime() + 2 * 3_600_000).toISOString(),
       timeZone: "America/New_York", location: "The Library", capacity, status: "SCHEDULED",
-      host, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [], rsvps: [],
+      host, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [],
+      rsvps: Array.from({ length: going }, (_, i) => ({ id: i + 1, uid: randomUUID(), name: `Guest ${i + 1}`, email: `guest-${i + 1}@cal.test`, status: "GOING", guests: 0, note: null, createdAt: new Date(now).toISOString() })),
     };
   };
-  const events = new Map<string, Event>([event("supper-club", "Supper club with a title long enough to be cut short on its chip", 0), event("reading-room", "Reading room", 1), ...more.map((e) => event(e.uid, e.title, e.hours, e.capacity ?? null))].map((e) => [e.uid, e]));
+  const events = new Map<string, Event>([event("supper-club", "Supper club with a title long enough to be cut short on its chip", 0), event("reading-room", "Reading room", 1), ...more.map((e) => event(e.uid, e.title, e.hours, e.capacity ?? null, e.going))].map((e) => [e.uid, e]));
   const appointment = appointments(now);
   const shown = ({ rsvps, ...e }: Event) => {
     const going = rsvps.filter((r) => r.status === "GOING").length;

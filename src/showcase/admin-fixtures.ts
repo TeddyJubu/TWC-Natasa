@@ -4,6 +4,7 @@ import type {
   AdminApplication, AdminBooking, AdminMember, AdminNeighborhood, AdminNote, BillingStanding, ImportedMember, InboxMessage, LoggedAction,
   MailState, NewsletterSubscriber, Registered2026,
 } from "@/features/admin/queries";
+import type { AdminHome } from "@/features/admin/home/home";
 import type { ActivityPage } from "@/features/admin/activity.server";
 import type { AdminFormState } from "@/features/forms-state/forms-state.server";
 import type { AdminForm } from "@/features/forms/queries";
@@ -209,9 +210,47 @@ export const ownLeads: OwnLeads = {
 /** The counts the sidebar and Home read, as the lists above would give them. */
 export const adminCounts = { inbox: 3, applications: 2, reviews: 1, bookings: 1, zoom: 1, mail: true, welcomePaused: false };
 
+/** Home's figures (home/home.ts), for a club a little larger than the lists above: a year of growth, and payments on. */
+export const adminHome: AdminHome = {
+  members: {
+    approved: 148, joined30: 12, notSignedUp: 23,
+    growth: [
+      ["2026-01", 4, 62], ["2026-02", 6, 68], ["2026-03", 9, 77], ["2026-04", 5, 82], ["2026-05", 8, 90], ["2026-06", 3, 93],
+      ["2026-07", 2, 95], ["2026-08", 4, 99], ["2026-09", 14, 113], ["2026-10", 11, 124], ["2026-11", 14, 138], ["2026-12", 10, 148],
+    ].map(([month, joined, total]) => ({ month, joined, total }) as AdminHome["members"]["growth"][number]),
+    constellations: [{ id: "nb", members: 58 }, { id: "wq", members: 34 }, { id: "sb", members: 27 }, { id: "uptown", members: 8 }, { id: "downtown", members: 16 }],
+    elsewhere: 5, tiers: { guest: 31, member: 92, business: 22, nonprofit: 3 }, founding: { nb50: 41, wq12: 9 },
+  },
+  payments: { on: true, live: 96, received30Cents: 214500, renewals30: 7, pastDue: 2 },
+  community: {
+    question: { week: "2026-12-14", question: "What’s the best thing you made this year?", answers: 24 },
+    highlights: [{ week: "2026-12-14", name: "Marisol Vega" }, { week: "2026-12-21", name: null }],
+    posts: 18, replies: 46, roomMessages: 132, guestbookNotes: 9, introductions: 4, newsletter: 11,
+  },
+  running: { outbox: { waiting: 3, failedDay: 0, stuck: false }, automations: { on: 2, draft: 1, off: 1, emails7: 14 }, gmail: "connected" },
+  counts: { applications: 171, withoutPhoto: 19, newsletter: 612, neighborhoods: 41, forms: 6, spotlights: 12 },
+};
+/** The same page for a club that has just opened: nothing has happened yet, payments are off, and the mail is stuck. */
+export const adminHomeNew: AdminHome = {
+  members: {
+    ...adminHome.members, approved: 1, joined30: 1, notSignedUp: 0,
+    growth: adminHome.members.growth.map(({ month }, i) => ({ month, joined: i === 11 ? 1 : 0, total: i === 11 ? 1 : 0 })),
+    constellations: adminHome.members.constellations.map(({ id }) => ({ id, members: id === "wq" ? 1 : 0 })), elsewhere: 0,
+    tiers: { guest: 0, member: 1, business: 0, nonprofit: 0 }, founding: { nb50: 0, wq12: 1 },
+  },
+  payments: { on: false },
+  community: {
+    question: null, highlights: [{ week: "2026-12-14", name: null }, { week: "2026-12-21", name: null }],
+    posts: 0, replies: 0, roomMessages: 0, guestbookNotes: 0, introductions: 0, newsletter: 0,
+  },
+  running: { outbox: { waiting: 9, failedDay: 4, stuck: true }, automations: { on: 0, draft: 0, off: 0, emails7: 0 }, gmail: "disconnected" },
+  counts: { applications: 0, withoutPhoto: 0, newsletter: 0, neighborhoods: 41, forms: 0, spotlights: 0 },
+};
+
 /** Every admin read, seeded: a specimen draws a real panel without asking the server for anything. */
 export const adminSeeds: Seed[] = [
   [["admin", "counts"], adminCounts],
+  [["admin", "home"], adminHome],
   [["admin", "inbox"], adminInbox],
   [["admin", "applications"], adminApplications],
   [["admin", "members"], adminMembers],

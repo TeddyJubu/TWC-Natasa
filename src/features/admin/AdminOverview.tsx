@@ -78,7 +78,7 @@ export function AdminOverview() {
     : "Nothing is waiting on you.";
 
   return (
-    <section aria-labelledby="overview-waiting" className="flex flex-col gap-4">
+    <section id="home-waiting" aria-labelledby="overview-waiting" className="flex flex-col gap-4">
       <SectionHead id="overview-waiting" title="Waiting on you"><span role="status">{summary}</span></SectionHead>
       {/* Two by two when they pair up, so one card is never left alone on a row. */}
       <div className={cn("grid grid-cols-1 gap-4", shown.length % 2 === 0 && "sm:grid-cols-2")}>

@@ -5,6 +5,7 @@ import { AccessError, hasAdminRole } from "@/server/guard";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { bad, isObject, oneOf, str } from "@/server/validate";
 import * as admin from "@/features/admin/admin.server";
+import { adminHome } from "@/features/admin/home/home.server";
 import { removeApplication } from "@/features/admin/remove-application.server";
 import { IMPORT_CLAIMED, removeImportedMember } from "@/features/admin/remove-import.server";
 import { ADMIN_NOT_REMOVED, removeMember } from "@/features/admin/remove.server";
@@ -64,6 +65,7 @@ const count = (db: DB, sql: string, ...args: (string | null)[]) => (db.prepare(s
 
 export const PEOPLE_OPS: Record<string, EveOperation> = {
   get_admin_counts: read("people", "Show what is waiting on the admin Home page (new messages, pending applications, reviews, headshot requests)", "{}", (c) => admin.adminCounts(c)),
+  get_admin_home: read("people", "Show the club's figures from the admin Home page: members and growth by month, constellations, tiers, founding seats, payments, the last week in the community, and whether the email and automations run well", "{}", (c) => adminHome(c)),
   list_admin_decisions: read("people", "List the last 100 approvals, declines, notes and neighborhood changes", "{}", (c) => admin.adminActions(c)),
   list_decision_emails: read("people", "Show whether each welcome and decline email was sent, is waiting or failed", "{}", 
     // One row per email, so a search or a page reaches it (the page's own shape is a map by topic).

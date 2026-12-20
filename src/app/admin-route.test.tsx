@@ -30,11 +30,13 @@ import { Route as GuardRoute } from "@/routes/_authenticated/_admin/route";
 import { Route } from "@/routes/_authenticated/_admin/admin";
 import { Route as FormsRoute } from "@/routes/_authenticated/_admin/admin_.forms.index";
 import { Route as SectionRoute } from "@/routes/_authenticated/_admin/admin_.$section";
-import type { AdminSection } from "@/app/layout/shell-nav";
+import { ADMIN_SECTIONS, type AdminSection } from "@/app/layout/shell-nav";
 import {
   ActivityPanel, AdminSearch, ApplicationsPanel, BookingsPanel, InboxPanel, MemberReviewsPanel, MembersPanel,
   NeighborhoodsPanel, NewsletterPanel, SpotlightPanel,
 } from "@/features/admin/panels";
+import { HOME_EVENTS } from "@/features/admin/home/Week";
+import { adminHome } from "@/showcase/admin-fixtures";
 import { Route as FormRoute } from "@/routes/_authenticated/_admin/admin_.forms.$formId";
 
 const Page = Route.options.component as React.ComponentType;
@@ -123,7 +125,7 @@ describe("_admin guard", () => {
 });
 
 const FETCH = Symbol("fetch");
-type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails" | "standings" | "registered-2026" | "activity";
+type AdminKey = "inbox" | "applications" | "members" | "imported-members" | "neighborhoods" | "bookings" | "events" | "review-links" | "spotlight-links" | "reviews" | "review-history" | "spotlights" | "forms-state" | "form-responses" | "notes" | "actions" | "logged-actions" | "newsletter" | "counts" | "decision-mails" | "standings" | "registered-2026" | "activity" | "home";
 /** The sidebar's counts (adminCountsFn, audit A-44) as the server would give them for these lists: the server's own
  *  rule is tested in admin.server.test.ts; a list left to fetch counts nothing here. */
 const countsOf = (d: Record<string, unknown>) => {
@@ -142,11 +144,11 @@ const formsState = [
 ];
 /** Seeds every admin read (empty lists, plus `members`) unless overridden; FETCH leaves that read to the queued fake results. */
 function renderAdmin(over: Partial<Record<AdminKey, unknown>> = {}, extra: [unknown[], unknown][] = [], Component: React.ComponentType = AllPanels) {
-  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, standings: {}, "registered-2026": [], activity: { entries: [], more: false }, counts: undefined, ...over };
+  const data: Record<AdminKey, unknown> = { inbox: [], applications: [], members, "imported-members": [], neighborhoods: [], bookings: [], events: [], "review-links": {}, "spotlight-links": {}, reviews: [], "review-history": {}, spotlights: [], "forms-state": formsState, "form-responses": [], notes: [], actions: [], "logged-actions": [], newsletter: [], "decision-mails": {}, standings: {}, "registered-2026": [], activity: { entries: [], more: false }, home: adminHome, counts: undefined, ...over };
   if (data.counts === undefined) data.counts = countsOf(data);
   // "review-history" is the members' review history, read under ["admin", "reviews", "history"]; "activity", Activity's first page.
   const seed = Object.entries(data).filter(([, v]) => v !== FETCH).map(([k, v]) => [k === "review-history" ? ["admin", "reviews", "history"] : k === "activity" ? ["admin", "actions", "activity", { query: "", pages: 1 }] : ["admin", k], v] as [unknown[], unknown]);
-  return renderWithQueries(<Component />, [...seed, ...extra]);
+  return renderWithQueries(<Component />, [...seed, [["cal", "admin", "events", HOME_EVENTS], { events: [], total: 0, categories: [] }], ...extra]);
 }
 const renderForms = (over: Partial<Record<AdminKey, unknown>> = {}) => renderAdmin(over, [], FormsPage);
 /** One form's edit page at /admin/forms/<formId>; `copy` seeds the wording read for a built-in form. */
@@ -205,7 +207,7 @@ describe("/admin", () => {
       const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
       expect(within(nav).getByRole("link", { name: /People/ }).textContent).toBe("People1, 1 waiting");
       expect(screen.getByRole("status").textContent).toBe("1 application is waiting on you.");
-      expect(within(within(screen.getByRole("main")).getByRole("link", { name: "Applications" }).closest("article")!).getByText("1")).toBeTruthy();
+      expect(within(within(card("Waiting on you")).getByRole("link", { name: "Applications" }).closest("article")!).getByText("1")).toBeTruthy();
     });
 
     it.each([
@@ -242,11 +244,9 @@ describe("/admin", () => {
       fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ inbox: FETCH }, [], Page);
       await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Some of this couldn’t load, so there may be more waiting."));
-      const main = within(screen.getByRole("main"));
-      expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Waiting on you"]);
-      expect(main.getByRole("link", { name: "Inbox" }).closest("article")!.textContent).toMatch(/Couldn’t load/);
-      expect(main.queryByRole("link", { name: "Applications" })).toBeNull();
-      expect(main.queryByRole("link", { name: "All members" })).toBeNull();
+      const waiting = within(card("Waiting on you"));
+      expect(waiting.getByRole("link", { name: "Inbox" }).closest("article")!.textContent).toMatch(/Couldn’t load/);
+      expect(waiting.queryByRole("link", { name: "Applications" })).toBeNull();
     });
 
     it("the overview says what waits on you, and marks those cards", () => {
@@ -258,11 +258,23 @@ describe("/admin", () => {
         applications: [application("a1", "Pia Baker"), application("a2", "Lu Smith", { status: "approved" })],
       }, [], Page);
       expect(screen.getByRole("status").textContent).toBe("1 message and 1 application are waiting on you.");
-      const tile = (name: string) => within(screen.getByRole("main")).getByRole("link", { name }).closest("article")!;
+      const tile = (name: string) => within(card("Waiting on you")).getByRole("link", { name }).closest("article")!;
       expect(within(tile("Inbox")).getByText("to answer")).toBeTruthy();
       expect(within(tile("Applications")).getByText("2 in all")).toBeTruthy();
-      expect(within(screen.getByRole("main")).queryByRole("link", { name: "Member reviews" })).toBeNull();
+      expect(within(card("Waiting on you")).queryByRole("link", { name: "Member reviews" })).toBeNull();
       expect(screen.getByText("Nothing new in Member reviews, Headshot bookings or Zoom hosts.")).toBeTruthy();
+    });
+
+    it("Home is eight parts in order, every admin page among them, and one that can't load leaves the rest standing", async () => {
+      fake.results = [new Error("offline"), new Error("offline")];
+      renderAdmin({ home: FETCH }, [], Page);
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0));
+      expect(within(screen.getByRole("main")).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+        "Waiting on you", "Next seven days", "In the community", "The club", "Running on its own", "Lately", "Everything",
+      ]);
+      const pages = within(card("Everything")).getAllByRole("link").map((a) => a.getAttribute("href"));
+      for (const section of ADMIN_SECTIONS.filter((s) => !["mail", "activity"].includes(s))) expect(pages, section).toContain(`/admin/${section}`);
+      expect(pages).toContain("/admin/forms");
     });
 
     it("the overview says so when nothing is waiting", () => {

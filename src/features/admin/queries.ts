@@ -1,7 +1,7 @@
 // Admin reads (§2.7): server functions that start with requireAdmin.
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import {
-  adminActivityFn, adminApplicationsFn, adminBookingsFn, adminCountsFn, adminImportedMembersFn, adminInboxFn, adminLoggedActionsFn,
+  adminActivityFn, adminApplicationsFn, adminBookingsFn, adminCountsFn, adminHomeFn, adminImportedMembersFn, adminInboxFn, adminLoggedActionsFn,
   adminMembersFn, adminNeighborhoodsFn, adminNewsletterSubscribersFn, adminNotesFn, adminRegistered2026Fn, adminStandingsFn, decisionMailsFn,
 } from "./fns";
 export type { BillingStanding, Registered2026 } from "./standing.server";
@@ -15,6 +15,12 @@ export type {
 export const adminCountsQuery = queryOptions({
   queryKey: ["admin", "counts"],
   queryFn: () => adminCountsFn(),
+});
+
+/** Home's figures: the club, the community and what runs on its own (home/home.ts). Every admin write refreshes it, as the counts. */
+export const adminHomeQuery = queryOptions({
+  queryKey: ["admin", "home"],
+  queryFn: () => adminHomeFn(),
 });
 
 /** Pending first, then newest. */

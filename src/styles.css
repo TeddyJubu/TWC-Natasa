@@ -13,6 +13,12 @@
 @import "./app/twc-book.css";
 @import "./app/twc-member-id.css";
 @import "./app/twc-profile.css";
+@import "./features/admin/home/home.css";
+@import "./features/admin/home/start.css";
+@import "./features/admin/home/waiting.css";
+@import "./features/admin/home/week.css";
+@import "./features/admin/home/club.css";
+@import "./features/admin/home/foot.css";
 @import "./features/eve/eve-dock.css";
 /* Eve's chat components have their own Tailwind pass (features/eve/eve.css), loaded with the chat. */
 @source not "./features/eve/genui";
