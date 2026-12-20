@@ -14,12 +14,14 @@ import { NO_PHOTO, photoTarget, removeMemberPhoto } from "@/features/admin/membe
 import { adminRegistered2026, setFoundingCohort, setNonprofitVerified, setTierSource, toChange } from "@/features/admin/standing.server";
 import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { setMemberTier } from "@/features/lexicon/lexicon.server";
-import { memberReviewHistory } from "@/features/member-links/member-links.server";
+import { closedMessage } from "@/features/forms-state/forms-state.server";
+import { LINK_PLACEHOLDER } from "@/features/member-links/link-email";
+import { LINK_TTL_DAYS, emailPersonalLink, linkEmail, memberReviewHistory, type Purpose } from "@/features/member-links/member-links.server";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
 import { COHORTS, COHORT_SEATS, isPlanKey, type Cohort } from "@/features/billing/plans";
 import { LIVE, tierFor } from "@/features/billing/sync.server";
-import { card, day, idOf, memberLabel, memberRow, missing, plural, who, yesNo, type CardRow, type In } from "../cards.server";
-import { planName, subscriptionStays, tierName } from "../decision-facts.server";
+import { PURPOSE, card, day, idOf, linkFacts, memberLabel, memberRow, missing, plural, who, yesNo, type CardRow, type In } from "../cards.server";
+import { mailRows, planName, subscriptionStays, tierName } from "../decision-facts.server";
 import { read, write, type EveOperation } from "../define.server";
 import { revision } from "./members.server";
 import { PEOPLE_LISTS } from "./people-lists.server";
@@ -228,6 +230,29 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
       },
     },
   }),
+
+  email_personal_link: write("people", "Email a member her personal review or Spotlight link", `{ member_id, purpose?: "review" | "spotlight" } (the server makes the link and emails it to her; nobody here sees it)`,
+    (c, i) => emailPersonalLink(c, i), {
+      notifies: true,
+      card: {
+        rehearse: true,
+        keys: ["member_id", "purpose"],
+        describe: ({ db }, i) => {
+          const { member, purpose, unused } = linkFacts(db, i);
+          if (member.status !== "approved") throw new AccessError("Personal links are for approved members.", 400);
+          return card(memberLabel(member), [{ label: "New link", after: PURPOSE[purpose] }, ...mailRows(linkEmail(db, String(i.member_id), purpose as Purpose, LINK_PLACEHOLDER))], { notes: [
+            unused > 0 && "Her unused link of this kind stops working.",
+            purpose === "review" && closedMessage(db, "review") !== null && "Member reviews are closed, so her link opens to the closed message until you open them.",
+            `The link is only in her email: it isn’t shown here. It works once, within ${LINK_TTL_DAYS} days.`,
+            "The email ends with her unsubscribe link for Community emails.",
+          ] });
+        },
+      },
+      outcome: ({ db }, i, result) => {
+        const her = memberRow(db, String(i.member_id));
+        return { ok: true, text: `The email with the link is queued to ${who(her.name, her.email)}. The link works once, until ${day((result as { expires_at: string }).expires_at)}.` };
+      },
+    }),
 
   remove_message: write("inbox", "Delete an inbox message for good", "{ id }", (c, i) => removeMessage(c, confirmed(i)), {
     destructive: true,

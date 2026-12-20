@@ -1,6 +1,7 @@
 // Server-only: personal member review links (migration 0003). Admins mint, list and revoke (requireAdmin); the
 // token holder — no session needed, the link is the credential — reads her own prefill and sends one review.
-// Only the token's SHA-256 is stored and the URL is returned once, to the minting admin (FIX-IN-REBUILD CRM-171).
+// Only the token's SHA-256 is stored and the URL is returned once, to the minting admin (FIX-IN-REBUILD CRM-171), or
+// emailed to her (`emailPersonalLink`), and then it is returned to nobody.
 // Bad, used, expired, revoked and not-a-member tokens all look the same (OPS-027), so links can't be probed.
 import { createHash, randomBytes } from "node:crypto";
 import { assertFormOpen } from "@/features/forms-state/forms-state.server";
@@ -9,9 +10,11 @@ import { logAudit } from "@/server/audit-log";
 import { now, tx, type DB } from "@/server/db";
 import { appUrl } from "@/server/email";
 import { AccessError, isMember, requireAdmin } from "@/server/guard";
-import { notifyAdmins, oneLine } from "@/server/notify";
+import { decide, firstName, notify, notifyAdmins, oneLine } from "@/server/notify";
+import { retireEmails } from "@/server/outbox";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { bad, isObject, str, type Json } from "@/server/validate";
+import { personalLinkMail } from "./link-email";
 import { checkReview, FORM_VERSION, INFO_FIELDS, type InfoField } from "./schema";
 
 /** The old intake's LINK_TTL_DAYS default. */
@@ -74,10 +77,37 @@ export function revokeReviewLink({ db, actor }: Ctx, input: unknown): number {
   return retire(db, memberIdOf(input), purposeOf(input), now());
 }
 
-const retire = (db: DB, memberId: string, purpose: Purpose, at: string) => Number(
-  db.prepare("update member_links set expires_at = ? where member_id = ? and purpose = ? and used_at is null and expires_at > ?")
-    .run(at, memberId, purpose, at).changes,
-);
+/** Ends her live link of that kind, and takes back an email still waiting to bring it to her. */
+const retire = (db: DB, memberId: string, purpose: Purpose, at: string) => tx(db, () => {
+  retireEmails(db, linkTopic(purpose, memberId));
+  return Number(db.prepare("update member_links set expires_at = ? where member_id = ? and purpose = ? and used_at is null and expires_at > ?")
+    .run(at, memberId, purpose, at).changes);
+});
+const linkTopic = (purpose: Purpose, memberId: string) => `personal-link:${purpose}:${memberId}`;
+
+export const LINK_EMAIL_OFF = "She turned Community emails off, so the site won’t email her this link. Create the link instead and send it to her yourself.";
+/** The email that would bring her a personal link, with `link` in it: to her account's address, refused when her choice says no. */
+export function linkEmail(db: DB, memberId: string, purpose: Purpose, link: string): { to: string; subject: string; text: string } {
+  const her = db.prepare(`select p.full_name as name, u.email from profiles p join "user" u on u.id = p.id where p.id = ?`).get(memberId) as { name: string; email: string };
+  if (!decide(db, { kind: "member.personal_link", to: her.email, userId: memberId }).send) throw new AccessError(LINK_EMAIL_OFF, 409);
+  return { to: her.email, ...personalLinkMail(purpose, firstName(her.name), link, LINK_TTL_DAYS) };
+}
+
+/**
+ * Mints her link and emails it to her, all in one transaction: the URL goes into the outbox row and nowhere else, so
+ * neither what this returns nor its audit row holds it.
+ */
+export function emailPersonalLink(c: Ctx, input: unknown): { expires_at: string } {
+  const { db } = c;
+  const me = requireAdmin(db, c.actor);
+  return tx(db, () => {
+    const { url, expires_at } = mintReviewLink(c, input);
+    const [memberId, purpose] = [memberIdOf(input), purposeOf(input)];
+    notify(db, { kind: "member.personal_link", userId: memberId, topic: linkTopic(purpose, memberId), ...linkEmail(db, memberId, purpose, url) });
+    logAudit(db, { actor: me.id, kind: "member.link_emailed", subject: { type: "member", id: memberId }, detail: { purpose } });
+    return { expires_at };
+  });
+}
 
 export const linkState = (row: Omit<LinkState, "state">, at = now()): LinkState["state"] =>
   row.used_at ? "used" : row.expires_at > at ? "active" : "expired";

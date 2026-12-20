@@ -196,8 +196,8 @@ function loggedFields(input: In) {
 }
 const loggedSummary = (row: Pick<Logged, "kind" | "action_date" | "note">) => `${kindName(row.kind)} on ${row.action_date}${row.note ? `: ${row.note}` : ""}`;
 
-const PURPOSE: Record<string, string> = { review: "Member review form", spotlight: "Weekly Spotlight form" };
-function linkFacts(db: DB, input: In) {
+export const PURPOSE: Record<string, string> = { review: "Member review form", spotlight: "Weekly Spotlight form" };
+export function linkFacts(db: DB, input: In) {
   const id = idOf(input.member_id, "member");
   const purpose = input.purpose === undefined ? "review" : String(input.purpose);
   if (!Object.hasOwn(PURPOSE, purpose)) throw bad("link");
