@@ -176,12 +176,14 @@ export function toCsv(header: string[], rows: (string | number | null)[][]): str
 
 // ---------- Phase 3: duplicates (CRM-072/073), person summary (CRM-038/060), admin activity ----------
 
-export type Duplicate = "member" | "applications";
+export type Duplicate = "member" | "approved" | "applications";
 
 /**
  * CRM-072/073 by email only: a pending application whose email (or linked account) already belongs to an approved
- * member is "member" (case a); otherwise one of two or more pending applications from the same email is
- * "applications" (case b). Same name / phone across emails (cases c, d) isn't flagged.
+ * member is "member" (case a); one whose email has an approved application no account has claimed yet is "approved"
+ * (approving it again would send a second welcome); otherwise one of two or more pending applications from the same
+ * email is "applications" (case b). Same name / phone across emails (cases c, d) isn't flagged, nor one sent again
+ * after a decline.
  */
 export function duplicatesOf<A extends { id: string; email: string; user_id: string | null; status: Status; closed_as?: string | null }>(
   apps: A[], memberEmails: Set<string>, memberIds: Set<string>,
@@ -190,10 +192,12 @@ export function duplicatesOf<A extends { id: string; email: string; user_id: str
   const pending = apps.filter(isWaiting);
   const perEmail = new Map<string, number>();
   for (const a of pending) perEmail.set(a.email.toLowerCase(), (perEmail.get(a.email.toLowerCase()) ?? 0) + 1);
+  const approved = new Set(apps.filter((a) => a.status === "approved" && !a.user_id).map((a) => a.email.toLowerCase()));
   const out = new Map<string, Duplicate>();
   for (const a of pending) {
     const email = a.email.toLowerCase();
     if (memberEmails.has(email) || (a.user_id && memberIds.has(a.user_id))) out.set(a.id, "member");
+    else if (approved.has(email)) out.set(a.id, "approved");
     else if ((perEmail.get(email) ?? 0) > 1) out.set(a.id, "applications");
   }
   return out;
@@ -201,6 +205,7 @@ export function duplicatesOf<A extends { id: string; email: string; user_id: str
 
 export const DUPLICATE_TEXT: Record<Duplicate, string> = {
   member: "This email already belongs to a member",
+  approved: "An application from this email was already approved",
   applications: "Another pending application uses this email",
 };
 

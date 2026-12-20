@@ -11,9 +11,9 @@ import { PLANS, isAppliedPlan } from "@/features/membership/plans";
 import { adminApplicationsQuery, adminLoggedActionsQuery, adminMembersQuery, adminNotesQuery, decisionMailsQuery, type AdminApplication, type AdminMember, type AdminNote, type LoggedAction } from "./queries";
 import { useRemoveApplication, useReviewApplication } from "./mutations";
 import { usePage } from "./use-page";
-import { DUPLICATE_TEXT, formatAnswers, formatDate, humanizeKey, isWaiting, matchesSearch, reviewerName } from "./format";
+import { DUPLICATE_TEXT, formatDate, humanizeKey, isWaiting, matchesSearch, reviewerName } from "./format";
 import { AnswerList, CsvButton, DecisionMails, Decisions, Empty, FilterSelect, Item, LoggedActions, MailsError, MutationError, NamesError, Notes, type Decide } from "./kit";
-import { actionsFor, applicationFacts, conMatches, constellationOptions, filterRow, mailsFor, meta, notesFor, pad, reviewOptions, shownOf, sideBySide, STATUS_FILTER, type Option, type PersonMails } from "./kit-shared";
+import { actionsFor, applicationAnswers, applicationFacts, conMatches, constellationOptions, filterRow, mailsFor, meta, notesFor, pad, reviewOptions, shownOf, sideBySide, STATUS_FILTER, type Option, type PersonMails } from "./kit-shared";
 import { useDecisions } from "./use-decisions";
 
 /** Not a status on file (it stays `pending`): the chip an application closed as a duplicate wears instead. */
@@ -83,7 +83,7 @@ export function ApplicationRow({ app, members, notes, actions, decisions, mails 
 }) {
   const by = reviewerName(app.reviewed_by, members);
   const closedBy = reviewerName(app.closed_by, members);
-  const answers = formatAnswers(app.answers);
+  const answers = applicationAnswers(app);
   return (
     <Item
       headingId={`application-${app.id}`} title={app.full_name} status={app.closed_as ? CLOSED_AS_DUPLICATE : app.status}

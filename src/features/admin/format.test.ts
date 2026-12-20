@@ -245,6 +245,18 @@ describe("duplicatesOf (CRM-072/073, by email)", () => {
   });
 });
 
+describe("duplicatesOf and an application already approved, not claimed by an account", () => {
+  const a = (id: string, email: string, status: "pending" | "approved" | "declined" = "pending", user_id: string | null = null) => ({ id, email, status, user_id });
+  it("flags the one sent again; not one sent again after a decline, nor after an approval whose account is no member", () => {
+    const flags = duplicatesOf([
+      a("first", "Dee@X.test", "approved"), a("again", "dee@x.test"), a("and-again", "DEE@x.test"),
+      a("no", "eve@x.test", "declined"), a("retry", "eve@x.test"),
+      a("claimed", "fay@x.test", "approved", "u-fay"), a("later", "fay@x.test"),
+    ], new Set(), new Set());
+    expect(Object.fromEntries(flags)).toEqual({ again: "approved", "and-again": "approved" });
+  });
+});
+
 describe("duplicatesOf and an application closed as a duplicate (0028)", () => {
   const a = (id: string, email: string, closed_as: string | null = null, user_id: string | null = null) => ({ id, email, status: "pending" as const, user_id, closed_as });
   it("a closed one is not flagged, and no longer flags the application it duplicated", () => {

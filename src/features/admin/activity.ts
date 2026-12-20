@@ -215,6 +215,10 @@ function auditSentence(row: AuditRow, names: Names): string {
       return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}”${on} through Eve${d.ok === false ? ", which didn’t fully go through" : ""}`;
     }
     case "eve.failed": return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}” through Eve, which failed`;
+    // Written by hand when the Notion list and Beehiiv were merged in (December 2026): no code logs these.
+    case "member.synced": return `filled in ${whose(subject)} profile from Notion${typeof d.fields === "string" && d.fields ? ` (${d.fields.replace(/_/g, " ").split(",").join(", ")})` : ""}`;
+    case "import.synced": return `filled in ${plural(num(d.records), "imported member’s record", "imported members’ records")} from Notion`;
+    case "newsletter.synced": return `took ${plural(num(d.unsubscribed), "address", "addresses")} that unsubscribed in Beehiiv off the newsletter`;
     default: return `recorded “${row.kind}”${row.subject_type ? ` on a ${row.subject_type.replace(/_/g, " ")}` : ""}`;
   }
 }

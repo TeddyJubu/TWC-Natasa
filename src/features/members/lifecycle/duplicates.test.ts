@@ -65,9 +65,19 @@ describe("two applications from one address", () => {
     expect(w.application(first).status).toBe("approved");
   });
 
-  it("closes exactly what the card flags: not a new application next to a decided one", () => {
+  it("one sent again after an approval no account has claimed is flagged, and closes; the approval stands", () => {
     const first = w.apply("nora@lifecycle.test");
     w.decide(first, "approved");
+    const again = w.apply("Nora@Lifecycle.test");
+    expect(w.listed().find((a) => a.id === again)?.duplicate).toBe("approved");
+    expect(w.refused(() => w.close(again))).toBeNull();
+    expect(w.application(again)).toMatchObject({ status: "pending", closed_as: "duplicate" });
+    expect(w.application(first)).toMatchObject({ status: "approved", closed_as: null });
+  });
+
+  it("closes exactly what the card flags: not a new application next to a declined one", () => {
+    const first = w.apply("nora@lifecycle.test");
+    w.decide(first, "declined");
     const again = w.apply("nora@lifecycle.test");
     expect(w.listed().find((a) => a.id === again)?.duplicate).toBeNull();
     expect(w.refused(() => w.close(again))).toEqual({ message: NOT_A_DUPLICATE, status: 409 });

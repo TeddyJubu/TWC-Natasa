@@ -145,6 +145,13 @@ describe("the list", () => {
 });
 
 describe("the open item", () => {
+  it("an application names her plan once, beside her email, not again among her answers", async () => {
+    await show({ ...none(), applications: [application("a1", "Theo Brandt", "2026-11-01T15:00:00Z", { answers: { plan: "business", business_practice: "A small bakery" } as never })] });
+    const open = within(await item("Theo Brandt"));
+    expect(open.getAllByText(/^business$/i)).toHaveLength(1);
+    expect(open.getAllByText("Plan")).toHaveLength(1);
+  });
+
   it("an application: her answers, the duplicate warning, and its row on the section's page", async () => {
     await show();
     const open = within(await item("Theo Brandt"));

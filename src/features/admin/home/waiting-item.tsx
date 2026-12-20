@@ -13,9 +13,9 @@ import { ZoomAnswer } from "@/features/zoom/AdminZooms";
 import { monthName, rivalsOf, wishOf, zoomNotes, ZOOM_TIER, type AdminZoomHost } from "@/features/zoom/zoom";
 import { ApplicationDecisions, DuplicateWarning } from "../ApplicationsPanel";
 import { BookingDecisions } from "../BookingsPanel";
-import { formatAnswers, formatDate, formatDay } from "../format";
+import { formatDate, formatDay, type AnswerEntry } from "../format";
 import { AnswerValue, Notes } from "../kit";
-import { applicationFacts, inboxAbout, notesFor, paymentText } from "../kit-shared";
+import { applicationAnswers, applicationFacts, inboxAbout, notesFor, paymentText } from "../kit-shared";
 import { adminNotesQuery, type AdminApplication, type AdminBooking, type AdminMember } from "../queries";
 import type { WaitingDecisions } from "./waiting-decide";
 import { KINDS, waited, type WaitingItem } from "./waiting-items";
@@ -32,7 +32,7 @@ const Facts = ({ of }: { of: Fact[] }) => (
     ))}
   </dl>
 );
-const Answers = ({ entries }: { entries: ReturnType<typeof formatAnswers> }) => (
+const Answers = ({ entries }: { entries: AnswerEntry[] }) => (
   <Facts of={entries.map((e): Fact => [e.label, typeof e.value === "string" && e.value.length > 60 ? e.value : <AnswerValue value={e.value} />])} />
 );
 const Words = ({ children }: { children: string }) => <p className="ahw-words">{children}</p>;
@@ -119,7 +119,7 @@ function Body({ item, members, zooms }: { item: WaitingItem; members: AdminMembe
 
 function ApplicationBody({ app }: { app: AdminApplication }) {
   const notes = useQuery(adminNotesQuery);
-  const answers = formatAnswers(app.answers);
+  const answers = applicationAnswers(app);
   const [origin, plan, ...rest] = applicationFacts(app);
   return (
     <>

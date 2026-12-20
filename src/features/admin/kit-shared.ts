@@ -1,17 +1,17 @@
 // What the admin cards share that isn't drawn: class strings, filters, matching and kept state. The pieces they draw are in ./kit.
 import * as React from "react";
 import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
+import { errorMessage } from "@/features/account/helpers";
 import { formatCents } from "@/features/cal/types";
 import { interestOf } from "@/features/contact/schema";
 import { planName } from "@/features/membership/plans";
 import { decisionText, type Decision, type DecisionText } from "./decision";
-import { applicationOrigin, humanizeKey } from "./format";
+import { applicationOrigin, formatAnswers, humanizeKey } from "./format";
 import type { AdminApplication, AdminBooking, AdminNote, InboxMessage, LoggedAction, MailState } from "./queries";
 
 export type PersonMails = { name: string; welcome: { applicationId: string; mail: MailState } | null; decline: MailState | null; resendable?: boolean };
 
-export const errorMessage = (error: unknown) =>
-  (error as { message?: string } | null)?.message || "Something went wrong. Please try again.";
+export { errorMessage };
 
 /** What a decision on an application or a member did, or why it was refused. */
 export const saidOf = (name: string, decision: Decision | undefined, error: unknown): DecisionText =>
@@ -24,6 +24,10 @@ export const applicationFacts = (app: AdminApplication): string[] => [
   app.user_id ? "Linked to an account" : "No account yet",
   ...(app.card ? [app.card === "saved" ? "Card saved" : app.card === "reconfirm" ? "Card saved, waiting for her to confirm her new price" : "No card"] : []),
 ];
+
+/** Her answers, without the plan where `applicationFacts` already names it. */
+export const applicationAnswers = (app: AdminApplication) =>
+  formatAnswers(app.answers).filter((a) => a.key !== "plan" || !planName(app.answers.plan));
 
 /** What an inbox message is about, in one line. */
 export const inboxAbout = (m: InboxMessage): string | null => m.kind === "contact" ? m.topic
