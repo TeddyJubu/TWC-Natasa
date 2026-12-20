@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sized, TINY, WITH_GPS } from "@/test/images";
-import { cachedCover, coverPath, coverVersion, pruneCovers, resetCoverState, serveCover, storeUploadedCover, uploadedCoverFile, type CoverSource } from "./covers";
+import { cachedCover, coverPath, coverVersion, pruneCovers, resetCoverState, serveCover, serveUploadedCover, storeUploadedCover, uploadedCoverFile, uploadedCoverPath, type CoverSource } from "./covers";
 import { serveMedia } from "./media";
 import { openDb } from "./db";
 import { RemoteImageError } from "./remote-image";
@@ -343,6 +343,23 @@ describe("uploaded covers", () => {
     const response = await serve(address, never);
     expect(response.status).toBe(200);
     expect(never).not.toHaveBeenCalled();
+  });
+
+  it("before any event carries one, only a proven admin sees it, at its own path", () => {
+    const path = uploadedCoverPath(storeUploadedCover(TINY.jpg))!;
+    expect(path).toMatch(/^\/media\/event-covers\/[0-9a-f]{64}\.jpg$/);
+    expect(uploadedCoverPath(`https://club.test/media/event-covers/${"0".repeat(64)}.jpg`)).toBeUndefined();
+    expect(uploadedCoverPath("https://images.example/a.jpg")).toBeUndefined();
+    const db = openDb(":memory:");
+    const now = new Date().toISOString();
+    for (const id of ["ad", "me"]) db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'X', ?, 1, ?, ?)`).run(id, `${id}@x.test`, now, now);
+    db.prepare("insert into user_roles (user_id, role) values ('ad', 'admin')").run();
+    const admin = { id: "ad", email: "ad@x.test" };
+    const shown = serveUploadedCover(db, admin, path);
+    expect([shown.status, shown.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
+    void shown.body?.cancel();
+    for (const actor of [null, { id: "me", email: "me@x.test" }, { ...admin, unprovenAdmin: "expired" as const }]) expect(serveUploadedCover(db, actor, path).status).toBe(404);
+    for (const other of ["/media/event-covers/../twc.db", `/media/event-covers/${"0".repeat(64)}.jpg`, `${path}/x`]) expect(serveUploadedCover(db, admin, other).status).toBe(404);
   });
 
   it("only our own origin and exact path count; a missing file is a 404", async () => {

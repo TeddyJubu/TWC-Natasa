@@ -8,6 +8,7 @@ import { welcomeEmailPaused } from "@/server/config";
 import type { DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
 import { tx } from "@/server/db";
+import { uploadedCoverPath } from "@/server/covers";
 import { bad, isObject } from "@/server/validate";
 import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
 import * as admin from "@/features/admin/admin.server";
@@ -20,8 +21,11 @@ import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/man
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
 
-/** One value on a card. `before` is what is stored now; without it the value is new. */
-export type CardRow = { label: string; before?: string; after: string };
+/**
+ * One value on a card. `before` is what is stored now; without it the value is new. `beforeImage` and `afterImage` are
+ * the pictures those words stand for, as /media/ paths on this site: drawn for the admin only (`safeImage`).
+ */
+export type CardRow = { label: string; before?: string; after: string; beforeImage?: string; afterImage?: string };
 export type EveCard = {
   /** Who or what the change acts on; null for something new. */
   target: string | null;
@@ -272,6 +276,13 @@ const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => stri
   { keys: ["description"], label: "Description", value: (e) => e.description ?? "None", onlyIfSet: (e) => !!e.description },
   { keys: ["coverImageUrl"], label: "Cover image", value: (e) => e.coverImageUrl ?? "None", onlyIfSet: (e) => !!e.coverImageUrl },
 ];
+/** The cover row with its pictures: the one it has, and a new one only when it was uploaded here (another site's is never drawn). */
+const withCover = (r: CardRow, next: Pick<EventView, "coverImageUrl">, before?: Pick<cal.ChangePreview["before"], "coverImageUrl" | "coverSrc">): CardRow => {
+  if (r.label !== "Cover image") return r;
+  const was = before?.coverSrc;
+  const image = before && next.coverImageUrl === before.coverImageUrl ? was : uploadedCoverPath(next.coverImageUrl);
+  return { ...r, ...(was ? { beforeImage: was } : {}), ...(image ? { afterImage: image } : {}) };
+};
 const EVENT_KEYS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId",
   "access", "access.kind", "access.memberPrice", "access.guestPrice", "access.atDoor"].map((k) => `event.${k}`);
 export const EVENT_MOVED_ON = "This event has changed since it was read, so this change would be refused. Read the event again (get_event) and make the change on the version it has now.";
@@ -289,7 +300,7 @@ export function changeCard(i: In, { before, after, current, emailed }: cal.Chang
   const moved = next.startTime !== before.startTime || next.endTime !== before.endTime || (next.location ?? "") !== (before.location ?? "")
     || (next.mode ?? null) !== (before.mode ?? null) || (next.joinDetails ?? "") !== (before.joinDetails ?? "");
   return card(eventLabel(before), [
-    ...EVENT_ROWS.filter((r) => r.keys.some((key) => sent.has(key))).map((r) => row(r.label, r.value(before), r.value(next))),
+    ...EVENT_ROWS.filter((r) => r.keys.some((key) => sent.has(key))).map((r) => withCover(row(r.label, r.value(before), r.value(next)), next, before)),
     ...business(i),
   ], {
     about: `Event: ${before.title}`,
@@ -568,7 +579,7 @@ export const CARDS = {
     describe: (_c, i) => {
       const e = ok(checkEvent(i.event, true));
       return card(null, [
-        ...EVENT_ROWS.filter((r) => !r.onlyIfSet || r.onlyIfSet(e)).map((r) => ({ label: r.label, after: r.value(e) })),
+        ...EVENT_ROWS.filter((r) => !r.onlyIfSet || r.onlyIfSet(e)).map((r) => withCover({ label: r.label, after: r.value(e) }, e)),
         ...business(i),
       ], { about: `Event: ${e.title}`, notes: ["A new event has no guests yet: nobody is emailed."] });
     },
