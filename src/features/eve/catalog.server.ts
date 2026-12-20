@@ -36,6 +36,7 @@ import { appointmentCard, cancelCard, changeCard, CARDS, keepOnline, type CardSp
 import { read, readWhole, write, type EveOperation, type Outcome } from "./define.server";
 import { AUTOMATION_OPS } from "./ops/automations.server";
 import { COMMUNITY_OPS } from "./ops/community.server";
+import { DOWNLOAD_OPS } from "./ops/downloads.server";
 import { EVENT_OPS } from "./ops/events.server";
 import { FORM_OPS } from "./ops/forms.server";
 import { MAIL_OPS } from "./ops/mail.server";
@@ -335,7 +336,7 @@ const OPERATIONS: Record<string, EveOperation> = {
 };
 
 /** Every area's operations, one name each: a name used twice fails when the module loads. */
-const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS, SITE_OPS];
+const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS, SITE_OPS, DOWNLOAD_OPS];
 const ALL: [string, EveOperation][] = AREAS.flatMap((area) => Object.entries(area));
 for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1) throw new Error(`Eve's ${name} is defined twice.`);
 
