@@ -1,13 +1,14 @@
 // Draws the light inside her star (star-light.ts) on a canvas between the star's paper and its edges. It moves while it
 // is on screen and she hasn't paused it, swings to a point as she opens it, and runs out to the tips when one lights.
-// Asked for less motion, or paused, it is one still drawing. Without a canvas the star is plain paper.
+// Asked for less motion, or paused, it is one still drawing. Without a canvas the star is plain paper. Its colour is the
+// stylesheet's `--star` (her constellation's), read once: ProfileStar draws a new one when her constellation changes.
 import * as React from "react";
 import type { StarPoint } from "@/features/lexicon/prompts";
 import { reduced } from "@/app/canvas/reduced";
 import type { PointProgress } from "./star-points";
 import { BODY, FIELD, dotSize, glowOf, lightOf, smooth, threshold, turnTo, type Glow } from "./star-light";
 
-/** A square's side on the full-size star (never under 4 CSS pixels on a narrow one), how strong its colour is, and the shortest time between two drawings. */
+/** A square's side on the full-size star (never under 4 CSS pixels on a narrow one), how strong ink is in the faintest light, and the shortest time between two drawings. */
 const CELL = 6, INK = 0.22, FRAME_MS = 48;
 /** A point lighting up: how long the ring of light takes from the heart past the tips, in seconds. */
 const BURST = 1.1;
@@ -74,9 +75,9 @@ export function StarLight({ points, lit, current, paused }: {
         if (burst >= 0) light = Math.min(light + 0.8 * Math.exp(-(((Math.hypot(c.x, c.y) - ring) / 26) ** 2)), 1);
         const size = Math.round(dotSize(light, c.needs) * side);
         if (!size) continue;
-        const blue = smooth(0.5, 0.8, light), off = Math.floor((side - size) / 2);
-        ctx.globalAlpha = c.clear * (INK + 0.1 * blue);
-        ctx.fillStyle = shades[Math.round(blue * SHADES)]!;
+        const lit = smooth(0.5, 0.8, light), off = Math.floor((side - size) / 2);
+        ctx.globalAlpha = c.clear;
+        ctx.fillStyle = shades[Math.round(lit * SHADES)]!;
         ctx.fillRect(c.px + off, c.py + off, size, size);
       }
       ctx.restore();
@@ -126,7 +127,7 @@ export function StarLight({ points, lit, current, paused }: {
   return <canvas ref={ref} aria-hidden className="me-star__light" />;
 }
 
-/** From ink to cobalt, in the page's own colours. */
+/** From pale ink to the star's own colour, as they look on its paper. */
 function shadesOf(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
   const css = getComputedStyle(canvas);
   const rgb = (name: string) => {
@@ -134,6 +135,8 @@ function shadesOf(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
     const hex = ctx.fillStyle;
     return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   };
-  const ink = rgb("--color-sb-ink"), blue = rgb("--color-sb-blue-ink");
-  return Array.from({ length: SHADES + 1 }, (_, i) => `rgb(${ink.map((v, k) => Math.round(v + ((blue[k]! - v) * i) / SHADES)).join(" ")})`);
+  const paper = rgb("--color-sb-paper"), ink = rgb("--color-sb-ink"), star = rgb("--star"), strong = Number(css.getPropertyValue("--star-strength"));
+  const on = (color: number[], much: number) => paper.map((v, k) => v + (color[k]! - v) * much);
+  const from = on(ink, INK), to = on(star, strong);
+  return Array.from({ length: SHADES + 1 }, (_, i) => `rgb(${from.map((v, k) => Math.round(v + ((to[k]! - v) * i) / SHADES)).join(" ")})`);
 }

@@ -54,7 +54,10 @@
 .me-post__note { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 10px 12px; border-radius: 4px; background: var(--color-sb-cream); font-size: 13px; line-height: 1.4; color: var(--color-sb-muted); }
 .me-post__note svg { flex: none; width: 14px; height: 14px; }
 
-/* Her star, with a light of small squares inside it (StarLight.tsx) */
+/* Her star, with a light of small squares inside it (StarLight.tsx), in her constellation's colour (`--con`, twc-lexicon.css);
+   with no constellation yet, pale cobalt. The five cards' small stars (`me-mini`) wear the same. */
+.me-star, .me-points { --star: var(--color-sb-blue-ink); --star-strength: 0.32; }
+:is(.me-star, .me-points)[data-con] { --star: var(--con); --star-strength: 0.9; }
 .me-starcol { min-width: 0; }
 .me-starcol > p { margin-top: 4px; font-size: 14px; line-height: 1.4; color: var(--color-sb-muted); }
 .me-star { position: relative; width: 100%; max-width: 610px; margin-inline: auto; aspect-ratio: 610 / 627; container-type: inline-size; }
@@ -233,8 +236,9 @@ button.me-seen { gap: 6px; padding-right: 9px; }
 .me-point[data-current] .me-point__no :is(b, .me-mono) { color: var(--color-sb-blue-ink); }
 .me-mini { flex: none; width: 30px; height: 30px; overflow: visible; }
 .me-mini__body { fill: none; stroke: var(--color-sb-ink); stroke-width: 1.2; stroke-dasharray: 2 2; }
-.me-mini__arm { fill: var(--color-sb-paper); stroke: var(--color-sb-blue-ink); stroke-width: 1.4; stroke-linejoin: round; }
-.me-mini__arm[data-started] { fill: var(--color-sb-lime); stroke: var(--color-sb-ink); }
+.me-mini__light { fill: color-mix(in srgb, var(--star) calc(var(--star-strength) * 100%), var(--color-sb-paper)); }
+.me-mini__arm { fill: none; stroke: var(--color-sb-ink); stroke-width: 1.4; stroke-linejoin: round; }
+.me-mini__arm[data-current] { stroke: var(--color-sb-blue-ink); }
 .me-point h3 { margin: 14px 0 16px; font: 400 30px/1 var(--font-serif); letter-spacing: -0.03em; }
 .me-dots { display: flex; align-items: center; gap: 5px; min-height: 14px; }
 .me-dots span { box-sizing: border-box; width: 9px; height: 9px; border: 1.2px solid var(--color-sb-ink); border-radius: 50%; }

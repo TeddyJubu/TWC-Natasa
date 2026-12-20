@@ -41,6 +41,7 @@ import { UnlocksPanel } from "@/features/account/shared";
 import { CalendarFeed } from "@/features/calendar-feed/CalendarFeed";
 import { PROFILE_FORM, changedFields, errorMessage, fieldId, landingAfterSave, rebaseProfile, type CardKey, type ProfileEditor } from "@/features/account/helpers";
 import { useFocusLanding } from "@/app/layout/focus-landing";
+import { conOf } from "@/features/directory/people";
 import type { StarPoint } from "@/features/lexicon/prompts";
 import { ownLexiconQuery } from "@/features/lexicon/queries";
 
@@ -353,7 +354,7 @@ function StarAndPanel({ userId, profile, avatar, hoodList, adminOnly, point, onP
               <div className="me-starcol">
                 <h2 className="ui-eyebrow">Your profile star</h2>
                 <p>Each point is a page of your lexicon. Finish one to light it.</p>
-                <ProfileStar points={points} lit={saved.star.lit} current={now} panelId={PANEL_ID} onPoint={onPoint} />
+                <ProfileStar points={points} lit={saved.star.lit} current={now} con={conOf(profile.neighborhood?.trim() ?? "")} panelId={PANEL_ID} onPoint={onPoint} />
               </div>
               <PointPanel id={PANEL_ID} userId={userId} profile={profile} avatar={avatar} saved={saved} point={now} onPoint={onPoint} onGive={onGive} hoodList={hoodList} adminOnly={adminOnly} />
             </>

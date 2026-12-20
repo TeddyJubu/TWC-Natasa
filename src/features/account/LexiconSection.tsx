@@ -24,6 +24,7 @@ import { errorMessage } from "./helpers";
 import { filled, lexiconChanges, rebaseDraft, type Draft } from "./lexicon-draft";
 import { offered, seenBy } from "./lexicon-words";
 import { Dots, Mark } from "./PointPanel";
+import { conOf } from "@/features/directory/people";
 import { MiniStar } from "./ProfileStar";
 import { PromptField } from "./PromptField";
 import { POINT_LABEL, POINT_ORDER, coverOf, pointNumber, progressOf, promptsOf, type CoverPart } from "./star-points";
@@ -194,7 +195,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
   return (
     <>
       {/* Nothing is typed while a save is out, so the answer it brings back never drops an edit. */}
-      <fieldset disabled={save.isPending} aria-label="The five points of your star" className="me-points">
+      <fieldset disabled={save.isPending} aria-label="The five points of your star" className="me-points" data-con={conOf(profile.neighborhood?.trim() ?? "")}>
         {POINT_ORDER.map((p) => {
           const at = progressOf(p, saved, cover);
           const ids = promptsOf(p);
@@ -202,7 +203,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
           return (
             <section key={p} aria-labelledby={fid(`point-${p}`)} className="me-point" data-current={now || undefined}>
               <p className="me-point__no">
-                <MiniStar point={p} started={at.done > 0} current={now} /><span className="me-mono">{pointNumber(p)}</span>
+                <MiniStar point={p} started={at.done > 0} lit={at.lit} current={now} /><span className="me-mono">{pointNumber(p)}</span>
                 <b>{at.done} of {at.of}</b>
               </p>
               <h3 id={fid(`point-${p}`)}>{POINT_LABEL[p]}</h3>

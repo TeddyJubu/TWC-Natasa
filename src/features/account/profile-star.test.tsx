@@ -8,6 +8,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import { useQuery } from "@tanstack/react-query";
 import type { AnswerValue, OwnLexicon, PromptId, StarPoint } from "@/features/lexicon/prompts";
 import { ownLexiconQuery } from "@/features/lexicon/queries";
+import { conOf } from "@/features/directory/people";
 import type { Profile } from "@/features/members/queries";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
@@ -31,7 +32,7 @@ vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useBlocker: () => ({ status: "idle" }) }));
 
 import { PointPanel } from "./PointPanel";
-import { ProfileStar } from "./ProfileStar";
+import { MiniStar, ProfileStar } from "./ProfileStar";
 import { TIPS, armAngle, dotSize, glowOf, lightOf, threshold, turnTo, type Glow } from "./star-light";
 import { POINT_ORDER, coverOf, firstOpenPoint, progressOf, type PointProgress } from "./star-points";
 
@@ -235,6 +236,23 @@ describe("the light inside the star", () => {
 
   it("the count keeps its size once it has changed: its label's style stops at the label", () => {
     expect(css).not.toMatch(/\.me-star__score span/);
+  });
+
+  it("is her constellation's colour, and cobalt while she has none; the cards' small stars too", () => {
+    const points = progress({ cover: 3 }) as Record<StarPoint, PointProgress>;
+    const star = (con?: "wq") => { cleanup(); renderWithQueries(<ProfileStar points={points} lit={0} current="cover" con={con} panelId="p" onPoint={() => undefined} />); return document.querySelector(".me-star")!; };
+    expect(star("wq").getAttribute("data-con")).toBe("wq");
+    expect(star().hasAttribute("data-con")).toBe(false);
+    expect(css).toMatch(/\.me-star, \.me-points \{ --star: var\(--color-sb-blue-ink\);/);
+    expect(css).toMatch(/:is\(\.me-star, \.me-points\)\[data-con\] \{ --star: var\(--con\);/);
+    expect(css).toMatch(/\.me-mini__light \{ fill: color-mix\(in srgb, var\(--star\)/);
+    // Her neighborhood says which; none, or one nobody knows, is no constellation.
+    expect(["Astoria", "Greenpoint", "Park Slope", "Tribeca", "", "Nowhere"].map(conOf)).toEqual(["wq", "nb", "sb", "downtown", undefined, undefined]);
+  });
+
+  it("a card's small star is empty, dotted once begun, and full once lit", () => {
+    const fill = (started: boolean, lit: boolean) => { cleanup(); renderWithQueries(<MiniStar point="story" started={started} lit={lit} current={false} />); const all = [...document.querySelectorAll(".me-mini > path")]; return all.length === 1 ? "empty" : all[1]!.getAttribute("fill")?.startsWith("url(#") ? "dotted" : all[1]!.getAttribute("class"); };
+    expect([fill(false, false), fill(true, false), fill(true, true)]).toEqual(["empty", "dotted", "me-mini__light"]);
   });
 
   it("the ring's places in the stylesheet are the star's own tips", () => {
