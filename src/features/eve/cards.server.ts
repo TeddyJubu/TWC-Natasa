@@ -14,11 +14,13 @@ import * as admin from "@/features/admin/admin.server";
 import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { accountFor } from "@/features/members/claim";
 import * as cal from "@/features/cal/cal.server";
+import { eventAccess } from "@/features/cal/event-settings.server";
 import { formatRange } from "@/features/cal/time";
 import { checkEvent, checkRsvp, EVENT_ACCESS_LABEL, RSVP_PLACE_NAME, type CheckResult, type EventAccess, type EventMode, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
+import { paymentsEnabled } from "@/server/stripe.server";
 
 /** One value on a card. `before` is what is stored now; without it the value is new. */
 export type CardRow = { label: string; before?: string; after: string };
@@ -252,12 +254,28 @@ const accessText = ({ access: a, rsvp }: EventView): string => {
   const prices = [a.memberPrice && `member price ${a.memberPrice}`, a.guestPrice && `guest price ${a.guestPrice}`].filter(Boolean).join(", ");
   // Paid at the door keeps the event's RSVPs where they are: an outside RSVP link stays the way in (RsvpPanel).
   const answers = rsvp ? `RSVPs on ${RSVP_PLACE_NAME[rsvp.place]}` : "members and guests RSVP here";
-  return `Ticketed${prices ? `: ${prices}` : ""}${a.atDoor ? `, paid at the door (${answers})` : " (tickets open soon: nobody RSVPs)"}`;
+  // As the page offers them (onSaleHere): only while card payments are on, and never beside an outside RSVP link.
+  const online = rsvp ? `not while RSVPs are on ${RSVP_PLACE_NAME[rsvp.place]}` : paymentsEnabled() ? "buying a ticket is the RSVP" : "once payments are on; until then tickets open soon";
+  return `Ticketed${prices ? `: ${prices}` : ""}${a.atDoor ? `, paid at the door (${answers})` : a.online ? `, sold online (${online})` : " (tickets open soon: nobody RSVPs)"}`;
 };
+
+/**
+ * Who it's for as update_event means it: `online` left out keeps what is stored, so a new price never stops online
+ * sales unsaid. Only here, never in saveAdminEvent: the editor sends the whole answer, where a missing `online` is its
+ * switch turned off. Paid at the door excludes selling online, so it clears it; so does any other kind of event.
+ */
+export function keepOnline(db: DB, input: In): In {
+  const access = isObject(input.event) ? input.event.access : undefined;
+  if (!isObject(access) || access.kind !== "ticketed" || access.online !== undefined || access.atDoor === true) return input;
+  if (typeof input.uid !== "string" || !eventAccess(db).get(input.uid)?.online) return input;
+  return { ...input, event: { ...(input.event as In), access: { ...access, online: true } } };
+}
 
 /** An event's fields as a card shows them, each with the input keys that set it. */
 type EventView = Pick<cal.ChangePreview["after"], "title" | "startTime" | "endTime" | "timeZone" | "location" | "category" | "capacity" | "visibility" | "showAttendees" | "description" | "coverImageUrl" | "slug" | "rsvp"> & { access?: EventAccess | null; mode?: EventMode | null; joinDetails?: string | null; placeKept?: boolean };
-const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => string; onlyIfSet?: (e: EventView) => boolean }[] = [
+const ticketed = (e: EventView) => e.access?.kind === "ticketed";
+/** `onlyIfSet`: a new event's card leaves the row out when it isn't. `about`: a change's card too, unless it is so now or after. */
+const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => string; onlyIfSet?: (e: EventView) => boolean; about?: (e: EventView) => boolean }[] = [
   { keys: ["title"], label: "Title", value: (e) => e.title },
   { keys: ["startTime", "endTime", "timeZone"], label: "When", value: (e) => `${formatRange(e.startTime, e.endTime, e.timeZone)} (${e.timeZone})` },
   { keys: ["location", "mode"], label: "Place", value: (e) => (e.mode && e.placeKept !== false ? `${MODE[e.mode]}${e.mode !== "online" && e.location ? `: ${e.location}` : ""}` : e.location ?? "None") },
@@ -269,11 +287,12 @@ const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => stri
   { keys: ["rsvp"], label: "RSVPs", value: (e) => (e.rsvp ? `${RSVP_PLACE_NAME[e.rsvp.place]}: ${e.rsvp.url}${e.rsvp.lumaId ? ` (${e.rsvp.lumaId})` : ""}` : "On this site") },
   { keys: ["showAttendees"], label: "Shows who’s coming", value: (e) => yesNo(e.showAttendees) },
   { keys: ["access"], label: "Who it’s for", value: accessText },
+  { keys: ["access"], label: "Sold online", value: (e) => yesNo(ticketed(e) && !!e.access?.online), onlyIfSet: ticketed, about: ticketed },
   { keys: ["description"], label: "Description", value: (e) => e.description ?? "None", onlyIfSet: (e) => !!e.description },
   { keys: ["coverImageUrl"], label: "Cover image", value: (e) => e.coverImageUrl ?? "None", onlyIfSet: (e) => !!e.coverImageUrl },
 ];
 const EVENT_KEYS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId",
-  "access", "access.kind", "access.memberPrice", "access.guestPrice", "access.atDoor"].map((k) => `event.${k}`);
+  "access", "access.kind", "access.memberPrice", "access.guestPrice", "access.atDoor", "access.online"].map((k) => `event.${k}`);
 export const EVENT_MOVED_ON = "This event has changed since it was read, so this change would be refused. Read the event again (get_event) and make the change on the version it has now.";
 const ONLY_LISTED = "Only what is listed changes: everything else stays as it is.";
 
@@ -289,7 +308,7 @@ export function changeCard(i: In, { before, after, current, emailed }: cal.Chang
   const moved = next.startTime !== before.startTime || next.endTime !== before.endTime || (next.location ?? "") !== (before.location ?? "")
     || (next.mode ?? null) !== (before.mode ?? null) || (next.joinDetails ?? "") !== (before.joinDetails ?? "");
   return card(eventLabel(before), [
-    ...EVENT_ROWS.filter((r) => r.keys.some((key) => sent.has(key))).map((r) => row(r.label, r.value(before), r.value(next))),
+    ...EVENT_ROWS.filter((r) => r.keys.some((key) => sent.has(key)) && (!r.about || r.about(before) || r.about(next))).map((r) => row(r.label, r.value(before), r.value(next))),
     ...business(i),
   ], {
     about: `Event: ${before.title}`,
@@ -576,7 +595,7 @@ export const CARDS = {
   update_event: {
     keys: ["uid", "version", "business", ...EVENT_KEYS],
     check: existingEventOnly,
-    describe: async (c, i) => changeCard(i, await cal.changePreview(c, i)),
+    describe: async (c, i) => changeCard(i, await cal.changePreview(c, keepOnline(c.db, i))),
   },
   cancel_event: {
     keys: ["uid", "business"],

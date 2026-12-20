@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { runOutbox } from "@/server/outbox";
 import type { Ctx } from "@/server/context.server";
-import { clearCalCache } from "@/features/cal/cal.server";
+import { clearCalCache, saveAdminEvent } from "@/features/cal/cal.server";
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { COPY_FIELDS } from "@/features/form-copy/manifest";
 import { CARDS, refuseOtherKeys } from "./cards.server";
@@ -565,18 +565,63 @@ describe("events and appointments", () => {
   it("sets who an event is for, paid at the door, through the editor's own save and its audit row (SYE-82)", async () => {
     const access = { kind: "ticketed", memberPrice: "$20", guestPrice: "$35", atDoor: true };
     const shown = await cardFor("update_event", { uid: "e1", version: 0, event: { access } });
-    expect(shown.rows).toEqual([{ label: "Who it’s for", before: "Not said", after: "Ticketed: member price $20, guest price $35, paid at the door (members and guests RSVP here)" }]);
+    expect(shown.rows).toEqual([{ label: "Who it’s for", before: "Not said", after: "Ticketed: member price $20, guest price $35, paid at the door (members and guests RSVP here)" }, { label: "Sold online", before: "No", after: "No" }]);
     expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
     expect(await EVE_OPERATIONS.get_event.run(ctx(), { uid: "e1" })).toMatchObject({ access, version: 1 });
     expect(db.prepare("select actor_id, kind, subject_id, detail from audit_log where kind like 'event.%'").all())
       .toEqual([{ actor_id: ADMIN, kind: "event.access_changed", subject_id: "e1", detail: JSON.stringify({ calendar: null, fields: "access", via: "eve", proposal: shown.id }) }]);
     // Ticketed with no way to pay yet: the card says nobody RSVPs.
     const soon = await cardFor("update_event", { uid: "e1", version: 1, event: { access: { kind: "ticketed", memberPrice: "$20", guestPrice: null } } });
-    expect(soon.rows).toEqual([{ label: "Who it’s for", before: "Ticketed: member price $20, guest price $35, paid at the door (members and guests RSVP here)", after: "Ticketed: member price $20 (tickets open soon: nobody RSVPs)" }]);
+    expect(soon.rows).toEqual([{ label: "Who it’s for", before: "Ticketed: member price $20, guest price $35, paid at the door (members and guests RSVP here)", after: "Ticketed: member price $20 (tickets open soon: nobody RSVPs)" }, { label: "Sold online", before: "No", after: "No" }]);
     await expect(propose(ctx(), "update_event", { uid: "e1", version: 1, event: { access: { kind: "ticketed", memberPrice: "", guestPrice: "" } } })).rejects.toThrow();
     // An event whose RSVPs are on Luma keeps them there when it is paid at the door: the card says so, never "here".
     const outside = await cardFor("update_event", { uid: "e1", version: 1, event: { rsvp: { place: "luma", url: "https://luma.com/supper", lumaId: null }, access } });
     expect(outside.rows).toContainEqual(expect.objectContaining({ label: "Who it’s for", after: "Ticketed: member price $20, guest price $35, paid at the door (RSVPs on Luma)" }));
+  });
+
+  it("a change to who it's for keeps selling tickets online unless it says otherwise, and the card says which", async () => {
+    vi.stubEnv("PAYMENTS_ENABLED", "true");
+    const change = async (access: unknown) => {
+      const { version } = await EVE_OPERATIONS.get_event.run(ctx(), { uid: "e1" }) as { version: number };
+      const shown = await cardFor("update_event", { uid: "e1", version, event: { access } });
+      expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true });
+      return { shown, access: (await EVE_OPERATIONS.get_event.run(ctx(), { uid: "e1" }) as { access: { online?: true; atDoor?: true; guestPrice: string } }).access };
+    };
+    const sold = (before: string, after: string) => ({ label: "Sold online", before, after });
+    const ticketed = { kind: "ticketed", memberPrice: "$20", guestPrice: "$35" };
+    const on = await change({ ...ticketed, online: true });
+    expect(on.shown.rows).toEqual([{ label: "Who it’s for", before: "Not said", after: "Ticketed: member price $20, guest price $35, sold online (buying a ticket is the RSVP)" }, sold("No", "Yes")]);
+    expect(on.access).toMatchObject({ online: true });
+    // The regression: a new price, with nothing said about online sales, used to stop them.
+    const priced = await change({ ...ticketed, guestPrice: "$40" });
+    expect(priced.shown.rows[1]).toEqual(sold("Yes", "Yes"));
+    expect(priced.access).toMatchObject({ online: true, guestPrice: "$40" });
+    // Kept on, the price must still be one a card can be charged.
+    await expect(propose(ctx(), "update_event", { uid: "e1", version: 2, event: { access: { ...ticketed, guestPrice: "$15, Zelle" } } })).rejects.toThrow(/sold online/);
+    const door = await change({ ...ticketed, atDoor: true });
+    expect(door.shown.rows[1]).toEqual(sold("Yes", "No"));
+    expect(door.access).toMatchObject({ atDoor: true });
+    expect(door.access).not.toHaveProperty("online");
+    await change({ ...ticketed, online: true });
+    const off = await change({ ...ticketed, online: false });
+    expect(off.shown.rows[1]).toEqual(sold("Yes", "No"));
+    expect(off.access).not.toHaveProperty("online");
+    await change({ ...ticketed, online: true });
+    const free = await change({ kind: "guests", memberPrice: null, guestPrice: null });
+    expect(free.shown.rows[1]).toEqual(sold("Yes", "No"));
+  });
+
+  it("the editor's own save still switches online sales off by leaving them out", async () => {
+    const access = { kind: "ticketed", memberPrice: "$20", guestPrice: "$35" };
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { access: { ...access, online: true } } });
+    expect((await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { access } })).access).not.toHaveProperty("online");
+  });
+
+  it("a new event can sell tickets online, and its card says so", async () => {
+    const event = { title: "Supper", startTime: "2099-01-01T18:00:00Z", endTime: "2099-01-01T20:00:00Z", timeZone: "America/New_York", visibility: "link", access: { kind: "ticketed", memberPrice: "$20", guestPrice: null, online: true } };
+    // Payments are off here: the page says "Tickets open soon" until they are on, and so does the card.
+    expect((await cardFor("create_event", { event })).rows).toEqual(expect.arrayContaining([{ label: "Who it’s for", after: "Ticketed: member price $20, sold online (once payments are on; until then tickets open soon)" }, { label: "Sold online", after: "Yes" }]));
+    await expect(propose(ctx(), "create_event", { event: { ...event, access: { ...event.access, atDoor: true } } })).rejects.toThrow("Choose one");
   });
 
   it("a guest who withdraws while a move is confirmed is not sent its new place", async () => {
