@@ -9,7 +9,7 @@ vi.mock("@/server/email", () => ({ sendEmail: async (mail: Email) => (sent.mails
 import { DEMO_FORMS } from "./fixtures";
 import { toCsv } from "@/features/admin/format";
 import { runOutbox } from "@/server/outbox";
-import { adminFormResponses, availability, CLOSED, CLOSED_MESSAGE_MAX, confirmationEmail, FULL, deleteAdminForm, DUPLICATE, formRequest, formResponsesCsv, openForm, responseEntries, saveAdminForm, setFormOpen } from "./forms.server";
+import { adminFormAnswers, adminFormResponses, availability, CLOSED, CLOSED_MESSAGE_MAX, confirmationEmail, FULL, deleteAdminForm, DUPLICATE, formRequest, formResponsesCsv, openForm, responseEntries, saveAdminForm, scheduleTime, setFormOpen } from "./forms.server";
 import { FORM_CHANGED, VERSION_NEEDED } from "./patch";
 import { checkAnswers, checkQuestions, type Question } from "./schema";
 import { saveForm } from "./store";
@@ -571,5 +571,83 @@ describe("schedule, answer limit and confirmation (0015)", () => {
     const mail = confirmationEmail({ to: "a@x.test", name: "http://evil.test", form: "Two\nlines" });
     expect(mail.text).toMatch(/^Hi there,/);
     expect(mail.subject).toBe("We got your answers: Two lines");
+  });
+});
+
+describe("scheduleTime", () => {
+  const read = (value: unknown) => scheduleTime(value, "opening time");
+  // Wherever the server is: a zone-less time used to be read on its own clock.
+  it.each(["UTC", "Asia/Tokyo"])("reads a time without a zone on New York's clock, with the server in %s", (zone) => {
+    vi.stubEnv("TZ", zone);
+    try {
+      expect(new Date("2027-01-05T18:30").toISOString()).toBe(zone === "UTC" ? "2027-01-05T18:30:00.000Z" : "2027-01-05T09:30:00.000Z");
+      // Winter, the two sides of the spring change (March 14, 2027), summer, and the two sides of the autumn one (November 7).
+      expect(["2027-01-05T18:30", "2027-03-14T01:30", "2027-03-14T03:30", "2027-07-01 09:00", "2027-11-07T00:30:00", "2027-11-07T02:30"].map(read)).toEqual([
+        "2027-01-05T23:30:00.000Z", "2027-03-14T06:30:00.000Z", "2027-03-14T07:30:00.000Z", "2027-07-01T13:00:00.000Z", "2027-11-07T04:30:00.000Z", "2027-11-07T07:30:00.000Z",
+      ]);
+      expect(read("2027-07-01")).toBe("2027-07-01T04:00:00.000Z");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("keeps the instant of a time that names its zone", () => {
+    for (const value of ["2027-07-01T13:00:00.000Z", "2027-07-01T13:00Z", "2027-07-01T09:00-04:00", "2027-07-01 09:00 -0400"]) expect(read(value)).toBe("2027-07-01T13:00:00.000Z");
+  });
+
+  it("is none when blank, and refuses what isn't a date", () => {
+    for (const value of [undefined, null, ""]) expect(read(value)).toBeNull();
+    for (const value of ["soon", "March 5, 2027 7pm", "2027-02-30T10:00", "2027-02-30T10:00:00Z", "2027-03-01T25:00", "2027-03-01T10:00+99:00", 5]) expect(() => read(value)).toThrow("The opening time isn’t a date we can read.");
+  });
+});
+
+describe("adminFormAnswers", () => {
+  const admin = () => ({ db, actor: ADMIN });
+  const make = (answers: Record<string, unknown>[]) => {
+    const { id } = saveAdminForm(admin(), { name: "Poll", slug: "poll", questions: [
+      { key: "name", type: "short", label: "Your name" }, { key: "day", type: "radio", label: "Which day?", choices: [{ value: "a", label: "Monday" }, { value: "b", label: "Friday" }] }, { key: "note", type: "paragraph", label: "Note" },
+    ] });
+    const add = db.prepare("insert into custom_form_responses (form_id, form_version, answers, email, created_at) values (?, 1, ?, null, ?)");
+    answers.forEach((a, n) => add.run(id, JSON.stringify(a), new Date(Date.UTC(2027, 0, 1, 0, n)).toISOString()));
+    return id;
+  };
+  const names = (page: ReturnType<typeof adminFormAnswers>) => page.items.map((r) => r.entries[0]!.value);
+
+  it("searches every answer by its words as shown, then pages what matched, newest first", () => {
+    const id = make(Array.from({ length: 120 }, (_, n) => ({ name: `Guest ${n}`, day: n % 40 === 0 ? "b" : "a" })));
+    expect(adminFormAnswers(admin(), { id })).toMatchObject({ total: 120, matches: 120, offset: 0, next: 25, items: { length: 25 } });
+    const friday = adminFormAnswers(admin(), { id, query: "friday guest", limit: 2 });
+    expect(friday).toMatchObject({ total: 120, matches: 3, next: 2 });
+    expect(names(friday)).toEqual(["Guest 80", "Guest 40"]);
+    const rest = adminFormAnswers(admin(), { id, query: "friday guest", limit: 2, offset: friday.next });
+    expect(names(rest)).toEqual(["Guest 0"]);
+    expect(rest.next).toBeNull();
+    // A question's own words are in every response, so they match none.
+    expect(adminFormAnswers(admin(), { id, query: "which" }).matches).toBe(0);
+    expect(adminFormAnswers(admin(), { id, offset: 500 })).toMatchObject({ next: null, items: [] });
+  });
+
+  it("ends a page before it grows too large, losing no response, and shortens one that is too large alone", () => {
+    const id = make(Array.from({ length: 30 }, (_, n) => ({ name: `Guest ${n}`, note: "x".repeat(4000) })));
+    const seen: unknown[] = [];
+    for (let offset: number | null = 0; offset !== null;) {
+      const page = adminFormAnswers(admin(), { id, offset, limit: 50 });
+      expect(JSON.stringify(page).length).toBeLessThan(45_000);
+      seen.push(...names(page));
+      offset = page.next;
+    }
+    expect(seen).toEqual(Array.from({ length: 30 }, (_, n) => `Guest ${29 - n}`));
+    db.prepare("insert into custom_form_responses (form_id, form_version, answers, email, created_at) values (?, 1, ?, null, '2028-01-01T00:00:00.000Z')")
+      .run(id, JSON.stringify(Object.fromEntries(Array.from({ length: 15 }, (_, n) => [`old_${n}`, "y".repeat(4000)]))));
+    const big = adminFormAnswers(admin(), { id, limit: 1 });
+    expect(big).toMatchObject({ next: 1, items: [{ cut: true }] });
+    expect(JSON.stringify(big).length).toBeLessThan(10_000);
+  });
+
+  it("is an admin's, and names a form that isn't there", () => {
+    const id = make([]);
+    expect(adminFormAnswers(admin(), { id })).toEqual({ total: 0, matches: 0, offset: 0, next: null, items: [] });
+    expect(() => adminFormAnswers(ctx(), { id })).toThrow();
+    expect(() => adminFormAnswers(admin(), { id: "nothere1" })).toThrow("That form wasn’t found.");
   });
 });
