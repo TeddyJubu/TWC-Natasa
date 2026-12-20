@@ -16,12 +16,13 @@ import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { setMemberTier } from "@/features/lexicon/lexicon.server";
 import { memberReviewHistory } from "@/features/member-links/member-links.server";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
-import { COHORTS, COHORT_SEATS, isPlanKey, PLANS, type Cohort } from "@/features/billing/plans";
+import { COHORTS, COHORT_SEATS, isPlanKey, type Cohort } from "@/features/billing/plans";
 import { LIVE, tierFor } from "@/features/billing/sync.server";
 import { card, day, idOf, memberLabel, memberRow, missing, plural, who, yesNo, type CardRow, type In } from "../cards.server";
 import { planName, subscriptionStays, tierName } from "../decision-facts.server";
 import { read, write, type EveOperation } from "../define.server";
 import { revision } from "./members.server";
+import { PEOPLE_LISTS } from "./people-lists.server";
 
 const COHORT_NAME: Record<Cohort, string> = { nb50: "North Brooklyn Founding 50", wq12: "First 12 Western Queens", registered_2026: "Registered by 31 December 2026" };
 const cohortName = (cohort: Cohort | null) => (cohort ? COHORT_NAME[cohort] : "None");
@@ -58,6 +59,7 @@ function applicationOf(db: DB, id: string): Application {
 const count = (db: DB, sql: string, ...args: (string | null)[]) => (db.prepare(sql).get(...args) as { n: number }).n;
 
 export const PEOPLE_OPS: Record<string, EveOperation> = {
+  ...PEOPLE_LISTS,
   get_admin_counts: read("people", "Show what is waiting on the admin Home page (new messages, pending applications, reviews, headshot requests)", "{}", (c) => admin.adminCounts(c)),
   get_admin_home: read("people", "Show the club's figures from the admin Home page: members and growth by month, constellations, tiers, founding seats, payments, the last week in the community, and whether the email and automations run well", "{}", (c) => adminHome(c)),
   list_admin_decisions: read("people", "List the last 100 approvals, declines, notes and neighborhood changes", "{}", (c) => admin.adminActions(c)),
@@ -160,7 +162,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
   }),
 
   // Adding one is a file from the admin's own device (EVE_EXCEPTIONS); taking one away needs none.
-  remove_member_photo: write("people", "Remove a member's photo", "{ member } (her id from list_members) or { imported } (a record's id from list_imported_members, or from a member's waiting_photos: a photo waiting until she says it is her) or { application } (an approved application's id from list_applications, or from waiting_photos; photo_path there); avatar_path there is null when she has none",
+  remove_member_photo: write("people", "Remove a member's photo", "{ member } (her id from list_members) or { imported } (a record's id from list_imported_members, or from a member's waiting_photos: a photo waiting until she says it is her) or { application } (an approved application's id from list_applications, or from waiting_photos); has_photo there says whether there is one",
     (c, i) => removeMemberPhoto(c, confirmed(i)), {
       destructive: true,
       card: {
