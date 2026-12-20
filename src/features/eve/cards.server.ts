@@ -8,20 +8,34 @@ import { welcomeEmailPaused } from "@/server/config";
 import type { DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
 import { tx } from "@/server/db";
+import { uploadedCoverPath } from "@/server/covers";
 import { bad, isObject } from "@/server/validate";
 import { LOGGED_ACTION_KINDS, validateNeighborhood } from "@/features/admin/format";
 import * as admin from "@/features/admin/admin.server";
+import { queueApprovalEmail } from "@/features/admin/approval-email.server";
+import { approveNow, type ApproveAndWelcomeResult } from "@/features/admin/approve-welcome.server";
+import { declineNow } from "@/features/admin/decline-email.server";
+import { reviewOptions } from "@/features/admin/kit-shared";
+import { welcomeTopic } from "@/features/admin/mail-topics";
 import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { accountFor } from "@/features/members/claim";
 import * as cal from "@/features/cal/cal.server";
-import { formatRange } from "@/features/cal/time";
-import { checkEvent, checkRsvp, EVENT_ACCESS_LABEL, RSVP_PLACE_NAME, type CheckResult, type EventAccess, type EventMode, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
+import { cleanNote } from "@/features/cal/event-mail.server";
+import { eventAccess } from "@/features/cal/event-settings.server";
+import { formatDay, formatRange, formatTime, zoneLabel } from "@/features/cal/time";
+import { checkEvent, checkRsvp, EVENT_ACCESS_LABEL, formatCents, RSVP_PLACE_NAME, type CheckResult, type EventAccess, type EventMode, type EventVisibility, type RsvpStatus } from "@/features/cal/types";
 import { COPY_FIELDS, isCopyForm, type CopyForm } from "@/features/form-copy/manifest";
-import { saveAdminForm } from "@/features/forms/forms.server";
+import { saveAdminForm, scheduleTime } from "@/features/forms/forms.server";
 import { checkQuestions, choicesOf, type Question } from "@/features/forms/schema";
+import { decide, newNotificationsOn, reaches } from "@/server/notify";
+import { paymentsEnabled } from "@/server/stripe.server";
+import { effectsOf, mailRows, waitingMail, type Effects } from "./decision-facts.server";
 
-/** One value on a card. `before` is what is stored now; without it the value is new. */
-export type CardRow = { label: string; before?: string; after: string };
+/**
+ * One value on a card. `before` is what is stored now; without it the value is new. `beforeImage` and `afterImage` are
+ * the pictures those words stand for, as /media/ paths on this site: drawn for the admin only (`safeImage`).
+ */
+export type CardRow = { label: string; before?: string; after: string; beforeImage?: string; afterImage?: string };
 export type EveCard = {
   /** Who or what the change acts on; null for something new. */
   target: string | null;
@@ -36,6 +50,8 @@ export type EveCard = {
    * nothing, so the chat offers only Dismiss (ADM-17). Any other card keeps Confirm, whatever its rows say.
    */
   nothing?: true;
+  /** A reply's text that the admin may take over into the Mail page's own composer to edit there, instead of confirming. */
+  composer?: { id: string; text: string };
 };
 type In = Record<string, unknown>;
 export type Describe = (c: Ctx, input: In) => EveCard | Promise<EveCard>;
@@ -65,8 +81,8 @@ export function refuseOtherKeys(input: unknown, keys: readonly string[], prefix 
   }
 }
 
-const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string; nothing?: boolean } = {}): EveCard =>
-  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}), ...(more.nothing ? { nothing: true as const } : {}) });
+const card = (target: string | null, rows: CardRow[], more: { emails?: string | null; notes?: (string | false | null | undefined | 0)[]; about?: string; nothing?: boolean; composer?: { id: string; text: string } } = {}): EveCard =>
+  ({ target, rows, emails: more.emails ?? null, notes: (more.notes ?? []).filter((n): n is string => !!n), ...(more.about ? { about: more.about } : {}), ...(more.nothing ? { nothing: true as const } : {}), ...(more.composer ? { composer: more.composer } : {}) });
 /** Rows that are a write's whole change and none of which moves (`nothing`). */
 const unmoved = (rows: CardRow[]) => rows.every((r) => r.before !== undefined && r.before === r.after);
 const missing = (what: string) => new AccessError(`That ${what} wasn’t found.`, 404);
@@ -90,6 +106,18 @@ const statusOf = (value: unknown): string => {
   if (typeof value !== "string" || !STATUSES.includes(value)) throw bad("status");
   return value;
 };
+
+/** The page offers pending only as "Undo decline" (reviewOptions), so a card never takes anyone else back to it. */
+function refusePending(now: string, status: string): void {
+  if (status === "pending" && now !== status && !reviewOptions(now).some((o) => o.status === status)) {
+    throw new AccessError("Only a declined application or member can go back to pending. To end an approved membership, decline her.", 409);
+  }
+}
+/** The topic of the welcome an approval queued: none while it is paused, or with no application to write to. */
+const welcomeOf = ({ applicationId, welcome }: ApproveAndWelcomeResult) => (applicationId && welcome.queued ? welcomeTopic(applicationId) : null);
+/** Everyone a decision emails: the reader of its own email, and her price to confirm when her start is held. */
+const emailsOf = (mine: string | false | null | undefined, { reconfirm }: Effects) =>
+  [mine, reconfirm && `${reconfirm}: a link to confirm her new price before anything is charged`].filter(Boolean).join("; and ");
 
 type Member = { name: string | null; email: string | null; status: string; neighborhood: string | null };
 function memberRow(db: DB, id: string): Member {
@@ -119,6 +147,17 @@ function draftNote(db: DB, userId: string, approving: string, name: (source: "th
   if (!source) return null;
   const filled = `Her profile’s blank fields are filled from ${name(source.id === approving ? "this" : "another")}`;
   return profile.listed === 1 ? `${filled}. She chose to be listed in the directory, so members see them once she is approved.` : `${filled}, as a private draft.`;
+}
+/** What a decline acts on, as declineAndEmail reads it: an application, or a member. */
+function declining(db: DB, i: In) {
+  if (i.kind !== "application" && i.kind !== "member") throw bad("kind");
+  const id = idOf(i.id, i.kind);
+  if (i.kind === "application") {
+    const subject = applicationRow(db, id);
+    return { kind: i.kind, id, subject, label: applicationLabel(subject) };
+  }
+  const subject = memberRow(db, id);
+  return { kind: i.kind, id, subject, label: memberLabel(subject) };
 }
 const memberLabel = (m: Member) => `Member: ${who(m.name, m.email)}`;
 const applicationLabel = (a: Application) => `Application from ${who(a.name, a.email)}`;
@@ -167,8 +206,8 @@ function loggedFields(input: In) {
 }
 const loggedSummary = (row: Pick<Logged, "kind" | "action_date" | "note">) => `${kindName(row.kind)} on ${row.action_date}${row.note ? `: ${row.note}` : ""}`;
 
-const PURPOSE: Record<string, string> = { review: "Member review form", spotlight: "Weekly Spotlight form" };
-function linkFacts(db: DB, input: In) {
+export const PURPOSE: Record<string, string> = { review: "Member review form", spotlight: "Weekly Spotlight form" };
+export function linkFacts(db: DB, input: In) {
   const id = idOf(input.member_id, "member");
   const purpose = input.purpose === undefined ? "review" : String(input.purpose);
   if (!Object.hasOwn(PURPOSE, purpose)) throw bad("link");
@@ -191,6 +230,12 @@ function wholeForm(db: DB, id: unknown): WholeForm {
   if (!row) throw missing("form");
   return row;
 }
+/** A form's opening or closing time on New York's clock, where the club is: "Sun, Mar 14, 2027 · 7:00 PM EDT (New York time)". */
+const scheduled = (iso: string | null) => {
+  if (!iso) return "No set time";
+  const at = { iso, timeZone: "America/New_York", locale: "en-US" };
+  return `${formatDay(at)} · ${formatTime(at)} ${zoneLabel(at)} (New York time)`;
+};
 /** A form's settings as a card shows them, by the input key that sets each. */
 const FORM_ROWS: { key: (typeof FORM_FIELDS)[number]; label: string; value: (f: WholeForm) => string }[] = [
   { key: "name", label: "Name", value: (f) => f.name },
@@ -199,8 +244,8 @@ const FORM_ROWS: { key: (typeof FORM_FIELDS)[number]; label: string; value: (f: 
   { key: "thanks", label: "Thank-you words", value: (f) => f.thanks || "None" },
   { key: "closed_message", label: "Closed message", value: (f) => f.closed_message || "The default words" },
   { key: "one_per_email", label: "One answer per email", value: (f) => yesNo(f.one_per_email === 1) },
-  { key: "opens_at", label: "Opens", value: (f) => f.opens_at ?? "No set time" },
-  { key: "closes_at", label: "Closes", value: (f) => f.closes_at ?? "No set time" },
+  { key: "opens_at", label: "Opens", value: (f) => scheduled(f.opens_at) },
+  { key: "closes_at", label: "Closes", value: (f) => scheduled(f.closes_at) },
   { key: "max_responses", label: "Answer limit", value: (f) => (f.max_responses === null ? "No limit" : String(f.max_responses)) },
   { key: "confirm", label: "Emails a confirmation", value: (f) => yesNo(f.confirm === 1) },
 ];
@@ -222,7 +267,44 @@ const confirmation = (questions: Question[]) => {
   };
 };
 const formLabel = (f: Form) => `Form: ${f.name} (/f/${f.slug}), ${plural(f.answers, "answer")}`;
+/**
+ * `questions` replaces the whole list, so one left out would go without a word: every question that goes is named in
+ * `remove_questions`, and nothing else is. Read against the stored form once the save has accepted its version.
+ */
+function removedOnPurpose(was: Question[], now: Question[], named: unknown): Question[] {
+  const kept = new Set(now.map((q) => q.key));
+  const gone = was.filter((q) => !kept.has(q.key));
+  const removing = named === undefined ? [] : named;
+  if (!Array.isArray(removing) || !removing.every((key) => typeof key === "string")) throw bad("remove_questions");
+  const unnamed = gone.filter((q) => !removing.includes(q.key));
+  if (unnamed.length > 0) throw new AccessError(`This would drop ${unnamed.map((q) => `“${q.label}” (key ${q.key})`).join(", ")}. Send every question that stays, as get_form gives it, and name in remove_questions only the keys the admin asked to remove.`, 400);
+  const staying = removing.filter((key) => !gone.some((q) => q.key === key));
+  if (staying.length > 0) throw new AccessError(`remove_questions names ${staying.join(", ")}, which this change doesn’t remove. Send questions without it, or leave it out of remove_questions.`, 400);
+  return gone;
+}
 const formAbout = (f: { name: string; slug: string }) => `Form: ${f.name} (/f/${f.slug})`;
+/** A new form's card: everything it will be. `notes` says what its maker should know besides. */
+function newFormCard(i: In, notes: string[] = []): EveCard {
+  const questions = checkQuestions(i.questions);
+  const said = (label: string, value: unknown): CardRow[] => (text(value) ? [{ label, after: text(value) }] : []);
+  const limit = i.max_responses === undefined || i.max_responses === null || i.max_responses === "" ? "No limit" : String(i.max_responses);
+  const confirm = i.confirm === true ? confirmation(questions) : null;
+  return card(null, [
+    { label: "Name", after: text(i.name) },
+    { label: "Web address", after: `/f/${text(i.slug)}` },
+    // As the operation makes it: closed, unless it is sent open.
+    { label: "Open", after: yesNo(i.open === true) },
+    { label: "One answer per email", after: yesNo(i.one_per_email === true) },
+    { label: "Opens", after: scheduled(scheduleTime(i.opens_at, "opening time")) },
+    { label: "Closes", after: scheduled(scheduleTime(i.closes_at, "closing time")) },
+    { label: "Answer limit", after: limit },
+    ...said("Intro", i.intro), ...said("Thank-you words", i.thanks), ...said("Closed message", i.closed_message),
+    ...questions.flatMap((q: Question, n: number): CardRow[] => [
+      { label: `Question ${n + 1}`, after: questionLine(q) },
+      ...(q.help ? [{ label: `Question ${n + 1}, help`, after: q.help }] : []),
+    ]),
+  ], { emails: confirm?.emails ?? null, notes: [confirm?.note, ...notes], about: `Form: ${text(i.name)} (/f/${text(i.slug)})` });
+}
 /** Open or closed, and the closed words as setFormOpen and setMembershipFormOpen keep them: empty on opening keeps the last. */
 function openRows(input: In, before: { open: boolean; message: string }): CardRow[] {
   if (input.open !== true && input.open !== false) throw bad("open");
@@ -252,12 +334,28 @@ const accessText = ({ access: a, rsvp }: EventView): string => {
   const prices = [a.memberPrice && `member price ${a.memberPrice}`, a.guestPrice && `guest price ${a.guestPrice}`].filter(Boolean).join(", ");
   // Paid at the door keeps the event's RSVPs where they are: an outside RSVP link stays the way in (RsvpPanel).
   const answers = rsvp ? `RSVPs on ${RSVP_PLACE_NAME[rsvp.place]}` : "members and guests RSVP here";
-  return `Ticketed${prices ? `: ${prices}` : ""}${a.atDoor ? `, paid at the door (${answers})` : " (tickets open soon: nobody RSVPs)"}`;
+  // As the page offers them (onSaleHere): only while card payments are on, and never beside an outside RSVP link.
+  const online = rsvp ? `not while RSVPs are on ${RSVP_PLACE_NAME[rsvp.place]}` : paymentsEnabled() ? "buying a ticket is the RSVP" : "once payments are on; until then tickets open soon";
+  return `Ticketed${prices ? `: ${prices}` : ""}${a.atDoor ? `, paid at the door (${answers})` : a.online ? `, sold online (${online})` : " (tickets open soon: nobody RSVPs)"}`;
 };
+
+/**
+ * Who it's for as update_event means it: `online` left out keeps what is stored, so a new price never stops online
+ * sales unsaid. Only here, never in saveAdminEvent: the editor sends the whole answer, where a missing `online` is its
+ * switch turned off. Paid at the door excludes selling online, so it clears it; so does any other kind of event.
+ */
+export function keepOnline(db: DB, input: In): In {
+  const access = isObject(input.event) ? input.event.access : undefined;
+  if (!isObject(access) || access.kind !== "ticketed" || access.online !== undefined || access.atDoor === true) return input;
+  if (typeof input.uid !== "string" || !eventAccess(db).get(input.uid)?.online) return input;
+  return { ...input, event: { ...(input.event as In), access: { ...access, online: true } } };
+}
 
 /** An event's fields as a card shows them, each with the input keys that set it. */
 type EventView = Pick<cal.ChangePreview["after"], "title" | "startTime" | "endTime" | "timeZone" | "location" | "category" | "capacity" | "visibility" | "showAttendees" | "description" | "coverImageUrl" | "slug" | "rsvp"> & { access?: EventAccess | null; mode?: EventMode | null; joinDetails?: string | null; placeKept?: boolean };
-const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => string; onlyIfSet?: (e: EventView) => boolean }[] = [
+const ticketed = (e: EventView) => e.access?.kind === "ticketed";
+/** `onlyIfSet`: a new event's card leaves the row out when it isn't. `about`: a change's card too, unless it is so now or after. */
+const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => string; onlyIfSet?: (e: EventView) => boolean; about?: (e: EventView) => boolean }[] = [
   { keys: ["title"], label: "Title", value: (e) => e.title },
   { keys: ["startTime", "endTime", "timeZone"], label: "When", value: (e) => `${formatRange(e.startTime, e.endTime, e.timeZone)} (${e.timeZone})` },
   { keys: ["location", "mode"], label: "Place", value: (e) => (e.mode && e.placeKept !== false ? `${MODE[e.mode]}${e.mode !== "online" && e.location ? `: ${e.location}` : ""}` : e.location ?? "None") },
@@ -269,11 +367,22 @@ const EVENT_ROWS: { keys: string[]; label: string; value: (e: EventView) => stri
   { keys: ["rsvp"], label: "RSVPs", value: (e) => (e.rsvp ? `${RSVP_PLACE_NAME[e.rsvp.place]}: ${e.rsvp.url}${e.rsvp.lumaId ? ` (${e.rsvp.lumaId})` : ""}` : "On this site") },
   { keys: ["showAttendees"], label: "Shows who’s coming", value: (e) => yesNo(e.showAttendees) },
   { keys: ["access"], label: "Who it’s for", value: accessText },
+  { keys: ["access"], label: "Sold online", value: (e) => yesNo(ticketed(e) && !!e.access?.online), onlyIfSet: ticketed, about: ticketed },
   { keys: ["description"], label: "Description", value: (e) => e.description ?? "None", onlyIfSet: (e) => !!e.description },
   { keys: ["coverImageUrl"], label: "Cover image", value: (e) => e.coverImageUrl ?? "None", onlyIfSet: (e) => !!e.coverImageUrl },
 ];
+/** The cover row with its pictures: the one it has, and a new one only when it was uploaded here (another site's is never drawn). */
+const withCover = (r: CardRow, next: Pick<EventView, "coverImageUrl">, before?: Pick<cal.ChangePreview["before"], "coverImageUrl" | "coverSrc">): CardRow => {
+  if (r.label !== "Cover image") return r;
+  const was = before?.coverSrc;
+  const image = before && next.coverImageUrl === before.coverImageUrl ? was : uploadedCoverPath(next.coverImageUrl);
+  return { ...r, ...(was ? { beforeImage: was } : {}), ...(image ? { afterImage: image } : {}) };
+};
+/** Every field a new event is made with, as its card shows them. */
+export const newEventRows = (e: EventView): CardRow[] =>
+  EVENT_ROWS.filter((r) => !r.onlyIfSet || r.onlyIfSet(e)).map((r) => withCover({ label: r.label, after: r.value(e) }, e));
 const EVENT_KEYS = ["title", "slug", "description", "category", "coverImageUrl", "startTime", "endTime", "timeZone", "location", "mode", "joinDetails", "capacity", "visibility", "showAttendees", "rsvp", "rsvp.place", "rsvp.url", "rsvp.lumaId",
-  "access", "access.kind", "access.memberPrice", "access.guestPrice", "access.atDoor"].map((k) => `event.${k}`);
+  "access", "access.kind", "access.memberPrice", "access.guestPrice", "access.atDoor", "access.online"].map((k) => `event.${k}`);
 export const EVENT_MOVED_ON = "This event has changed since it was read, so this change would be refused. Read the event again (get_event) and make the change on the version it has now.";
 const ONLY_LISTED = "Only what is listed changes: everything else stays as it is.";
 
@@ -289,7 +398,7 @@ export function changeCard(i: In, { before, after, current, emailed }: cal.Chang
   const moved = next.startTime !== before.startTime || next.endTime !== before.endTime || (next.location ?? "") !== (before.location ?? "")
     || (next.mode ?? null) !== (before.mode ?? null) || (next.joinDetails ?? "") !== (before.joinDetails ?? "");
   return card(eventLabel(before), [
-    ...EVENT_ROWS.filter((r) => r.keys.some((key) => sent.has(key))).map((r) => row(r.label, r.value(before), r.value(next))),
+    ...EVENT_ROWS.filter((r) => r.keys.some((key) => sent.has(key)) && (!r.about || r.about(before) || r.about(next))).map((r) => withCover(row(r.label, r.value(before), r.value(next)), next, before)),
     ...business(i),
   ], {
     about: `Event: ${before.title}`,
@@ -319,14 +428,62 @@ export function appointmentCard(i: In, { now, type: t }: cal.EventTypeChange): E
   ], { notes: [now && "A field that was left out stays as it is."], about: `Appointment type: ${now?.title ?? t.title}` });
 }
 
-/** The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to do. */
-export function cancelCard(i: In, { event, emailed, past }: cal.CancelPreview): EveCard {
-  const cancelled = event.status === "CANCELLED";
-  return card(eventLabel(event), [{ label: "Status", before: cancelled ? "Cancelled" : "Scheduled", after: "Cancelled" }, ...business(i)], {
+/** The note's length on the page's own dialog: a longer one is refused, never cut short under the admin's name. */
+const CANCEL_NOTE_MAX = 1000;
+function cancelNote(input: unknown): void {
+  if (!isObject(input) || input.note === undefined) return;
+  if (typeof input.note !== "string") throw bad("note");
+  if (input.note.trim().length > CANCEL_NOTE_MAX) throw new AccessError("Please keep the note under 1,000 characters.", 400);
+}
+
+/**
+ * The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to
+ * do. An event already cancelled has none, as its page has no Cancel button then.
+ */
+export function cancelCard(i: In, { event, emailed, past, refunds }: cal.CancelPreview): EveCard {
+  if (event.status === "CANCELLED") throw new AccessError("This event is already cancelled.", 409);
+  // As the mail will carry it, word for word.
+  const note = cleanNote(i.note);
+  const tickets = plural(refunds.tickets, "ticket");
+  return card(eventLabel(event), [
+    { label: "Status", before: "Scheduled", after: "Cancelled" },
+    ...(refunds.tickets ? [{ label: "Tickets paid online", after: tickets }, { label: "Refunded in full", after: formatCents(refunds.cents) }] : []),
+    ...(note ? [{ label: "Note in the email", after: note }] : []),
+    ...business(i),
+  ], {
     about: `Event: ${event.title}`,
-    emails: emailed ? `${plural(emailed, "person", "people")}: everyone Going or Maybe, and everyone on its waitlist` : "",
-    notes: [emailed === 0 && (cancelled ? "It is already cancelled: nobody is emailed." : past ? "It has ended: nobody is emailed." : "Nobody has answered or is waiting: nobody is emailed."), "Its waitlist is cleared."],
+    emails: !emailed ? "" : `${plural(emailed, "person", "people")}: ${past ? "" : `everyone Going or Maybe, ${refunds.tickets ? "" : "and "}everyone on its waitlist`}${
+      refunds.tickets ? `${past ? "" : ", and "}everyone with a ticket paid online, whose email says it is refunded` : ""}`,
+    notes: [
+      emailed === 0 && (past ? "It has ended: nobody is emailed." : "Nobody has answered or is waiting: nobody is emailed."),
+      emailed === 0 && note && "So nobody reads the note.",
+      refunds.tickets > 0 && `Stripe refunds ${refunds.tickets === 1 ? "the ticket" : "every one of them"}${paymentsEnabled() ? "" : " once payments are on again"}. A refund can’t be taken back.`,
+      event.rsvp && `Guests on ${RSVP_PLACE_NAME[event.rsvp.place]} must be told there.`,
+      "Its waitlist is cleared.",
+    ],
   });
+}
+
+type HeadshotRequest = {
+  user_id: string; preferred_date: string; preferred_time: string; status: string; payment_id: string | null; included_year: string | null;
+  paid: string | null; cents: number | null; refunded: number | null;
+};
+/** What her session cost her, as its payment stands. */
+function headshotPaid(r: HeadshotRequest): string {
+  if (r.cents === null) return r.included_year ? "Nothing: it is included in her plan" : "Nothing on this site";
+  const back = r.refunded ? ` (${formatCents(r.refunded)} of it already refunded)` : "";
+  return `${formatCents(r.cents)}${r.paid === "refunding" ? ", a refund is under way" : r.paid === "refunded" ? ", refunded" : r.paid === "refund_failed" ? `, an earlier refund failed${back}` : back}`;
+}
+/** Who hears of a decision, as setBookingStatus tells her (tellHeadshotDecided): once, and by notify()'s own rules. */
+function headshotTold(db: DB, r: HeadshotRequest, m: Member, status: string): { emails: string; note: string | null } {
+  if (status === "requested" || r.status === status) return { emails: "", note: r.status === status ? "It already has this status: nothing changes and she isn’t told again." : "She isn’t told." };
+  const notice = { kind: "headshot.decided" as const, to: m.email ?? "", userId: r.user_id };
+  const email = decide(db, notice);
+  const also = reaches(db, notice);
+  const places = [also.bell && "on her bell", also.push && "on her devices"].filter(Boolean).join(" and ");
+  if (email.send) return { emails: `${who(m.name, m.email)}: her headshot request is ${status}${email.summary ? `, in her ${email.summary} summary` : ""}`, note: places ? `It shows ${places} too.` : null };
+  if (places) return { emails: "", note: `She isn’t emailed, by her own choice for Events, but it shows ${places}.` };
+  return { emails: "", note: `She isn’t told${!newNotificationsOn() ? ": this site doesn’t send news of a headshot decision yet" : m.status !== "approved" ? ": she isn’t an approved member" : ", by her own choice for Events"}. Tell her yourself.` };
 }
 
 export const CARDS = {
@@ -339,14 +496,17 @@ export const CARDS = {
       const id = idOf(i.id, "application");
       const a = applicationRow(db, id);
       const status = statusOf(i.status);
+      refusePending(a.status, status);
       // Sent signed out by a verified account, it is linked to that account first (claimForAccount), and her profile
       // can take the claim's outcome as well as this decision: what it becomes is read from the decision rolled back.
       const owner = a.status !== status ? a.user_id ?? accountFor(db, a.email) ?? null : null;
       const profile = owner ? memberRow(db, owner) : null;
-      const becomes = owner ? tx(db, () => {
+      const effects = a.status !== status ? effectsOf(db, { owner, applicationId: id }, () => {
+        if (status === "approved") return welcomeOf(approveNow(c, { kind: "application", id }));
         admin.reviewApplication(c, { id, status });
-        return (db.prepare("select status from profiles where id = ?").get(owner) as { status: string }).status;
-      }, "rollback") : null;
+        return null;
+      }) : null;
+      const becomes = effects?.status;
       const moves = profile && becomes !== profile.status;
       // approveAndWelcome writes the welcome to this application's address only when this approval is new, and not while it is paused.
       const approves = a.status !== status && status === "approved";
@@ -354,10 +514,12 @@ export const CARDS = {
       return card(applicationLabel(a), [
         { label: "Status", before: a.status, after: status },
         ...(profile && moves && becomes ? [{ label: `Her membership, ${who(profile.name, profile.email)}`, before: profile.status, after: becomes }] : []),
-      ], { emails: welcome ? `${who(a.name, a.email)}: the welcome email, with a link to create her account` : "", notes: [
+        ...(effects ? [...effects.rows, ...mailRows(effects.mail)] : []),
+      ], { emails: effects ? emailsOf(welcome && `${who(a.name, a.email)}: the welcome email, with a link to create her account`, effects) : "", notes: [
         a.status === status ? "It already has this status: nothing changes." : !welcome && (approves ? WELCOME_PAUSED : NO_EMAIL),
         owner && !a.user_id && "It was sent signed out from her account’s address, so it is linked to her account first.",
         a.status !== status && status === "approved" && a.user_id && draftNote(db, a.user_id, id, (source) => (source === "this" ? "this application" : "her newest approved application, not this one")),
+        ...(effects?.notes ?? []),
       ] });
     },
   },
@@ -365,51 +527,75 @@ export const CARDS = {
     // approveAndWelcome's own database step for a member is setMemberStatus, whatever the status.
     rehearse: (c, i) => admin.setMemberStatus(c, i),
     keys: ["id", "status"],
-    describe: ({ db }, i) => {
+    describe: (c, i) => {
+      const { db } = c;
       const id = idOf(i.id, "member");
       const m = memberRow(db, id);
       const status = statusOf(i.status);
+      refusePending(m.status, status);
       const changed = m.status !== status;
       const newest = newestApplication(db, id);
       // approveAndWelcome writes the welcome to her newest application only when this approval is new, and not while it is paused.
       const approves = changed && status === "approved";
       const welcome = approves && !welcomeEmailPaused();
+      const effects = changed ? effectsOf(db, { owner: id }, () => {
+        if (approves) return welcomeOf(approveNow(c, { kind: "member", id }));
+        admin.setMemberStatus(c, { id, status });
+        return null;
+      }) : null;
       return card(memberLabel(m), [
         { label: "Status", before: m.status, after: status },
         // setMemberStatus gives her newest application the same decision.
         ...(changed && newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: status }] : []),
-      ], { emails: welcome && newest ? `${who(newest.name, newest.email)}: the welcome email, with a link to create her account` : "", notes: [
+        ...(effects ? [...effects.rows, ...mailRows(effects.mail)] : []),
+      ], { emails: effects ? emailsOf(welcome && newest && `${who(newest.name, newest.email)}: the welcome email, with a link to create her account`, effects) : "", notes: [
         !changed ? "She already has this status: nothing changes." : !approves ? NO_EMAIL : !newest ? "She has no application on file that isn’t closed as a duplicate, so no welcome email is sent and she isn’t told." : !welcome && WELCOME_PAUSED,
         changed && status === "approved" && newest && draftNote(db, id, newest.id, () => "her newest application"),
+        ...(effects?.notes ?? []),
       ] });
     },
   },
   decline_and_email: {
+    // declineAndEmail's own step: a closed duplicate, or an application from someone who is already a member, gets no card.
+    rehearse: (c, i) => { declining(c.db, i); return declineNow(c, i); },
     keys: ["kind", "id"],
-    describe: ({ db }, i) => {
-      if (i.kind !== "application" && i.kind !== "member") throw bad("kind");
-      const id = idOf(i.id, i.kind);
-      const subject = i.kind === "application" ? applicationRow(db, id) : memberRow(db, id);
-      const label = i.kind === "application" ? applicationLabel(subject as Application) : memberLabel(subject as Member);
+    describe: (c, i) => {
+      const { db } = c;
+      const { kind, id, subject, label } = declining(db, i);
       const rows = [{ label: "Status", before: subject.status, after: "declined" }];
       if (subject.status === "declined") return card(label, rows, { emails: "", notes: ["Already declined: nothing changes and nobody is emailed."] });
-      // The address declineAndEmail writes to: the application's own, or for a member her newest application's, else her account's.
-      const newest = i.kind === "member" ? newestApplication(db, id) : undefined;
+      // For a member, setMemberStatus gives her newest application the same decision; for an application, its account's pending membership follows.
+      const newest = kind === "member" ? newestApplication(db, id) : undefined;
+      const owner = kind === "member" ? id : (subject as Application).user_id ?? accountFor(db, subject.email ?? "") ?? null;
+      const profile = kind === "application" && owner ? memberRow(db, owner) : null;
+      const effects = effectsOf(db, { owner, applicationId: kind === "application" ? id : undefined }, () => {
+        const result = declineNow(c, { kind, id });
+        return result.queued ? result.topic : null;
+      });
       const to = newest ?? subject;
-      // For a member, setMemberStatus gives her newest application the same decision.
-      return card(label, [...rows, ...(newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: "declined" }] : [])], {
-        emails: to.email ? `${who(to.name, to.email)}: the decline email` : "",
-        notes: [!to.email && "There is no address on file: she is declined without an email."],
+      return card(label, [
+        ...rows,
+        ...(newest ? [{ label: `Her newest application, from ${who(newest.name, newest.email)}`, before: newest.status, after: "declined" }] : []),
+        ...(profile && effects.status && effects.status !== profile.status ? [{ label: `Her membership, ${who(profile.name, profile.email)}`, before: profile.status, after: effects.status }] : []),
+        ...effects.rows, ...mailRows(effects.mail),
+      ], {
+        emails: effects.mail ? `${who(to.name, to.email)}: the decline email` : "",
+        notes: [!effects.mail && "There is no address on file: she is declined without an email.", ...effects.notes],
       });
     },
   },
   send_approval_email: {
     keys: ["applicationId"],
     describe: ({ db }, i) => {
-      const a = applicationRow(db, idOf(i.applicationId, "application"));
-      return a.status === "approved"
-        ? card(applicationLabel(a), [], { emails: `${who(a.name, a.email)}: the welcome email, with a link to create her account` })
-        : card(applicationLabel(a), [{ label: "Status", after: a.status }], { emails: "", notes: ["This application isn’t approved, so no email is sent."] });
+      const id = idOf(i.applicationId, "application");
+      const a = applicationRow(db, id);
+      // The page's own step, rolled back: what it queues, or the one already waiting to go, is the email shown.
+      const waiting = waitingMail(db, welcomeTopic(id)) !== null;
+      const mail = tx(db, () => (queueApprovalEmail(db, id).queued ? waitingMail(db, welcomeTopic(id)) : null), "rollback");
+      return mail
+        ? card(applicationLabel(a), mailRows(mail), { emails: `${who(a.name, a.email)}: the welcome email, with a link to create her account`, notes: [waiting && "It is already waiting to be sent: confirming adds no second one."] })
+        : card(applicationLabel(a), [{ label: "Status", after: a.status }], { emails: "", notes: [a.status === "approved"
+          ? "Her membership isn’t approved, so no email is sent." : "This application isn’t approved, so no email is sent."] });
     },
   },
   set_member_neighborhood: {
@@ -565,21 +751,19 @@ export const CARDS = {
   },
   create_event: {
     keys: ["business", ...EVENT_KEYS],
-    describe: (_c, i) => {
-      const e = ok(checkEvent(i.event, true));
-      return card(null, [
-        ...EVENT_ROWS.filter((r) => !r.onlyIfSet || r.onlyIfSet(e)).map((r) => ({ label: r.label, after: r.value(e) })),
-        ...business(i),
-      ], { about: `Event: ${e.title}`, notes: ["A new event has no guests yet: nobody is emailed."] });
+    describe: async (_c, i) => {
+      const e = ok(checkEvent((await cal.knownCategory(i)).event, true));
+      return card(null, [...newEventRows(e), ...business(i)], { about: `Event: ${e.title}`, notes: ["A new event has no guests yet: nobody is emailed."] });
     },
   },
   update_event: {
     keys: ["uid", "version", "business", ...EVENT_KEYS],
     check: existingEventOnly,
-    describe: async (c, i) => changeCard(i, await cal.changePreview(c, i)),
+    describe: async (c, i) => changeCard(i, await cal.changePreview(c, keepOnline(c.db, i))),
   },
   cancel_event: {
-    keys: ["uid", "business"],
+    keys: ["uid", "note", "business"],
+    check: cancelNote,
     describe: async (c, i) => cancelCard(i, await cal.cancelPreview(c, i)),
   },
   add_event_rsvp: {
@@ -589,13 +773,17 @@ export const CARDS = {
       const lookup = { uid: i.uid, ...(i.business === undefined ? {} : { business: i.business }) };
       const event = await cal.adminEvent(c, lookup);
       const mine = (await cal.adminRsvps(c, lookup)).find((x) => x.email.trim().toLowerCase() === r.email.trim().toLowerCase());
+      // As confirmGuest decides: nothing goes out for a draft, or an event that is over or cancelled.
+      const silent = event.rsvp ? "RSVPs aren’t taken here" : event.visibility === "draft" ? "It is a draft" : event.status !== "SCHEDULED" ? "It is cancelled" : cal.isPast(event) ? "It has ended" : null;
+      const joins = r.status !== "NOT_GOING" && !!event.joinDetails?.trim();
       return card(eventLabel(event), [
         row("Guest", mine && mine.name.trim() !== r.name && who(mine.name, mine.email), who(r.name, r.email)),
         row("Answer", mine && ANSWER[mine.status], ANSWER[r.status]),
         row("Plus-ones", mine && String(mine.plusOnes), String(r.plusOnes ?? 0)),
         ...(mine?.note || r.note ? [row("Note", mine && (mine.note || "None"), r.note || "None")] : []),
         ...business(i),
-      ], { about: `Event: ${event.title}`, notes: [
+      ], { about: `Event: ${event.title}`, emails: silent ? "" : `${who(r.name, r.email)}: her answer, the event’s details${joins ? ", how to join" : ""} and her link to change it`, notes: [
+        silent && `${silent}: she isn’t emailed.`,
         mine ? "She has already answered: this replaces her whole answer, her note and plus-ones included." : "She hasn’t answered yet.",
         event.rsvp && `RSVPs for this event are on ${RSVP_PLACE_NAME[event.rsvp.place]}: this will be refused.`,
         r.status === "GOING" && "Going takes her off the waitlist.",
@@ -612,41 +800,26 @@ export const CARDS = {
     rehearse: true,
     keys: ["id", "status"],
     describe: ({ db }, i) => {
-      const request = db.prepare("select user_id, preferred_date, preferred_time, status from headshot_bookings where id = ?").get(idOf(i.id, "booking")) as
-        | { user_id: string; preferred_date: string; preferred_time: string; status: string } | undefined;
+      const request = db.prepare(`select b.user_id, b.preferred_date, b.preferred_time, b.status, b.payment_id, b.included_year, t.status as paid, t.cents, t.refunded_cents as refunded
+        from headshot_bookings b left join event_tickets t on t.id = b.payment_id where b.id = ?`).get(idOf(i.id, "booking")) as HeadshotRequest | undefined;
       if (!request) throw missing("headshot request");
       if (typeof i.status !== "string" || !["requested", "confirmed", "declined"].includes(i.status)) throw bad("status");
       const m = memberRow(db, request.user_id);
-      return card(`Headshot request from ${who(m.name, m.email)}, ${request.preferred_date} ${request.preferred_time}`, [{ label: "Status", before: request.status, after: i.status }], { notes: [NO_EMAIL] });
+      const paid = headshotPaid(request);
+      const told = headshotTold(db, request, m, i.status);
+      return card(`Headshot request from ${who(m.name, m.email)}, ${request.preferred_date} ${request.preferred_time}`, [{ label: "Status", before: request.status, after: i.status }, { label: "She paid", before: paid, after: paid }], { emails: told.emails, notes: [
+        told.note,
+        i.status === "declined" && (request.paid === "seated" || request.paid === "refund_failed") && "Declining doesn’t refund it. To give the money back, refund the session instead (refund_headshot), which declines the request too.",
+      ] });
     },
   },
   save_form: {
     rehearse: true,
     keys: ["name", "slug", "intro", "thanks", "closed_message", "open", "one_per_email", "opens_at", "closes_at", "max_responses", "confirm", "questions"],
-    describe: (_c, i) => {
-      const questions = checkQuestions(i.questions);
-      const said = (label: string, value: unknown): CardRow[] => (text(value) ? [{ label, after: text(value) }] : []);
-      const limit = i.max_responses === undefined || i.max_responses === null || i.max_responses === "" ? "No limit" : String(i.max_responses);
-      const confirm = i.confirm === true ? confirmation(questions) : null;
-      return card(null, [
-        { label: "Name", after: text(i.name) },
-        { label: "Web address", after: `/f/${text(i.slug)}` },
-        // As saveAdminForm reads it: a form is open unless it is sent closed.
-        { label: "Open", after: yesNo(i.open === undefined ? true : i.open === true) },
-        { label: "One answer per email", after: yesNo(i.one_per_email === true) },
-        { label: "Opens", after: text(i.opens_at) || "No set time" },
-        { label: "Closes", after: text(i.closes_at) || "No set time" },
-        { label: "Answer limit", after: limit },
-        ...said("Intro", i.intro), ...said("Thank-you words", i.thanks), ...said("Closed message", i.closed_message),
-        ...questions.flatMap((q: Question, n: number): CardRow[] => [
-          { label: `Question ${n + 1}`, after: questionLine(q) },
-          ...(q.help ? [{ label: `Question ${n + 1}, help`, after: q.help }] : []),
-        ]),
-      ], { emails: confirm?.emails ?? null, notes: [confirm?.note], about: `Form: ${text(i.name)} (/f/${text(i.slug)})` });
-    },
+    describe: (_c, i) => newFormCard(i),
   },
   update_form: {
-    keys: ["id", "expected_version", ...FORM_FIELDS],
+    keys: ["id", "expected_version", ...FORM_FIELDS, "remove_questions"],
     check: existingFormOnly,
     describe: (c, i) => {
       const before = wholeForm(c.db, i.id);
@@ -658,6 +831,7 @@ export const CARDS = {
       }, "rollback");
       const was = JSON.parse(before.questions) as Question[];
       const now = JSON.parse(after.questions) as Question[];
+      const removed = removedOnPurpose(was, now, i.remove_questions);
       const confirm = after.confirm === 1 && (i.confirm !== undefined || i.questions !== undefined) ? confirmation(now) : null;
       return card(formLabel(before), [
         ...FORM_ROWS.filter((r) => i[r.key] !== undefined).map((r) => row(r.label, r.value(before), r.value(after))),
@@ -671,10 +845,10 @@ export const CARDS = {
         notes: [
           ONLY_LISTED,
           after.slug !== before.slug && `Its old web address, /f/${before.slug}, forwards to the new one.`,
+          removed.length > 0 && `Removes ${plural(removed.length, "question")}: ${removed.map((q) => `“${q.label}”`).join(", ")}.`,
           ...(i.questions === undefined || before.answers === 0 ? [] : (() => {
             // Answers are stored by question key and choice value: one that no longer exists leaves its answers unlabelled.
-            const keys = new Set(now.map((q) => q.key));
-            const gone = was.filter((q) => !keys.has(q.key)).map((q) => `“${q.label}” (key ${q.key})`);
+            const gone = removed.map((q) => `“${q.label}” (key ${q.key})`);
             const values = new Map(now.map((q) => [q.key, new Set(choicesOf(q).map((choice) => choice.value))]));
             const lost = was.flatMap((q) => (values.has(q.key) ? choicesOf(q).filter((choice) => !values.get(q.key)!.has(choice.value)).map((choice) => `“${choice.label}” [${choice.value}] of “${q.label}”`) : []));
             return [
@@ -736,9 +910,10 @@ export const CARDS = {
   delete_post: {
     keys: ["id"],
     describe: ({ db }, i) => {
-      const post = db.prepare("select p.body, p.photos, p.created_at, a.full_name as name, (select count(*) from feed_replies r where r.post_id = p.id) as replies from feed_posts p left join profiles a on a.id = p.author_id where p.id = ?")
-        .get(idOf(i.id, "post")) as { body: string; photos: string; created_at: string; name: string | null; replies: number } | undefined;
+      const post = db.prepare("select p.body, p.photos, p.created_at, p.article_id, a.full_name as name, (select count(*) from feed_replies r where r.post_id = p.id) as replies from feed_posts p left join profiles a on a.id = p.author_id where p.id = ?")
+        .get(idOf(i.id, "post")) as { body: string; photos: string; created_at: string; article_id: string | null; name: string | null; replies: number } | undefined;
       if (!post) throw missing("post");
+      if (post.article_id) throw new AccessError(`This post is an article’s and goes only with it. To take the article down, use remove_article with id “${post.article_id}”.`, 409);
       let photos = 0;
       try { photos = (JSON.parse(post.photos) as unknown[]).length; } catch { photos = 0; }
       return card(`Post by ${post.name?.trim() || "a member"}, ${day(post.created_at)}`, [{ label: "Post", before: post.body || "(photos only)", after: "Deleted" }], {
@@ -759,5 +934,5 @@ export const CARDS = {
 } satisfies Record<string, CardSpec>;
 
 /** The card helpers the area modules (ops/*.server.ts) build their own cards with, so every card reads the same way. */
-export { card, missing, idOf, text, yesNo, plural, day, who, NO_EMAIL, memberRow, applicationRow, memberLabel, applicationLabel };
+export { card, newFormCard, missing, idOf, text, yesNo, plural, day, who, ok, business, eventLabel, NO_EMAIL, memberRow, applicationRow, memberLabel, applicationLabel };
 export type { In, Member, Application };

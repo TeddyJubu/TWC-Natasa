@@ -11,6 +11,17 @@ export function changeOf(proposal: Pick<Proposal, "target" | "rows">): string {
   return [proposal.target, ...rows].filter(Boolean).join("; ");
 }
 
+const MAX_DONE = 400;
+/**
+ * The line beside a confirmed change: what it really did when the write says (an email that didn't go included), and
+ * what it acted on and changed. One wording for the chat and for the Undo the server keeps.
+ */
+export function doneLine(label: string, card: Pick<Proposal, "target" | "rows">, outcome?: { text: string }): string {
+  const change = changeOf(card);
+  const line = `${outcome ? outcome.text : `Done: ${label}.`}${change ? ` ${change}.` : ""}`;
+  return line.length > MAX_DONE ? `${line.slice(0, MAX_DONE - 1)}…` : line;
+}
+
 /**
  * A card the server marked as changing nothing (`nothing`: its rows are the whole write, and none moves): it says so
  * and offers only Dismiss (ADM-17). The rows alone never decide it, since some writes change more than their rows show.

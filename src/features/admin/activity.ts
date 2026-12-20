@@ -88,6 +88,7 @@ function auditSentence(row: AuditRow, names: Names): string {
       const badge = isAwardedBadge(d.badge) ? `the ${BADGES[d.badge].label} badge` : "a badge";
       return d.awarded === true ? `gave ${person(subject)} ${badge}` : `took ${badge} from ${person(subject)}`;
     }
+    case "member.link_emailed": return `emailed ${person(subject)} a personal ${d.purpose === "spotlight" ? "Spotlight" : "review"} link`;
     case "member.removed": return `removed ${names(subject) ?? "a member"} for good`;
     case "member.photo_set": return d.replaced === true ? `replaced ${whose(subject)} photo` : `added a photo for ${person(subject)}`;
     case "member.photo_removed": return `removed ${whose(subject)} photo`;
@@ -120,6 +121,8 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "gmail.disconnected": return "disconnected the club’s Gmail from admin Mail";
     case "market.item-removed": return `took down ${whose(d.member)} market listing${typeof d.kind === "string" && MARKET[d.kind] ? ` (${MARKET[d.kind]})` : ""}`;
     case "article.removed": return `removed an article by ${person(d.author)}`;
+    case "feed.post_removed": return `deleted a newsfeed post by ${person(d.author)}`;
+    case "feed.reply_removed": return `deleted a newsfeed reply by ${person(d.author)}`;
     case "room.message_removed": return `removed a chat message by ${person(d.author)}`;
     case "article.limit-lifted": return `lifted ${whose(subject)} article limit for ${String(d.month)}`;
     case "event.created": return "created an event";
@@ -140,7 +143,7 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "automation.switched_off": return `switched ${automationName(d.name)} off`;
     case "automation.duplicated": return `made ${automationName(d.name)} as a copy, a draft`;
     case "automation.deleted": return `deleted ${automationName(d.name)} with ${plural(num(d.runs), "run")}${num(d.retired) ? ` (${plural(num(d.retired), "unsent email")} taken back)` : ""}`;
-    case "automation.run_stopped": return `stopped ${whose(subject)} run of ${automationName(d.name)}`;
+    case "automation.run_stopped": return subject ? `stopped ${whose(subject)} run of ${automationName(d.name)}` : `stopped a run of ${automationName(d.name)}`;
     case "automation.members_added": return `added ${plural(num(d.started), "member")} to ${automationName(d.name)}${num(d.asked) > num(d.started) ? ` (${num(d.asked) - num(d.started)} passed by: not approved, or already added)` : ""}`;
     case "automation.test_sent": return "sent herself a test of an automation email";
     case "review.handled": return `marked ${whose(d.member)} review handled`;

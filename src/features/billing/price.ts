@@ -25,7 +25,8 @@ export const formatPrice = ({ cents, currency, period }: Pick<SubscriptionPrice,
  */
 export type Offer = { firstCents: number } | { freeUntil: number } | null;
 
-const onDay = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
+/** "January 1, 2028", on the club's clock. */
+export const onDay = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
 /** "$100 for your first year, then $250 a year", "Free until January 1, 2028, then $295 a year", or `formatPrice` alone. */
 export function priceWording(price: Pick<SubscriptionPrice, "cents" | "currency" | "period">, offer: Offer): string {

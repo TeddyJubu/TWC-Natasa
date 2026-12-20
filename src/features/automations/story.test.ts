@@ -142,7 +142,7 @@ describe("the ready-made automations", () => {
     expect(parseGraph(JSON.parse(JSON.stringify(recipe.graph)))).toEqual(recipe.graph);
     expect(toStory(recipe.graph)).not.toBeNull();
     const left = problems(recipe.graph).map((p) => p.message);
-    expect(left).toEqual(id === "blank" ? ["Add at least one email."] : id === "chosen" ? ["This email needs a subject.", "This email needs its words."] : []);
+    expect(left).toEqual(id === "blank" ? ["Add at least one email."] : id === "chosen" ? ["This email needs a subject.", "This email needs its words."] : id === "reply" ? ["This reply needs its words."] : []);
     expect(nameFor(recipe).trim()).not.toBe("");
   });
 

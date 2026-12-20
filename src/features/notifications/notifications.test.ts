@@ -434,9 +434,9 @@ describe("the bell", () => {
 describe("every sender goes through notify.ts", () => {
   it("leaves enqueueEmail and sendEmail to the outbox and notify.ts, admin Mail's replies aside", () => {
     const files = execFileSync("git", ["grep", "-l", "-E", "enqueueEmail\\(|sendEmail\\(", "--", "src", ":!*.test.ts", ":!*.test.tsx"], { encoding: "utf8" }).trim().split("\n");
-    // email.ts defines sendEmail; outbox.ts sends its rows; notify.ts is the one way in; admin Mail's reply is a person's
-    // own words to one address, not a notification (TWCN-17).
-    expect(files.sort()).toEqual(["src/features/mail/mail.server.ts", "src/server/email.ts", "src/server/notify.ts", "src/server/outbox.ts"]);
+    // email.ts defines sendEmail; outbox.ts sends its rows; notify.ts is the one way in; admin Mail's reply and an email
+    // automation's reply are a person's own words to one address, not a notification (TWCN-17; email automations).
+    expect(files.sort()).toEqual(["src/features/automations/engine.server.ts", "src/features/mail/mail.server.ts", "src/server/email.ts", "src/server/notify.ts", "src/server/outbox.ts"]);
   });
   it("marks no admin kind and no payment kind optional for the club inbox", () => {
     for (const kind of Object.keys(KINDS) as Kind[]) if (groupOf(kind) === "payments" || groupOf(kind) === "security" || groupOf(kind) === "decisions") expect(isRequired(kind), kind).toBe(true);

@@ -12,7 +12,7 @@ import { DEFAULTS, bellOf, bellOnly, defaultEmail, groupOf, isAdminGroup, isNew,
 import type { DB } from "./db";
 import { sendEmail, type Email, type EmailResult } from "./email";
 import { CONFIRMATION, enqueueEmail } from "./outbox";
-import { queuePush } from "./push";
+import { pushChoice, pushOn, queuePush } from "./push";
 import { unsubscribeFooter, unsubscribeHeaders } from "./unsubscribe";
 
 /** Header-safe: no CR/LF, other control characters or Unicode line breaks can reach a subject line. */
@@ -184,6 +184,17 @@ export function decide(db: DB, notice: Pick<Notice, "kind" | "to" | "userId">, e
     return (choice === "daily" || choice === "weekly") && summarizes(notice.kind) && newNotificationsOn(env) ? { send: true, unsubscribe, summary: choice } : { send: true, unsubscribe };
   }
   return toGuests(notice.kind) ? { send: true, unsubscribe: null } : { send: false };
+}
+
+/** Where else `notify` would reach her with this notice, read only, for a confirm card: her bell, and her devices. */
+export function reaches(db: DB, { kind, to, userId }: Pick<Notice, "kind" | "to" | "userId">): { bell: boolean; push: boolean } {
+  const account = isNew(kind) && !newNotificationsOn() ? null : accountOf(db, { to, userId });
+  const group = groupOf(kind);
+  return {
+    bell: !!account && !!bellOf(kind) && (account.member || isRequired(kind)) && inAppChoice(db, account.id, group),
+    push: !!account?.member && !isRequired(kind) && !bellOnly(kind) && pushOn() && pushChoice(db, account.id, group)
+      && db.prepare("select 1 from push_subscriptions where user_id = ?").get(account.id) !== undefined,
+  };
 }
 
 /**

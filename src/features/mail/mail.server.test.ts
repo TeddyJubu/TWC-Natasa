@@ -7,7 +7,7 @@ import { adminInbox } from "@/features/admin/admin.server";
 import { DEFAULT_CLUB, sealToken } from "@/server/gmail";
 import { FakeGmail, GMAIL_ENV, type FakeMessage } from "@/test/fake-gmail";
 import {
-  changeMail, composeMail, connectGmail, disconnectGmail, forwardMail, LIST_SIZE, MAIL_VIEWS, mailOverview, openMail, openThread, quoted, recipientsOf, replyMail,
+  changeMail, composeMail, connectGmail, disconnectGmail, forwardMail, LIST_SIZE, MAIL_VIEWS, mailOverview, openMail, openThread, quoted, readMailAttachment, recipientsOf, replyMail,
   replyToInbox,
 } from "./mail.server";
 import { receiveMessage } from "@/features/contact/contact.server";
@@ -42,6 +42,11 @@ function connect(): void {
 }
 const audit = () => db.prepare("select actor_id, kind, subject_type, subject_id, detail from audit_log where kind like 'mail.%' or kind like 'gmail.%' or kind = 'inbox.replied' order by id").all().map((r) => ({ ...r }));
 const ids = (list: { id: string }[]) => list.map((m) => m.id);
+/** Reads the whole fake mailbox again after adding messages to an already-synced test. */
+const resync = async () => {
+  db.prepare("update gmail_state set history_id = null, club = null").run();
+  await syncGmail(db);
+};
 
 beforeEach(() => {
   db = openDb(":memory:");
@@ -393,6 +398,30 @@ describe("conversations, Star, Trash and Spam", () => {
     expect(db.prepare("select spam, unread from gmail_messages where id = 'q1'").get()).toEqual({ spam: 1, unread: 1 });
   });
 
+  it("opens a conversation without marking it read or cutting its text when asked (Eve's read)", async () => {
+    const long = "a\n\"bcdef\" ".repeat(11_000);
+    gmail.add(inbound("ql", { threadId: "tq", date: 1_765_000_000_500, body: { mimeType: "text/plain", text: long } }));
+    await resync();
+    const thread = await openThread(as(ADMIN), { id: "q4" }, { markRead: false, wholeText: true });
+    expect(thread.messages.every((m) => m.unread)).toBe(true);
+    expect(gmail.messages.get("q1")!.labels).toContain("UNREAD");
+    expect(gmail.api().some((c) => c.includes("/modify"))).toBe(false);
+    expect(thread.messages.at(-1)!.text).toBe(long);
+  });
+
+  it("reads a message in Spam or Trash without marking it read when asked, and says which box it is in", async () => {
+    gmail.add(inbound("qs", { labels: ["SPAM", "UNREAD"] }), inbound("qb", { labels: ["TRASH", "UNREAD"] }));
+    await resync();
+    const spam = await openMail(as(ADMIN), { id: "qs" }, { markRead: false, wholeText: true, allowBin: true });
+    expect(spam).toMatchObject({ id: "qs", spam: true, trash: false, unread: true, text: "Hello from qs" });
+    expect(gmail.messages.get("qs")!.labels).toEqual(["SPAM", "UNREAD"]);
+    const trash = await openMail(as(ADMIN), { id: "qb" }, { markRead: false, wholeText: true, allowBin: true });
+    expect(trash).toMatchObject({ id: "qb", spam: false, trash: true, unread: true });
+    expect(gmail.api().some((c) => c.includes("/modify"))).toBe(false);
+    // Without allowBin, as the Mail tab's own open, Spam and Trash are still out of reach.
+    await expect(openMail(as(ADMIN), { id: "qs" })).rejects.toMatchObject({ status: 404 });
+  });
+
   it("stars a conversation's row in the list when any of its messages is starred, as the reading pane does", async () => {
     await changeMail(as(ADMIN), { id: "q1", action: "star" });
     const row = (await mailOverview(as(ADMIN), { view: "all", threads: true })).messages.find((m) => m.threadId === "tq")!;
@@ -506,6 +535,51 @@ describe("Reply all, a new message and a forward", () => {
     expect(recipientsOf("A@x.test; b@y.test  <c@z.test>,a@x.test", "to")).toEqual(["a@x.test", "b@y.test", "c@z.test"]);
     expect(recipientsOf(undefined, "cc")).toEqual([]);
     expect(() => recipientsOf("Maya <maya@x.test>", "to")).toThrow(/isn’t an email address/);
+  });
+});
+
+describe("reading an attachment's text", () => {
+  const withFiles = (id: string): FakeMessage => ({
+    id, labels: ["INBOX"], headers: { From: "maya@x.test", To: "info@thewomenscollective.club", Subject: "Files", "Content-Type": "multipart/mixed; boundary=x" },
+    body: { mimeType: "multipart/mixed", parts: [
+      { mimeType: "text/plain", text: "See attached" },
+      { mimeType: "text/csv", filename: "list.csv", attachment: "name,age\nMaya,30\n" },
+      { mimeType: "text/html", filename: "note.html", attachment: "<p>Hi <b>you</b></p><script>alert(1)</script>" },
+      { mimeType: "application/json", filename: "facts.json", attachment: "{\"ok\":true}" },
+      { mimeType: "text/calendar", filename: "invite.ics", attachment: "BEGIN:VCALENDAR\nEND:VCALENDAR" },
+      { mimeType: "text/markdown", filename: "notes.md", attachment: "# Hello" },
+      { mimeType: "application/pdf", filename: "plan.pdf", attachment: "%PDF-1.7" },
+      { mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", filename: "letter.docx", attachment: "PK-doc" },
+    ] },
+  });
+
+  beforeEach(async () => {
+    connect();
+    gmail.add(withFiles("files"));
+    await syncGmail(db);
+  });
+
+  it("gives plain-text types as text, HTML as text, with a same-origin download link", async () => {
+    const csv = await readMailAttachment(as(ADMIN), { id: "files", part: "1" });
+    expect(csv).toMatchObject({ id: "files", part: "1", name: "list.csv", text: "name,age\nMaya,30\n", link: "/api/gmail/attachment/files/1" });
+    const html = await readMailAttachment(as(ADMIN), { id: "files", part: "2" });
+    expect(html).toMatchObject({ name: "note.html", text: "Hi you", link: "/api/gmail/attachment/files/2" });
+    expect(html.text).not.toMatch(/<|script|alert/);
+    expect(await readMailAttachment(as(ADMIN), { id: "files", part: "3" })).toMatchObject({ text: "{\"ok\":true}" });
+    expect(await readMailAttachment(as(ADMIN), { id: "files", part: "4" })).toMatchObject({ text: "BEGIN:VCALENDAR\nEND:VCALENDAR" });
+    expect(await readMailAttachment(as(ADMIN), { id: "files", part: "5" })).toMatchObject({ text: "# Hello" });
+    expect(audit().filter((r) => r.kind === "mail.attachment_downloaded")).toHaveLength(5);
+  });
+
+  it("returns a PDF or Office file's link and says its text can't be read, and refuses Spam", async () => {
+    const pdf = await readMailAttachment(as(ADMIN), { id: "files", part: "6" });
+    expect(pdf).toMatchObject({ name: "plan.pdf", text: null, link: "/api/gmail/attachment/files/6" });
+    expect(pdf.note).toContain("can’t be read here");
+    const docx = await readMailAttachment(as(ADMIN), { id: "files", part: "7" });
+    expect(docx).toMatchObject({ name: "letter.docx", text: null });
+    expect(docx.note).toContain("Office files");
+    db.prepare("update gmail_messages set spam = 1 where id = 'files'").run();
+    await expect(readMailAttachment(as(ADMIN), { id: "files", part: "1" })).rejects.toMatchObject({ status: 404 });
   });
 });
 

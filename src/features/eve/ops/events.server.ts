@@ -2,12 +2,14 @@
 // domain function; refunds refuse while PAYMENTS_ENABLED is off, as the page's buttons do (a ticket's refund only
 // queues, so its card refuses itself). Both refunds only queue the work for the refund worker, in the database, so
 // they are rehearsed; Stripe and the email come after, from the worker.
-import { adminWaitlist } from "@/features/cal/cal.server";
-import { formatCents } from "@/features/cal/types";
+import { adminEvent, adminWaitlist, eventsByUid, isPast, knownCategory, saveAdminEvent } from "@/features/cal/cal.server";
+import { eventCopy } from "@/features/cal/event-copy";
+import { dayKey } from "@/features/cal/time";
+import { checkEvent, formatCents, type AdminCalEvent, type EventInput } from "@/features/cal/types";
 import { WAIVER_MAX } from "@/features/guest-invites/guest-invites";
 import { adminGuestWaiver, setGuestWaiver } from "@/features/guest-invites/guest-invites.server";
 import { refundHeadshot } from "@/features/headshot/headshot.server";
-import { ADMIN_REFUND_WHY, adminRefundTicket, adminTickets, type AdminRefundWhy } from "@/features/tickets/tickets.server";
+import { ADMIN_REFUND_WHY, adminBuyerTickets, adminRefundTicket, adminTickets, type AdminRefundWhy } from "@/features/tickets/tickets.server";
 import { dayName, monthName } from "@/features/zoom/zoom";
 import { adminZoomHosts, decideZoomHost, zoomPlan } from "@/features/zoom/zoom.server";
 import type { Ctx } from "@/server/context.server";
@@ -17,7 +19,7 @@ import { oneLine } from "@/server/notify";
 import { HttpError } from "@/server/request";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { bad, isObject, str } from "@/server/validate";
-import { card, NO_EMAIL, who, type CardSpec } from "../cards.server";
+import { business, card, eventLabel, newEventRows, NO_EMAIL, ok, who, type CardSpec, type EveCard } from "../cards.server";
 import { read, write, type EveOperation, type Outcome } from "../define.server";
 
 const refused = (message: string, status: number, code: string) => new HttpError(message, status, code);
@@ -92,11 +94,12 @@ const holder = (t: { name: string | null; email: string | null }) => (t.name || 
 const ticketCard: CardSpec = {
   rehearse: true,
   keys: ["ticket", "why"],
-  describe: ({ db }, i) => {
+  describe: async ({ db }, i) => {
     const { ticket, why } = ticketOf(db, i);
+    const event = (await eventsByUid([ticket.event_uid])).get(ticket.event_uid);
     const amount = formatCents(ticket.cents);
     const refund = refundWords(ticket.cents, ticket.refunded_cents);
-    return card(`${holder(ticket)}’s ${amount} ticket for the event ${ticket.event_uid}`, [
+    return card(`${holder(ticket)}’s ${amount} ticket for ${event ? eventLabel({ ...event, location: null }) : `the event ${ticket.event_uid}`}`, [
       { label: "Ticket", before: TICKET_STATUS[ticket.status] ?? ticket.status, after: refund.after },
       { label: "Why", after: WHY_LABEL[why] },
     ], {
@@ -105,6 +108,7 @@ const ticketCard: CardSpec = {
         refund.note,
         "Once it has gone through, her seat is given back and her RSVP turns to Can’t go.",
         !ticket.email && "Her address has been cleared, so she isn’t emailed.",
+        !event && "The calendar couldn’t say which event this is, so it is named by its id.",
       ],
     });
   },
@@ -187,9 +191,47 @@ const zoomCard: CardSpec = {
   },
 };
 
+/** The copy duplicate_event makes, read from the event as it is now: the page's Duplicate, saved as it opens. */
+async function copyOf(c: Ctx, input: unknown): Promise<{ source: AdminCalEvent; event: EventInput }> {
+  const i = isObject(input) ? input : {};
+  const given = i.business === undefined ? {} : { business: i.business };
+  const date = i.date === undefined || i.date === "" ? undefined : i.date;
+  if (date !== undefined && (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) || dayKey(`${date}T12:00:00Z`, "UTC") !== date)) throw bad("date");
+  const source = await adminEvent(c, { uid: i.uid, ...given });
+  const { event } = await knownCategory({ event: eventCopy(source, { date }), ...given });
+  return { source, event: ok(checkEvent(event, true)) };
+}
+function copyCard(i: Record<string, unknown>, { source, event }: { source: AdminCalEvent; event: EventInput }): EveCard {
+  return card(`A copy of ${eventLabel(source)}`, [...newEventRows(event), ...business(i)], {
+    about: `Event: ${event.title}`,
+    emails: "",
+    notes: [
+      "A new draft: only admins see it until it is published, and nobody is emailed.",
+      isPast(event) && "This day is in the past.",
+      `Its RSVPs, waitlist and tickets stay with the original${source.rsvp ? ", and so does its RSVP link elsewhere" : ""}.`,
+    ],
+  });
+}
+const duplicateCard: CardSpec = { keys: ["uid", "date", "business"], describe: async (c, i) => copyCard(i, await copyOf(c, i)) };
+
 export const EVENT_OPS: Record<string, EveOperation> = {
   list_event_waitlist: read("events", "List an event's waitlist", "{ uid }", (c, i) => adminWaitlist(c, i)),
   list_event_tickets: read("events", "List an event's paid tickets", "{ uid }", (c, i) => adminTickets(c, i)),
+  find_tickets: read("events", "Find a buyer's tickets across all events", "{ buyer } (her name or email, or part of it; each ticket comes with its event's title and start; a ticket's name and address are cleared a month after its event, so older ones aren't found)", (c, i) => adminBuyerTickets(c, i)),
+  duplicate_event: write("events", "Duplicate an event", `{ uid, date?: "YYYY-MM-DD", business?: string } (a new draft with everything of the original but its web address, RSVPs and outside RSVP link, at the same time of day: a week on, or the next week still ahead, unless date gives its day; change the copy afterwards with update_event)`,
+    async (c, i, agreed) => {
+      const copy = await copyOf(c, i);
+      const input = isObject(i) ? i : {};
+      // The original is read again here: what is created is what the card showed, or nothing is.
+      agreed?.(() => copyCard(input, copy));
+      return saveAdminEvent(c, { event: copy.event, ...(input.business === undefined ? {} : { business: input.business }) });
+    }, {
+      card: duplicateCard,
+      outcome: (_c, _i, result) => {
+        const e = result as AdminCalEvent;
+        return { text: `Created the copy as a draft: ${eventLabel(e)}. Check and publish it at /admin/events/${e.uid}.`, ok: true };
+      },
+    }),
   list_zoom_hosts: read("events", "List members' requests to host a Zoom, with the confirmed ones", "{}", (c) => adminZoomHosts(c)),
   set_zoom_host: write("events", "Answer a request to host a Zoom, or set its day", `{ id, was: "requested" | "confirmed" | "declined", status: "confirmed" | "declined", date?, time? } (id and was, its status as you read it: from list_zoom_hosts; date: YYYY-MM-DD in the request's month, time: HH:MM in New York, "" for none; left out, the day she asked for, or a confirmed one's own; declined also takes back a confirmed one; it never adds an event)`,
     (c, i) => decideZoomHost(c, i), { card: zoomCard, notifies: true }),

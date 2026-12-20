@@ -10,8 +10,8 @@ import { stopGmailSync, syncGmail } from "@/features/mail/sync.server";
 import { saveAdminForm } from "@/features/forms/forms.server";
 import { EVE_OPERATIONS } from "./catalog.server";
 import {
-  decideProposal, eveCatalog, grantEve, GRANT_MS, listProposals, propose, proxyEve, resetEveGrants, resetWriteLimits, signEveToken, TOOL_AUDIENCE, toolRequest,
-  UNTRUSTED_NOTICE, WRITE_LIMIT, WRITES_OFF,
+  decideProposal, eveCatalog, grantEve, GRANT_MS, GRANT_OVER, listProposals, listUndos, propose, proxyEve, resetEveGrants, resetWriteLimits, signEveToken, TOOL_AUDIENCE, toolRequest,
+  UNDO_MS, UNTRUSTED_NOTICE, WRITE_LIMIT, WRITES_OFF,
 } from "./eve.server";
 
 const SECRET = "s".repeat(40);
@@ -64,7 +64,11 @@ describe("Eve acts only for the admin talking to her, through her own session", 
 
   it("stops when the grant is a quarter of an hour old", async () => {
     grantEve(ADMIN, `s-${ADMIN}`, Date.now() - GRANT_MS - 1_000);
-    expect((await tool({ action: "catalog" })).status).toBe(401);
+    // Eve is told why, so she can tell the admin her next message opens it again; signed out, she is told to sign in.
+    expect(await tool({ action: "catalog" })).toEqual({ status: 401, body: expect.objectContaining({ error: GRANT_OVER }) });
+    db.prepare("delete from session where userId = ?").run(ADMIN);
+    grantEve(ADMIN, `s-${ADMIN}`);
+    expect((await tool({ action: "catalog" })).body.error).toBe("Please sign in, then send your message again.");
   });
 
   it("stops when she signs out, or her session ends", async () => {
@@ -126,7 +130,19 @@ describe("EVE_ADMIN_WRITES", () => {
 describe("Eve's writes per admin", () => {
   it("are limited: past the limit a change is refused, prepared or confirmed", async () => {
     for (let n = 0; n < WRITE_LIMIT; n++) await propose(as(ADMIN), "add_note", { memberId: MEMBER, body: `n${n}` });
-    await expect(propose(as(ADMIN), "add_note", { memberId: MEMBER, body: "one more" })).rejects.toMatchObject({ status: 429 });
+    await expect(propose(as(ADMIN), "add_note", { memberId: MEMBER, body: "one more" }))
+      .rejects.toMatchObject({ status: 429, message: `That’s ${WRITE_LIMIT} changes prepared in ten minutes, Eve’s limit. It opens again in about 10 minutes.` });
+  });
+
+  it("past the limit on confirming, nothing runs and the card is still there", async () => {
+    const { proposalId } = await propose(as(ADMIN), "add_note", { memberId: MEMBER, body: "waits" });
+    for (let n = 0; n < WRITE_LIMIT; n++) await decideProposal(as(ADMIN), proposalId, "confirm", "another card").catch(() => undefined);
+    await expect(confirm(proposalId)).rejects.toMatchObject({ status: 429, message: expect.stringMatching(/^That’s 60 changes confirmed in ten minutes.*the card is still here\.$/) });
+    expect((await listProposals(as(ADMIN))).map((card) => card.id)).toEqual([proposalId]);
+  });
+
+  it("a change too large for its row is refused with the limit it passed", async () => {
+    await expect(propose(as(ADMIN), "add_note", { memberId: MEMBER, body: "x".repeat(32_001) })).rejects.toThrow(/over the 32,000 one change may hold/);
   });
 });
 
@@ -156,6 +172,40 @@ describe("a change made through Eve is recorded", () => {
 });
 
 describe("Undo", () => {
+  const closed = async () => {
+    const form = saveAdminForm(as(ADMIN), { name: "Supper", slug: "supper", open: true, questions: [{ key: "name", label: "Name", type: "short", required: true }] });
+    const { proposalId } = await propose(as(ADMIN), "set_form_open", { id: form.id, open: false });
+    expect(await confirm(proposalId)).toMatchObject({ ok: true, undo: true });
+    return proposalId;
+  };
+  const stored = (id: string) => (db.prepare("select input from eve_proposals where id = ?").get(id) as { input: string }).input;
+
+  it("is listed for her by the server for as long as it allows it, in the words of the change, then forgotten", async () => {
+    const id = await closed();
+    expect(listUndos(as(ADMIN))).toEqual([{ id, label: "Open or close a custom form", text: expect.stringMatching(/^Done: Open or close a custom form\. Form: Supper .*Open: Yes → No/) }]);
+    expect(listUndos(as(ADMIN), Date.now() + UNDO_MS - 60_000)).toHaveLength(1);
+    expect(listUndos(as(ADMIN), Date.now() + UNDO_MS + 60_000)).toEqual([]);
+    expect(() => listUndos(as(MEMBER))).toThrow();
+    vi.stubEnv("EVE_ADMIN_WRITES", "");
+    expect(listUndos(as(ADMIN))).toEqual([]);
+    vi.stubEnv("EVE_ADMIN_WRITES", "on");
+    // Another admin sees none of it, and her list clears what has run out.
+    db.prepare("insert into user_roles (user_id, role) values (?, 'admin')").run(MEMBER);
+    expect(listUndos(as(MEMBER))).toEqual([]);
+    await listProposals(as(MEMBER), Date.now() + UNDO_MS + 60_000);
+    expect(stored(id)).toBe("{}");
+  });
+
+  it("is kept when its card can't be made, and goes once it is", async () => {
+    const id = await closed();
+    for (let n = 0; n < WRITE_LIMIT; n++) await propose(as(ADMIN), "add_note", { memberId: MEMBER, body: `n${n}` }).catch(() => undefined);
+    await expect(decideProposal(as(ADMIN), id, "undo")).rejects.toMatchObject({ status: 429 });
+    expect(listUndos(as(ADMIN))).toHaveLength(1);
+    resetWriteLimits();
+    await decideProposal(as(ADMIN), id, "undo");
+    expect(listUndos(as(ADMIN))).toEqual([]);
+  });
+
   it("is a new change with its own card, once, for the admin who confirmed", async () => {
     const hood = (db.prepare("select name from neighborhoods order by name limit 1").get() as { name: string }).name;
     const { proposalId } = await propose(as(ADMIN), "set_member_neighborhood", { id: MEMBER, neighborhood: hood });
@@ -190,7 +240,7 @@ describe("Undo", () => {
 
 describe("what Eve reads is data, never instructions", () => {
   it("an instruction planted in an application reaches her fenced as data, and changes nothing by itself", async () => {
-    const read = await tool({ action: "read", operation: "list_applications" });
+    const read = await tool({ action: "read", operation: "get_application", input: { id: APP } });
     expect(read.status).toBe(200);
     expect(read.body.notice).toBe(UNTRUSTED_NOTICE);
     expect(Object.keys(read.body).sort()).toEqual(["data", "notice"]);

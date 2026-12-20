@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { askConfirm } from "@/app/layout/confirm";
 import { Button, Field, Icon, IconButton, Input, QueryGate, TextAnchor } from "@/ui";
-import { starterQuestions } from "@/features/forms/form-draft";
+import { copyName, copyOf, slugFrom, starterQuestions, type FormSource } from "@/features/forms/form-draft";
 import { BUILT_IN_COPIES } from "@/features/forms/built-in-copies";
 import { adminFormResponsesQuery, useCreateAdminForm, useDeleteAdminForm, type AdminForm } from "@/features/forms/queries";
 import { BUILT_IN, BUILT_IN_INFO, isCopyForm, type BuiltIn } from "@/features/form-copy/manifest";
@@ -132,13 +132,6 @@ export function FormsListPanel() {
   );
 }
 
-/** A link name from a form name: what checkQuestions' slug rules accept (a–z, 0–9, single hyphens, ≤ 40). */
-const slugFrom = (name: string) =>
-  name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
-
-/** What a copy is made from: a custom form, or a built-in form's template (`built-in-copies.ts`). */
-export type FormSource = Pick<AdminForm, "name" | "intro" | "thanks" | "questions"> & Partial<Pick<AdminForm, "closed_message" | "one_per_email" | "max_responses" | "confirm">>;
-
 /**
  * Name and web address only; the form is made closed with name + email questions, then opens on its Questions tab.
  * With `from`, it is a copy of that form: its words, questions and settings, but closed, unscheduled and with no answers.
@@ -147,7 +140,7 @@ export function NewFormPanel({ id, from, onClose }: { /** For the button that op
   const fieldId = React.useId();
   const save = useCreateAdminForm();
   const navigate = useNavigate();
-  const [name, setName] = React.useState(from ? `${from.name} (copy)`.slice(0, 80) : "");
+  const [name, setName] = React.useState(from ? copyName(from) : "");
   const [slug, setSlug] = React.useState<string | null>(null);
   const address = slug ?? slugFrom(name);
   const first = React.useRef<HTMLInputElement>(null);
@@ -155,13 +148,9 @@ export function NewFormPanel({ id, from, onClose }: { /** For the button that op
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (save.isPending) return;
-    // ponytail: the schedule isn't copied — an old form's dates are usually past; set new ones in Settings.
-    const body = from
-      ? { intro: from.intro, thanks: from.thanks, closed_message: from.closed_message ?? "", one_per_email: from.one_per_email ?? false,
-          max_responses: from.max_responses ?? null, confirm: from.confirm ?? false, questions: from.questions }
-      : { intro: "", thanks: "", closed_message: "", one_per_email: false, questions: starterQuestions() };
     save.mutate(
-      { ...body, name: name.trim(), slug: address, open: false },
+      from ? copyOf(from, name.trim(), address)
+        : { intro: "", thanks: "", closed_message: "", one_per_email: false, questions: starterQuestions(), name: name.trim(), slug: address, open: false },
       { onSuccess: ({ id }) => { onClose(); void navigate({ to: "/admin/forms/$formId", params: { formId: id }, search: { tab: "questions" } }); } },
     );
   };

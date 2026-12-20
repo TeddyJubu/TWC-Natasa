@@ -56,6 +56,42 @@ describe("Eve's confirm card", () => {
     expect(changesNothing({ ...same, problem: "gone" })).toBe(false);
   });
 
+  it("a reply's card offers to take its text into the Mail page's composer instead of confirming", () => {
+    const decide = vi.fn();
+    const open = vi.fn();
+    render(<ProposalCard proposal={{ ...proposal, composer: { id: "m1", text: "Hello" } }} busy={false} onDecide={decide} onOpenInComposer={open} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open in composer" }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("shows long words whole, as text with their lines kept, in a box of their own that a keyboard can scroll", () => {
+    const body = "Hi Rosa,\n\nSee you <b>Thursday</b>.\n\nWarmly,\nThe Women’s Collective";
+    render(<ProposalCard proposal={{ ...proposal, rows: [{ label: "Subject", after: "Thursday" }, { label: "Message", after: body }, { label: "Intro", before: "Short", after: "y".repeat(200) }] }} busy={false} onDecide={vi.fn()} />);
+    const message = screen.getByRole("group", { name: "Message" });
+    expect(message.textContent).toBe(body);
+    expect(message.className).toBe("eve-text");
+    expect(message.tabIndex).toBe(0);
+    expect(screen.queryByRole("group", { name: "Subject" })).toBeNull();
+    // A change to long words shows both, each named.
+    expect(screen.getByRole("group", { name: "Intro, now" }).textContent).toBe("Short");
+    expect(screen.getByRole("group", { name: "Intro, becomes" }).textContent).toBe("y".repeat(200));
+  });
+
+  it("draws this site's pictures and no others", () => {
+    const rows = [{ label: "Photo", before: "On her profile", after: "Removed", beforeImage: "/media/avatars/r/avatar-1.png" }, { label: "Cover image", before: "None", after: "https://evil.test/x.png", afterImage: "https://evil.test/x.png" }];
+    render(<ProposalCard proposal={{ ...proposal, rows }} busy={false} onDecide={vi.fn()} />);
+    expect(screen.getAllByRole("img").map((img) => [img.getAttribute("src"), img.getAttribute("alt")])).toEqual([["/media/avatars/r/avatar-1.png", "Photo, now"]]);
+  });
+
+  it("warns when the page behind has unsaved edits to the same record", () => {
+    render(<ProposalCard proposal={{ ...proposal, area: "automations" }} busy={false} unsaved onDecide={vi.fn()} />);
+    expect(screen.getByText(/^You have unsaved edits to this automation on this page\./)).toBeTruthy();
+    cleanup();
+    render(<ProposalCard proposal={proposal} busy={false} onDecide={vi.fn()} />);
+    expect(screen.queryByText(/unsaved edits/)).toBeNull();
+  });
+
   it("a change that can't be shown says why and can only be cancelled", () => {
     const decide = vi.fn();
     render(<ProposalCard proposal={{ ...proposal, target: null, rows: [], emails: null, notes: [], problem: "That event wasn’t found." }} busy={false} onDecide={decide} />);

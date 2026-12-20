@@ -10,7 +10,6 @@ import { cn } from "@/index";
 import { Button, Checkbox, Chip, CopyButton, Disclosure, DoneNote, Field, Input, LoadError, QueryGate, Select, Table, TextLink } from "@/ui";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
 import { pickerNames } from "@/features/neighborhoods/options";
-import { conOf, conOfApplication } from "@/features/directory/people";
 import { COHORTS, PLANS as BILLING_PLANS, type Cohort, type PlanKey } from "@/features/billing/plans";
 import { formatPrice } from "@/features/billing/price";
 import { useSetMemberTier } from "@/features/lexicon/queries";
@@ -33,7 +32,7 @@ import type { PaymentAction } from "./fns";
 import { usePage } from "./use-page";
 import { applicationOrigin, formatAnswers, formatDate, humanizeKey, matchesSearch, newestByUser, newsletterLabel } from "./format";
 import { AnswerList, CsvButton, DecisionMails, Decisions, Empty, FilterSelect, LoggedActions, MailsError, MutationError, Notes, StatusChip, type Decide } from "./kit";
-import { actionsFor, conMatches, constellationOptions, filterRow, KeptState, mailsFor, meta, notesFor, pad, part, reviewOptions, shownOf, sideBySide, STATUS_FILTER, useKept, type Option, type PersonMails } from "./kit-shared";
+import { actionsFor, conMatches, conOfMember, constellationOptions, filterRow, KeptState, mailsFor, meta, notesFor, pad, part, reviewOptions, shownOf, sideBySide, STATUS_FILTER, useKept, type Option, type PersonMails } from "./kit-shared";
 import { useDecisions } from "./use-decisions";
 import { useNarrowerThan } from "./use-room";
 
@@ -71,9 +70,7 @@ export function MembersPanel({ query = "" }: { query?: string }) {
     }
     return out;
   }, [apps.data]);
-  // Her neighborhood's constellation, else the area on her newest application (a profile can be approved with none).
-  const memberCon = (m: { id: string; neighborhood: string | null }) =>
-    (m.neighborhood ? conOf(m.neighborhood) : undefined) ?? conOfApplication(appFor.get(m.id)?.answers.area, undefined);
+  const memberCon = (m: { id: string; neighborhood: string | null }) => conOfMember(m.neighborhood, appFor.get(m.id)?.answers.area);
   // The neighborhoods members actually have, so the filter never offers an empty choice.
   const hoods = [...new Set(all.map((m) => m.neighborhood).filter((n): n is string => !!n))].sort((a, b) => a.localeCompare(b));
   const list = all.filter((m) => (!status || m.status === status)

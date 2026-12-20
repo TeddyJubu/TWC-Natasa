@@ -13,6 +13,7 @@ import {
 import { ring } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
+import { useOpenMessage } from "@/features/eve/page-now";
 import { postedAgo, postedAt } from "@/features/feed/format";
 import {
   mailOverviewQuery, useChangeMail, useConnectGmail, useDisconnectGmail,
@@ -22,7 +23,7 @@ import { CONNECT_OUTCOMES, errorWords } from "./words";
 import { namesLine, person } from "./people";
 import { MailReader, type Draft } from "./MailReader";
 import { ComposeDialog } from "./MailCompose";
-import { draftKey, hasWords, type ComposeDraft, type ComposeWhat, type Source } from "./drafts";
+import { draftKey, hasWords, takeReplyDraft, type ComposeDraft, type ComposeWhat, type Source } from "./drafts";
 import { useBelowXl, useFitToScreen, useNarrow } from "./narrow";
 import { shortAddress } from "./senders";
 import { ClubMark } from "./ClubMark";
@@ -54,7 +55,8 @@ function useConnectOutcome(): string | null {
   return outcome;
 }
 
-export function MailPanel() {
+/** `message`: the `?message=<id>` address opens that message (and a reply draft handed over by Eve's card fills its composer). */
+export function MailPanel({ message }: { message?: string } = {}) {
   const outcome = useConnectOutcome();
   const [view, setView] = React.useState<MailView>("inbox");
   const [show, setShow] = React.useState<Show>("all");
@@ -62,7 +64,9 @@ export function MailPanel() {
   const [q, setQ] = React.useState("");
   const [order, setOrder] = React.useState<MailOrder>("newest");
   const [address, setAddress] = React.useState("");
-  const [openId, setOpenId] = React.useState<string | null>(null);
+  const [openId, setOpenId] = React.useState<string | null>(message ?? null);
+  const [pendingDraft, setPendingDraft] = React.useState<{ id: string; text: string } | null>(null);
+  useOpenMessage(openId);
   const [compose, setCompose] = React.useState<ComposeWhat | null>(null);
   // Unsent replies live here, by conversation, so reading another one, searching or changing mailbox keeps them; so do
   // a closed Compose's and Forward's. The open editor guards its own words; while they are unsaved it is the one guard
@@ -81,6 +85,12 @@ export function MailPanel() {
   const filter: MailFilter = {
     view, threads: true, ...(q ? { q } : {}), ...(show === "unread" ? { unread: true } : {}), ...(order === "oldest" ? { order } : {}), ...(address ? { address } : {}),
   };
+  React.useEffect(() => {
+    if (!message) return;
+    setOpenId(message);
+    const text = takeReplyDraft(message);
+    if (text !== null) setPendingDraft({ id: message, text });
+  }, [message]);
   const overview = useQuery(mailOverviewQuery(filter));
   const data = overview.data;
   const draftFor = (key: string): Draft => ({
@@ -101,7 +111,7 @@ export function MailPanel() {
       const resume = [...messages].reverse().find((m) => hasWords(kept[draftKey({ kind: "forward", id: m.id })])) ?? newest;
       setCompose({ kind: "forward", subject, ...resume, earlier: resume.id !== newest.id });
     },
-    draftFor,
+    draftFor, pendingDraft, clearPendingDraft: () => setPendingDraft(null),
   };
   return (
     <section id="mail" aria-label="Mail" className="flex flex-col gap-3">
@@ -138,6 +148,7 @@ type MailState = {
   pickView: (view: MailView) => void; pickAddress: (address: string) => void; setShow: (show: Show) => void; setTyped: (typed: string) => void; search: () => void;
   setOrder: (order: MailOrder) => void; open: (id: string | null) => void; compose: () => void;
   forward: (subject: string, messages: Source[]) => void; draftFor: (key: string) => Draft;
+  pendingDraft: { id: string; text: string } | null; clearPendingDraft: () => void;
 };
 
 function Connect({ overview }: { overview: MailOverview }) {
@@ -199,7 +210,8 @@ function MailApp({ overview, state }: { overview: MailOverview; state: MailState
   const fit = useFitToScreen<HTMLDivElement>(narrow ? "narrow" : single ? "single" : "three");
   const open = state.openId ? overview.messages.find((m) => m.id === state.openId) : undefined;
   const reader = state.openId
-    ? <MailReader key={state.openId} id={state.openId} row={open} draftFor={state.draftFor} onForward={state.forward} onClose={() => state.open(null)} />
+    ? <MailReader key={state.openId} id={state.openId} row={open} draftFor={state.draftFor} pendingDraft={state.pendingDraft} onPendingDraft={state.clearPendingDraft}
+        onForward={state.forward} onClose={() => state.open(null)} />
     : null;
   if (single) {
     // Below xl the panes would squeeze the conversation under 400px: the list and the conversation take turns, in

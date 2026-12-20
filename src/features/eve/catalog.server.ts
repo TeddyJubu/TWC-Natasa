@@ -3,11 +3,13 @@
 import type { Ctx } from "@/server/context.server";
 import * as admin from "@/features/admin/admin.server";
 import * as cal from "@/features/cal/cal.server";
+import { formatCents, ticketsOnSale } from "@/features/cal/types";
 import { feed, deletePost, deleteReply } from "@/features/feed/feed.server";
 import { adminFormCopy, saveFormCopy } from "@/features/form-copy/copy.server";
+import { COPY_FIELDS, type CopyForm } from "@/features/form-copy/manifest";
 import { adminFormsState, setMembershipFormOpen } from "@/features/forms-state/forms-state.server";
 import { adminFormResponses, deleteAdminForm, saveAdminForm, setFormOpen } from "@/features/forms/forms.server";
-import { adminReviews, markReviewDone, mintReviewLink, reviewLinkStates, revokeReviewLink } from "@/features/member-links/member-links.server";
+import { adminReviews, markReviewDone, mintReviewLink, revokeReviewLink } from "@/features/member-links/member-links.server";
 import { adminSpotlights } from "@/features/member-links/spotlight.server";
 import { declineAndEmail, type DeclineEmailResult } from "@/features/admin/decline-email.server";
 import { approveAndWelcome, type ApproveAndWelcomeResult } from "@/features/admin/approve-welcome.server";
@@ -27,16 +29,20 @@ import { BENEFITS, FEATURES, LIMITS, MARKET_ITEMS, PAID_FROM, PLANS, PRICE } fro
 import { EVENTS, FOUNDING, INCLUDES, PAYMENT } from "@/features/membership/tiers-spec";
 import { adminWeeks } from "@/features/weekly/weekly.server";
 import { entitlementsOf } from "@/server/entitlements";
+import { paymentsEnabled } from "@/server/stripe.server";
 import { memberSlug } from "@/features/members/map";
 import { isObject, str } from "@/server/validate";
-import { appointmentCard, cancelCard, changeCard, CARDS, type CardSpec } from "./cards.server";
-import { read, write, type EveOperation, type Outcome } from "./define.server";
+import { appointmentCard, cancelCard, changeCard, CARDS, keepOnline, type CardSpec } from "./cards.server";
+import { read, readWhole, write, type EveOperation, type Outcome } from "./define.server";
 import { AUTOMATION_OPS } from "./ops/automations.server";
+import { COMMUNITY_OPS } from "./ops/community.server";
 import { EVENT_OPS } from "./ops/events.server";
+import { FORM_OPS } from "./ops/forms.server";
 import { MAIL_OPS } from "./ops/mail.server";
 import { MEMBER_OPS } from "./ops/members.server";
 import { PAYMENT_OPS } from "./ops/payments.server";
 import { PEOPLE_OPS } from "./ops/people.server";
+import { SITE_OPS } from "./ops/site.server";
 
 export type { EveOperation, Outcome } from "./define.server";
 
@@ -57,8 +63,9 @@ function newEventOnly(input: unknown): void {
 const STATUS = `"pending" | "approved" | "declined"`;
 const BUSINESS = `business?: string`;
 const LOGGED = `kind: "headshot_invite" | "headshot_booked" | "headshot_done" | "email_sent" | "call" | "meeting" | "other", actionDate: "YYYY-MM-DD", note?: string`;
-const EVENT_FIELDS = `title, slug, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, mode: "in_person" | "online" | "hybrid" (how people come: say it whenever the place changes), location: the address, shown to everyone (none for online; never a link), joinDetails: the call's link or dial-in (online or hybrid; send mode with it, or it is dropped; only members, admins and guests who answer get it), capacity: number|null, visibility: "draft" | "link" | "members" | "public", showAttendees: boolean, rsvp: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null }, access: null | { kind: "members" | "guests" | "ticketed", memberPrice: string|null, guestPrice: string|null, atDoor?: true } (Who it’s for; prices exactly as the admin words them, such as "$30"; a ticketed event needs one price or both; atDoor: true means paid in person at the door, so members and guests still RSVP here; ticketed without atDoor means "Tickets open soon" and nobody RSVPs; members-only and ticketed need the club's own calendar)`;
-const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, mode: "in_person" | "online" | "hybrid" (how people come: say it whenever the place changes), location: the address, shown to everyone (none for online; never a link), joinDetails: the call's link or dial-in (online or hybrid; send mode with it, or it is dropped; only members, admins and guests who answer get it), capacity: number|null, visibility: "draft" | "link" | "members" | "public", showAttendees: boolean, rsvp?: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null } (null or left out = on this site), access?: null | { kind: "members" | "guests" | "ticketed", memberPrice: string|null, guestPrice: string|null, atDoor?: true } (Who it’s for; prices exactly as the admin words them, such as "$30"; a ticketed event needs one price or both; atDoor: true means paid in person at the door, so members and guests still RSVP here; ticketed without atDoor means "Tickets open soon" and nobody RSVPs; members-only and ticketed need the club's own calendar) }`;
+const EVENT_FIELDS = `title, slug, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, mode: "in_person" | "online" | "hybrid" (how people come: say it whenever the place changes), location: the address, shown to everyone (none for online; never a link), joinDetails: the call's link or dial-in (online or hybrid; send mode with it, or it is dropped; only members, admins and guests who answer get it), capacity: number|null, visibility: "draft" | "link" | "members" | "public", showAttendees: boolean, rsvp: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null }, access: null | { kind: "members" | "guests" | "ticketed", memberPrice: string|null, guestPrice: string|null, atDoor?: true, online?: boolean } (Who it’s for; prices exactly as the admin words them, such as "$30"; a ticketed event needs one price or both; atDoor: true means paid in person at the door, so members and guests still RSVP here; online: true sells tickets on the site (left out of a change, it stays as stored; false stops it), each price an amount of at least $0.50, only while payments are on, and never together with atDoor; ticketed with neither means "Tickets open soon" and nobody RSVPs; members-only and ticketed need the club's own calendar)`;
+const EVENT = `{ title, slug?, description, category, coverImageUrl, startTime: ISO, endTime: ISO, timeZone: IANA, mode: "in_person" | "online" | "hybrid" (how people come: say it whenever the place changes), location: the address, shown to everyone (none for online; never a link), joinDetails: the call's link or dial-in (online or hybrid; send mode with it, or it is dropped; only members, admins and guests who answer get it), capacity: number|null, visibility: "draft" | "link" | "members" | "public", showAttendees: boolean, rsvp?: null | { place: "partiful" | "luma", url: "https://…", lumaId: "evt-…"|null } (null or left out = on this site), access?: null | { kind: "members" | "guests" | "ticketed", memberPrice: string|null, guestPrice: string|null, atDoor?: true, online?: boolean } (Who it’s for; prices exactly as the admin words them, such as "$30"; a ticketed event needs one price or both; atDoor: true means paid in person at the door, so members and guests still RSVP here; online: true sells tickets on the site, each price an amount of at least $0.50, only while payments are on, and never together with atDoor; ticketed with neither means "Tickets open soon" and nobody RSVPs; members-only and ticketed need the club's own calendar) }`;
+const SCHEDULE = `opens_at and closes_at are "YYYY-MM-DDTHH:MM" on New York's clock, as the admin says them: never convert them`;
 const QUESTION = `{ key: lower_snake, type: ${QUESTION_TYPES.map((type) => `"${type}"`).join(" | ")}, label, required?, help?, choices?: [{ value: lower_snake, label }] (dropdown, radio and checkboxes need choices) }`;
 
 /** The plans as /membership states them (plans.ts): prices, what each tier includes, and its counted allowances. */
@@ -140,6 +147,38 @@ function emailed(did: string, result: unknown): Outcome {
   const n = isObject(result) && typeof result.notified === "number" ? result.notified : 0;
   return { text: `${did} ${n === 0 ? "No guest is emailed." : n === 1 ? "1 guest is being emailed." : `${n} guests are being emailed.`}`, ok: true };
 }
+const PAGE = 100;
+/** A tab's every event, from the page's own read. */
+async function allEvents(c: Ctx, input: unknown) {
+  const asked = isObject(input) ? input : {};
+  const first = await cal.adminEvents(c, { ...asked, skip: 0, take: PAGE });
+  const events = [...first.events];
+  while (events.length < first.total) {
+    const { events: more } = await cal.adminEvents(c, { ...asked, skip: events.length, take: PAGE });
+    if (!more.length) break;
+    events.push(...more);
+  }
+  return { ...first, events };
+}
+/** At most this many pages of bookings in one read: each is a call to the calendar. */
+const BOOKING_PAGES = 10;
+async function allBookings(c: Ctx, input: unknown) {
+  const asked = isObject(input) ? input : {};
+  let skip = Number.isInteger(asked.skip) && (asked.skip as number) > 0 ? (asked.skip as number) : 0;
+  const bookings: Awaited<ReturnType<typeof cal.adminBookings>>["bookings"] = [];
+  for (let n = 0; n < BOOKING_PAGES; n++) {
+    const page = await cal.adminBookings(c, { ...asked, skip, take: PAGE });
+    bookings.push(...page.bookings);
+    skip += page.bookings.length;
+    if (!page.hasMore || !page.bookings.length) return { bookings };
+  }
+  return { bookings, nextSkip: skip };
+}
+/** The tickets a cancel queued for a refund, from what it returned. */
+function refundsQueued(result: unknown): string {
+  const r = isObject(result) && isObject(result.refunded) ? result.refunded as { tickets: number; cents: number } : null;
+  return r ? ` ${r.tickets === 1 ? "1 ticket" : `${r.tickets} tickets`} paid online ${r.tickets === 1 ? "is" : "are"} queued for a full refund, ${formatCents(r.cents)} in all.` : "";
+}
 /** A write that changes no row is an error (audit A-12): deleteNote alone passes over a note that isn't there. */
 function noteExists(c: Ctx, i: unknown) {
   const id = isObject(i) && typeof i.id === "string" ? i.id : "";
@@ -152,17 +191,14 @@ function resent(name: string, result: ApprovalEmailResult): Outcome {
 
 const OPERATIONS: Record<string, EveOperation> = {
   // People
-  list_members: read("people", "List members", "{}", (c) => admin.adminMembers(c)),
   list_imported_members: read("people", "List imported members who have not signed up", "{}", (c) => admin.adminImportedMembers(c)),
-  list_applications: read("people", "List applications", "{}", (c) => admin.adminApplications(c)),
   list_notes: read("people", "List private admin notes", "{}", (c) => admin.adminNotes(c)),
   list_logged_actions: read("people", "List logged actions (calls, meetings, headshots)", "{}", (c) => admin.adminLoggedActions(c)),
   // Admin activity (SYE-68): the decisions and logged actions and every audit_log row, as /admin's Activity shows them.
-  list_admin_activity: read("people", "List the admin activity log, newest first", `{ query?: string, pages?: 1-10 }`, (c, i) => adminActivity(c, i)),
+  list_admin_activity: read("people", "List the admin activity log, newest first", `{ query?: string, pages?: 1-20 }`, (c, i) => adminActivity(c, i)),
   list_newsletter_subscribers: read("people", "List newsletter subscribers", "{}", (c) => admin.adminNewsletterSubscribers(c)),
   list_member_reviews: read("people", "List member review answers", "{}", (c) => adminReviews(c)),
   list_spotlight_answers: read("people", "List Spotlight answers", "{}", (c) => adminSpotlights(c)),
-  list_personal_link_states: read("people", "Show which members have active personal links", `{ purpose?: "review" | "spotlight" }`, (c, i) => reviewLinkStates(c, i)),
   // Approving is the page's own command (M-4): the approval and the welcome email in one call, so only the owner's pause (welcomeEmailPaused) skips it.
   review_application: write("people", "Set an application's status", `{ id, status: ${STATUS} } (approving sends the welcome email, unless the owner has it paused: the card and the outcome say)`,
     (c, i) => decide(c, "application", i), { notifies: true, outcome: (c, i, result) => decided(c, "application", i, result) }),
@@ -193,7 +229,7 @@ const OPERATIONS: Record<string, EveOperation> = {
 
   // Membership: plans, standing and what each tier gives (plans.ts, entitlements.ts, standing.server.ts)
   get_plans: read("membership", "Show the membership plans, prices and what each tier includes", "{}", (c) => plans(c)),
-  get_member_standing: read("membership", "Show one member's tier, cohort, nonprofit check and what her tier gives her", `{ id }`, (c, i) => memberStanding(c, i)),
+  get_member_standing: read("membership", "Show one member's tier, cohort, nonprofit check and what her tier gives her", `{ id }: standing (tier, tierSource, cohort, nonprofitVerifiedAt, confirmed, syncPending, registeredBy2026, subscription, price, trial), entitlements and articlesThisMonth`, (c, i) => memberStanding(c, i)),
 
   // Member pages (the Lexicon, its tabs, badges, articles)
   get_member_profile: read("members", "Read a member's Lexicon profile page", `{ id }`, onPage(lexiconProfile)),
@@ -224,26 +260,38 @@ const OPERATIONS: Record<string, EveOperation> = {
 
   // Events and appointments (Cal)
   list_calendars: read("events", "List connected calendars", "{}", (c) => cal.adminBusinesses(c)),
-  list_events: read("events", "List events", `{ tab?: "upcoming" | "past", skip?, take?, ${BUSINESS} }`, (c, i) => cal.adminEvents(c, i)),
-  get_event: read("events", "Get one event", `{ uid, ${BUSINESS} }`, (c, i) => cal.adminEvent(c, i)),
+  // Whole lists, every page of them: the read's own query and offset (shapeRead) then search all of it, never one page.
+  list_events: read("events", "List events", `{ tab?: "upcoming" | "past", ${BUSINESS} } (one tab at a time, the whole of it: search it with query and page with offset)`, allEvents),
+  get_event: read("events", "Get one event", `{ uid, ${BUSINESS} } (ticketsOnSale: whether its page sells tickets right now)`, async (c, i) => {
+    const event = await cal.adminEvent(c, i);
+    // As its page offers them (onSaleHere): the switch, while payments are on, and never beside an outside RSVP link.
+    return { ...event, ticketsOnSale: ticketsOnSale(event.access) && paymentsEnabled() && !event.rsvp };
+  }),
   list_event_rsvps: read("events", "List an event's RSVPs", `{ uid, ${BUSINESS} }`, (c, i) => cal.adminRsvps(c, i)),
-  list_bookings: read("events", "List appointment bookings", `{ status?: "upcoming" | "past" | "cancelled" | "unconfirmed", skip?, ${BUSINESS} }`, (c, i) => cal.adminBookings(c, i)),
+  list_bookings: read("events", "List appointment bookings", `{ status?: "upcoming" | "past" | "cancelled" | "unconfirmed", skip?, ${BUSINESS} } (one status at a time, upcoming when left out: search it with query and page with offset; nextSkip, when there is one, is the skip that reads the rest of a very long list)`, allBookings),
   list_appointment_types: read("events", "List appointment types", `{ ${BUSINESS} }`, (c, i) => cal.adminEventTypes(c, i)),
-  list_headshot_requests: read("events", "List headshot requests", "{}", (c) => admin.adminBookings(c)),
+  list_headshot_requests: read("events", "List headshot requests", "{}", (c) => {
+    // Named as the Bookings page names them, from the members' list.
+    const people = new Map(admin.adminMembers(c).map((m) => [m.id, m]));
+    return admin.adminBookings(c).map((b) => ({ ...b, name: people.get(b.user_id)?.full_name || "Unknown member", email: people.get(b.user_id)?.email ?? null }));
+  }),
   // Two operations, so neither can do the other's work: create_event never takes a uid, and update_event is a patch
   // (only the fields sent change, a field left out stays as stored) made on the version it names (audit A-03).
   create_event: write("events", "Create an event", `{ event: ${EVENT}, ${BUSINESS} } (new events only: update_event changes an existing one)`, (c, i) => { newEventOnly(i); return cal.saveAdminEvent(c, isObject(i) ? { ...i, uid: undefined } : i); }, { check: newEventOnly }),
   update_event: write("events", "Change an event", `{ uid, version, event: { only the fields that change, from: ${EVENT_FIELDS} }, ${BUSINESS} } (version: the event's version as get_event or list_events gave it; a field left out stays as it is, and null clears description, category, coverImageUrl, location or capacity; a new time, place or joining details emails everyone on the event)`,
-    (c, i, agreed) => cal.saveAdminEvent(c, i, agreed && ((about) => agreed(() => changeCard(isObject(i) ? i : {}, about)))), { notifies: true, outcome: (_c, _i, result) => emailed("Changed the event.", result) }),
-  cancel_event: write("events", "Cancel an event", `{ uid, ${BUSINESS} }`, (c, i, agreed) => cal.cancelAdminEvent(c, i, agreed && ((about) => agreed(() => cancelCard(isObject(i) ? i : {}, about)))), { notifies: true, destructive: true, outcome: (_c, _i, result) => emailed("Cancelled the event.", result) }),
+    (c, i, agreed) => cal.saveAdminEvent(c, isObject(i) ? keepOnline(c.db, i) : i, agreed && ((about) => agreed(() => changeCard(isObject(i) ? i : {}, about)))), { notifies: true, outcome: (_c, _i, result) => emailed("Changed the event.", result) }),
+  cancel_event: write("events", "Cancel an event", `{ uid, note?: string, ${BUSINESS} } (note: the admin’s own words for everyone it emails, up to 1,000 characters, sent exactly as written: only words she gave or agreed to; every ticket paid online is refunded in full)`, (c, i, agreed) => cal.cancelAdminEvent(c, i, agreed && ((about) => agreed(() => cancelCard(isObject(i) ? i : {}, about)))), { notifies: true, destructive: true, outcome: (_c, _i, result) => emailed(`Cancelled the event.${refundsQueued(result)}`, result) }),
   add_event_rsvp: write("events", "Add or change someone's RSVP", `{ uid, rsvp: { name, email, status: "GOING" | "MAYBE" | "NOT_GOING", plusOnes?, note? }, ${BUSINESS} }`, (c, i) => cal.addAdminRsvp(c, i), { notifies: true }),
   save_appointment_type: write("events", "Create or update an appointment type", `{ eventType: { id?, title?, slug?, description?, lengthInMinutes?, seatsPerSlot?, showAttendeeInfo?, showAvailabilityCount? }, ${BUSINESS} } (without an id it creates one, and title and lengthInMinutes are required; with an id, send only what changes: a field left out stays as it is; seatsPerSlot null turns group seats off)`, (c, i, agreed) => cal.saveEventType(c, i, agreed && ((about) => agreed(() => appointmentCard(isObject(i) ? i : {}, about))))),
-  set_headshot_request: write("events", "Confirm or decline a headshot request", `{ id, status: "confirmed" | "declined" }`, (c, i) => admin.setBookingStatus(c, i)),
+  set_headshot_request: write("events", "Confirm or decline a headshot request", `{ id, status: "confirmed" | "declined" } (declining refunds nothing: refund_headshot refunds a paid session and declines it)`, (c, i) => admin.setBookingStatus(c, i), { notifies: true }),
 
   // Forms
-  list_forms: read("forms", "List custom forms with their answers", "{}", (c) => adminFormResponses(c)),
-  // A form's definition without its answers: what update_form needs, however many answers the form has.
-  get_form: read("forms", "Get one custom form's settings, questions and version", "{ id }", (c, i) => {
+  // Counts only: a busy form's answers are list_form_responses', its words and questions get_form's.
+  list_forms: read("forms", "List custom forms with their settings and how many answers each has", "{}", (c) =>
+    adminFormResponses(c).map(({ responses: _answers, questions, intro: _intro, thanks: _thanks, ...form }) => ({ ...form, questionCount: questions.length }))),
+  // A form's definition without its answers: what update_form needs, however many answers the form has, and whole, since
+  // the questions it sends replace the list.
+  get_form: readWhole("forms", "Get one custom form's settings, every question and version", "{ id } (opens_at and closes_at are in UTC)", (c, i) => {
     const id = isObject(i) ? i.id : undefined;
     const form = adminFormResponses(c).find((f) => f.id === id);
     if (!form) throw new AccessError("That form wasn’t found.", 404);
@@ -251,13 +299,18 @@ const OPERATIONS: Record<string, EveOperation> = {
     return definition;
   }),
   list_membership_form_state: read("forms", "Show whether Join and Review are open", "{}", (c) => adminFormsState(c)),
-  get_form_wording: read("forms", "Read a built-in form's wording", `{ form: "application" | "review" | "contact" | "partnership" }`, (c, i) => adminFormCopy(c, i)),
+  // Every text the page's Wording editor shows: `default` is save_form_wording's key, `current` what the page says now.
+  get_form_wording: readWhole("forms", "Read every editable text of a built-in form", `{ form: "application" | "review" | "contact" | "partnership" }`, (c, i) => {
+    const changed = adminFormCopy(c, i);
+    return COPY_FIELDS[(isObject(i) ? i.form : i) as CopyForm].map((f) => ({ group: f.group, default: f.text, current: changed[f.text] ?? f.text }));
+  }),
   // Two operations for the same reason: save_form never takes an id (a new form's missing fields take defaults), and
   // update_form is saveAdminForm's patch on a version: a field left out stays as stored, so a rename can't reopen a
-  // closed form or clear its schedule (audit A-03). Opening and closing stay with set_form_open.
-  save_form: write("forms", "Create a custom form", `{ name, slug, intro?, thanks?, closed_message?, open?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions: [${QUESTION}] } (new forms only: update_form changes an existing one; set_form_open opens or closes one)`,
-    (c, i) => { newFormOnly(i); return saveAdminForm(c, isObject(i) ? { ...i, id: undefined } : i); }, { check: newFormOnly }),
-  update_form: write("forms", "Change a custom form", `{ id, expected_version, name?, slug?, intro?, thanks?, closed_message?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions?: [${QUESTION}] } (expected_version: the form's version as get_form gave it; send only the fields that change, a field left out stays as it is; questions, when sent, replace the whole list, so send every question that should remain with its key and its choices' values unchanged (answers are stored under them); null clears opens_at, closes_at or max_responses; set_form_open opens or closes it)`,
+  // closed form or clear its schedule (audit A-03). Opening and closing stay with set_form_open. A new form is closed
+  // unless it is sent open, as the page's New form makes it, and its card says which.
+  save_form: write("forms", "Create a custom form", `{ name, slug, intro?, thanks?, closed_message?, open?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions: [${QUESTION}] } (it is made closed: send open: true only when the admin asked for it open; ${SCHEDULE}; new forms only: update_form changes an existing one; set_form_open opens or closes one)`,
+    (c, i) => { newFormOnly(i); return saveAdminForm(c, isObject(i) ? { ...i, id: undefined, open: i.open === undefined ? false : i.open } : i); }, { check: newFormOnly }),
+  update_form: write("forms", "Change a custom form", `{ id, expected_version, name?, slug?, intro?, thanks?, closed_message?, one_per_email?, opens_at?, closes_at?, max_responses?, confirm?, questions?: [${QUESTION}], remove_questions?: [key] } (expected_version: the form's version as get_form gave it; send only the fields that change, a field left out stays as it is; questions, when sent, replace the whole list, so send every question that should remain with its key and its choices' values unchanged (answers are stored under them), and a question left out is refused unless remove_questions names its key, which is only for one the admin asked to remove; ${SCHEDULE}; null clears opens_at, closes_at or max_responses; set_form_open opens or closes it)`,
     (c, i) => saveAdminForm(c, i)),
   set_form_open: write("forms", "Open or close a custom form", `{ id, open: boolean, message? }`, (c, i) => setFormOpen(c, i),
     { undo: (c, i) => {
@@ -273,16 +326,16 @@ const OPERATIONS: Record<string, EveOperation> = {
     } }),
   delete_form: write("forms", "Delete a custom form and all its answers", `{ id }`, (c, i) => deleteAdminForm(c, i), { destructive: true }),
   set_membership_form_open: write("forms", "Open or close Join or Review", `{ kind: "application" | "review", open: boolean, message? }`, (c, i) => setMembershipFormOpen(c, i)),
-  save_form_wording: write("forms", "Change a built-in form's wording", `{ form, values: { "<default text>": "<new text>" } }`, (c, i) => saveFormCopy(c, i)),
+  save_form_wording: write("forms", "Change a built-in form's wording", `{ form, values: { "<default text>": "<new text>" } } (each key is a "default" from get_form_wording, word for word; "" puts the default back)`, (c, i) => saveFormCopy(c, i)),
 
   // Newsfeed
-  read_feed: read("feed", "Read the members' newsfeed", `{ filter?: "all" | "hood" | "asks" | "gatherings", cursor?: string|null }`, (c, i) => feed(c, i)),
+  read_feed: read("feed", "Read or search the members' newsfeed", `{ filter?: "all" | "hood" | "asks" | "gatherings", author?: the writer's name, words?: words in the post or its replies, from?: "YYYY-MM-DD", until?: "YYYY-MM-DD" (New York days, both included), cursor?: string|null } (these search the whole feed, while query searches only the page that came back; next is the cursor for older posts)`, (c, i) => feed(c, i, isObject(i) ? i : {})),
   delete_post: write("feed", "Delete a newsfeed post", `{ id }`, (c, i) => deletePost(c, i), { destructive: true }),
   delete_reply: write("feed", "Delete a newsfeed reply", `{ id }`, (c, i) => deleteReply(c, i), { destructive: true }),
 };
 
 /** Every area's operations, one name each: a name used twice fails when the module loads. */
-const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, MAIL_OPS, AUTOMATION_OPS];
+const AREAS: Record<string, EveOperation>[] = [OPERATIONS, PEOPLE_OPS, PAYMENT_OPS, MEMBER_OPS, EVENT_OPS, FORM_OPS, MAIL_OPS, AUTOMATION_OPS, COMMUNITY_OPS, SITE_OPS];
 const ALL: [string, EveOperation][] = AREAS.flatMap((area) => Object.entries(area));
 for (const [name] of ALL) if (ALL.filter(([other]) => other === name).length > 1) throw new Error(`Eve's ${name} is defined twice.`);
 

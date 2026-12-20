@@ -2,6 +2,7 @@
 // ever the turn that took the message just sent, never the rest of a turn that was stopped.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventType, type AGUIEvent, type Message } from "@openuidev/react-headless";
+import { holdUnsavedWork } from "@/app/layout/unsaved-work";
 import { createEveLLM, LIMIT_REACHED, NEW_CONVERSATION } from "./eve-llm";
 
 type Line = { facts: Record<string, unknown>[] };
@@ -13,6 +14,7 @@ const reads: number[] = [];
 /** Messages posted to Eve, in order; `hold` keeps a post unanswered until its promise settles. */
 const sent: string[] = [];
 const sentTo: string[] = [];
+const bodies: Record<string, unknown>[] = [];
 let hold: { delivery?: Promise<void>; cancel?: Promise<void> } = {};
 const later = () => {
   let release = () => undefined as void;
@@ -36,6 +38,7 @@ beforeEach(() => {
   reads.length = 0;
   sent.length = 0;
   sentTo.length = 0;
+  bodies.length = 0;
   hold = {};
   vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
     const url = new URL(input, "https://club.test");
@@ -49,7 +52,9 @@ beforeEach(() => {
       reads.push(from);
       return new Response(body(from));
     }
-    sent.push((JSON.parse(String(init?.body)) as { message: string }).message);
+    const posted = JSON.parse(String(init?.body)) as { message: string };
+    bodies.push(posted);
+    sent.push(posted.message);
     sentTo.push(url.pathname);
     await hold.delivery;
     return Response.json({ ok: true, sessionId: "s1", deliveryId: deliveries.shift() });
@@ -80,6 +85,20 @@ async function ask(llm: ReturnType<typeof createEveLLM>, message: string, stopAf
 }
 
 describe("Eve's chat client", () => {
+  it("sends the admin page she is on with her own message, never with a decision's note, and nothing from any other page", async () => {
+    const at = (pathname: string, search = "") => vi.stubGlobal("window", { location: { pathname, search } });
+    const post = async (messages: Message[]) => { await createEveLLM().send({ messages, threadId: "t1", signal: new AbortController().signal } as never); return bodies.pop(); };
+    at("/admin/members", "?q=Rosa&x=1");
+    expect(await post(user("Who is she?"))).toEqual({ message: "Who is she?", page: { path: "/admin/members", q: "Rosa" } });
+    const release = holdUnsavedWork();
+    at("/admin/forms/ab12cd34");
+    expect(await post(user("Rename it"))).toEqual({ message: "Rename it", page: { path: "/admin/forms/ab12cd34", unsaved: true } });
+    release();
+    expect(await post([{ id: "n", role: "user", name: "note:p1", content: "I confirmed it." }] as unknown as Message[])).toEqual({ message: "I confirmed it.", note: "p1" });
+    at("/feed");
+    expect(await post(user("Hi"))).toEqual({ message: "Hi" });
+  });
+
   it("\"Stop\" posts Eve's cancel, naming the turn it saw", async () => {
     lines = [consumed("d1", "turn_1"), text("turn_1", "Looking that up")];
     open = true;

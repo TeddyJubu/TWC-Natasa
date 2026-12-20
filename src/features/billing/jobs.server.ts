@@ -6,8 +6,10 @@
 // decision queued twice is one job, and every Stripe write it makes carries the job's key. Each kind has its handler;
 // a kind with none in this release waits, untouched, for the release that runs it.
 import { logAudit } from "@/server/audit-log";
+import type { Ctx } from "@/server/context.server";
 import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
+import { requireAdmin } from "@/server/guard";
 import { notifyAdmins, ringAdmins } from "@/server/notify";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { syncSubscription } from "./sync.server";
@@ -108,6 +110,15 @@ function settle(db: DB, job: Job & { claimedAt: number }, result: JobResult, at:
     const pause = RETRY_AFTER_MS[Math.min(job.tries, RETRY_AFTER_MS.length) - 1];
     db.prepare("update billing_jobs set status = 'queued', claimed_at = null, next_at = ?, last_error = ?, updated_at = ? where id = ?").run(at + pause, code, at, job.id);
   });
+}
+
+export type FailedJob = { id: number; kind: JobKind; member_id: string | null; full_name: string | null; code: string | null; tries: number; created_at: string; failed_at: string };
+/** The jobs that gave up, newest first: the fixed code and whose they are, never their payload or key (Stripe's ids). */
+export function failedBillingJobs({ db, actor }: Ctx): FailedJob[] {
+  requireAdmin(db, actor);
+  const rows = db.prepare(`select j.id, j.kind, j.user_id as member_id, p.full_name, j.last_error as code, j.tries, j.created_at, j.updated_at as failed_at
+    from billing_jobs j left join profiles p on p.id = j.user_id where j.status = 'failed' order by j.updated_at desc, j.id desc`).all() as (Omit<FailedJob, "created_at" | "failed_at"> & { created_at: number; failed_at: number })[];
+  return rows.map((r) => ({ ...r, created_at: new Date(r.created_at).toISOString(), failed_at: new Date(r.failed_at).toISOString() }));
 }
 
 /** One pass: take back lost claims, then run what is due and has a handler, one at a time. */

@@ -4,6 +4,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/index";
+import { askConfirm } from "@/app/layout/confirm";
 import {
   Avatar, Button, DisclosureMark, Field, FormAlert, Icon, IconButton, LoadError, Loading, Menu, MenuItem, MenuPanel, MenuTrigger, TextAnchor, TextButton,
   Textarea, Toggle, type IconName,
@@ -22,13 +23,15 @@ export type Draft = { draft: string; setDraft: (text: string) => void; clearDraf
 
 const size = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`);
 
-export function MailReader({ id, row, draftFor, onForward, onClose }: {
+export function MailReader({ id, row, draftFor, pendingDraft, onPendingDraft, onForward, onClose }: {
   id: string; row: MailSummary | undefined; draftFor: (key: string) => Draft;
+  pendingDraft?: { id: string; text: string } | null; onPendingDraft?: () => void;
   onForward: (subject: string, messages: Source[]) => void; onClose: () => void;
 }) {
   const qc = useQueryClient();
   const thread = useQuery(mailThreadQuery(id));
   const wasUnread = React.useRef(!!row?.unread);
+  const seeded = React.useRef(false);
   React.useEffect(() => {
     // Opening it marked it read in Gmail: the lists and counts are asked again so the row turns read.
     if (thread.data && wasUnread.current) {
@@ -36,6 +39,16 @@ export function MailReader({ id, row, draftFor, onForward, onClose }: {
       void qc.invalidateQueries({ queryKey: ["admin", "mail"], predicate: (q) => q.queryKey[2] !== "open" });
     }
   }, [thread.data, qc]);
+  React.useEffect(() => {
+    // A reply handed over from Eve's card fills this conversation's composer once its thread is known.
+    if (seeded.current || !thread.data || !pendingDraft || pendingDraft.id !== id) return;
+    seeded.current = true;
+    const draft = draftFor(thread.data.threadId);
+    const take = () => { draft.setDraft(pendingDraft.text); onPendingDraft?.(); };
+    // Words she is already writing here are never replaced without asking.
+    if (!draft.draft.trim() || draft.draft === pendingDraft.text) take();
+    else void askConfirm("Replace the reply you’re writing with Eve’s?", "Replace", true, "Keep mine").then((yes) => (yes ? take() : onPendingDraft?.()));
+  }, [thread.data, id, pendingDraft, draftFor, onPendingDraft]);
   if (thread.data === undefined) {
     return thread.isError
       ? <LoadError message={errorWords(thread.error)} onRetry={() => thread.refetch()} className="m-4" />

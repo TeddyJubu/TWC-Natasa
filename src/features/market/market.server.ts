@@ -160,6 +160,27 @@ export function setMarketVisibility(c: Ctx, input: unknown, now = new Date()): O
   return ownOf(c, me.id, now);
 }
 
+/** A listing as it shows on a member's page, and whose it is. */
+export type ClubListing = MarketItemView & { member: { id: string; name: string } };
+
+/**
+ * Admins: the listings on every listed member's My market tab, newest first, each read through `marketTab()` as her
+ * page shows it to an admin. The admin's own are read as another's are: none from a hidden tab, no ended offer and no
+ * offer her tier doesn't carry.
+ */
+export function adminMarketListings(c: Ctx, now = new Date()): ClubListing[] {
+  requireAdmin(c.db, c.actor);
+  const owners = c.db.prepare(
+    `select id, full_name, catalogue_number, tier from profiles p where status = 'approved' and directory_visible = 1 and catalogue_number is not null
+     and market_visibility <> 'hidden' and exists (select 1 from market_items i where i.user_id = p.id)`,
+  ).all() as { id: string; full_name: string; catalogue_number: number; tier: Tier }[];
+  return owners
+    .flatMap((o) => (marketTab(c, String(o.catalogue_number), now)?.items ?? [])
+      .filter((i) => !i.expired && (i.kind !== "offer" || tierHas(o.tier, "marketOffers")))
+      .map((i) => ({ ...i, member: { id: o.id, name: o.full_name || "A member" } })))
+    .sort((a, b) => b.id - a.id);
+}
+
 /** Admins: takes a member's listing down, confirmed, with one `market.item-removed` audit_log row (ids only). */
 export function removeMarketItem(c: Ctx, input: unknown): { removed: true } {
   const admin = requireAdmin(c.db, c.actor);

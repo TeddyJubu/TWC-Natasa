@@ -1,16 +1,16 @@
 import * as React from "react";
-import type { ChatMessage, ChatNotice, ChatUndo } from "@eve-chat";
+import type { ChatLink, ChatMessage, ChatNotice, ChatUndo } from "@eve-chat";
 import type { Proposal } from "@/features/eve/ProposalCard";
 import { Loading } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
-import { ERROR_NOTICE, EVE_TALK, LINK_NOTICE, PROPOSAL, UNDO } from "@/showcase/admin-tools-fixtures";
+import { EMAIL_PROPOSAL, ERROR_NOTICE, EVE_TALK, LINK, PICTURE_PROPOSAL, PROPOSAL, UNDO, UNDOS, UNSAVED_PROPOSAL } from "@/showcase/admin-tools-fixtures";
 
 // The chat loads on its own, as it does on the admin pages, so its component kit stays out of the workbench's chunk.
 const ChatView = React.lazy(() => import("@eve-chat").then((m) => ({ default: m.ChatView })));
 
 /** One moment of the chat in a panel the dock's size. Nothing reaches Eve: sending only fills the field. */
-function Chat({ messages = [], running = false, proposals = [], busy = null, notice = null, undos = [], error = null, draft: first = "" }: {
-  messages?: ChatMessage[]; running?: boolean; proposals?: Proposal[]; busy?: string | null; notice?: ChatNotice | null; undos?: ChatUndo[];
+function Chat({ messages = [], running = false, proposals = [], busy = null, notice = null, links = [], undos = [], unsavedPage = null, error = null, draft: first = "" }: {
+  messages?: ChatMessage[]; running?: boolean; proposals?: Proposal[]; busy?: string | null; notice?: ChatNotice | null; links?: ChatLink[]; undos?: ChatUndo[]; unsavedPage?: string | null;
   error?: { message: string } | null; draft?: string;
 }) {
   const [draft, setDraft] = React.useState(first);
@@ -18,7 +18,7 @@ function Chat({ messages = [], running = false, proposals = [], busy = null, not
     <div className="air app-ground h-[34rem] w-full max-w-[25rem] overflow-hidden border border-air-line bg-air-paper">
       <div className="eve-root h-full">
         <React.Suspense fallback={<Loading className="p-4">Opening Eve…</Loading>}>
-          <ChatView messages={messages} isRunning={running} threadError={error} proposals={proposals} busyId={busy} notice={notice} undos={undos}
+          <ChatView messages={messages} isRunning={running} threadError={error} proposals={proposals} busyId={busy} notice={notice} links={links} undos={undos} unsavedPage={unsavedPage}
             draft={draft} setDraft={setDraft} onSend={setDraft} onStop={() => {}} onClose={() => {}} onDecide={() => {}} onUndo={() => {}}
             logRef={toNewest} />
         </React.Suspense>
@@ -41,8 +41,12 @@ const entry: Entry = {
       <State name="Eve is working"><Chat messages={asked} running /></State>
       <State name="a change to confirm"><Chat messages={EVE_TALK} proposals={[PROPOSAL]} /></State>
       <State name="confirming, on its way"><Chat messages={EVE_TALK} proposals={[PROPOSAL]} busy={PROPOSAL.id} /></State>
+      <State name="an email to read whole"><Chat messages={asked} proposals={[EMAIL_PROPOSAL]} /></State>
+      <State name="a picture that goes"><Chat messages={asked} proposals={[PICTURE_PROPOSAL]} /></State>
+      <State name="the page has unsaved edits"><Chat messages={asked} proposals={[UNSAVED_PROPOSAL]} unsavedPage={UNSAVED_PROPOSAL.page} /></State>
       <State name="done, with Undo"><Chat messages={EVE_TALK} undos={[UNDO]} /></State>
-      <State name="a one-time link"><Chat messages={asked} notice={LINK_NOTICE} /></State>
+      <State name="more than three to undo"><Chat messages={asked} undos={UNDOS} /></State>
+      <State name="a one-time link, until it is dismissed"><Chat messages={asked} links={[LINK]} /></State>
       <State name="a change refused"><Chat messages={EVE_TALK} notice={ERROR_NOTICE} /></State>
       <State name="Eve couldn’t answer"><Chat messages={asked} error={{ message: "Eve couldn’t answer just now. Please try again." }} /></State>
     </Stage>

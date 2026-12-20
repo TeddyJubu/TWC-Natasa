@@ -4,9 +4,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
-import { createAutomation, getAutomation, saveAutomation, setAutomationStatus } from "@/features/automations/automations.server";
+import { createAutomation, enrollMembers, getAutomation, saveAutomation, setAutomationStatus } from "@/features/automations/automations.server";
+import { advanceRuns, inboundMail } from "@/features/automations/engine.server";
+import { LIMITS } from "@/features/automations/graph";
+import { RECIPES } from "@/features/automations/recipes";
+import { previewEmail } from "@/features/automations/story";
 import { EVE_OPERATIONS } from "../catalog.server";
-import { decideProposal, listProposals, propose, resetWriteLimits } from "../eve.server";
+import { decideProposal, listProposals, propose, resetWriteLimits, shapeRead } from "../eve.server";
 
 const ADMIN = "00000000-0000-4000-8000-00000000000a";
 const MEMBER = "00000000-0000-4000-8000-00000000000c";
@@ -67,10 +71,15 @@ describe("create_automation", () => {
       Name: "Welcome",
       Status: "Draft (never switched on)",
       "Step 1": "Trigger: A member is approved. Then: Send an email: Welcome, {{first_name}}.",
-      "Step 2, email words": "We’re glad you’re here.\n\n{{account_link}}",
+      "Step 2, email subject": "Welcome, Maya",
+      "Step 2, email words": "We’re glad you’re here.\n\nhttps://club.test/account",
       "Step 4": "Yes or no: She has a portrait. Yes: the run ends here. No: Send an email: Add your portrait.",
     });
     expect(card.notes.join(" ")).toMatch(/draft, so it emails nobody/);
+    // As she'll get it, from the builder's own preview, saying whose details those are and for which tags.
+    const { subject, body } = welcomeInWords().nodes[1]!.config as { subject: string; body: string };
+    expect(previewEmail({ subject, body }, "https://club.test")).toEqual({ subject: rows(card)["Step 2, email subject"], text: rows(card)["Step 2, email words"] });
+    expect(card.notes.join(" ")).toContain("made-up member called Maya Rivera would get them. Each member gets her own in place of {{first_name}}, {{account_link}}.");
     expect(card.notes.join(" ")).toMatch(/Nothing keeps it from being switched on/);
 
     const done = await confirm(card);
@@ -95,6 +104,35 @@ describe("create_automation", () => {
     expect(notes).toContain("{{nickname}}");
     await confirm(card);
     expect(count()).toBe(1);
+  });
+
+  it("builds an email automation in words: a new email from an address containing teddy gets gotcha, then mission accomplished after their reply", async () => {
+    const graph = {
+      nodes: [
+        { id: "start", kind: "trigger", config: { trigger: "email.received" } },
+        { id: "from-teddy", kind: "condition", config: { field: "sender_email", value: "teddy" } },
+        { id: "gotcha", kind: "reply", config: { body: "gotcha" } },
+        { id: "their-reply", kind: "wait_reply", config: { amount: 7, unit: "days" } },
+        { id: "done", kind: "reply", config: { body: "mission accomplished" } },
+      ],
+      edges: [
+        { from: "start", port: "next", to: "from-teddy" }, { from: "from-teddy", port: "yes", to: "gotcha" },
+        { from: "gotcha", port: "next", to: "their-reply" }, { from: "their-reply", port: "next", to: "done" },
+      ],
+    };
+    const card = await cardFor("create_automation", { name: "Reply to teddy", graph });
+    expect(rows(card)).toMatchObject({
+      Name: "Reply to teddy",
+      "Step 1": "Trigger: A new email arrives. Then: Yes or no: Their email address contains “teddy”.",
+      "Step 3, reply words": "gotcha",
+      "Step 4": "Wait for their reply: Wait up to 7 days for a reply. Then: Reply to the email: mission accomplished.",
+      "Step 5, reply words": "mission accomplished",
+    });
+    expect(card.notes.join(" ")).toMatch(/Nothing keeps it from being switched on/);
+    const done = await confirm(card);
+    expect(done).toMatchObject({ ok: true });
+    const id = /id ([0-9a-f-]{36})/.exec(done.outcome!.text)![1]!;
+    expect(getAutomation(ctx(), { id })).toMatchObject({ trigger: "email.received", problems: [], status: "draft" });
   });
 
   it("refuses a graph it can't read, saying how to write one, and a key it doesn't take", async () => {
@@ -123,7 +161,7 @@ describe("update_automation", () => {
     const card = await cardFor("update_automation", { id: a.id, version: a.version, graph: words });
     expect(card.target).toBe("Automation: Welcome (draft)");
     expect(card.emails).toBe("");
-    expect(rows(card)["Step 2, email words"]).toBe("We’re glad you’re here.\n\n{{account_link}} → So glad.");
+    expect(rows(card)["Step 2, email words"]).toBe("We’re glad you’re here.\n\nhttps://club.test/account → So glad.");
     // Matched by id: the new Yes step reads as new, and the nudge after it is unchanged but for its number.
     expect(rows(card)["Step 5"]).toBe("None → Send an email: Thank you. Then: the run ends here.");
     expect(card.rows.find((r) => r.label === "Step 6")).toMatchObject({ before: "Send an email: Add your portrait. Then: the run ends here.", after: "Send an email: Add your portrait. Then: the run ends here." });
@@ -169,11 +207,164 @@ describe("update_automation", () => {
     fine.nodes[4] = { id: "nudge", kind: "email", config: { subject: "A portrait, please", body: "Members love to see a face." } };
     const card = await cardFor("update_automation", { id: a.id, version: a.version, graph: fine });
     expect(card.target).toBe("Automation: Welcome (on)");
-    expect(card.emails).toBe("Members it starts for from now on (when a member is approved) get its emails as changed");
-    expect(card.notes.join(" ")).toContain("keep the version they started on");
+    expect(card.emails).toBe("each member approved from now on, with the steps as changed here");
+    expect(card.notes.join(" ")).toMatch(/This automation is on, and stays on.*keeps the version they started on/);
+    // A new name alone changes nobody's emails, and says it is on all the same.
+    const named = await cardFor("update_automation", { id: a.id, version: a.version, name: "New members" });
+    expect(named.emails).toBe("");
+    expect(named.notes.join(" ")).toContain("This automation is on, and stays on. Its steps and emails don’t change.");
     await confirm(card);
     expect(getAutomation(ctx(), { id: a.id }).status).toBe("on");
     expect(mails()).toBe(0);
+  });
+
+  it("refuses another trigger while it is on, whole or by one step, and takes it once it is off", async () => {
+    const a = draft();
+    setAutomationStatus(ctx(), { id: a.id, on: true });
+    const manual = welcomeInWords();
+    manual.nodes[0] = { id: "start", kind: "trigger", config: { trigger: "manual" } };
+    const step = { id: a.id, version: a.version, nodeId: "start", config: { trigger: "manual" } };
+    const why = { status: 409, message: expect.stringContaining("Switch it off first") };
+    await expect(propose(ctx(), "update_automation", { id: a.id, version: a.version, graph: manual })).rejects.toMatchObject(why);
+    await expect(propose(ctx(), "update_automation_step", step)).rejects.toMatchObject(why);
+    setAutomationStatus(ctx(), { id: a.id, on: false });
+    await confirm(await cardFor("update_automation_step", step));
+    expect(getAutomation(ctx(), { id: a.id }).trigger).toBe("manual");
+  });
+});
+
+describe("recipes", () => {
+  it("lists the page's ready-made ones, and starts a draft from one by its id, named as the page would", async () => {
+    const listed = EVE_OPERATIONS.list_automation_recipes!.run(ctx(), {}) as { id: string; steps: string[] }[];
+    expect(listed.map((r) => r.id)).toEqual(RECIPES.map((r) => r.id));
+    expect(listed.find((r) => r.id === "welcome")!.steps[0]).toContain("Step 1. Trigger: A member is approved.");
+
+    createAutomation(ctx(), { name: "Welcome new members" });
+    const card = await cardFor("create_automation", { recipe: "welcome" });
+    expect(rows(card)).toMatchObject({ Name: "Welcome new members 2", "Starts from": "Welcome new members", Status: "Draft (never switched on)", "Step 2, email subject": "Welcome, Maya" });
+    const id = /id ([0-9a-f-]{36})/.exec((await confirm(card)).outcome!.text)![1]!;
+    expect(getAutomation(ctx(), { id })).toMatchObject({ status: "draft", graph: RECIPES.find((r) => r.id === "welcome")!.graph });
+  });
+
+  it("refuses a recipe that isn't there, and one sent with a graph", async () => {
+    await expect(propose(ctx(), "create_automation", { recipe: "nope" })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("list_automation_recipes") });
+    await expect(propose(ctx(), "create_automation", { recipe: "welcome", graph: welcomeInWords() })).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe("one step at a time", () => {
+  /** As long as an automation can be: every step a full-length reply or email. */
+  const longest = (trigger: string, kind: "email" | "reply") => {
+    const steps = Array.from({ length: LIMITS.nodes - 1 }, (_, n) => ({ id: `s${n}`, kind, config: { subject: "s".repeat(LIMITS.subject), body: "w".repeat(LIMITS.body) } }));
+    return { nodes: [{ id: "t", kind: "trigger", config: { trigger } }, ...steps], edges: steps.map((s, n) => ({ from: n ? `s${n - 1}` : "t", port: "next", to: s.id })) };
+  };
+
+  it.each([["manual", "email"], ["email.received", "reply"]] as const)("reads the longest %s automation as an outline that fits, and each step in full", (trigger, kind) => {
+    const { id } = createAutomation(ctx(), { name: "Long", graph: longest(trigger, kind) });
+    const read = shapeRead(EVE_OPERATIONS.get_automation!.run(ctx(), { id })) as { outline: string; version: number; graph: { nodes: { id: string; kind: string; name: string }[]; edges: unknown[] } };
+    expect(read.outline).toContain("get_automation_step");
+    expect(read).toMatchObject({ version: 1 });
+    expect(read.graph.nodes).toHaveLength(LIMITS.nodes);
+    expect(read.graph.nodes[1]).toEqual({ id: "s0", kind, name: expect.any(String) });
+    expect(read.graph.edges).toHaveLength(LIMITS.nodes - 1);
+    const step = shapeRead(EVE_OPERATIONS.get_automation_step!.run(ctx(), { id, nodeId: "s7" }));
+    expect(step).toMatchObject({ version: 1, step: { number: 9, kind, config: { body: "w".repeat(LIMITS.body) }, arrows: { next: { id: "s8" } } } });
+  });
+
+  it("gives a short one whole, and refuses a step that isn't there", () => {
+    const { id } = createAutomation(ctx(), { name: "Welcome", graph: welcomeInWords() });
+    expect(EVE_OPERATIONS.get_automation!.run(ctx(), { id })).toEqual(getAutomation(ctx(), { id }));
+    expect(() => EVE_OPERATIONS.get_automation_step!.run(ctx(), { id, nodeId: "gone" })).toThrow(/isn’t in this automation/);
+  });
+
+  it("changes one step of one too long to send whole, shows only it as she'll get it, and can be undone", async () => {
+    const { id } = createAutomation(ctx(), { name: "Long", graph: longest("manual", "email") });
+    const was = getAutomation(ctx(), { id });
+    const card = await cardFor("update_automation_step", { id, version: 1, nodeId: "s3", config: { subject: "Hi {{first_name}}" } });
+    expect(card.rows.map((r) => r.label)).toEqual(["Step 5", "Step 5, email subject", "Step 5, email words"]);
+    expect(card.rows[1]).toMatchObject({ before: "s".repeat(LIMITS.subject), after: "Hi Maya" });
+    expect(card.emails).toBe("");
+    await confirm(card);
+    const now = getAutomation(ctx(), { id });
+    expect(now.version).toBe(2);
+    expect(now.graph).toEqual({ ...was.graph, nodes: was.graph.nodes.map((n) => (n.id === "s3" ? { ...n, config: { subject: "Hi {{first_name}}", body: "w".repeat(LIMITS.body) } } : n)) });
+
+    const made = await decideProposal(ctx(), card.id, "undo");
+    await confirm((await listProposals(ctx())).find((c) => c.id === made.proposalId)!);
+    expect(getAutomation(ctx(), { id }).graph).toEqual(was.graph);
+  });
+
+  it("refuses an old version, and a setting the step doesn't take, of the wrong kind or too long", async () => {
+    const { id } = createAutomation(ctx(), { name: "Welcome", graph: welcomeInWords() });
+    const change = (nodeId: string, config: unknown, version = 1) => propose(ctx(), "update_automation_step", { id, version, nodeId, config });
+    await expect(change("welcome", { subject: "Hi" }, 2)).rejects.toMatchObject({ status: 409 });
+    for (const [nodeId, config] of [["welcome", {}], ["welcome", { amount: 2 }], ["welcome", { body: 5 }], ["welcome", { body: "w".repeat(LIMITS.body + 1) }], ["pause", { unit: "weeks" }]] as const) {
+      await expect(change(nodeId, config)).rejects.toMatchObject({ status: 400, message: expect.stringContaining("Those settings can’t be read") });
+    }
+    // Another question drops the last one's answer.
+    await confirm(await cardFor("update_automation_step", { id, version: 1, nodeId: "photo", config: { field: "member_days", value: "30" } }));
+    await confirm(await cardFor("update_automation_step", { id, version: 2, nodeId: "photo", config: { field: "directory_listed" } }));
+    expect(getAutomation(ctx(), { id }).graph.nodes.find((n) => n.id === "photo")).toMatchObject({ config: { field: "directory_listed", value: "" } });
+  });
+});
+
+describe("switch_automation_off and stop_automation_run", () => {
+  /** A manual automation that is on, with Rosa waiting three days into it. */
+  const running = () => {
+    const graph = welcomeInWords();
+    graph.nodes[0] = { id: "start", kind: "trigger", config: { trigger: "manual" } };
+    const { id } = createAutomation(ctx(), { name: "Welcome", graph });
+    setAutomationStatus(ctx(), { id, on: true });
+    enrollMembers(ctx(), { id, memberIds: [MEMBER] });
+    advanceRuns(db);
+    return { id, runId: get<{ id: string }>("select id from automation_runs").id };
+  };
+
+  it("switches one off, saying how many runs are held, and offers no Undo, which would switch it on", async () => {
+    const { id } = running();
+    const card = await cardFor("switch_automation_off", { id });
+    expect(rows(card)).toEqual({ Status: "On → Off", "Runs held": "1 run part-way through" });
+    expect(card).toMatchObject({ target: "Automation: Welcome (on)", emails: "", destructive: false });
+    const done = await confirm(card);
+    expect(done.ok).toBe(true);
+    expect(done.undo).toBeUndefined();
+    expect(getAutomation(ctx(), { id })).toMatchObject({ status: "off", active: 1 });
+    expect((await cardFor("switch_automation_off", { id })).nothing).toBe(true);
+  });
+
+  it("can't switch one on, whatever it is sent", async () => {
+    const { id } = createAutomation(ctx(), { name: "Welcome", graph: welcomeInWords() });
+    await expect(propose(ctx(), "switch_automation_off", { id, on: true })).rejects.toMatchObject({ status: 400 });
+    for (const status of ["draft", "off"]) {
+      run("update automations set status = ? where id = ?", status, id);
+      EVE_OPERATIONS.switch_automation_off!.run(ctx(), { id, on: true });
+      expect(getAutomation(ctx(), { id }).status).toBe(status);
+    }
+  });
+
+  it("stops one run, naming the member and the step she is at in the version she started on", async () => {
+    const { id, runId } = running();
+    const a = getAutomation(ctx(), { id });
+    saveAutomation(ctx(), { id, version: a.version, name: a.name, graph: { ...a.graph, nodes: a.graph.nodes.map((n) => (n.id === "pause" ? { ...n, config: { amount: 9, unit: "days" } } : n)) } });
+    const card = await cardFor("stop_automation_run", { runId });
+    expect(card).toMatchObject({ target: "Member: Rosa Member", destructive: true, emails: "" });
+    expect(card.about).toBeUndefined();
+    expect(rows(card)).toEqual({ Automation: "Welcome (on)", "Step she is at": "Wait: Wait 3 days", Run: "Waiting → Stopped" });
+    expect((await confirm(card)).ok).toBe(true);
+    expect(get("select status, node_id from automation_runs where id = ?", runId)).toEqual({ status: "stopped", node_id: null });
+    await expect(propose(ctx(), "stop_automation_run", { runId })).rejects.toMatchObject({ status: 409 });
+    await expect(propose(ctx(), "stop_automation_run", { runId: "gone" })).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("names an email run by its sender's address", async () => {
+    const graph = { nodes: [{ id: "t", kind: "trigger", config: { trigger: "email.received" } }, { id: "r", kind: "reply", config: { body: "Hello" } }], edges: [{ from: "t", port: "next", to: "r" }] };
+    const { id } = createAutomation(ctx(), { name: "Reply", graph });
+    setAutomationStatus(ctx(), { id, on: true });
+    inboundMail(db, { id: "m1", thread_id: "t1", internal_date: 1, from_addr: "Teddy <teddy@x.test>", reply_to: "", subject: "Hi", message_id: "<m1@x.test>", refs: "" }, true);
+    const card = await cardFor("stop_automation_run", { runId: get<{ id: string }>("select id from automation_runs").id });
+    expect(card.target).toBe("Sender: teddy@x.test");
+    expect(rows(card)["Step they are at"]).toBe("Trigger: A new email arrives");
+    expect((await cardFor("switch_automation_off", { id })).notes.join(" ")).toContain("A reply that arrives while it is off doesn’t move a run on.");
   });
 });
 
@@ -197,7 +388,7 @@ describe("duplicate_automation and delete_automation", () => {
   });
 
   it("are writes Eve can't run herself: each only becomes a proposal", () => {
-    for (const name of ["create_automation", "update_automation", "duplicate_automation", "delete_automation"]) expect(EVE_OPERATIONS[name]!.kind).toBe("write");
+    for (const name of ["create_automation", "update_automation", "update_automation_step", "switch_automation_off", "stop_automation_run", "duplicate_automation", "delete_automation"]) expect(EVE_OPERATIONS[name]!.kind).toBe("write");
     expect(EVE_OPERATIONS.set_automation_status).toBeUndefined();
     expect(EVE_OPERATIONS.enroll_members).toBeUndefined();
   });

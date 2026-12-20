@@ -3,14 +3,19 @@
 // the engine (the server): the node kinds, their settings, their limits, and what makes a graph fit to switch on.
 // Pure and client-safe: no imports from the server.
 
-export const NODE_KINDS = ["trigger", "email", "wait", "condition"] as const;
+export const NODE_KINDS = ["trigger", "email", "reply", "wait", "wait_reply", "condition"] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
 
-/** What starts a run. Each run is for one approved member; `manual` is an admin adding members by hand. */
+/**
+ * What starts a run. Member triggers are for one approved member; `manual` is an admin adding members by hand;
+ * `email.received` starts for a new conversation at a club address (replies to it resume its waiting run, never start
+ * another).
+ */
 export const TRIGGERS = {
   "member.approved": { label: "A member is approved", about: "Starts when an admin approves her membership." },
   "event.going": { label: "A member says she’s going", about: "Starts when a member answers Going to an event without tickets. Buying a ticket starts none." },
   manual: { label: "An admin adds her", about: "Starts only for the members an admin adds on the People tab." },
+  "email.received": { label: "A new email arrives", about: "Starts when someone writes to one of the club’s addresses, once per conversation." },
 } as const;
 export type TriggerKind = keyof typeof TRIGGERS;
 export const isTriggerKind = (v: unknown): v is TriggerKind => typeof v === "string" && Object.hasOwn(TRIGGERS, v);
@@ -25,6 +30,7 @@ export const CONDITION_FIELDS = {
   directory_listed: { label: "She is listed in the directory", ask: "Is she in the member directory?", value: "none" },
   neighborhood: { label: "Her neighborhood is", ask: "Does she live in a certain neighborhood?", value: "neighborhood" },
   member_days: { label: "She has been a member for at least (days)", ask: "Has she been a member for a while?", value: "number" },
+  sender_email: { label: "Their email address contains", ask: "Does their email address contain…?", value: "text" },
 } as const;
 export type ConditionField = keyof typeof CONDITION_FIELDS;
 export const isConditionField = (v: unknown): v is ConditionField => typeof v === "string" && Object.hasOwn(CONDITION_FIELDS, v);
@@ -54,16 +60,22 @@ export const LIMITS = {
 
 export type TriggerConfig = { trigger: TriggerKind };
 export type EmailConfig = { subject: string; body: string };
+/** A reply to the email that started the run: plain words, sent in the same conversation as "Re: their subject". */
+export type ReplyConfig = { body: string };
 export type WaitConfig = { amount: number; unit: WaitUnit };
-/** `value`: a neighborhood's slug for `neighborhood`, a whole number of days for `member_days`, "" otherwise. */
+/** How long a wait for their reply holds before it gives up. */
+export type WaitReplyConfig = WaitConfig;
+/** `value`: a neighborhood's slug for `neighborhood`, a whole number of days for `member_days`, text for `sender_email`, "" otherwise. */
 export type ConditionConfig = { field: ConditionField; value: string };
 
 type NodeBase = { id: string; x: number; y: number };
 export type TriggerNode = NodeBase & { kind: "trigger"; config: TriggerConfig };
 export type EmailNode = NodeBase & { kind: "email"; config: EmailConfig };
+export type ReplyNode = NodeBase & { kind: "reply"; config: ReplyConfig };
 export type WaitNode = NodeBase & { kind: "wait"; config: WaitConfig };
+export type WaitReplyNode = NodeBase & { kind: "wait_reply"; config: WaitReplyConfig };
 export type ConditionNode = NodeBase & { kind: "condition"; config: ConditionConfig };
-export type GraphNode = TriggerNode | EmailNode | WaitNode | ConditionNode;
+export type GraphNode = TriggerNode | EmailNode | ReplyNode | WaitNode | WaitReplyNode | ConditionNode;
 
 /** A node's ways out: a condition has two, the others one. Each carries at most one arrow. */
 export type Port = "next" | "yes" | "no";
@@ -73,18 +85,23 @@ export const PORT_LABELS: Record<Port, string> = { next: "Then", yes: "Yes", no:
 export type Edge = { from: string; port: Port; to: string };
 export type Graph = { nodes: GraphNode[]; edges: Edge[] };
 
-export const NODE_LABELS: Record<NodeKind, string> = { trigger: "Trigger", email: "Send an email", wait: "Wait", condition: "Yes or no" };
+export const NODE_LABELS: Record<NodeKind, string> = {
+  trigger: "Trigger", email: "Send an email", reply: "Reply to the email", wait: "Wait", wait_reply: "Wait for their reply", condition: "Yes or no",
+};
 
 /** A new node's settings. */
 export function defaultConfig(kind: "trigger"): TriggerConfig;
 export function defaultConfig(kind: "email"): EmailConfig;
+export function defaultConfig(kind: "reply"): ReplyConfig;
 export function defaultConfig(kind: "wait"): WaitConfig;
+export function defaultConfig(kind: "wait_reply"): WaitReplyConfig;
 export function defaultConfig(kind: "condition"): ConditionConfig;
 export function defaultConfig(kind: NodeKind): GraphNode["config"];
 export function defaultConfig(kind: NodeKind): GraphNode["config"] {
   if (kind === "trigger") return { trigger: "member.approved" };
   if (kind === "email") return { subject: "", body: "" };
-  if (kind === "wait") return { amount: 1, unit: "days" };
+  if (kind === "reply") return { body: "" };
+  if (kind === "wait" || kind === "wait_reply") return { amount: 1, unit: "days" };
   return { field: "has_photo", value: "" };
 }
 
@@ -100,7 +117,8 @@ function readConfig(kind: NodeKind, raw: unknown): GraphNode["config"] | null {
   const c = isObject(raw) ? raw : {};
   if (kind === "trigger") return isTriggerKind(c.trigger) ? { trigger: c.trigger } : null;
   if (kind === "email") return { subject: text(c.subject, LIMITS.subject), body: text(c.body, LIMITS.body) };
-  if (kind === "wait") return isWaitUnit(c.unit) && typeof c.amount === "number" && Number.isFinite(c.amount) ? { amount: Math.round(c.amount), unit: c.unit } : null;
+  if (kind === "reply") return { body: text(c.body, LIMITS.body) };
+  if (kind === "wait" || kind === "wait_reply") return isWaitUnit(c.unit) && typeof c.amount === "number" && Number.isFinite(c.amount) ? { amount: Math.round(c.amount), unit: c.unit } : null;
   return isConditionField(c.field) ? { field: c.field, value: text(c.value, 80) } : null;
 }
 
@@ -166,15 +184,18 @@ export type Problem = { node: string | null; message: string };
 
 /**
  * Everything that keeps a graph from being switched on, in reading order. Checks: exactly one trigger; every node
- * reached from it; no loop; every email has a subject and a body with only known tags; every wait within its limits;
- * every condition's value fits its field (`neighborhoods`: the slugs that exist, when the caller knows them); and at
- * least one email, since an automation that sends nothing does nothing.
+ * reached from it; no loop; every email has a subject and a body with only known tags; every reply has its words;
+ * every wait within its limits; every condition's value fits its field (`neighborhoods`: the slugs that exist, when
+ * the caller knows them); a step that fits the trigger (email.received uses replies, a wait for a reply and the
+ * sender's address; member triggers use emails, waits and questions about her); and at least one email or reply,
+ * since an automation that sends nothing does nothing.
  */
 export function problems(graph: Graph, neighborhoods?: readonly string[]): Problem[] {
   const out: Problem[] = [];
   const triggers = graph.nodes.filter((n) => n.kind === "trigger");
   if (triggers.length !== 1) out.push({ node: null, message: triggers.length ? "An automation has one trigger. Remove the others." : "Add a trigger: what starts this automation." });
   const start = triggers[0];
+  const fromEmail = start?.config.trigger === "email.received";
   const seen = new Set<string>();
   if (start) {
     const queue = [start.id];
@@ -196,21 +217,35 @@ export function problems(graph: Graph, neighborhoods?: readonly string[]): Probl
     return found;
   };
   if (graph.nodes.some((n) => loops(n.id))) out.push({ node: null, message: "The arrows make a loop. A run has to end somewhere." });
-  if (!graph.nodes.some((n) => n.kind === "email")) out.push({ node: null, message: "Add at least one email." });
+  if (!graph.nodes.some((n) => n.kind === "email" || n.kind === "reply")) out.push({ node: null, message: "Add at least one email." });
   for (const n of graph.nodes) {
     if (start && !seen.has(n.id)) out.push({ node: n.id, message: "Nothing leads to this step. Join it to the others or remove it." });
     if (n.kind === "email") {
+      if (fromEmail) out.push({ node: n.id, message: "When an email arrives, use “Reply to the email” instead of “Send an email”." });
       if (!n.config.subject.trim()) out.push({ node: n.id, message: "This email needs a subject." });
       if (!n.config.body.trim()) out.push({ node: n.id, message: "This email needs its words." });
       const unknown = [...unknownTags(n.config.subject), ...unknownTags(n.config.body)];
       if (unknown.length) out.push({ node: n.id, message: `This email uses a tag that doesn’t exist: {{${unknown[0]}}}.` });
+    } else if (n.kind === "reply") {
+      if (start && !fromEmail) out.push({ node: n.id, message: "A reply only works when a new email arrives. Use “Send an email” instead." });
+      if (!n.config.body.trim()) out.push({ node: n.id, message: "This reply needs its words." });
     } else if (n.kind === "wait") {
       const ms = waitMs(n.config);
       if (!Number.isInteger(n.config.amount) || ms < LIMITS.waitMinMs || ms > LIMITS.waitMaxMs) out.push({ node: n.id, message: "A wait is between 1 minute and 90 days." });
+    } else if (n.kind === "wait_reply") {
+      if (start && !fromEmail) out.push({ node: n.id, message: "Waiting for a reply only works when a new email arrives." });
+      const ms = waitMs(n.config);
+      if (!Number.isInteger(n.config.amount) || ms < LIMITS.waitMinMs || ms > LIMITS.waitMaxMs) out.push({ node: n.id, message: "A wait for a reply is between 1 minute and 90 days." });
     } else if (n.kind === "condition") {
       const wants = CONDITION_FIELDS[n.config.field].value;
-      if (wants === "number" && !/^[1-9]\d{0,3}$/.test(n.config.value)) out.push({ node: n.id, message: "Give a whole number of days, 1 or more." });
-      if (wants === "neighborhood" && (!n.config.value || (neighborhoods && !neighborhoods.includes(n.config.value)))) out.push({ node: n.id, message: "Choose a neighborhood." });
+      if (n.config.field === "sender_email") {
+        if (start && !fromEmail) out.push({ node: n.id, message: "Asking about the sender’s address only works when a new email arrives." });
+        if (!n.config.value.trim()) out.push({ node: n.id, message: "Say what their email address should contain." });
+      } else {
+        if (fromEmail) out.push({ node: n.id, message: "When an email arrives, ask about the sender’s address instead." });
+        if (wants === "number" && !/^[1-9]\d{0,3}$/.test(n.config.value)) out.push({ node: n.id, message: "Give a whole number of days, 1 or more." });
+        if (wants === "neighborhood" && (!n.config.value || (neighborhoods && !neighborhoods.includes(n.config.value)))) out.push({ node: n.id, message: "Choose a neighborhood." });
+      }
     }
   }
   return out;

@@ -82,6 +82,8 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
         .all(address) as { id: string; who: string }[];
       for (const row of rows) if (addressesIn(row.who).includes(address)) db.prepare("delete from gmail_messages where id = ?").run(row.id);
     }
+    // An email automation's runs for mail she wrote to the club (0083) name her by address, not by account.
+    mine("delete from automation_runs where email = :address");
     // A form's lookup email is its first email question. A response with none is hers when an answer is her address; one
     // whose lookup email is someone else's is theirs, whatever it mentions.
     mine(`delete from custom_form_responses where lower(trim(email)) = :address

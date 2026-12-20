@@ -199,6 +199,30 @@ describe("loves and replies", () => {
     expect(db.prepare("select (select count(*) from feed_loves) + (select count(*) from feed_replies) as n").get()).toEqual({ n: 0 });
     expect(() => deletePost(as(BEA), { id: p })).toThrow(/removed/);
   });
+
+  it("records an admin's delete of another's post or reply, ids only, and nobody's delete of her own", () => {
+    const { last } = db.prepare("select coalesce(max(id), 0) as last from audit_log").get() as { last: number };
+    const p = post(BEA, "Hello");
+    const [hers, admins, caras] = [[BEA, "One"], [ADMIN, "Two"], [CARA, "Three"]].map(([who, body]) => reply(as(who!), { postId: p, body: body! }).at(-1)!.id);
+    deleteReply(as(BEA), { id: hers });
+    deleteReply(as(ADMIN), { id: admins });
+    deleteReply(as(ADMIN), { id: caras });
+    deletePost(as(ADMIN), { id: post(ADMIN, "Mine") });
+    deletePost(as(ADMIN), { id: p });
+    expect(db.prepare("select actor_id, kind, subject_type, subject_id, detail from audit_log where id > ? order by id").all(last)).toEqual([
+      { actor_id: ADMIN, kind: "feed.reply_removed", subject_type: "feed_reply", subject_id: caras, detail: JSON.stringify({ author: CARA, post: p }) },
+      { actor_id: ADMIN, kind: "feed.post_removed", subject_type: "feed_post", subject_id: p, detail: JSON.stringify({ author: BEA }) },
+    ]);
+  });
+
+  it("keeps the post, its photo and the log as they were when the delete fails", () => {
+    const p = post(BEA, "", { photos: [{ bytes: TINY.png, alt: "" }] });
+    run("create temp trigger refuse_log before insert on audit_log begin select raise(abort, 'no'); end");
+    expect(() => deletePost(as(ADMIN), { id: p })).toThrow();
+    run("drop trigger refuse_log");
+    expect(feed(as(BEA), {}).posts.map((x) => x.id)).toEqual([p]);
+    expect(existsSync(mediaFile("feed", `${BEA}/${p}-1.png`)!)).toBe(true);
+  });
 });
 
 it("reads a page in a fixed number of queries, however many posts, loves and replies it holds", () => {

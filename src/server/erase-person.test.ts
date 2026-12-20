@@ -175,6 +175,9 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into automation_versions (automation_id, version, graph, created_at) values ('auto-1', 1, '{"nodes":[],"edges":[]}', 0) on conflict do nothing`);
   const automationRun = mark(one(`insert into automation_runs (id, automation_id, version, user_id, trigger_kind, subject_ref, node_id, status, due_at, started_at, updated_at) values (?, 'auto-1', 1, ?, 'member.approved', 'approved', 't', 'waiting', 0, 0, 0) returning id`, `run-${id}`, id));
   run(`insert into automation_steps (run_id, node_id, outcome, at) values (?, 't', 'started', 0)`, automationRun);
+  // And a run for mail she wrote to the club (0083): by her address, with no account on it.
+  const mailRun = mark(one(`insert into automation_runs (id, automation_id, version, trigger_kind, subject_ref, email, thread_id, mail_id, node_id, status, due_at, started_at, updated_at) values (?, 'auto-1', 1, 'email.received', ?, ?, 't1', 'm1', 't', 'waiting', 0, 0, 0) returning id`, `mail-run-${id}`, `mail-${id}`, email.trim().toLowerCase()));
+  run(`insert into automation_steps (run_id, node_id, outcome, at) values (?, 't', 'started', 0)`, mailRun);
   return marks;
 }
 

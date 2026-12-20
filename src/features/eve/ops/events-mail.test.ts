@@ -238,6 +238,11 @@ describe("admin Mail", () => {
   const connect = () => db.prepare("insert into gmail_state (id, account, token, connected_at) values (1, ?, ?, ?)")
     .run(GMAIL_ENV.GMAIL_ACCOUNT, sealToken("1//stored", Buffer.from(GMAIL_ENV.GMAIL_TOKEN_KEY, "base64")), new Date().toISOString());
   const labels = (id: string) => gmail.messages.get(id)!.labels;
+  /** Reads the whole fake mailbox again after adding messages to an already-synced test. */
+  const resync = async () => {
+    db.prepare("update gmail_state set history_id = null, club = null").run();
+    await syncGmail(db);
+  };
 
   beforeEach(async () => {
     for (const [name, value] of Object.entries(GMAIL_ENV)) vi.stubEnv(name, value);
@@ -427,6 +432,176 @@ describe("admin Mail", () => {
       expect(await confirm(shown.id)).toMatchObject({ ok: true });
       expect(email.send.mock.calls[0]![0]).toMatchObject({ to: "lena@x.test", from: { address: QUEENS } });
     });
+  });
+
+  it("Reply all's card lists every To and Cc address, and what is sent copies them", async () => {
+    gmail.add(inbound("all", { Cc: "rosa@x.test, Info@thewomenscollective.club, club.owner@gmail.test" }));
+    await resync();
+    const shown = await cardOf("reply_mail", { id: "all", text: "Thanks all", all: true });
+    expect(shown.rows).toEqual([
+      { label: "From", after: "The Women's Collective <info@thewomenscollective.club>" },
+      { label: "To", after: "maya@x.test" },
+      { label: "Cc", after: "rosa@x.test" },
+      { label: "Subject", after: "Re: About all" },
+      { label: "Reply", after: "Thanks all" },
+    ]);
+    expect(shown.emails).toBe("maya@x.test, rosa@x.test");
+    expect(await confirm(shown.id)).toMatchObject({ ok: true, outcome: { ok: true, text: "Sent to maya@x.test, rosa@x.test, with a copy in Gmail’s Sent." } });
+    expect(email.send.mock.calls[0]![0]).toMatchObject({ to: "maya@x.test", cc: ["rosa@x.test"] });
+    expect(JSON.parse(audit("mail.replied")[0]!.detail)).toMatchObject({ all: true, via: "eve" });
+    // A plain reply's card has no Cc row, and Reply all with nobody else says so.
+    expect((await cardOf("reply_mail", { id: "m1", text: "Hello" })).rows.map((r) => r.label)).not.toContain("Cc");
+    expect((await cardOf("reply_mail", { id: "m1", text: "Hello", all: true })).rows).toContainEqual({ label: "Cc", after: "Nobody else" });
+    await expect(propose(ctx(), "reply_mail", { id: "m1", text: "Hi", all: "yes" })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("a whole-conversation change names the conversation and its size, changes every message, and undoes it", async () => {
+    gmail.add(
+      inbound("t1"),
+      { ...inbound("t2"), threadId: "t-t1", headers: { From: "Maya Chen <maya@x.test>", To: CLUB, Subject: "Re: About t1", "Message-ID": "<t2@x.test>" } },
+      inbound("other"),
+    );
+    await resync();
+    const shown = await cardOf("change_mail", { id: "t1", action: "archive", thread: true });
+    expect(shown).toMatchObject({
+      target: "Gmail conversation “About t1” (2 messages)",
+      rows: [{ label: "In the inbox", before: "Yes", after: "No" }], emails: "", notifies: false, destructive: false,
+    });
+    expect(shown.notes).toContain("It changes every message of the conversation the site holds in this mailbox (2 messages).");
+    expect(await confirm(shown.id)).toMatchObject({ ok: true, undo: true });
+    expect(labels("t1")).not.toContain("INBOX");
+    expect(labels("t2")).not.toContain("INBOX");
+    expect(labels("other")).toContain("INBOX");
+    expect(JSON.parse(audit("mail.archived")[0]!.detail)).toMatchObject({ thread: 2, via: "eve" });
+    const undone = await decideProposal(ctx(), shown.id, "undo");
+    const back = (await listProposals(ctx())).find((p) => p.id === undone.proposalId)!;
+    expect(back).toMatchObject({ rows: [{ label: "In the inbox", before: "No", after: "Yes" }] });
+    expect(await confirm(back.id)).toMatchObject({ ok: true });
+    expect(labels("t1")).toContain("INBOX");
+    expect(labels("t2")).toContain("INBOX");
+    // A conversation whose messages are in different states can't be put back exactly, so it offers no Undo.
+    db.prepare("update gmail_messages set starred = 1 where id = 't2'").run();
+    gmail.messages.get("t2")!.labels.push("STARRED");
+    const star = await cardOf("change_mail", { id: "t1", action: "star", thread: true });
+    expect(star.rows).toEqual([{ label: "Starred", before: "Yes", after: "Yes" }]);
+    const unstar = await cardOf("change_mail", { id: "t1", action: "unstar", thread: true });
+    expect(unstar.rows).toEqual([{ label: "Starred", before: "Yes", after: "No" }]);
+    // Unstarring removes both messages' stars; the one that was starred before can't be put back exactly.
+    expect(await confirm(unstar.id)).not.toHaveProperty("undo");
+  });
+
+  it("reads a conversation's messages in order without marking them read, in parts within the result budget", async () => {
+    const long = "a\n\"bcdef\" ".repeat(3_000);
+    gmail.add(
+      inbound("c1", {}, "First"),
+      { ...inbound("c2", {}, long), threadId: "t-c1" },
+      { ...inbound("c3", {}, long), threadId: "t-c1" },
+    );
+    await resync();
+    const thread = await EVE_OPERATIONS.get_mail_thread!.run(ctx(), { id: "c1" }) as { messages: { id: string; text: string; unread: boolean; textCut?: string; textNext?: number }[]; textNote?: string };
+    expect(thread.messages.map((m) => m.id)).toEqual(["c1", "c2", "c3"]);
+    expect(thread.messages[0]).toMatchObject({ text: "First", unread: true });
+    expect(thread.messages.every((m) => m.unread)).toBe(true);
+    expect(labels("c1")).toContain("UNREAD");
+    expect(labels("c2")).toContain("UNREAD");
+    expect(gmail.api().some((c) => c.includes("/modify"))).toBe(false);
+    expect(JSON.stringify(thread).length).toBeLessThanOrEqual(60_000);
+    expect(thread.textNote).toBeTruthy();
+    expect(thread.messages[1]).toMatchObject({ textNext: 20_000, textCut: expect.stringContaining("open_mail") });
+    expect(thread.messages[1]!.text).toBe(long.slice(0, 20_000));
+    expect(thread.messages[2]!.textCut).toContain("open_mail");
+    // Reading on with open_mail from the cursor reads the rest of that message.
+    const more = await EVE_OPERATIONS.open_mail!.run(ctx(), { id: "c2", from: thread.messages[1]!.textNext }) as { text: string };
+    expect(more.text).toBe(long.slice(20_000, 40_000));
+  });
+
+  it("reads a message in Spam or Trash without marking it read, and says which box it is in", async () => {
+    gmail.add({ ...inbound("sp"), labels: ["SPAM", "UNREAD"] }, { ...inbound("tr"), labels: ["TRASH", "UNREAD"] });
+    await resync();
+    const spam = await EVE_OPERATIONS.open_mail!.run(ctx(), { id: "sp" }) as { text: string; unread: boolean; box: string };
+    expect(spam).toMatchObject({ text: "Hello from sp", unread: true, box: "spam" });
+    expect(labels("sp")).toEqual(["SPAM", "UNREAD"]);
+    const trash = await EVE_OPERATIONS.open_mail!.run(ctx(), { id: "tr" }) as { unread: boolean; box: string };
+    expect(trash).toMatchObject({ unread: true, box: "trash" });
+    expect(gmail.api().some((c) => c.includes("/modify"))).toBe(false);
+  });
+
+  it("attachments come with a same-origin link, and plain-text ones can be read as untrusted text in parts", async () => {
+    const longCsv = "name,age\n".repeat(3_000);
+    const htmlBody = "<p>Hi <b>you</b></p><script>alert(1)</script>";
+    gmail.add({
+      ...inbound("att", { "Content-Type": "multipart/mixed; boundary=x" }),
+      body: { mimeType: "multipart/mixed", parts: [
+        { mimeType: "text/plain", text: "See files" },
+        { mimeType: "text/csv", filename: "list.csv", attachment: longCsv },
+        { mimeType: "text/html", filename: "note.html", attachment: htmlBody },
+        { mimeType: "application/pdf", filename: "plan.pdf", attachment: "%PDF-1.7" },
+        { mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", filename: "letter.docx", attachment: "PK-doc" },
+      ] },
+    });
+    await resync();
+    const mail = await EVE_OPERATIONS.open_mail!.run(ctx(), { id: "att" }) as { files: { part: string; name: string; link: string }[] };
+    expect(mail.files).toEqual([
+      { part: "1", name: "list.csv", size: longCsv.length, type: "text/csv", link: "/api/gmail/attachment/att/1" },
+      { part: "2", name: "note.html", size: htmlBody.length, type: "text/html", link: "/api/gmail/attachment/att/2" },
+      { part: "3", name: "plan.pdf", size: 8, type: "application/pdf", link: "/api/gmail/attachment/att/3" },
+      { part: "4", name: "letter.docx", size: 6, type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", link: "/api/gmail/attachment/att/4" },
+    ]);
+    const csv = await EVE_OPERATIONS.read_mail_attachment!.run(ctx(), { id: "att", part: "1" }) as { text: string; textNext?: number; link: string };
+    expect(csv).toMatchObject({ text: longCsv.slice(0, 20_000), textNext: 20_000, link: "/api/gmail/attachment/att/1" });
+    const more = await EVE_OPERATIONS.read_mail_attachment!.run(ctx(), { id: "att", part: "1", from: 20_000 }) as { text: string; textNext?: number };
+    expect(more.text).toBe(longCsv.slice(20_000));
+    expect(more.textNext).toBeUndefined();
+    const html = await EVE_OPERATIONS.read_mail_attachment!.run(ctx(), { id: "att", part: "2" }) as { text: string };
+    expect(html.text).toBe("Hi you");
+    const pdf = await EVE_OPERATIONS.read_mail_attachment!.run(ctx(), { id: "att", part: "3" }) as { text: string | null; note: string; link: string };
+    expect(pdf).toMatchObject({ text: null, link: "/api/gmail/attachment/att/3" });
+    expect(pdf.note).toContain("can’t be read here");
+    const docx = await EVE_OPERATIONS.read_mail_attachment!.run(ctx(), { id: "att", part: "4" }) as { text: string | null; note: string };
+    expect(docx).toMatchObject({ text: null });
+    expect(docx.note).toContain("Office files");
+  });
+
+  it("a forward's card uses the one 10,000 note limit, checks the attachment size when proposed, and lists names and sizes", async () => {
+    gmail.add({
+      ...inbound("fwd-file", { "Content-Type": "multipart/mixed; boundary=x" }),
+      body: { mimeType: "multipart/mixed", parts: [
+        { mimeType: "text/plain", text: "See the plan" },
+        { mimeType: "application/pdf", filename: "plan.pdf", attachment: "%PDF-1.7 bytes" },
+      ] },
+    });
+    await resync();
+    expect((await cardOf("forward_mail", { id: "fwd-file", to: "lena@x.test", text: "x".repeat(10_000) })).rows).toContainEqual({ label: "Note above the forwarded message", after: "x".repeat(10_000) });
+    await expect(propose(ctx(), "forward_mail", { id: "fwd-file", to: "lena@x.test", text: "x".repeat(10_001) })).rejects.toThrow("Invalid reply.");
+    const shown = await cardOf("forward_mail", { id: "fwd-file", to: "lena@x.test" });
+    expect(shown.rows).toContainEqual({ label: "Attachments", after: "plan.pdf (1 KB)" });
+    expect(shown.notes[0]).toBe("The whole message goes with it: its sender, date, subject, recipients and text, and its attachments.");
+    expect(await confirm(shown.id)).toMatchObject({ ok: true });
+    // Over the 10 MB limit is refused when proposed, before any card exists.
+    gmail.add({
+      ...inbound("fwd-big", { "Content-Type": "multipart/mixed; boundary=x" }),
+      body: { mimeType: "multipart/mixed", parts: [{ mimeType: "text/plain", text: "Big" }, { mimeType: "application/zip", filename: "big.zip", attachment: "x".repeat(11 * 1024 * 1024) }] },
+    });
+    await resync();
+    await expect(propose(ctx(), "forward_mail", { id: "fwd-big", to: "lena@x.test" })).rejects.toMatchObject({ status: 413 });
+    expect(email.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("a reply's card carries its text for the Mail page's composer", async () => {
+    const shown = await cardOf("reply_mail", { id: "m1", text: "Edit me there" });
+    expect(shown.composer).toEqual({ id: "m1", text: "Edit me there" });
+    expect(shown.rows.find((r) => r.label === "Reply")).toEqual({ label: "Reply", after: "Edit me there" });
+  });
+
+  it("list_mail takes threads for one row per conversation", async () => {
+    gmail.add(
+      inbound("l1"),
+      { ...inbound("l2"), threadId: "t-l1", headers: { From: "Maya Chen <maya@x.test>", To: CLUB, Subject: "Re: About l1", "Message-ID": "<l2@x.test>" } },
+    );
+    await resync();
+    const listed = await EVE_OPERATIONS.list_mail!.run(ctx(), { view: "inbox", threads: true }) as { messages: { id: string; threadCount: number }[] };
+    expect(listed.messages.find((m) => m.id === "l2")).toMatchObject({ threadCount: 2 });
+    expect(EVE_OPERATIONS.list_mail!.input).toContain("threads?: boolean");
   });
 
   it("every Mail write refuses while Mail isn't set up or Gmail isn't connected, and sends nothing", async () => {

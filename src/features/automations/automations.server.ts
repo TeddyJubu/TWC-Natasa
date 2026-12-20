@@ -233,9 +233,12 @@ export function deleteAutomation({ db, actor }: Ctx, input: unknown): { id: stri
   });
 }
 
-type RunRow = { id: string; user_id: string; member: string; status: RunStatus; node_id: string | null; due_at: number | null; started_at: number };
+type RunRow = { id: string; user_id: string | null; member: string; status: RunStatus; node_id: string | null; due_at: number | null; started_at: number };
 
-/** Its runs, newest first, RUNS_PAGE a page (`page` from 1), each with its steps. A member is her name, never her address. */
+/**
+ * Its runs, newest first, RUNS_PAGE a page (`page` from 1), each with its steps. A member is her name, never her
+ * address; an email.received run is the sender's address, which is who the run is for.
+ */
 export function automationRuns({ db, actor }: Ctx, input: unknown): RunsPage {
   requireAdmin(db, actor);
   const id = idOf(input);
@@ -245,8 +248,8 @@ export function automationRuns({ db, actor }: Ctx, input: unknown): RunsPage {
   if (!rowOf(db, id)) throw noSuch();
   const total = (db.prepare("select count(*) as n from automation_runs where automation_id = ?").get(id) as { n: number }).n;
   const rows = db.prepare(
-    `select r.id, r.user_id, coalesce(nullif(trim(p.full_name), ''), u.name, '') as member, r.status, r.node_id, r.due_at, r.started_at
-     from automation_runs r join "user" u on u.id = r.user_id left join profiles p on p.id = r.user_id
+    `select r.id, r.user_id, coalesce(nullif(trim(p.full_name), ''), u.name, r.email, '') as member, r.status, r.node_id, r.due_at, r.started_at
+     from automation_runs r left join "user" u on u.id = r.user_id left join profiles p on p.id = r.user_id
      where r.automation_id = ? order by r.started_at desc, r.id limit ? offset ?`,
   ).all(id, RUNS_PAGE, (page - 1) * RUNS_PAGE) as RunRow[];
   const steps = new Map<string, AutomationRun["steps"]>();
@@ -258,7 +261,7 @@ export function automationRuns({ db, actor }: Ctx, input: unknown): RunsPage {
   return {
     total: Number(total),
     runs: rows.map((r) => ({
-      id: r.id, member: r.member, memberId: r.user_id, status: r.status, node: r.node_id,
+      id: r.id, member: r.member, memberId: r.user_id ?? "", status: r.status, node: r.node_id,
       dueAt: r.due_at === null ? null : Number(r.due_at), startedAt: Number(r.started_at), steps: steps.get(r.id) ?? [],
     })),
   };
@@ -270,13 +273,17 @@ export function stopRun({ db, actor }: Ctx, input: unknown): { id: string } {
   const runId = idOf(input, "runId");
   return tx(db, () => {
     const run = db.prepare("select r.id, r.automation_id, r.user_id, r.status, r.node_id, a.name from automation_runs r join automations a on a.id = r.automation_id where r.id = ?")
-      .get(runId) as { id: string; automation_id: string; user_id: string; status: RunStatus; node_id: string | null; name: string } | undefined;
+      .get(runId) as { id: string; automation_id: string; user_id: string | null; status: RunStatus; node_id: string | null; name: string } | undefined;
     if (!run) throw new AccessError("That run isn’t here.", 404);
     if (run.status !== "waiting") throw new AccessError("That run has already ended. Nothing was changed.", 409, "NOT_WAITING");
     const now = Date.now();
     if (run.node_id) db.prepare("insert into automation_steps (run_id, node_id, outcome, at) values (?, ?, 'stopped', ?)").run(run.id, run.node_id, now);
-    db.prepare("update automation_runs set status = 'stopped', node_id = null, due_at = null, updated_at = ? where id = ?").run(now, run.id);
-    logAudit(db, { actor: me.id, kind: "automation.run_stopped", subject: { type: "member", id: run.user_id }, detail: { automation: run.automation_id, run: run.id, name: run.name } });
+    db.prepare("update automation_runs set status = 'stopped', node_id = null, due_at = null, arrived = 0, updated_at = ? where id = ?").run(now, run.id);
+    logAudit(db, {
+      actor: me.id, kind: "automation.run_stopped",
+      ...(run.user_id ? { subject: { type: "member", id: run.user_id } } : { subject: { type: "automation_run", id: run.id } }),
+      detail: { automation: run.automation_id, run: run.id, name: run.name },
+    });
     return { id: run.id };
   });
 }

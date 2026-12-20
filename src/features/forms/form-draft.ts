@@ -1,5 +1,6 @@
 // Draft helpers for the admin question editor (questions → checkQuestions shape). Keys and choice values are made
 // here, once, and never change afterwards: stored answers are filed under them.
+import type { CreateFormInput, FormFields } from "./patch";
 import type { Choice, Question, QuestionType } from "./schema";
 
 export const NEEDS_CHOICES = new Set<QuestionType>(["dropdown", "radio", "checkboxes"]);
@@ -73,3 +74,17 @@ export function questionsFromDraft(draft: DraftQuestion[]): Question[] {
 /** Whether two drafts would save the same questions (ignores client-only uids). */
 export const sameQuestions = (a: QuestionsDraft, b: QuestionsDraft) =>
   a.name === b.name && a.intro === b.intro && a.thanks === b.thanks && JSON.stringify(questionsFromDraft(a.questions)) === JSON.stringify(questionsFromDraft(b.questions));
+
+/** A link name from a form name: what checkQuestions' slug rules accept (a–z, 0–9, single hyphens, ≤ 40). */
+export const slugFrom = (name: string) =>
+  name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
+
+/** What a copy is made from: a custom form, or a built-in form's template (`built-in-copies.ts`). */
+export type FormSource = Pick<FormFields, "name" | "intro" | "thanks" | "questions"> & Partial<Pick<FormFields, "closed_message" | "one_per_email" | "max_responses" | "confirm">>;
+export const copyName = (from: FormSource) => `${from.name} (copy)`.slice(0, 80);
+/** Duplicate, on the page and through Eve: the source's words, questions and settings as a new form, closed and without its schedule. */
+// ponytail: the schedule isn't copied — an old form's dates are usually past; set new ones in Settings.
+export const copyOf = (from: FormSource, name: string, slug: string): CreateFormInput => ({
+  intro: from.intro, thanks: from.thanks, closed_message: from.closed_message ?? "", one_per_email: from.one_per_email ?? false,
+  max_responses: from.max_responses ?? null, confirm: from.confirm ?? false, questions: from.questions, name, slug, open: false,
+});

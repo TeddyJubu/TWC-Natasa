@@ -10,6 +10,7 @@ import {
 } from "@/server/gmail";
 import { notifyAdmins } from "@/server/notify";
 import { z } from "zod";
+import { inboundMail, isAutomatedMail, isInboundMail } from "@/features/automations/engine.server";
 import { clubQuery, headerMap, isClubMail } from "./club";
 
 export type GmailStateRow = {
@@ -27,6 +28,8 @@ export type CachedMessage = {
   id: string; thread_id: string; internal_date: number; from_addr: string; to_addr: string; cc_addr: string; reply_to: string;
   subject: string; message_id: string; refs: string; unread: number; inbox: number; sent: number; spam: number; trash: number; attachments: number;
   starred: number;
+  /** 1 when a machine sent it (RFC 3834 headers): no automation answers it. */
+  automated: number;
 };
 
 /** The backfill on connect (and when Gmail's history has expired): club mail of the last 180 days, at most 2,000. */
@@ -94,16 +97,17 @@ export function rowOf(message: GmailMessage, club: readonly string[]): CachedMes
     subject: cap(h.get("subject"), 500), message_id: cap(h.get("message-id"), 998), refs: cap(h.get("references"), 2000),
     unread: flag(labels, "UNREAD"), inbox: flag(labels, "INBOX"), sent: flag(labels, "SENT"), spam: flag(labels, "SPAM"), trash: flag(labels, "TRASH"),
     attachments: /^multipart\/mixed/i.test(h.get("content-type") ?? "") ? 1 : 0, starred: flag(labels, "STARRED"),
+    automated: isAutomatedMail(h) ? 1 : 0,
   };
 }
 
 export function store(db: DB, row: CachedMessage): void {
-  db.prepare(`insert into gmail_messages (id, thread_id, internal_date, from_addr, to_addr, cc_addr, reply_to, subject, message_id, refs, unread, inbox, sent, spam, trash, attachments, starred)
-    values (:id, :thread_id, :internal_date, :from_addr, :to_addr, :cc_addr, :reply_to, :subject, :message_id, :refs, :unread, :inbox, :sent, :spam, :trash, :attachments, :starred)
+  db.prepare(`insert into gmail_messages (id, thread_id, internal_date, from_addr, to_addr, cc_addr, reply_to, subject, message_id, refs, unread, inbox, sent, spam, trash, attachments, starred, automated)
+    values (:id, :thread_id, :internal_date, :from_addr, :to_addr, :cc_addr, :reply_to, :subject, :message_id, :refs, :unread, :inbox, :sent, :spam, :trash, :attachments, :starred, :automated)
     on conflict (id) do update set thread_id = excluded.thread_id, internal_date = excluded.internal_date, from_addr = excluded.from_addr, to_addr = excluded.to_addr,
       cc_addr = excluded.cc_addr, reply_to = excluded.reply_to, subject = excluded.subject, message_id = excluded.message_id, refs = excluded.refs,
       unread = excluded.unread, inbox = excluded.inbox, sent = excluded.sent, spam = excluded.spam, trash = excluded.trash, attachments = excluded.attachments,
-      starred = excluded.starred`).run(row);
+      starred = excluded.starred, automated = excluded.automated`).run(row);
 }
 
 /** A cached message's labels as Gmail now gives them. */
@@ -136,15 +140,23 @@ export async function listIds(access: string, q: string, max: number, background
  *  dropped, and a held one Gmail no longer has, or no longer counts as club mail, is dropped from the cache too); `from`
  *  is where to start, and `done` hears each one finished, so a stop (Google's quota) loses nothing. From `refresh` on
  *  the ids are rows held already: each is only updated while the row is still there, never stored anew, so mail erased
- *  with an account meanwhile stays erased. */
-async function readInto(db: DB, access: string, club: readonly string[], ids: readonly string[], from = 0, done?: (next: number) => void, refresh = ids.length): Promise<void> {
+ *  with an account meanwhile stays erased. With `live` (new mail Gmail's history reports, never the first copy) a newly
+ *  stored incoming message starts or resumes email automations: a new conversation starts them, a reply resumes one. */
+async function readInto(db: DB, access: string, club: readonly string[], ids: readonly string[], from = 0, done?: (next: number) => void, refresh = ids.length, live = false): Promise<void> {
   for (let i = from; i < ids.length; i++) {
     const message = await metadata(access, ids[i]!, true);
     const row = message && rowOf(message, club);
     tx(db, () => {
       if (!gmailState(db)) return;
-      if (row && (i < refresh || db.prepare("select 1 from gmail_messages where id = ?").get(row.id))) store(db, row);
+      const held = db.prepare("select 1 from gmail_messages where id = ?").get(row?.id ?? ids[i]!);
+      if (row && (i < refresh || held)) store(db, row);
       else if (!row) db.prepare("delete from gmail_messages where id = ?").run(ids[i]!);
+      if (live && row && i < refresh && !held && isInboundMail(row)) {
+        const earlier = db.prepare(
+          "select 1 from gmail_messages where thread_id = ? and (internal_date < ? or (internal_date = ? and id <> ?)) limit 1",
+        ).get(row.thread_id, row.internal_date, row.internal_date, row.id);
+        inboundMail(db, row, !earlier);
+      }
     });
     done?.(i + 1);
   }
@@ -242,7 +254,22 @@ async function applyHistory(db: DB, config: GmailConfig, access: string, start: 
   } while (pageToken);
   // Mail already in the cache needs no read (its labels came with the events); the rest is read under the pace.
   const known = new Set((db.prepare("select id from gmail_messages where id in (select value from json_each(?))").all(JSON.stringify([...added])) as { id: string }[]).map((r) => r.id));
-  await readInto(db, access, config.club, [...added].filter((id) => !known.has(id)));
+  const fresh = [...added].filter((id) => !known.has(id));
+  await readInto(db, access, config.club, fresh, 0, undefined, fresh.length, true);
+  // A new message already in the cache (a page opened it before the sync did, or a past run stopped after storing it)
+  // still starts or resumes the email automations; the run's unique index makes a repeat harmless.
+  for (const id of added) {
+    if (!known.has(id)) continue;
+    const row = db.prepare("select * from gmail_messages where id = ?").get(id) as CachedMessage | undefined;
+    if (!row || !isInboundMail(row)) continue;
+    tx(db, () => {
+      if (!gmailState(db)) return;
+      const earlier = db.prepare(
+        "select 1 from gmail_messages where thread_id = ? and (internal_date < ? or (internal_date = ? and id <> ?)) limit 1",
+      ).get(row.thread_id, row.internal_date, row.internal_date, row.id);
+      inboundMail(db, row, !earlier);
+    });
+  }
   tx(db, () => {
     if (!gmailState(db)) return;
     db.prepare("update gmail_state set history_id = ?, club = ? where id = 1").run(latest, clubKey(config.club));

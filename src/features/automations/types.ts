@@ -34,9 +34,10 @@ export type RunStatus = "waiting" | "done" | "stopped" | "failed";
 export type RunStep = {
   node: string;
   /**
-   * What happened there, a short fixed word: "started" (at the trigger), "sent" (an email went to the outbox), "skipped"
-   * (her Community email is off), "waited" (a wait was over), "yes" / "no" (a condition's answer), "stopped" (an admin
-   * stopped the run, or she is no longer a member) or "failed" (the step could not run).
+   * What happened there, a short fixed word: "started" (at the trigger), "sent" (an email or reply went to the outbox),
+   * "skipped" (her Community email is off), "waited" (a wait was over), "yes" / "no" (a condition's answer), "replied"
+   * (they answered a wait for their reply), "no_reply" (that wait ran out), "stopped" (an admin stopped the run, or she
+   * is no longer a member) or "failed" (the step could not run).
    */
   outcome: string;
   at: number;

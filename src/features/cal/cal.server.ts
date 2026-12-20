@@ -9,7 +9,7 @@ import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/se
 import { decide, notify, notifyAdmins, oneLine, type Notice } from "@/server/notify";
 import { logAudit } from "@/server/audit-log";
 import { retireEmails } from "@/server/outbox";
-import { expireTicketCheckouts, refundEventTickets } from "@/features/tickets/queue.server";
+import { expireTicketCheckouts, refundEventTickets, ticketsToRefund, type TicketRefunds } from "@/features/tickets/queue.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { extendGuestInvitations, extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
@@ -20,6 +20,7 @@ import {
   claimVersion, draftUids, eventAccess, eventPlaces, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setDraft, setMembersOnly, setOutsideRsvp, restorePlace, setAccess, setPlace,
   settledUids, type KeptPlace,
 } from "./event-settings.server";
+import { matchCategory } from "./event-copy";
 import { locationKind, publicLocation } from "./event-state";
 import { formatRange, monthKey } from "./time";
 import { passportOf, type EventPassport } from "@/features/events/passport";
@@ -897,6 +898,31 @@ export function adminBusinesses({ db, actor }: Ctx): string[] {
   return businesses();
 }
 
+/**
+ * An event's input with its category in the spelling of one already in use, as the editor corrects it before sending
+ * (matchCategory): whoever saves, "happy hour" never adds a second Happy Hour. Kept as typed when the list can't be read.
+ */
+export async function knownCategory<T>(input: T): Promise<T> {
+  const event = isObject(input) && isObject(input.event) ? input.event : null;
+  if (!event || typeof event.category !== "string" || !event.category.trim()) return input;
+  try {
+    const category = matchCategory(event.category, categoriesOf(await allEvents(account(businessOf(input)))));
+    return { ...input, event: { ...event, category } };
+  } catch {
+    return input;
+  }
+}
+
+/** Events by uid on the club's own calendar, for what is kept here by uid alone (tickets): those Cal holds, none when it can't be read. */
+export async function eventsByUid(uids: Iterable<string>): Promise<Map<string, RawEvent>> {
+  const found = new Map<string, RawEvent>();
+  try {
+    const wanted = new Set(uids);
+    for (const e of await allEvents(account())) if (wanted.has(e.uid)) found.set(e.uid, e);
+  } catch { /* each ticket still reads by its event's uid */ }
+  return found;
+}
+
 export async function adminEvents({ db, actor }: Ctx, input: unknown): Promise<AdminEventList> {
   requireAdmin(db, actor);
   const acc = account(businessOf(input));
@@ -1075,13 +1101,14 @@ export type ChangePreview = { before: AdminCalEvent; after: EventInput; current:
  * and how many people will be emailed) before anything is written, and throws if that is no longer what the admin's
  * card said. The emails then go to the people that were counted for it.
  */
-export async function saveAdminEvent({ db, actor }: Ctx, input: unknown, agreed?: (about: ChangePreview) => void): Promise<AdminCalEvent & { notified: number }> {
+export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?: (about: ChangePreview) => void): Promise<AdminCalEvent & { notified: number }> {
   const me = requireAdmin(db, actor);
-  if (!isObject(input)) throw bad("event");
-  const acc = account(businessOf(input));
-  const uid = input.uid === undefined ? null : uidOf(input.uid);
+  if (!isObject(sent)) throw bad("event");
+  const acc = account(businessOf(sent));
+  const uid = sent.uid === undefined ? null : uidOf(sent.uid);
   // A change must say what changes: anything but an object is refused before Cal is asked or a version taken.
-  if (uid && !isObject(input.event)) throw bad("event");
+  if (uid && !isObject(sent.event)) throw bad("event");
+  const input: Record<string, unknown> = await knownCategory(sent);
   const before = uid ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }) : null;
   const stored = before ? toAdminEvent(db, acc.name)(before) : null;
   const keptBefore = uid ? eventPlaces(db).get(uid) : undefined;
@@ -1231,14 +1258,15 @@ async function created(db: DB, acc: Account, body: { title: string; startTime: s
   }
 }
 
-export type CancelPreview = { event: AdminCalEvent; emailed: number; past: boolean };
+/** `refunds`: the tickets paid online that the cancel refunds. */
+export type CancelPreview = { event: AdminCalEvent; emailed: number; past: boolean; refunds: TicketRefunds };
 
 /**
  * Cancels an event, emails everyone on it (with the admin's note, if any) and clears its waitlist. `agreed` is Eve's
  * Confirm: it is shown what is about to happen (the event and how many people will be emailed) before anything is
  * written, and throws if that is no longer what the admin's card said.
  */
-export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agreed?: (about: CancelPreview) => void): Promise<{ notified: number }> {
+export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agreed?: (about: CancelPreview) => void): Promise<{ notified: number; refunded?: TicketRefunds }> {
   const me = requireAdmin(db, actor);
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const note = cleanNote(isObject(input) ? input.note : undefined);
@@ -1246,13 +1274,13 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   // Who to tell is read first: a cancel that couldn't tell anyone is refused, never sent to nobody (audit A-06).
   const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody;
-  agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event) });
+  agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) });
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} });
   invalidate(acc);
   // The waitlist goes with the cancel, and the mails to everyone on it are stored in the same transaction, in place of
   // any move mail not yet sent (a move's details must never follow its cancel). The cancel's own mails carry no topic,
   // so neither a repeat cancel nor a guest's Can't go takes them back.
-  const { notified, sessions } = tx(db, () => {
+  const { notified, sessions, queued } = tx(db, () => {
     db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
     db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
     retireEmails(db, moveTopic(uid));
@@ -1260,16 +1288,16 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     stopEventRuns(db, uid);
     // Tickets sold online (SYE-79): every paid one is refunded in full, and her cancel mail says so; one paid but not
     // yet on Cal's list (or on a past event) is told too, since no other mail tells her of that refund.
-    const { told: refunds, sessions } = refundEventTickets(db, uid, me.id, Date.now());
+    const { told: refunds, sessions, queued } = refundEventTickets(db, uid, me.id, Date.now());
     const told = new Set(people.map((p) => p.email.trim().toLowerCase()));
     const holders = [...refunds].filter(([email]) => !told.has(email)).map(([email, t]) => ({ name: t.name, email }));
     const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(event, p, note, refunds.get(p.email.trim().toLowerCase())?.cents)), undefined, eventPage(acc, uid));
     logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: mails > 0 && !!note } });
-    return { notified: mails, sessions };
+    return { notified: mails, sessions, queued };
   });
   // Its open ticket pages are closed at Stripe after the cancel is stored; one still paid is refunded at once.
   await expireTicketCheckouts(sessions);
-  return { notified };
+  return { notified, ...(queued.tickets ? { refunded: queued } : {}) };
 }
 
 /** What a change to an event would do, for Eve's confirm card: saveAdminEvent's own reading of it, with nothing written. */
@@ -1281,7 +1309,7 @@ export async function changePreview({ db, actor }: Ctx, input: unknown): Promise
   await landing.get(landingKey(acc, uid));
   const raw = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   const before = toAdminEvent(db, acc.name)(raw);
-  const after = checked(checkEvent(laidOver(before, input.event)));
+  const after = checked(checkEvent(laidOver(before, (await knownCategory(input)).event as Record<string, unknown>)));
   if (after.visibility === "members" && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
   const emailed = moves(raw, after, eventPlaces(db).get(uid)) && after.visibility !== "draft" ? toldOfChange(db, (await peopleOn(db, acc, uid)).people).length : 0;
   return { before, after, current: eventVersion(db, uid) === input.version, emailed };
@@ -1294,7 +1322,7 @@ export async function cancelPreview({ db, actor }: Ctx, input: unknown): Promise
   const acc = account(businessOf(input));
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleOn(db, acc, uid) : nobody;
-  return { event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event) };
+  return { event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) };
 }
 
 export async function adminRsvps({ db, actor }: Ctx, input: unknown): Promise<OwnerRsvp[]> {
@@ -1470,7 +1498,7 @@ export async function adminBookings({ db, actor }: Ctx, input: unknown): Promise
   requireAdmin(db, actor);
   const acc = account(businessOf(input));
   const status = isObject(input) && BOOKING_FILTERS.includes(input.status as BookingStatusFilter) ? (input.status as BookingStatusFilter) : "upcoming";
-  const take = 25;
+  const take = clamp(isObject(input) ? input.take : 25, 25, PAGE) || 25;
   const skip = clamp(isObject(input) ? input.skip : 0, 0, 100_000);
   const res = await raw(acc, "bookings", { query: { status, take, skip } });
   const rows = (res.data ?? []) as RawBooking[];

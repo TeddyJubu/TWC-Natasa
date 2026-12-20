@@ -10,7 +10,8 @@ import { REFUND_DAYS } from "@/features/billing/plans";
 import { LIVE } from "@/features/billing/sync.server";
 import { card, day, memberLabel, memberRow, type CardRow } from "../cards.server";
 import { write, type EveOperation, type Outcome } from "../define.server";
-import { confirmed, handBackFacts, planName, standingOf, tierName } from "./people.server";
+import { planName, tierAfterEnd, tierName } from "../decision-facts.server";
+import { confirmed, handBackFacts, standingOf } from "./people.server";
 
 /** billing-actions.server.ts's paymentsOn, read the same way. */
 function paymentsOn() {
@@ -27,10 +28,6 @@ function liveSubscription(db: DB, id: string): Live & { sub: string } {
 const dollars = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 const queued = (db: DB, key: string) => !!db.prepare("select 1 from billing_jobs where idempotency_key = ?").get(key);
 const STRIPE_RECEIPT = "This site emails her nothing about it; Stripe may email her a receipt, as the club’s Stripe settings say.";
-/** Her tier once her subscription has ended: a guest when it follows her payment; an admin's tier stays. */
-const tierAfterEnd = (s: { tier: string; tier_source: string }, when: string): CardRow => ({
-  label: "Tier", before: tierName(s.tier), after: s.tier_source === "payment" ? `Guest, ${when}` : `${tierName(s.tier)} (set by an admin, so it stays)`,
-});
 const standingOutcome = (text: string): Outcome => ({ text, ok: true });
 
 export const PAYMENT_OPS: Record<string, EveOperation> = {
