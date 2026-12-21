@@ -20,10 +20,10 @@ import { badgesOf } from "@/features/directory/lexicon-text";
 import { memberBadgesQuery } from "@/features/badges/queries";
 import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
-import { profileQuery, proofNeeded, viewerQuery } from "@/features/members/queries";
+import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { lockedWording, tierHas } from "@/features/membership/plans";
-import { AdminProofSlot, Locked } from "@/features/account/shared";
+import { Locked } from "@/features/account/shared";
 import { Button, Empty, Flag, Loading, LoadError, Notice, Skeleton, TextLink } from "@/ui";
 
 export function MemberDirectory({ user }: { user: { id: string; name: string; email: string } }) {
@@ -33,7 +33,6 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
   // 2026-12-01): anyone else signed in (pending, declined) gets a notice and no card from any source.
   const locked = viewer.data?.locked?.directory;
   const member = (viewer.data?.member === true || viewer.data?.admin === true) && !locked;
-  const proof = proofNeeded(viewer.data);
   // Whom the server sends her: every constellation's members, or her own constellation's (`home`, when she has one).
   const citywide = viewer.data?.admin === true || viewer.data?.business === true;
   const home = viewer.data?.constellation;
@@ -83,7 +82,7 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
 
           <section className="air-sec">
             {outsider && (
-              proof ? <AdminProofSlot state={proof} /> : locked ? (
+              locked ? (
                 <Notice icon="lock" className="mb-8 text-sm"><p><LockedWording text={locked} /></p></Notice>
               ) : (
                 // Before she is welcomed in: the one locked slot, with /join only when she has no application (UX audit LCK-01).

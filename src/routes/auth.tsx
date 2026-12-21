@@ -7,7 +7,6 @@ import { emitAuthEvent } from "@/app/auth-events";
 import { AuthFrame, authCard, authEyebrow, authForm, authH } from "@/app/auth-ui";
 import { prefillEmail, readHandoffEmail, readHandoffName } from "@/features/applications/handoff";
 import { googleOn } from "@/app/google-sign-in";
-import { SecondFactorStep } from "@/features/auth/SecondFactor";
 import { signInNext } from "@/app/same-site-path";
 import { Button, Field, FormAlert, Input, Notice, PasswordField, TextButton, TextLink } from "@/ui";
 import { previewOn } from "@/app/site-preview";
@@ -15,12 +14,11 @@ import { viewerQuery } from "@/features/members/queries";
 
 type Mode = "signin" | "signup" | "forgot";
 const MODES: readonly string[] = ["signin", "signup", "forgot"];
-/** The tab's title for each form, and for the two-step code (PUB-3): the URL's mode on the server, the page's own after. */
-const TITLES: Record<Mode | "code", string> = {
+/** The tab's title for each form (PUB-3): the URL's mode on the server, the page's own after. */
+const TITLES: Record<Mode, string> = {
   signin: "Member Sign In — The Women’s Collective",
   signup: "Create Account — The Women’s Collective",
   forgot: "Reset Password — The Women’s Collective",
-  code: "Enter Your Code — The Women’s Collective",
 };
 
 export const Route = createFileRoute("/auth")({
@@ -112,8 +110,8 @@ function AuthPage() {
   // In place of /auth, so Back never reopens it (whose check would send her on again). While the PIN is on, a `next`
   // loads from the server: /auth needs no PIN, and the gate must see the page she goes on to (a page drawn in the browser
   // would skip it). Once SITE_PIN is unset it is drawn in the browser like any link.
-  // With no `next`, an admin whose session opens the admin pages goes to /admin, everyone else to /account (owner's
-  // decision, 2026-12-15); a viewer that can't be read counts as no, and /account is where the second factor is set up.
+  // With no `next`, an admin goes to /admin, everyone else to /account (owner's decision, 2026-12-15; an admin signs in
+  // as a member does, 2026-12-21); a viewer that can't be read counts as no.
   const queryClient = useQueryClient();
   const goOn = React.useCallback(async () => {
     if (search.next) return navigate({ href: search.next, replace: true, reloadDocument: previewOn() });
@@ -122,8 +120,6 @@ function AuthPage() {
   }, [navigate, queryClient, search.next]);
   const [mode, setModeState] = React.useState<Mode>(search.mode ?? "signin");
   const [busy, setBusy] = React.useState(false);
-  // Her password was right and two-step sign-in is on: the code comes next (audit A-23).
-  const [secondStep, setSecondStep] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<{ title: string; text: string } | null>(
     search.reset === "done" && (search.mode ?? "signin") === "signin" ? { title: "Password changed", text: PASSWORD_CHANGED } : null,
@@ -166,8 +162,8 @@ function AuthPage() {
     input.focus();
   }, [checks, fieldErrors]);
   React.useEffect(() => {
-    document.title = TITLES[secondStep ? "code" : mode];
-  }, [mode, secondStep]);
+    document.title = TITLES[mode];
+  }, [mode]);
   const setMode = (next: Mode) => {
     setModeState(next);
     setFieldErrors({});
@@ -217,13 +213,11 @@ function AuthPage() {
     }
     setBusy(true); setError(null); setNotice(null);
     if (mode === "signin") {
-      const { data, error } = await authCall((auth) => auth.signIn.email({ email, password }));
+      const { error } = await authCall((auth) => auth.signIn.email({ email, password }));
       if (unreachable(error)) fail(UNREACHABLE_TEXT);
       else if (error?.code === "EMAIL_NOT_VERIFIED") fail(NOT_CONFIRMED);
       else if (error?.status === 429) fail(error.code === "TOO_MANY_ATTEMPTS" ? TOO_MANY_TRIES : RATE_LIMITED);
       else if (error) fail(SIGN_IN_FAILED);
-      // Two-step sign-in is on: no session yet, until the code (audit A-23).
-      else if ((data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) setSecondStep(true);
       else {
         emitAuthEvent("SIGNED_IN");
         void goOn();
@@ -279,21 +273,6 @@ function AuthPage() {
       </Field>
     );
   };
-
-  if (secondStep) {
-    return (
-      <AuthFrame>
-        <div className={authCard}>
-          <p className={authEyebrow}>two-step sign-in</p>
-          <h1 className={authH}>Enter your code</h1>
-          <SecondFactorStep
-            onSignedIn={() => { emitAuthEvent("SIGNED_IN"); void goOn(); }}
-            onRestart={() => { setSecondStep(false); setError(null); }}
-          />
-        </div>
-      </AuthFrame>
-    );
-  }
 
   return (
     <AuthFrame>

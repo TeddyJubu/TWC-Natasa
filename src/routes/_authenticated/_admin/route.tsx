@@ -21,8 +21,8 @@ export const Route = createFileRoute("/_authenticated/_admin")({
   // While the admin check runs: the ground and the loading line the server drew (MemberFrame on an /admin address).
   pendingComponent: MemberFrame,
   beforeLoad: async ({ context }) => {
-    // An admin whose session hasn't passed her second factor lands on its row in Account settings (audit A-23).
-    if (!(await isAdmin(context.queryClient))) throw redirect({ to: "/account", hash: "settings" });
+    // Anyone else lands on her own account: an admin is a role, with no step of its own to take first.
+    if (!(await isAdmin(context.queryClient))) throw redirect({ to: "/account" });
   },
   component: () => <><Outlet /><EveLauncher /></>,
 });

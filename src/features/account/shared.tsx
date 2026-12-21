@@ -15,18 +15,6 @@ export function DeclinedSlot() {
 export const ApplyLink = () => <TextLink look="tool" to="/join">Haven’t applied yet? Start your application</TextLink>;
 
 /**
- * What an admin with no membership reads where members' things would be while her session hasn't passed two-step sign-in
- * (`viewer.secondFactor`): she has nothing to apply for, only a step to take, in Account settings. Proven, she reads the page.
- */
-export function AdminProofSlot({ state }: { state: "set-up" | "sign-in-again" }) {
-  return (
-    <Empty icon="shield-check" title="One step before this opens" action={<TextLink look="tool" to="/account" hash="settings">Go to Account settings</TextLink>}>
-      {state === "set-up" ? "Your admin account opens members’ pages once two-step sign-in is on." : "Your admin account opens members’ pages after a sign-in with your password and the code we email you."}
-    </Empty>
-  );
-}
-
-/**
  * A part that waits on approval (DESIGN.md "Locked features"): its own line, "{Feature} unlocks once you’re welcomed
  * in." (`welcomedInWording`, or `lockedWording("none", …)` where the feature has one), then a fact as its own line when
  * there is one. The /join link shows only to someone who hasn't applied; a pending applicant already has, and a

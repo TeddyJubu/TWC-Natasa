@@ -46,12 +46,12 @@ beforeEach(() => {
   }
   db.prepare("insert into user_roles (user_id, role) values (?, 'admin'), (?, 'admin')").run(ADMIN, OTHER_ADMIN);
   db.prepare("update profiles set full_name = 'Rosa Member', status = 'approved' where id = ?").run(MEMBER);
-  // Each of them talking to Eve from a session made with her second factor, as the app's /api/eve grants it.
+  // Each of them talking to Eve from their own session, as the app's /api/eve grants it.
   resetEveGrants();
   resetWriteLimits();
   vi.stubEnv("EVE_ADMIN_WRITES", "on");
   for (const id of [ADMIN, OTHER_ADMIN, MEMBER]) {
-    db.prepare("insert into session (id, expiresAt, token, createdAt, updatedAt, userId, secondFactor) values (?, '2099-01-01T00:00:00.000Z', ?, ?, ?, ?, 1)").run(`s-${id}`, `t-${id}`, now, now, id);
+    db.prepare("insert into session (id, expiresAt, token, createdAt, updatedAt, userId) values (?, '2099-01-01T00:00:00.000Z', ?, ?, ?, ?)").run(`s-${id}`, `t-${id}`, now, now, id);
     grantEve(id, `s-${id}`);
   }
 });

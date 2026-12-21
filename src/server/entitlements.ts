@@ -13,7 +13,7 @@ import type { Tier } from "@/features/lexicon/prompts";
 
 type Standing = { kind: "admin" } | { kind: "member"; tier: Tier; benefits: Benefits } | { kind: "none" };
 
-/** Her standing: an admin (her session proven, guard.ts), an approved member with her stored tier, or none. */
+/** Her standing: an admin (the role, guard.ts), an approved member with her stored tier, or none. */
 export function standingOf(db: DB, actor: Actor): Standing {
   if (!actor) return { kind: "none" };
   if (isAdmin(db, actor)) return { kind: "admin" };

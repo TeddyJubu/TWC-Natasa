@@ -57,7 +57,7 @@ export function uploadedCoverPath(url: string | null | undefined): string | unde
   return file && existsSync(file) ? `/media/event-covers/${basename(file)}` : undefined;
 }
 
-/** Serves that path to a proven admin alone: everyone else sees a cover only through its event (serveCover). */
+/** Serves that path to an admin alone: everyone else sees a cover only through its event (serveCover). */
 export function serveUploadedCover(db: DB, actor: Actor, pathname: string): Response {
   const name = isAdmin(db, actor) ? UPLOADED.exec(pathname)?.[1] : undefined;
   const file = name && join(uploadsDir(), name);

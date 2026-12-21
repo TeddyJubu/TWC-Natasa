@@ -4,7 +4,7 @@
 // "has" one when the catalogue or an area module (ops/*.server.ts) imports it from its own module and uses it, and
 // a download is Eve's through offer_download, which names the page's function the admin's browser fetches it from
 // (FETCHED_FROM). Then every write's card is compared with the fields its page sends (page-fields.ts), and every operation is run as a
-// member and as an admin whose session isn't proven, and each must be refused (403).
+// member and as an account that holds no admin role, and each must be refused (403).
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -177,11 +177,9 @@ describe("every Eve operation checks the admin first", () => {
     }
   };
 
-  it.each(Object.keys(EVE_OPERATIONS))("%s refuses a member and an admin whose session isn't proven", async (name) => {
+  it.each(Object.keys(EVE_OPERATIONS))("%s refuses a member", async (name) => {
     const db = setup();
     expect(await refusal({ db, actor: { id: MEMBER, email: "m@x.test" } }, name)).toBe("403");
-    expect(await refusal({ db, actor: { id: ADMIN, email: "a@x.test", unprovenAdmin: "expired" } }, name)).toBe("403");
-    expect(await refusal({ db, actor: { id: ADMIN, email: "a@x.test", unprovenAdmin: "second-factor" } }, name)).toBe("403");
     vi.unstubAllEnvs();
   });
 });

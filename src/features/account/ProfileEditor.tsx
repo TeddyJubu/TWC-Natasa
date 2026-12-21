@@ -8,7 +8,7 @@ import { Chapter, Icon, QueryGate, RuledHeading, Section } from "@/ui";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { ownHash } from "@/app/layout/shell-nav";
 import type { Neighborhood } from "@/features/neighborhoods/queries";
-import { viewerQuery, type Profile } from "@/features/members/queries";
+import type { Profile } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
 import { useSaveProfile, type ProfilePatch } from "@/features/members/mutations";
 import { AccountHeader, PORTRAIT_ID } from "./AccountHeader";
@@ -17,7 +17,7 @@ import { ProfileStar } from "./ProfileStar";
 import { PointPanel, type Given } from "./PointPanel";
 import { WeekStrip } from "./WeekStrip";
 import { POINT_ORDER, coverOf, firstOpenPoint, progressOf, type CoverPart, type PointProgress } from "./star-points";
-import { AccountSettings, AdminProofNotice } from "./AccountSettings";
+import { AccountSettings } from "./AccountSettings";
 import { MembershipBilling } from "./AdminSections";
 import { DirectoryCard, MembershipCard, WordsCard } from "./ProfileCards";
 import { GatheringsList } from "./GatheringsList";
@@ -49,7 +49,7 @@ export function ProfileEditor({ userId, email, profile, avatar, logoUrl, coverUr
   userId: string; email?: string; profile: Profile; avatar?: string; logoUrl?: string; coverUrl?: string; hoodList: Neighborhood[]; applied: boolean; appliedAt?: string; waitingPhoto?: string;
   /**
    * Drawn on an admin's one page (/admin, under the club), not as a page of its own: no `<main>`, her name a heading of
-   * that page. `adminRole`: the account holds the role, its session proven or not. Both only choose what is drawn.
+   * that page. `adminRole`: the account holds the admin role. Both only choose what is drawn.
    */
   home?: boolean; adminRole: boolean; billing?: { payLink: string | null };
   /** Her Business messages are drawn. */
@@ -57,7 +57,6 @@ export function ProfileEditor({ userId, email, profile, avatar, logoUrl, coverUr
   children: React.ReactNode;
 }) {
   const save = useSaveProfile(userId);
-  const secondFactor = useQuery(viewerQuery).data?.secondFactor;
   const [draft, setDraft] = React.useState<ProfilePatch>({});
   const [editing, setEditing] = React.useState<Partial<Record<CardKey, boolean>>>({});
   const [focus, setFocus] = React.useState<string | null>(null);
@@ -178,8 +177,6 @@ export function ProfileEditor({ userId, email, profile, avatar, logoUrl, coverUr
   const body = (
     <>
       {children}
-      {/* A member who runs the club reads it under This week, with what else waits on her today. */}
-      {adminOnly && (secondFactor === "set-up" || secondFactor === "sign-in-again") && <AdminProofNotice state={secondFactor} className="max-w-3xl" />}
       <PhotoQuestion userId={userId} path={waitingPhoto} />
       {adminOnly ? (
         // No membership, so no star, lexicon or market: nobody could open them. Only who she is on what she posts.

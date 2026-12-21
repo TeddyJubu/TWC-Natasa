@@ -61,7 +61,7 @@ const seed: [unknown[], unknown][] = [
   [["booking", "u1"], null],
   [["intros", "u1", "Astoria"], []],
 ];
-/** /account is a member's page: past two-step sign-in an admin's is /admin, and /account only sends her there (account-route.test.tsx). */
+/** /account is a member's page: an admin's is /admin, and /account only sends her there (account-route.test.tsx). */
 const seedFor = (path: string): typeof seed => path === "/account" ? [...seed, [["viewer"], { signedIn: true, member: true, admin: false }]] : seed;
 
 const live = {

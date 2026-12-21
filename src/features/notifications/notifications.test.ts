@@ -328,20 +328,18 @@ describe("the bell", () => {
     expect(bellRows(ANA).map((r) => r.link)).toEqual(["/account#events", "/account#events", "/account#events", "/events/supper"]);
   });
 
-  it("shows an admin's alerts only while her second factor is proven; her own notices always, and the count follows", () => {
+  it("shows an admin's alerts to an admin only: with the role gone she keeps her own notices, and the count follows", () => {
     notifyAdmins(db, alert("admin.application"), 1_000);
     notify(db, mail("message.lead", ADA, ADA), 2_000);
     expect(bellView(as(ADA))).toMatchObject({ unread: 2, items: [{ link: "/account#leads" }, { link: "/admin/applications" }] });
-    for (const unprovenAdmin of ["second-factor", "expired"] as const) {
-      const v = bellView({ db, actor: { id: ADA, email: `${ADA}@x.test`, unprovenAdmin } });
-      expect(v, unprovenAdmin).toMatchObject({ unread: 1, items: [{ link: "/account#leads" }] });
-      expect(v.items).toHaveLength(1);
-      const unproven = { db, actor: { id: ADA, email: `${ADA}@x.test`, unprovenAdmin } };
-      markBellRead(unproven, { all: true }, 3_000);
-      markBellRead(unproven, { ids: (db.prepare("select id from notifications where user_id = ?").all(ADA) as { id: number }[]).map((r) => r.id) }, 3_000);
-      expect(bellView(as(ADA)).items.map((i) => [i.link, i.read]), unproven + "").toEqual([["/account#leads", true], ["/admin/applications", false]]);
-      run("update notifications set read_at = null where user_id = ?", ADA);
-    }
+    run("delete from user_roles where user_id = ? and role = 'admin'", ADA);
+    const v = bellView(as(ADA));
+    expect(v).toMatchObject({ unread: 1, items: [{ link: "/account#leads" }] });
+    expect(v.items).toHaveLength(1);
+    markBellRead(as(ADA), { all: true }, 3_000);
+    markBellRead(as(ADA), { ids: (db.prepare("select id from notifications where user_id = ?").all(ADA) as { id: number }[]).map((r) => r.id) }, 3_000);
+    run("insert into user_roles (user_id, role) values (?, 'admin')", ADA);
+    expect(bellView(as(ADA)).items.map((i) => [i.link, i.read])).toEqual([["/account#leads", true], ["/admin/applications", false]]);
   });
 
   it("rings every admin, with or without a club inbox, unless she turned that group's bell off; money always without an inbox", () => {

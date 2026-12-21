@@ -1,53 +1,33 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAccountAuth } from "./account-auth";
-import { Button, Chapter, DoneNote, Field, FormAlert, Icon, Notice, PasswordField, TextAnchor, TextLink } from "@/ui";
+import { Button, Chapter, DoneNote, Field, FormAlert, Icon, PasswordField, TextLink } from "@/ui";
 import { DeleteAccount } from "./DeleteAccount";
-import { useSignOut } from "@/app/layout/sign-out";
-import { TwoStepSettings } from "@/features/auth/SecondFactor";
 import { SignInStep } from "@/features/auth/SignInStep";
 import { viewerQuery } from "@/features/members/queries";
 
 /**
- * Why admin pages sent an admin here (ADM-2): they need two-step sign-in, or a fresh one. /account says it once, at its
- * top for an admin with no membership (a member reads it under This week), and leads to the steps, which are the third step of Account settings.
- */
-export function AdminProofNotice({ state, className }: { state: "set-up" | "sign-in-again"; className?: string }) {
-  return (
-    <Notice icon="shield-check" className={className} action={<TextAnchor look="tool" href="#settings">Go to Account settings</TextAnchor>}>
-      {state === "set-up" ? "Admin pages need two-step sign-in. Set it up below." : "Admin pages need a sign-in with your password and the code we email you. Sign in again below."}
-    </Notice>
-  );
-}
-
-/**
  * Account settings, at the page's end: the steps she signs in with, then what we email her and "Delete my account". The
  * address is the one she signs in with (changing it goes through the club: an address links her applications, RSVPs and
- * newsletter, so there is no self-serve change). An account with the admin role has a third step, two-step sign-in, which
- * the admin pages need (audit A-23). A declined account sees this too: it is about her account, not her membership.
+ * newsletter, so there is no self-serve change). An admin signs in exactly as a member does: no step of her own, so her
+ * password is also what opens the admin pages, and the page says so (owner's decision, 2026-12-21). A declined account
+ * sees this too: it is about her account, not her membership.
  */
 export function AccountSettings({ email }: { email?: string }) {
-  const secondFactor = useQuery(viewerQuery).data?.secondFactor;
-  const { signOut, error: signOutError } = useSignOut();
-  const steps = secondFactor ? 3 : 2;
-  const set = secondFactor && secondFactor !== "on" ? 2 : steps;
+  const admin = useQuery(viewerQuery).data?.admin === true;
   return (
     <Chapter
       id="settings" label="Account settings" eyebrow="Account settings" title="How you sign in"
-      lede={!secondFactor ? "Your email and your password, each time. Keep the password to yourself." : `Every sign-in goes email, password, then a code.${set < steps ? " Your last step is still open." : ""}`}
+      lede={admin ? "Your email and your password, each time. Your password also opens the admin pages, so keep it to yourself." : "Your email and your password, each time. Keep the password to yourself."}
     >
       <div className="me-signin">
-        <p className="me-signin__head"><span className="ui-eyebrow">Your sign-in · {set} of {steps} steps set</span><span aria-hidden>{Array.from({ length: steps }, (_, i) => <i key={i} data-on={i < set || undefined} />)}</span></p>
-        <ol className="me-steps" data-steps={steps}>
-          <SignInStep n={1} name="Email" state="set" title={email ?? "Your address"}>
-            <p>Where we send codes and notices.</p>
+        <p className="me-signin__head"><span className="ui-eyebrow">Your sign-in · 2 of 2 steps set</span><span aria-hidden><i data-on /><i data-on /></span></p>
+        <ol className="me-steps">
+          <SignInStep n={1} name="Email" title={email ?? "Your address"}>
+            <p>Where we send notices and confirmations.</p>
             <TextLink look="tool" to="/contact">Need to change it? Contact us</TextLink>
           </SignInStep>
-          <ChangePassword last={!secondFactor} />
-          {secondFactor && <TwoStepSettings state={secondFactor} email={email} onSignOut={() => void signOut()} signOutError={signOutError} />}
-          {secondFactor && (secondFactor === "on"
-            ? <SignInStep name="Admin pages" state="set" title="Open" last><p>They stay open for 12 hours after a sign-in.</p></SignInStep>
-            : <SignInStep name="Admin pages" state="locked" title="Locked" last><p>Admin pages need two-step sign-in. They open once step 3 is {secondFactor === "set-up" ? "set" : "done"}.</p></SignInStep>)}
+          <ChangePassword />
         </ol>
       </div>
       <div className="me-bands">
@@ -76,7 +56,7 @@ const GENERIC = "We couldn’t change your password right now. Please try again 
  * "Change password": her current password and a new one (Better Auth's changePassword, which checks the current one
  * and signs her other devices out). A Google-only account has no password, so it says so instead.
  */
-function ChangePassword({ last }: { last: boolean }) {
+function ChangePassword() {
   const getAuthClient = useAccountAuth();
   // Until listAccounts answers, assume a password account: the button is harmless, the server refuses otherwise.
   const [hasPassword, setHasPassword] = React.useState(true);
@@ -102,7 +82,7 @@ function ChangePassword({ last }: { last: boolean }) {
   }, [open]);
 
   if (!hasPassword) {
-    return <SignInStep n={2} name="Password" state="set" title="Through Google" last={last}><p>You sign in with Google, so there’s no password to change here.</p></SignInStep>;
+    return <SignInStep n={2} name="Password" title="Through Google" last><p>You sign in with Google, so there’s no password to change here.</p></SignInStep>;
   }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -129,7 +109,7 @@ function ChangePassword({ last }: { last: boolean }) {
   }
 
   return (
-    <SignInStep n={2} name="Password" state="set" title={open ? "Change your password" : "Password set"} last={last}>
+    <SignInStep n={2} name="Password" title={open ? "Change your password" : "Password set"} last>
       {open ? (
         <PasswordForm first={first} busy={busy} error={error} onSubmit={submit} onCancel={() => { setOpen(false); setError(null); }} />
       ) : (

@@ -10,7 +10,7 @@ import { eventsQuery, plansQuery, type EventRow } from "@/features/events/querie
 import { ownGuestbookQuery } from "@/features/guestbook/queries";
 import type { OwnLexicon } from "@/features/lexicon/prompts";
 import { ownMarketQuery } from "@/features/market/queries";
-import { introsQuery, proofNeeded, viewerQuery, type Profile } from "@/features/members/queries";
+import { introsQuery, type Profile } from "@/features/members/queries";
 import { POINT_LABEL, coverOf, firstOpenPoint, progressOf } from "./star-points";
 import { dayOf, name, weekOf, weekRange } from "./week";
 
@@ -76,21 +76,18 @@ export function WeekStrip({ userId, profile, avatar, lexicon, now = new Date() }
   );
 }
 
-/** The one thing worth doing today: her sign-in if an admin page waits on it, a note waiting for her, or her star. Nothing left, nothing shown. */
+/** The one thing worth doing today: a note waiting for her, or her star. Nothing left, nothing shown. */
 function ToDo({ userId, profile, avatar, lexicon }: { userId: string; profile: Profile; avatar?: string; lexicon?: OwnLexicon }) {
-  const proof = proofNeeded(useQuery(viewerQuery).data);
   const waiting = useQuery(ownGuestbookQuery(userId)).data?.pending.length ?? 0;
   const point = lexicon && !lexicon.star.full ? firstOpenPoint(lexicon.star) : undefined;
   const left = point && lexicon ? progressOf(point, lexicon, coverOf(profile, avatar)) : undefined;
-  const todo = proof === "set-up" ? { text: "Set up two-step sign-in for admin pages.", act: "Set up", href: "#settings" }
-    : proof ? { text: "Sign in again to open the admin pages.", act: "Sign in again", href: "#settings" }
-    : waiting ? { text: `Read ${waiting === 1 ? "a note" : `${waiting} notes`} waiting in your guestbook.`, act: "Read", href: "#guestbook" }
+  const todo = waiting ? { text: `Read ${waiting === 1 ? "a note" : `${waiting} notes`} waiting in your guestbook.`, act: "Read", href: "#guestbook" }
     : point && left ? { text: `${left.of - left.done === 1 ? "One answer lights" : "Answer a question and light"} ${POINT_LABEL[point]}.`, act: "Answer", href: "#profile-star" }
     : null;
   if (!todo) return null;
   return (
-    <div className="me-todo" data-urgent={!!proof || undefined}>
-      <p className="me-mono"><Icon name={proof ? "shield-check" : "star"} />To do</p>
+    <div className="me-todo">
+      <p className="me-mono"><Icon name="star" />To do</p>
       <p>{todo.text}</p>
       <TextAnchor look="tool" href={todo.href}>{todo.act} →<span className="sr-only"> {todo.text}</span></TextAnchor>
     </div>

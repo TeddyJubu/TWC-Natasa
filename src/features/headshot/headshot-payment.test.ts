@@ -66,7 +66,7 @@ async function paid(id = ROSA, f = ASK) {
 function admin() {
   db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('adm', 'Ada', 'ada@x.test', 1, ?, ?)`).run(AT, AT);
   db.prepare("insert into user_roles (user_id, role) values ('adm', 'admin')").run();
-  return { db, actor: { id: "adm", email: "ada@x.test", secondFactor: true } } as unknown as Ctx;
+  return { db, actor: { id: "adm", email: "ada@x.test" } } as Ctx;
 }
 const paymentOf = (id = ROSA) => booking(id)?.payment_id ?? "";
 const bookingId = (id = ROSA) => (db.prepare("select id from headshot_bookings where user_id = ?").get(id) as { id: string }).id;

@@ -100,7 +100,7 @@ describe("Activity's sentences", () => {
     expect(say("billing.trial-ended", { early: false, back: "payment", kept: "nonprofit" })).toBe("ended Rosa Diaz’s Business trial month; her tier stays Nonprofit, as an admin set it meanwhile");
   });
 
-  it("says each removal, the weekly question, billing and the second-factor reset in its own words", () => {
+  it("says each removal, the weekly question, billing and the old second-factor reset (rows it left) in its own words", () => {
     expect(say("application.removed", { status: "approved" }, ["application", "a1"])).toBe("removed an approved application for good");
     expect(say("application.removed", { status: "declined" }, ["application", "a1"])).toBe("removed a declined application for good");
     expect(say("application.removed", { status: "pending" }, ["application", "a1"])).toBe("removed a pending application for good");

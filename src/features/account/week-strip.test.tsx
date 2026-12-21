@@ -34,10 +34,10 @@ const ev = (id: string, starts_at: string, more: Partial<EventRow> = {}): EventR
   ({ id, slug: id, full: false, title: `Event ${id}`, description: "", location: "The Hall, 1 Main St", mode: null, neighborhood: "Astoria", starts_at, kind: "gathering", ...more });
 const book = (pending: number) => ({ visibility: "members", open: true, pending: Array.from({ length: pending }, (_, i) => ({ id: i })), approved: [], declined: [] });
 
-function week(events: EventRow[], { going = [], pending = 0, full, proof, now = "2026-12-19T03:00:00Z" }: { going?: string[]; pending?: number; full?: boolean; proof?: string; now?: string } = {}) {
+function week(events: EventRow[], { going = [], pending = 0, full, now = "2026-12-19T03:00:00Z" }: { going?: string[]; pending?: number; full?: boolean; now?: string } = {}) {
   return renderWithQueries(<WeekStrip userId="u1" profile={profile} lexicon={lexicon(full)} now={new Date(now)} />, [
     [["events"], events], [["rsvps", "u1", "plans"], going.map((eventId) => ({ eventId, status: "GOING", waitlisted: false }))],
-    [["viewer"], { signedIn: true, member: true, admin: false, ...(proof && { secondFactor: proof }) }],
+    [["viewer"], { signedIn: true, member: true, admin: false }],
     [["guestbook", "own", "u1"], book(pending)], [["market", "own", "u1"], { items: [{}, {}], visibility: "members", limit: 6, offers: false }],
     [["intros", "u1", "Astoria"], [{ id: "a", neighborhood: "Astoria" }, { id: "b", neighborhood: "Sunnyside" }]],
   ]);
@@ -65,10 +65,7 @@ describe("This week", () => {
     expect(document.querySelector(".me-after")).toBeNull();
   });
 
-  it("gives today the one thing worth doing: her sign-in, then a note, then her star, then nothing", () => {
-    week([], { proof: "set-up", pending: 1 });
-    expect(todo()).toBe("Set up two-step sign-in for admin pages.");
-    cleanup();
+  it("gives today the one thing worth doing: a note, then her star, then nothing", () => {
     week([], { pending: 2 });
     expect(todo()).toBe("Read 2 notes waiting in your guestbook.");
     cleanup();

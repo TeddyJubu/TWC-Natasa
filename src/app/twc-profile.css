@@ -190,8 +190,6 @@ button.me-seen { gap: 6px; padding-right: 9px; }
 .me-todo { display: grid; justify-items: start; gap: 6px; margin-top: 14px; padding: 10px; border: 1px dashed var(--color-sb-ink); border-radius: 4px; font-size: 13px; line-height: 1.35; }
 .me-todo .me-mono { display: flex; align-items: center; gap: 6px; }
 .me-todo .me-mono svg { width: 13px; height: 13px; }
-.me-todo[data-urgent] { border-color: var(--color-sb-danger); }
-.me-todo[data-urgent] .me-mono { color: var(--color-sb-danger); }
 .me-after { min-width: 0; padding: 12px; border-radius: 4px; background: var(--color-sb-cream); }
 .me-after h3 a { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--color-sb-stone-rule); font: 500 11px/1.4 var(--font-plex); letter-spacing: 0.1em; text-transform: uppercase; }
 .me-after h3 svg { width: 13px; height: 13px; }
@@ -392,10 +390,6 @@ button.me-seen { gap: 6px; padding-right: 9px; }
 .me-step__mark svg { width: 15px; height: 15px; }
 .me-step::after { content: ""; position: absolute; left: 16px; top: 44px; bottom: 10px; border-left: 2px solid var(--color-sb-ink); }
 .me-step[data-last]::after { content: none; }
-.me-step[data-state="open"] .me-step__mark { border: 2px dashed var(--color-sb-danger); background: transparent; color: var(--color-sb-danger); }
-.me-step[data-state="open"]::after { border-left-style: dashed; border-color: var(--color-sb-danger); }
-.me-step[data-state="open"] :is(h3, .me-mono) { color: var(--color-sb-danger); }
-.me-step[data-state="locked"] .me-step__mark { border: 1px solid var(--color-sb-ink); border-radius: 4px; background: var(--color-sb-cream); color: var(--color-sb-ink); }
 .me-step h3 { max-width: 100%; font: 400 28px/1.08 var(--font-serif); letter-spacing: -0.025em; overflow-wrap: anywhere; }
 .me-step > p:not(.me-mono) { font-size: 13px; line-height: 1.45; color: var(--color-sb-muted); text-wrap: pretty; }
 .me-step > p + :is(a, button) { margin-top: 12px; }
@@ -403,10 +397,8 @@ button.me-seen { gap: 6px; padding-right: 9px; }
 .me-step > form { width: 100%; display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
 @media (min-width: 1000px) {
   .me-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
-  .me-steps[data-steps="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 0.64fr); }
   .me-step, .me-step:last-child { padding: 48px 0 0; }
   .me-step::after { left: 44px; right: 0; top: 16px; bottom: auto; border-left: 0; border-top: 2px solid var(--color-sb-ink); }
-  .me-step[data-state="open"]::after { border-top-style: dashed; }
 }
 .me-bands { display: grid; gap: 16px; margin-top: 28px; }
 @media (min-width: 900px) { .me-bands { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
