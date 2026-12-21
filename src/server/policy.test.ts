@@ -42,6 +42,7 @@ import { adminFormCopy, publicFormCopy, saveFormCopy } from "@/features/form-cop
 import { TINY } from "@/test/images";
 import { introduce, introductionChoices } from "@/features/introductions/introductions.server";
 import { bookCoffee } from "@/features/coffee/coffee.server";
+import { myFollows, setFollow } from "@/features/follows/follows.server";
 import { draftFor, helperState, youBothSummary } from "@/features/lexicon-ai/lexicon-ai.server";
 import { adminHighlights, clearHighlight, pickHighlight } from "@/features/highlights/highlights.server";
 import { adminZoomHosts, askToHost, decideZoomHost, myZooms, withdrawZoom, zoomCalendar } from "@/features/zoom/zoom.server";
@@ -1162,6 +1163,30 @@ describe("book a coffee", () => {
   it("lets an approved member ask a listed member", () => {
     expect(bookCoffee(as(X), { member: cat(Y) })).toEqual({ sent: true });
     expect(get<{ n: number }>("select count(*) as n from coffee_requests where requester_id = ?", X).n).toBe(1);
+  });
+});
+
+// Following (owner's decision, 2026-12-21; migration 0086): approved members whose plan reads the directory follow a listed
+// member of their own constellation; nobody else stores a thing, and the list is read by the member who made it alone.
+describe("following", () => {
+  const [X, Y, Z] = [id("f011"), id("f012"), id("f013")];
+  beforeAll(() => {
+    for (const [who, mail, hood] of [[X, "follow-x@x.test", "Astoria"], [Y, "follow-y@x.test", "Astoria"], [Z, "follow-z@x.test", "Greenpoint"]] as const) {
+      addUser(who, mail);
+      run("update profiles set status = 'approved', directory_visible = 1, neighborhood = ?, full_name = 'Follow' where id = ?", hood, who);
+    }
+  });
+  it("refuses anon, a pending member and an admin with no membership before anything is stored", () => {
+    for (const who of [anon(), as(C), as(A)]) throwsAccess(() => setFollow(who, { member: cat(Y), on: true }));
+    throwsAccess(() => myFollows(anon()));
+    expect(get<{ n: number }>("select count(*) as n from follows").n).toBe(0);
+  });
+  it("lets an approved member follow a listed member of her constellation, and nobody else reads who", () => {
+    expect(setFollow(as(X), { member: cat(Y), on: true })).toEqual({ following: true });
+    expect(myFollows(as(X))).toEqual([cat(Y)]);
+    for (const who of [Y, Z, A]) expect(myFollows(as(who))).toEqual([]);
+    expect(() => setFollow(as(X), { member: cat(Z), on: true })).toThrow(/couldn’t find/); // another constellation's page is no page to a Member
+    expect(get<{ n: number }>("select count(*) as n from follows").n).toBe(1);
   });
 });
 

@@ -10,6 +10,7 @@ import { lexMember, lexProfile } from "@/showcase/lexicon-fixtures";
 
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/follows/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 const side = vi.hoisted(() => ({ weekly: [] as unknown[], guestbook: null as unknown, market: null as unknown, articles: [] as unknown[], badges: {} as Record<string, string[]>, read: { weekly: 0, guestbook: 0, market: 0, articles: 0, badges: 0 } }));
 vi.mock("@/features/badges/fns", async (orig) => ({ ...(await orig<object>()), memberBadgesFn: async () => { side.read.badges++; await (await import("@/test/fake-fns")).serverAnswer(); return side.badges; } }));
 vi.mock("@/features/articles/fns", async (orig) => ({ ...(await orig<object>()), memberArticlesFn: async () => { side.read.articles++; await (await import("@/test/fake-fns")).serverAnswer(); return side.articles; } }));
@@ -189,6 +190,27 @@ describe("/members/:slug page", () => {
     fake.results = [[]];
     show(page({ own: true, youBoth: null }));
     expect(screen.queryByRole("button", { name: "Book a coffee" })).toBeNull();
+  });
+
+  it("offers Follow on another member's cover when she is in the reader's constellation (2026-12-21), after Ask for an introduction, never on her own page", () => {
+    const seeded = (constellation: string, follows: number[] = []): [unknown[], unknown][] => [[["viewer"], { signedIn: true, member: true, admin: false, constellation }], [["follows"], follows]];
+    const shown = (data: LexiconProfile, seed: [unknown[], unknown][]) => {
+      vi.spyOn(Route, "useLoaderData").mockReturnValue(data as never);
+      renderWithQueries(<Page />, seed);
+      return [...(screen.getByRole("main").querySelector(".book-acts") as HTMLElement).querySelectorAll("a, button")].map((b) => b.textContent);
+    };
+    fake.results = [[]];
+    expect(lexProfile.card.constellation).toBe("wq");
+    expect(shown(page({ youBoth: [] }), seeded("wq"))).toEqual(["Ask for an introduction", `Follow ${lexProfile.card.name}`, "Book a coffee", expect.stringMatching(/Share/)]);
+    cleanup();
+    fake.results = [[]];
+    expect(shown(page({ youBoth: [] }), seeded("wq", [lexProfile.card.catalogueNumber]))[1]).toBe(`Following ${lexProfile.card.name}. Press to stop following.`);
+    cleanup();
+    fake.results = [[]];
+    expect(shown(page({ youBoth: [] }), seeded("nb"))).toEqual(["Ask for an introduction", "Book a coffee", expect.stringMatching(/Share/)]); // another constellation's posts are not hers to follow
+    cleanup();
+    fake.results = [[]];
+    expect(shown(page({ own: true, youBoth: null }), seeded("wq")).join("|")).not.toMatch(/Follow/);
   });
 
   // SYE-94: the AI parts' "You both" sentence, when the server has one; the facts' line otherwise.
