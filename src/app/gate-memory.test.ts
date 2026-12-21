@@ -45,7 +45,7 @@ describe("the gate's typecheck fits its unit's memory", () => {
       const inside = GROUPS.slice(0, i).flatMap((g) => g.args.filter((a, j) => !a.startsWith("--") && g.args[j - 1] !== "--ignore-pattern"))
         .filter((dir) => root === "." || dir.startsWith(`${root}/`));
       const covered = inside.filter((dir) => !inside.some((outer) => outer !== dir && dir.startsWith(`${outer}/`)));
-      if (ignoredBy(args).length) expect(ignoredBy(args).sort(), args.join(" ")).toEqual(covered.map((own) => (own.endsWith(".ts") ? own : `${own}/**`)).sort());
+      if (ignoredBy(args).length) expect(ignoredBy(args).sort(), args.join(" ")).toEqual(covered.map((own) => (/\.tsx?$/.test(own) ? own : `${own}/**`)).sort());
     }
     expect(GROUPS.at(-1)!.args[0]).toBe(".");
   });
