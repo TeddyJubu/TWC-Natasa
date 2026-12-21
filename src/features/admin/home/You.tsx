@@ -24,7 +24,7 @@ export function Hello({ me }: { me: Me }) {
     <div className="ahy">
       <Avatar size="lg" name={name} src={own?.avatarUrl} />
       <div className="ahy__who">
-        <p className="ahy__name">{name} <Flag>Admin</Flag></p>
+        <p className="ahy__name">{name} <Flag look="solid">Admin</Flag></p>
         <p className="ahy__line">You run the club from here. Your own profile and sign-in are at the end of this page.</p>
       </div>
       <nav aria-label="Yours" className="ahy__links">

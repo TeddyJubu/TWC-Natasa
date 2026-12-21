@@ -31,6 +31,7 @@
 .twc-cband[data-closing] { --band-dur: 560ms; }
 .twc-cband + .twc-cband { border-top: 0; }
 .twc-cband > summary { list-style: none; display: grid; grid-template-columns: 150px 1fr 230px; align-items: start; column-gap: var(--twc-space-16); padding: var(--twc-space-16) var(--twc-gut) 0; cursor: pointer; }
+.twc-cband--frozen > summary { cursor: default; }
 .twc-cband > summary::-webkit-details-marker { display: none; }
 .twc-cband > summary:focus-visible { outline: 2px solid var(--color-sb-ink); outline-offset: -4px; }
 .twc-cband__no { font-size: 20px; font-weight: 500; white-space: nowrap; }

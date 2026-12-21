@@ -1,6 +1,6 @@
 // The members' frame for /feed, /rooms, /directory, /calendar, /zoom, /account and, signed in, /membership (DESIGN.md "Member pages"): the canvas's member
 // header — the lockup on the left; Feed, Rooms, Directory, Calendar, My profile and Upgrade (Membership once she has
-// Business) on the right, then her round avatar and her flag (Member or Business, or Admin for an admin who isn't a member) opening the account menu (on a
+// Business) on the right, then her round avatar and her flags (Member or Business, and a solid Admin for any account that runs the club) opening the account menu (on a
 // phone these sit beside the lockup, over the links) — the page, the Star dictionary and the canvas footer. The admin pages keep AppShell's sidebar.
 // In the DOM the bell and her avatar come straight after the lockup, so a phone's Tab follows its two rows; CSS `order`
 // puts them after the links where the header is one row (UX audit NAV-05). MemberFrame draws the same order.
@@ -62,9 +62,14 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   const business = viewer?.business === true;
   // Her flag says only what is true: an approved member (who has a number) by her tier, an admin too (owner's request,
   // 2026-12-19; /admin is first in her menu); an admin with no membership is "Admin". Nothing otherwise.
-  const flag = catalogueNumber !== null ? (business ? "Business" : "Member") : admin ? "Admin" : null;
+  const tier = catalogueNumber !== null ? (business ? "Business" : "Member") : null;
+  const flag = tier ?? (admin ? "Admin" : null);
   // She holds the admin role (only such an account carries `secondFactor`) and has no membership: /account draws her the admin's cards.
   const adminRole = admin || adminRoleOf(viewer);
+  // What her avatar wears. An account that holds the admin role says so on every page, solid beside her tier (owner's ask,
+  // Notion: make it clear this is an admin and not a member), proven or not: the role is hers either way. Which links the
+  // row draws is `flag`'s alone, so this only words the avatar.
+  const marks = [tier, adminRole ? "Admin" : null].filter((m): m is string => m !== null);
   const adminOnly = adminRole && catalogueNumber === null && viewer?.member !== true;
   // Where the links don't all fit the row slides: it opens with the page's own link in view.
   const nav = React.useRef<HTMLElement>(null);
@@ -85,7 +90,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
         <div className="air-acts">
           <NotificationBell />
           <AccountMenu
-            page={page} admin={admin} items={accountItems({ declined, adminOnly, proven: admin, leads, billing })} active={page === "/account" ? active : null} name={name} avatar={avatar} flag={flag}
+            page={page} admin={admin} items={accountItems({ declined, adminOnly, proven: admin, leads, billing })} active={page === "/account" ? active : null} name={name} avatar={avatar} marks={marks}
             onSignOut={signOut}
           />
         </div>
@@ -159,8 +164,8 @@ const moveDown = (e: React.KeyboardEvent<HTMLElement>) => {
  * Her avatar and flag open the account menu: on hover with a mouse (once it rests there), and on click or Enter for touch
  * and keyboard. The arrow keys move along it; Escape (back to her avatar), a click outside or picking an item closes it.
  */
-function AccountMenu({ page, admin, items, active, name, avatar, flag, onSignOut }: {
-  page: AirPage; admin: boolean; items: NavItem[]; active: string | null; name: string; avatar?: string; flag: string | null; onSignOut: () => void;
+function AccountMenu({ page, admin, items, active, name, avatar, marks, onSignOut }: {
+  page: AirPage; admin: boolean; items: NavItem[]; active: string | null; name: string; avatar?: string; marks: string[]; onSignOut: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
   const close = () => setOpen(false);
@@ -168,15 +173,15 @@ function AccountMenu({ page, admin, items, active, name, avatar, flag, onSignOut
   return (
     <Popover open={open} onOpenChange={setOpen} openOnHover delay={MENU_HOVER_DELAY} closeDelay={120}>
     <div className="air-me" data-open={open || undefined}>
-      {/* Named by her name and flag (the flag's word is drawn too). The initials on her avatar repeat her name for the eye:
+      {/* Named by her name and flags (the flags' words are drawn too). The initials on her avatar repeat her name for the eye:
           aria-hidden, and drawn by CSS rather than as text, so the button shows no words that its name leaves out (WCAG
           2.5.3, UX audit NAV-07: axe counts aria-hidden text that is on screen). */}
-      <PopoverTrigger aria-label={`${name || "Your account"}${flag ? `, ${flag}` : ""}, account menu`} className={cn("air-me-btn", ring)} {...resting}>
+      <PopoverTrigger aria-label={`${name || "Your account"}${marks.map((m) => `, ${m}`).join("")}, account menu`} className={cn("air-me-btn", ring)} {...resting}>
         <Avatar name={name} src={avatar}>
           <i className="air-me-initials" data-initials={initials(name)} />
           <Img src={avatar} alt="" loading="lazy" />
         </Avatar>
-        {flag && <Flag aria-hidden>{flag}</Flag>}
+        {marks.map((m) => <Flag key={m} aria-hidden look={m === "Admin" ? "solid" : "dashed"}>{m}</Flag>)}
       </PopoverTrigger>
       <PopoverPanel keepMounted className="air-menu">
       <nav aria-label="My account" onKeyDown={moveDown}>

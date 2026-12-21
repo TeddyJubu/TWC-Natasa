@@ -37,8 +37,9 @@ function sinceWhen(iso: string | null, now = new Date()) {
 /**
  * Each part is dropped when it is missing. Before approval one flag says where her application stands instead of her tier,
  * with a line under her name; `applied` (an application on file) tells a pending account waiting on a review from one that
- * hasn't applied yet. `adminOnly`, an admin with no membership, is flagged Admin and told what that means: never an
- * application's standing. A declined account has no `editor`: nothing here to fill in for a directory she isn't in.
+ * hasn't applied yet. `adminOnly`, an admin with no membership, is flagged Admin, in the solid flag so it isn't read as a
+ * plan, and told what that means under her name: never an application's standing. A declined account has no `editor`:
+ * nothing here to fill in for a directory she isn't in.
  * `children` stand beside the column, in the same section.
  */
 export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adminOnly = false, nameAs: Name = "h1", editor, hoodList = [], children }: {
@@ -81,7 +82,7 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
             label={`${avatar ? "Replace" : "Upload"} a portrait (JPG, PNG or WebP, up to 5 MB)`} onFiles={([file]) => upload.mutate(file!)}
           />
           <div className="me-id__standing">
-            <p className="me-id__flags">{flags.map((f) => <Flag key={f}>{f}</Flag>)}</p>
+            <p className="me-id__flags">{flags.map((f) => <Flag key={f} look={adminOnly ? "solid" : "dashed"}>{f}</Flag>)}</p>
             {standing && <p className="me-mono">{standing}</p>}
             {/* An admin may have added it for her (/admin/photos), so taking it off is hers too. */}
             {avatar && (

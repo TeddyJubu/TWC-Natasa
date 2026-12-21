@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
-import { Avatar, Button, Chip, Count, Empty, Img, Loading, LOADING_DELAY_MS, LoadError, Notice, Photo, Portrait, QueryGate, Skeleton, Stamp, Stat, Table } from "@/ui";
+import { Avatar, Button, Chip, Count, Empty, Flag, Img, Loading, LOADING_DELAY_MS, LoadError, Notice, Photo, Portrait, QueryGate, Skeleton, Stamp, Stat, Table } from "@/ui";
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -176,6 +176,14 @@ describe("a busy button", () => {
     expect(screen.getByRole("button", { name: "Saving…" }).querySelector("[data-busy]")?.getAttribute("data-alt")).toBe("Save changes");
     rerender(<Button busy>Save changes</Button>); // no busy words: the label stays, and nothing is reserved
     expect(screen.getByRole("button", { name: "Save changes" }).querySelector("[data-alt]")).toBeNull();
+  });
+});
+
+describe("a flag", () => {
+  it("is dashed unless it is asked to be solid, the one for a kind that must not be missed (Admin)", () => {
+    render(<><Flag>Ask</Flag><Flag look="solid" className="here">Admin</Flag></>);
+    expect(screen.getByText("Ask").className).toBe("twc-flag");
+    expect(screen.getByText("Admin").className).toBe("twc-flag twc-flag--solid here");
   });
 });
 

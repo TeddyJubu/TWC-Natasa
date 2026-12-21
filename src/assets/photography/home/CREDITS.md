@@ -11,6 +11,8 @@ The club's own photos, from the owner's design prototype (2026-12-16; she asked 
 | `tile-group-garden.webp` | An evening at Milk & Roses, Greenpoint |
 | `tile-halloween.webp` | The Halloween party in Williamsburg |
 
+Two of these also head /about (`tile-group-garden.webp`) and /fellowship (`tile-coffee-group.webp`), where Pexels stock photos stood before (owner's design page, 2026-12-21).
+
 `xp-zoom.webp` (a woman waving on a video call on a laptop) is the one stock photo left among the experience tiles, so it
 has no caption: the prototype's Zoom photo shows people's full names. It comes from the design canvas export
 (`docs/design-canvas/`, "01 Programme" crops), a Pexels photo (Pexels License: free to use, attribution not required). The

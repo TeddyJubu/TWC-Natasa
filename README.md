@@ -114,6 +114,7 @@ launch day") lists every one the server reads, with its value on the live server
 | `EMAIL_FROM` | No | Sender address; defaults to `info@thewomenscollective.club`. Inboxes show it as "The Women's Collective" (`senderName` in `src/features/mail/senders.ts`). |
 | `AI_HELPER` | No | `true` turns on the Lexicon's AI parts, "Help me write it" and the "You both" summary (`docs/superpowers/specs/2026-12-07-lexicon-ai-design.md`), only when `ANTHROPIC_API_KEY` is set too. Unset, nothing calls a model, no button shows and "You both" stays the plain line. |
 | `EVE_ADMIN_WRITES` | No | `on` lets Eve, the admin assistant, prepare changes for an admin to confirm (TWCN-20). Off (unset) by default: Eve only reads, lists no change, and Confirm on a change still waiting is refused (Cancel still works). Eve herself is on while `EVE_SHARED_SECRET` is set (README "Eve"); `AI_HELPER` doesn't govern her. |
+| `NOTION_API_KEY`, `NOTION_MEMBERS_SOURCE` | No | The home page's North Brooklyn member number: a Notion integration's key (shared with the club's member list) and that list's data source id. The server counts the rows whose Person type is Member, keeps the answer 15 minutes, and sends the browser only the number; unset or failing, no number is shown (`src/features/member-count/`). |
 | `ANTHROPIC_API_KEY` | With `AI_HELPER` | The model provider's key for the AI parts. Server environment only. |
 | `AI_HELPER_MODEL` | No | The model the AI parts call; `claude-haiku-5-5` when unset. Outside production, `fake` selects a local stand-in (`src/server/ai-fake.ts`) that needs no key and reaches no network: it answers from the prompt, for local runs, renders and e2e. A production start refuses it. |
 | `ANTHROPIC_BASE_URL` | Never in production | Read by the model provider itself. With `AI_HELPER` on, a production start refuses any value but Anthropic's own `https://api.anthropic.com`: members' words go to Anthropic and nowhere else. For a local render, use `AI_HELPER_MODEL=fake` instead. |
@@ -1349,9 +1350,9 @@ counts, so signing up with a listed address grants nothing until that inbox conf
 2. She signs up (or signs in) with that address and confirms it.
 3. Admin pages then ask her to turn on two-step sign-in (Account settings) and sign in again with the emailed code.
 
-An admin signing in lands on `/admin`. Her `/account` is My profile, the same page every member has: with her own tier if
-she is a member, or only her details and the admin's cards if the account has no membership, plus a way to the admin
-pages and Eve. Taking an address off
+An admin signing in lands on `/admin`, her one page: the club's dashboard, then her own profile, sign-in and settings.
+`/account` leads there too once she has passed two-step sign-in; before that it is where she sets it up. Every signed-in
+page wears a solid "Admin" flag for her. Taking an address off
 the list doesn't take the role away. To remove an admin, first take her address off `ADMIN_EMAILS` and restart (the
 running app keeps the list it started with, and would give the role back at her next sign-in), then delete the role:
 `sqlite3 /var/lib/twc-natasa/data/twc.db "delete from user_roles where role = 'admin' and user_id = (select id from \"user\" where lower(email) = 'her@example.com');"`

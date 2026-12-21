@@ -182,6 +182,9 @@ describe("an admin with no membership", () => {
   it("the same words for a member's visitor: an applicant without the role still reads where her application stands", () => {
     renderAs(undefined);
     expect(screen.getByRole("main").textContent).toMatch(APPLICANT);
+    // The solid flag is the admin's alone.
+    expect(document.querySelector(".twc-flag--solid")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Admin, account menu/ })).toBeNull();
     expect(sections()).toContain("unlocks");
   });
 
@@ -219,6 +222,8 @@ describe("before her session is proven", () => {
   it.each(cases)("%s, %s: the page without the admin's tools, the reason once, where she starts", async (proof, _who, over, ids, flag) => {
     renderAs(proof, over);
     expect(flags()).toEqual([flag]);
+    // Her avatar says the role is hers either way, beside her tier when she has one.
+    expect(screen.getByRole("button", { name: `Nora Example, ${flag === "Admin" ? "Admin" : `${flag}, Admin`}, account menu` })).toBeTruthy();
     expect(sections()).toEqual([...ids]);
     // A member reads it as today's one thing to do in her week, an admin without one (no week) over her name; the steps
     // themselves stay in Account settings.
