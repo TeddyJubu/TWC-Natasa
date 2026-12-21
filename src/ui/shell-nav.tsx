@@ -35,9 +35,9 @@ export function SideNav({ name, className, children }: { name?: string; classNam
   return <div ref={row} className={cn("ui-side ui-slides", className)}>{children}<span aria-hidden className="ui-slide" /></div>;
 }
 
-/** One row of it. `exact`, or the router would call Home (/admin) the current page on every admin page. `badge` is how much waits on her there. */
+/** One row of it. `exact`, or the router would call Home (/admin) the current page on every admin page; the hash too, or a link to a part of Home on Home itself. `badge` is how much waits on her there. */
 export const SideLink = (({ icon, label, current, badge, ...rest }: { icon: IconName; label: string; current: boolean; badge?: number } & Record<string, unknown>) => (
-  <Link {...(rest as React.ComponentProps<typeof Link>)} activeOptions={{ exact: true }} aria-current={current ? "page" : undefined} className="ui-side__link">
+  <Link {...(rest as React.ComponentProps<typeof Link>)} activeOptions={{ exact: true, includeHash: true }} aria-current={current ? "page" : undefined} className="ui-side__link">
     <Icon name={icon} className="size-4.5" /><span className="ui-side__label" data-text={label}>{label}</span>{badge ? <><Count value={badge} tone="pending" /><span className="sr-only">, {badge} waiting</span></> : null}
   </Link>
 )) as unknown as LinkComponent<(props: { icon: IconName; label: string; current: boolean; badge?: number } & Omit<React.ComponentProps<"a">, "children" | "className">) => React.ReactNode>;

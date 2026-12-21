@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// One My profile for everyone (owner's request, 2026-12-19, over 2026-12-15's separate admin account): an admin who is a
-// member gets the member's page for her tier; one with no membership gets the same page with only what is true of her;
-// one whose session isn't proven gets either without the admin's tools, with the reason at the top.
+// An admin has one page, /admin: the club, then her own profile (owner's request, 2026-12-21). There an admin who is a
+// member has the member's cards for her tier; one with no membership only who she is and how she signs in. One whose
+// session isn't proven stays on /account, with the reason at the top; once proven, /account leads to /admin.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Profile } from "@/features/members/queries";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
@@ -44,9 +44,12 @@ vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@/features/notifications/Bell", () => ({ NotificationBell: () => null }));
 vi.mock("@/features/eve/EveLauncher", () => ({ EveLauncher: () => <aside aria-label="Eve" />, EveBarButton: () => <button type="button">Open Eve</button> }));
-vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useBlocker: (opts: { disabled?: boolean }) => { blocker.opts = opts; return { status: "idle" }; } }));
+vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useBlocker: (opts: { disabled?: boolean }) => { blocker.opts = opts; return { status: "idle" }; },
+  Navigate: ({ to, hash }: { to: string; hash?: string }) => <p data-testid="sent">{`${to}#${hash ?? ""}`}</p> }));
 
 import { Route } from "@/routes/_authenticated/account";
+import { YourProfile } from "@/features/admin/home/You";
+import { ADMIN_SECTIONS, ADMIN_ACCOUNT, MY_ACCOUNT, ownHash } from "@/app/layout/shell-nav";
 import { AirShell } from "./AirShell";
 
 vi.spyOn(Route, "useRouteContext").mockReturnValue({ user: { id: "u1", email: "nora@example.test" } } as never);
@@ -73,7 +76,8 @@ const viewerOf = (proof: Proof, p: Profile) => ({
 });
 function renderAs(proof: Proof, over: Partial<Profile> = {}, billing: object = noBilling) {
   const mine = { ...profile, ...over };
-  return renderWithQueries(<Page />, [
+  // A proven admin's cards are on /admin, under the club; everyone else's page is /account.
+  return renderWithQueries(proof === "on" ? <main><YourProfile me={{ id: "u1", name: "Nora", email: "nora@example.test" }} /></main> : <Page />, [
     [["viewer"], viewerOf(proof, mine)],
     [["profile", "u1"], { profile: mine, avatarUrl: undefined, hasApplication: mine.status !== "pending" }],
     [["calendar-feed", "u1"], { on: false, since: null }],
@@ -83,11 +87,8 @@ function renderAs(proof: Proof, over: Partial<Profile> = {}, billing: object = n
     [["intros", "u1", mine.neighborhood], []], [["rsvps", "u1", "passport"], { kinds: [0, 0, 0, 0, 0, 0, 0, 0], other: 0 }],
   ]);
 }
-const sections = () => [...screen.getByRole("main").querySelectorAll("section[id]")].map((s) => s.id).filter((id) => id !== "profile-point"); // the star's panel is part of Profile
+const sections = () => [...screen.getByRole("main").querySelectorAll("section[id]")].map((s) => s.id).filter((id) => id !== "profile-point" && id !== "your-profile"); // the star's panel is part of Profile, and the last is all of it
 const flags = () => [...document.querySelectorAll(".me-id__flags > *")].map((f) => f.textContent);
-/** The banner over the page of an account that runs the club and has no membership: its words, and the notice that holds them. */
-const BANNER = "You’re signed in as the club admin";
-const banner = () => screen.queryByText(BANNER)?.closest<HTMLElement>(".twc-notice") ?? null;
 const openMenu = () => {
   fireEvent.click(screen.getByRole("button", { name: /account menu/ }));
   return within(screen.getByRole("navigation", { name: "My account" })).getAllByRole("link");
@@ -96,35 +97,64 @@ const anchors = (links: HTMLElement[]) => links.map((a) => a.getAttribute("href"
 const region = (name: string) => within(screen.getByRole("region", { name }));
 
 const MEMBER_CARDS = ["profile", "visibility", "lexicon", "weekly", "directory-card", "words", "where", "membership", "events", "calendar-feed", "market", "headshot", "guestbook", "introductions"];
-const ADMIN_CARDS = ["profile", "lexicon", "weekly", "directory-card", "words", "calendar-feed", "market"];
+const ADMIN_CARDS = ["profile", "directory-card", "words", "calendar-feed"];
 /** What an admin with no membership must never read: an application's words, or a promise of what waits behind one. */
 const APPLICANT = /no application|not approved|under review|being reviewed|my application|your application|welcomed in|until you apply|not yet applied|haven’t applied|weren’t able to offer/i;
 
+describe("a proven admin's /account", () => {
+  const land = (hash: string, viewer: object = viewerOf("on", profile)) => {
+    window.history.replaceState(null, "", `/account${hash}`);
+    renderWithQueries(<Page />, [[["viewer"], viewer], [["profile", "u1"], { profile, hasApplication: false }], [["billing", "u1"], noBilling], [["calendar-feed", "u1"], { on: false, since: null }]]);
+  };
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it.each([["", ""], ["#settings", "settings"], ["#headshot-paid", "headshot-paid"], ["#public-card", "directory-card"], ["#events", "your-events"]])("%s leads to her one page, on the same card", (from, to) => {
+    land(from);
+    expect(screen.getByTestId("sent").textContent).toBe(`/admin#${to}`);
+  });
+
+  it("stays for an admin who isn't proven yet, where the steps are", () => {
+    land("#settings", viewerOf("sign-in-again", profile));
+    expect(screen.queryByTestId("sent")).toBeNull();
+    expect(screen.getByRole("region", { name: "Account settings" })).toBeTruthy();
+  });
+
+  it("an admin who finishes two-step sign-in on /account isn't moved from under it: only arriving there leads to /admin", async () => {
+    const mine = { ...profile, ...member("member") };
+    const { queryClient, unmount } = renderAs("set-up", member("member"));
+    act(() => { queryClient.setQueryData(["viewer"], viewerOf("on", mine)); });
+    await waitFor(() => expect(screen.getByRole("link", { name: "My profile" }).getAttribute("href")).toBe("/admin"));
+    expect(screen.queryByTestId("sent")).toBeNull();
+    expect(screen.getByRole("region", { name: "Account settings" })).toBeTruthy();
+    unmount();
+    renderWithQueries(<Page />, [[["viewer"], viewerOf("on", mine)], [["profile", "u1"], { profile: mine, avatarUrl: undefined }]]);
+    expect(screen.getByTestId("sent").textContent).toBe("/admin#");
+  });
+
+  it("no card of hers goes by the name of one of the club's pages, which /admin#<name> opens", () => {
+    for (const { hash } of [...MY_ACCOUNT, ...ADMIN_ACCOUNT]) expect(ADMIN_SECTIONS as readonly string[], hash).not.toContain(ownHash(hash));
+  });
+});
+
 describe("an admin who is a member", () => {
-  it("Business: the member's page with her tier, the month's numbers, every card, then Admin and Account settings", async () => {
+  it("Business: her tier, the month's numbers and every card of a member's, under the club", async () => {
     renderAs("on", member("business"));
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Nora Example");
+    expect(screen.queryByRole("heading", { level: 1 })).toBeNull(); // the page's own is Home
+    expect(screen.getByRole("heading", { level: 3, name: "Nora Example" })).toBeTruthy();
     expect(flags()).toEqual(["Business"]);
-    expect(sections()).toEqual([...MEMBER_CARDS, "admin", "settings"]);
+    expect(sections()).toEqual([...MEMBER_CARDS, "settings"]);
     expect(await screen.findByText("12")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "My profile" }).getAttribute("aria-current")).toBe("page");
-    expect(within(screen.getByRole("navigation", { name: "Members" })).getByRole("link", { name: "Membership" }).getAttribute("href")).toBe("/membership");
-    expect(screen.getByRole("button", { name: "Nora Example, Business, Admin, account menu" })).toBeTruthy();
-    // A member who runs the club has a membership: the banner's words would not be true of her.
-    expect(banner()).toBeNull();
-    expect(document.querySelector(".me-id .twc-flag--solid")).toBeNull();
     expect(screen.queryByRole("region", { name: "Membership billing" })).toBeNull();
   });
 
-  it.each(["member", "guest", "nonprofit"] as const)("%s: the page of her tier, and no field that sells her an upgrade", (tier) => {
+  it.each(["member", "guest", "nonprofit"] as const)("%s: the cards of her tier, and no field that sells her an upgrade", (tier) => {
     renderAs("on", member(tier));
     expect(flags()).toEqual([{ member: "Member", guest: "Guest", nonprofit: "Nonprofit" }[tier]]);
-    expect(sections()).toEqual([...MEMBER_CARDS, "admin", "settings"]);
+    expect(sections()).toEqual([...MEMBER_CARDS, "settings"]);
     expect(screen.queryByRole("heading", { name: /promote your business/i })).toBeNull();
-    expect(within(screen.getByRole("navigation", { name: "Members" })).queryByRole("link", { name: "Upgrade" })).toBeNull();
   });
 
-  it("the same member without the role still has the upgrade field, and no Admin section", () => {
+  it("the same member without the role still has /account, with the upgrade field", () => {
     renderAs(undefined, member("member"));
     expect(screen.getByRole("heading", { name: /promote your business/i })).toBeTruthy();
     expect(sections()).toEqual([...MEMBER_CARDS, "settings"]);
@@ -133,29 +163,15 @@ describe("an admin who is a member", () => {
 });
 
 describe("an admin with no membership", () => {
-  it.each(["pending", "declined"] as const)("%s: the same page with only what is true of her, and not a word about applying", async (status) => {
+  it.each(["pending", "declined"] as const)("%s: only who she is and how she signs in, and not a word about applying", async (status) => {
     renderAs("on", { status });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Nora Example");
+    expect(screen.getByRole("heading", { level: 3, name: "Nora Example" })).toBeTruthy();
     expect(flags()).toEqual(["Admin"]);
-    // The badge by her name is the solid one, so it is never read as a plan.
-    expect(document.querySelector(".me-id__flags .twc-flag--solid")?.textContent).toBe("Admin");
-    // The banner is the first thing in the page, over her name, and says in plain words what this account is and is not.
-    // Each word is true of what the page draws for her: no card to show, no number, no place in the directory.
-    const note = banner()!;
-    expect(note.textContent).toBe(`${BANNER}This account runs the club. It has no membership, so it has no member card or number and isn’t in the directory. That’s how it differs from a member’s page.`);
-    expect(screen.getByRole("main").firstElementChild!.contains(note)).toBe(true);
-    expect(note.compareDocumentPosition(screen.getByRole("heading", { level: 1 })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Said once: the line that used to stand under her name is the banner now.
-    expect(screen.queryAllByText(/runs the club/)).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Nora Example, Admin, account menu" })).toBeTruthy();
-    expect(sections()).toEqual([...ADMIN_CARDS, "admin", "settings"]);
-    // The feed's and rooms' author line is her work and neighborhood (feed.server.ts), so the line may not promise otherwise.
-    expect(screen.getByText("Your name, role, business and neighborhood show on what you post. Only you and the other admins see the rest.")).toBeTruthy();
-    await waitFor(() => expect(asked).toEqual(expect.arrayContaining(["weekly", "market"])));
-    // Reads the server answers members only are never sent.
-    expect(asked).not.toContain("guestbook");
-    expect(asked).not.toContain("leads");
-    expect(asked).not.toContain("portfolio");
+    expect(screen.getByText("This account runs the club as an admin. It has no membership, so it isn’t in the directory and has no member card or number.")).toBeTruthy();
+    expect(sections()).toEqual([...ADMIN_CARDS, "settings"]);
+    expect(await region("Account settings").findByText("They stay open for 12 hours after a sign-in.")).toBeTruthy();
+    // Nothing members would open on a page she hasn't got, so none of those reads is sent.
+    expect(asked).toEqual([]);
     const main = screen.getByRole("main");
     expect(main.textContent).not.toMatch(APPLICANT);
     expect(main.querySelector("a[href^='/join'], a[href^='/contact?']")).toBeNull();
@@ -166,8 +182,7 @@ describe("an admin with no membership", () => {
   it("the same words for a member's visitor: an applicant without the role still reads where her application stands", () => {
     renderAs(undefined);
     expect(screen.getByRole("main").textContent).toMatch(APPLICANT);
-    // The banner and the solid flag are the admin's alone.
-    expect(banner()).toBeNull();
+    // The solid flag is the admin's alone.
     expect(document.querySelector(".twc-flag--solid")).toBeNull();
     expect(screen.queryByRole("button", { name: /Admin, account menu/ })).toBeNull();
     expect(sections()).toContain("unlocks");
@@ -190,20 +205,9 @@ describe("an admin with no membership", () => {
   it("keeps the way to her payments while there is something to manage, in the menu too, and shows nothing otherwise", () => {
     renderAs("on", {}, { ...noBilling, status: "active", portal: true });
     expect(region("Membership billing").getByRole("link", { name: "Payments and membership" }).getAttribute("href")).toBe("/account/billing");
-    expect(anchors(openMenu())).toEqual(sections());
     cleanup();
     renderAs("on");
     expect(screen.queryByRole("region", { name: "Membership billing" })).toBeNull();
-  });
-});
-
-describe("the Admin section", () => {
-  it("is just before Account settings, with the way to the admin pages and Eve", () => {
-    renderAs("on", member("business"));
-    const admin = region("Admin");
-    expect(admin.getByRole("link", { name: "Open the admin pages" }).getAttribute("href")).toBe("/admin");
-    expect(admin.getByRole("button", { name: "Open Eve" })).toBeTruthy();
-    expect(screen.getAllByRole("complementary", { name: "Eve" })).toHaveLength(1);
   });
 });
 
@@ -213,14 +217,11 @@ describe("before her session is proven", () => {
     "sign-in-again": "Admin pages need a sign-in with your password and the code we email you. Sign in again below.",
   } as const;
   const TODO = { "set-up": "Set up two-step sign-in for admin pages.", "sign-in-again": "Sign in again to open the admin pages." } as const;
-  const cases = (["set-up", "sign-in-again"] as const).flatMap((proof) => [[proof, "a member", member("member"), [...MEMBER_CARDS, "settings"], "Member"], [proof, "no membership", {}, ["profile", "lexicon", "directory-card", "words", "settings"], "Admin"]] as const);
+  const cases = (["set-up", "sign-in-again"] as const).flatMap((proof) => [[proof, "a member", member("member"), [...MEMBER_CARDS, "settings"], "Member"], [proof, "no membership", {}, ["profile", "directory-card", "words", "settings"], "Admin"]] as const);
 
   it.each(cases)("%s, %s: the page without the admin's tools, the reason once, where she starts", async (proof, _who, over, ids, flag) => {
     renderAs(proof, over);
     expect(flags()).toEqual([flag]);
-    // With no membership her banner is first, and the reason the admin pages wait follows it; a member has neither.
-    expect(banner() !== null).toBe(flag === "Admin");
-    if (flag === "Admin") expect(banner()!.compareDocumentPosition(screen.getByText(WHY[proof])) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Her avatar says the role is hers either way, beside her tier when she has one.
     expect(screen.getByRole("button", { name: `Nora Example, ${flag === "Admin" ? "Admin" : `${flag}, Admin`}, account menu` })).toBeTruthy();
     expect(sections()).toEqual([...ids]);
@@ -229,7 +230,7 @@ describe("before her session is proven", () => {
     const why = screen.getByText(flag === "Member" ? TODO[proof] : WHY[proof], { selector: ":not(span)" });
     expect(why.closest(flag === "Member" ? ".me-todo" : ".twc-notice")!.querySelector("a")!.getAttribute("href")).toBe("#settings");
     expect(screen.queryAllByText(WHY[proof])).toHaveLength(flag === "Member" ? 0 : 1);
-    expect(why.compareDocumentPosition(document.getElementById("lexicon")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(why.compareDocumentPosition(document.getElementById("directory-card")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(await region("Account settings").findByRole("button", { name: proof === "set-up" ? "Set up two-step sign-in" : "Sign out and sign in again" })).toBeTruthy();
     expect(screen.queryByRole("complementary", { name: "Eve" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Open Eve" })).toBeNull();
@@ -239,7 +240,7 @@ describe("before her session is proven", () => {
 
   it("with no membership, sends none of the reads the server would refuse", async () => {
     renderAs("set-up");
-    await screen.findByRole("region", { name: "Your lexicon" });
+    await region("Account settings").findByRole("button", { name: "Set up two-step sign-in" });
     expect(asked).toEqual([]);
     expect(screen.getByRole("main").textContent).not.toMatch(APPLICANT);
   });
@@ -252,23 +253,30 @@ describe("the account menu", () => {
     ["pending, set-up", "set-up", {}], ["declined, sign in again", "sign-in-again", { status: "declined" }],
     ["a member without the role", undefined, member("member")],
   ];
-  it.each(states)("%s: lists the sections the page draws, in its order, Admin first once proven", (_name, proof, over) => {
+  const unproven = states.filter(([, proof]) => proof !== "on");
+  it.each(unproven)("%s: lists the sections /account draws, in its order", (_name, proof, over) => {
     renderAs(proof, over);
     const links = openMenu();
     expect(anchors(links)).toEqual(sections());
-    expect(links[0]!.textContent).toBe(proof === "on" ? "Admin" : "Profile");
+    expect(links[0]!.textContent).toBe("Profile");
     expect(links.at(-1)!.textContent).toBe("Notifications");
   });
 
-  it.each(states)("%s: from another page it names nothing /account won't draw", (_name, proof, over) => {
+  it.each(states)("%s: from another page every item leads to a card that is drawn, on /admin once she is proven", (_name, proof, over) => {
     renderAs(proof, over);
-    const drawn = sections();
+    const drawn = sections().map((id) => (proof === "on" ? ownHash(id) : id));
+    for (const id of drawn) expect(document.getElementById(id), id).toBeTruthy();
     cleanup();
     const mine = { ...profile, ...over };
     renderWithQueries(
       <AirShell page="/feed" admin={proof === "on"} declined={mine.status === "declined"} name={mine.full_name} catalogueNumber={mine.catalogue_number}><main /></AirShell>,
       [[["viewer"], viewerOf(proof, mine)]],
     );
-    expect(anchors(openMenu())).toEqual(drawn);
+    const home = proof === "on" ? "/admin" : "/account";
+    expect(within(screen.getByRole("navigation", { name: "Members" })).getByRole("link", { name: "My profile" }).getAttribute("href")).toBe(home);
+    const links = openMenu();
+    expect(links[0]!.textContent).toBe(proof === "on" ? "Admin" : "Profile");
+    expect(anchors(links)).toEqual(drawn);
+    for (const a of links.filter((l) => l.getAttribute("href")!.includes("#"))) expect(a.getAttribute("href")).toContain(`${home}#`);
   });
 });

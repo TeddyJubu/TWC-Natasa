@@ -14,6 +14,7 @@
 @import "./app/twc-member-id.css";
 @import "./app/twc-profile.css";
 @import "./features/admin/home/home.css";
+@import "./features/admin/home/you.css";
 @import "./features/admin/home/start.css";
 @import "./features/admin/home/waiting.css";
 @import "./features/admin/home/week.css";
