@@ -38,6 +38,14 @@ export const COHORT_SEATS: Readonly<Record<"nb50" | "wq12", number>> = { nb50: 5
 /** "Registered by 31 December 2026": an account made, or an application sent, before this instant (PAID_FROM). */
 export const REGISTERED_BY = PAID_FROM;
 
+/**
+ * Donations (owner's request, 2026-12-21; docs/agents/payments.md): a member gives a whole number of dollars, from
+ * `minDollars` to `maxDollars` (the one-off payments' own ceiling, `event_tickets.cents`), after the three suggested
+ * amounts or her own. They open when payments do and not before `DONATIONS_FROM`, the first charge: one edit each.
+ */
+export const DONATION = { suggested: [25, 50, 100], minDollars: 5, maxDollars: 1000 } as const;
+export const DONATIONS_FROM = PAID_FROM;
+
 export const REFUND_DAYS = 14;
 export const RENEWAL_NOTICE_DAYS = 14;
 

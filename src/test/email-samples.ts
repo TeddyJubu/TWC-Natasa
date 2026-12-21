@@ -11,6 +11,7 @@ import { DECLINE_SUBJECT, declineText } from "@/features/admin/decline-email";
 import { cancelledMail, changedMail, rsvpMail, type EventFacts } from "@/features/cal/event-mail.server";
 import { invitationEmail } from "@/features/guest-invites/guest-invites.server";
 import { renewalEmail } from "@/features/billing/sweep.server";
+import { donationThanksMail } from "@/features/donate/donate.server";
 import { weeklyText } from "@/features/weekly/weekly-email.server";
 import { automationEmail, tagValues } from "@/features/automations/engine.server";
 import { contactEmail, eventConfirmation, eventRequestEmail, partnershipEmail } from "@/features/contact/contact.server";
@@ -162,6 +163,7 @@ The Women’s Collective
     s("headshot.refunded", "headshot.refunded", "Your headshot payment is refunded", [
       "We refunded your $75.00 headshot payment in full.", "It reaches your card within 5–10 days.", "", "Questions? Write to info@thewomenscollective.club.",
     ].join("\n"), undefined, true),
+    s("donation.thanks", "donation.thanks", ...pick(donationThanksMail(5000))),
     s("event.cancelled_paid", "event.cancelled_paid", ...pick(cancelledMail(supper, { name: "Ana Lima", email: to }, "", 3000))),
     ...([
       { kind: "event_proposal", event_type: "Workshop", business: "", place: "", guests: "", message: TYPED_WORDS.proposal },

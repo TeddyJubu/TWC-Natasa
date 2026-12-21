@@ -4,7 +4,7 @@
 // (0058, with 0062's `refunded_cents` and 0064's `purpose`, `subject` and `context`), whose status is also its work
 // queue: a `paid` row is due for its purpose's `fulfil`, a `refunding` one for its refund, a `refunded` one with a
 // `next_at` for its purpose's `release`, each under a lease with retries. A purpose (src/features/tickets/,
-// src/features/headshot/) brings its own rules; the list of purposes is `purposes.server.ts`. Stripe is reached only
+// src/features/headshot/, src/features/donate/) brings its own rules; the list of purposes is `purposes.server.ts`. Stripe is reached only
 // through src/server/stripe.server.ts, and nothing here runs while PAYMENTS_ENABLED is off.
 import { tx, type DB } from "@/server/db";
 import { HttpError } from "@/server/request";
@@ -29,7 +29,7 @@ export const REFUND_CHECK_FOR_MS = 46 * 24 * 60 * 60_000;
 /** Stripe's page is asked to stay open this much longer than the hold, so a slow request never asks for under its 30-minute minimum. */
 export const EXPIRY_MARGIN_MS = 60_000;
 
-export type PurposeId = "ticket" | "headshot";
+export type PurposeId = "ticket" | "headshot" | "donation";
 export type OneOffStatus = "open" | "expired" | "paid" | "seated" | "refunding" | "refunded" | "refund_failed";
 export type RefundReason = "event_cancelled" | "event_full" | "seat_failed" | "duplicate" | "admin" | "dashboard";
 /** One row of `event_tickets`. `seated` is a fulfilled row whatever its purpose (the name T2 gave it). */
@@ -132,7 +132,10 @@ const rowIdOf = (object: Record<string, unknown>) => {
   const t = metaOf(object).ticket;
   return typeof t === "string" && ID.test(t) ? t : null;
 };
-const purposeOf = (object: Record<string, unknown>): PurposeId => (metaOf(object).purpose === "headshot" ? "headshot" : "ticket");
+const purposeOf = (object: Record<string, unknown>): PurposeId => {
+  const purpose = metaOf(object).purpose;
+  return purpose === "headshot" || purpose === "donation" ? purpose : "ticket";
+};
 const rowById = (db: DB, id: string) => db.prepare("select * from event_tickets where id = ?").get(id) as OneOffRow | undefined;
 
 /**

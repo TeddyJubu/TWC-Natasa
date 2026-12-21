@@ -207,6 +207,11 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "headshot.refund_queued": return `saw a ${money(num(d.cents))} headshot session refunded in Stripe, and is checking the refund went through`;
     case "headshot.refunded": return `refunded a ${money(num(d.cents))} headshot session (${HEADSHOT_REFUND[String(d.reason)] ?? String(d.reason)})`;
     case "headshot.refund_failed": return `couldn’t refund a ${money(num(d.cents))} headshot session (${String(d.code)})`;
+    case "donation.received": return `saw ${whose(subject)} ${money(num(d.cents))} donation paid at Stripe, and thanked her`;
+    case "donation.unmatched": return `saw a paid donation Checkout that matches no payment${typeof d.cents === "number" ? ` (${money(d.cents)})` : ""}, and told the admins`;
+    case "donation.refund_queued": return `saw a ${money(num(d.cents))} donation refunded in Stripe, and is checking the refund went through`;
+    case "donation.refunded": return `recorded a ${money(num(d.cents))} donation as refunded in Stripe`;
+    case "donation.refund_failed": return `couldn’t refund a ${money(num(d.cents))} donation (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
     case "ticket.details_swept": return `cleared the buyer’s name and address from ${plural(num(d.tickets), "ticket")} of ${plural(num(d.events), "event")} that ended over 30 days ago`;

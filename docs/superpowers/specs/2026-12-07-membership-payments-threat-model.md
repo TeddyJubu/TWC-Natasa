@@ -191,6 +191,24 @@ One ticket is one `event_tickets` row, from the moment Checkout opens in payment
 
 For the live dry run: one real $20 headshot through Checkout to a written request, then Refund session from /admin, and a refund from the dashboard on a second one.
 
+### Donations (owner's request 2026-12-21: `donationCheckout`, `donationView`, and the webhook's one-off handling; `src/features/donate/`)
+
+| Threat | What stops it | Proof |
+| --- | --- | --- |
+| She sets an odd or huge amount, or the request carries cents | `donationCents` takes only a safe integer number of dollars from `DONATION.minDollars` to `DONATION.maxDollars` (the table's own `cents <= 100000`), else 400 `INVALID`; the page's text is read by `parseDollars`, and the server never takes the browser's idea of cents | `donate.test.ts` › "the amount" |
+| A visitor, or an account not yet approved, gives or reads the page's state | `donationCheckout` and `donationView` start with `requireMember`: 401 for no session, 403 for an account not approved; nothing is written first | `donate.test.ts` › "members only" |
+| A charge before the club is live | 404 while `PAYMENTS_ENABLED` is off, 409 `NOT_OPEN` until `DONATIONS_FROM` (the first charge's instant, 1 January 2027 New York); no row and no call to Stripe either way | `donate.test.ts` › "closed before it is live" |
+| A double click or a script floods Stripe with pages | An open page of hers for the same amount is given back; at most five pages a half hour (429), counted per member | `donate.test.ts` › "the Checkout and its page" |
+| A gift is recorded without the money | Only the signed `checkout.session.completed` (session and amount must match the row) writes `seated`, the audit line and the thank-you; the success page records nothing | `donate.test.ts` › "the signed webhook records the gift once" |
+| A replayed event thanks her twice or logs two gifts | `billing_events` stores each event once and a row past `open`/`expired` takes no second payment; the thank-you's topic is `donation:<id>` | `donate.test.ts` › "marks it given (seated) once, however often the event is replayed…" |
+| A paid Checkout that matches no row is dropped | `donation.unmatched` audit row and an `admin.money` alert | `donate.test.ts` › "refunds, which are made in Stripe's dashboard" and the one-off module's `unmatched` |
+| Card data or a note's text reaches our records | The row holds the amount, her account and Stripe's ids; the audit lines hold ids and cents only, never an address | `donate.test.ts` › "stores no card data…", "logs one admin line with ids and the amount…" |
+| A refund in the dashboard is never seen, or is trusted before Stripe confirms it | The one-off worker confirms it from Stripe's own list of refunds; the row becomes `refunded` only then, with `donation.refund_queued`, `donation.refunded` or `donation.refund_failed` lines and no mail to her; a part refund leaves the gift standing | `donate.test.ts` › "refunds, which are made in Stripe's dashboard" |
+| Her details outlive her account | `erasePerson` nulls the row's address, name, account, `subject` and `context`; the amount and Stripe's ids stay | `donate.test.ts` › "leaves no name, address or account on the row after erasure…" |
+| The new purpose breaks the old rows | Migration 0088 rebuilds `event_tickets` with the purpose check widened and keeps every row, key and index | `donate.test.ts` › "migration: a third purpose" |
+
+Not covered by a test before launch: the dry run's one real $5 donation, and the same one refunded from the dashboard. The tax wording ("not tax-deductible") is the owner's to confirm.
+
 ## For B8's live dry run
 
 None of these can be proved against the fake. Each is a check on the sandbox, and then live, before `PAYMENTS_ENABLED=true` on the live site. `docs/STRIPE-SETUP.md` ("The dry run") is the runbook for them, and its contract check covers 5 and the endpoint half of 2:
