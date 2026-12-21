@@ -3,7 +3,7 @@
 // member has the member's cards for her tier; one with no membership only who she is and how she signs in. One whose
 // session isn't proven stays on /account, with the reason at the top; once proven, /account leads to /admin.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Profile } from "@/features/members/queries";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
@@ -117,6 +117,18 @@ describe("a proven admin's /account", () => {
     land("#settings", viewerOf("sign-in-again", profile));
     expect(screen.queryByTestId("sent")).toBeNull();
     expect(screen.getByRole("region", { name: "Account settings" })).toBeTruthy();
+  });
+
+  it("an admin who finishes two-step sign-in on /account isn't moved from under it: only arriving there leads to /admin", async () => {
+    const mine = { ...profile, ...member("member") };
+    const { queryClient, unmount } = renderAs("set-up", member("member"));
+    act(() => { queryClient.setQueryData(["viewer"], viewerOf("on", mine)); });
+    await waitFor(() => expect(screen.getByRole("link", { name: "My profile" }).getAttribute("href")).toBe("/admin"));
+    expect(screen.queryByTestId("sent")).toBeNull();
+    expect(screen.getByRole("region", { name: "Account settings" })).toBeTruthy();
+    unmount();
+    renderWithQueries(<Page />, [[["viewer"], viewerOf("on", mine)], [["profile", "u1"], { profile: mine, avatarUrl: undefined }]]);
+    expect(screen.getByTestId("sent").textContent).toBe("/admin#");
   });
 
   it("no card of hers goes by the name of one of the club's pages, which /admin#<name> opens", () => {

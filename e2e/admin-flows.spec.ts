@@ -94,6 +94,11 @@ test("an admin sets up two-step sign-in, then signs in with her code and reaches
   await settings.getByLabel("The 6-digit code from the email").fill(await codeFor(who.email));
   await settings.getByRole("button", { name: "Turn on" }).click();
   await expect(settings.getByText("Two-step sign-in is on.")).toBeVisible();
+  // Proven now, she isn't moved from under it (My profile leads to /admin once the page knows): she goes on herself.
+  await expect(page.getByRole("navigation").getByRole("link", { name: "My profile" })).toHaveAttribute("href", "/admin");
+  await expect(settings.getByText("Two-step sign-in is on.")).toBeVisible();
+  await settings.getByRole("link", { name: "Go to admin" }).click();
+  await page.waitForURL((u) => u.pathname === "/admin");
 
   const again = await visitor(browser);
   const sentBefore = world.server.mails().length;

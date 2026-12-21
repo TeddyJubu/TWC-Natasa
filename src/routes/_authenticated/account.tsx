@@ -38,6 +38,10 @@ function AccountPage() {
   // A proven admin's profile is on her one page, /admin (owner's request, 2026-12-21). Not on an answer whose last read
   // failed: /admin's guard sends her here when it can't ask, and the two would send her to and fro.
   const admin = viewer.data?.admin === true && !viewer.isError;
+  // Only on arriving: an admin who finishes two-step sign-in here reads that it is on, keeps what she was editing, and
+  // goes on with that step's own "Go to admin".
+  const [cameUnproven, setCameUnproven] = React.useState(false);
+  if (!cameUnproven && viewer.data?.admin === false) setCameUnproven(true);
   // Before two-step sign-in an account with the admin role (only such an account carries `secondFactor`) has this page,
   // where the steps are: as the member she is, or, with no membership, only what is true of her.
   const adminRole = adminRoleOf(viewer.data);
@@ -53,7 +57,7 @@ function AccountPage() {
   // The not-found screen's own Sign out; the shell has its own.
   const { signOut, error: signOutError } = useSignOut();
 
-  if (admin) return <Navigate to="/admin" hash={ownHash(window.location.hash.slice(1))} replace />;
+  if (admin && !cameUnproven) return <Navigate to="/admin" hash={ownHash(window.location.hash.slice(1))} replace />;
 
   // The viewer too, so an admin with no membership never sees an applicant's page flash up first.
   if (profileState.isPending || viewer.isPending) {
@@ -87,7 +91,7 @@ function AccountPage() {
   return (
     <AppPage trail={false}>
       <AirShell
-        admin={false} declined={profile.status === "declined" && !adminRole} leads={leads} billing={!!billing} name={profile.full_name} avatar={avatar}
+        admin={admin} declined={profile.status === "declined" && !adminRole} leads={leads} billing={!!billing} name={profile.full_name} avatar={avatar}
         catalogueNumber={profile.status === "approved" ? profile.catalogue_number : null}
       >
         <ProfileEditor
