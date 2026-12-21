@@ -8,13 +8,13 @@ export type ShellPage = "/admin" | "/admin/forms" | "/admin/forms/edit" | "/admi
 /**
  * `members`: a card a declined account doesn't get (/account shows her only the head and Account settings). `business`: a
  * card /account draws only for a Business member (or one who still has messages from when she was), named by AirShell's `leads`.
- * `proven`: one it draws only once an admin's session has passed two-step sign-in. `billing`: only while there is a
+ * `admin`: one it draws only for an account that holds the admin role. `billing`: only while there is a
  * membership payment of hers to manage, named by AirShell's `billing`.
  */
-export type NavItem = { label: string; icon: IconName; to: "/account"; hash: string; members?: true; business?: true; proven?: true; billing?: true };
+export type NavItem = { label: string; icon: IconName; to: "/account"; hash: string; members?: true; business?: true; admin?: true; billing?: true };
 
 /** The small section an admin's /account ends with, before Account settings: the way to /admin, and Eve. */
-const ADMIN_CORNER: NavItem = { label: "Admin and Eve", icon: "shield-check", to: "/account", hash: "admin", proven: true };
+const ADMIN_CORNER: NavItem = { label: "Admin and Eve", icon: "shield-check", to: "/account", hash: "admin", admin: true };
 
 /** /account's cards, in page order: every section the page draws for her (account-route.test.tsx checks each one is there). */
 export const MY_ACCOUNT: NavItem[] = [
@@ -40,25 +40,25 @@ export const MY_ACCOUNT: NavItem[] = [
 export const ADMIN_ACCOUNT: NavItem[] = [
   { label: "Profile", icon: "circle-user-round", to: "/account", hash: "profile" },
   { label: "Your lexicon", icon: "notebook-pen", to: "/account", hash: "lexicon" },
-  { label: "This week’s question", icon: "circle-help", to: "/account", hash: "weekly", proven: true },
+  { label: "This week’s question", icon: "circle-help", to: "/account", hash: "weekly" },
   { label: "Your details", icon: "id-card", to: "/account", hash: "directory-card" },
   { label: "In your words", icon: "pencil", to: "/account", hash: "words" },
-  { label: "Members’ calendar", icon: "calendar", to: "/account", hash: "calendar-feed", proven: true },
-  { label: "Your market", icon: "tag", to: "/account", hash: "market", proven: true },
+  { label: "Members’ calendar", icon: "calendar", to: "/account", hash: "calendar-feed" },
+  { label: "Your market", icon: "tag", to: "/account", hash: "market" },
   { label: "Membership billing", icon: "badge-check", to: "/account", hash: "billing", billing: true },
   ADMIN_CORNER,
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
 ];
 /**
  * The account menu's items for her, the sections /account draws for her and no other. `adminOnly`: an admin who has no
- * membership; `proven`: her session has passed two-step sign-in. An admin who is a member has the member's cards and the
+ * membership; `admin`: she holds the admin role. An admin who is a member has the member's cards and the
  * Admin section, a declined account only the cards it is shown, and `leads` (her Business messages) and `billing` (her
  * payments) are there only while /account draws them.
  */
-export const accountItems = ({ declined = false, adminOnly = false, proven = false, leads = false, billing = false }: {
-  declined?: boolean; adminOnly?: boolean; proven?: boolean; leads?: boolean; billing?: boolean;
+export const accountItems = ({ declined = false, adminOnly = false, admin = false, leads = false, billing = false }: {
+  declined?: boolean; adminOnly?: boolean; admin?: boolean; leads?: boolean; billing?: boolean;
 }) =>
-  (adminOnly ? ADMIN_ACCOUNT : MY_ACCOUNT).filter((i) => (!declined || !i.members) && (leads || !i.business) && (proven || !i.proven) && (billing || !i.billing));
+  (adminOnly ? ADMIN_ACCOUNT : MY_ACCOUNT).filter((i) => (!declined || !i.members) && (leads || !i.business) && (admin || !i.admin) && (billing || !i.billing));
 
 /** Renamed /account anchors: an old link (in a sent email, a bookmark) still lands on its card. */
 export const LEGACY_ANCHORS: Record<string, string> = { "public-card": "directory-card" };

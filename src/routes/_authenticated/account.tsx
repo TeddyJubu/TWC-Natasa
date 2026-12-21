@@ -7,7 +7,7 @@ import { AppPage } from "@/app/layout/AppLayout";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useNeighborhoods, type Neighborhood } from "@/features/neighborhoods/queries";
-import { adminRoleOf, profileQuery, viewerQuery, type Profile } from "@/features/members/queries";
+import { profileQuery, viewerQuery, type Profile } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
 import { useSaveProfile, type ProfilePatch } from "@/features/members/mutations";
 import { AccountHeader, PORTRAIT_ID } from "@/features/account/AccountHeader";
@@ -16,7 +16,7 @@ import { ProfileStar } from "@/features/account/ProfileStar";
 import { PointPanel, type Given } from "@/features/account/PointPanel";
 import { WeekStrip } from "@/features/account/WeekStrip";
 import { POINT_ORDER, coverOf, firstOpenPoint, progressOf, type CoverPart, type PointProgress } from "@/features/account/star-points";
-import { AccountSettings, AdminProofNotice } from "@/features/account/AccountSettings";
+import { AccountSettings } from "@/features/account/AccountSettings";
 import { AdminBanner, AdminSection, MembershipBilling } from "@/features/account/AdminSections";
 import { useAdminBilling } from "@/features/billing/queries";
 import { useSettledHash } from "@/features/account/settled-hash";
@@ -65,10 +65,9 @@ function AccountPage() {
   const profileState = useQuery(profileQuery(user.id));
   // Only decides what she sees (the Admin link, which page this is); /admin's own guard and the database enforce access.
   const viewer = useQuery(viewerQuery);
+  // An account with the admin role gets this same page (owner's request, 2026-12-19): as the member she is, or, with
+  // no membership, only what is true of her. An admin signs in as a member does, with no second step (2026-12-21).
   const admin = viewer.data?.admin === true;
-  // An account with the admin role (only such an account carries `secondFactor`), before two-step sign-in too, gets this
-  // same page (owner's request, 2026-12-19): as the member she is, or, with no membership, only what is true of her.
-  const adminRole = adminRoleOf(viewer.data);
   const profile = profileState.data?.profile;
   const avatar = profileState.data?.avatarUrl;
   useSettledHash(!!profile);
@@ -76,7 +75,7 @@ function AccountPage() {
   const leads = showsLeads(useOwnLeads(user.id, profile?.status === "approved").own);
 
   // Payments an admin without a Membership card still has to manage (#billing): one read for the card and the account menu.
-  const billing = useAdminBilling(user.id, adminRole && !!profile && profile.status !== "approved");
+  const billing = useAdminBilling(user.id, admin && !!profile && profile.status !== "approved");
 
   // The not-found screen's own Sign out; the shell has its own.
   const { signOut, error: signOutError } = useSignOut();
@@ -113,13 +112,13 @@ function AccountPage() {
   return (
     <AppPage trail={false}>
       <AirShell
-        admin={admin} declined={profile.status === "declined" && !adminRole} leads={leads} billing={!!billing} name={profile.full_name} avatar={avatar}
+        admin={admin} declined={profile.status === "declined" && !admin} leads={leads} billing={!!billing} name={profile.full_name} avatar={avatar}
         catalogueNumber={profile.status === "approved" ? profile.catalogue_number : null}
       >
         <ProfileEditorPage
           userId={user.id} email={user.email} profile={profile} avatar={avatar} logoUrl={profileState.data?.logoUrl} coverUrl={profileState.data?.coverUrl} hoodList={hoodList}
           applied={profileState.data?.hasApplication === true} appliedAt={profileState.data?.appliedAt} waitingPhoto={profileState.data?.waitingPhoto} leads={leads}
-          admin={admin} adminRole={adminRole} billing={billing}
+          admin={admin} billing={billing}
         >
           {refreshFailed}
         </ProfileEditorPage>
@@ -139,16 +138,15 @@ function RetryButton({ onRetry }: { onRetry: () => Promise<unknown> }) {
  * The page column. Edits collect in one draft over the saved profile; Save sends only the fields that changed
  * (edits go live at once, as before). Portrait, logo and headshot requests save on their own, as they always have.
  */
-function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, hoodList, applied, appliedAt, waitingPhoto, leads, admin, adminRole, billing, children }: {
+function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, hoodList, applied, appliedAt, waitingPhoto, leads, admin, billing, children }: {
   userId: string; email?: string; profile: Profile; avatar?: string; logoUrl?: string; coverUrl?: string; hoodList: Neighborhood[]; applied: boolean; appliedAt?: string; waitingPhoto?: string;
-  /** Her session is an admin's (two-step sign-in passed); `adminRole`: the account holds the role, whatever the session. Both only choose what is drawn. */
-  admin: boolean; adminRole: boolean; billing?: { payLink: string | null };
+  /** The account holds the admin role: only chooses what is drawn. */
+  admin: boolean; billing?: { payLink: string | null };
   /** Her Business messages are drawn. */
   leads: boolean;
   children: React.ReactNode;
 }) {
   const save = useSaveProfile(userId);
-  const secondFactor = useQuery(viewerQuery).data?.secondFactor;
   const [draft, setDraft] = React.useState<ProfilePatch>({});
   const [editing, setEditing] = React.useState<Partial<Record<CardKey, boolean>>>({});
   const [focus, setFocus] = React.useState<string | null>(null);
@@ -161,7 +159,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
   const card = { ...profile, ...draft };
   const approved = profile.status === "approved";
   // An admin with no membership: she runs the club from this account, so nothing here speaks of applying or being welcomed in.
-  const adminOnly = adminRole && !approved;
+  const adminOnly = admin && !approved;
   // The welcome is decided when the page opens, so turning the directory on from it never pulls it out from under her.
   const [welcome] = React.useState(() => !profile.directory_visible);
   // A save from the panel beside her star changes the profile under the draft (`given`: what it has just sent).
@@ -234,7 +232,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
 
   // A declined account: the head (its honest message and the Contact link) and Account settings, nothing to fill in
   // for a directory she isn't in. Words only, as everywhere: what she may read is the server's to decide.
-  if (profile.status === "declined" && !adminRole) {
+  if (profile.status === "declined" && !admin) {
     return (
       <main id="main" tabIndex={-1} className="air-sec me outline-none">
         {children}
@@ -263,13 +261,8 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
     <main id="main" tabIndex={-1} className={cn("air-sec me outline-none", admin && "air-eve-clear")}>
       {children}
       {/* An account that runs the club and has no membership says so first, in plain words, so it is never read as a member's
-          page (owner's ask); a member who runs the club reads why the admin pages wait under This week, with what else waits on her today. */}
-      {adminOnly && (
-        <div className="grid max-w-3xl gap-3">
-          <AdminBanner />
-          {(secondFactor === "set-up" || secondFactor === "sign-in-again") && <AdminProofNotice state={secondFactor} />}
-        </div>
-      )}
+          page (owner's ask); a member who runs the club has the member's page, with an Admin section near its end. */}
+      {adminOnly && <AdminBanner className="max-w-3xl" />}
       <PhotoQuestion userId={userId} path={waitingPhoto} />
       {approved && welcome && <YoureIn userId={userId} />}
       <AccountHeader userId={userId} profile={profile} avatar={avatar} applied={applied} appliedAt={appliedAt} adminOnly={adminOnly} editor={editor} hoodList={hoodList}>
@@ -277,7 +270,7 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
       </AccountHeader>
       {approved && <WeekStrip userId={userId} profile={profile} avatar={avatar} lexicon={lexicon} />}
       <LexiconSection userId={userId} profile={profile} avatar={avatar} adminOnly={adminOnly} point={point} given={given.lexicon} onCover={onCover}>
-        {adminOnly ? admin && <WeeklySection adminOnly /> : approved && <WeeklySection />}
+        {adminOnly ? <WeeklySection adminOnly /> : approved && <WeeklySection />}
       </LexiconSection>
       <Chapter
         eyebrow={adminOnly ? "Your details" : "How members see you"} title={adminOnly ? "Who you are here" : "Your card in the directory"}
@@ -294,13 +287,13 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
           {!adminOnly && (
             <div className="me-col">
               <MembershipCard profile={profile} applied={applied} appliedAt={appliedAt} avatar={avatar} />
-              <Standing userId={userId} profile={profile} admin={adminRole} />
+              <Standing userId={userId} profile={profile} admin={admin} />
             </div>
           )}
         </div>
       </Chapter>
       {/* Before approval, one panel in place of the members' sections (owner's decision, 2026-12-16: "one panel"). An
-          admin with no membership has the two of them the server answers an admin, once her session is proven. */}
+          admin with no membership has the two of them the server answers an admin. */}
       {approved ? (
         <Chapter
           eyebrow="Around the collective" title="Events, market and guestbook"
@@ -310,13 +303,13 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
           {calendarFeed}
           <RuledHeading>Your tools · what members can buy, book and write</RuledHeading>
           <div className="me-tools">
-            <MarketSection userId={userId} adminTier={adminRole ? profile.tier : undefined} />
+            <MarketSection userId={userId} adminTier={admin ? profile.tier : undefined} />
             <HeadshotBooking userId={userId} />
             <GuestbookSection userId={userId} />
             <IntroductionsSection userId={userId} neighborhood={profile.neighborhood || null} onOpen={setOpenMember} />
           </div>
         </Chapter>
-      ) : adminOnly ? admin && (
+      ) : adminOnly ? (
         <Chapter eyebrow="Around the collective" title="Calendar and market" lede="The club’s events in your own calendar app, and what you list for members.">
           {calendarFeed}
           <div className="me-tools"><MarketSection userId={userId} adminOnly /></div>

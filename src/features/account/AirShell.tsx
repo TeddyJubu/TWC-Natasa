@@ -17,7 +17,7 @@ import { ring } from "@/app/layout/app-classes";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
-import { adminRoleOf, viewerQuery } from "@/features/members/queries";
+import { viewerQuery } from "@/features/members/queries";
 import { NotificationBell } from "@/features/notifications/Bell";
 import { BackToTop } from "./BackToTop";
 
@@ -41,8 +41,8 @@ const NAV_OF: Partial<Record<AirPage, AirPage>> = { "/zoom": "/calendar", "/acco
  * `page` is where she is: the menu's sections are in-page anchors on /account itself and links back to it from every other
  * page (billing and notifications included). `declined` leaves out the cards /account doesn't show a declined account, and
  * `leads` and `billing` add her Business messages (`#leads`) and an admin's membership payments (`#billing`) while /account
- * draws them: all three choose links, never access. That an account holds the admin role, proven or not, is read here from
- * the viewer, so every page's menu names only what /account draws for it.
+ * draws them: all three choose links, never access. That an account holds the admin role is read here from the viewer, so
+ * every page's menu names only what /account draws for it.
  * `waiting`: the page is still waiting for what its main will show (who is looking, its list), so the footer isn't drawn
  * yet: under a loading line it would be in view, and pushed down by whatever came (twc-app.css, `.air-unsettled`). Once
  * drawn it stays: a later wait (another month, another room) never takes it away again.
@@ -64,11 +64,11 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   // 2026-12-19; /admin is first in her menu); an admin with no membership is "Admin". Nothing otherwise.
   const tier = catalogueNumber !== null ? (business ? "Business" : "Member") : null;
   const flag = tier ?? (admin ? "Admin" : null);
-  // She holds the admin role (only such an account carries `secondFactor`) and has no membership: /account draws her the admin's cards.
-  const adminRole = admin || adminRoleOf(viewer);
+  // She holds the admin role: with no membership, /account draws her the admin's cards.
+  const adminRole = admin || viewer?.admin === true;
   // What her avatar wears. An account that holds the admin role says so on every page, solid beside her tier (owner's ask,
-  // Notion: make it clear this is an admin and not a member), proven or not: the role is hers either way. Which links the
-  // row draws is `flag`'s alone, so this only words the avatar.
+  // Notion: make it clear this is an admin and not a member). Which links the row draws is `flag`'s alone, so this only
+  // words the avatar.
   const marks = [tier, adminRole ? "Admin" : null].filter((m): m is string => m !== null);
   const adminOnly = adminRole && catalogueNumber === null && viewer?.member !== true;
   // Where the links don't all fit the row slides: it opens with the page's own link in view.
@@ -90,7 +90,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
         <div className="air-acts">
           <NotificationBell />
           <AccountMenu
-            page={page} admin={admin} items={accountItems({ declined, adminOnly, proven: admin, leads, billing })} active={page === "/account" ? active : null} name={name} avatar={avatar} marks={marks}
+            page={page} admin={admin} items={accountItems({ declined, adminOnly, admin: adminRole, leads, billing })} active={page === "/account" ? active : null} name={name} avatar={avatar} marks={marks}
             onSignOut={signOut}
           />
         </div>

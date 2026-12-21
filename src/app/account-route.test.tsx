@@ -1721,21 +1721,20 @@ describe("/account", () => {
       expect(settings().getByRole("button", { name: "Delete my account" })).toBeTruthy();
     });
 
-    it("tells an admin without two-step why admin pages sent her here (ADM-2)", async () => {
-      const admin = (secondFactor?: string) => [["viewer"], { signedIn: true, member: true, admin: false, ...(secondFactor ? { secondFactor } : {}) }] as [unknown[], unknown];
-      const { unmount } = renderAccount({}, [], [], false, [admin("set-up")]);
-      // Once, as today's one thing to do in her week, with the way to the step itself (owner's design, 2026-12-19).
-      const week = () => within(document.querySelector<HTMLElement>(".me-week")!);
-      expect(week().getByText("Set up two-step sign-in for admin pages.", { selector: "p" })).toBeTruthy();
-      expect(week().getByRole("link", { name: /^Set up/ }).getAttribute("href")).toBe("#settings");
-      expect(settings().getByText("Your sign-in · 2 of 3 steps set")).toBeTruthy();
-      expect(await settings().findByRole("button", { name: "Set up two-step sign-in" })).toBeTruthy();
-      unmount();
-      const again = renderAccount({}, [], [], false, [admin("sign-in-again")]);
-      expect(week().getByText(/^Sign in again/, { selector: "p" })).toBeTruthy();
-      again.unmount();
+    it("is a member's for an admin too: the same two steps, no code step, and a line that her password opens the admin pages", () => {
+      const admin = [["viewer"], { signedIn: true, member: true, admin: true }] as [unknown[], unknown];
+      renderAccount({}, [], [], false, [admin]);
+      expect(settings().getByText("Your sign-in · 2 of 2 steps set")).toBeTruthy();
+      expect(settings().getAllByRole("listitem").map((li) => li.querySelector("h3")!.textContent)).toEqual(["rosa@example.test", "Password set"]);
+      expect(settings().getByText(/Your password also opens the admin pages/)).toBeTruthy();
+      expect(settings().queryByText(/two-step|emailed code|sign in again/i)).toBeNull();
+      // Nothing about a sign-in step waits in her week either.
+      expect(within(document.querySelector<HTMLElement>(".me-week")!).queryByText(/two-step|sign in again/i)).toBeNull();
+    });
+
+    it("says nothing about the admin pages to a member", () => {
       renderAccount();
-      expect(week().queryByText(/admin pages/i)).toBeNull();
+      expect(settings().queryByText(/admin pages/i)).toBeNull();
     });
 
     describe("arriving at #settings (ADM-2)", () => {

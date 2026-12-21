@@ -99,11 +99,10 @@ describe("attaching a picture", () => {
     expect(EVE_UPLOAD_MAX_BYTES).toBe(6 * 1024 * 1024);
   });
 
-  it("is for proven admins only", async () => {
+  it("is for admins only", async () => {
     expect((await upload(MEMBER, { kind: "member-photo", eve: "1", file: new Blob([TINY.png]) })).status).toBe(403);
     expect((await upload(MEMBER, { eve: "1", file: new Blob([TINY.png]) }, "/api/neighborhood-logos")).status).toBe(403);
-    const { actor } = as(ADMIN);
-    expect(() => stageUpload({ db, actor: { ...actor!, unprovenAdmin: "second-factor" } }, "member-photo", TINY.png)).toThrow(expect.objectContaining({ status: 403 }));
+    expect(() => stageUpload(as(MEMBER), "member-photo", TINY.png)).toThrow(expect.objectContaining({ status: 403 }));
   });
 });
 

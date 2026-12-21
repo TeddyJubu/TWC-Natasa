@@ -1,4 +1,4 @@
-// Serves a picture attached in Eve's chat to the proven admin who attached it alone, until its hour is up.
+// Serves a picture attached in Eve's chat to the admin who attached it alone, until its hour is up.
 import { statSync } from "node:fs";
 import type { DB } from "./db.ts";
 import { isAdmin, type Actor } from "./guard.ts";

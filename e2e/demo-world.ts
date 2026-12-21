@@ -22,11 +22,11 @@ export type World = {
   cal: FakeCal;
   /** The stand-in Stripe, posting its events to the server's webhook: only with `payments`. */
   stripe?: FakeStripe;
-  /** Runs SQL on the server's database (test setup only: tiers, roles, the admin's second factor). */
+  /** Runs SQL on the server's database (test setup only: tiers, roles). */
   sql: (query: string, ...params: (string | number | null)[]) => unknown[];
   member: (index: number) => Member;
   /** A browser page signed in as `email`, sending the app's Origin on its writes as the live check does. */
-  signIn: (browser: Browser, email: string, opts?: { admin?: boolean }) => Promise<Page>;
+  signIn: (browser: Browser, email: string) => Promise<Page>;
   /** A browser context with nobody signed in, sending the app's Origin and opening the site's public links on the server. */
   newContext: (browser: Browser) => Promise<import("@playwright/test").BrowserContext>;
   stop: () => Promise<void>;
@@ -83,13 +83,11 @@ export async function startWorld({ payments = false, mail = false, beehiiv, even
     await context.route(`${APP_ORIGIN}/**`, (route) => route.fulfill({ status: 302, headers: { location: route.request().url().replace(APP_ORIGIN, server.origin) } }));
     return context;
   };
-  const signIn = async (browser: Browser, email: string, { admin = false } = {}) => {
+  const signIn = async (browser: Browser, email: string) => {
     const context = await newContext(browser);
     const page = await context.newPage();
     const answer = await context.request.post("/api/auth/sign-in/email", { headers: { origin: APP_ORIGIN }, data: { email, password: PASSWORD } });
     if (!answer.ok()) throw new Error(`Signing in as ${email}: ${answer.status()} ${await answer.text()}`);
-    // An admin's pages need a second factor; its codes go nowhere here, so the session is marked as the verify step would.
-    if (admin) sql(`update session set secondFactor = 1 where userId = (select id from "user" where email = ?)`, email);
     return page;
   };
   return {

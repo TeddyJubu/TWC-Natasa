@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // One My profile for everyone (owner's request, 2026-12-19, over 2026-12-15's separate admin account): an admin who is a
-// member gets the member's page for her tier; one with no membership gets the same page with only what is true of her;
-// one whose session isn't proven gets either without the admin's tools, with the reason at the top.
+// member gets the member's page for her tier; one with no membership gets the same page with only what is true of her.
+// An admin signs in as a member does, so the role alone decides (owner's decision, 2026-12-21: no second step).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Profile } from "@/features/members/queries";
@@ -65,16 +65,16 @@ const profile: Profile = {
 };
 const member = (tier: Profile["tier"]): Partial<Profile> => ({ status: "approved", catalogue_number: 3, member_since: "2026-01-05T12:00:00Z", directory_visible: true, neighborhood: "Astoria", tier });
 const noBilling = { enabled: true, status: "none", payLink: null, cardSaved: false, portal: false };
-type Proof = "on" | "set-up" | "sign-in-again" | undefined;
+type Role = "admin" | undefined;
 
-const viewerOf = (proof: Proof, p: Profile) => ({
-  signedIn: true, member: p.status === "approved", admin: proof === "on", declined: p.status === "declined",
-  business: p.status === "approved" && p.tier === "business", ...(proof && { secondFactor: proof }),
+const viewerOf = (role: Role, p: Profile) => ({
+  signedIn: true, member: p.status === "approved", admin: role === "admin", declined: p.status === "declined" && role !== "admin",
+  business: p.status === "approved" && p.tier === "business",
 });
-function renderAs(proof: Proof, over: Partial<Profile> = {}, billing: object = noBilling) {
+function renderAs(role: Role, over: Partial<Profile> = {}, billing: object = noBilling) {
   const mine = { ...profile, ...over };
   return renderWithQueries(<Page />, [
-    [["viewer"], viewerOf(proof, mine)],
+    [["viewer"], viewerOf(role, mine)],
     [["profile", "u1"], { profile: mine, avatarUrl: undefined, hasApplication: mine.status !== "pending" }],
     [["calendar-feed", "u1"], { on: false, since: null }],
     [["billing", "u1"], billing],
@@ -102,7 +102,7 @@ const APPLICANT = /no application|not approved|under review|being reviewed|my ap
 
 describe("an admin who is a member", () => {
   it("Business: the member's page with her tier, the month's numbers, every card, then Admin and Account settings", async () => {
-    renderAs("on", member("business"));
+    renderAs("admin", member("business"));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Nora Example");
     expect(flags()).toEqual(["Business"]);
     expect(sections()).toEqual([...MEMBER_CARDS, "admin", "settings"]);
@@ -117,7 +117,7 @@ describe("an admin who is a member", () => {
   });
 
   it.each(["member", "guest", "nonprofit"] as const)("%s: the page of her tier, and no field that sells her an upgrade", (tier) => {
-    renderAs("on", member(tier));
+    renderAs("admin", member(tier));
     expect(flags()).toEqual([{ member: "Member", guest: "Guest", nonprofit: "Nonprofit" }[tier]]);
     expect(sections()).toEqual([...MEMBER_CARDS, "admin", "settings"]);
     expect(screen.queryByRole("heading", { name: /promote your business/i })).toBeNull();
@@ -134,7 +134,7 @@ describe("an admin who is a member", () => {
 
 describe("an admin with no membership", () => {
   it.each(["pending", "declined"] as const)("%s: the same page with only what is true of her, and not a word about applying", async (status) => {
-    renderAs("on", { status });
+    renderAs("admin", { status });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Nora Example");
     expect(flags()).toEqual(["Admin"]);
     // The badge by her name is the solid one, so it is never read as a plan.
@@ -174,7 +174,7 @@ describe("an admin with no membership", () => {
   });
 
   it("changes her name with only that field sent, and asks before it is dropped", async () => {
-    renderAs("on");
+    renderAs("admin");
     expect(blocker.opts?.disabled).toBe(true);
     const card = region("Your details");
     fireEvent.click(card.getByRole("button", { name: "Edit your details" }));
@@ -188,18 +188,18 @@ describe("an admin with no membership", () => {
   });
 
   it("keeps the way to her payments while there is something to manage, in the menu too, and shows nothing otherwise", () => {
-    renderAs("on", {}, { ...noBilling, status: "active", portal: true });
+    renderAs("admin", {}, { ...noBilling, status: "active", portal: true });
     expect(region("Membership billing").getByRole("link", { name: "Payments and membership" }).getAttribute("href")).toBe("/account/billing");
     expect(anchors(openMenu())).toEqual(sections());
     cleanup();
-    renderAs("on");
+    renderAs("admin");
     expect(screen.queryByRole("region", { name: "Membership billing" })).toBeNull();
   });
 });
 
 describe("the Admin section", () => {
   it("is just before Account settings, with the way to the admin pages and Eve", () => {
-    renderAs("on", member("business"));
+    renderAs("admin", member("business"));
     const admin = region("Admin");
     expect(admin.getByRole("link", { name: "Open the admin pages" }).getAttribute("href")).toBe("/admin");
     expect(admin.getByRole("button", { name: "Open Eve" })).toBeTruthy();
@@ -207,67 +207,27 @@ describe("the Admin section", () => {
   });
 });
 
-describe("before her session is proven", () => {
-  const WHY = {
-    "set-up": "Admin pages need two-step sign-in. Set it up below.",
-    "sign-in-again": "Admin pages need a sign-in with your password and the code we email you. Sign in again below.",
-  } as const;
-  const TODO = { "set-up": "Set up two-step sign-in for admin pages.", "sign-in-again": "Sign in again to open the admin pages." } as const;
-  const cases = (["set-up", "sign-in-again"] as const).flatMap((proof) => [[proof, "a member", member("member"), [...MEMBER_CARDS, "settings"], "Member"], [proof, "no membership", {}, ["profile", "lexicon", "directory-card", "words", "settings"], "Admin"]] as const);
-
-  it.each(cases)("%s, %s: the page without the admin's tools, the reason once, where she starts", async (proof, _who, over, ids, flag) => {
-    renderAs(proof, over);
-    expect(flags()).toEqual([flag]);
-    // With no membership her banner is first, and the reason the admin pages wait follows it; a member has neither.
-    expect(banner() !== null).toBe(flag === "Admin");
-    if (flag === "Admin") expect(banner()!.compareDocumentPosition(screen.getByText(WHY[proof])) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Her avatar says the role is hers either way, beside her tier when she has one.
-    expect(screen.getByRole("button", { name: `Nora Example, ${flag === "Admin" ? "Admin" : `${flag}, Admin`}, account menu` })).toBeTruthy();
-    expect(sections()).toEqual([...ids]);
-    // A member reads it as today's one thing to do in her week, an admin without one (no week) over her name; the steps
-    // themselves stay in Account settings.
-    const why = screen.getByText(flag === "Member" ? TODO[proof] : WHY[proof], { selector: ":not(span)" });
-    expect(why.closest(flag === "Member" ? ".me-todo" : ".twc-notice")!.querySelector("a")!.getAttribute("href")).toBe("#settings");
-    expect(screen.queryAllByText(WHY[proof])).toHaveLength(flag === "Member" ? 0 : 1);
-    expect(why.compareDocumentPosition(document.getElementById("lexicon")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(await region("Account settings").findByRole("button", { name: proof === "set-up" ? "Set up two-step sign-in" : "Sign out and sign in again" })).toBeTruthy();
-    expect(screen.queryByRole("complementary", { name: "Eve" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Open Eve" })).toBeNull();
-    expect(openMenu().map((a) => a.textContent)).not.toContain("Admin");
-    expect(screen.queryByRole("heading", { name: /promote your business/i })).toBeNull();
-  });
-
-  it("with no membership, sends none of the reads the server would refuse", async () => {
-    renderAs("set-up");
-    await screen.findByRole("region", { name: "Your lexicon" });
-    expect(asked).toEqual([]);
-    expect(screen.getByRole("main").textContent).not.toMatch(APPLICANT);
-  });
-});
-
 describe("the account menu", () => {
-  const states: [string, Proof, Partial<Profile>][] = [
-    ["Business", "on", member("business")], ["Member", "on", member("member")], ["pending", "on", {}], ["declined", "on", { status: "declined" }],
-    ["Member, set-up", "set-up", member("member")], ["Member, sign in again", "sign-in-again", member("member")],
-    ["pending, set-up", "set-up", {}], ["declined, sign in again", "sign-in-again", { status: "declined" }],
+  const states: [string, Role, Partial<Profile>][] = [
+    ["Business", "admin", member("business")], ["Member", "admin", member("member")], ["pending", "admin", {}], ["declined", "admin", { status: "declined" }],
     ["a member without the role", undefined, member("member")],
   ];
-  it.each(states)("%s: lists the sections the page draws, in its order, Admin first once proven", (_name, proof, over) => {
-    renderAs(proof, over);
+  it.each(states)("%s: lists the sections the page draws, in its order, Admin first for an admin", (_name, role, over) => {
+    renderAs(role, over);
     const links = openMenu();
     expect(anchors(links)).toEqual(sections());
-    expect(links[0]!.textContent).toBe(proof === "on" ? "Admin" : "Profile");
+    expect(links[0]!.textContent).toBe(role === "admin" ? "Admin" : "Profile");
     expect(links.at(-1)!.textContent).toBe("Notifications");
   });
 
-  it.each(states)("%s: from another page it names nothing /account won't draw", (_name, proof, over) => {
-    renderAs(proof, over);
+  it.each(states)("%s: from another page it names nothing /account won't draw", (_name, role, over) => {
+    renderAs(role, over);
     const drawn = sections();
     cleanup();
     const mine = { ...profile, ...over };
     renderWithQueries(
-      <AirShell page="/feed" admin={proof === "on"} declined={mine.status === "declined"} name={mine.full_name} catalogueNumber={mine.catalogue_number}><main /></AirShell>,
-      [[["viewer"], viewerOf(proof, mine)]],
+      <AirShell page="/feed" admin={role === "admin"} declined={mine.status === "declined" && role !== "admin"} name={mine.full_name} catalogueNumber={mine.catalogue_number}><main /></AirShell>,
+      [[["viewer"], viewerOf(role, mine)]],
     );
     expect(anchors(openMenu())).toEqual(drawn);
   });

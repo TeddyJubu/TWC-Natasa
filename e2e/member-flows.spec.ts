@@ -81,7 +81,7 @@ test("the live check's member walk for a brand-new member with an empty profile"
 const pages = new Map<string, Page>();
 const as = async (browser: import("@playwright/test").Browser, who: "owner" | "reader" | "admin" | "guest") => {
   const index = { owner: 1, reader: 2, admin: 3, guest: 4 }[who];
-  if (!pages.has(who)) pages.set(who, await world.signIn(browser, world.member(index).email, { admin: who === "admin" }));
+  if (!pages.has(who)) pages.set(who, await world.signIn(browser, world.member(index).email));
   return pages.get(who)!;
 };
 const ANSWER = "I throw porcelain for restaurants";

@@ -21,7 +21,7 @@ export function AdminBanner({ className }: { className?: string }) {
 }
 
 /**
- * "Admin", just before Account settings, only once her session has passed two-step sign-in. From lg Eve floats at the
+ * "Admin", just before Account settings, for an account that holds the admin role. From lg Eve floats at the
  * corner, as on the admin pages; below lg, where nothing floats over the page's controls, her button is here. It
  * chooses what she sees: /admin's guard and every admin server function check again.
  */

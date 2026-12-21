@@ -19,7 +19,7 @@ import { coffeeEmail } from "@/features/coffee/coffee.server";
 import { adminZoomMail, adminZoomWithdrawnMail, zoomConfirmedMail, zoomDayMail, zoomDeclinedMail, zoomTakenBackMail } from "@/features/zoom/zoom-mail";
 import { personalLinkMail } from "@/features/member-links/link-email";
 import { introductionEmail } from "@/features/introductions/introductions.server";
-import { verificationText, resetText, signInCodeText } from "@/server/auth-texts";
+import { verificationText, resetText } from "@/server/auth-texts";
 import { confirmFooter } from "@/server/notify";
 import { unsubscribeFooter, unsubscribeLine } from "@/server/unsubscribe";
 import type { Email } from "@/server/email";
@@ -61,7 +61,6 @@ export function emailSamples(): Sample[] {
   return [
     s("account.confirm_email", "account.confirm_email", "Confirm your email", verificationText(`${base}/confirm-email#token=sample`), { kind: "account.confirm_email", button: "Confirm your email" }),
     s("account.reset_password", "account.reset_password", "Reset your password", resetText(`${base}/reset-password?token=sample`), { kind: "account.reset_password", button: "Reset your password" }),
-    s("account.sign_in_code", "account.sign_in_code", "Your sign-in code", signInCodeText("482913", 10), { kind: "account.sign_in_code", button: "Your sign-in code" }),
     s("application.received", "application.received", "We got your application", [
       "Hi Ana,", "", "Thank you for applying to The Women's Collective. We've received your application.", "", "What happens next:",
       "1. The collective reads every application and replies by email.",

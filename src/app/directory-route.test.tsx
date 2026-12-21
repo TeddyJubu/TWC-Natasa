@@ -329,17 +329,15 @@ describe("/directory", () => {
     expect(fake.calls).not.toContainEqual(["rosterFn"]);
   });
 
-  it.each([["set-up", /once two-step sign-in is on/], ["sign-in-again", /after a sign-in with your password and the code/]] as const)("an admin with no membership (%s) reads the step that opens it, never to apply", (secondFactor, words) => {
+  it("opens for an admin with no membership as it does for a member, never asking her to apply", () => {
     renderWithQueries(<Page />, [
-      [["viewer"], { signedIn: true, member: false, admin: false, declined: false, secondFactor }],
+      [["viewer"], { signedIn: true, member: false, admin: true, declined: false }],
       [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined, hasApplication: false }],
+      [["lexicon", "directory"], MEMBERS],
     ]);
-    expect(screen.getByText("One step before this opens")).toBeTruthy();
-    expect(screen.getByText(words)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Go to Account settings" }).getAttribute("href")).toBe("/account#settings");
-    expect(screen.queryByText(/welcomed in|application/i)).toBeNull();
+    expect(within(sheet()).getAllByRole("article").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/welcomed in|One step before/i)).toBeNull();
     expect(screen.getByRole("main").querySelector("a[href^='/join']")).toBeNull(); // the page's own words; the footer is every page's
-    expect(fake.calls).not.toContainEqual(["lexiconDirectoryFn"]);
   });
 
   it("shows a pending account no member at all, only that the directory unlocks once she's welcomed in", async () => {
