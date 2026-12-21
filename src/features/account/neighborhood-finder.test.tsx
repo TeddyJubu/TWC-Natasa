@@ -29,7 +29,7 @@ import { PointPanel } from "./PointPanel";
 
 const profile: Profile = {
   id: "u1", full_name: "Rosa Diaz", role_title: "Founder", business: "Diaz Bakery", neighborhood: null,
-  specialty: "", bio: "", looking_for: "", website: "", avatar_path: "u1/avatar-1.png", business_logo_url: null, cover_path: null, directory_visible: false,
+  specialty: "", bio: "", looking_for: "", website: "", avatar_path: "u1/avatar-1.png", business_logo_url: null, cover_path: null, directory_visible: false, directory_public: false,
   public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "",
   created_at: "", updated_at: "",
 };
