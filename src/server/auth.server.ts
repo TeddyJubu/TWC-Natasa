@@ -137,7 +137,16 @@ export function createAuth(db: DB) {
         await beforeVerification(db, (hash, typed) => password.verify({ hash, password: typed }), user);
       },
     },
-    socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret } } : {},
+    // Google, when set, is the only social sign-in, and an admin can come through it: a Google-confirmed address on
+    // ADMIN_EMAILS is an admin from that sign-in on (admin-emails.ts), so what Google may link or create is pinned here
+    // rather than left to Better Auth's defaults (owner's decision, 2026-12-21, with the removal of the second step):
+    // - an address Google hasn't verified makes no user, no link and no session (`validateUserInfo` below, which runs
+    //   before a row is written, so nothing is left for a later mailbox proof to be taken over; `requireEmailVerification`
+    //   also refuses a session for a row whose own address isn't confirmed);
+    // - Google links to an existing row only when that row's address is confirmed here (`requireLocalEmailVerified`)
+    //   and Google verified it too; no `trustedProviders`, so a provider's word alone never skips either check.
+    account: { accountLinking: { enabled: true, requireLocalEmailVerified: true } },
+    socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret, requireEmailVerification: true } } : {},
     // No change-email (Better Auth's `changeEmail` stays off): an address is how the club links her applications, an
     // imported member's record (claimed and approved on verification, 0004), her Cal RSVPs and waitlist places and the
     // newsletter, so a new address needs its own design first. She asks the club instead (Account settings says so).
@@ -145,6 +154,13 @@ export function createAuth(db: DB) {
     // Google-only one has none, so Better Auth's fresh-session rule applies (signed in within the last day).
     // No emailed confirmation, so no deletion tokens either. Admins are refused in beforeDelete.
     user: {
+      // Runs for each way a social account is about to make a user, link to one or sign in again (`source.method` is
+      // `oauth`, the provider's raw profile beside it); a refusal writes nothing and sends her back to /auth.
+      validateUserInfo: ({ user, source }) => {
+        if (source.method === "oauth" && user.emailVerified !== true) {
+          return { error: "email_not_verified", errorDescription: "Google hasn’t confirmed this email address." };
+        }
+      },
       deleteUser: {
         enabled: true,
         beforeDelete: async (user) => beforeAccountDeleteEverywhere(db, user),

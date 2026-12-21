@@ -244,8 +244,10 @@ link goes to the same mailbox, so that mailbox is what guards admin tools (keep 
 the mail provider's own two-step sign-in), and Eve's writes still run only on the admin's own Confirm and with
 `EVE_ADMIN_WRITES=on`. An admin who turned the old code on keeps her leftover rows (`twoFactor`, `user.twoFactorEnabled`,
 `session.secondFactor`, migration 0038): nothing reads them, she signs in with her password alone, and a later migration
-can drop them. A Google sign-in, where it is switched on, reaches the same account once Google confirms the address, so it
-opens admin tools too (before, it never did).
+can drop them. A Google sign-in, where it is switched on, is an admin's too once Google confirms an address on `ADMIN_EMAILS` (before,
+it never was), so Google's own account for that mailbox guards admin tools as well. An address Google hasn't verified is
+refused (no user, no link, no session), and Google links to an existing account only when its address is confirmed here
+(`src/server/auth.server.ts`, `src/server/admin-google.test.ts`).
 
 ## Hosting and deploy
 
