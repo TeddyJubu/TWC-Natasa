@@ -194,6 +194,7 @@ describe("imported records and messages", () => {
       writeMedia("avatars", path, TINY.png);
       const cancelled = await cardFor(operation, input);
       expect(file(path), `${operation} proposed`).toBe(true);
+      expect(cancelled.rows, `${operation} shows it`).toContainEqual(expect.objectContaining({ beforeImage: `/media/avatars/${path}` }));
       await decideProposal(ctx(), cancelled.id, "cancel");
       expect(file(path), `${operation} cancelled`).toBe(true);
       await confirm(await cardFor(operation, input));
@@ -229,8 +230,8 @@ describe("imported records and messages", () => {
       expect(photo()).not.toBeNull();
       const card = await cardFor("remove_member_photo", of);
       expect(card).toMatchObject("member" in of
-        ? { target: "Member: Rosa Member <rosa@x.test>", rows: [{ label: "Photo", before: "On her profile", after: "Removed" }] }
-        : { target: "Imported member: Olga Old <old@x.test>", rows: [{ label: "Photo", before: "Waiting for her to say it is her", after: "Removed" }] });
+        ? { target: "Member: Rosa Member <rosa@x.test>", rows: [{ label: "Photo", before: "On her profile", after: "Removed", beforeImage: `/media/avatars/${ROSA}/avatar-2.png` }] }
+        : { target: "Imported member: Olga Old <old@x.test>", rows: [{ label: "Photo", before: "Waiting for her to say it is her", after: "Removed", beforeImage: "/media/avatars/waiting-1/avatar-2.png" }] });
       await confirm(card);
       expect(photo()).toBeNull();
     }

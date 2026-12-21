@@ -4,9 +4,10 @@
 // ponytail: a file is kept until evicted, so a different picture at the same address needs a new address to show.
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { appOrigin, oldAppOrigins } from "./config.ts";
-import { dataDir } from "./db.ts";
+import { dataDir, type DB } from "./db.ts";
+import { isAdmin, type Actor } from "./guard.ts";
 import { stripMetadata } from "./image-meta.ts";
 import { checkImage, imageResponse, MAX_FEED_IMAGE_EDGE, notFound, notModified } from "./media.ts";
 import { checkRemoteUrl, fetchRemoteImage, RemoteImageError } from "./remote-image.ts";
@@ -48,6 +49,20 @@ export function uploadedCoverFile(url: string | null | undefined): string | null
   const ours = parsed.origin === appOrigin() || oldAppOrigins().includes(parsed.origin);
   const name = ours && !parsed.search && !parsed.hash ? UPLOADED.exec(parsed.pathname)?.[1] : undefined;
   return name ? join(uploadsDir(), name) : null;
+}
+
+/** An uploaded cover's path on this site, for an admin's preview before any event carries it; undefined for any other address or a file that is gone. */
+export function uploadedCoverPath(url: string | null | undefined): string | undefined {
+  const file = uploadedCoverFile(url);
+  return file && existsSync(file) ? `/media/event-covers/${basename(file)}` : undefined;
+}
+
+/** Serves that path to a proven admin alone: everyone else sees a cover only through its event (serveCover). */
+export function serveUploadedCover(db: DB, actor: Actor, pathname: string): Response {
+  const name = isAdmin(db, actor) ? UPLOADED.exec(pathname)?.[1] : undefined;
+  const file = name && join(uploadsDir(), name);
+  const stat = file ? statSync(file, { throwIfNoEntry: false }) : undefined;
+  return (file && stat && imageResponse(file, stat, { "Cache-Control": "private, no-store" })) || notFound();
 }
 
 /** Checks and strips an admin's upload like any image, stores it by its own hash, and returns the address to save. */

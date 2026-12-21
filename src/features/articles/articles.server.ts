@@ -15,6 +15,7 @@ import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/req
 import { bad, isObject, str } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { lexiconEveryoneOn } from "@/server/config";
+import { matchesSearch } from "@/features/admin/format";
 import { memberSlug, catalogueFromSlug } from "@/features/members/map";
 import { tabOpenToAnyone, tabVisibleTo } from "@/features/lexicon/lexicon.server";
 import {
@@ -159,6 +160,26 @@ export function unpublishArticle(c: Ctx, input: unknown): ArticleSummary {
   const row = own(c.db, me.id, isObject(input) ? input.id : undefined);
   c.db.prepare("update articles set status = 'draft', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ?").run(row.id);
   return summary({ ...row, status: "draft" }, true);
+}
+
+/** A published article, with the id removeArticle takes and its author. */
+export type ClubArticle = ArticleSummary & { author: { id: string; name: string } };
+
+/**
+ * Admins: every published article whose author is still in, newest first, from `offset` on. `query` keeps those with
+ * every word in the title, the author's name or the text. A draft is its author's alone, so none is ever listed or counted.
+ */
+export function adminArticles(c: Ctx, input: unknown): { total: number; offset: number; articles: ClubArticle[] } {
+  requireAdmin(c.db, c.actor);
+  const { query, offset = 0 } = isObject(input) ? input : {};
+  const words = query === undefined || query === null ? "" : str(query, "search", 120);
+  if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) throw bad("offset");
+  const found = (c.db.prepare("select * from articles where status = 'published' order by published_at desc, id desc").all() as Row[]).flatMap((r) => {
+    const a = authorOf(c.db, r.author_id);
+    if (!active(c.db, r.author_id, a) || !matchesSearch(words, [r.title, a!.full_name, r.body])) return [];
+    return [{ ...summary(r, false), author: { id: r.author_id, name: a!.full_name || "A member" } }];
+  });
+  return { total: found.length, offset, articles: found.slice(offset) };
 }
 
 /** Admins: removes an article for good, its feed post and cover with it, logged. */

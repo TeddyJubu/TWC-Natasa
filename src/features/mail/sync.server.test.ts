@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { forgetAccess, quietUntilAt, sealToken, SYNC_UNITS_PER_MINUTE } from "@/server/gmail";
 import { FakeGmail, GMAIL_ENV, type FakeMessage } from "@/test/fake-gmail";
+import { createAutomation, getAutomation, saveAutomation, setAutomationStatus } from "@/features/automations/automations.server";
+import { advanceRuns, topicOf } from "@/features/automations/engine.server";
+import type { Graph } from "@/features/automations/graph";
 import { mailOverview } from "./mail.server";
 import { gmailState, startGmailSync, stopGmailSync, syncGmail } from "./sync.server";
 
@@ -270,6 +273,47 @@ describe("syncGmail", () => {
     db.prepare("delete from gmail_state").run();
     await syncGmail(db);
     expect(gmail.calls).toEqual([]);
+  });
+
+  it("starts an email.received automation on a new inbound email in history, and resumes its wait on their reply", async () => {
+    const ctx = { db, actor: { id: ADMIN, email: "nat@x.test" } };
+    const { id: aid } = createAutomation(ctx, { name: "Reply to teddy" });
+    const graph = {
+      nodes: [
+        { id: "t", kind: "trigger", x: 0, y: 0, config: { trigger: "email.received" } },
+        { id: "c", kind: "condition", x: 0, y: 0, config: { field: "sender_email", value: "teddy" } },
+        { id: "r1", kind: "reply", x: 0, y: 0, config: { body: "gotcha" } },
+        { id: "w", kind: "wait_reply", x: 0, y: 0, config: { amount: 7, unit: "days" } },
+        { id: "r2", kind: "reply", x: 0, y: 0, config: { body: "mission accomplished" } },
+      ],
+      edges: [{ from: "t", port: "next", to: "c" }, { from: "c", port: "yes", to: "r1" }, { from: "r1", port: "next", to: "w" }, { from: "w", port: "next", to: "r2" }],
+    } as unknown as Graph;
+    saveAutomation(ctx, { id: aid, version: getAutomation(ctx, { id: aid }).version, name: "Reply to teddy", graph });
+    setAutomationStatus(ctx, { id: aid, on: true });
+
+    // The first copy is history's starting point, not mail to act on: an old email in it starts nothing.
+    gmail.add({ id: "old", threadId: "t-old", labels: ["INBOX"], headers: { From: "teddy@x.test", To: "info@thewomenscollective.club", Subject: "Old" } });
+    gmail.historyId = "100";
+    await syncGmail(db);
+    expect(db.prepare("select count(*) as n from automation_runs").get()).toEqual({ n: 0 });
+
+    // A new email arrives: history reports it, the run starts and its first reply is queued.
+    gmail.add({ id: "in1", threadId: "t1", date: 1_765_000_000_000, labels: ["INBOX", "UNREAD"], headers: { From: "Teddy <teddy@x.test>", To: "info@thewomenscollective.club", Subject: "Hello", "Message-ID": "<m1@x.test>" } });
+    gmail.history = [{ messagesAdded: [{ message: { id: "in1" } }] }];
+    gmail.historyId = "110";
+    await syncGmail(db);
+    expect(db.prepare("select user_id, email, thread_id, mail_id, status from automation_runs where automation_id = ?").get(aid)).toEqual({ user_id: null, email: "teddy@x.test", thread_id: "t1", mail_id: "in1", status: "waiting" });
+    advanceRuns(db, Date.now() + 1000);
+    expect(db.prepare("select recipient, subject, body, topic from outbox where kind = 'email'").all().map((r) => ({ ...r }))).toEqual([{ recipient: "teddy@x.test", subject: "Re: Hello", body: "gotcha\n", topic: topicOf(aid) }]);
+
+    // Their reply is in the same conversation: it resumes the wait, never starts a second run.
+    gmail.add({ id: "in2", threadId: "t1", date: 1_765_000_100_000, labels: ["INBOX", "UNREAD"], headers: { From: "teddy@x.test", To: "info@thewomenscollective.club", Subject: "Re: Hello", "Message-ID": "<m2@x.test>", References: "<m1@x.test>" } });
+    gmail.history = [{ messagesAdded: [{ message: { id: "in2" } }] }];
+    gmail.historyId = "120";
+    await syncGmail(db);
+    expect(db.prepare("select count(*) as n from automation_runs where automation_id = ?").get(aid)).toEqual({ n: 1 });
+    advanceRuns(db, Date.now() + 2000);
+    expect(db.prepare("select body from outbox where kind = 'email' order by id").all().map((r) => (r as { body: string }).body)).toEqual(["gotcha\n", "mission accomplished\n"]);
   });
 });
 

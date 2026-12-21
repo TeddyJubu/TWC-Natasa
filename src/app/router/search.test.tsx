@@ -11,6 +11,7 @@ const SAMPLES: Record<string, unknown[]> = {
   view: ["calendar"], category: ["Workshops"], month: ["2027-01"], q: ["yoga"], business: ["rosa-studio"], from: ["evt-1"], seat: ["s1"], meet: ["Rosa Diaz, member no. 12"], report: ["Rosa Diaz, member no. 12"],
   confirmed: ["1"], moved: ["1"], next: ["/events/supper"], edit: ["new"], con: ["wq"], channel: ["general"], ticket: ["0b4e5c1a-3d2f-4a6b-9c8d-1e2f3a4b5c6d"],
   post: ["0b4e5c1a-3d2f-4a6b-9c8d-1e2f3a4b5c6d"],
+  message: ["m1"],
 };
 /** No validateSearch accepts an object, so it stands for any bad value. */
 const BAD = { not: "a value" };

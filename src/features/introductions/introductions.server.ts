@@ -61,12 +61,10 @@ export function introductionEmail(by: string, a: Member, b: Member, note: string
 }
 
 /**
- * Introduces member `a` (the profile she is on) to member `b`, both by catalogue number, with an optional line.
- * Refused: a caller who is not an approved member or admin, a member who is not listed or is outside her reach, herself, the same member twice,
- * a caller whose tier lacks "Introduce me", more than her tier's daily allowance (LIMITS.introductionsPerDay; unlimited for an
- * admin), and two members introduced to each other within PAIR_DAYS.
+ * An introduction before anything is stored: who makes it, the two members, her line and the email each gets. Refused
+ * for who may introduce whom; the counted limits are `introduce`'s own.
  */
-export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: true } {
+export function planIntroduction(c: Ctx, input: unknown) {
   const me = requireFeature(c.db, c.actor, "introductions");
   if (!isObject(input)) throw bad("introduction");
   const [na, nb] = [number(input.a, "member"), number(input.b, "member")];
@@ -80,6 +78,19 @@ export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: tru
   if (!a || !b || !reach(a.id) || !reach(b.id)) throw new AccessError("We couldn’t find that member in the directory.", 404);
   if (a.id === me.id || b.id === me.id) throw new AccessError("You can’t introduce yourself. Say hi on her profile instead.", 400);
   const by = (c.db.prepare("select full_name from profiles where id = ?").get(me.id) as { full_name: string } | undefined)?.full_name ?? "";
+  // Profile links only for a recipient they open for: a Guest-tier member reads no profiles, a Member only her own constellation's.
+  const emails = [a, b].map((to) => ({ to, ...introductionEmail(by, a, b, note, [a, b].every((m) => readsMember(c.db, to, m.id))) }));
+  return { me, by, a, b, note, emails };
+}
+
+/**
+ * Introduces member `a` (the profile she is on) to member `b`, both by catalogue number, with an optional line.
+ * Refused: a caller who is not an approved member or admin, a member who is not listed or is outside her reach, herself, the same member twice,
+ * a caller whose tier lacks "Introduce me", more than her tier's daily allowance (LIMITS.introductionsPerDay; unlimited for an
+ * admin), and two members introduced to each other within PAIR_DAYS.
+ */
+export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: true } {
+  const { me, a, b, emails } = planIntroduction(c, input);
   tx(c.db, () => {
     const perDay = allowance(c.db, me, "introductionsPerDay");
     const since = new Date(now - DAY_MS).toISOString();
@@ -96,8 +107,7 @@ export function introduce(c: Ctx, input: unknown, now = Date.now()): { sent: tru
     }
     const row = c.db.prepare("insert into referrals (introducer_id, member_a_id, member_b_id, created_at) values (?, ?, ?, ?) returning id")
       .get(me.id, a.id, b.id, new Date(now).toISOString()) as { id: number };
-    // Profile links only for a recipient they open for: a Guest-tier member reads no profiles, a Member only her own constellation's.
-    for (const to of [a, b]) notify(c.db, { kind: "message.introduction", to: to.email, userId: to.id, person: (to === a ? b : a).full_name, ...introductionEmail(by, a, b, note, [a, b].every((m) => readsMember(c.db, to, m.id))), topic: `introduction:${row.id}` }, now);
+    for (const { to, ...mail } of emails) notify(c.db, { kind: "message.introduction", to: to.email, userId: to.id, person: (to === a ? b : a).full_name, ...mail, topic: `introduction:${row.id}` }, now);
   });
   return { sent: true };
 }

@@ -79,6 +79,12 @@ export default tseslint.config(
       "@typescript-eslint/await-thenable": "error",
     },
   },
+  // Scripts and e2e are read through their own project only: listed after the app's, each of their files first paid for
+  // building the whole app program (about 1.4 GB live), though none of them is in it.
+  {
+    files: ["scripts/**/*.ts", "e2e/**/*.ts", "playwright.config.ts"],
+    languageOptions: { parserOptions: { project: ["./tsconfig.scripts.json"], tsconfigRootDir: import.meta.dirname } },
+  },
   // OpenUI's defineComponent takes each React component as a `component` property, which this rule can't recognise.
   {
     files: ["src/features/eve/genui/**/*.{ts,tsx}"],

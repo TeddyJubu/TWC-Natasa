@@ -68,25 +68,21 @@ function line(v: unknown, what: string, max: number): string {
   return t;
 }
 
-// ---------- Members: this week's question ----------
-
-/** This week's question as she sees it, or null when none is set. Approved members and admins. */
-export function weeklyQuestion({ db, actor }: Ctx): WeeklyQuestion | null {
-  const me = requireMember(db, actor);
-  const q = questionOf(db, mondayOf());
-  if (!q) return null;
-  const admin = isAdmin(db, me);
-  const mine = db.prepare("select answer from weekly_answers where week = ? and user_id = ?").get(q.week, me.id) as { answer: string } | undefined;
+/**
+ * The answers to a question that this reader may see, newest first: only listed members', each under her own setting
+ * for the question's tab. The reader's own is left out (her page shows it apart), or with `own` read as anyone's is,
+ * so one she hides stays out.
+ */
+function answersSeen(db: DB, me: SignedIn, admin: boolean, q: QuestionRow, own = false): WeeklyAnswerView[] {
   const rows = db.prepare(
     `select w.user_id as id, w.answer, w.answered_at, p.full_name, p.neighborhood, p.avatar_path, p.catalogue_number
      from weekly_answers w join profiles p on p.id = w.user_id
-     where w.week = ? and w.user_id <> ? and ${LISTED} order by w.answered_at desc, w.user_id`,
-  ).all(q.week, me.id) as (OwnerRow & { answer: string; answered_at: string })[];
+     where w.week = ? and (w.user_id <> ? or ?) and ${LISTED} order by w.answered_at desc, w.user_id`,
+  ).all(q.week, me.id, own ? 1 : 0) as (OwnerRow & { answer: string; answered_at: string })[];
   const reader = readerOf(db, me, admin);
   const seen = tabVisibility(db, rows.map((r) => r.id), q.tab);
-  const answers: WeeklyAnswerView[] = rows
-    .filter((r) => canSee(reader, { id: r.id, con: constellationOf(db, r.id) }, seen.get(r.id)!))
-    .slice(0, FEED_ANSWERS)
+  return rows
+    .filter((r) => seen.get(r.id) !== "hidden" && canSee(reader, { id: r.id, con: constellationOf(db, r.id) }, seen.get(r.id)!))
     .map((r) => ({
       slug: memberSlug({ name: r.full_name, catalogueNumber: r.catalogue_number })!,
       name: r.full_name || "A member",
@@ -96,6 +92,18 @@ export function weeklyQuestion({ db, actor }: Ctx): WeeklyQuestion | null {
       answeredAt: r.answered_at,
       removable: admin,
     }));
+}
+
+// ---------- Members: this week's question ----------
+
+/** This week's question as she sees it, or null when none is set. Approved members and admins. */
+export function weeklyQuestion({ db, actor }: Ctx): WeeklyQuestion | null {
+  const me = requireMember(db, actor);
+  const q = questionOf(db, mondayOf());
+  if (!q) return null;
+  const admin = isAdmin(db, me);
+  const mine = db.prepare("select answer from weekly_answers where week = ? and user_id = ?").get(q.week, me.id) as { answer: string } | undefined;
+  const answers = answersSeen(db, me, admin, q).slice(0, FEED_ANSWERS);
   const listed = !!db.prepare(`select 1 from profiles p where p.id = ? and ${LISTED}`).get(me.id);
   return { week: q.week, question: q.question, tab: q.tab, choices: choicesOf(q.choices), mine: mine?.answer ?? null, answers, revision: q.updated_at, listed, canAnswer: may(db, me, "weeklyAnswer") };
 }
@@ -177,6 +185,19 @@ export function adminWeeks({ db, actor }: Ctx): AdminWeeks {
       current: r.week === current, editable: r.week >= current && r.answers === 0,
     })),
   };
+}
+
+/**
+ * One week's answers (this week's when none is named) as the feed and the profiles show them to an admin: an answer
+ * its member hides, or an unlisted member's, is left out, so there can be fewer than adminWeeks counts.
+ */
+export function adminWeeklyAnswers({ db, actor }: Ctx, input: unknown): { week: string; question: string; tab: WeeklyTab; choices: string[]; answers: WeeklyAnswerView[] } {
+  const me = requireAdmin(db, actor);
+  const week = (isObject(input) ? input.week : undefined) ?? mondayOf();
+  if (typeof week !== "string" || !isMonday(week)) throw new AccessError("Name the week by its Monday, as YYYY-MM-DD.", 400);
+  const q = questionOf(db, week);
+  if (!q) throw new AccessError(`No weekly question is set for the week of ${week}.`, 404);
+  return { week: q.week, question: q.question, tab: q.tab, choices: choicesOf(q.choices), answers: answersSeen(db, me, true, q, true) };
 }
 
 /**

@@ -15,6 +15,16 @@ describe("rateLimit", () => {
     expect(allow("a", undefined, 1001)).toBe(true);
   });
 
+  it("says how long until a client's own limit opens again, without counting anything", () => {
+    const allow = rateLimit(2, 1000);
+    expect(allow.opensIn("a", 0)).toBe(0);
+    allow("a", undefined, 0);
+    allow("a", undefined, 400);
+    expect([allow.opensIn("a", 600), allow.opensIn("a", 999), allow.opensIn("a", 1000), allow.opensIn("b", 600)]).toEqual([400, 1, 0, 0]);
+    expect(allow("a", undefined, 1000)).toBe(true);
+    expect(allow.opensIn("a", 1000)).toBe(400);
+  });
+
   it("counts every resource against the client first, so a new resource earns no more tries (C's 40-id run)", () => {
     const allow = rateLimit(30, 10 * 60_000, { perResource: 10 });
     const answers = Array.from({ length: 40 }, (_, i) => allow("203.0.113.9", `event-${i}`, 0));
@@ -58,6 +68,15 @@ describe("rateLimit", () => {
     const perResource = rateLimit(5, 1000, { perResource: 1 });
     expect(perResource("client", "y".repeat(10_000), 0)).toBe(true);
     expect(perResource("client", "y".repeat(200) + "different tail", 0)).toBe(false);
+  });
+
+  it("counts a batch atomically, consuming nothing when the whole batch doesn't fit", () => {
+    const allow = rateLimit(5, 1000);
+    expect(allow("a", undefined, 0, 3)).toBe(true);
+    expect(allow("a", undefined, 1, 3)).toBe(false); // only two left: nothing is consumed
+    expect(allow("a", undefined, 2, 2)).toBe(true);
+    expect(allow("a", undefined, 3)).toBe(false);
+    expect(allow("a", undefined, 1001, 3)).toBe(true); // the three at 0 have expired, the two at 2 have not
   });
 
   it("refuses a map too small to hold a client and a resource together", () => {

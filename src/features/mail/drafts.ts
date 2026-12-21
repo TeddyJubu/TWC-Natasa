@@ -12,3 +12,18 @@ export const EMPTY_DRAFT: ComposeDraft = { from: "", to: "", cc: "", subject: ""
 export const draftKey = (what: { kind: "compose" } | { kind: "forward"; id: string }) => (what.kind === "forward" ? `forward:${what.id}` : "compose");
 /** Whether anything was typed: a From chosen alone is no words to keep. */
 export const hasWords = (d: ComposeDraft | undefined) => !!d && [d.to, d.cc, d.subject, d.text].some((v) => v.trim() !== "");
+
+/** A reply's words handed from Eve's card to the Mail page's own composer, per message, in this tab only (never in the URL). */
+export const replyDraftKey = (id: string) => `twc-mail-reply-draft:${id}`;
+export function putReplyDraft(id: string, text: string): void {
+  try { sessionStorage.setItem(replyDraftKey(id), text); } catch { /* storage unavailable: the admin still lands on the message */ }
+}
+export function takeReplyDraft(id: string): string | null {
+  try {
+    const text = sessionStorage.getItem(replyDraftKey(id));
+    if (text !== null) sessionStorage.removeItem(replyDraftKey(id));
+    return text;
+  } catch {
+    return null;
+  }
+}

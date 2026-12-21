@@ -17,9 +17,9 @@ import * as React from "react";
 import { cn } from "@/index";
 import { Button, Icon } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
-import { LIMITS, NODE_LABELS, PORT_LABELS, portsOf, type Graph, type GraphNode, type Port } from "./graph";
+import { LIMITS, NODE_LABELS, PORT_LABELS, portsOf, triggerOf, type Graph, type GraphNode, type Port } from "./graph";
 import {
-  KIND_ICON, NODE_H, NODE_W, STEP_KINDS, arrowPath, boundsOf, clampPoint, clampZoom, fitZoom, moveNode, nodeAt, nodeById, portAnchor, roomOf, summary, wirePath,
+  KIND_ICON, NODE_H, NODE_W, arrowPath, boundsOf, clampPoint, clampZoom, fitZoom, moveNode, nodeAt, nodeById, portAnchor, roomOf, stepKindsFor, summary, wirePath,
   type Choice, type Point, type StepKind,
 } from "./edit";
 
@@ -384,7 +384,7 @@ export function Canvas(props: CanvasProps) {
     <div ref={column} className="flex min-w-0 flex-col gap-3">
       <div role="group" aria-label="Add a step" className="aut-palette">
         <span className="twc-eyebrow mr-1">Add a step</span>
-        {STEP_KINDS.map((kind) => (
+        {stepKindsFor(triggerOf(props.graph)?.config.trigger).map((kind) => (
           <Button key={kind} variant="outline" className="aut-tile" aria-label={`Add ${NODE_LABELS[kind]}`}
             title="Press to add, or drag onto the canvas"
             onPointerDown={(e) => {

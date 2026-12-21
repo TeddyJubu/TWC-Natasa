@@ -14,7 +14,9 @@ const confirm = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("@/app/layout/confirm", async (orig) => ({ ...(await orig<object>()), askConfirm: confirm }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
+import { QueryClientProvider } from "@tanstack/react-query";
 import { MailPanel } from "./MailPanel";
+import { putReplyDraft } from "./drafts";
 import { forwardWords, greeting, sentWords } from "./words";
 import { namesLine, person } from "./people";
 import { InboxPanel } from "@/features/admin/panels";
@@ -61,7 +63,7 @@ function phone(below = "64rem") {
 }
 
 beforeEach(() => {
-  fake.reset(); guard.mockReset(); confirm.mockClear(); localStorage.clear();
+  fake.reset(); guard.mockReset(); confirm.mockClear(); localStorage.clear(); sessionStorage.clear();
   window.history.replaceState(null, "", "/admin/mail");
   delete (window as { matchMedia?: unknown }).matchMedia;
 });
@@ -235,6 +237,31 @@ describe("MailPanel", () => {
     expect(file.getAttribute("href")).toBe("/api/gmail/attachment/b/1");
     expect(file.hasAttribute("download")).toBe(true);
     expect(screen.getByRole("button", { name: /Rosa Diaz/ }).getAttribute("aria-current")).toBe("true");
+  });
+
+  it("opens the message named in ?message=... and fills its reply composer from Eve's handed-over draft", async () => {
+    putReplyDraft("b", "A reply from Eve");
+    fake.results = [thread()];
+    renderWithQueries(<MailPanel message="b" />, seed());
+    const article = await screen.findByRole("article", { name: "About b" });
+    expect(calls("openThreadFn")).toEqual([["openThreadFn", { id: "b" }]]);
+    const box = within(article).getByLabelText<HTMLTextAreaElement>("Reply to maya@x.test from info@thewomenscollective.club");
+    await waitFor(() => expect(box.value).toBe("A reply from Eve"));
+    expect(sessionStorage.getItem("twc-mail-reply-draft:b")).toBeNull();
+  });
+
+  it("asks before Eve's handed-over reply replaces words already typed in that composer, and keeps them on Keep mine", async () => {
+    putReplyDraft("b", "A reply from Eve");
+    confirm.mockImplementationOnce(async () => false);
+    const { rerender, queryClient } = renderWithQueries(<MailPanel />, seed());
+    const article = await openB();
+    const box = within(article).getByLabelText<HTMLTextAreaElement>("Reply to maya@x.test from info@thewomenscollective.club");
+    fireEvent.change(box, { target: { value: "My own words" } });
+    fake.results = [thread()];
+    rerender(<QueryClientProvider client={queryClient}><MailPanel message="b" /></QueryClientProvider>);
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith("Replace the reply you’re writing with Eve’s?", "Replace", true, "Keep mine"));
+    const again = await screen.findByRole("article", { name: "About b" });
+    expect(within(again).getByLabelText<HTMLTextAreaElement>("Reply to maya@x.test from info@thewomenscollective.club").value).toBe("My own words");
   });
 
   it("asks the lists again once an unread conversation is opened, since Gmail now has it read", async () => {

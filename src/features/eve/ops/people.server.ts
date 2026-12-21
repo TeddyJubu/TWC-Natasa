@@ -14,23 +14,22 @@ import { NO_PHOTO, photoTarget, removeMemberPhoto } from "@/features/admin/membe
 import { adminRegistered2026, setFoundingCohort, setNonprofitVerified, setTierSource, toChange } from "@/features/admin/standing.server";
 import { inboxText, type EventFacts } from "@/features/contact/inbox-kinds";
 import { setMemberTier } from "@/features/lexicon/lexicon.server";
-import { memberReviewHistory } from "@/features/member-links/member-links.server";
+import { closedMessage } from "@/features/forms-state/forms-state.server";
+import { LINK_PLACEHOLDER } from "@/features/member-links/link-email";
+import { LINK_TTL_DAYS, emailPersonalLink, linkEmail, memberReviewHistory, type Purpose } from "@/features/member-links/member-links.server";
 import { TIERS, type Tier } from "@/features/lexicon/prompts";
-import { COHORTS, COHORT_SEATS, isPlanKey, PLANS, type Cohort } from "@/features/billing/plans";
+import { COHORTS, COHORT_SEATS, isPlanKey, type Cohort } from "@/features/billing/plans";
 import { LIVE, tierFor } from "@/features/billing/sync.server";
-import { card, day, idOf, memberLabel, memberRow, missing, plural, who, yesNo, type CardRow, type In } from "../cards.server";
+import { PURPOSE, card, day, idOf, linkFacts, memberLabel, memberRow, missing, plural, who, yesNo, type CardRow, type In } from "../cards.server";
+import { mailRows, planName, subscriptionStays, tierName } from "../decision-facts.server";
 import { read, write, type EveOperation } from "../define.server";
 import { revision } from "./members.server";
+import { PEOPLE_LISTS } from "./people-lists.server";
 
-const TIER_NAME: Record<string, string> = { guest: "Guest", member: "Member", business: "Business", nonprofit: "Nonprofit" };
-export const tierName = (tier: string) => TIER_NAME[tier] ?? tier;
+/** A stored portrait's address, for the card that takes it away (src/server/media.ts serves it to admins). */
+const portrait = (path: string) => `/media/avatars/${path}`;
 const COHORT_NAME: Record<Cohort, string> = { nb50: "North Brooklyn Founding 50", wq12: "First 12 Western Queens", registered_2026: "Registered by 31 December 2026" };
 const cohortName = (cohort: Cohort | null) => (cohort ? COHORT_NAME[cohort] : "None");
-export const planName = (plan: string) => {
-  if (!isPlanKey(plan)) return plan;
-  const p = PLANS[plan];
-  return `${plan.startsWith("founder_") ? "Founder " : ""}${tierName(p.tier)} ${p.period === "year" ? "yearly" : "monthly"}`;
-};
 const source = (s: string) => (s === "admin" ? "An admin" : "Her payment");
 /** The page's own confirmation, added here: the model never sends `confirm` (no card takes it). */
 export const confirmed = (i: unknown) => ({ ...(isObject(i) ? i : {}), confirm: true });
@@ -64,6 +63,7 @@ function applicationOf(db: DB, id: string): Application {
 const count = (db: DB, sql: string, ...args: (string | null)[]) => (db.prepare(sql).get(...args) as { n: number }).n;
 
 export const PEOPLE_OPS: Record<string, EveOperation> = {
+  ...PEOPLE_LISTS,
   get_admin_counts: read("people", "Show what is waiting on the admin Home page (new messages, pending applications, reviews, headshot requests)", "{}", (c) => admin.adminCounts(c)),
   get_admin_home: read("people", "Show the club's figures from the admin Home page: members and growth by month, constellations, tiers, founding seats, payments, the last week in the community, and whether the email and automations run well", "{}", (c) => adminHome(c)),
   list_admin_decisions: read("people", "List the last 100 approvals, declines, notes and neighborhood changes", "{}", (c) => admin.adminActions(c)),
@@ -79,6 +79,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
     (c, i) => admin.closeAsDuplicate(c, i), {
       card: {
         rehearse: true,
+        batch: true,
         keys: ["id", "closed"],
         describe: ({ db }, i) => {
           if (typeof i.closed !== "boolean") throw bad("application");
@@ -117,7 +118,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           { label: "Application", before: `${a.status}${a.closed_as ? ", closed as a duplicate" : ""}, sent ${day(a.created_at)}`, after: "Removed, with its answers" },
           ...(notes ? [{ label: "Notes on it", before: String(notes), after: "Deleted" }] : []),
           ...(actions ? [{ label: "Logged actions on it", before: String(actions), after: "Deleted" }] : []),
-          ...(a.photo_path ? [{ label: "Photo waiting for her", before: "Uploaded", after: "Deleted" }] : []),
+          ...(a.photo_path ? [{ label: "Photo waiting for her", before: "Uploaded", after: "Deleted", beforeImage: portrait(a.photo_path) }] : []),
           ...(mails.length ? [{ label: "Decision emails", before: plural(mails.length, "email") + (waiting ? `, ${waiting} still waiting to be sent` : ""), after: waiting ? "Deleted; the waiting one is never sent" : "Deleted" }] : []),
         ], { notes: [
           "Its answers, notes, logged actions and decision email history are deleted, and a decision email still waiting to be sent is cancelled; her account and membership don’t change.",
@@ -153,7 +154,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
         const actions = n(`select count(*) as n from logged_actions where application_id in (${imported})`);
         return card(`Imported member: ${who(row.name, row.email)}`, [
           { label: "Record", before: "Not signed up yet", after: "Removed" },
-          ...(photos.length ? [{ label: "Photo waiting for her", before: "Uploaded", after: "Deleted" }] : []),
+          ...photos.map((path) => ({ label: "Photo waiting for her", before: "Uploaded", after: "Deleted", beforeImage: portrait(path) })),
           ...([["Spotlight answers", answers], ["Old-site applications", applications], ["Notes on them", notes], ["Logged actions on them", actions]] as const)
             .filter(([, k]) => k > 0).map(([label, k]) => ({ label, before: String(k), after: "Deleted" })),
         ], { notes: [
@@ -166,7 +167,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
   }),
 
   // Adding one is a file from the admin's own device (EVE_EXCEPTIONS); taking one away needs none.
-  remove_member_photo: write("people", "Remove a member's photo", "{ member } (her id from list_members) or { imported } (a record's id from list_imported_members, or from a member's waiting_photos: a photo waiting until she says it is her) or { application } (an approved application's id from list_applications, or from waiting_photos; photo_path there); avatar_path there is null when she has none",
+  remove_member_photo: write("people", "Remove a member's photo", "{ member } (her id from list_members) or { imported } (a record's id from list_imported_members, or from a member's waiting_photos: a photo waiting until she says it is her) or { application } (an approved application's id from list_applications, or from waiting_photos); has_photo there says whether there is one",
     (c, i) => removeMemberPhoto(c, confirmed(i)), {
       destructive: true,
       card: {
@@ -178,7 +179,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           const from = waits && db.prepare(target.kind === "imported" ? "select full_name as name, email from legacy_members where legacy_id = ?" : "select full_name as name, email from applications where id = ?")
             .get(target.id) as { name: string; email: string };
           return card(from ? `${target.kind === "imported" ? "Imported member:" : "Application from"} ${who(from.name, from.email)}` : memberLabel(memberRow(db, target.id)), [
-            { label: "Photo", before: waits ? "Waiting for her to say it is her" : "On her profile", after: "Removed" },
+            { label: "Photo", before: waits ? "Waiting for her to say it is her" : "On her profile", after: "Removed", beforeImage: portrait(target.photo) },
           ], { notes: [
             waits ? "The rest of her record stays as it is." : "Her initials show instead. Nothing else on her profile changes, and she can add a photo herself.",
             "The photo can’t be restored from here.",
@@ -233,6 +234,29 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
     },
   }),
 
+  email_personal_link: write("people", "Email a member her personal review or Spotlight link", `{ member_id, purpose?: "review" | "spotlight" } (the server makes the link and emails it to her; nobody here sees it)`,
+    (c, i) => emailPersonalLink(c, i), {
+      notifies: true,
+      card: {
+        rehearse: true,
+        keys: ["member_id", "purpose"],
+        describe: ({ db }, i) => {
+          const { member, purpose, unused } = linkFacts(db, i);
+          if (member.status !== "approved") throw new AccessError("Personal links are for approved members.", 400);
+          return card(memberLabel(member), [{ label: "New link", after: PURPOSE[purpose] }, ...mailRows(linkEmail(db, String(i.member_id), purpose as Purpose, LINK_PLACEHOLDER))], { notes: [
+            unused > 0 && "Her unused link of this kind stops working.",
+            purpose === "review" && closedMessage(db, "review") !== null && "Member reviews are closed, so her link opens to the closed message until you open them.",
+            `The link is only in her email: it isn’t shown here. It works once, within ${LINK_TTL_DAYS} days.`,
+            "The email ends with her unsubscribe link for Community emails.",
+          ] });
+        },
+      },
+      outcome: ({ db }, i, result) => {
+        const her = memberRow(db, String(i.member_id));
+        return { ok: true, text: `The email with the link is queued to ${who(her.name, her.email)}. The link works once, until ${day((result as { expires_at: string }).expires_at)}.` };
+      },
+    }),
+
   remove_message: write("inbox", "Delete an inbox message for good", "{ id }", (c, i) => removeMessage(c, confirmed(i)), {
     destructive: true,
     card: {
@@ -265,6 +289,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
             ...(i.tier !== undefined ? [{ label: "Tier", before: tierName(old.tier), after: tierName(i.tier as string) }] : []),
             // Setting a tier takes it off her payment even when the tier stays, so that is a change the card shows.
             ...(i.tier !== undefined && old.tier_source === "payment" ? [{ label: "Tier set by", before: "Her payment", after: "An admin" }] : []),
+            ...(i.tier !== undefined ? subscriptionStays(db, i.id) : []),
             ...(typeof i.founding === "boolean" ? [{ label: "Founding member", before: yesNo(old.founding === 1), after: yesNo(i.founding) }] : []),
             ...(typeof i.ambassador === "boolean" ? [{ label: "Ambassador", before: yesNo(old.ambassador === 1), after: yesNo(i.ambassador) }] : []),
           ];
@@ -292,6 +317,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
     (c, i) => setFoundingCohort(c, i), {
       card: {
         rehearse: true,
+        batch: true,
         keys: ["id", "cohort"],
         describe: ({ db }, i) => {
           const s = standingOf(db, i);
@@ -313,6 +339,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
   set_nonprofit_verified: write("people", "Mark a member's nonprofit status verified, or clear it", "{ id, verified: boolean }", (c, i) => setNonprofitVerified(c, i), {
     card: {
       rehearse: true,
+      batch: true,
       keys: ["id", "verified"],
       describe: ({ db }, i) => {
         const s = standingOf(db, i);
@@ -347,7 +374,7 @@ export const PEOPLE_OPS: Record<string, EveOperation> = {
           const target = memberLabel(memberRow(db, s.id));
           const rows: CardRow[] = [{ label: "Tier set by", before: source(s.tier_source), after: source(to) }];
           if (s.tier_source === to) return card(target, rows, { emails: "", notes: ["Already set: nothing changes."] });
-          if (to === "admin") return card(target, [...rows, { label: "Tier", after: tierName(s.tier) }], { emails: "", notes: ["Her tier stays as it is: her payment and syncs from Stripe no longer change it until an admin hands it back."] });
+          if (to === "admin") return card(target, [...rows, { label: "Tier", after: tierName(s.tier) }, ...subscriptionStays(db, s.id)], { emails: "", notes: ["Her tier stays as it is: her payment and syncs from Stripe no longer change it until an admin hands it back."] });
           const back = handBackFacts(db, s.id, s.tier);
           return card(target, [...rows, ...back.rows, ...(s.business_trial_until ? [{ label: "Business trial month", before: `Until ${day(s.business_trial_until)}`, after: "Ended" }] : [])], {
             emails: "", notes: ["Her tier then follows her subscription; with no live subscription she becomes a Guest.", ...back.notes],

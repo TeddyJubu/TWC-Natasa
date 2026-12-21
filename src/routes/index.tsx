@@ -1,7 +1,10 @@
 import { useRef, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { calProgramQuery } from "@/features/cal/queries";
+import { calEventsQuery, calProgramQuery } from "@/features/cal/queries";
+import { pinlessOn } from "@/app/site-preview";
+import { PastEvents } from "@/features/events/PastEvents";
+import { pastEvents } from "@/features/events/past-events";
 import { rosterQuery } from "@/features/roster/queries";
 import { viewerQuery } from "@/features/members/queries";
 import { currentDraw, stripMembers } from "@/app/canvas/strip";
@@ -59,6 +62,7 @@ function HomePage() {
         <Members />
         <Experiences />
         <Program />
+        <Past />
         <EventOffers />
         <Letter partner />
         <Arches />
@@ -147,6 +151,28 @@ function Program() {
       </div>
       <ProgramCards events={events} />
       <p className="twc-prog__more"><Link to="/events" className="twc-btn">See the calendar</Link></p>
+    </section>
+  );
+}
+
+/** The newest past events, the flyer wall of /events cut to six (owner's request, 2026-12-20): Cal's past events laid
+ *  among the ones kept from before it, so a Cal outage still leaves the kept ones; the rest are one link away. */
+const HOME_PAST = 6;
+function Past() {
+  const query = calEventsQuery({ tab: "past", take: HOME_PAST });
+  // Behind the PIN's open home the calendar isn't asked (as for the program); the kept events still show.
+  const { data } = useQuery({ ...query, retry: false, enabled: !pinlessOn() });
+  const past = pastEvents(data?.events ?? [], data?.total ?? 0);
+  const shown = past.shown.slice(0, HOME_PAST);
+  if (!shown.length) return null;
+  return (
+    <section aria-labelledby="past-title" className="twc-sec">
+      <div className="twc-shead">
+        <h2 id="past-title" className="twc-h2">Past <i>events</i></h2>
+        <p className="twc-meta max-[1101px]:hidden">Where we’ve been<br />{past.total === 1 ? "1 gathering" : `${past.total} gatherings`} so far</p>
+      </div>
+      <PastEvents events={shown} />
+      <p className="twc-prog__more"><Link to="/events" className="twc-btn">See all past events</Link></p>
     </section>
   );
 }

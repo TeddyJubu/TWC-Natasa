@@ -88,6 +88,7 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
     (c, i) => setAwardedBadge(c, i), {
       card: {
         rehearse: true,
+        batch: true,
         keys: ["id", "badge", "awarded"],
         describe: ({ db }, i) => {
           const m = memberRow(db, idOf(i.id, "member"));
@@ -174,6 +175,7 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
   lift_article_limit: write("members", "Lift a member's article limit for this month", `{ memberId }`, (c, i) => liftArticleLimit(c, i), {
     card: {
       rehearse: true,
+      batch: true,
       keys: ["memberId"],
       describe: ({ db }, i) => {
         const id = idOf(i.memberId, "member");

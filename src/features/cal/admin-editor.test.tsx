@@ -5,7 +5,8 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { chooseValue, renderWithQueries } from "@/test/dom";
 import { matchCategory, nextWeekly } from "./admin-state";
 import { AdminEventsTable, CancelEventDialog, EventEditorForm, EventTypeEditor, PublishBar, RsvpTable, WaitlistCard } from "./admin-ui";
-import { EVENT_CHANGED, type AdminCalEvent, type EventVisibility } from "./types";
+import { eventCopy } from "./event-copy";
+import { checkEvent, EVENT_CHANGED, type AdminCalEvent, type EventVisibility } from "./types";
 
 const { save, list, rsvps, waitlist } = vi.hoisted(() => ({ save: vi.fn(), list: vi.fn(), rsvps: vi.fn(), waitlist: vi.fn() }));
 vi.mock("./fns", async (original) => ({
@@ -99,6 +100,30 @@ describe("the event editor", () => {
     const body = sent();
     expect(body.uid).toBeUndefined();
     expect(body.event).toMatchObject({ title: "Coffee Connection", slug: "coffee-connection-2020-01-15", visibility: "draft", capacity: 12, location: "Café", category: "Coffee" });
+  });
+
+  // Eve's duplicate_event builds the copy on the server (eventCopy): the same event as Duplicate saved untouched.
+  it.each<[string, Partial<AdminCalEvent>]>([
+    ["an event from before its place was kept", {}],
+    ["an old one held on a call", { location: "https://zoom.us/j/1" }],
+    ["an online one sold online", { placeKept: true, mode: "online", location: "Online", joinDetails: "https://zoom.us/j/2", access: { kind: "ticketed", memberPrice: "$20", guestPrice: "$35", memberCents: 2000, guestCents: 3500, online: true } }],
+    ["a hybrid one paid at the door, with its RSVPs on Luma", { placeKept: true, mode: "hybrid", joinDetails: "Dial in", showAttendees: false, capacity: null, access: { kind: "ticketed", memberPrice: "$20", guestPrice: null, memberCents: 2000, atDoor: true }, rsvp: { place: "luma", url: "https://luma.com/x", lumaId: null } }],
+  ])("the server's copy is what Duplicate saves: %s", async (_what, over) => {
+    const now = new Date("2020-01-20T12:00:00Z");
+    const source = { ...event, ...over };
+    list.mockResolvedValue({ events: [], total: 0, categories: [] });
+    save.mockResolvedValue({ ...event, uid: "evt2" });
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    renderWithQueries(<EventEditorForm template={source} />);
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(checkEvent(eventCopy(source, { now: now.getTime() }), true)).toEqual({ ok: true, value: sent().event });
+  });
+
+  it("a copy on a given day keeps the time of day across a clock change, and an end after midnight", () => {
+    const late = { ...event, startTime: "2026-02-28T02:00:00.000Z", endTime: "2026-02-28T06:00:00.000Z" }; // 9 PM to 1 AM, EST
+    expect(eventCopy(late, { date: "2026-03-20" })).toMatchObject({ startTime: "2026-03-21T01:00:00.000Z", endTime: "2026-03-21T05:00:00.000Z", slug: "Coffee Connection 2026-03-20" });
   });
 });
 

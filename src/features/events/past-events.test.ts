@@ -83,8 +83,8 @@ it("an event of Cal's is in Past, and no longer in Upcoming, from the moment it 
 });
 
 // History, not live events: the feeds, the sitemap, RSVPs and every other page never see them.
-it("only the Past tab reads them", () => {
+it("only the Past tab and the home page's six newest read them", () => {
   const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && f !== "routeTree.gen.ts");
   const readers = files.filter((f) => /from "(@\/features\/events|\.)\/past-events"/.test(readFileSync(join("src", f), "utf8")));
-  expect(readers.sort()).toEqual(["features/events/PastEvents.tsx", "routes/events.tsx"]);
+  expect(readers.sort()).toEqual(["features/events/PastEvents.tsx", "routes/events.tsx", "routes/index.tsx"]);
 });

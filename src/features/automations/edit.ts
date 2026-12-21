@@ -5,7 +5,7 @@
 // loop too, since a graph with one can never be switched on. Pure and client-safe.
 import {
   CONDITION_FIELDS, LIMITS, NODE_KINDS, NODE_LABELS, PORT_LABELS, TRIGGERS, defaultConfig, nextOf, parseGraph, portsOf,
-  type Edge, type Graph, type GraphNode, type NodeKind, type Port,
+  type Edge, type Graph, type GraphNode, type NodeKind, type Port, type TriggerKind,
 } from "./graph";
 import type { IconName } from "@/app/layout/icons";
 
@@ -19,11 +19,14 @@ const GAP_Y = 64;
 /** The kinds the palette adds: every kind but the trigger, which every automation has exactly one of. */
 export type StepKind = Exclude<NodeKind, "trigger">;
 export const STEP_KINDS: readonly StepKind[] = NODE_KINDS.filter((k): k is StepKind => k !== "trigger");
+/** The kinds a trigger's automation may add: member automations send emails, email automations reply and wait for replies. */
+export const stepKindsFor = (trigger: TriggerKind | null | undefined): readonly StepKind[] =>
+  trigger === "email.received" ? ["reply", "wait_reply", "condition"] : ["email", "wait", "condition"];
 
 export type Point = { x: number; y: number };
 
 /** Each kind's mark on its card, the palette and the inspector. */
-export const KIND_ICON: Record<NodeKind, IconName> = { trigger: "zap", email: "mail", wait: "clock", condition: "split" };
+export const KIND_ICON: Record<NodeKind, IconName> = { trigger: "zap", email: "mail", reply: "reply", wait: "clock", wait_reply: "inbox", condition: "split" };
 
 /** Cards sit on this grid, the arrow keys' small step: a drop or a drag lands on its nearest line, so cards line up. */
 export const GRID = 8;
@@ -271,13 +274,16 @@ export function summary(node: GraphNode, neighborhoods: readonly Choice[] = []):
   switch (node.kind) {
     case "trigger": return TRIGGERS[node.config.trigger].label;
     case "email": return node.config.subject.trim() || "No subject yet";
+    case "reply": return node.config.body.trim().split("\n")[0]?.trim() || "No words yet";
     case "wait": return `Wait ${plural(node.config.amount, node.config.unit)}`;
+    case "wait_reply": return `Wait up to ${plural(node.config.amount, node.config.unit)} for a reply`;
     case "condition": {
       const { field, value } = node.config;
       const label: string = CONDITION_FIELDS[field].label;
       const wants = CONDITION_FIELDS[field].value;
       if (wants === "neighborhood") return `${label} ${neighborhoods.find((h) => h.value === value)?.label ?? (value || "…")}`;
       if (wants === "number") return `${label.replace(/\s*\(days\)$/, "")} ${value ? plural(Number(value), "days") : "… days"}`;
+      if (wants === "text") return `${label} ${value.trim() ? `“${value.trim()}”` : "…"}`;
       return label;
     }
   }

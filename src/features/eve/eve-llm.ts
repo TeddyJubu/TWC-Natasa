@@ -1,6 +1,7 @@
 // OpenUI's chat client speaking Eve's session protocol, through the app's admin-only proxy at /api/eve.
 // The conversation stays in this tab's memory: nothing is written to browser storage or a third-party service.
 // OpenUI ships an adapter for an older Eve stream, so this one reads the current format (stream version 27).
+import { pageNow } from "./page-now";
 import { EventType, type AGUIEvent, type ChatLLM, type Message } from "@openuidev/react-headless";
 
 const PREFIX = "/api/eve/v1";
@@ -13,8 +14,14 @@ export const NEW_CONVERSATION = "(A new conversation: Eve doesn’t see the mess
  * server's own words for that proposal in its place and doesn't count it toward her day's messages (takeNote).
  */
 export const NOTE_PREFIX = "note:";
+/** The opaque ids of pictures attached to a message, carried on its name (never in its words, so the model gets only ids). */
+export const UPLOAD_PREFIX = "uploads:";
 const noteOf = (message: Message | undefined): string | undefined =>
   message?.role === "user" && message.name?.startsWith(NOTE_PREFIX) ? message.name.slice(NOTE_PREFIX.length) : undefined;
+const uploadsOf = (message: Message | undefined): string[] =>
+  message?.role === "user" && message.name?.startsWith(UPLOAD_PREFIX)
+    ? message.name.slice(UPLOAD_PREFIX.length).split(",").map((id) => id.trim()).filter(Boolean)
+    : [];
 export const LIMIT_REACHED = "This conversation has reached its limit. Your next message starts a new one.";
 
 type Cursor = { sessionId?: string; line: number };
@@ -98,10 +105,16 @@ export function createEveLLM(): ChatLLM {
       if (signal.aborted) throw new DOMException("Stopped.", "AbortError");
       let cursor = cursors.get(threadId) ?? { line: 0 };
       const latest = [...messages].reverse().find((m) => m.role === "user");
+      const uploads = uploadsOf(latest);
       const post = (to: Cursor) => fetch(to.sessionId ? `${PREFIX}/session/${encodeURIComponent(to.sessionId)}` : `${PREFIX}/session`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ message: latest ? textOf(latest).trim() : "", ...(noteOf(latest) ? { note: noteOf(latest) } : {}) }),
+        // Her own message carries the page she is on, for the proxy to check and put in its own words (page-context.ts).
+        body: JSON.stringify({
+          message: latest ? textOf(latest).trim() : "",
+          ...(noteOf(latest) ? { note: noteOf(latest) } : { page: pageNow() }),
+          ...(uploads.length ? { uploads } : {}),
+        }),
         // Not aborted by Stop: once Eve has the message, its session and delivery are what the cancel needs.
       });
       let delivered = await post(cursor);

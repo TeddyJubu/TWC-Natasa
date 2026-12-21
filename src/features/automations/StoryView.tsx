@@ -11,15 +11,17 @@ import * as React from "react";
 import { cn } from "@/index";
 import { Button, Icon, IconButton, Menu, MenuItem, MenuPanel, MenuTrigger } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
-import { LIMITS, type Graph, type GraphNode, type NodeKind } from "./graph";
-import { KIND_ICON, STEP_KINDS, type Choice, type Point, type StepKind } from "./edit";
+import { LIMITS, triggerOf, type Graph, type GraphNode, type NodeKind } from "./graph";
+import { KIND_ICON, stepKindsFor, type Choice, type Point, type StepKind } from "./edit";
 import { MAIN, canMove, says, sideOf, slotKey, spoken, timing, whenSent, type Block, type Lane, type LaneId, type Side, type Slot, type Story } from "./story";
 
 /** What each kind is called here, and what it does in a line. */
 const KIND: Record<NodeKind, { name: string; about: string }> = {
   trigger: { name: "Start", about: "What sets it off" },
   email: { name: "Send an email", about: "Write to her" },
+  reply: { name: "Reply to the email", about: "Write back to them" },
   wait: { name: "Wait", about: "Leave some time" },
+  wait_reply: { name: "Wait for their reply", about: "Hold until they answer" },
   condition: { name: "Ask yes or no", about: "Two ways to go on" },
 };
 const SIDE: Record<Side, string> = { yes: "Yes", no: "No" };
@@ -206,7 +208,7 @@ export function StoryView(props: StoryViewProps) {
             <Menu>
               <MenuTrigger render={<IconButton label={`Add a step ${under}`} className="aut-plus" disabled={full}><Icon name="plus" className="size-5" /></IconButton>} />
               <MenuPanel align="center" className="aut-menu">
-                {STEP_KINDS.map((kind) => (
+                {stepKindsFor(triggerOf(props.graph)?.config.trigger).map((kind) => (
                   <MenuItem key={kind} onSelect={() => props.onInsert(slot, kind)} aria-label={KIND[kind].name}>
                     <Mark kind={kind} />
                     <span className="flex flex-col"><span className="font-semibold">{KIND[kind].name}</span><span className="text-[13px] text-app-muted">{KIND[kind].about}</span></span>
@@ -306,7 +308,7 @@ export function StoryView(props: StoryViewProps) {
       <div role="group" aria-label="Add a step" className="aut-bank">
         <p className="font-display text-[22px]/[1.2] text-ink">Add a step</p>
         <p className="text-[13px]/[1.5] text-app-muted">Drag one into place, or press a + between two steps.</p>
-        {STEP_KINDS.map((kind) => (
+        {stepKindsFor(triggerOf(props.graph)?.config.trigger).map((kind) => (
           // eslint-disable-next-line no-restricted-syntax -- a tile that is dragged into the story, or pressed to go at its end
           <button key={kind} type="button" disabled={full} className={cn("aut-brick", ring)} title="Drag it into place, or press to add it at the end"
             aria-label={`${KIND[kind].name}: add at the end`}

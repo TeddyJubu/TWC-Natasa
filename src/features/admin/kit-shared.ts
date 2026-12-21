@@ -1,10 +1,11 @@
 // What the admin cards share that isn't drawn: class strings, filters, matching and kept state. The pieces they draw are in ./kit.
 import * as React from "react";
 import { CONSTELLATIONS, type ConId } from "@/features/directory/constellations";
+import { conOf, conOfApplication } from "@/features/directory/people";
 import { errorMessage } from "@/features/account/helpers";
 import { formatCents } from "@/features/cal/types";
 import { interestOf } from "@/features/contact/schema";
-import { planName } from "@/features/membership/plans";
+import { isAppliedPlan, planName } from "@/features/membership/plans";
 import { decisionText, type Decision, type DecisionText } from "./decision";
 import { applicationOrigin, formatAnswers, humanizeKey } from "./format";
 import type { AdminApplication, AdminBooking, AdminNote, InboxMessage, LoggedAction, MailState } from "./queries";
@@ -85,6 +86,19 @@ export function constellationOptions(cons: (ConId | undefined)[]): Option[] {
     { value: NO_CON, label: `No constellation (${count(undefined)})` }];
 }
 export const conMatches = (con: ConId | undefined, filter: string) => !filter || (filter === NO_CON ? !con : con === filter);
+/** Her neighborhood's constellation, else the area on her newest application (a profile can be approved with none). */
+export const conOfMember = (neighborhood: string | null, area: unknown): ConId | undefined => (neighborhood ? conOf(neighborhood) : undefined) ?? conOfApplication(area, undefined);
+
+export const DUPLICATES = "duplicate";
+export const CLOSED = "closed";
+/** What the Status filter of Applications takes, on the page and from Eve. */
+export const APPLICATION_STATUSES = ["pending", "approved", "declined", DUPLICATES, CLOSED] as const;
+/** Pending means waiting on a decision: an application closed as a duplicate is listed under its own choice. */
+export const applicationMatches = (a: Pick<AdminApplication, "status" | "duplicate" | "closed_as">, filter: string) =>
+  !filter || (filter === DUPLICATES ? a.duplicate !== null : filter === CLOSED ? !!a.closed_as : a.status === filter && !a.closed_as);
+export const NO_PLAN = "none";
+export const planMatches = (a: Pick<AdminApplication, "answers">, filter: string) =>
+  !filter || (filter === NO_PLAN ? !isAppliedPlan(a.answers.plan) : a.answers.plan === filter);
 
 /**
  * State that outlives a row being drawn again: All members draws each member as a table row or a stacked row (78rem),

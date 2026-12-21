@@ -461,6 +461,17 @@ describe("/ (home) structure", () => {
     expect(screen.getByRole("link", { name: "See the calendar" }).getAttribute("href")).toBe("/events");
   });
 
+  it("past events: at most six flyer cards, newest first, with a link to every past event on /events", () => {
+    const { container } = renderWithQueries(<Page />, [[["cal", "events", { tab: "past", take: 6 }], { events: [], total: 0, categories: [], host: null }]]);
+    const section = screen.getByRole("heading", { name: "Past events", level: 2 }).closest("section")!;
+    const cards = section.querySelectorAll(".twc-past__card");
+    expect(cards.length).toBe(6);
+    const times = [...section.querySelectorAll("time")].map((t) => Date.parse(t.getAttribute("datetime")!));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+    expect(container.querySelectorAll(".twc-past__card").length).toBe(6);
+    expect(within(section).getByRole("link", { name: "See all past events" }).getAttribute("href")).toBe("/events");
+  });
+
   it("while the calendar loads the program shows nothing, so no empty state flashes first", () => {
     renderWithQueries(<Page />);
     expect(screen.queryByRole("heading", { name: /^Program/ })).toBeNull();

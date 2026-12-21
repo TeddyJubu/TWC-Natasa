@@ -23,7 +23,7 @@ import { adminCountsQuery } from "@/features/admin/queries";
  * gives the card the whole column instead of the reading width, and shows the purpose from lg only: below it the card
  * says it itself (Mail's panes, whose list must start on a phone's first screen; its Mailboxes drawer has the words).
  */
-const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ query?: string }>; search?: boolean; hint?: string; wide?: boolean }> = {
+const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ query?: string; message?: string }>; search?: boolean; hint?: string; wide?: boolean }> = {
   inbox: { intro: "Contact messages, partnership inquiries, event ideas and offers to host. Archive one once it’s answered.", Panel: InboxPanel, search: true },
   mail: { intro: "The club’s mail from Gmail, in step with it both ways: read, answer, archive. Only mail to or from the club’s addresses shows here.", Panel: MailPanel, wide: true },
   automations: { intro: "Emails that send themselves: a welcome when a member is approved, a reminder when she says she’s going. Click a card to change its steps, switch it on or see who is in it.", Panel: AutomationsPanel },
@@ -44,12 +44,15 @@ const PAGES: Record<AdminSection, { intro: string; Panel: React.ComponentType<{ 
   activity: { intro: "Everything admins and the site have recorded, newest first: decisions, notes, tiers, cohorts, removals and more. It can’t be edited.", Panel: ActivityPanel, search: true, hint: "A name or anything the line says" },
 };
 
-/** `?q=` opens a section with its search filled in (Home's finder); one without a search box ignores it. */
-type Search = { q?: string };
+/** `?q=` opens a section with its search filled in (Home's finder); `?message=` opens that message on the Mail page. */
+type Search = { q?: string; message?: string };
 
 // `admin_` un-nests it from /admin's page while keeping the `_admin` guard; /admin/forms is a static route, so it wins.
 export const Route = createFileRoute("/_authenticated/_admin/admin_/$section")({
-  validateSearch: (raw: Record<string, unknown>): Search => ({ q: typeof raw.q === "string" && raw.q.trim() && raw.q.length <= 200 ? raw.q : undefined }),
+  validateSearch: (raw: Record<string, unknown>): Search => ({
+    q: typeof raw.q === "string" && raw.q.trim() && raw.q.length <= 200 ? raw.q : undefined,
+    message: typeof raw.message === "string" && /^[\w-]{1,64}$/.test(raw.message) ? raw.message : undefined,
+  }),
   beforeLoad: async ({ params, context }) => {
     if (!isAdminSection(params.section)) throw notFound();
     // Mail exists only while admin Mail (Gmail) is set up (the counts say so); off, its address is a 404 like any other.
@@ -71,7 +74,7 @@ function SectionPage() {
   const { user } = Route.useRouteContext();
   const section = Route.useParams().section as AdminSection;
   const { intro, Panel, search, hint, wide } = PAGES[section];
-  const { q } = Route.useSearch();
+  const { q, message } = Route.useSearch();
   const start = search && q ? q : "";
   const [query, setQuery] = React.useState(start);
   // The router keeps this page mounted from one section to the next: start each one with its address's search, or none.
@@ -85,7 +88,7 @@ function SectionPage() {
             <AreaTabs page={`/admin/${section}`} />
             <p className={cn("text-[15px] text-app-muted max-lg:text-pretty", wide && "max-lg:hidden")}>{intro}</p>
             {search && <AdminSearch value={query} onChange={setQuery} label={`Search ${sectionItem(section).label.toLowerCase()}`} hint={hint} />}
-            <Panel key={section} query={query} />
+            <Panel key={section} query={query} message={section === "mail" ? message : undefined} />
           </div>
         </main>
       </AppShell>
