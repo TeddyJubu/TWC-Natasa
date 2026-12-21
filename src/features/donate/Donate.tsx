@@ -90,7 +90,7 @@ function Amounts() {
     checkout.mutate(amount, { onSuccess: ({ url }) => window.location.assign(url) });
   }
   return (
-    <form onSubmit={submit} noValidate className="twc-donate__form">
+    <form method="post" onSubmit={submit} noValidate className="twc-donate__form">
       <Choices
         type="radio" name="donation-amount" legend="Choose an amount" fills
         options={[...DONATION.suggested.map((n) => ({ value: String(n), label: dollars(n) })), { value: OTHER, label: "Other" }]}
