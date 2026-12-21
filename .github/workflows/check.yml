@@ -23,7 +23,9 @@ jobs:
   app:
     name: typecheck, lint, test, build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # A full pass takes 15 to 20 minutes by the runner's speed; at a limit of 20 a passing commit was cancelled in its
+    # last step (2026-12-21).
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The server's toolchain, pinned in the repository: Node from .node-version, bun as package.json's packageManager
