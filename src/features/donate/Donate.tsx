@@ -7,7 +7,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "@/features/account/helpers";
 import { DONATION } from "@/features/billing/plans";
-import { adminRoleOf, type Viewer } from "@/features/members/queries";
+import type { Viewer } from "@/features/members/queries";
 import { Button, Choices, Field, FormAlert, Icon, Input, Notice, QueryGate, TextLink } from "@/ui";
 import { AMOUNT_RULE, DONATIONS_OPEN_ON, dollars, parseDollars, type DonationState } from "./donate";
 import { useDonationCheckout } from "./mutations";
@@ -22,7 +22,7 @@ export function Donate({ who, userId }: {
   /** Her account, for a member or an admin. */
   userId?: string;
 }) {
-  const member = who?.member === true || adminRoleOf(who);
+  const member = who?.member === true || who?.admin === true;
   return (
     <section id="donate" aria-labelledby="donate-title" className="twc-sec twc-sec--tight twc-donate">
       <h2 id="donate-title" className="twc-h3">Donate and support <i>the Collective</i></h2>
