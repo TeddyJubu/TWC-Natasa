@@ -131,6 +131,15 @@
 .me-ask { display: grid; gap: 14px; margin-top: 24px; }
 .me-ask .air-lbl { color: var(--color-sb-ink); }
 .me-ask__hint { font-size: 13px; line-height: 1.45; color: var(--color-sb-muted); }
+/* The neighborhood found from what she types (NeighborhoodFinder): the field and its button on one line while they fit, the answer under it. */
+.me-find { display: grid; }
+.me-find > * + * { margin-top: 10px; }
+.me-find__row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
+.me-find__row > :first-child { flex: 1 1 14rem; min-width: 0; }
+.me-find__said { font-size: 14px; line-height: 1.45; color: var(--color-sb-ink); }
+.me-find__said:empty { margin-top: 0; }
+.me-find__said[data-chosen] { font-weight: 600; }
+.me-find__next, .me-find__list { justify-self: start; }
 .me-panel__acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .me-panel__all { margin-top: 24px; font-size: 14px; line-height: 1.5; color: var(--color-sb-muted); }
 .me-next { margin-top: auto; }

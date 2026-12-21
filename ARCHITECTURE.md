@@ -171,7 +171,7 @@ src/
   index.ts                  # barrel: the ONLY import path for app code (ESLint-enforced)
 
   features/                 # app domain — one folder per concept
-    neighborhoods/          # queries.ts (useNeighborhoods), tone.ts (name → {color, logoSrc}), types.ts
+    neighborhoods/          # queries.ts (useNeighborhoods), tone.ts (name → {color, logoSrc}), place-match.ts (address / ZIP / name → neighborhood, plain code over our own data), types.ts
     members/                # queries.ts (directory, profile), mutations.ts (save, avatar), map.ts (row → MemberProfile)
     applications/           # mutations.ts (submit), schema.ts (answers shape), queries.ts (admin list)
     events/                 # queries.ts, mutations.ts (rsvp), bookings.ts

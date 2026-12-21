@@ -17,6 +17,7 @@ import { isHelpPrompt } from "@/features/lexicon-ai/help";
 import { helperStateQuery } from "@/features/lexicon-ai/queries";
 import { useSaveLexicon } from "@/features/lexicon/queries";
 import { PROMPTS, answerText, type AnswerValue, type LexiconPatch, type OwnLexicon, type PromptId, type StarPoint, type TabId, type Visibility } from "@/features/lexicon/prompts";
+import { NeighborhoodFinder } from "./NeighborhoodFinder";
 import { PromptField } from "./PromptField";
 import { offered, seenBy } from "./lexicon-words";
 import { filled } from "./lexicon-draft";
@@ -182,9 +183,9 @@ function PromptAsk({ userId, prompt, value, onValue, panel, verb, onSkip, onSend
   );
 }
 
-const COVER_ASK: Record<Exclude<CoverPart, "headshot">, { label: string; hint: string; placeholder?: string }> = {
+/** The cover's plain one-line questions; the neighborhood is found from what she types (NeighborhoodFinder), not asked as a line. */
+const COVER_ASK: Record<Exclude<CoverPart, "headshot" | "neighborhood">, { label: string; hint: string; placeholder?: string }> = {
   name: { label: "Your name", hint: "As neighbors will read it in the directory." },
-  neighborhood: { label: "Your neighborhood", hint: "The map shows your neighborhood, never your address." },
   profession: { label: "Your profession, in one line", hint: "Shows under your name in the directory.", placeholder: "e.g. Florist for weddings and small restaurants" },
 };
 
@@ -209,7 +210,7 @@ function CoverAsk({ userId, profile, part, hoodList, value, onValue, panel, verb
       </div>
     );
   }
-  const { label, hint, placeholder } = COVER_ASK[part];
+  const line = part === "neighborhood" ? null : COVER_ASK[part];
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!ready || save.isPending) return;
@@ -221,14 +222,11 @@ function CoverAsk({ userId, profile, part, hoodList, value, onValue, panel, verb
   return (
     <form noValidate onSubmit={submit} className="me-ask">
       <fieldset disabled={save.isPending}>
-        <Field id={`${panel}-${part}`} label={label} hint={hint}>
-          {part === "neighborhood" ? (
-            <Select value={value} onValueChange={onValue}>
-              <option value="">Choose your neighborhood</option>
-              {pickerNames(hoodList, profile.neighborhood ?? []).map((x) => <option key={x}>{x}</option>)}
-            </Select>
-          ) : <LineField value={value} maxLength={part === "name" ? NAME_MAX : 80} placeholder={placeholder} onValue={onValue} />}
-        </Field>
+        {line ? (
+          <Field id={`${panel}-${part}`} label={line.label} hint={line.hint}>
+            <LineField value={value} maxLength={part === "name" ? NAME_MAX : 80} placeholder={line.placeholder} onValue={onValue} />
+          </Field>
+        ) : <NeighborhoodFinder id={`${panel}-${part}`} value={value} onValue={onValue} names={pickerNames(hoodList, profile.neighborhood ?? [])} />}
       </fieldset>
       {save.isError && <FormAlert>{errorMessage(save.error)}</FormAlert>}
       <Acts verb={verb} busy={save.isPending} ready={ready} onSkip={onSkip} />
