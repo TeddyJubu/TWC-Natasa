@@ -70,7 +70,7 @@ const fact = (value: unknown): string | undefined => (typeof value === "string" 
 /**
  * Queues a mail telling every admin a new application is waiting: who applied, the facts to understand her at a
  * glance (constellation, neighborhood, plan, email, role, business, industry) and where to read the rest. Never a
- * dump of her answers (OPS-384 retired the legacy-key dump). The constellation colours the mail's ground, and the
+ * dump of her answers (OPS-384 retired the legacy-key dump). The constellation heads the mail in its colour and name, and the
  * `application-alert:<id>` topic lets account erasure and application removal drop every admin's outbox copy. Never
  * throws: the row is already stored.
  */

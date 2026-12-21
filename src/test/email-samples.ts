@@ -24,8 +24,19 @@ import { confirmFooter } from "@/server/notify";
 import { unsubscribeFooter, unsubscribeLine } from "@/server/unsubscribe";
 import type { Email } from "@/server/email";
 import type { Look } from "@/server/email-layout";
+import type { Constellation } from "@/features/mail/senders";
 
 export type Sample = { name: string; kind: Kind | null; mail: Email; copied?: true };
+
+/**
+ * What a person typed into a sample: a member's note or message, an admin's cancel note. Her words, not the club's, so the
+ * test of the club's voice (`email-voice.test.ts`) leaves them out. Everything else in a sample is the club speaking.
+ */
+export const TYPED_WORDS = {
+  coffee: "I loved your talk on Tuesday.", introduction: "You both run bakeries.", lead: "Do you cater events of 40?",
+  contact: "Do you have room for one more at the market?", partnership: "We'd love to host a workshop.",
+  proposal: "A pottery evening for beginners. I’d love to lead it.", host: "Tuesdays work best.", cancel: "The venue flooded. We're so sorry.",
+} as const;
 
 const ANA = "00000000-0000-4000-8000-0000000000a1";
 const to = "ana@example.com";
@@ -40,12 +51,12 @@ export function emailSamples(): Sample[] {
   const base = process.env.APP_URL!;
   const s = (name: string, kind: Kind | null, subject: string, text: string, look: Look = kind ? { kind } : {}, copied?: true): Sample =>
     ({ name, kind, mail: { to, subject, text, look }, ...(copied ? { copied } : {}) });
-  const opt = (name: string, kind: Kind, m: { subject: string; text: string }, person?: string): Sample =>
-    s(name, kind, m.subject, isRequired(kind) ? m.text : optional(KINDS[kind].group, m.text), { kind, ...(person ? { person } : {}) });
+  const opt = (name: string, kind: Kind, m: { subject: string; text: string }, person?: string, constellation?: Constellation): Sample =>
+    s(name, kind, m.subject, isRequired(kind) ? m.text : optional(KINDS[kind].group, m.text), { kind, ...(person ? { person } : {}), ...(constellation ? { constellation } : {}) });
   const reply = replyMail(base, "Ana", "Bea", false);
   const items = [reply, guestbookApprovedMail(base, "Ana", "Cora")];
-  const coffee = coffeeEmail(member("Bea Ruiz", 2) as never, member("Ana Lima", 1) as never, "I loved your talk on Tuesday.", true);
-  const intro = introductionEmail("Cora Diaz", member("Ana Lima", 1) as never, member("Bea Ruiz", 2) as never, "You both run bakeries.");
+  const coffee = coffeeEmail(member("Bea Ruiz", 2) as never, member("Ana Lima", 1) as never, TYPED_WORDS.coffee, true);
+  const intro = introductionEmail("Cora Diaz", member("Ana Lima", 1) as never, member("Bea Ruiz", 2) as never, TYPED_WORDS.introduction);
   const invitation = invitationEmail("Ana Lima", "Gia Moss", { ...supper, uid: "e1" } as never, `${base}/guest#token=sample`);
   return [
     s("account.confirm_email", "account.confirm_email", "Confirm your email", verificationText(`${base}/confirm-email#token=sample`), { kind: "account.confirm_email", button: "Confirm your email" }),
@@ -83,7 +94,7 @@ The Women’s Collective
     ].join("\n"), undefined, true),
     s("event.rsvp_confirmation", "event.rsvp_confirmation", ...pick(rsvpMail(supper, { name: "Gia Moss", email: to }, "GOING", `${base}/rsvp#token=sample`))),
     opt("event.changed", "event.changed", changedMail(supper, { ...supper, startTime: "2026-12-16T00:00:00.000Z", endTime: "2026-12-16T02:00:00.000Z" }, { name: "Ana Lima", email: to })),
-    opt("event.cancelled", "event.cancelled", cancelledMail(supper, { name: "Ana Lima", email: to }, "The venue flooded. We're so sorry.")),
+    opt("event.cancelled", "event.cancelled", cancelledMail(supper, { name: "Ana Lima", email: to }, TYPED_WORDS.cancel)),
     opt("event.reminder", "event.reminder", reminderMail(base, "Ana", { title: "Supper club", when: "Tue, Dec 15, 7:00 – 9:00 PM EST", where: "The Loft, 12 Main St", slug: "supper-club" })),
     opt("event.guest_accepted", "event.guest_accepted", guestAcceptedMail(base, "Ana", "Gia", "Supper club"), "Gia"),
     s("guest.invitation", "guest.invitation", invitation.subject, invitation.text, { kind: "guest.invitation", button: "Accept the invitation" }),
@@ -98,7 +109,7 @@ The Women’s Collective
     opt("message.introduction", "message.introduction", intro, "Bea Ruiz"),
     opt("message.lead", "message.lead", {
       subject: "A message from Bea Ruiz through your profile",
-      text: ["Bea Ruiz, a member of the Collective, wrote to you through the lead form on your profile:", "", "Do you cater events of 40?", "",
+      text: ["Bea Ruiz, a member of the Collective, wrote to you through the lead form on your profile:", "", TYPED_WORDS.lead, "",
         `Her page: ${base}/members/bea-ruiz-42`, `All your messages: ${base}/account#leads`, "",
         "Replying to this email reaches the club, not her: write to her from her page or the directory."].join("\n"),
     }, "Bea Ruiz"),
@@ -113,8 +124,9 @@ The Women’s Collective
     }, tagValues("Ana Lima"))),
     opt("member.personal_link", "member.personal_link", personalLinkMail("review", "Ana", `${base}/review?t=sample`, 30)),
     opt("member.personal_link, Spotlight", "member.personal_link", personalLinkMail("spotlight", "Ana", `${base}/spotlight?t=sample`, 30)),
-    opt("community.new_member", "community.new_member", newMemberMail(base, "Ana", "Fay New", "Western Queens"), "Fay New"),
-    opt("community.new_event", "community.new_event", newEventMail(base, "Ana", { title: "Winter walk", when: "Sat, Jan 9, 10:00 AM", slug: "winter-walk" }, "Western Queens")),
+    // About her own constellation, so the banner is its (a Member's reading; a Business or Nonprofit member or an admin gets the club's, email-constellation.ts).
+    opt("community.new_member", "community.new_member", newMemberMail(base, "Ana", "Fay New", "Western Queens"), "Fay New", "wq"),
+    opt("community.new_event", "community.new_event", newEventMail(base, "Ana", { title: "Winter walk", when: "Sat, Jan 9, 10:00 AM", slug: "winter-walk" }, "Western Queens"), undefined, "wq"),
     s("summary.daily", null, ...pick(summaryMail(base, "Ana", "daily", items, [unsubscribeLine(ANA, "replies")]))),
     s("confirmation.contact", "confirmation.contact", "We got your message", ["Hi Ana,", "", "Thanks for writing to The Women's Collective. We've got your message and will reply when we can.", "", confirmFooter("contact form")].join("\n"), undefined, true),
     s("confirmation.form", "confirmation.form", ...pick(confirmationEmail({ to, name: "Ana Lima", form: "Winter market stalls" }))),
@@ -123,12 +135,12 @@ The Women’s Collective
       "Plan: Member", "Role: Baker", "Business: Lima Bakery", "Industry: Food and hospitality", "",
       `Read it in the Applications card: ${base}/admin/applications`,
     ].join("\n"), { kind: "admin.application", constellation: "nb" }, true),
-    s("admin.contact", "admin.contact", ...pick(contactEmail({ name: "Ana Lima", email: to, message: "Do you have room for one more at the market?", consent: true, topic: "A question about membership" } as never))),
-    s("admin.partnership", "admin.partnership", ...pick(partnershipEmail({ name: "Ana Lima", email: to, message: "We'd love to host a workshop.", consent: true, business: "Lima Bakery", interest: "Co-creating an event" } as never))),
+    s("admin.contact", "admin.contact", ...pick(contactEmail({ name: "Ana Lima", email: to, message: TYPED_WORDS.contact, consent: true, topic: "A question about membership" } as never))),
+    s("admin.partnership", "admin.partnership", ...pick(partnershipEmail({ name: "Ana Lima", email: to, message: TYPED_WORDS.partnership, consent: true, business: "Lima Bakery", interest: "Co-creating an event" } as never))),
     s("admin.headshot", "admin.headshot", ...pick(adminHeadshotMail(base, "Ana Lima"))),
     s("admin.guest_accepted", "admin.guest_accepted", ...pick(adminGuestAcceptedMail(base, "Ana Lima", "Supper club"))),
     s("admin.form_answer", "admin.form_answer", ...pick(adminFormAnswerMail(base, "Winter market stalls", "f1"))),
-    s("admin.system", "admin.system", "Admin Mail: Gmail is disconnected", "The site can no longer read the club’s mail in Gmail (the connection was removed, or the Google password changed). Nataša can connect it again on /admin → Inbox → Mail.", undefined, true),
+    s("admin.system", "admin.system", "Admin Mail: Gmail is disconnected", "The site can no longer read the club’s mail in Gmail (the connection was removed, or the Google password changed). Any admin can connect it again on /admin → Inbox → Mail.", undefined, true),
     s("admin.summary", "admin.summary", ...pick(adminSummaryMail(base, { applications: 2, reviews: 1, inbox: 3, bookings: 0, zoom: 1, failedMail: 1, failedJobs: 0 }))),
     s("payment.reconfirm", "payment.reconfirm", "Please confirm your membership price", [
       "The price of your membership changed since you saved your card.", "",
@@ -152,8 +164,8 @@ The Women’s Collective
     ].join("\n"), undefined, true),
     s("event.cancelled_paid", "event.cancelled_paid", ...pick(cancelledMail(supper, { name: "Ana Lima", email: to }, "", 3000))),
     ...([
-      { kind: "event_proposal", event_type: "Workshop", business: "", place: "", guests: "", message: "A pottery evening for beginners. I’d love to lead it." },
-      { kind: "event_host", event_type: "Happy hour", business: "Lima Bakery", place: "Greenpoint", guests: "25", message: "Tuesdays work best." },
+      { kind: "event_proposal", event_type: "Workshop", business: "", place: "", guests: "", message: TYPED_WORDS.proposal },
+      { kind: "event_host", event_type: "Happy hour", business: "Lima Bakery", place: "Greenpoint", guests: "25", message: TYPED_WORDS.host },
     ] as const).flatMap((r) => {
       const input = { ...r, name: "Ana Lima", email: to, constellation: "North Brooklyn", consent: true as const, honeypot: "" };
       return [s(`admin.${r.kind}`, `admin.${r.kind}`, ...pick(eventRequestEmail(input)), { kind: `admin.${r.kind}`, constellation: "nb" }), s(`confirmation.${r.kind}`, `confirmation.${r.kind}`, ...pick(eventConfirmation(input)))];
@@ -167,7 +179,7 @@ The Women’s Collective
     s("admin.spot_open", "admin.spot_open", "A spot opened: Supper club", `Supper club has 1 spot open and 2 people on the waitlist.\n\nAdd the first in line from the event's page: ${base}/admin/events/e1\n`, undefined, true),
     s("admin.money", "admin.money", "A ticket payment didn't match its ticket",
       "Stripe says Checkout cs_sample was paid ($30.00), but it doesn't match ticket t1. Check it in Stripe's dashboard and refund it there if it shouldn't stand.", undefined, true),
-    s("mail.reply", null, "Re: Market stalls", "Hi Ana,\n\nYes, there's a stall for you. We'll send the details next week.\n\nNataša\n", { reply: true }),
+    s("mail.reply", null, "Re: Market stalls", "Hi Ana,\n\nYes, there's a stall for you. We'll send the details next week.\n\nThe Women's Collective\n", { reply: true }),
   ];
 }
 
