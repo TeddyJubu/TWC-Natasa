@@ -1,6 +1,8 @@
 // "Your lexicon" on /account (Nataša's spec §3, §4, §6, §9; owner's design, 2026-12-19): the five points of her star as
 // five cards, each a page with its questions, how many light it and who sees it, then the pages that don't count toward
-// the star. A question opens in its row. One draft for all of them; Save sends only what changed. What anyone else reads
+// the star. A question is typed in its row, no button to open first (owner's request, 2026-12-21: "type in place"), and
+// the row saves itself when she leaves it; the Save bar stays for what is still waiting (a tab's visibility, a card pick).
+// One draft for all of them; Save sends only what changed. What anyone else reads
 // of it is the server's to decide (lexicon.server.ts).
 import * as React from "react";
 import { flushSync } from "react-dom";
@@ -14,7 +16,7 @@ import { eventWhen } from "@/features/events/format";
 import { placeName } from "@/app/canvas/program";
 import { ownLexiconQuery, useSaveLexicon } from "@/features/lexicon/queries";
 import {
-  CHOICES, LIMITS, PROMPTS, answerText, tabLabel,
+  CHOICES, LIMITS, PROMPTS, tabLabel,
   type AnswerValue, type Choice, type LexiconPatch, type OwnLexicon, type PromptId, type StarPoint, type TabId, type Visibility,
 } from "@/features/lexicon/prompts";
 import { HelpMeWrite } from "@/features/lexicon-ai/HelpMeWrite";
@@ -31,8 +33,6 @@ import { POINT_LABEL, POINT_ORDER, coverOf, pointNumber, progressOf, promptsOf, 
 
 const FORM = "account-lexicon";
 const fid = (key: string) => `lexicon-${key}`;
-/** A question's row: its Add or Change, and where focus lands once the row is closed again. */
-const rowId = (key: string) => fid(`row-${key}`);
 /** A row she can open: a question of the catalogue, or the card's Currently line. */
 type RowKey = PromptId | "currently";
 
@@ -50,12 +50,12 @@ const RULE: Record<StarPoint, string> = {
  */
 function changedFieldLanding(changes: LexiconPatch, picks: PromptId[]): () => HTMLElement | null {
   const ids = [
-    ...(changes.currently === undefined ? [] : [rowId("currently")]),
-    ...[...Object.keys(changes.answers ?? {}), ...picks].map((id) => (id === "coffee_or_tea" ? fid(id) : rowId(id))),
+    ...(changes.currently === undefined ? [] : [fid("currently")]),
+    ...[...Object.keys(changes.answers ?? {}), ...picks].map(fid),
     ...Object.keys(changes.visibility ?? {}).map((t) => fid(`vis-${t}`)),
   ];
   return () => {
-    const found = ids.map((id) => document.getElementById(id)).map((el) => (el?.matches("button, input") ? el : el?.querySelector<HTMLElement>("button")))
+    const found = ids.map((id) => document.getElementById(id)).map((el) => (el?.matches("button, input, textarea") ? el : el?.querySelector<HTMLElement>("button, input, textarea")))
       .filter((el): el is HTMLElement => !!el && !(el as HTMLButtonElement).disabled)
       .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     if (found[0]) return found[0];
@@ -96,7 +96,6 @@ export function LexiconSection({ adminOnly = false, children, ...rest }: Omit<Sh
 
 function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, onCover, children }: Shared & { saved: OwnLexicon }) {
   const [draft, setDraft] = React.useState<Draft>(saved);
-  const [openRows, setOpenRows] = React.useState<ReadonlySet<RowKey>>(new Set());
   // The saved answers can change under the draft (the panel beside her star, her Looking to meet saved from the profile):
   // what she hasn't touched follows the new value, so Save never sends the old one back.
   const [base, setBase] = React.useState(saved);
@@ -115,6 +114,8 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
   };
   const qc = useQueryClient();
   const save = useSaveLexicon(userId);
+  // Only the bar's Save holds the fields still; a row saving itself as she leaves it never takes her next field from her.
+  const [sending, setSending] = React.useState(false);
   const changes = lexiconChanges(saved, draft);
   const dirty = Object.keys(changes).length > 0;
   useUnsavedGuard(dirty, "your lexicon");
@@ -124,18 +125,6 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
   const landing = () => changedFieldLanding(changes, [
     ...draft.cardPrompts.filter((p) => !saved.cardPrompts.includes(p)), ...saved.cardPrompts.filter((p) => !draft.cardPrompts.includes(p)),
   ]);
-
-  // Opening a row puts her in its field; closing it, back on the button that opened it. What she typed stays in the draft.
-  const [focus, setFocus] = React.useState<string | null>(null);
-  React.useLayoutEffect(() => {
-    if (focus) document.getElementById(focus)?.focus();
-    setFocus(null);
-  }, [focus]);
-  const toggleRow = (key: RowKey) => {
-    const opening = !openRows.has(key);
-    setOpenRows((s) => { const next = new Set(s); if (opening) next.add(key); else next.delete(key); return next; });
-    setFocus(opening ? fid(key) : rowId(key));
-  };
 
   const setAnswer = (id: PromptId, v: AnswerValue | undefined) => {
     setDone(false);
@@ -148,7 +137,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
   // The saved answers are drawn back first, so where focus lands is picked from the page as it will be.
   function discard() {
     const after = landing();
-    flushSync(() => { save.reset(); setDraft(saved); setOpenRows(new Set()); });
+    flushSync(() => { save.reset(); setDraft(saved); });
     land(after);
   }
   function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -156,8 +145,24 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
     if (!dirty) return;
     const after = landing();
     // What is saved by now, not only what this save answered: the panel beside her star may have saved since it went out.
-    save.mutate(changes, { onSuccess: (next) => { land(after); setDraft(qc.getQueryData(ownLexiconQuery(userId).queryKey) ?? next); setOpenRows(new Set()); setDone(true); } });
+    setSending(true);
+    save.mutate(changes, { onSettled: () => setSending(false), onSuccess: (next) => { land(after); setDraft(qc.getQueryData(ownLexiconQuery(userId).queryKey) ?? next); setDone(true); } });
   }
+
+  // Leaving a row saves it alone (what else is waiting stays in the bar). Nothing is typed away: what she has begun in the next
+  // row is hers still, since the answer that comes back is laid under the draft (`rebaseDraft`).
+  const leaveRow = (key: RowKey) => {
+    const patch: LexiconPatch = {};
+    if (key === "currently") {
+      if (draft.currently.trim() !== saved.currently) patch.currently = draft.currently.trim();
+    } else {
+      const one = lexiconChanges(saved, draft).answers?.[key];
+      if (one !== undefined) patch.answers = { [key]: one };
+      if (draft.cardPrompts.includes(key) !== saved.cardPrompts.includes(key)) patch.cardPrompts = draft.cardPrompts;
+    }
+    if (!Object.keys(patch).length) return;
+    save.mutate(patch, { onSuccess: () => setDone(true) });
+  };
 
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
   const cover = coverOf(profile, avatar);
@@ -167,11 +172,9 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
 
   const row = (id: PromptId) => {
     const value = draft.answers[id];
-    const said = filled(value) ? answerText(value!) : undefined;
     const unsaved = JSON.stringify(filled(value) ? value : undefined) !== JSON.stringify(saved.answers[id]);
     return (
-      <Row key={id} id={id} label={PROMPTS[id].label} done={filled(saved.answers[id])} note={said} unsaved={unsaved}
-        onCard={!adminOnly && draft.cardPrompts.includes(id)} open={openRows.has(id)} onToggle={() => toggleRow(id)}>
+      <Row key={id} done={filled(saved.answers[id])} unsaved={unsaved} onCard={!adminOnly && draft.cardPrompts.includes(id)} onLeave={() => leaveRow(id)}>
         <PromptField form={FORM} id={id} value={value} onChange={(v) => setAnswer(id, v)} {...pickable(id)} />
         {helper && isHelpPrompt(id) && (
           <HelpMeWrite prompt={id} left={helper.left} current={value && "text" in value ? value.text : ""} onUse={(text) => setAnswer(id, { kind: PROMPTS[id].kind as "line" | "story", text })} />
@@ -195,7 +198,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
   return (
     <>
       {/* Nothing is typed while a save is out, so the answer it brings back never drops an edit. */}
-      <fieldset disabled={save.isPending} aria-label="The five points of your star" className="me-points" data-con={conOf(profile.neighborhood?.trim() ?? "")}>
+      <fieldset disabled={sending} aria-label="The five points of your star" className="me-points" data-con={conOf(profile.neighborhood?.trim() ?? "")}>
         {POINT_ORDER.map((p) => {
           const at = progressOf(p, saved, cover);
           const ids = promptsOf(p);
@@ -223,8 +226,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
                   </li>
                 ))}
                 {p === "cover" ? (
-                  <Row id="currently" label="Currently" done={!!saved.currently} unsaved={draft.currently.trim() !== saved.currently}
-                    note={draft.currently.trim() || (adminOnly ? "Optional · one line" : "Optional · one line on your card")} open={openRows.has("currently")} onToggle={() => toggleRow("currently")}>
+                  <Row done={!!saved.currently} unsaved={draft.currently.trim() !== saved.currently} onLeave={() => leaveRow("currently")}>
                     <div className="air-ask grid gap-1.5">
                       <label htmlFor={fid("currently")} className="air-lbl">Currently</label>
                       <LineField
@@ -250,7 +252,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
       <div className="me-extra">
         <RuledHeading>Extra pages · they don’t count toward your star</RuledHeading>
         <div className="me-extras">
-          <fieldset disabled={save.isPending} className="contents" aria-label="Extra pages">
+          <fieldset disabled={sending} className="contents" aria-label="Extra pages">
             <Extra tab="fun" eyebrow="Whenever you like" line="Light questions, just for fun." foot={seen("fun")}>
               <ul className="me-rows">{FUN.map(row)}</ul>
               <CoffeeOrTea value={draft.answers.coffee_or_tea} onChange={(v) => setAnswer("coffee_or_tea", v)} {...pickable("coffee_or_tea")} />
@@ -289,24 +291,19 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
   );
 }
 
-/** One question on a line: whether it is answered, what she said, and Add or Change, which opens its field under it. */
-function Row({ id, label, done, note, unsaved, onCard, open, onToggle, children }: {
-  id: RowKey; label: string; done: boolean; note?: string; unsaved?: boolean; onCard?: boolean; open: boolean; onToggle: () => void; children: React.ReactNode;
+/** One question in its row: whether it is answered, and its field right there to type in; leaving the row saves it. */
+function Row({ done, unsaved, onCard, onLeave, children }: {
+  done: boolean; unsaved?: boolean; onCard?: boolean; onLeave: () => void; children: React.ReactNode;
 }) {
-  const says = open ? "Close" : done || unsaved ? "Change" : "Add";
   return (
-    <li className="me-row" data-open={open || undefined}>
+    <li className="me-row" data-inline onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onLeave(); }}>
       <div className="me-row__line" data-done={done || undefined}>
         <Mark done={done} />
-        {/* Open, the field under it says the question itself. */}
-        <span className="me-row__q">
-          {label}
-          {!open && note && <small>{note}</small>}
-          {(unsaved || (onCard && !open)) && <small className="me-row__flag">{unsaved ? "Not saved yet" : "On your card"}</small>}
-        </span>
-        <TextButton look="tool" id={rowId(id)} aria-expanded={open} aria-label={`${says}: ${label}`} onClick={onToggle}>{says}</TextButton>
+        <div className="me-row__field">
+          {children}
+          {(unsaved || onCard) && <small className="me-row__flag">{unsaved ? "Not saved yet" : "On your card"}</small>}
+        </div>
       </div>
-      {open && <div className="me-row__field">{children}</div>}
     </li>
   );
 }
