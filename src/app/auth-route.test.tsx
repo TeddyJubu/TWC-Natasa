@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { rememberPreview } from "@/app/site-preview";
 import { rememberGoogle } from "@/app/google-sign-in";
@@ -17,7 +17,7 @@ const emitted = vi.hoisted(() => [] as string[]);
 vi.mock("@/app/auth-client", () => ({ getAuthClient: async () => auth }));
 vi.mock("@/app/auth-events", async (orig) => ({ ...(await orig<object>()), emitAuthEvent: (e: string) => emitted.push(e) }));
 const navigate = vi.hoisted(() => vi.fn());
-// Who she is once signed in: an admin whose session passed two-step sign-in opens /admin (owner's decision, 2026-12-15).
+// Who she is once signed in: an admin opens /admin (owner's decision, 2026-12-15), a member /account.
 const viewer = vi.hoisted(() => ({ admin: false, fail: false }));
 vi.mock("@/features/auth/fns", () => ({
   sessionFn: async () => null,
@@ -197,7 +197,7 @@ describe("/auth", () => {
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/account", replace: true }));
   });
 
-  it("opens /admin for an admin whose sign-in opens the admin pages, and /account when who she is can't be read", async () => {
+  it("opens /admin for an admin signing in with her password alone, and /account when who she is can’t be read", async () => {
     auth.signIn.email.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
     viewer.admin = true;
     renderWithQueries(<Page />);
@@ -304,7 +304,16 @@ describe("/auth", () => {
     expect(within(main).queryByRole("combobox")).toBeNull();
     expect(main.textContent).not.toMatch(/preview only/i);
     // The Star dictionary closes the page, and leads nowhere: /auth is open without the PIN.
-    expect(main.lastElementChild!.querySelector("a, button, img")).toBeNull();
+    // Its ten star-map symbols are decorative images (empty alt), the only images it may hold.
+    const dictionary = main.lastElementChild!;
+    expect(dictionary.querySelector("a, button")).toBeNull();
+    const words = [...dictionary.querySelectorAll(".twc-dict__list--words > div")];
+    expect(words).toHaveLength(10);
+    for (const row of words) {
+      expect(row.querySelectorAll("img.twc-dict__symbol")).toHaveLength(1);
+      expect(row.querySelector("img")!.getAttribute("alt")).toBe("");
+    }
+    expect(dictionary.querySelectorAll("img")).toHaveLength(10);
     expect(screen.getAllByRole("main").map((m) => m.id)).toEqual(["main"]);
     expect(screen.getByRole("banner")).toBeTruthy();
     expect(screen.getByRole("contentinfo")).toBeTruthy();
@@ -630,7 +639,7 @@ describe("/auth's own check before sending (PUB-6)", () => {
 
 describe("/auth's tab title (PUB-3)", () => {
   const titles = () => (Route.options.head as (c: { match: { search: object } }) => { meta: { title?: string }[] });
-  it("names the form in the URL's mode, and follows the form she is on and the code step", async () => {
+  it("names the form in the URL's mode, and follows the form she is on", async () => {
     expect(titles()({ match: { search: {} } }).meta[0]!.title).toBe("Member Sign In — The Women’s Collective");
     expect(titles()({ match: { search: { mode: "signup" } } }).meta[0]!.title).toBe("Create Account — The Women’s Collective");
     expect(titles()({ match: { search: { mode: "forgot" } } }).meta[0]!.title).toBe("Reset Password — The Women’s Collective");
@@ -642,92 +651,6 @@ describe("/auth's tab title (PUB-3)", () => {
     fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
     expect(document.title).toBe("Reset Password — The Women’s Collective");
     fireEvent.click(screen.getByRole("button", { name: /back to log in/i }));
-    auth.signIn.email.mockResolvedValue({ data: { twoFactorRedirect: true }, error: null });
-    auth.$fetch.mockResolvedValue({ data: { status: true }, error: null }); // the code step emails a code as it opens
-    fill(/^email/i, "ada@x.test");
-    fill(/^password/i, "correct horse");
-    submit(/^log in$/i);
-    await screen.findByRole("heading", { name: /enter your code/i });
-    await waitFor(() => expect(document.title).toBe("Enter Your Code — The Women’s Collective")); // set after the step draws
-  });
-});
-
-describe("/auth two-step sign-in (audit A-23)", () => {
-  async function toCodeStep() {
-    auth.signIn.email.mockResolvedValue({ data: { twoFactorRedirect: true, twoFactorMethods: ["otp"] }, error: null });
-    auth.$fetch.mockResolvedValue({ data: { status: true }, error: null });
-    renderWithQueries(<Page />);
-    fill(/email/i, "ada@x.test");
-    fill(/^password/i, "correct horse");
-    submit(/^log in$/i);
-    const heading = await screen.findByRole("heading", { name: /enter your code/i });
-    // The step emails her a code as it opens, once.
-    await vi.waitFor(() => expect(auth.$fetch).toHaveBeenCalledWith("/two-factor/send-otp", { method: "POST", body: {} }));
-    await screen.findByText(/emailed you a 6-digit code/i);
-    return heading;
-  }
-
-  it("after the password, emails a code and asks for it; signed in only once it passes", async () => {
-    await toCodeStep();
-    expect(auth.$fetch).toHaveBeenCalledTimes(1);
-    expect(emitted).toEqual([]);
-    auth.$fetch.mockResolvedValue({ data: { token: "t" }, error: null });
-    fill(/^code$/i, "123 456");
-    submit(/^log in$/i);
-    await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
-    expect(auth.$fetch).toHaveBeenCalledWith("/two-factor/verify-otp", { method: "POST", body: { code: "123456" } });
-  });
-
-  it("sends a new code on request, and says when one has run out", async () => {
-    await toCodeStep();
-    fireEvent.click(screen.getByRole("button", { name: /send a new code/i }));
-    expect(await screen.findByText(/sent a new code/i)).toBeTruthy();
-    expect(auth.$fetch).toHaveBeenCalledTimes(2);
-    auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "OTP_HAS_EXPIRED", status: 400 } });
-    fill(/^code$/i, "123456");
-    submit(/^log in$/i);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/run out/);
-    expect(emitted).toEqual([]);
-  });
-
-  it("a refused resend keeps the code she has and says why; near the step's end it still takes her code, or starts again", async () => {
-    await toCodeStep();
-    auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "TOO_MANY_CODES", status: 429 } });
-    fireEvent.click(screen.getByRole("button", { name: /send a new code/i }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/sent you several codes/);
-    expect(screen.getByText(/emailed you a 6-digit code/i)).toBeTruthy();
-    auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "SIGN_IN_ENDING", status: 401 } });
-    fireEvent.click(screen.getByRole("button", { name: /send a new code/i }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/use the one you have, or start again/i);
-    expect(screen.queryByText(/this sign-in timed out/i)).toBeNull();
-    expect(screen.queryByRole("button", { name: /send a new code/i })).toBeNull();
-    expect(screen.getByRole("button", { name: /start again/i })).toBeTruthy();
-    // The code she has still signs her in.
-    auth.$fetch.mockResolvedValueOnce({ data: { token: "t" }, error: null });
-    fill(/^code$/i, "123456");
-    submit(/^log in$/i);
-    await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
-    expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-otp", { method: "POST", body: { code: "123456" } });
-  });
-
-  it("says a wrong code plainly, and takes a backup code instead", async () => {
-    await toCodeStep();
-    auth.$fetch.mockResolvedValueOnce({ data: null, error: { code: "INVALID_CODE", status: 401 } });
-    fill(/^code$/i, "000000");
-    submit(/^log in$/i);
-    expect((await screen.findByRole("alert")).textContent).toMatch(/didn’t work/);
-    expect(emitted).toEqual([]);
-    // The disabled button dropped focus to the page: it goes back to the code, which names its error (ADM-6 d).
-    const code = screen.getByLabelText(/^code$/i);
-    await vi.waitFor(() => expect(document.activeElement).toBe(code));
-    expect(code.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
-    const toBackup = screen.getByRole("button", { name: /use a backup code/i });
-    expect(toBackup.className).toMatch(/\btwc-hit\b/); // a 44px target on a phone (ADM-11): TextButton's hit area
-    fireEvent.click(toBackup);
-    auth.$fetch.mockResolvedValueOnce({ data: { token: "t" }, error: null });
-    fill(/backup code/i, "abcde-fghij");
-    submit(/^log in$/i);
-    await vi.waitFor(() => expect(emitted).toEqual(["SIGNED_IN"]));
-    expect(auth.$fetch).toHaveBeenLastCalledWith("/two-factor/verify-backup-code", { method: "POST", body: { code: "abcde-fghij" } });
+    expect(document.title).toBe("Member Sign In — The Women’s Collective");
   });
 });

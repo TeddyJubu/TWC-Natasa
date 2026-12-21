@@ -217,12 +217,13 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "ticket.details_swept": return `cleared the buyer’s name and address from ${plural(num(d.tickets), "ticket")} of ${plural(num(d.events), "event")} that ended over 30 days ago`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;
     case "account.unverified_purged": return `removed ${plural(num(d.accounts), "account")} never confirmed in 30 days`;
-    case "account.second_factor_reset": return `reset ${whose(subject)} two-step sign-in and ended ${plural(num(d.sessions_ended), "session")}`;
     case "eve.confirmed": {
       const on = typeof d.about === "string" ? ` for ${d.about}${typeof d.fields === "string" && d.fields ? ` (${d.fields})` : ""}` : "";
       return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}”${on} through Eve${d.ok === false ? ", which didn’t fully go through" : ""}`;
     }
     case "eve.failed": return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}” through Eve, which failed`;
+    // No code logs this one any more (the emailed second step and its reset script went, 2026-12-21); the rows it left stay in the append-only log.
+    case "account.second_factor_reset": return `reset ${whose(subject)} two-step sign-in and ended ${plural(num(d.sessions_ended), "session")}`;
     // Written by hand when the Notion list and Beehiiv were merged in (December 2026): no code logs these.
     case "member.synced": return `filled in ${whose(subject)} profile from Notion${typeof d.fields === "string" && d.fields ? ` (${d.fields.replace(/_/g, " ").split(",").join(", ")})` : ""}`;
     case "import.synced": return `filled in ${plural(num(d.records), "imported member’s record", "imported members’ records")} from Notion`;

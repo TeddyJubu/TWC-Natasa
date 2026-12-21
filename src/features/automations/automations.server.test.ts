@@ -81,7 +81,7 @@ afterEach(() => {
 });
 
 describe("the admin's functions", () => {
-  it("refuse a visitor, a pending account, an approved member and an admin whose second factor isn't proven", async () => {
+  it("refuse a visitor, a pending account and an approved member who holds no admin role", async () => {
     const aid = make(welcome(), { on: false });
     const calls: [string, (c: Ctx) => unknown][] = [
       ["listAutomations", (c) => listAutomations(c)], ["getAutomation", (c) => getAutomation(c, { id: aid })], ["automationOptions", (c) => automationOptions(c)],
@@ -91,9 +91,8 @@ describe("the admin's functions", () => {
       ["memberChoices", (c) => memberChoices(c, { q: "Cy" })], ["enrollMembers", (c) => enrollMembers(c, { id: aid, memberIds: [CY] })],
       ["sendTestEmail", (c) => sendTestEmail(c, { subject: "S", body: "B" })],
     ];
-    const unproven: Ctx = { db, actor: { id: ADA, email: "a@x.test", unprovenAdmin: "second-factor" } };
     for (const [name, call] of calls) {
-      for (const [who, c, status] of [["visitor", as(null), 401], ["pending", as(PEN), 403], ["member", as(CY), 403], ["unproven admin", unproven, 403]] as const) {
+      for (const [who, c, status] of [["visitor", as(null), 401], ["pending", as(PEN), 403], ["member", as(CY), 403]] as const) {
         expect(() => call(c), `${name} as ${who}`).toThrow(expect.objectContaining({ status }));
       }
     }

@@ -233,33 +233,21 @@ sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip
 sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/claim-accounts.ts --apply  # then a second run prints zeros
 ```
 
-### Two-step sign-in for admins
+### Sign-in for admins
 
-Admin tools need a second factor (audit A-23): a 6-digit code emailed to her at each password sign-in (owner's
-decision, 2026-12-15: email instead of an authenticator app), and an admin's sign-in lasts 12 hours. Each code works
-once, for 10 minutes and 5 tries; an account gets at most 5 codes in 15 minutes. Backup codes saved while the club used
-authenticator apps still work once each. On her first sign-in after the deploy that brought it, an admin signs in as before
-(email and password, or Google) and is taken from any admin page to Account settings on `/account`. Setting it up
-asks for her password, so an admin who has only ever used Google first presses **Email me a link** there: the reset
-email gives a Google-only account its password, and she signs in with it. Then
-**Two-step sign-in → Set up** asks for her password, emails her a code and asks for it; that turns it on, and that
-session is an admin's at once. From then on `/auth` emails her a code after her password and asks for it. A Google
-sign-in never opens admin tools. Since the code goes to the same mailbox as a password reset, that mailbox is what
-guards admin tools: keep it on its own strong password and two-step sign-in.
-
-#### Recovering two-step sign-in
-
-If an admin can no longer get her emailed codes (and has no backup code), confirm it is her (in person or by phone),
-then on the VPS:
-
-```sh
-cd /opt/twc-natasa-releases/current
-sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/reset-second-factor.ts --email <her address>          # dry run
-sudo -u www-data env DATA_DIR=/var/lib/twc-natasa/data node --experimental-strip-types scripts/reset-second-factor.ts --email <her address> --apply  # removes it and signs her out everywhere
-```
-
-She then signs in with her password and sets it up again from Account settings. Her password and admin role are
-unchanged (a lost password is reset from `/auth` first), and each reset is a row in `audit_log`.
+An admin signs in as a member does: her confirmed email and her password (owner's decision, 2026-12-21, over
+2026-12-15's emailed code, audit A-23). There is no second step, no second account and no shorter admin session: the
+admin role (`user_roles`, granted from `ADMIN_EMAILS`, see "Admins") is the whole difference, and it opens `/admin` and
+Eve for her signed-in session. Admin power therefore rests on one password. What guards it: the role is granted only to
+a confirmed address, wrong passwords lock an account for 15 minutes after ten (`src/server/ceilings.ts`), the reset
+link goes to the same mailbox, so that mailbox is what guards admin tools (keep it on its own strong password and
+the mail provider's own two-step sign-in), and Eve's writes still run only on the admin's own Confirm and with
+`EVE_ADMIN_WRITES=on`. An admin who turned the old code on keeps her leftover rows (`twoFactor`, `user.twoFactorEnabled`,
+`session.secondFactor`, migration 0038): nothing reads them, she signs in with her password alone, and a later migration
+can drop them. A Google sign-in, where it is switched on, is an admin's too once Google confirms an address on `ADMIN_EMAILS` (before,
+it never was), so Google's own account for that mailbox guards admin tools as well. An address Google hasn't verified is
+refused (no user, no link, no session), and Google links to an existing account only when its address is confirmed here
+(`src/server/auth.server.ts`, `src/server/admin-google.test.ts`).
 
 ## Hosting and deploy
 
@@ -947,8 +935,8 @@ Owner's answer, 2026-12-05 (audit A-37): a daily cap per admin, and conversation
   never counted, nor is the note the chat sends Eve after Confirm or Cancel (the server writes it; TWCN-21). To change the cap, set `EVE_DAILY_MESSAGES=<n>` in `/etc/twc-natasa/app.env` and
   `systemctl restart twc-natasa.service`. *Undo:* remove the line and restart.
 - **Eve acts only for the admin talking to her** (TWCN-20). Each message an admin sends grants Eve her identity for
-  15 minutes, tied to that admin's own session: every call Eve makes re-reads the session, so signing out, the
-  12-hour admin limit or a quiet quarter of an hour ends it, whatever holds `EVE_SHARED_SECRET`. A restart of the app
+  15 minutes, tied to that admin's own session: every call Eve makes re-reads the session, so signing out, a session
+  that has expired, the admin role being taken away or a quiet quarter of an hour ends it, whatever holds `EVE_SHARED_SECRET`. A restart of the app
   ends every grant; the admin's next message makes a new one. Changes (only with `EVE_ADMIN_WRITES=on`) are capped at
   60 prepared and 60 confirmed per admin per 10 minutes, a card waits an hour, Undo is offered for an hour, and each confirmed one is in /admin → Activity, "through Eve".
 - **A ceiling per conversation.** Once one conversation has spent 400,000 new input or 40,000 output tokens in all
@@ -1348,12 +1336,11 @@ counts, so signing up with a listed address grants nothing until that inbox conf
 
 1. Add the address: `ADMIN_EMAILS=natasa@example.com, second@example.com`, then `sudo systemctl restart twc-natasa`.
 2. She signs up (or signs in) with that address and confirms it.
-3. Admin pages then ask her to turn on two-step sign-in (Account settings) and sign in again with the emailed code.
+3. She is an admin from that sign-in: her password opens the admin pages, as it opens a member's page ("Sign-in for admins", above).
 
-An admin signing in lands on `/admin`. Her `/account` is My profile, the same page every member has: with her own tier if
-she is a member, or only her details and the admin's cards if the account has no membership (a banner at the top then
-says so: "You’re signed in as the club admin", no membership, member card, number or directory listing), plus a way to
-the admin pages and Eve; every signed-in page wears a solid "Admin" flag for her. Taking an address off
+An admin signing in lands on `/admin`, her one page: the club's dashboard, then her own profile, sign-in and settings.
+`/account` leads there too. Every signed-in
+page wears a solid "Admin" flag for her. Taking an address off
 the list doesn't take the role away. To remove an admin, first take her address off `ADMIN_EMAILS` and restart (the
 running app keeps the list it started with, and would give the role back at her next sign-in), then delete the role:
 `sqlite3 /var/lib/twc-natasa/data/twc.db "delete from user_roles where role = 'admin' and user_id = (select id from \"user\" where lower(email) = 'her@example.com');"`
@@ -1414,10 +1401,10 @@ answers and another member sees; Bring a guest on a Coffee Connection (the stand
 live check reads it: nothing while the guest waiver is unwritten, the form once it is written, never sent; the guest
 tier's locked directory and composer; and a visitor's 404 on a member's page
 that signs her in and back to it. Each waits on what the page reads or says, never on time, and the whole file takes
-under a minute. An admin's second factor and a member's tier are set in the database, as their own steps would.
+under a minute. An admin's role and a member's tier are set in the database, as their own steps would.
 
 The admin flows (`e2e/admin-flows.spec.ts`, SYE-91) run in the same step on the same world, with the stand-in Cal
-keeping the events an admin creates and changes for the run: a member sets up two-step sign-in and signs in with a code;
+keeping the events an admin creates and changes for the run: an admin signs in with her password alone and reaches the admin pages;
 an application approved and given a tier, another declined through the email dialog and the decline undone; a contact
 message read and archived in the Inbox; a member's neighborhood and tier changed in People, a review link made and the
 members' CSV downloaded; an event created and its "Who it's for" set to members, guests and ticketed with both prices

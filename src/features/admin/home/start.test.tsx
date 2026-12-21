@@ -168,7 +168,7 @@ describe("what it finds", () => {
     expect(names(look("email")).slice(0, 2).sort()).toEqual(["Automations", "Mail"]);
     expect(names(look("email", { mailOn: false }))).not.toContain("Mail");
     expect(names(look("pictures"))).toEqual(["Photos"]);
-    expect(names(look("password"))).toEqual(["Your account"]);
+    expect(names(look("password"))).toEqual(["Your profile"]);
     expect(look("-").some((g) => g.label === "Pages")).toBe(false);
   });
 

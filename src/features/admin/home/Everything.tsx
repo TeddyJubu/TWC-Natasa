@@ -51,7 +51,7 @@ export function Everything() {
       </div>
       <ul className="ahf-also">
         <li><PageLink page="activity" className="ahf-entry"><span className="ahf-entry__name">{pageName("activity")}</span> <small>Who changed what, and when</small></PageLink></li>
-        <li><Link to="/account" className="ahf-entry"><span className="ahf-entry__name">Your account</span> <small>Profile, sign-in and notifications</small></Link></li>
+        <li><Link to="/admin" hash="your-profile" activeOptions={{ exact: true, includeHash: true }} className="ahf-entry"><span className="ahf-entry__name">Your profile</span> <small>Details, sign-in and notifications</small></Link></li>
       </ul>
     </Block>
   );

@@ -3,21 +3,22 @@
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { getDb, type DB } from "./db";
 import { getAuth } from "./auth.server";
-import { sessionActor, type Actor } from "./guard";
+import type { Actor } from "./guard";
 import { publicError } from "./request";
 
 export type Ctx = { db: DB; actor: Actor };
 
 export async function actorFrom(headers: Headers): Promise<Actor> {
   const session = await getAuth().api.getSession({ headers });
-  // An admin's session counts as an admin's only with her second factor, and not for long (guard.ts, audit A-23).
-  return session ? sessionActor(getDb(), session.user, session.session) : null;
+  // An admin is an account with the admin role, signed in with her password like any member (guard.ts): the session
+  // carries no proof of its own, and the role is read from the database by each guard.
+  return session ? { id: session.user.id, email: session.user.email } : null;
 }
 
 /** The actor and the session behind it, for a route that binds something to the session itself (Eve's grant). */
 export async function actorAndSessionFrom(headers: Headers): Promise<{ actor: Actor; sessionId?: string }> {
   const session = await getAuth().api.getSession({ headers });
-  return session ? { actor: sessionActor(getDb(), session.user, session.session), sessionId: session.session.id } : { actor: null };
+  return session ? { actor: { id: session.user.id, email: session.user.email }, sessionId: session.session.id } : { actor: null };
 }
 
 export async function ctx(): Promise<Ctx> {

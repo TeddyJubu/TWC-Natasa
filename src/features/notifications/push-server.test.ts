@@ -11,7 +11,7 @@ import { pushView, removePush, setPushPref, subscribePush } from "./push.server"
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ANA, BEA, PEN, ADA] = ["a1", "a2", "b1", "d1"].map(id);
 let db: DB;
-const as = (who: string | null, over: object = {}): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test`, ...over } : null });
+const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `${who}@x.test` } : null });
 const run = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).run(...args);
 const user = (who: string, status: "approved" | "pending" = "approved") => {
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, '2026-01-01', '2026-01-01')`, who, `${who}@x.test`);
@@ -49,9 +49,9 @@ describe("reading", () => {
     expect(pushView(as(PEN))).toMatchObject({ publicKey: null, member: false, groups: [], adminGroups: [] });
   });
 
-  it("gives an admin her own groups, once she has passed her second factor", () => {
+  it("gives an admin her own groups, and nobody else", () => {
     expect(pushView(as(ADA)).adminGroups.map((g) => g.group)).toEqual(["admin_decisions", "admin_messages", "admin_money"]);
-    expect(pushView(as(ADA, { unprovenAdmin: "second-factor" })).adminGroups).toEqual([]);
+    expect(pushView(as(ANA)).adminGroups).toEqual([]);
   });
 
   it("offers no key while push is off on the server", () => {

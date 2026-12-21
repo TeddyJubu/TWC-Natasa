@@ -174,17 +174,11 @@ describe("/account", () => {
     expect(screen.getByRole("main").id).toBe("main");
   });
 
-  it("shows an Admin tab, linking /admin, to admins only", () => {
-    renderAccount({}, [], [], true);
-    // Its name carries the flag it shows (WCAG 2.5.3: the words on it are in its name).
+  it("names no way to the admin pages, and the account menu carries the flag it shows (WCAG 2.5.3)", () => {
+    renderAccount();
     const menu = screen.getByRole("button", { name: /account menu/ });
     expect(menu.getAttribute("aria-label")).toContain(menu.querySelector(".twc-flag")!.textContent!);
     fireEvent.click(menu);
-    const nav = screen.getByRole("navigation", { name: "My account" });
-    expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("href")).toBe("/admin");
-    expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("aria-current")).toBeNull();
-    cleanup();
-    renderAccount();
     expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
   });
 
@@ -454,11 +448,6 @@ describe("/account", () => {
         .toBe(`https://calendar.google.com/calendar/render?cid=${encodeURIComponent(URL_ONCE.replace("https:", "webcal:"))}`);
       expect(feedCard().getByRole("link", { name: "Apple or Outlook" }).getAttribute("href")).toBe(URL_ONCE.replace("https:", "webcal:"));
       expect(feedCard().getByRole("button", { name: "Get a new link" })).toBeTruthy();
-    });
-
-    it("a declined admin still gets the card, since admins may use the feed", () => {
-      renderAccount({ status: "declined" }, [], [], true);
-      expect(within(document.getElementById("calendar-feed")!).getByRole("button", { name: "Subscribe to the members’ calendar" })).toBeTruthy();
     });
 
     it("an existing link isn't shown again; Get a new link and Turn off each ask first", async () => {
@@ -1721,21 +1710,9 @@ describe("/account", () => {
       expect(settings().getByRole("button", { name: "Delete my account" })).toBeTruthy();
     });
 
-    it("tells an admin without two-step why admin pages sent her here (ADM-2)", async () => {
-      const admin = (secondFactor?: string) => [["viewer"], { signedIn: true, member: true, admin: false, ...(secondFactor ? { secondFactor } : {}) }] as [unknown[], unknown];
-      const { unmount } = renderAccount({}, [], [], false, [admin("set-up")]);
-      // Once, as today's one thing to do in her week, with the way to the step itself (owner's design, 2026-12-19).
-      const week = () => within(document.querySelector<HTMLElement>(".me-week")!);
-      expect(week().getByText("Set up two-step sign-in for admin pages.", { selector: "p" })).toBeTruthy();
-      expect(week().getByRole("link", { name: /^Set up/ }).getAttribute("href")).toBe("#settings");
-      expect(settings().getByText("Your sign-in · 2 of 3 steps set")).toBeTruthy();
-      expect(await settings().findByRole("button", { name: "Set up two-step sign-in" })).toBeTruthy();
-      unmount();
-      const again = renderAccount({}, [], [], false, [admin("sign-in-again")]);
-      expect(week().getByText(/^Sign in again/, { selector: "p" })).toBeTruthy();
-      again.unmount();
+    it("says nothing about the admin pages to a member", () => {
       renderAccount();
-      expect(week().queryByText(/admin pages/i)).toBeNull();
+      expect(settings().queryByText(/admin pages/i)).toBeNull();
     });
 
     describe("arriving at #settings (ADM-2)", () => {

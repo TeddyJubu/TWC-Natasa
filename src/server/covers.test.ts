@@ -345,7 +345,7 @@ describe("uploaded covers", () => {
     expect(never).not.toHaveBeenCalled();
   });
 
-  it("before any event carries one, only a proven admin sees it, at its own path", () => {
+  it("before any event carries one, only an admin sees it, at its own path", () => {
     const path = uploadedCoverPath(storeUploadedCover(TINY.jpg))!;
     expect(path).toMatch(/^\/media\/event-covers\/[0-9a-f]{64}\.jpg$/);
     expect(uploadedCoverPath(`https://club.test/media/event-covers/${"0".repeat(64)}.jpg`)).toBeUndefined();
@@ -358,7 +358,7 @@ describe("uploaded covers", () => {
     const shown = serveUploadedCover(db, admin, path);
     expect([shown.status, shown.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
     void shown.body?.cancel();
-    for (const actor of [null, { id: "me", email: "me@x.test" }, { ...admin, unprovenAdmin: "expired" as const }]) expect(serveUploadedCover(db, actor, path).status).toBe(404);
+    for (const actor of [null, { id: "me", email: "me@x.test" }]) expect(serveUploadedCover(db, actor, path).status).toBe(404);
     for (const other of ["/media/event-covers/../twc.db", `/media/event-covers/${"0".repeat(64)}.jpg`, `${path}/x`]) expect(serveUploadedCover(db, admin, other).status).toBe(404);
   });
 

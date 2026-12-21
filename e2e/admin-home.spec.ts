@@ -9,7 +9,7 @@ import { startWorld, type World } from "./demo-world";
 const SHOTS = process.env.E2E_SHOTS;
 const DAY = 24 * 60 * 60_000;
 const WIDTHS = [1440, 1024, 768, 390];
-const PARTS = ["home-waiting", "home-week", "home-community", "home-club", "home-running", "home-lately", "home-everything"];
+const PARTS = ["home-waiting", "home-week", "home-community", "home-club", "home-running", "home-lately", "home-everything", "your-profile"];
 
 let world: World;
 let admin: Page;
@@ -67,7 +67,7 @@ test.beforeAll(async ({ browser }) => {
   });
   world.sql("insert into user_roles (user_id, role) values (?, 'admin') on conflict do nothing", world.member(3).id);
   busyWeek(world);
-  admin = await world.signIn(browser, world.member(3).email, { admin: true });
+  admin = await world.signIn(browser, world.member(3).email);
   problems = [];
   admin.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
   admin.on("pageerror", (e) => problems.push(`uncaught: ${e.message}`));
@@ -102,5 +102,45 @@ for (const width of WIDTHS) {
     mkdirSync(SHOTS, { recursive: true });
     await admin.screenshot({ path: `${SHOTS}/home-${width}.png`, fullPage: true });
     for (const part of PARTS) await admin.locator(`#${part}`).screenshot({ path: `${SHOTS}/${part}-${width}.png` });
+  });
+}
+
+test("an admin has one page: /account leads there, and a link to a card lands on it", async () => {
+  await admin.setViewportSize({ width: 1440, height: 900 });
+  await admin.goto("/account", { waitUntil: "networkidle" });
+  await admin.waitForURL((u) => u.pathname === "/admin");
+  await expect(admin.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await admin.goto("/account#settings", { waitUntil: "networkidle" });
+  await admin.waitForURL((u) => u.pathname === "/admin" && u.hash === "#settings");
+  await expect(admin.getByRole("heading", { name: "How you sign in" })).toBeInViewport();
+  // Her events card shares its name with the club's calendar page: /account#events is hers, /admin#events the club's.
+  await admin.goto("/account#events", { waitUntil: "networkidle" });
+  await admin.waitForURL((u) => u.pathname === "/admin" && u.hash === "#your-events");
+  await expect(admin.locator("#your-events")).toBeInViewport();
+  await admin.goto("about:blank"); // an emailed link opens afresh; from /admin itself it would only move within the page
+  await admin.goto("/admin#events");
+  await admin.waitForURL((u) => u.pathname === "/admin/events");
+});
+
+for (const width of WIDTHS) {
+  test(`an admin with no membership, at ${width}px: the club, then who she is and how she signs in`, async () => {
+    world.sql("update profiles set status = 'pending', catalogue_number = null, member_since = null where id = ?", world.member(3).id);
+    await admin.setViewportSize({ width, height: 900 });
+    await open();
+    const mine = admin.locator("#your-profile");
+    await expect(mine.getByText("This account runs the club as an admin.")).toBeVisible();
+    await expect(admin.locator("#lexicon, #membership, #market, #guestbook")).toHaveCount(0);
+    expect(await admin.evaluate(() => [...document.querySelectorAll("#your-profile :is(section, h2, h3, p, a, button, input)")]
+      .filter((el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.right > document.documentElement.clientWidth + 1; }).length)).toBe(0);
+    if (SHOTS) {
+      await admin.screenshot({ path: `${SHOTS}/top-${width}.png` });
+      await mine.screenshot({ path: `${SHOTS}/no-membership-${width}.png` });
+    }
+    if (width !== WIDTHS[0]) return;
+    await mine.getByRole("button", { name: "Edit your details" }).first().click();
+    await mine.getByLabel("Full name").fill("Vera Admin (Demo)");
+    await admin.getByRole("button", { name: "Save changes" }).click();
+    await expect(admin.locator(".ahy__name")).toContainText("Vera Admin (Demo)");
+    await expect.poll(() => (world.sql("select full_name from profiles where id = ?", world.member(3).id)[0] as { full_name: string }).full_name).toBe("Vera Admin (Demo)");
   });
 }

@@ -38,7 +38,7 @@ const offer = async (input: Record<string, unknown>, who = ADMIN) => {
 };
 const session = (id: string) => {
   const now = new Date().toISOString();
-  db.prepare("insert or replace into session (id, expiresAt, token, createdAt, updatedAt, userId, secondFactor) values (?, '2099-01-01T00:00:00.000Z', ?, ?, ?, ?, 1)").run(`s-${id}`, `t-${id}`, now, now, id);
+  db.prepare("insert or replace into session (id, expiresAt, token, createdAt, updatedAt, userId) values (?, '2099-01-01T00:00:00.000Z', ?, ?, ?, ?)").run(`s-${id}`, `t-${id}`, now, now, id);
   grantEve(id, `s-${id}`);
 };
 
