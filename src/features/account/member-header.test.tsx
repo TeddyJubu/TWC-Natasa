@@ -497,21 +497,16 @@ describe("an account that runs the club says so on every page (owner's ask: make
     }
   });
 
-  it.each(["set-up", "sign-in-again"])("so does one that has not yet passed two-step sign-in (%s), whose role is hers all the same, and no page opens for it", (secondFactor) => {
-    shell({ viewer: { ...seen, member: false, admin: false, secondFactor }, number: null });
-    expect(trigger().getAttribute("aria-label")).toBe("Rosa Diaz, Admin, account menu");
-    expect(worn()).toEqual([["Admin", true]]);
-    // What the row draws is unchanged: Rooms and Directory open only once the role is proven.
-    expect(links()).not.toContain("Directory");
-    expect(links()).not.toContain("Rooms");
+  it("an admin with no membership has Rooms and Directory in her row, as the pages open for her", () => {
+    shell({ viewer: { ...seen, member: false, admin: true }, admin: true, number: null });
+    expect(links()).toEqual(["Feed", "Rooms", "Directory", "Calendar", "My profile", "Membership"]);
   });
 
   it("an admin who is a member wears her tier and, beside it, the solid Admin", () => {
     shell({ viewer: { ...seen, admin: true, business: true }, admin: true });
     expect(worn()).toEqual([["Business", false], ["Admin", true]]);
     cleanup();
-    // A role not yet proven is still hers.
-    shell({ viewer: { ...seen, secondFactor: "set-up" } });
+    shell({ viewer: { ...seen, admin: true }, admin: true });
     expect(trigger().getAttribute("aria-label")).toBe("Rosa Diaz, Member, Admin, account menu");
     expect(worn()).toEqual([["Member", false], ["Admin", true]]);
   });

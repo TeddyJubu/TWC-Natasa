@@ -1,5 +1,5 @@
 // The admin pages in a browser (SYE-91), on the built server with the stand-in Cal and the demo community seeded
-// (e2e/demo-world.ts): what nobody can click through on the live site without the owner's second factor. Each test waits
+// (e2e/demo-world.ts): what nobody can click through on the live site without the owner's sign-in. Each test waits
 // on a role, a status or the address, never on time.
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -15,7 +15,7 @@ test.afterEach(async () => { await admin?.setViewportSize({ width: 1280, height:
 test.beforeAll(async ({ browser }) => {
   world = await startWorld({ mail: true });
   world.sql("insert into user_roles (user_id, role) values (?, 'admin') on conflict do nothing", world.member(3).id);
-  admin = await world.signIn(browser, world.member(3).email, { admin: true });
+  admin = await world.signIn(browser, world.member(3).email);
 });
 test.afterAll(async () => {
   for (const page of [admin, ...extra]) {
@@ -63,50 +63,25 @@ const confirm = async (page: Page, action: string) => {
   await expect(dialog).toBeHidden();
 };
 
-/** The code in the newest sign-in code email to this address among the mails after the first `after` (the server's mail goes to a file here). */
-async function codeFor(email: string, after = 0) {
-  let code: string | undefined;
-  const newest = () => world.server.mails().slice(after).filter((m) => m.to === email && m.subject === "Your sign-in code").at(-1);
-  await expect.poll(() => (code = newest()?.text.match(/^(\d{6})$/m)?.[1])).toBeTruthy();
-  return code!;
-}
-
-test("an admin sets up two-step sign-in, then signs in with her code and reaches the admin pages", async ({ browser }) => {
+test("an admin signs in with her email and password alone, and reaches the admin pages", async ({ browser }) => {
   const who = world.member(6);
   world.sql("insert into user_roles (user_id, role) values (?, 'admin') on conflict do nothing", who.id);
-  const signIn = async (page: Page) => {
-    await go(page, "/auth");
-    await page.getByLabel("Email").fill(who.email);
-    await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
-    await page.getByRole("button", { name: "Log in", exact: true }).click();
-  };
   const page = await visitor(browser);
-  await signIn(page);
-  // Before two-step sign-in she lands on My profile, where it is today's one thing to do.
-  await page.waitForURL((u) => u.pathname === "/account");
-  await expect(page.getByRole("heading", { level: 1, name: who.name })).toBeVisible();
-  await page.getByRole("link", { name: /^Set up → Set up two-step sign-in for admin pages/ }).click();
-  const settings = page.getByRole("region", { name: "Account settings" });
-  await settings.getByRole("button", { name: "Set up two-step sign-in" }).click();
-  await settings.getByLabel("Your password").fill(PASSWORD);
-  await settings.getByRole("button", { name: "Continue" }).click();
-  await expect(settings.getByText(/We’ve emailed a 6-digit code to/)).toBeVisible();
-  await settings.getByLabel("The 6-digit code from the email").fill(await codeFor(who.email));
-  await settings.getByRole("button", { name: "Turn on" }).click();
-  await expect(settings.getByText("Two-step sign-in is on.")).toBeVisible();
-
-  const again = await visitor(browser);
   const sentBefore = world.server.mails().length;
-  await signIn(again);
-  await expect(again.getByText(/We’ve emailed you a 6-digit code/)).toBeVisible();
-  await again.getByLabel("Code", { exact: true }).fill(await codeFor(who.email, sentBefore));
-  await again.getByRole("button", { name: "Log in", exact: true }).click();
-  // Her code proves the session, so signing in opens the admin pages (owner's decision, 2026-12-15).
-  await again.waitForURL((u) => u.pathname === "/admin");
-  await expect(again.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
-  await go(again, "/admin/applications");
-  await expect(again.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
-  await expect(again.getByRole("region", { name: "Applications" })).toBeVisible();
+  await go(page, "/auth");
+  await page.getByLabel("Email").fill(who.email);
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
+  // No second step (owner's decision, 2026-12-21): the password opens the admin pages, as it opens a member's.
+  await page.waitForURL((u) => u.pathname === "/admin");
+  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  // Her one page is /admin: /account only takes an admin there.
+  await page.goto("/account");
+  await page.waitForURL((u) => u.pathname === "/admin");
+  await go(page, "/admin/applications");
+  await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Applications" })).toBeVisible();
+  expect(world.server.mails().slice(sentBefore).some((m) => m.to === who.email && m.subject === "Your sign-in code")).toBe(false);
 });
 
 test("applications: approve one and set her tier, decline one with its email, then undo the decline", async () => {

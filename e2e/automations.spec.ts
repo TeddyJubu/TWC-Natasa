@@ -25,7 +25,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test.beforeAll(async ({ browser }) => {
   world = await startWorld();
   world.sql("insert into user_roles (user_id, role) values (?, 'admin') on conflict do nothing", world.member(3).id);
-  admin = await world.signIn(browser, world.member(3).email, { admin: true });
+  admin = await world.signIn(browser, world.member(3).email);
   problems = await watch(admin);
 });
 test.afterAll(async () => {
@@ -472,7 +472,6 @@ for (const width of [390, 320]) {
     await sendOrigin(context, new URL(world.server.origin), APP_ORIGIN);
     const me = world.member(3);
     expect((await context.request.post("/api/auth/sign-in/email", { headers: { origin: APP_ORIGIN }, data: { email: me.email, password: PASSWORD } })).ok()).toBe(true);
-    world.sql("update session set secondFactor = 1 where userId = ?", me.id);
     const page = await context.newPage();
     const wrong = await watch(page);
     const finger = await fingers(page);

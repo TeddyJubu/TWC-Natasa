@@ -1,0 +1,9 @@
+/* The admin herself at the top of her page (You.tsx). Her cards under the club are twc-profile.css's (`.me-home`). */
+@layer components {
+.ahy { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px 16px; margin-bottom: -24px; padding-bottom: 24px; border-bottom: 1px solid var(--color-app-rule); }
+.ahy__who { min-width: 0; }
+.ahy__name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font: 400 28px/1.1 var(--font-serif); letter-spacing: -0.02em; color: var(--color-ink); overflow-wrap: anywhere; }
+.ahy__line { margin-top: 4px; font-size: 14px; line-height: 1.45; color: var(--color-app-muted); text-wrap: pretty; }
+.ahy__links { display: flex; flex-wrap: wrap; gap: 4px 20px; grid-column: 1 / -1; }
+@media (min-width: 1280px) { .ahy { grid-template-columns: auto minmax(0, 1fr) auto; } .ahy__links { grid-column: auto; } }
+}

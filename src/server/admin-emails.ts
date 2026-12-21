@@ -2,8 +2,9 @@
 // the repo), comma- or space-separated. An account whose address is on it and confirmed gets the admin role: at
 // startup for the accounts already there, and at each sign-in for one made since. Only a confirmed address counts (a
 // stranger could sign up with a listed address but never confirm it, auth.server.ts), the role is never taken away
-// here (taking an address off the list leaves the role; remove it in the database), and the role still needs two-step
-// sign-in before any admin page opens (guard.ts).
+// here (taking an address off the list leaves the role; remove it in the database), and the role is all an admin page
+// asks for (guard.ts): an admin signs in with email and password like a member, no second step (owner's decision,
+// 2026-12-21).
 import type { DB } from "./db.ts";
 
 /** The listed addresses, lower-cased; empty when `ADMIN_EMAILS` is unset. */

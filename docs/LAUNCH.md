@@ -307,8 +307,8 @@ What it checks, with a screenshot of each step:
 
 The test member is an account made for the run and deleted after it, so no real member's page is touched:
 1. Sign up at `/auth` with an address you control, and confirm it.
-2. In Admin → People, approve her. Her tier stays Member, the default (a Guest has no market). Leave her without a
-   second factor and without an admin role.
+2. In Admin → People, approve her. Her tier stays Member, the default (a Guest has no market). Leave her without an
+   admin role.
 3. Run the check (type the PIN cookie value and her password at the silent prompts, so they stay out of the shell
    history and the process list; leave the PIN prompt empty once the PIN is off):
 

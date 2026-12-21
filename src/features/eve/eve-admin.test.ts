@@ -30,8 +30,8 @@ const tool = async (body: unknown, who = ADMIN) => {
   }));
   return { status: response.status, body: await response.json() as Record<string, unknown> };
 };
-const session = (id: string, { secondFactor = 1, createdAt = new Date().toISOString(), expiresAt = "2099-01-01T00:00:00.000Z" } = {}) =>
-  db.prepare("insert or replace into session (id, expiresAt, token, createdAt, updatedAt, userId, secondFactor) values (?, ?, ?, ?, ?, ?, ?)").run(`s-${id}`, expiresAt, `t-${id}`, createdAt, createdAt, id, secondFactor);
+const session = (id: string, { createdAt = new Date().toISOString(), expiresAt = "2099-01-01T00:00:00.000Z" } = {}) =>
+  db.prepare("insert or replace into session (id, expiresAt, token, createdAt, updatedAt, userId) values (?, ?, ?, ?, ?, ?)").run(`s-${id}`, expiresAt, `t-${id}`, createdAt, createdAt, id);
 const confirm = async (id: string) => decideProposal(as(ADMIN), id, "confirm", (await listProposals(as(ADMIN))).find((card) => card.id === id)?.seen);
 const appStatus = () => (db.prepare("select status from applications where id = ?").get(APP) as { status: string }).status;
 
@@ -78,12 +78,13 @@ describe("Eve acts only for the admin talking to her, through her own session", 
     expect((await tool({ action: "catalog" })).status).toBe(401);
   });
 
-  it("applies her pages' own rule: a session past the 12-hour admin limit or without her second factor is refused", async () => {
+  it("applies her pages' own rule: the admin role, whatever the age of her session (an admin signs in with her password like a member)", async () => {
     session(ADMIN, { createdAt: new Date(Date.now() - 13 * 3_600_000).toISOString() });
-    const late = await tool({ action: "read", operation: "list_members" });
-    expect(late.status).toBe(403);
-    expect(late.body.code).toBe("SECOND_FACTOR_REQUIRED");
-    session(ADMIN, { secondFactor: 0 });
+    expect((await tool({ action: "read", operation: "list_members" })).status).toBe(200);
+    db.prepare("delete from user_roles where user_id = ? and role = 'admin'").run(ADMIN);
+    const refused = await tool({ action: "read", operation: "list_members" });
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toBe("Admins only.");
     expect((await tool({ action: "catalog" })).status).toBe(403);
   });
 

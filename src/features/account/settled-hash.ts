@@ -17,7 +17,7 @@ const hashTarget = () => {
 /**
  * The address's #card kept at the top of the window while the page settles (ADM-2): the router scrolls to it on
  * arrival, before the cards above it have read their data and taken their height, so it would end up far below
- * (/admin sends an admin without two-step to #settings, the last card). Each change of height puts it back, until
+ * (a link to #settings, the last card). Each change of height puts it back, until
  * the page has fetched nothing for a moment or she scrolls, taps or types herself.
  */
 export function useSettledHash(ready: boolean) {

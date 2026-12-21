@@ -1,7 +1,7 @@
 // Server-only: erasing a person (audit A-22, task M-8a; owner's answer to question 36, 2026-12-05: erase everything
 // keyed by her address). One transaction over the app's own tables, so she is either wholly gone or not touched.
-// Her account row goes inside it; with the account go her profile, roles, sessions, sign-in methods, second factor,
-// RSVPs, headshot bookings, requests to host a Zoom, calendar link, member links, reviews, Spotlight answers, newsfeed posts, loves and replies,
+// Her account row goes inside it; with the account go her profile, roles, sessions, sign-in methods, the rows of the retired second factor (0038),
+// RSVPs, headshot bookings, requests to host a Zoom, calendar link, member links, reviews, Spotlight answers, newsfeed posts, loves and replies, the follows she made and those made of her,
 // chat messages, the private rooms she joined, her online status, and her email automation runs with their steps (`on delete cascade`). Notes and logged actions on her applications go with the applications, and so do the cards
 // saved on them (`billing_setups`). Her Stripe customer, subscriptions, billing jobs and tickets stay as rows that name no one
 // (`on delete set null`): only Stripe's ids, so a cancellation still finds her subscription. Her upload folders
@@ -68,11 +68,11 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
     mine("delete from applications where user_id = :id or lower(trim(email)) = :address");
     mine("delete from legacy_members where user_id = :id or lower(trim(email)) = :address");
     mine("delete from event_waitlist where user_id = :id or lower(trim(email)) = :address");
-    // Tickets sold online (SYE-79) and headshot payments (SYE-86) stay for the accounts as amounts and Stripe's ids,
+    // Tickets sold online (SYE-79), headshot payments (SYE-86) and donations stay for the accounts as amounts and Stripe's ids,
     // naming no one. No request details are left: `context` keeps only a refund's try count, so a retry is never a
     // replay. Paying for one isn't refunded by this (the tickets design's decision 8); her Cal seat goes with the rest
     // (eraseFromCal).
-    mine("update event_tickets set email = null, name = null, context = case when json_extract(context, '$.refund_try') is null then null else json_object('refund_try', json_extract(context, '$.refund_try')) end, subject = case purpose when 'headshot' then null else subject end, user_id = null where user_id = :id or lower(trim(email)) = :address");
+    mine("update event_tickets set email = null, name = null, context = case when json_extract(context, '$.refund_try') is null then null else json_object('refund_try', json_extract(context, '$.refund_try')) end, subject = case when purpose in ('headshot', 'donation') then null else subject end, user_id = null where user_id = :id or lower(trim(email)) = :address");
     mine("delete from guest_rsvp_links where lower(trim(email)) = :address");
     mine("delete from inbox_messages where lower(trim(email)) = :address");
     // Admin Mail's header cache of the club's Gmail (design TWCN-17 §4): the headers of mail she sent or was sent. The

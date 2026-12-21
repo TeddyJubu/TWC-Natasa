@@ -58,8 +58,8 @@ const NEWSLETTER = {
  * is a member three required groups and the newsletter; a member's six groups, the Monday email and the newsletter; an
  * admin's own groups under those.
  */
-const skeletonRows = (viewer: { member?: boolean; admin?: boolean; secondFactor?: unknown } | undefined) =>
-  viewer?.admin || viewer?.secondFactor !== undefined ? 19 : viewer?.member ? 11 : 7;
+const skeletonRows = (viewer: { member?: boolean; admin?: boolean } | undefined) =>
+  viewer?.admin ? 19 : viewer?.member ? 11 : 7;
 
 export function NotificationPrefs() {
   const view = useQuery(notificationsQuery);

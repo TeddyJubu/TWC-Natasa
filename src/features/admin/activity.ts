@@ -207,18 +207,24 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "headshot.refund_queued": return `saw a ${money(num(d.cents))} headshot session refunded in Stripe, and is checking the refund went through`;
     case "headshot.refunded": return `refunded a ${money(num(d.cents))} headshot session (${HEADSHOT_REFUND[String(d.reason)] ?? String(d.reason)})`;
     case "headshot.refund_failed": return `couldn’t refund a ${money(num(d.cents))} headshot session (${String(d.code)})`;
+    case "donation.received": return `saw ${whose(subject)} ${money(num(d.cents))} donation paid at Stripe, and thanked her`;
+    case "donation.unmatched": return `saw a paid donation Checkout that matches no payment${typeof d.cents === "number" ? ` (${money(d.cents)})` : ""}, and told the admins`;
+    case "donation.refund_queued": return `saw a ${money(num(d.cents))} donation refunded in Stripe, and is checking the refund went through`;
+    case "donation.refunded": return `recorded a ${money(num(d.cents))} donation as refunded in Stripe`;
+    case "donation.refund_failed": return `couldn’t refund a ${money(num(d.cents))} donation (${String(d.code)})`;
     case "outbox.failed": return `gave up sending ${delivery(row.op)} (${String(d.code)})`;
     case "outbox.capped": return `held back an email: its recipient reached the day’s limit of ${num(d.cap)}`;
     case "ticket.details_swept": return `cleared the buyer’s name and address from ${plural(num(d.tickets), "ticket")} of ${plural(num(d.events), "event")} that ended over 30 days ago`;
     case "notion.event_mirror_failed": return `gave up copying an event to the club’s Notion calendar after ${plural(num(d.attempts), "try", "tries")} (${String(d.code)})`;
     case "waitlist.purged": return `cleared ${plural(num(d.rows), "waitlist place")} from ${plural(num(d.events), "past event")}`;
     case "account.unverified_purged": return `removed ${plural(num(d.accounts), "account")} never confirmed in 30 days`;
-    case "account.second_factor_reset": return `reset ${whose(subject)} two-step sign-in and ended ${plural(num(d.sessions_ended), "session")}`;
     case "eve.confirmed": {
       const on = typeof d.about === "string" ? ` for ${d.about}${typeof d.fields === "string" && d.fields ? ` (${d.fields})` : ""}` : "";
       return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}”${on} through Eve${d.ok === false ? ", which didn’t fully go through" : ""}`;
     }
     case "eve.failed": return `confirmed “${typeof d.label === "string" ? d.label : String(d.operation)}” through Eve, which failed`;
+    // No code logs this one any more (the emailed second step and its reset script went, 2026-12-21); the rows it left stay in the append-only log.
+    case "account.second_factor_reset": return `reset ${whose(subject)} two-step sign-in and ended ${plural(num(d.sessions_ended), "session")}`;
     // Written by hand when the Notion list and Beehiiv were merged in (December 2026): no code logs these.
     case "member.synced": return `filled in ${whose(subject)} profile from Notion${typeof d.fields === "string" && d.fields ? ` (${d.fields.replace(/_/g, " ").split(",").join(", ")})` : ""}`;
     case "import.synced": return `filled in ${plural(num(d.records), "imported member’s record", "imported members’ records")} from Notion`;

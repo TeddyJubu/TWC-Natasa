@@ -48,7 +48,7 @@ const meta = (route: AnyRoute) => ((route.options.head as () => { meta: Record<s
 const profile: Profile = {
   id: "u1", full_name: "Rosa Diaz", role_title: "Founder", business: "Diaz Bakery", neighborhood: "Astoria",
   specialty: "Food", bio: "", looking_for: "", website: "", avatar_path: null, business_logo_url: null, cover_path: null, directory_visible: false,
-  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "",
+  public_profile: false, directory_public: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "",
   created_at: "", updated_at: "",
 };
 const seed: [unknown[], unknown][] = [
@@ -61,6 +61,8 @@ const seed: [unknown[], unknown][] = [
   [["booking", "u1"], null],
   [["intros", "u1", "Astoria"], []],
 ];
+/** /account is a member's page: an admin's is /admin, and /account only sends her there (account-route.test.tsx). */
+const seedFor = (path: string): typeof seed => path === "/account" ? [...seed, [["viewer"], { signedIn: true, member: true, admin: false }]] : seed;
 
 const live = {
   "/": Home, "/about": About, "/join": Join, "/account": Account, "/admin": Admin,
@@ -75,7 +77,7 @@ describe("live pages carry no showcase toolbar", () => {
   for (const [path, route] of Object.entries(live)) {
     it(`${path} renders its site navigation but no dark-theme toggle`, () => {
       const Page = component(route);
-      renderWithQueries(<Page />, seed);
+      renderWithQueries(<Page />, seedFor(path));
       // Every live page, /join included (owner's decision, 2026-12-13), carries the site's nav.
       expect(screen.getAllByRole("link", { name: "The Women’s Collective home" })[0].getAttribute("href")).toBe("/");
       expect(screen.queryByRole("button", { name: "Toggle dark theme" })).toBeNull();
@@ -88,7 +90,7 @@ describe("live pages: skip link and one main landmark", () => {
   for (const [path, route] of Object.entries(live)) {
     it(`${path} starts with a skip link to exactly one <main id="main">`, () => {
       const Page = component(route);
-      const { container } = renderWithQueries(<Page />, seed);
+      const { container } = renderWithQueries(<Page />, seedFor(path));
       const mains = screen.getAllByRole("main");
       expect(mains).toHaveLength(1);
       expect(mains[0].id).toBe("main");
@@ -410,7 +412,7 @@ describe("AppFooter", () => {
   for (const [path, route] of Object.entries(live)) {
     it(`${path} links none of the removed legal pages`, () => {
       const Page = component(route);
-      const { container } = renderWithQueries(<Page />, seed);
+      const { container } = renderWithQueries(<Page />, seedFor(path));
       const hrefs = [...container.querySelectorAll("a")].map((a) => (a.getAttribute("href") ?? "").split("#")[0]);
       expect(hrefs.filter((h) => REMOVED.includes(h))).toEqual([]);
     });

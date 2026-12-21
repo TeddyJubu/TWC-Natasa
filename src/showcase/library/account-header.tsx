@@ -1,9 +1,8 @@
 import { AccountHeader } from "@/features/account/AccountHeader";
-import { AdminProofNotice } from "@/features/account/AccountSettings";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
 import { accountProfiles, accountSeeds, editorFor } from "@/showcase/account-fixtures";
 import { Seeded } from "@/showcase/Seeded";
-import { Stage, State, type Entry } from "@/showcase/library-kit";
+import { Stage, type Entry } from "@/showcase/library-kit";
 import portrait from "@/showcase/assets/member-elena.jpg";
 
 const hoods = [{ name: "Astoria", slug: "astoria" }] as never[];
@@ -28,10 +27,6 @@ const entry: Entry = {
       </Stage>
       <Stage title="An admin with no membership" on="app" className="block">
         <AccountHeader userId="acct-admin" profile={accountProfiles.admin} applied={false} adminOnly editor={editorFor(accountProfiles.admin)} />
-      </Stage>
-      <Stage title="Why the admin pages wait, at the top of her page" on="app" className="block">
-        <State name="two-step sign-in not set up" className="w-full max-w-3xl"><AdminProofNotice state="set-up" /></State>
-        <State name="signed in without the code" className="w-full max-w-3xl"><AdminProofNotice state="sign-in-again" /></State>
       </Stage>
     </Seeded>
   ),

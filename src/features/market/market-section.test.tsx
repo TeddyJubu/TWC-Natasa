@@ -56,8 +56,8 @@ describe("Your market for an admin who is a member", () => {
   const NOTE = "Only you see your member offers: a Member profile shows everything else.";
   const unsold = () => expect(document.querySelector("a[href='/membership']")).toBeNull();
 
-  it.each([["proven", true], ["before two-step sign-in", false]])("Member (%s): her offers are said to be hers alone", (_state, offers) => {
-    showAs("member", { offers });
+  it("Member: her offers are said to be hers alone", () => {
+    showAs("member", { offers: true });
     expect(screen.getByText(NOTE)).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "Who sees My market" })).toBeTruthy();
     unsold();

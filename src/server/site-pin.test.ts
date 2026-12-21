@@ -31,7 +31,7 @@ describe("pinGate", () => {
 
   it("answers every page, API call, upload and asset with the PIN page, but not the icons or the health check", async () => {
     for (const path of ["/", "/account", "/feed?x=1", "/media/avatars/a/b.png", "/media/roster/a.webp", "/media/covers/evt1?v=abc123", "/robots.txt", "/llms.txt", "/llms-full.txt", "/sitemap.xml",
-      "/about", "/members", "/directory", "/admin", "/admin/forms", "/joinx", "/fx", "/api/feed", "/api/images", "/_serverFn/abc123", "/_serverFn/open-adminCsvFn"]) {
+      "/about", "/members", "/directory", "/admin", "/admin/forms", "/joinx", "/fx", "/api/feed", "/api/images", "/_serverFn/abc123", "/_serverFn/open-adminCsvFn", "/_serverFn/open-directoryPreviewFn"]) {
       const res = (await get(path))!;
       expect(res.status).toBe(401);
       expect(res.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");

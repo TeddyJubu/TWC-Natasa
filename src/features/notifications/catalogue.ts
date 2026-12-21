@@ -48,7 +48,7 @@ type GroupDefaults = {
 export const DEFAULTS: Record<Group, GroupDefaults> = {
   security: { label: "Account and security", about: "Confirming your email and resetting your password.", required: { reason: "We need these to keep your account yours." }, email: "now", modes: ["now"], live: true, inApp: false, push: null },
   decisions: { label: "Your application", about: "We got your application, the welcome, and our decision.", required: { reason: "These tell you where your membership stands." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
-  payments: { label: "Payments and tickets", about: "Payments that need you, renewals, cancellations, ticket confirmations and refunds.", required: { reason: "Receipts and notices about your money are always sent." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
+  payments: { label: "Payments and tickets", about: "Payments that need you, renewals, cancellations, ticket confirmations, refunds and donation thank-yous.", required: { reason: "Receipts and notices about your money are always sent." }, email: "now", modes: ["now"], live: true, inApp: true, push: null },
   messages: { label: "Someone wrote to you", about: "Coffee requests, introductions and messages through your profile.", email: "now", modes: ["now", "off"], newModes: ["now", "daily", "off"], live: true, inApp: true, push: true,
     aboutWithNew: "Coffee requests, introductions, messages through your profile and Guestbook notes waiting for you." },
   replies: { label: "Replies", about: "Replies and loves on your posts and your Looking for, and your Guestbook note approved.", email: "daily", modes: ["now", "daily", "off"], live: false, liveWithNew: true, inApp: true, push: false },
@@ -75,7 +75,6 @@ export const DEFAULTS: Record<Group, GroupDefaults> = {
 export const KINDS = {
   "account.confirm_email": { group: "security", direct: true },
   "account.reset_password": { group: "security", direct: true },
-  "account.sign_in_code": { group: "security", direct: true },
   "application.received": { group: "decisions" },
   "decision.welcome": { group: "decisions", bell: "You’re in. Welcome to the Collective.", link: "/account" },
   "decision.decline": { group: "decisions", bell: "There’s news about your application.", link: "/account" },
@@ -85,6 +84,7 @@ export const KINDS = {
   "payment.cancel_confirmed": { group: "payments", bell: "Your membership will end.", link: "/account/billing" },
   "ticket.confirmed": { group: "payments", bell: "Your ticket is confirmed.", link: "/account#events" },
   "ticket.refunded": { group: "payments", bell: "Your ticket was refunded.", link: "/account#events" },
+  "donation.thanks": { group: "payments", bell: "Thank you for your donation.", link: "/membership" },
   "headshot.requested": { group: "payments", bell: "Your headshot request is in.", link: "/account#headshot" },
   "headshot.refunded": { group: "payments", bell: "Your headshot payment was refunded.", link: "/account#headshot" },
   "event.cancelled_paid": { group: "payments", bell: "An event you paid for was cancelled.", link: "/account#events" },

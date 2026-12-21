@@ -19,8 +19,8 @@ const isKind = (k: string): k is Kind => Object.hasOwn(KINDS, k);
 const ADMIN_KINDS = (Object.keys(KINDS) as Kind[]).filter((k) => isAdminGroup(groupOf(k)));
 
 /**
- * The SQL that keeps her bell to what she may see: an admin's alerts only while she may use the admin tools (her second
- * factor proven, as requireAdmin asks); her member notices always. Reading and marking both use it.
+ * The SQL that keeps her bell to what she may see: an admin's alerts only for an admin (`isAdmin`, as requireAdmin asks);
+ * her member notices always. Reading and marking both use it.
  */
 function visible(db: DB, me: SignedIn): { sql: string; args: string[] } {
   const hidden = isAdmin(db, me) ? [] : ADMIN_KINDS;

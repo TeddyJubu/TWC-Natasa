@@ -11,6 +11,7 @@ vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns
 vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/weekly/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/follows/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
 const resize = vi.hoisted(() => ({ calls: [] as [string, number][], gate: null as Promise<void> | null }));
 vi.mock("@/app/resize-image", async (orig) => ({
@@ -329,6 +330,87 @@ describe("/feed", () => {
     expect(await screen.findByText("No posts here yet")).toBeTruthy();
   });
 
+  describe("the Following tab (owner's decision, 2026-12-21: inside her own constellation)", () => {
+    const viewerIn = (extra: object = {}) => ({ signedIn: true, member: true, admin: false, constellation: "wq", ...extra });
+    const withFollows = (follows: number[] | undefined, viewer: object = viewerIn(), more: [unknown[], unknown][] = []) =>
+      [...seed(viewer as never), ...(follows ? [[["follows"], follows] as [unknown[], unknown]] : []), ...more];
+    const tab = (name: string) => screen.getByRole("tab", { name });
+    const followingPosts = [{ ...POSTS[0]!, id: "f1", body: "From someone I follow." }];
+
+    it("sits beside her constellation's posts, as two tabs with the posts in the panel", () => {
+      renderWithQueries(<Page />, withFollows([]));
+      const list = screen.getByRole("tablist", { name: "Which posts" });
+      expect(within(list).getAllByRole("tab").map((t) => [t.textContent, t.getAttribute("aria-selected")])).toEqual([["Your constellation", "true"], ["Following", "false"]]);
+      const panel = screen.getByRole("tabpanel");
+      expect(tab("Your constellation").getAttribute("aria-controls")).toBe(panel.id);
+      expect(within(panel).getByRole("group", { name: "Filter the feed" })).toBeTruthy();
+      expect(within(panel).getAllByRole("article")).toHaveLength(2);
+    });
+
+    it("is there for a member in a constellation whose plan reads the directory, and for nobody else", () => {
+      renderWithQueries(<Page />, withFollows([], viewerIn({ admin: true })));
+      expect(tab("Every constellation")).toBeTruthy(); // an admin with a membership of her own reads them all
+      for (const viewer of [
+        { signedIn: true, member: true, admin: false }, // no constellation yet
+        { signedIn: true, member: false, admin: true, constellation: "wq" }, // an admin with no membership
+        viewerIn({ locked: { directory: "Directory and chat rooms come with Member. Become a Member." } }), // the guest tier
+      ]) {
+        cleanup();
+        renderWithQueries(<Page />, withFollows(undefined, viewer));
+        expect(screen.queryByRole("tablist")).toBeNull();
+        expect(screen.getByRole("group", { name: "Filter the feed" })).toBeTruthy(); // the one view, as before
+      }
+      expect(fake.calls.filter(([name]) => name === "followsFn")).toEqual([]);
+    });
+
+    it("reads the members she follows from the server, under its own pages, and keeps the filters", async () => {
+      renderWithQueries(<Page />, withFollows([12], viewerIn(), [[["feed", "following", "all"], { pages: [{ ...page, posts: followingPosts }], pageParams: [null] }]]));
+      fireEvent.click(tab("Following"));
+      expect(await screen.findByText("From someone I follow.")).toBeTruthy();
+      expect(tab("Following").getAttribute("aria-selected")).toBe("true");
+      expect(screen.queryByText("Wholesale is open again.")).toBeNull(); // her constellation's other posts are not here
+      expect(screen.queryByRole("article", { name: "Coffee or tea?" })).toBeNull(); // nor the weekly question
+      fireEvent.click(tab("Your constellation"));
+      expect(await screen.findByText("Wholesale is open again.")).toBeTruthy();
+      expect(screen.queryByText("From someone I follow.")).toBeNull();
+      fireEvent.click(tab("Following"));
+      fake.results = [{ ...page, posts: [] }];
+      fireEvent.click(within(screen.getByRole("group", { name: "Filter the feed" })).getByRole("button", { name: "Asks & offers" }));
+      await waitFor(() => expect(fake.calls).toContainEqual(["feedFn", { filter: "asks", cursor: null, scope: "following" }]));
+    });
+
+    it("asks the server for the Following page only once she opens the tab", async () => {
+      renderWithQueries(<Page />, withFollows([12]));
+      expect(fake.calls.filter(([name]) => name === "feedFn")).toEqual([]);
+      fake.results = [{ ...page, posts: [] }];
+      fireEvent.click(tab("Following"));
+      await waitFor(() => expect(fake.calls).toContainEqual(["feedFn", { filter: "all", cursor: null, scope: "following" }]));
+    });
+
+    it("says how to start when she follows nobody, and that nothing is new when she follows some", async () => {
+      renderWithQueries(<Page />, withFollows([], viewerIn(), [[["feed", "following", "all"], { pages: [{ ...page, posts: [] }], pageParams: [null] }]]));
+      fireEvent.click(tab("Following"));
+      expect(await screen.findByText("Follow members to see their posts here")).toBeTruthy();
+      expect(screen.getByRole("link", { name: "Find members in the directory" }).getAttribute("href")).toBe("/directory");
+      expect(screen.getByText(/Only you can see who you follow/)).toBeTruthy();
+      expect(screen.queryByRole("link", { name: /Be the first/ })).toBeNull();
+      cleanup();
+      renderWithQueries(<Page />, withFollows([12], viewerIn(), [[["feed", "following", "all"], { pages: [{ ...page, posts: [] }], pageParams: [null] }]]));
+      fireEvent.click(tab("Following"));
+      expect(await screen.findByText("No posts from the members you follow yet")).toBeTruthy();
+      expect(screen.queryByText("Follow members to see their posts here")).toBeNull();
+    });
+
+    it("keeps the headings in order and the composer above both views", async () => {
+      const { container } = renderWithQueries(<Page />, withFollows([12], viewerIn(), [[["feed", "following", "all"], { pages: [{ ...page, posts: followingPosts }], pageParams: [null] }]]));
+      expect(screen.getByRole("textbox", { name: "Post to Western Queens" })).toBeTruthy();
+      fireEvent.click(tab("Following"));
+      await screen.findByText("From someone I follow.");
+      expect(screen.getByRole("textbox", { name: "Post to Western Queens" })).toBeTruthy();
+      expect(headingSkips(container)).toEqual([]);
+    });
+  });
+
   describe("the weekly question", () => {
     const question = {
       week: "2026-12-07", question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], mine: null, revision: "r1", listed: true, canAnswer: true,
@@ -559,16 +641,6 @@ describe("/feed", () => {
     expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
     expect(screen.queryByRole("article")).toBeNull();
     expect(fake.calls.some(([name]) => name === "feedFn")).toBe(false);
-  });
-
-  it.each([["set-up", /once two-step sign-in is on/], ["sign-in-again", /after a sign-in with your password and the code/]] as const)("an admin with no membership (%s) reads the step that opens it, never to apply", (secondFactor, words) => {
-    renderWithQueries(<Page />, seed({ signedIn: true, member: false, admin: false, declined: false, secondFactor } as never));
-    expect(screen.getByText("One step before this opens")).toBeTruthy();
-    expect(screen.getByText(words)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Go to Account settings" }).getAttribute("href")).toBe("/account#settings");
-    expect(screen.queryByText(/welcomed in|application/i)).toBeNull();
-    expect(screen.getByRole("main").querySelector("a[href^='/join']")).toBeNull(); // the page's own words; the footer is every page's
-    expect(screen.queryAllByRole("article")).toEqual([]);
   });
 
   it("tells a declined account the truth and where to ask, with no promise of entry", () => {

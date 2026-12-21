@@ -21,3 +21,5 @@ const hoods = GEO as unknown as { con: Record<ConId, { hoods: Record<string, unk
 export function conOfHood(hood: string): ConId | undefined {
   return (Object.keys(hoods.con) as ConId[]).find((id) => Object.hasOwn(hoods.con[id].hoods, hood));
 }
+/** The names of the neighborhoods the map draws in one constellation. */
+export const mapHoodNames = (id: ConId): string[] => Object.keys(hoods.con[id].hoods);

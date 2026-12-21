@@ -23,6 +23,7 @@ import { marketTabQuery } from "@/features/market/queries";
 import { IntroduceButton } from "@/features/introductions/IntroduceButton";
 import { youBothSummaryQuery } from "@/features/lexicon-ai/queries";
 import { BookCoffeeButton } from "@/features/coffee/BookCoffeeButton";
+import { FollowButton } from "@/features/follows/FollowButton";
 import { LeadForm } from "@/features/leads/LeadForm";
 import { tierHas } from "@/features/membership/plans";
 import { profileWeeklyQuery } from "@/features/weekly/queries";
@@ -121,6 +122,7 @@ function MemberPage() {
           bothSummary={bothSummary}
           actions={(
             <>
+              {!profile.own && <FollowButton member={{ ...member, constellation: card.constellation }} />}
               {!profile.own && <BookCoffeeButton member={member} />}
               <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />
             </>

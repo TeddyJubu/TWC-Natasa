@@ -1,7 +1,8 @@
 // The members' newsfeed (DESIGN.md "Newsfeed"), the canvas's feed(): its page head, the composer and the posts, newest
 // first, with the side column in the canvas's order (her constellation, what's coming up, her channels in the rooms, and
 // for a Member what Business adds), then what only the site has: neighbors to meet, her pass, the house rule and Write
-// an article. /feed?post=<id>, a post's shared link, opens with that post first. Approved members and admins only.
+// an article. Two tabs say whose posts: her constellation's or, inside it, only those of the members she follows
+// (`src/features/follows/`). /feed?post=<id>, a post's shared link, opens with that post first. Approved members and admins only.
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -11,11 +12,11 @@ import { ring } from "@/app/layout/app-classes";
 import { Refusal } from "@/app/refusal";
 import { useShareLink } from "@/app/share/share-link";
 import { AirShell } from "@/features/account/AirShell";
-import { AdminProofSlot, DeclinedSlot } from "@/features/account/shared";
+import { DeclinedSlot } from "@/features/account/shared";
 import { eventsQuery, rsvpsQuery } from "@/features/events/queries";
 import { eventWhen } from "@/features/events/format";
 import { OutsideRsvpLink } from "@/features/cal/ui";
-import { introsQuery, profileQuery, proofNeeded, viewerQuery, type ProfileData } from "@/features/members/queries";
+import { introsQuery, profileQuery, viewerQuery, type ProfileData } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
 import { CONSTELLATIONS } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
@@ -25,10 +26,11 @@ import { ProfileLinks } from "@/features/feed/profile-links";
 import { feedPostQuery, feedQuery, type FeedPage as Feed, type FeedPost as Post } from "@/features/feed/queries";
 import { OPEN_CHANNELS } from "@/features/rooms/channels";
 import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
+import { followsQuery } from "@/features/follows/queries";
 import { areaOfPlace } from "@/features/applications/schema";
-import type { FeedFilter } from "@/features/feed/kinds";
+import type { FeedFilter, FeedScope } from "@/features/feed/kinds";
 import { LockedWording } from "@/features/membership/LockedWording";
-import { Avatar, ButtonLink, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, QueryGate, Section, ShowMore, Skeleton, TextLink } from "@/ui";
+import { Avatar, ButtonLink, Chip, Empty, FilterPills, Icon, LoadError, Loading, Notice, OpenRow, QueryGate, Section, ShowMore, Skeleton, Tab, TabList, TabPanel, Tabs, TextLink } from "@/ui";
 
 /** `post`: the post a shared link opens the feed with. */
 type Search = { post?: string };
@@ -69,15 +71,20 @@ function FeedPage() {
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   const member = viewer.data?.member === true || viewer.data?.admin === true;
-  const proof = proofNeeded(viewer.data);
   // The chat rooms come with the directory (Tiers §2): not on the guest tier.
   const rooms = member && !viewer.data?.locked?.directory;
   const name = own?.profile.full_name || user.name || user.email;
   const hood = own?.profile.neighborhood ?? null;
   const home = constellationLine(hood);
   const [filter, setFilter] = React.useState<FeedFilter>("all");
+  const [view, setView] = React.useState<FeedScope>("all");
   const [openMember, setOpenMember] = React.useState<MemberProfile | null>(null);
-  const feed = useInfiniteQuery({ ...feedQuery(filter), enabled: member });
+  // Following (owner's decision, 2026-12-21) is a view inside her own constellation, for a member whose plan reads the directory: the
+  // members she can follow are the ones she can open. Anyone else (an admin with no membership, a Guest) has only the one view.
+  const canFollow = viewer.data?.member === true && !viewer.data.locked?.directory && !!viewer.data.constellation;
+  const scope: FeedScope = canFollow ? view : "all";
+  const follows = useQuery({ ...followsQuery, ...(canFollow ? {} : { enabled: false }) });
+  const feed = useInfiniteQuery({ ...feedQuery(filter, scope), enabled: member });
   const pages = feed.data?.pages ?? [];
   const posts = pages.flatMap((p) => p.posts);
   const head = pages[0];
@@ -103,6 +110,37 @@ function FeedPage() {
 
   const filters: [FeedFilter, string][] = [["all", "All posts"], ...(hood ? [["hood", hood] as [FeedFilter, string]] : []), ["asks", "Asks & offers"], ["gatherings", "Events"]];
 
+  /** Following nobody (or nobody she can still follow) says how to start; following some with nothing new says so. */
+  const nobody = scope === "following" && follows.data?.length === 0;
+  const list = (
+    <>
+      <FilterPills label="Filter the feed" look="words" className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
+      {/* Post-shaped skeletons where the posts go, so nothing jumps when they land. An older page that fails says
+          so under the list (below), not as the whole read failing. */}
+      <QueryGate query={{ data: feed.data, isError: feed.isError && !feed.isFetchNextPageError, refetch: () => feed.refetch() }} what="posts" rows={3} shape="post">
+        {listed.length === 0 && (nobody ? (
+          <Empty title="Follow members to see their posts here" action={<TextLink to="/directory">Find members in the directory</TextLink>}>
+            Follow a member from her profile or her card, and what she posts in your constellation shows up here. Only you can see who you follow.
+          </Empty>
+        ) : (
+          <Empty icon="newspaper" title={scope === "following" ? "No posts from the members you follow yet" : posts.length ? "No other posts here yet" : filter === "all" ? "Nothing posted yet" : "No posts here yet"}>
+            {scope === "following" ? (filter === "all" ? "Their new posts will show up here." : "Try another filter.")
+              : !viewer.data?.locked?.feedPosts && (filter === "all" ? `${posts.length ? "Add one" : "Be the first"}: share a win, an ask or an offer.` : "Try another filter, or post the first one.")}
+          </Empty>
+        ))}
+        <div className="air-feed-list">
+          {listed.slice(0, BEFORE_WEEKLY).map(draw)}
+          {scope === "all" && filter === "all" && <WeeklyFeedItem />}
+          {listed.slice(BEFORE_WEEKLY).map(draw)}
+        </div>
+      </QueryGate>
+      {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}
+      {feed.hasNextPage ? (
+        <ShowMore size="compact" className="mt-6" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
+      ) : listed.length > 0 && <p className="air-feed-end">You’re all caught up</p>}
+    </>
+  );
+
   return (
     <AppPage trail={false}>
       <AirShell
@@ -126,7 +164,7 @@ function FeedPage() {
             ) : viewer.isPending ? (
               <Loading className="air-feed-status">Loading the feed…</Loading>
             ) : !member ? (
-              proof ? <AdminProofSlot state={proof} /> : viewer.data.declined ? <DeclinedSlot /> : (
+              viewer.data.declined ? <DeclinedSlot /> : (
                 <Empty icon="shield-check" title="Unlocks once you’re welcomed in"
                   action={own && !own.hasApplication && <TextLink to="/join">Haven’t applied yet? Start your application</TextLink>}>
                   Members share news, asks, offers and events here.
@@ -136,25 +174,16 @@ function FeedPage() {
               <ProfileLinks.Provider value={!viewer.data.locked?.directory}>
                 {sharedId && <SharedPost query={shared}>{draw}</SharedPost>}
                 {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Compose to={head?.to} hood={hood} />}
-                <FilterPills label="Filter the feed" look="words" className="air-feed-filters" value={filter} onChange={setFilter} options={filters.map(([value, label]) => ({ value, label }))} />
-                {/* Post-shaped skeletons where the posts go, so nothing jumps when they land. An older page that fails says
-                    so under the list (below), not as the whole read failing. */}
-                <QueryGate query={{ data: feed.data, isError: feed.isError && !feed.isFetchNextPageError, refetch: () => feed.refetch() }} what="posts" rows={3} shape="post">
-                  {listed.length === 0 && (
-                    <Empty icon="newspaper" title={posts.length ? "No other posts here yet" : filter === "all" ? "Nothing posted yet" : "No posts here yet"}>
-                      {!viewer.data.locked?.feedPosts && (filter === "all" ? `${posts.length ? "Add one" : "Be the first"}: share a win, an ask or an offer.` : "Try another filter, or post the first one.")}
-                    </Empty>
-                  )}
-                  <div className="air-feed-list">
-                    {listed.slice(0, BEFORE_WEEKLY).map(draw)}
-                    {filter === "all" && <WeeklyFeedItem />}
-                    {listed.slice(BEFORE_WEEKLY).map(draw)}
-                  </div>
-                </QueryGate>
-                {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}
-                {feed.hasNextPage ? (
-                  <ShowMore size="compact" className="mt-6" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
-                ) : listed.length > 0 && <p className="air-feed-end">You’re all caught up</p>}
+                {canFollow ? (
+                  <Tabs value={scope} onChange={setView} className="contents">
+                    <TabList label="Which posts" className="air-feed-scope">
+                      <Tab value="all">{viewer.data.admin ? "Every constellation" : "Your constellation"}</Tab>
+                      <Tab value="following">Following</Tab>
+                    </TabList>
+                    <TabPanel value="all">{scope === "all" && list}</TabPanel>
+                    <TabPanel value="following">{scope === "following" && list}</TabPanel>
+                  </Tabs>
+                ) : list}
               </ProfileLinks.Provider>
             )}
           </div>

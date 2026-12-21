@@ -228,15 +228,28 @@ describe("/membership", () => {
     }
   });
 
-  it("is in the Claude export's order: the arches, the price line and founding members, the fuller facts folded, the letter, the Star dictionary", () => {
+  it("is in the Claude export's order: the arches, the price line and founding members, Donate, the fuller facts folded, the letter, the Star dictionary", () => {
     show(Membership);
     expect(main().textContent).toMatch(/One price in every constellation, billed yearly\. Paid membership starts 1 January 2027; nothing is charged before then\. Full refund within 14 days if you haven’t attended an included event\./);
-    expect(within(main()).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Guest", "Member", "Business", "Founding members",
+    expect(within(main()).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Guest", "Member", "Business", "Founding members", "Donate and support the Collective",
       "What each tier includes", "Events: included or ticketed", "Payment rules", "How joining works", "The Collective letter", "The language of the Collective"]);
     // Folded, but in the page: find in page and a search engine read them.
     const folds = [...main().querySelectorAll(".twc-folds details")] as HTMLDetailsElement[];
     expect(folds.map((d) => d.open)).toEqual([false, false, false, false]);
     expect(main().textContent).not.toMatch(/non-refundable|\$100/);
+  });
+
+  // Donations (owner's request, 2026-12-21): the server's HTML is the visitor's, so a visitor sees who may give and no form.
+  it("tells a visitor that members can donate, not tax-deductible, with ways to join or log in, and offers no form", () => {
+    show(Membership);
+    const donate = within(main()).getByRole("region", { name: "Donate and support the Collective" });
+    expect(donate.textContent).toMatch(/Members can give to support The Women’s Collective, from \$5 to \$1,000\. Donations are not tax-deductible\./);
+    expect(within(donate).getByRole("link", { name: "Join" }).getAttribute("href")).toBe("/join");
+    expect(within(donate).getByRole("link", { name: "log in" }).getAttribute("href")).toBe("/auth?next=%2Fmembership");
+    expect(donate.textContent).toMatch(/Join or log in to donate\./);
+    expect(within(donate).queryByRole("button")).toBeNull();
+    expect(within(donate).queryByRole("radio")).toBeNull();
+    expect(donate.textContent).not.toMatch(/deductible for|tax receipt|tax benefit/i);
   });
 
   it("opens a fold from its button, and from an address that names it", async () => {

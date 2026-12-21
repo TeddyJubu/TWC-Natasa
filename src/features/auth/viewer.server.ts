@@ -1,6 +1,6 @@
 // Server-only: who is looking. Self-only, like the old is_member() / is_admin(): nobody can ask about another account.
 import type { Ctx } from "@/server/context.server";
-import { hasAdminRole, isAdmin, isDeclined, isMember } from "@/server/guard";
+import { isAdmin, isDeclined, isMember } from "@/server/guard";
 import { entitlementsOf, may } from "@/server/entitlements";
 import { constellationOf } from "@/server/reach";
 import type { ConId } from "@/features/directory/constellations";
@@ -8,12 +8,11 @@ import { lockedWording } from "@/features/membership/plans";
 
 export type SessionUser = { id: string; email: string; name: string };
 /**
- * `declined` only chooses honest copy; access still comes from `member` and `admin`. `secondFactor`, for an account
- * with the admin role only: "on" when this session is an admin's, "set-up" when she has no second factor yet, and
- * "sign-in-again" when this session didn't pass it or is past the admin limit (guard.ts `sessionActor`, audit A-23).
+ * `declined` only chooses honest copy; access still comes from `member` and `admin`. `admin` is the role itself: an
+ * admin signs in as any member does, with no second step (guard.ts).
  */
 export type Viewer = {
-  signedIn: boolean; member: boolean; admin: boolean; declined: boolean; secondFactor?: "on" | "set-up" | "sign-in-again";
+  signedIn: boolean; member: boolean; admin: boolean; declined: boolean;
   /** Only for a member whose stored tier has Business benefits (Nonprofit too), an admin who is one included: what her flag and the member nav say. Never access. */
   business?: true;
   /** A member's or admin's own constellation, when she has one: whose members and posts her pages name. Never access (reach.ts). */
@@ -34,14 +33,10 @@ export function viewer({ db, actor }: Ctx): Viewer {
   const admin = isAdmin(db, actor);
   const locks = member && !admin ? (["directory", "feedPosts"] as const).filter((f) => !may(db, actor, f)) : [];
   const constellation = member || admin ? constellationOf(db, actor.id) : undefined;
-  const seen: Viewer = {
-    signedIn: true, member, admin, declined: !member && !hasAdminRole(db, actor.id) && isDeclined(db, actor.id),
+  return {
+    signedIn: true, member, admin, declined: !member && !admin && isDeclined(db, actor.id),
     ...(member && entitlementsOf(db, actor.id).benefits === "business" && { business: true as const }),
     ...(constellation && { constellation }),
     ...(locks.length && { locked: Object.fromEntries(locks.map((f) => [f, lockedWording("member", f)])) }),
   };
-  if (!hasAdminRole(db, actor.id)) return seen;
-  if (!actor.unprovenAdmin) return { ...seen, secondFactor: "on" };
-  const enrolled = !!db.prepare(`select 1 from "user" where id = ? and twoFactorEnabled = 1`).get(actor.id);
-  return { ...seen, secondFactor: enrolled ? "sign-in-again" : "set-up" };
 }

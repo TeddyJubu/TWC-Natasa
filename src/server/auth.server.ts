@@ -1,20 +1,17 @@
 // Server-only: Better Auth on the app's SQLite database. Served at /api/auth/* (src/routes/api/auth/$.ts);
 // server functions read the session through src/server/context.server.ts.
-import { createHash } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
-import { twoFactor } from "better-auth/plugins";
 import { NodeSqliteDialect } from "@better-auth/kysely-adapter/node-sqlite-dialect";
 import { afterAccountDelete, beforeAccountDeleteEverywhere, hasPassword } from "./account-delete";
 import { grantListedAdmin } from "./admin-emails";
 import { getDb, type DB } from "./db";
 import { appUrl } from "./email";
 import { notifyNow } from "./notify";
-import { resetText, signInCodeText, verificationText } from "./auth-texts";
+import { resetText, verificationText } from "./auth-texts";
 import { clearFailures, release, reserve } from "./ceilings";
-import { assertStillProven, beforeVerification, confirming, credentialHash } from "./confirm-email";
-import { rateLimit } from "./request";
+import { assertStillProven, beforeVerification, confirming } from "./confirm-email";
 import { clientIpHeader, trustedOrigins } from "./config";
 import { authSecret } from "./secret";
 import { startIfNewlyApproved, statusOf } from "@/features/automations/engine.server";
@@ -72,37 +69,6 @@ const signInEmail = (body: unknown) => {
   return typeof email === "string" ? email.slice(0, 320) : "";
 };
 
-/**
- * The endpoints that make a session by passing a second factor: the emailed code at sign-in and on turning it on
- * (verify-otp), and a backup code saved while the club used authenticator apps (verify-backup-code).
- */
-const SECOND_FACTOR_PATHS = new Set(["/two-factor/verify-otp", "/two-factor/verify-backup-code"]);
-/** The plugin's endpoints anyone may call; every other one (the authenticator's, turning it off, new backup codes) is refused. */
-const OPEN_TWO_FACTOR_PATHS = new Set([...SECOND_FACTOR_PATHS, "/two-factor/send-otp"]);
-/** How long an emailed code works, in minutes, and how many a single account is sent at most per window. */
-export const SIGN_IN_CODE_MINUTES = 10;
-const CODES_PER_ACCOUNT = { max: 5, windowMs: 15 * 60_000 };
-/**
- * How long the step after her password lasts (Better Auth's two-factor cookie and its record), in seconds. A code is
- * sent only while at least a code's lifetime is left of it, so a code always works as long as its email says.
- */
-const CHALLENGE_SECONDS = 30 * 60;
-/** How Better Auth stores a code (storeOTP "hashed"), so a code that was never delivered can be taken back. */
-const hashedCode = (code: string) => createHash("sha256").update(code).digest("base64url");
-
-type HookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
-
-/** The account in the step after her password (Better Auth's signed two-factor cookie), and when that step ends. */
-async function pendingSignIn(ctx: HookContext): Promise<{ id: string; email: string; endsAt: number } | null> {
-  const id = await ctx.getSignedCookie(ctx.context.createAuthCookie("two_factor").name, ctx.context.secret);
-  if (!id) return null;
-  const step = await ctx.context.internalAdapter.findVerificationValue(id);
-  const endsAt = step ? new Date(step.expiresAt).getTime() : 0;
-  if (!step || endsAt <= Date.now()) return null;
-  const user = await ctx.context.internalAdapter.findUserById(step.value);
-  return user ? { id: user.id, email: user.email, endsAt } : null;
-}
-
 export function createAuth(db: DB) {
   const base = appUrl();
   const googleId = env("GOOGLE_CLIENT_ID");
@@ -111,12 +77,6 @@ export function createAuth(db: DB) {
   const context = (): Promise<Late> => auth.$context;
   // A reset that confirmed her address, by request, so the after-hook can sign her in on its answer.
   const confirmedByReset = new WeakMap<Request, string>();
-  // Per account, on top of the per-address limit (rateLimit below), checked before a code is made.
-  const codesSent = rateLimit(CODES_PER_ACCOUNT.max, CODES_PER_ACCOUNT.windowMs);
-  // A send-otp whose email didn't go, by request, so the after-hook answers with an error instead of the plugin's ok.
-  const undelivered = new WeakSet<Request>();
-  // A code checked against her account's sign-in ceiling, by request, so the after-hook can give the count back.
-  const codeTries = new WeakMap<Request, string>();
   const auth = betterAuth({
     // Better Auth shares the app's one connection, so it must never hold a transaction across an `await` (it would
     // across a password hash): another request's write would join it and be rolled back with a failed sign-up.
@@ -143,8 +103,6 @@ export function createAuth(db: DB) {
       customRules: {
         "/sign-in/email": { window: 600, max: 20 }, "/sign-up/email": { window: 600, max: 10 },
         "/delete-user": { window: 600, max: 5 }, "/change-password": { window: 600, max: 5 },
-        // Each emailed sign-in code is a mail: 5 per address per 10 minutes.
-        "/two-factor/send-otp": { window: 600, max: 5 },
       },
     },
     emailAndPassword: {
@@ -179,32 +137,16 @@ export function createAuth(db: DB) {
         await beforeVerification(db, (hash, typed) => password.verify({ hash, password: typed }), user);
       },
     },
-    // A second factor (audit A-23): a 6-digit code emailed at each password sign-in (owner's decision, 2026-12-15:
-    // email instead of an authenticator app). Required for admin tools (guard.ts); any account may turn it on. The
-    // plugin asks for it on password sign-ins only, so a session is marked by how it was made (databaseHooks), and a
-    // Google sign-in is never an admin's. Codes are stored hashed, work for SIGN_IN_CODE_MINUTES and 5 tries; backup
-    // codes saved before the change still work once each.
-    plugins: [twoFactor({
-      issuer: "The Women’s Collective",
-      totpOptions: { disable: true },
-      twoFactorCookieMaxAge: CHALLENGE_SECONDS,
-      otpOptions: {
-        storeOTP: "hashed",
-        period: SIGN_IN_CODE_MINUTES,
-        allowedAttempts: 5,
-        // Better Auth stores the new code before calling this, and answers ok whatever happens here: a code whose
-        // email didn't go is deleted, so the last delivered one still works, and the after-hook says it failed.
-        sendOTP: async ({ user, otp }, ctx) => {
-          const result = await notifyNow({ kind: "account.sign_in_code", to: user.email, subject: "Your sign-in code", text: signInCodeText(otp, SIGN_IN_CODE_MINUTES) });
-          if (result.sent) return;
-          db.prepare("delete from verification where identifier like '2fa-otp-%' and value = ?").run(`${hashedCode(otp)}:0`);
-          // sendEmail has logged the failure (its status and code only).
-          if (ctx?.request) undelivered.add(ctx.request);
-        },
-      },
-    })],
-    session: { additionalFields: { secondFactor: { type: "boolean", required: false, defaultValue: false, input: false } } },
-    socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret } } : {},
+    // Google, when set, is the only social sign-in, and an admin can come through it: a Google-confirmed address on
+    // ADMIN_EMAILS is an admin from that sign-in on (admin-emails.ts), so what Google may link or create is pinned here
+    // rather than left to Better Auth's defaults (owner's decision, 2026-12-21, with the removal of the second step):
+    // - an address Google hasn't verified makes no user, no link and no session (`validateUserInfo` below, which runs
+    //   before a row is written, so nothing is left for a later mailbox proof to be taken over; `requireEmailVerification`
+    //   also refuses a session for a row whose own address isn't confirmed);
+    // - Google links to an existing row only when that row's address is confirmed here (`requireLocalEmailVerified`)
+    //   and Google verified it too; no `trustedProviders`, so a provider's word alone never skips either check.
+    account: { accountLinking: { enabled: true, requireLocalEmailVerified: true } },
+    socialProviders: googleId && googleSecret ? { google: { clientId: googleId, clientSecret: googleSecret, requireEmailVerification: true } } : {},
     // No change-email (Better Auth's `changeEmail` stays off): an address is how the club links her applications, an
     // imported member's record (claimed and approved on verification, 0004), her Cal RSVPs and waitlist places and the
     // newsletter, so a new address needs its own design first. She asks the club instead (Account settings says so).
@@ -212,6 +154,13 @@ export function createAuth(db: DB) {
     // Google-only one has none, so Better Auth's fresh-session rule applies (signed in within the last day).
     // No emailed confirmation, so no deletion tokens either. Admins are refused in beforeDelete.
     user: {
+      // Runs for each way a social account is about to make a user, link to one or sign in again (`source.method` is
+      // `oauth`, the provider's raw profile beside it); a refusal writes nothing and sends her back to /auth.
+      validateUserInfo: ({ user, source }) => {
+        if (source.method === "oauth" && user.emailVerified !== true) {
+          return { error: "email_not_verified", errorDescription: "Google hasn’t confirmed this email address." };
+        }
+      },
       deleteUser: {
         enabled: true,
         beforeDelete: async (user) => beforeAccountDeleteEverywhere(db, user),
@@ -227,17 +176,11 @@ export function createAuth(db: DB) {
       // A confirmation's session is refused if a reset changed the password after it was checked (confirm-email.ts).
       session: {
         create: {
-          // Marked only when made by passing a second factor, at sign-in or on turning it on (guard.ts sessionActor),
-          // and then dated now: the admin limit counts from her code, and turning it on replaces the session with one
-          // that keeps the old session's createdAt (Better Auth 1.7.29).
-          before: async (session, endpoint) => {
+          before: async (session) => {
             assertStillProven(db, session.userId);
-            const secondFactor = SECOND_FACTOR_PATHS.has(endpoint?.path ?? "");
-            return { data: { ...session, secondFactor, ...(secondFactor ? { createdAt: new Date() } : {}) } };
           },
           after: async (session) => {
-            // Before the claim: an account on ADMIN_EMAILS (admin-emails.ts) is an admin from this sign-in on, which
-            // this session, made without a second factor, doesn't prove yet (guard.ts asks her to set it up).
+            // Before the claim: an account on ADMIN_EMAILS (admin-emails.ts) is an admin from this sign-in on.
             grantAtSignIn(db, session.userId);
             claimAtSignIn(db, session.userId);
           },
@@ -256,56 +199,6 @@ export function createAuth(db: DB) {
           const token = (ctx.query as { token?: unknown } | undefined)?.token;
           throw ctx.redirect(confirmPage(typeof token === "string" ? token : ""));
         }
-        // Of the plugin's endpoints only sending and checking an emailed code, and a saved backup code, are open:
-        // turning it off or minting backup codes would let a session that holds her password take it over, so losing
-        // her mailbox goes through the club (scripts/reset-second-factor.ts).
-        if (ctx.path.startsWith("/two-factor/")) {
-          if (!OPEN_TWO_FACTOR_PATHS.has(ctx.path)) {
-            throw new APIError("FORBIDDEN", { code: "TWO_FACTOR_MANAGED", message: "Ask the club to reset two-step sign-in." });
-          }
-          // A code asked for or checked with a session is her turning it on from Account settings (without one it is
-          // a sign-in, after her password). Only while it is off, and the code is sent only for her password, so a
-          // Google session can't turn it on by itself and become an admin's: the password proves the person, the code
-          // her mailbox. The plugin ties the code to the session that asked for it, so checking it asks nothing more.
-          const session = ctx.path === "/two-factor/verify-backup-code" ? null : await getSessionFromCtx(ctx);
-          if (session) {
-            if ((session.user as { twoFactorEnabled?: unknown }).twoFactorEnabled) {
-              throw new APIError("FORBIDDEN", { code: "ALREADY_ON", message: "Two-step sign-in is already on." });
-            }
-            if (ctx.path === "/two-factor/send-otp") {
-              const typed = (ctx.body as { password?: unknown } | null)?.password;
-              const hash = credentialHash(db, session.user.id);
-              const wrong = new APIError("BAD_REQUEST", { code: "INVALID_PASSWORD", message: "That password didn’t match." });
-              if (typeof typed !== "string" || !typed || !hash) throw wrong;
-              // The same ceiling as signing in, so this is no faster password oracle.
-              if (!reserve(db, "sign-in", session.user.email)) {
-                throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many wrong passwords for this account. Please wait 15 minutes." });
-              }
-              if (!(await (await context()).password.verify({ hash, password: typed }))) throw wrong;
-              release(db, "sign-in", session.user.email);
-            }
-          }
-          // Whose code it is: her session's (setting it up) or the step after her password's. Without either the plugin
-          // answers for itself.
-          const who = session ? { id: session.user.id, email: session.user.email, endsAt: Infinity } : await pendingSignIn(ctx);
-          if (!who) return;
-          if (ctx.path === "/two-factor/send-otp") {
-            if (who.endsAt - Date.now() < SIGN_IN_CODE_MINUTES * 60_000) {
-              throw new APIError("UNAUTHORIZED", { code: "SIGN_IN_ENDING", message: "This sign-in is about to time out. Enter your password again." });
-            }
-            if (!codesSent(who.id)) {
-              throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_CODES", message: "We’ve sent several codes. Use the newest, or wait a few minutes." });
-            }
-          } else {
-            // A wrong code counts against her account like a wrong password, across sign-ins (the plugin counts only
-            // within one, or for an account with an authenticator record, which an emailed code never makes).
-            if (!reserve(db, "sign-in", who.email)) {
-              throw new APIError("TOO_MANY_REQUESTS", { code: "TOO_MANY_ATTEMPTS", message: "Too many wrong codes for this account. Please wait 15 minutes." });
-            }
-            if (ctx.request) codeTries.set(ctx.request, who.email);
-            else release(db, "sign-in", who.email);
-          }
-        }
         if (ctx.path !== "/delete-user") return;
         const body = (ctx.body ?? {}) as { password?: unknown; token?: unknown };
         if (body.token !== undefined) throw new APIError("BAD_REQUEST", { code: "TOKEN_NOT_SUPPORTED", message: "Deletion links aren’t used here." });
@@ -320,12 +213,6 @@ export function createAuth(db: DB) {
       after: createAuthMiddleware(async (ctx) => {
         const returned = ctx.context.returned;
         if (ctx.path === "/sign-in/email" && !(returned instanceof APIError && returned.statusCode === 401)) release(db, "sign-in", signInEmail(ctx.body));
-        // A wrong code (401) keeps its count; any other answer gives it back.
-        const tried = ctx.request ? codeTries.get(ctx.request) : undefined;
-        if (tried !== undefined && !(returned instanceof APIError && returned.statusCode === 401)) release(db, "sign-in", tried);
-        if (ctx.path === "/two-factor/send-otp" && ctx.request && undelivered.has(ctx.request)) {
-          throw new APIError("SERVICE_UNAVAILABLE", { code: "CODE_NOT_SENT", message: "We couldn’t send the code just now. Please try again in a minute." });
-        }
         const confirmedId = ctx.path === "/reset-password" && ctx.request ? confirmedByReset.get(ctx.request) : undefined;
         if (confirmedId && !(returned instanceof APIError)) {
           const session = await ctx.context.internalAdapter.createSession(confirmedId);

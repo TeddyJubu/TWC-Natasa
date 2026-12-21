@@ -19,7 +19,7 @@ const ERASED = [
   "subscriptions", "billing_jobs", "weekly_answers", "referrals", "coffee_requests", "you_both_summaries", "monday_highlights", "zoom_hosts", "guestbook_notes", "market_items", "portfolio_photos", "articles", "article_lifts", "star_of_the_month", "weekly_email_off", "notification_prefs", "notifications", "notification_digest", "event_reminders", "push_subscriptions", "push_outbox",
   "event_tickets", "gmail_messages",
   "guest_invitations", "profile_leads", "profile_stats_daily", "member_badges", "automation_runs", "automation_steps",
-  "room_messages", "room_members", "room_presence",
+  "room_messages", "room_members", "room_presence", "follows",
 ];
 /** Tables that may still name her after, each with its reason (src/server/erase-person.ts says the same). */
 const KEPT: Record<string, string> = {
@@ -135,6 +135,9 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into referrals (introducer_id, member_a_id, member_b_id) values (?, ?, ?)`, `friend-1-${id}`, id, `friend-2-${id}`);
   run(`insert into coffee_requests (requester_id, member_id) values (?, ?)`, id, `friend-1-${id}`);
   run(`insert into coffee_requests (requester_id, member_id) values (?, ?)`, `friend-2-${id}`, id);
+  // Following (0087): one she made and one made of her, both gone with her account (cascade).
+  run(`insert into follows (follower_id, followed_id) values (?, ?)`, id, `friend-1-${id}`);
+  run(`insert into follows (follower_id, followed_id) values (?, ?)`, `friend-2-${id}`, id);
   run(`insert into you_both_summaries (reader_id, owner_id, facts_hash, summary) values (?, ?, ?, 'You both love tea.')`, id, `friend-1-${id}`, "a".repeat(64));
   run(`insert into you_both_summaries (reader_id, owner_id, facts_hash, summary) values (?, ?, ?, 'You both love tea.')`, `friend-2-${id}`, id, "b".repeat(64));
   run(`insert into monday_highlights (week, member_id) select printf('2026-12-%02d', count(*) + 1), ? from monday_highlights`, id);

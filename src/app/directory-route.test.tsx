@@ -7,6 +7,7 @@ vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/roster/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/follows/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
@@ -40,10 +41,11 @@ const seed: [unknown[], unknown][] = [
   [["viewer"], { signedIn: true, member: true, admin: false, business: true, constellation: "wq" }],
   [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 1 }, avatarUrl: undefined }],
   [["lexicon", "directory"], MEMBERS],
+  [["follows"], []],
 ];
 const sheet = () => screen.getByRole("list", { name: "Members" });
 const seeMore = () => screen.queryByRole("button", { name: "See more members" });
-const withCards = (...cards: unknown[]): [unknown[], unknown][] => [...seed.slice(0, 2), [["lexicon", "directory"], cards]];
+const withCards = (...cards: unknown[]): [unknown[], unknown][] => [...seed.slice(0, 2), [["lexicon", "directory"], cards], [["follows"], []]];
 const map = () => screen.getByRole("img", { name: /Planning-style map/ });
 const star = (name: string) => [...map().querySelectorAll<SVGGElement>(".mk")].find((g) => g.querySelector("title")?.textContent?.startsWith(name))!;
 const SEARCH = "Search the directory by name, business, or specialty";
@@ -101,6 +103,8 @@ describe("/directory", () => {
     expect(within(dialog).getByText("potting bulbs", { exact: false }).textContent).toBe("Currently: potting bulbs");
     expect(within(dialog).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/lucia-ferreira-3");
     expect(within(dialog).getByRole("link", { name: /Say hi/ }).getAttribute("href")).toBe("/contact");
+    // Following (2026-12-21): the same constellation as hers, so she may follow her from here.
+    expect(within(dialog).getByRole("button", { name: "Follow Lucía Ferreira" })).toBeTruthy();
     expect(within(dialog).getByRole("link", { name: /Website/ }).getAttribute("href")).toBe("https://shop.test");
     expect(within(dialog).getByRole("link", { name: /Instagram/ })).toBeTruthy();
     expect(within(dialog).queryByRole("link", { name: /LinkedIn/ })).toBeNull(); // only an http(s) address is a link
@@ -114,6 +118,7 @@ describe("/directory", () => {
     fireEvent.click(screen.getByRole("button", { name: /^View profile of Rosa Own/ }));
     const dialog = screen.getByRole("dialog", { name: "Rosa Own" });
     expect(within(dialog).queryByRole("link", { name: /Say hi/ })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /^Follow/ })).toBeNull();
     expect(within(dialog).getByRole("link", { name: /Learn more/ })).toBeTruthy();
   });
 
@@ -329,17 +334,15 @@ describe("/directory", () => {
     expect(fake.calls).not.toContainEqual(["rosterFn"]);
   });
 
-  it.each([["set-up", /once two-step sign-in is on/], ["sign-in-again", /after a sign-in with your password and the code/]] as const)("an admin with no membership (%s) reads the step that opens it, never to apply", (secondFactor, words) => {
+  it("opens for an admin with no membership as it does for a member, never asking her to apply", () => {
     renderWithQueries(<Page />, [
-      [["viewer"], { signedIn: true, member: false, admin: false, declined: false, secondFactor }],
+      [["viewer"], { signedIn: true, member: false, admin: true, declined: false }],
       [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined, hasApplication: false }],
+      [["lexicon", "directory"], MEMBERS],
     ]);
-    expect(screen.getByText("One step before this opens")).toBeTruthy();
-    expect(screen.getByText(words)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Go to Account settings" }).getAttribute("href")).toBe("/account#settings");
-    expect(screen.queryByText(/welcomed in|application/i)).toBeNull();
+    expect(within(sheet()).getAllByRole("article").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/welcomed in|One step before/i)).toBeNull();
     expect(screen.getByRole("main").querySelector("a[href^='/join']")).toBeNull(); // the page's own words; the footer is every page's
-    expect(fake.calls).not.toContainEqual(["lexiconDirectoryFn"]);
   });
 
   it("shows a pending account no member at all, only that the directory unlocks once she's welcomed in", async () => {
