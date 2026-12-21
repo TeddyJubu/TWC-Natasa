@@ -304,7 +304,10 @@ describe("/auth", () => {
     expect(within(main).queryByRole("combobox")).toBeNull();
     expect(main.textContent).not.toMatch(/preview only/i);
     // The Star dictionary closes the page, and leads nowhere: /auth is open without the PIN.
-    expect(main.lastElementChild!.querySelector("a, button, img")).toBeNull();
+    // Its ten star-map symbols are decorative images (empty alt), the only images it may hold.
+    const dictionary = main.lastElementChild!;
+    expect(dictionary.querySelector("a, button")).toBeNull();
+    expect([...dictionary.querySelectorAll("img")].every((img) => img.getAttribute("alt") === "")).toBe(true);
     expect(screen.getAllByRole("main").map((m) => m.id)).toEqual(["main"]);
     expect(screen.getByRole("banner")).toBeTruthy();
     expect(screen.getByRole("contentinfo")).toBeTruthy();
