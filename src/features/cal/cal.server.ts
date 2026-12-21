@@ -23,6 +23,7 @@ import {
 import { matchCategory } from "./event-copy";
 import { locationKind, publicLocation } from "./event-state";
 import { formatRange, monthKey } from "./time";
+import { recordEventMirror } from "./notion-mirror.server";
 import { passportOf, type EventPassport } from "@/features/events/passport";
 import { constellationName } from "@/app/canvas/program";
 import { startRuns, stopEventRuns } from "@/features/automations/engine.server";
@@ -130,6 +131,9 @@ function account(business?: string): Account {
   }
   return { name: null, client: value, webUrl: process.env.CAL_WEB_URL ?? null };
 }
+
+/** Only the club's own calendar is mirrored to its Notion events calendar; another business's events are not the club's to list there. */
+const clubCalendar = (acc: Account) => acc.name === account().name;
 
 type Options = Parameters<CalClient["request"]>[1];
 type Resource = Parameters<CalClient["request"]>[0];
@@ -1155,6 +1159,13 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
     if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
     if (access !== undefined) setAccess(db, saved.uid, access);
     if (!uid && place) setPlace(db, saved.uid, place);
+    // What the club's Notion calendar should show, stored with the save and sent after it commits; never fails the save.
+    if (clubCalendar(acc)) {
+      recordEventMirror(db, {
+        uid: saved.uid, title: saved.title || body.title, startTime: saved.startTime || body.startTime, endTime: saved.endTime || body.endTime,
+        timeZone: saved.timeZone || body.timeZone, state: draft ? "draft" : saved.status === "CANCELLED" ? "cancelled" : "live",
+      });
+    }
     const changed = changedFields(stored, change);
     logAudit(db, {
       actor: me.id, kind: saveKind(!uid, change, changed), subject: { type: "event", id: saved.uid },
@@ -1293,6 +1304,8 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     const holders = [...refunds].filter(([email]) => !told.has(email)).map(([email, t]) => ({ name: t.name, email }));
     const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(event, p, note, refunds.get(p.email.trim().toLowerCase())?.cents)), undefined, eventPage(acc, uid));
     logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: mails > 0 && !!note } });
+    // An event the club's Notion calendar shows is renamed "Cancelled — …" there; one it never showed is left out.
+    if (clubCalendar(acc)) recordEventMirror(db, { uid, title: event.title, startTime: event.startTime, endTime: event.endTime, timeZone: event.timeZone, state: "cancelled" });
     return { notified: mails, sessions, queued };
   });
   // Its open ticket pages are closed at Stripe after the cancel is stored; one still paid is refunded at once.

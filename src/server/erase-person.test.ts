@@ -36,6 +36,8 @@ const NO_PERSON = [
   "gmail_state", "gmail_connects",
   // Email automations an admin drew, and their saved versions: the admins' own; a member's runs are erased.
   "automations", "automation_versions",
+  // The names and times of events the club's Notion calendar shows (0089): events, not people.
+  "notion_event_mirror",
 ];
 
 const ROSA = "00000000-0000-4000-8000-000000000001";
