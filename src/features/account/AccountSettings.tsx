@@ -46,7 +46,7 @@ export function AccountSettings({ email }: { email?: string }) {
           <ChangePassword last={!secondFactor} />
           {secondFactor && <TwoStepSettings state={secondFactor} email={email} onSignOut={() => void signOut()} signOutError={signOutError} />}
           {secondFactor && (secondFactor === "on"
-            ? <SignInStep name="Admin pages" state="set" title="Open" last><p>They stay open for 12 hours after a sign-in.</p><TextLink look="tool" to="/admin">Open the admin pages</TextLink></SignInStep>
+            ? <SignInStep name="Admin pages" state="set" title="Open" last><p>They stay open for 12 hours after a sign-in.</p></SignInStep>
             : <SignInStep name="Admin pages" state="locked" title="Locked" last><p>Admin pages need two-step sign-in. They open once step 3 is {secondFactor === "set-up" ? "set" : "done"}.</p></SignInStep>)}
         </ol>
       </div>

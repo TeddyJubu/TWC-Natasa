@@ -79,9 +79,9 @@ const people = (
 );
 const belowLg = () => vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("64rem"), addEventListener: () => undefined, removeEventListener: () => undefined }));
 
-it("from lg draws her bell and account link once, in the TopBar with her name", () => {
+it("from lg draws her bell and profile link once, in the TopBar with her name", () => {
   const { getByRole } = render(people);
-  const link = getByRole("link", { name: "Fiona Torres, your account" });
+  const link = getByRole("link", { name: "Fiona Torres, your profile" });
   expect(link.className).toMatch(/\bmin-h-11\b/);
   expect(link.textContent).toContain("Fiona Torres");
   expect(getByRole("button", { name: "Notifications" }).closest("main")).not.toBeNull();
@@ -91,7 +91,7 @@ it("below lg draws them once, in the menu bar with Eve, and leaves the page head
   belowLg();
   const { getByRole } = render(people);
   const bar = within(getByRole("banner"));
-  const link = getByRole("link", { name: "Fiona Torres, your account" }); // once on the page
+  const link = getByRole("link", { name: "Fiona Torres, your profile" }); // once on the page
   expect(getByRole("banner").contains(link)).toBe(true);
   expect(link.className).toMatch(/\bmin-h-11\b.*\bw-11\b/);
   for (const name of ["Open Eve", "Notifications", "Open menu"]) expect(bar.getByRole("button", { name })).toBeTruthy();

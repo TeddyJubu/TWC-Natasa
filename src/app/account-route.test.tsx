@@ -173,17 +173,11 @@ describe("/account", () => {
     expect(screen.getByRole("main").id).toBe("main");
   });
 
-  it("shows an Admin tab, linking /admin, to admins only", () => {
-    renderAccount({}, [], [], true);
-    // Its name carries the flag it shows (WCAG 2.5.3: the words on it are in its name).
+  it("names no way to the admin pages, and the account menu carries the flag it shows (WCAG 2.5.3)", () => {
+    renderAccount();
     const menu = screen.getByRole("button", { name: /account menu/ });
     expect(menu.getAttribute("aria-label")).toContain(menu.querySelector(".twc-flag")!.textContent!);
     fireEvent.click(menu);
-    const nav = screen.getByRole("navigation", { name: "My account" });
-    expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("href")).toBe("/admin");
-    expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("aria-current")).toBeNull();
-    cleanup();
-    renderAccount();
     expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
   });
 
@@ -453,11 +447,6 @@ describe("/account", () => {
         .toBe(`https://calendar.google.com/calendar/render?cid=${encodeURIComponent(URL_ONCE.replace("https:", "webcal:"))}`);
       expect(feedCard().getByRole("link", { name: "Apple or Outlook" }).getAttribute("href")).toBe(URL_ONCE.replace("https:", "webcal:"));
       expect(feedCard().getByRole("button", { name: "Get a new link" })).toBeTruthy();
-    });
-
-    it("a declined admin still gets the card, since admins may use the feed", () => {
-      renderAccount({ status: "declined" }, [], [], true);
-      expect(within(document.getElementById("calendar-feed")!).getByRole("button", { name: "Subscribe to the members’ calendar" })).toBeTruthy();
     });
 
     it("an existing link isn't shown again; Get a new link and Turn off each ask first", async () => {

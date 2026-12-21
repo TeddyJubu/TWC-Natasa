@@ -194,7 +194,8 @@ describe("/admin", () => {
       ]);
       expect(within(nav).getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
       expect(screen.getByRole("link", { name: "Admin activity" }).getAttribute("href")).toBe("/admin/activity");
-      expect(screen.getByRole("link", { name: /your account/ }).getAttribute("href")).toBe("/account");
+      expect(screen.getByRole("link", { name: /, your profile$/ }).getAttribute("href")).toBe("/admin#your-profile");
+      expect(screen.getAllByRole("link", { name: "Your profile" }).map((a) => a.getAttribute("href"))).toContain("/admin#your-profile");
       expect(screen.getByRole("button", { name: /sign out/i })).toBeTruthy();
     });
 
@@ -210,7 +211,7 @@ describe("/admin", () => {
       renderAdmin({ applications: [application("a1", "Pia Baker"), application("a2", "Lu Smith", CLOSED)] }, [], Page);
       const nav = screen.getAllByRole("navigation", { name: "Main" })[0];
       expect(within(nav).getByRole("link", { name: /People/ }).textContent).toBe("People1, 1 waiting");
-      expect(screen.getByRole("status").textContent).toBe("1 application is waiting on you.");
+      expect(within(card("Waiting on you")).getByRole("status").textContent).toBe("1 application is waiting on you.");
       expect(waitingLines()).toEqual(["Pia Baker"]);
     });
 
@@ -254,7 +255,7 @@ describe("/admin", () => {
     it("a list that failed is named on Home, and is never read as nothing waiting", async () => {
       fake.results = [new Error("offline"), new Error("offline")]; // the read and its one retry
       renderAdmin({ inbox: FETCH }, [], Page);
-      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Some of this couldn’t load, so there may be more waiting."));
+      await waitFor(() => expect(within(card("Waiting on you")).getByRole("status").textContent).toBe("Some of this couldn’t load, so there may be more waiting."));
       const waiting = within(card("Waiting on you"));
       expect(waiting.getByText("We couldn’t load messages right now.")).toBeTruthy();
       expect(waiting.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -269,17 +270,17 @@ describe("/admin", () => {
         ],
         applications: [application("a1", "Pia Baker"), application("a2", "Lu Smith", { status: "approved" })],
       }, [], Page);
-      expect(screen.getByRole("status").textContent).toBe("1 message and 1 application are waiting on you.");
+      expect(within(card("Waiting on you")).getByRole("status").textContent).toBe("1 message and 1 application are waiting on you.");
       expect(waitingLines()).toEqual(["Pia Baker", "Ana"]);
       expect(within(card("Waiting on you")).getByRole("article", { name: "Pia Baker" })).toBeTruthy();
     });
 
-    it("Home is eight parts in order, every admin page among them, and one that can't load leaves the rest standing", async () => {
+    it("Home is the club's parts in order, every admin page among them, then her profile, and one that can't load leaves the rest standing", async () => {
       fake.results = [new Error("offline"), new Error("offline")];
       renderAdmin({ home: FETCH }, [], Page);
       await waitFor(() => expect(screen.getAllByRole("button", { name: "Try again" }).length).toBeGreaterThan(0));
       expect(within(screen.getByRole("main")).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-        "Waiting on you", "Next seven days", "In the community", "The club", "Running on its own", "Lately", "Everything",
+        "Waiting on you", "Next seven days", "In the community", "The club", "Running on its own", "Lately", "Everything", "Your profile",
       ]);
       const pages = within(card("Everything")).getAllByRole("link").map((a) => a.getAttribute("href"));
       for (const section of ADMIN_SECTIONS.filter((s) => !["mail", "activity"].includes(s))) expect(pages, section).toContain(`/admin/${section}`);
@@ -288,7 +289,7 @@ describe("/admin", () => {
 
     it("the overview says so when nothing is waiting", () => {
       renderAdmin({}, [], Page);
-      expect(screen.getByRole("status").textContent).toBe("Nothing is waiting on you.");
+      expect(within(card("Waiting on you")).getByRole("status").textContent).toBe("Nothing is waiting on you.");
     });
 
     it("a section is its own page: its name as the h1, its one card, a search box where the card filters, and its sidebar link marked", () => {

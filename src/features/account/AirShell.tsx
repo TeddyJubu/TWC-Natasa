@@ -12,7 +12,7 @@ import { Avatar, Flag, FormAlert, Icon, Img, menuRowClass, moveAlong, NavLink, P
 import { AppFooter } from "@/app/layout/AppLayout";
 import { showInRow } from "@/app/layout/show-in-row";
 import { StarDictionary } from "@/app/canvas/StarDictionary";
-import { accountItems, focusSectionHeading, useActiveSection, type NavItem } from "@/app/layout/shell-nav";
+import { accountItems, focusSectionHeading, ownHash, useActiveSection, type NavItem } from "@/app/layout/shell-nav";
 import { ring } from "@/app/layout/app-classes";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useButtonSparkles } from "@/app/layout/sparkles";
@@ -91,7 +91,8 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
         </div>
         <nav ref={nav} aria-label="Members" className="air-nav" onFocus={(e) => { if (e.target.matches(":focus-visible")) showInRow(e.currentTarget, e.target); }}>
           {NAV.filter((l) => (l.to !== "/directory" && l.to !== "/rooms") || flag).map((l) => (
-            <NavLink key={l.to} to={l.to} current={l.to === (NAV_OF[page] ?? page)}>{l.label}</NavLink>
+            // A proven admin's profile is on her one page, /admin.
+            <NavLink key={l.to} to={admin && l.to === "/account" ? "/admin" : l.to} current={l.to === (NAV_OF[page] ?? page)}>{l.label}</NavLink>
           ))}
           {/* Once her tier is known, so the word never changes under her. */}
           {(flag || adminRole) && viewer && <NavLink to="/membership" current={page === "/membership"}>{business || adminRole ? "Membership" : "Upgrade"}</NavLink>}
@@ -191,7 +192,7 @@ function AccountMenu({ page, admin, items, active, name, avatar, flag, onSignOut
               ) : (
                 // Exact, hash and all: the router would otherwise call /account "active" on /account/billing and
                 // /account/notifications and mark every section there aria-current (drawn as the current row).
-                <Link to="/account" hash={item.hash} activeOptions={EXACT} onClick={close} className={menuRowClass()}><Icon name={item.icon} className="size-4" />{item.label}</Link>
+                <Link to={admin ? "/admin" : "/account"} hash={admin ? ownHash(item.hash) : item.hash} activeOptions={EXACT} onClick={close} className={menuRowClass()}><Icon name={item.icon} className="size-4" />{item.label}</Link>
               )}
             </li>
           ))}

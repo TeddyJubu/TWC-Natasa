@@ -41,9 +41,10 @@ function sinceWhen(iso: string | null, now = new Date()) {
  * application's standing. A declined account has no `editor`: nothing here to fill in for a directory she isn't in.
  * `children` stand beside the column, in the same section.
  */
-export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adminOnly = false, editor, hoodList = [], children }: {
+export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adminOnly = false, nameAs: Name = "h1", editor, hoodList = [], children }: {
   userId: string; profile: Profile; avatar?: string; applied: boolean; appliedAt?: string; adminOnly?: boolean;
-  editor?: ProfileEditor; hoodList?: Neighborhood[]; children?: React.ReactNode;
+  /** Her name's heading: the page's h1 on /account, one under "Your profile" on an admin's page. */
+  nameAs?: "h1" | "h3"; editor?: ProfileEditor; hoodList?: Neighborhood[]; children?: React.ReactNode;
 }) {
   const upload = useUploadAvatar(userId);
   const remove = useRemovePortrait(userId);
@@ -92,7 +93,7 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
           </div>
         </div>
         {(upload.isError || remove.isError) && <FormAlert className="mt-3">{errorMessage(upload.isError ? upload.error : remove.error)}</FormAlert>}
-        <h1 id="account-name"><NameLine name={profile.full_name || "Welcome, neighbor"} /></h1>
+        <Name id="account-name" className="me-id__name"><NameLine name={profile.full_name || "Welcome, neighbor"} /></Name>
         {work && <p className="me-id__work">{work}</p>}
         {place && <p className="me-id__place">{place}</p>}
         {!approved && (
