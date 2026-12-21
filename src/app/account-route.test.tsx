@@ -82,7 +82,7 @@ afterEach(() => {
 const base: Profile = {
   id: "u1", full_name: "Rosa Diaz", role_title: "Founder", business: "Diaz Bakery", neighborhood: "Astoria",
   specialty: "Food", bio: "", looking_for: "", website: "", avatar_path: null, business_logo_url: null, directory_visible: false,
-  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "", cover_path: null,
+  public_profile: false, directory_public: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "", cover_path: null,
   created_at: "", updated_at: "",
 };
 
@@ -542,11 +542,58 @@ describe("/account", () => {
     const visibility = () => screen.getByRole("region", { name: "Visibility" });
     const describedBy = (el: Element) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
 
-    it("offers only the member directory switch, and no public page or link", () => {
+    // The visitors' switch (owner's ask, 2026-12-21; `directory_public`, 0086): her own yes to her name and photo on the public /directory page.
+    const visitorsSwitch = () => screen.getByRole("switch", { name: "Show my name and photo to visitors on the public Directory page" }) as HTMLButtonElement;
+
+    it("offers the member directory switch and the visitors' switch, and no public-website switch or link", () => {
       renderAccount({ directory_visible: true, public_profile: true });
-      expect(within(visibility()).getAllByRole("switch")).toEqual([directorySwitch()]);
+      expect(within(visibility()).getAllByRole("switch")).toEqual([directorySwitch(), visitorsSwitch()]);
       expect(screen.queryByText(/public website/i)).toBeNull();
       expect(within(visibility()).queryByRole("link")).toBeNull();
+    });
+
+    it("keeps the visitors' switch off until she turns it on: not read from the directory switch or the old public one", () => {
+      renderAccount({ directory_visible: true, public_profile: true });
+      expect(visitorsSwitch().getAttribute("aria-checked")).toBe("false");
+      expect(describedBy(visitorsSwitch())).toMatch(/^Off: no one who isn’t signed in sees you\./);
+    });
+
+    it("saves the visitors' switch on its own, and says what it shows when it is on", async () => {
+      renderAccount({ directory_visible: true });
+      fireEvent.click(visitorsSwitch());
+      expect(visitorsSwitch().getAttribute("aria-checked")).toBe("true");
+      expect(describedBy(visitorsSwitch())).toBe("Anyone who isn’t signed in may see your name and photo there, with a few other members. Switch it off whenever you like.");
+      fake.results = [{ ...base, directory_visible: true, directory_public: true }];
+      fireEvent.click(save());
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveProfileFn", { directory_public: true }]));
+    });
+
+    it("is not offered until she is listed: first the directory, then visitors", async () => {
+      renderAccount({ directory_visible: false });
+      expect(visitorsSwitch().hasAttribute("disabled") || visitorsSwitch().getAttribute("aria-disabled") === "true").toBe(true);
+      expect(describedBy(visitorsSwitch())).toBe("Turn on your place in the member directory first.");
+      fireEvent.click(directorySwitch());
+      expect(visitorsSwitch().hasAttribute("disabled") || visitorsSwitch().getAttribute("aria-disabled") === "true").toBe(false);
+      fireEvent.click(visitorsSwitch());
+      fake.results = [{ ...base, directory_visible: true, directory_public: true }];
+      fireEvent.click(save());
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveProfileFn", { directory_visible: true, directory_public: true }]));
+    });
+
+    it("takes her off the visitors' page with her listing: one switch off turns the other off", async () => {
+      renderAccount({ directory_visible: true, directory_public: true });
+      expect(visitorsSwitch().getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(directorySwitch());
+      expect(visitorsSwitch().getAttribute("aria-checked")).toBe("false");
+      fake.results = [{ ...base, directory_visible: false, directory_public: false }];
+      fireEvent.click(save());
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveProfileFn", { directory_visible: false, directory_public: false }]));
+    });
+
+    it("is not offered to a pending member, who is not in the directory yet", () => {
+      renderAccount({ status: "pending", catalogue_number: null, member_since: null, directory_visible: true, directory_public: true });
+      expect(within(visibility()).getAllByRole("switch")).toEqual([directorySwitch()]);
+      expect(screen.queryByText(/visitors/i)).toBeNull();
     });
 
     it("says in one sentence who can see her card", () => {

@@ -49,7 +49,7 @@ export const introductionChoices = [
 export const welcomeProfile: Profile = {
   id: "showcase", full_name: "Ines Moreau", role_title: "Ceramicist", business: "Moreau Studio", neighborhood: "Astoria",
   specialty: "", bio: "", looking_for: "", website: "", avatar_path: null, business_logo_url: null, cover_path: null, directory_visible: false,
-  public_profile: false, status: "approved", catalogue_number: 31, member_since: "2026-12-01T12:00:00Z", card_color: "mustard", tier: "member",
+  public_profile: false, directory_public: false, status: "approved", catalogue_number: 31, member_since: "2026-12-01T12:00:00Z", card_color: "mustard", tier: "member",
   founding: false, ambassador: false, currently: "", created_at: "", updated_at: "",
 };
 export const welcomeLexicon: OwnLexicon = {

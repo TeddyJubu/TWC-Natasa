@@ -23,7 +23,10 @@ export type MembershipStatus = "pending" | "approved" | "declined";
 export type Profile = {
   id: string; full_name: string; role_title: string; business: string; neighborhood: string | null; specialty: string;
   bio: string; looking_for: string; website: string; avatar_path: string | null; business_logo_url: string | null; cover_path: string | null;
-  directory_visible: boolean; public_profile: boolean; status: MembershipStatus; catalogue_number: number | null;
+  directory_visible: boolean; public_profile: boolean;
+  /** Her own yes to her name and portrait on the visitors' /directory page (0086); only counts while approved and listed. */
+  directory_public: boolean;
+  status: MembershipStatus; catalogue_number: number | null;
   member_since: string | null; card_color: CardColor; created_at: string; updated_at: string;
   /** Admin-set (0042, ruling 6): never hers to change. */
   tier: Tier; founding: boolean; ambassador: boolean;
@@ -37,13 +40,13 @@ export type Profile = {
  * of a portrait put up before she had an account, which /account asks her about ("Is this you?", waiting-photo.server.ts).
  */
 export type ProfileData = { profile: Profile; avatarUrl: string | undefined; logoUrl?: string; /** Her page's cover image (0082). */ coverUrl?: string; hasApplication: boolean; appliedAt?: string; waitingPhoto?: string };
-type ProfileRow = Omit<Profile, "directory_visible" | "public_profile" | "founding" | "ambassador"> & {
-  directory_visible: number; public_profile: number; founding: number; ambassador: number; card_prompts?: string; application_draft_at?: string | null;
+type ProfileRow = Omit<Profile, "directory_visible" | "public_profile" | "directory_public" | "founding" | "ambassador"> & {
+  directory_visible: number; public_profile: number; directory_public: number; founding: number; ambassador: number; card_prompts?: string; application_draft_at?: string | null;
 };
 
 export const toProfile = (row: ProfileRow): Profile => {
-  const { application_draft_at: _draft, card_prompts: _picks, directory_visible, public_profile, founding, ambassador, ...rest } = row;
-  return { ...rest, directory_visible: directory_visible === 1, public_profile: public_profile === 1, founding: founding === 1, ambassador: ambassador === 1 };
+  const { application_draft_at: _draft, card_prompts: _picks, directory_visible, public_profile, directory_public, founding, ambassador, ...rest } = row;
+  return { ...rest, directory_visible: directory_visible === 1, public_profile: public_profile === 1, directory_public: directory_public === 1, founding: founding === 1, ambassador: ambassador === 1 };
 };
 
 const avatar = (path: string | null) => mediaUrl("avatars", path);
@@ -132,7 +135,7 @@ export function intros({ db, actor }: Ctx, neighborhood: string | null): MemberP
 // What a member may change on her own card. status, catalogue_number, member_since (and roles) are admin-only
 // (the old protect_profile_fields trigger); image paths change only through uploads.
 const TEXT_FIELDS = ["full_name", "role_title", "business", "specialty", "bio", "looking_for", "website"] as const;
-const FLAGS = ["directory_visible", "public_profile"] as const;
+const FLAGS = ["directory_visible", "public_profile", "directory_public"] as const;
 export type ProfilePatch = Partial<Pick<Profile, (typeof TEXT_FIELDS)[number] | (typeof FLAGS)[number] | "neighborhood" | "card_color">>;
 
 /** Self-only edit of her card. Admin-only or unknown fields are rejected, not silently dropped. */
@@ -160,7 +163,13 @@ export function saveProfile({ db, actor }: Ctx, patch: unknown): Profile {
   }
   if (sets.length) {
     tx(db, () => {
-      const before = db.prepare("select looking_for from profiles where id = ?").get(me.id) as { looking_for: string } | undefined;
+      const before = db.prepare("select looking_for, status, directory_visible from profiles where id = ?").get(me.id) as { looking_for: string; status: MembershipStatus; directory_visible: number } | undefined;
+      // Her yes to visitors (0086) is given only by a card that is approved and listed as this save leaves it; the trigger
+      // takes it back when she is unlisted or stops being approved, so it never outlives either.
+      if (patch.directory_public === true) {
+        if (before?.status !== "approved") throw new AccessError("Visitors meet only members who have been welcomed in.", 400);
+        if (!(patch.directory_visible ?? before.directory_visible === 1)) throw new AccessError("Turn on your place in the member directory first: visitors only meet members who are listed.", 400);
+      }
       db.prepare(`update profiles set ${sets.join(", ")} where id = ?`).run(...values, me.id);
       const after = db.prepare("select looking_for from profiles where id = ?").get(me.id) as { looking_for: string } | undefined;
       // Her Looking for post (SYE-84) follows the answer written here too; her listing only hides or shows it (the feed's rule).

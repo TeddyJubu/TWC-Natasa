@@ -45,6 +45,7 @@
 .me-id__see { margin-top: 20px; padding: 16px 0; border-block: 1px solid var(--color-sb-ink); scroll-margin-top: 16px; }
 .me-id__see .ui-toggle { align-items: center; padding: 0; }
 .me-id__see .ui-switch { margin-top: 0; }
+.me-id__see .ui-toggle + .ui-toggle { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-sb-stone-rule); } /* the visitors' switch under the directory's */
 .me-id__see .ui-toggle__label { font-size: 15px; line-height: 1.35; }
 .me-post { display: grid; gap: 8px; margin-top: 14px; }
 .me-post > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 22px; }
