@@ -298,7 +298,12 @@ describe("the signed webhook records the gift once", () => {
     const row = await paid(50);
     const columns = (db.prepare("pragma table_info(event_tickets)").all() as { name: string }[]).map((c) => c.name);
     expect(columns.filter((c) => /card|pan|last4|brand|cvc|exp_/i.test(c))).toEqual([]);
-    expect(JSON.stringify(db.prepare("select * from event_tickets where id = ?").get(row.id))).not.toMatch(/4242|visa/i);
+    // The id and url fields hold the app's and Stripe's random ids, whose hex can spell "4242" by chance (the port in
+    // the checkout url can too); card data would sit in a value field, and the column check above proves no card column.
+    const values = Object.entries(db.prepare("select * from event_tickets where id = ?").get(row.id) as Record<string, unknown>)
+      .filter(([column]) => !/^(id|event_uid|checkout_session_id|checkout_url|payment_intent_id)$/.test(column))
+      .map(([, value]) => String(value));
+    expect(values.join("\n")).not.toMatch(/4242|visa/i);
   });
 
   it("thanks nobody it can't name: erased between her page opening and its payment, the money stands with no one to write to", async () => {
