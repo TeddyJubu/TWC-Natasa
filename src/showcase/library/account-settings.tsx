@@ -22,20 +22,17 @@ const entry: Entry = {
           <AccountSettings email="ines@example.invalid" />
         </Stage>
       </AccountAuthContext.Provider>
-      {(["sign-in-again", "on"] as const).map((secondFactor) => (
-        <Seeded key={secondFactor} data={[[["viewer"], { signedIn: true, member: true, admin: secondFactor === "on", secondFactor }]]}>
-          <AccountAuthContext.Provider value={inertAccountAuth}>
-            <Stage title={secondFactor === "on" ? "An admin: all three steps" : "An admin signed in without the code"} on="app" className="block">
-              <AccountSettings email="vera@example.invalid" />
-            </Stage>
-          </AccountAuthContext.Provider>
-        </Seeded>
-      ))}
+      <Seeded data={[[["viewer"], { signedIn: true, member: true, admin: true }]]}>
+        <AccountAuthContext.Provider value={inertAccountAuth}>
+          <Stage title="An admin: the same two steps, and a line about the password" on="app" className="block">
+            <AccountSettings email="vera@example.invalid" />
+          </Stage>
+        </AccountAuthContext.Provider>
+      </Seeded>
       <Stage title="One step, as it stands" on="app" className="block">
         <ol className="me-steps">
-          <SignInStep n={1} name="Email" state="set" title="vera@example.invalid"><p>The address we know her by.</p></SignInStep>
-          <SignInStep n={2} name="Two-step sign-in" state="open" title="Not set up"><p>The one she is asked to do.</p></SignInStep>
-          <SignInStep name="Admin pages" state="locked" title="Locked" last><p>What the steps open.</p></SignInStep>
+          <SignInStep n={1} name="Email" title="vera@example.invalid"><p>The address we know her by.</p></SignInStep>
+          <SignInStep n={2} name="Password" title="Password set" last><p>What she enters first.</p></SignInStep>
         </ol>
       </Stage>
       <Stage title="Change password" on="app">

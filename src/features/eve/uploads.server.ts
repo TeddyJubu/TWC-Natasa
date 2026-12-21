@@ -154,7 +154,7 @@ export function uploadContext(actorId: string, raw: unknown): string | null {
   ].join("\n");
 }
 
-/** A staged file a proven admin's card may draw, looked up by its `/media/eve/` name; null for anything else. */
+/** A staged file an admin's card may draw, looked up by its `/media/eve/` name; null for anything else. */
 export function serveableUpload(name: string): { actorId: string; file: string } | null {
   const match = /^([0-9a-f]{32})\.(png|jpg|webp)$/.exec(name);
   if (!match) return null;

@@ -15,7 +15,7 @@ test.use({ viewport: { width: 1280, height: 900 } });
 test.beforeAll(async ({ browser }) => {
   world = await startWorld({ payments: true });
   world.sql("insert into user_roles (user_id, role) values (?, 'admin') on conflict do nothing", world.member(3).id);
-  admin = await world.signIn(browser, world.member(3).email, { admin: true });
+  admin = await world.signIn(browser, world.member(3).email);
   pages.push(admin);
 });
 test.afterEach(async () => { await admin?.setViewportSize({ width: 1280, height: 900 }); });

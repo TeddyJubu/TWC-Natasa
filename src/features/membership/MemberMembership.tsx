@@ -7,7 +7,7 @@ import { AppPage } from "@/app/layout/AppLayout";
 import type { Mine } from "@/app/canvas/Arches";
 import { AirShell } from "@/features/account/AirShell";
 import { billingQuery } from "@/features/billing/queries";
-import { adminRoleOf, type ProfileData, type Viewer } from "@/features/members/queries";
+import type { ProfileData, Viewer } from "@/features/members/queries";
 import { benefitsOf } from "./plans";
 
 export default function MemberMembership({ me, viewer, own, children }: {
@@ -15,7 +15,7 @@ export default function MemberMembership({ me, viewer, own, children }: {
 }) {
   const profile = own?.profile.status === "approved" ? own.profile : undefined;
   const billing = useQuery({ ...billingQuery(me.id), ...(profile ? {} : { enabled: false }) });
-  const admin = adminRoleOf(viewer);
+  const admin = viewer.admin === true;
   // An admin without a member's profile has no plan of her own, so none is marked; no card offers an admin one to buy.
   const mine: Mine | undefined = profile || admin ? {
     plan: profile && benefitsOf(profile.tier),

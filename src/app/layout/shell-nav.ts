@@ -8,10 +8,9 @@ export type ShellPage = "/admin" | "/admin/forms" | "/admin/forms/edit" | "/admi
 /**
  * `members`: a card a declined account doesn't get (/account shows her only the head and Account settings). `business`: a
  * card /account draws only for a Business member (or one who still has messages from when she was), named by AirShell's `leads`.
- * `proven`: one it draws only once an admin's session has passed two-step sign-in. `billing`: only while there is a
- * membership payment of hers to manage, named by AirShell's `billing`.
+ * `billing`: only while there is a membership payment of hers to manage, named by AirShell's `billing`.
  */
-export type NavItem = { label: string; icon: IconName; to: "/account"; hash: string; members?: true; business?: true; proven?: true; billing?: true };
+export type NavItem = { label: string; icon: IconName; to: "/account"; hash: string; members?: true; business?: true; billing?: true };
 
 /** /account's cards, in page order: every section the page draws for her (account-route.test.tsx checks each one is there). */
 export const MY_ACCOUNT: NavItem[] = [
@@ -37,23 +36,22 @@ export const ADMIN_ACCOUNT: NavItem[] = [
   { label: "Profile", icon: "circle-user-round", to: "/account", hash: "profile" },
   { label: "Your details", icon: "id-card", to: "/account", hash: "directory-card" },
   { label: "In your words", icon: "pencil", to: "/account", hash: "words" },
-  { label: "Members’ calendar", icon: "calendar", to: "/account", hash: "calendar-feed", proven: true },
+  { label: "Members’ calendar", icon: "calendar", to: "/account", hash: "calendar-feed" },
   { label: "Membership billing", icon: "badge-check", to: "/account", hash: "billing", billing: true },
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
 ];
 /**
  * The account menu's items for her, the sections /account draws for her and no other. `adminOnly`: an admin who has no
- * membership; `proven`: her session has passed two-step sign-in. An admin who is a member has the member's
- * cards, a declined account only the cards it is shown, and `leads` (her Business messages) and `billing` (her
- * payments) are there only while /account draws them.
+ * membership. An admin who is a member has the member's cards, a declined account only the cards it is shown, and
+ * `leads` (her Business messages) and `billing` (her payments) are there only while /account draws them.
  */
-export const accountItems = ({ declined = false, adminOnly = false, proven = false, leads = false, billing = false }: {
-  declined?: boolean; adminOnly?: boolean; proven?: boolean; leads?: boolean; billing?: boolean;
+export const accountItems = ({ declined = false, adminOnly = false, leads = false, billing = false }: {
+  declined?: boolean; adminOnly?: boolean; leads?: boolean; billing?: boolean;
 }) =>
-  (adminOnly ? ADMIN_ACCOUNT : MY_ACCOUNT).filter((i) => (!declined || !i.members) && (leads || !i.business) && (proven || !i.proven) && (billing || !i.billing));
+  (adminOnly ? ADMIN_ACCOUNT : MY_ACCOUNT).filter((i) => (!declined || !i.members) && (leads || !i.business) && (billing || !i.billing));
 
 /**
- * A proven admin's profile is part of /admin, where `#events` has long meant the club's calendar (old emails): a card of
+ * An admin's profile is part of /admin, where `#events` has long meant the club's calendar (old emails): a card of
  * hers whose name a section of /admin has too is `your-<name>` there. Every other card keeps its name.
  */
 export const ownHash = (hash: string) => (isAdminSection(canonical(hash)) ? `your-${canonical(hash)}` : canonical(hash));

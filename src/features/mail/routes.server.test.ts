@@ -75,7 +75,7 @@ describe("Connect Gmail's callback", () => {
   });
 
   it("refuses another admin's session, a member, a visitor, and burns the state so it can't be tried again", async () => {
-    for (const who of [actor(OTHER), actor(MEMBER), null, { ...actor(ADMIN), unprovenAdmin: "second-factor" as const }]) {
+    for (const who of [actor(OTHER), actor(MEMBER), null]) {
       const state = start();
       expect(outcome(await gmailCallbackRequest(db, back(state), who))).toBe("/admin/mail#gmail-mismatch");
       expect(outcome(await gmailCallbackRequest(db, back(state), actor(ADMIN)))).toBe("/admin/mail#gmail-expired");

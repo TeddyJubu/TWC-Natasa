@@ -6,7 +6,7 @@ import { AppPage } from "@/app/layout/AppLayout";
 import { ownHash } from "@/app/layout/shell-nav";
 import { useSignOut } from "@/app/layout/sign-out";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
-import { adminRoleOf, profileQuery, viewerQuery } from "@/features/members/queries";
+import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { useAdminBilling } from "@/features/billing/queries";
 import { useSettledHash } from "@/features/account/settled-hash";
 import { AirShell } from "@/features/account/AirShell";
@@ -35,16 +35,12 @@ function AccountPage() {
   const profileState = useQuery(profileQuery(user.id));
   // Only decides what she sees; /admin's own guard and the server enforce access.
   const viewer = useQuery(viewerQuery);
-  // A proven admin's profile is on her one page, /admin (owner's request, 2026-12-21). Not on an answer whose last read
-  // failed: /admin's guard sends her here when it can't ask, and the two would send her to and fro.
-  const admin = viewer.data?.admin === true && !viewer.isError;
-  // Only on arriving: an admin who finishes two-step sign-in here reads that it is on, keeps what she was editing, and
-  // goes on with that step's own "Go to admin".
-  const [cameUnproven, setCameUnproven] = React.useState(false);
-  if (!cameUnproven && viewer.data?.admin === false) setCameUnproven(true);
-  // Before two-step sign-in an account with the admin role (only such an account carries `secondFactor`) has this page,
-  // where the steps are: as the member she is, or, with no membership, only what is true of her.
-  const adminRole = adminRoleOf(viewer.data);
+  // An admin signs in as a member does (owner's decision, 2026-12-21), and her profile is on her one page, /admin (owner's
+  // request, same day). Not on an answer whose last read failed: /admin's guard sends her here when it can't ask, and the
+  // two would send her to and fro. Until it answers again she has this page, as the member she is, or, with no
+  // membership, only what is true of her.
+  const adminRole = viewer.data?.admin === true;
+  const admin = adminRole && !viewer.isError;
   const profile = profileState.data?.profile;
   const avatar = profileState.data?.avatarUrl;
   useSettledHash(!!profile);
@@ -57,7 +53,7 @@ function AccountPage() {
   // The not-found screen's own Sign out; the shell has its own.
   const { signOut, error: signOutError } = useSignOut();
 
-  if (admin && !cameUnproven) return <Navigate to="/admin" hash={ownHash(window.location.hash.slice(1))} replace />;
+  if (admin) return <Navigate to="/admin" hash={ownHash(window.location.hash.slice(1))} replace />;
 
   // The viewer too, so an admin with no membership never sees an applicant's page flash up first.
   if (profileState.isPending || viewer.isPending) {

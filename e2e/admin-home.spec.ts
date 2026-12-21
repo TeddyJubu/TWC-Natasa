@@ -67,7 +67,7 @@ test.beforeAll(async ({ browser }) => {
   });
   world.sql("insert into user_roles (user_id, role) values (?, 'admin') on conflict do nothing", world.member(3).id);
   busyWeek(world);
-  admin = await world.signIn(browser, world.member(3).email, { admin: true });
+  admin = await world.signIn(browser, world.member(3).email);
   problems = [];
   admin.on("console", (m) => { if (m.type() === "error") problems.push(`console: ${m.text()}`); });
   admin.on("pageerror", (e) => problems.push(`uncaught: ${e.message}`));

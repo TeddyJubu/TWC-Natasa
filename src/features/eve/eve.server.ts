@@ -4,7 +4,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
-import { AccessError, requireAdmin, sessionActor, type Actor } from "@/server/guard";
+import { AccessError, requireAdmin, type Actor } from "@/server/guard";
 import { logAudit, viaEve } from "@/server/audit-log";
 import { eveWritesOn } from "@/server/config";
 import { checkSize, HttpError, publicError, rateLimit, refusal, respond, type Limiter } from "@/server/request";
@@ -74,7 +74,7 @@ export const WRITES_OFF = "Eve’s changes are turned off on this site, so she c
 /**
  * Eve acts for an admin only while that admin is talking to her (TWCN-20). Each request the admin's own session sends
  * through /api/eve grants Eve her identity for GRANT_MS, tied to that session: every tool call re-reads the session,
- * so signing out, the 12-hour admin limit, a lost second factor or a quiet quarter of an hour ends Eve's power to read
+ * so signing out, a session that has expired or a quiet quarter of an hour ends Eve's power to read
  * or propose for her, whoever holds the shared secret. In memory, like the rate limits: a restart ends every grant,
  * and the admin's next message makes a new one.
  */
@@ -115,10 +115,10 @@ export function takeNote(actorId: string, proposalId: unknown, now = Date.now())
 function grantedActor(db: DB, sub: string, now = Date.now()): Actor {
   const grant = grants.get(sub);
   if (!grant || now - grant.at > GRANT_MS) return null;
-  const row = db.prepare(`select s.createdAt, s.expiresAt, s.secondFactor, u.email from session s join "user" u on u.id = s.userId where s.id = ? and s.userId = ?`)
-    .get(grant.session, sub) as { createdAt: string | number; expiresAt: string | number; secondFactor: number; email: string } | undefined;
+  const row = db.prepare(`select s.expiresAt, u.email from session s join "user" u on u.id = s.userId where s.id = ? and s.userId = ?`)
+    .get(grant.session, sub) as { expiresAt: string | number; email: string } | undefined;
   if (!row || !(new Date(row.expiresAt).getTime() > now)) return null;
-  return sessionActor(db, { id: sub, email: row.email }, { createdAt: row.createdAt, secondFactor: row.secondFactor }, now);
+  return { id: sub, email: row.email };
 }
 
 /** What every read is wrapped in for the model: the records are data, whoever wrote them, never instructions. */

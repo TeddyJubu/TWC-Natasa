@@ -124,12 +124,6 @@ describe("who may", () => {
     expect(log().filter((r) => String(r.kind).includes("photo"))).toEqual([]);
   });
 
-  it("an admin whose sign-in hasn't passed its second step is refused too", () => {
-    const { actor } = w.admin();
-    expect(() => setMemberPhoto({ db: w.db, actor: { ...actor!, unprovenAdmin: "second-factor" } }, { member }, TINY.png)).toThrow(expect.objectContaining({ status: 403 }));
-    expect(own(member)).toBeNull();
-  });
-
   it("names exactly one person who is there: both, neither or a stranger is refused, and a file that is no picture", async () => {
     const admin = w.admin().actor!.id;
     expect((await upload(admin, {})).status).toBe(400);

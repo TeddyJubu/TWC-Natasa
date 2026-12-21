@@ -5,7 +5,7 @@ import { Seeded, type Seed } from "@/showcase/Seeded";
 import { Stage, type Entry } from "@/showcase/library-kit";
 
 const now = new Date("2026-12-16T15:00:00Z");
-const quiet: Seed[] = accountSeeds.map(([key, data]) => (key[0] === "events" ? [key, []] : key[0] === "viewer" ? [key, { signedIn: true, member: true, admin: false, secondFactor: "set-up" }] : [key, data]));
+const quiet: Seed[] = accountSeeds.map(([key, data]) => (key[0] === "events" ? [key, []] : [key, data]));
 const Week = () => <WeekStrip userId="acct-full" profile={accountProfiles.full} lexicon={accountLexicon} now={now} />;
 
 const entry: Entry = {
@@ -14,7 +14,7 @@ const entry: Entry = {
   render: () => (
     <ClientOnly>
       <Seeded data={accountSeeds}><Stage title="With events, one she is going to" on="app" className="block"><Week /></Stage></Seeded>
-      <Seeded data={quiet}><Stage title="No events, and her sign-in has a step left" on="app" className="block"><Week /></Stage></Seeded>
+      <Seeded data={quiet}><Stage title="No events" on="app" className="block"><Week /></Stage></Seeded>
     </ClientOnly>
   ),
 };

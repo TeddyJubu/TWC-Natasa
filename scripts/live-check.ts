@@ -6,7 +6,7 @@
  *
  * Usage: BASE_URL=https://new.thewomenscollective.club node --experimental-strip-types scripts/live-check.ts
  *   PIN_COOKIE_NAME, PIN_COOKIE_VALUE  while the preview PIN is on: the twc_pin cookie, set on BASE_URL's host.
- *   MEMBER_EMAIL, MEMBER_PASSWORD      an approved member made for the run (no admin role, no second factor), deleted
+ *   MEMBER_EMAIL, MEMBER_PASSWORD      an approved member made for the run (no admin role), deleted
  *                                      after it; without them only the public pages are walked.
  *   OUT_DIR                            where screenshots and results.json go (default live-check-out).
  *   CHROMIUM_PATH                      the Chromium or Chrome to run (default: Playwright's own download).
@@ -251,7 +251,7 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
       await page.getByLabel("Password", { exact: true }).fill(member.password);
       await page.getByRole("button", { name: "Log in", exact: true }).click();
       await page.waitForURL((u) => u.pathname === "/account", { timeout: 20_000 }).catch(() => {
-        throw new Error("Signing in did not reach /account: check the test member's address, password and approval (and that she has no second factor)");
+        throw new Error("Signing in did not reach /account: check the test member's address, password and approval");
       });
       await page.waitForLoadState("networkidle");
       // The address changes before the page does: her name is the h1 once her own page is drawn, not the sign-in page's.

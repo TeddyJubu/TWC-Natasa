@@ -1710,21 +1710,9 @@ describe("/account", () => {
       expect(settings().getByRole("button", { name: "Delete my account" })).toBeTruthy();
     });
 
-    it("tells an admin without two-step why admin pages sent her here (ADM-2)", async () => {
-      const admin = (secondFactor?: string) => [["viewer"], { signedIn: true, member: true, admin: false, ...(secondFactor ? { secondFactor } : {}) }] as [unknown[], unknown];
-      const { unmount } = renderAccount({}, [], [], false, [admin("set-up")]);
-      // Once, as today's one thing to do in her week, with the way to the step itself (owner's design, 2026-12-19).
-      const week = () => within(document.querySelector<HTMLElement>(".me-week")!);
-      expect(week().getByText("Set up two-step sign-in for admin pages.", { selector: "p" })).toBeTruthy();
-      expect(week().getByRole("link", { name: /^Set up/ }).getAttribute("href")).toBe("#settings");
-      expect(settings().getByText("Your sign-in · 2 of 3 steps set")).toBeTruthy();
-      expect(await settings().findByRole("button", { name: "Set up two-step sign-in" })).toBeTruthy();
-      unmount();
-      const again = renderAccount({}, [], [], false, [admin("sign-in-again")]);
-      expect(week().getByText(/^Sign in again/, { selector: "p" })).toBeTruthy();
-      again.unmount();
+    it("says nothing about the admin pages to a member", () => {
       renderAccount();
-      expect(week().queryByText(/admin pages/i)).toBeNull();
+      expect(settings().queryByText(/admin pages/i)).toBeNull();
     });
 
     describe("arriving at #settings (ADM-2)", () => {
