@@ -5,11 +5,6 @@ import heroRock from "@/assets/photography/home/hero-rock.webp";
 import heroRock960 from "@/assets/photography/home/hero-rock-960.webp";
 import heroRock1280 from "@/assets/photography/home/hero-rock-1280.webp";
 import heroRock1600 from "@/assets/photography/home/hero-rock-1600.webp";
-import aboutGathering from "@/assets/photography/site/about-gathering.webp";
-import aboutGathering800 from "@/assets/photography/site/about-gathering-800.webp";
-import membersGathering from "@/assets/photography/site/members-gathering.webp";
-import membersGathering800 from "@/assets/photography/site/members-gathering-800.webp";
-import membersGathering1080 from "@/assets/photography/site/members-gathering-1080.webp";
 import event800 from "@/assets/photography/event-800.webp";
 import event from "@/assets/photography/event.jpg";
 import lic480 from "@/assets/photography/neighborhood-lic-480.webp";
@@ -26,14 +21,6 @@ import regoPark480 from "@/assets/photography/neighborhood-rego-park-480.webp";
  */
 export const heroRockSrcSet = `${heroRock960} 960w, ${heroRock1280} 1280w, ${heroRock1600} 1600w, ${heroRock} 1920w`;
 export const heroRockSizes = "(min-width: 90rem) 1444px, (min-width: 64rem) calc(110vw - 141px), (min-width: 40rem) calc(110vw - 35px), calc(203vw - 65px)";
-
-/** /about page-head photo (1280×1600, 4:5) in its own 4:5 frame at most 336px wide. */
-export const aboutGatheringSrcSet = `${aboutGathering800} 800w, ${aboutGathering} 1280w`;
-export const aboutGatheringSizes = "336px";
-
-/** /fellowship page-head photo (1600×1069, 3:2) in its own 3:2 frame at most 540px wide. */
-export const membersGatheringSrcSet = `${membersGathering800} 800w, ${membersGathering1080} 1080w, ${membersGathering} 1600w`;
-export const membersGatheringSizes = "540px";
 
 /** Photo feature card: one of three columns from md up. */
 export const eventSrcSet = `${event800} 800w, ${event} 1280w`;

@@ -1,7 +1,6 @@
 import type * as React from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import aboutGathering from "@/assets/photography/site/about-gathering.webp";
-import { aboutGatheringSizes, aboutGatheringSrcSet } from "@/app/responsive-images";
+import aboutGathering from "@/assets/photography/home/tile-group-garden.webp";
 import natasaFounder from "@/assets/photography/home/natasa-founder.webp";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
@@ -54,7 +53,7 @@ function AboutPage() {
             <p className="mt-6"><Chip look="tag" tone="outline"><Icon name="pin" />Brooklyn, Queens and Manhattan, New York</Chip></p>
           </div>
           <figure className="twc-phd__media">
-            <Img src={aboutGathering} srcSet={aboutGatheringSrcSet} sizes={aboutGatheringSizes} alt="A group of women laughing together outdoors on a sunny day" width={1280} height={1600} fetchPriority="high" className="twc-hardphoto aspect-[4/5]" />
+            <Img src={aboutGathering} sizes="336px" alt="A large group of Collective members together in a garden under string lights" width={645} height={537} fetchPriority="high" className="twc-hardphoto aspect-[4/5]" />
           </figure>
         </section>
 
