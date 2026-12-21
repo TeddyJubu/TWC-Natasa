@@ -5,7 +5,8 @@ import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Arches, type Mine } from "@/app/canvas/Arches";
 import { Letter } from "@/app/canvas/Letter";
 import { StarDictionary } from "@/app/canvas/StarDictionary";
-import { profileQuery, viewerQuery } from "@/features/members/queries";
+import { Donate } from "@/features/donate/Donate";
+import { profileQuery, viewerQuery, type Viewer } from "@/features/members/queries";
 import { inMemberFrame, loadMemberFrame, memberFrame, readyMemberFrame, sessionQuery } from "@/features/membership/member-page";
 import { REFUND_DAYS } from "@/features/billing/plans";
 import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
@@ -77,14 +78,16 @@ function FoundingMembers() {
   );
 }
 
-/** The page itself, the same for everyone but the cards' feet (`mine`): the arches, the founding members, the fuller
- *  facts folded, then the letter (#letter, where Guest's "Start free" leads). */
-function Plans({ mine }: { mine?: Mine }) {
+/** The page itself, the same for everyone but the cards' feet (`mine`) and the donation section's body (`who`, `userId`): the
+ *  arches, the founding members, Donate (#donate), the fuller facts folded, then the letter (#letter, where Guest's "Start
+ *  free" leads). */
+function Plans({ mine, who, userId }: { mine?: Mine; who?: Viewer; userId?: string }) {
   useFoldInAddress();
   return (
     <>
       <Arches heading="h1" mine={mine} />
       <FoundingMembers />
+      <Donate who={who} userId={userId} />
       <div className="twc-folds">
         <Fold id="includes-title" title="What each tier includes">
           <FactsTable labelledBy="includes-title" head={["What she gets", "Guest", "Member", "Business"]} rows={INCLUDES} />
@@ -135,12 +138,14 @@ function MembershipPage() {
   }, [viewer]);
   const Frame = memberFrame();
   // A profile that couldn't be read is undefined, never "no profile" (null): her header and cards would say she has no plan.
-  if (viewer && Frame && me && own.data !== undefined) return <Frame me={me} viewer={viewer} own={own.data}>{(mine) => <Plans mine={mine} />}</Frame>;
+  // The server's HTML says nothing about who is looking, so `who` is known only once the browser has hydrated.
+  const who = hydrated ? seen : undefined;
+  if (viewer && Frame && me && own.data !== undefined) return <Frame me={me} viewer={viewer} own={own.data}>{(mine) => <Plans mine={mine} who={who} userId={me.id} />}</Frame>;
   return (
     <AppPage>
       <AppNav />
       <main id="main" tabIndex={-1} className="outline-none">
-        <Plans />
+        <Plans who={who} userId={me?.id} />
         <StarDictionary />
       </main>
       <AppFooter />

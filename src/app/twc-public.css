@@ -272,6 +272,15 @@
 .twc-founding :is(li, p) { text-wrap: pretty; }
 .twc-founding b { font-weight: 700; }
 .twc-founding .twc-lede + .twc-lede { margin-top: 14px; }
+/* Donate and support the Collective (src/features/donate/Donate.tsx): the words as the founding members' are set, then a form
+   as wide as its amounts need. */
+.twc-donate .twc-lede { max-width: 70ch; }
+.twc-donate .twc-h3 { margin: 0 0 10px; }
+.twc-donate .twc-lede + .twc-lede { margin-top: 14px; }
+.twc-donate__form { display: grid; gap: 16px; max-width: 480px; margin-top: 20px; }
+.twc-donate__form > .twc-hint { max-width: 60ch; }
+.twc-donate__thanks { max-width: 70ch; margin-top: 20px; }
+.twc-donate .twc-notice { max-width: 70ch; margin-top: 20px; }
 .twc-folds { padding: 0 var(--twc-gut); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
 .twc-folds > section + section { border-top: var(--twc-border-hairline) solid var(--color-sb-hairline); }
 .twc-folds__row { min-height: 56px; }
