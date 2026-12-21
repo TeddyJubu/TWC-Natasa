@@ -113,3 +113,14 @@ it("puts the phone menu bar in the shell's banner landmark, with the menu button
   const { getByRole } = render(<AppShell page="/admin/members"><main id="main" tabIndex={-1} /></AppShell>);
   expect(within(getByRole("banner")).getByRole("button", { name: "Open menu" })).toBeTruthy();
 });
+
+it("says Admin in a solid flag over the sidebar's links, on every admin page (owner's ask: make it clear this is an admin)", () => {
+  for (const page of ["/admin", "/admin/members"] as const) {
+    const { container } = render(<AppShell page={page}><main id="main" tabIndex={-1} /></AppShell>);
+    const side = within(container.querySelector("aside")!);
+    const flag = side.getByText("Admin");
+    expect(flag.classList.contains("twc-flag--solid")).toBe(true);
+    expect(flag.compareDocumentPosition(side.getByRole("navigation", { name: "Main" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    cleanup();
+  }
+});

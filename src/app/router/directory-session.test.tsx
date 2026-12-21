@@ -8,6 +8,7 @@ import { closeApp, held, openApp, quietConsole, server, settle } from "@/test/ap
 
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/roster/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
+vi.mock("@/features/directory/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 // The members' page is a stand-in (directory-route.test.tsx has the real one); the route, the visitor's page, the root
 // and the router are the app's own.
 vi.mock("@/features/directory/MemberDirectory", () => ({ MemberDirectory: ({ user }: { user: { name: string } }) => <main><h1>Members’ directory for {user.name}</h1></main> }));
@@ -22,6 +23,7 @@ beforeEach(() => {
   server.handle("sessionFn", () => (world.signedIn ? USER : null));
   server.handle("viewerFn", () => ({ signedIn: world.signedIn, member: world.signedIn, admin: false }));
   server.handle("rosterFn", () => ({ members: [], leads: {} }));
+  server.handle("directoryPreviewFn", () => ({ members: [] }));
 });
 afterEach(closeApp);
 
@@ -43,6 +45,16 @@ describe("/directory", () => {
     expect(visitorPage()).toBeNull();
     expect(document.title).toBe("Members — The Women’s Collective");
     expect(server.count("rosterFn")).toBe(0);
+    expect(server.count("directoryPreviewFn")).toBe(0);
+  });
+
+  it("shows a visitor the members who said yes, read in the browser after the page", async () => {
+    server.handle("directoryPreviewFn", () => ({ members: [{ name: "Ada Example" }, { name: "Bea Imagined" }] }));
+    await openApp("/directory");
+    expect(visitorPage()).toBeTruthy();
+    expect(await screen.findByText("Ada Example")).toBeTruthy();
+    expect(screen.getByText("Bea Imagined")).toBeTruthy();
+    expect(server.count("directoryPreviewFn")).toBe(1);
   });
 
   it("is where /members leads, for a visitor too", async () => {

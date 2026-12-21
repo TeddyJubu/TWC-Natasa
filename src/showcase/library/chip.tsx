@@ -25,7 +25,7 @@ function LiveDemo() {
 
 const entry: Entry = {
   id: "chip", name: "Chip, Flag, Count, Stat", group: "Display", source: "src/ui/chip.tsx",
-  use: "A row’s state (Chip), a fact about a thing (Chip look=\"tag\"), what kind of thing it is (Flag), how many wait (Count), one big figure (Stat).",
+  use: "A row’s state (Chip), a fact about a thing (Chip look=\"tag\"), what kind of thing it is (Flag; look=\"solid\" for the one that must not be missed, Admin), how many wait (Count), one big figure (Stat).",
   render: () => (
     <>
       {(["app", "public"] as const).map((on) => (
@@ -37,6 +37,7 @@ const entry: Entry = {
       <Stage title="Facts and kinds" on="app">
         <State name="with an icon"><Chip look="tag" tone="outline"><Icon name="map-pin" weight="light" />Brooklyn, Queens and Manhattan</Chip></State>
         <State name="Flag"><div className="flex flex-wrap gap-2"><Flag>Ask</Flag><Flag>This week</Flag><Flag>Verified member</Flag></div></State>
+        <State name='Flag look="solid"'><div className="flex flex-wrap gap-2"><Flag look="solid">Admin</Flag></div></State>
         <State name="Count"><div className="flex items-center gap-2"><Count value={3} /><Count value={12} tone="pending" /><Count value={120} /><Count value={3} size="sm" /><Count value={0} /></div></State>
         <State name="Stat"><Stat value={142} label="members" /></State>
         <State name="Stat, not known yet"><Stat value={null} label="members" /></State>

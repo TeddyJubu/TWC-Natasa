@@ -30,6 +30,7 @@ beforeEach(() => {
   run("insert into user_roles (user_id, role) values (?, 'admin')", ADMIN);
   run("update profiles set full_name = 'Ada Admin' where id = ?", ADMIN);
   run("update profiles set full_name = 'Rosa Member', status = 'approved', tier = 'business', tier_source = 'payment', neighborhood = 'Greenpoint', directory_visible = 1, avatar_path = id || '/avatar-1.png', bio = 'I bake.' where id = ?", ROSA);
+  run("update profiles set founding = 0 where id = ?", ROSA); // the badge of 2026 (0085) would follow today's date
   run("update profiles set full_name = 'Pia Pending', neighborhood = null where id = ?", PIA);
   run("update profiles set full_name = 'Zoe Former', status = 'declined', neighborhood = 'Astoria' where id = ?", ZOE);
   application("a-rosa", ROSA, "Rosa Member", "Greenpoint", { plan: "business", role: "Baker", business: "Crumb", story: "I bake at night." }, "approved");

@@ -616,7 +616,7 @@ unlisted, deleted or with no `email`, she is off every chart, card and strip, an
 taken; nothing in the file needs editing when she leaves. While `SITE_PIN` is on, an entry with no `email` at all shows
 too (owner, 2026-12-19), unless an account in the same name is not approved and listed: add the `email` once she has an
 account, so the entry follows it, and take the entry out if she asks to be removed. The email itself never leaves the server. Her `line` shows on
-her card, and on `/directory` signed in her `line`, `industry` and `founder` too, for an entry with her `email`, and a member whose tier reads the directory also gets a "View profile" link there; signed out, `/directory` shows this same list as a visitor may see it (below). It is
+her card, and on `/directory` signed in her `line`, `industry` and `founder` too, for an entry with her `email`, and a member whose tier reads the directory also gets a "View profile" link there; signed out, `/directory` shows only up to six members who said yes (their own "Show my name and photo to visitors" switch on `/account`, or the founder and leads in `consent` below, by name), drawn at random on every visit, never this list. It is
 member data, so it is **never committed** (this repository is public) and never under `public/` or `src/`: on the
 VPS it lives beside the database, and its photos are served only by `/media/roster/<file>`, typed by their bytes
 with `nosniff` as uploads are (a file that is no PNG, JPEG or WebP is a 404). Approved
@@ -1351,8 +1351,9 @@ counts, so signing up with a listed address grants nothing until that inbox conf
 3. Admin pages then ask her to turn on two-step sign-in (Account settings) and sign in again with the emailed code.
 
 An admin signing in lands on `/admin`. Her `/account` is My profile, the same page every member has: with her own tier if
-she is a member, or only her details and the admin's cards if the account has no membership, plus a way to the admin
-pages and Eve. Taking an address off
+she is a member, or only her details and the admin's cards if the account has no membership (a banner at the top then
+says so: "You’re signed in as the club admin", no membership, member card, number or directory listing), plus a way to
+the admin pages and Eve; every signed-in page wears a solid "Admin" flag for her. Taking an address off
 the list doesn't take the role away. To remove an admin, first take her address off `ADMIN_EMAILS` and restart (the
 running app keeps the list it started with, and would give the role back at her next sign-in), then delete the role:
 `sqlite3 /var/lib/twc-natasa/data/twc.db "delete from user_roles where role = 'admin' and user_id = (select id from \"user\" where lower(email) = 'her@example.com');"`

@@ -4,6 +4,7 @@
 // still goes as it is. Email-safe: tables and inline styles, system fonts after the canvas's, at most 600px, a dark
 // mode for the clients that honour one, no remote image (the logo is an inline attachment, email-logo.ts), no script,
 // no tracking. A member's portrait never goes in a mail: a notice about a person gets her initials, drawn in HTML.
+import { conFullName } from "@/features/directory/constellations";
 import { CONSTELLATION_COLOURS, type Constellation } from "@/features/mail/senders";
 import { DEFAULTS, KINDS, groupOf, isRequired, type Kind } from "@/features/notifications/catalogue";
 import { BUTTON_MAX, FACT, URL_RE, buttonOf, labelled, readText, trimUrl, type Block } from "@/features/notifications/email-text";
@@ -14,7 +15,8 @@ import { emailLogo } from "./email-logo";
  * What the layout knows of a mail besides its words, kept with it in the outbox (migration 0072): its kind (the badge
  * naming its group, and the footer's reason for a mail that always goes), the person it is about (her initials), the
  * label of its button when its main link is a bare address (the account mails), the constellation a notice is about
- * (its colour as the mail's ground), and a reply from admin Mail (a letter: no heading, badge or button).
+ * (its colour as the banner, the group's whole name in place of the logo, a black ground behind the sheet; which kinds
+ * carry one is `email-constellation.ts`), and a reply from admin Mail (a letter: no heading, badge or button).
  */
 export type Look = { kind?: Kind; person?: string; button?: string; constellation?: Constellation; reply?: true };
 
@@ -48,6 +50,13 @@ export function readLook(value: unknown): Look | undefined {
 
 // The canvas as an email can carry it (DESIGN.md): the Programme ground, white sheets, ink, muted, cobalt links, lime.
 const C = { ground: "#f1f4f8", paper: "#ffffff", ink: "#151414", muted: "#525a66", cobalt: "#1f2bd8", lime: "#d5f57b", rule: "#d9dee6" };
+/**
+ * The colours of a constellation mail's banner and the black around it, for the contrast test to read: the banner's
+ * words are ink on the constellation's own colour (white fails AA on every one of the five), the ground behind the sheet
+ * is the canvas's ink, and the footer on it is the Programme ground's pale (the muted grey is only for the pale ground).
+ * In a client's dark mode the ground goes to `DARK_GROUND` and the footer to `DARK_MUTED`; the banner is never recoloured.
+ */
+export const BANNER = { words: C.ink, ground: C.ink, footer: C.ground, darkGround: "#0e0d0d", darkMuted: "#aab2bf" } as const;
 const SERIF = "'Instrument Serif', Georgia, 'Times New Roman', Times, serif";
 const SANS = "Archivo, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
 const MONO = "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
@@ -79,6 +88,13 @@ export const parseText = (text: string) => readText(text, appUrl());
 const initials = (name: string) =>
   name.split(/\s+/).map((w) => w.match(/\p{L}/u)?.[0] ?? "").filter(Boolean).slice(0, 2).join("").toUpperCase();
 
+/** Whether a mail's header is the logo image (every mail but a constellation's, whose banner is its name in words): the one mail that sends the inline attachment. */
+export const wearsLogo = (look?: Look): boolean => !look?.constellation;
+
+/** A constellation mail's banner: the group's whole name, in capitals, in ink on the constellation's own colour. */
+const constellationBanner = (con: Constellation) =>
+  `<tr><td class="pad banner" bgcolor="${CONSTELLATION_COLOURS[con]}" style="background:${CONSTELLATION_COLOURS[con]};border-radius:28px 28px 0 0;padding:30px 36px 26px;font-family:${SANS};font-size:17px;line-height:1.35;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:${BANNER.words}">${esc(conFullName(con))}</td></tr>`;
+
 /** The ink pill: 44px tall (13 + 18 + 13), its own link, a table cell so Outlook draws it too. */
 const button = (url: string, label: string) =>
   `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px"><tr><td class="btn" bgcolor="${C.ink}" style="background:${C.ink};border-radius:999px;mso-padding-alt:13px 26px"><a href="${esc(url)}" class="btn-a" style="display:inline-block;padding:13px 26px;font-family:${SANS};font-size:16px;line-height:18px;font-weight:600;color:${C.paper};text-decoration:none;border-radius:999px">${esc(label)}</a></td></tr></table>`;
@@ -86,7 +102,7 @@ const button = (url: string, label: string) =>
 const P = `margin:0 0 16px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}`;
 /** A paragraph that is one standalone link: its link's 12px padding stands in for the paragraph's margin below it. */
 const PL = `margin:0 0 4px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}`;
-/** Footer text: muted on the plain ground, ink on a constellation's colour (where muted fails contrast). */
+/** Footer text: muted on the plain ground, pale on a constellation mail's black ground (where muted fails contrast). */
 const F = (color: string) => `margin:0 0 8px;font-family:${SANS};font-size:13px;line-height:1.55;color:${color}`;
 /** A footer link's paragraph: its link's padding keeps it apart from the next, so the paragraphs touch. */
 const FL = (color: string) => `margin:0;font-family:${SANS};font-size:13px;line-height:1.55;color:${color}`;
@@ -159,9 +175,9 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
     : `<h1 class="ink" style="margin:0 0 20px;font-family:${SERIF};font-size:34px;line-height:1.12;font-weight:400;color:${C.ink}">${esc(mail.subject)}</h1>`;
   const why = kind && group && isRequired(kind) ? DEFAULTS[group].required?.reason : undefined;
   const contact = mail.contact || contactAddress();
-  // A notice about a constellation wears its colour as the ground behind the white sheet (the constellation's own token).
-  const ground = look.constellation ? CONSTELLATION_COLOURS[look.constellation] : C.ground;
-  const footInk = look.constellation ? C.ink : C.muted;
+  // A notice about a constellation wears its colour as the banner and sits on black; any other, the club's black banner on the Programme ground.
+  const ground = look.constellation ? BANNER.ground : C.ground;
+  const footInk = look.constellation ? BANNER.footer : C.muted;
   const foot = [
     ...footer.map((f) => `<p class="muted" style="${FL(footInk)}">${link(f.url, esc(f.label), `color:${footInk};${TAP}`)}</p>`),
     why ? `<p class="muted" style="${F(footInk)}">${esc(why)}</p>` : "",
@@ -171,6 +187,8 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
   const pre = preheader(blocks);
   const mark = emailLogo(mail.sender);
   const logo = options.logoSrc ?? `cid:${mark.cid}`;
+  const head = look.constellation ? constellationBanner(look.constellation)
+    : `<tr><td class="pad" bgcolor="${C.ink}" style="background:${C.ink};border-radius:28px 28px 0 0;padding:26px 36px 22px"><img src="${esc(logo)}" width="${mark.width}" height="${mark.height}" alt="${esc(mark.alt)}" style="display:block;border:0;outline:none;text-decoration:none;width:${mark.width}px;height:${mark.height}px;color:${C.paper};font-family:${SANS};font-size:16px;font-weight:700"></td></tr>`;
 
   return `<!doctype html>
 <html lang="en">
@@ -188,13 +206,14 @@ body { margin: 0; padding: 0; -webkit-text-size-adjust: 100%; }
   .pad { padding-left: 20px !important; padding-right: 20px !important; }
   .outer { padding: 12px 8px !important; }
   h1 { font-size: 28px !important; }
+  .banner { font-size: 15px !important; }
 }
 @media (prefers-color-scheme: dark) {
-  .bg { background: #0e0d0d !important; }
+  .bg { background: ${BANNER.darkGround} !important; }
   .card { background: #1d1c1c !important; }
   .ink, .ink li, .flag { color: #f1f4f8 !important; }
   .flag { border-color: #f1f4f8 !important; }
-  .muted, .muted a { color: #aab2bf !important; }
+  .muted, .muted a { color: ${BANNER.darkMuted} !important; }
   a.lnk { color: #a9b0ff !important; }
   .btn { background: #f1f4f8 !important; }
   .btn-a { color: #151414 !important; }
@@ -207,7 +226,7 @@ body { margin: 0; padding: 0; -webkit-text-size-adjust: 100%; }
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bg" bgcolor="${ground}" style="background:${ground}">
 <tr><td align="center" class="outer" style="padding:28px 12px">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
-<tr><td class="pad" bgcolor="${C.ink}" style="background:${C.ink};border-radius:28px 28px 0 0;padding:26px 36px 22px"><img src="${esc(logo)}" width="${mark.width}" height="${mark.height}" alt="${esc(mark.alt)}" style="display:block;border:0;outline:none;text-decoration:none;width:${mark.width}px;height:${mark.height}px;color:${C.paper};font-family:${SANS};font-size:16px;font-weight:700"></td></tr>
+${head}
 <tr><td class="card pad" bgcolor="${C.paper}" style="background:${C.paper};border-radius:0 0 28px 28px;padding:32px 36px 20px">
 ${badge}${heading}${body}
 </td></tr>

@@ -11,6 +11,8 @@ export const CONSTELLATIONS: { id: ConId; name: string; status: string; live: bo
 /** The constellation a roster entry's short code names ("NB" → nb). */
 export const conOfShort = (short: (typeof CANVAS)[number]["short"]): ConId => ID[short];
 export const conName = (id: ConId) => CONSTELLATIONS.find((c) => c.id === id)!.name;
+/** The group's whole name as the home page's band and the footer write it ("North Brooklyn Women Collective", "Western Queens Women’s Collective"); the email banner's words. */
+export const conFullName = (id: ConId) => CANVAS.find((c) => ID[c.short] === id)!.full;
 /** The constellation a full name names ("Western Queens" → wq), or undefined for any other. */
 export const conOfName = (name: string): ConId | undefined => CONSTELLATIONS.find((c) => c.name === name)?.id;
 

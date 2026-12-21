@@ -636,6 +636,8 @@ describe("the built server behind the preview PIN", () => {
     expect((await request(server, "/calendar.ics")).status).toBe(401); // the public feed is the preview's, like its pages (A-33)
     expect((await request(server, "/media/avatars/nobody/avatar.jpg")).status).toBe(401);
     expect((await request(server, "/_serverFn/not-an-open-function", { headers: SERVER_FN })).status).toBe(401);
+    // The visitors' directory's six members (2026-12-21) are asked for by a function the PIN keeps shut, as it keeps the page.
+    expect((await request(server, "/_serverFn/open-directoryPreviewFn", { headers: SERVER_FN })).status).toBe(401);
     const refused = await post(server, "/api/feed", SAME_ORIGIN);
     expect(refused.status).toBe(401);
     expect(await refused.text()).toBe("PIN_REQUIRED");

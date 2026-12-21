@@ -2,12 +2,13 @@
 // Cloudflare Email Sending API. Without CF_EMAIL_ACCOUNT_ID / CF_EMAIL_API_TOKEN nothing is sent: in development
 // the email (and its link) is printed to the server console instead; in production it is simply not-configured.
 // Each mail goes as its plain text, as written, and as the same words in the club's HTML layout (email-layout.ts),
-// with the logo as an inline attachment (email-logo.ts): the club's, or a constellation address's own (TWCN-27).
+// with the logo as an inline attachment (email-logo.ts): the club's, or a constellation address's own (TWCN-27). A mail
+// about one constellation has its name in words for a banner instead (email-layout.ts), so carries no logo.
 
 import { firstAddress } from "@/features/mail/club";
 import { senderName } from "@/features/mail/senders";
 import { appUrl } from "./config";
-import { emailHtml, type Look } from "./email-layout";
+import { emailHtml, wearsLogo, type Look } from "./email-layout";
 import { emailLogo } from "./email-logo";
 
 /**
@@ -91,6 +92,8 @@ export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, 
   } catch {
     html = undefined;
   }
+  // The header logo rides inline when the layout drew it, beside admin Mail's own attachments.
+  const files = [...(html && wearsLogo(look) ? [logoAttachment(from?.address)] : []), ...(attachments ?? []).map((a) => ({ ...a, disposition: "attachment" }))];
   const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
   try {
     const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/send`, {
@@ -99,7 +102,7 @@ export async function sendEmail({ to, moreTo, cc, subject, text, headers, look, 
       body: JSON.stringify({
         from: { address: sender.address, ...(sender.name ? { name: sender.name } : {}) }, to: [to, ...(moreTo ?? [])], ...(cc?.length ? { cc } : {}), subject, text, ...(html ? { html } : {}),
         ...(headers && Object.keys(headers).length ? { headers } : {}),
-        ...(html || attachments?.length ? { attachments: [...(html ? [logoAttachment(from?.address)] : []), ...(attachments ?? []).map((a) => ({ ...a, disposition: "attachment" }))] } : {}),
+        ...(files.length ? { attachments: files } : {}),
       }),
       signal,
     });

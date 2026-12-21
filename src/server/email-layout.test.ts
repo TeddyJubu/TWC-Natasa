@@ -5,9 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KINDS, bellOnly, isRequired, type Kind } from "@/features/notifications/catalogue";
 import { DECLINE_SUBJECT, declineText } from "@/features/admin/decline-email";
 import { emailSamples } from "@/test/email-samples";
+import { CONSTELLATIONS as CANVAS } from "@/app/canvas/constellations";
+import { CONSTELLATION_COLOURS, type Constellation } from "@/features/mail/senders";
+import { contrast } from "@/test/contrast";
 import { openDb } from "./db";
 import { sendEmail, type Email } from "./email";
-import { BUTTON_MAX, emailHtml, parseText, readLook } from "./email-layout";
+import { BANNER, BUTTON_MAX, emailHtml, parseText, readLook, wearsLogo } from "./email-layout";
 import { EMAIL_LOGO_PNG_BASE64 } from "./email-logo";
 import { enqueueEmail, runOutbox } from "./outbox";
 
@@ -59,9 +62,11 @@ describe("every email in the layout", () => {
   it("fetches nothing and runs nothing: its one image is the inline logo, no script, no remote style or font", () => {
     for (const { name, mail } of emailSamples()) {
       const html = emailHtml(mail);
-      expect([...html.matchAll(/\bsrc="([^"]+)"/g)].map((m) => m[1]), name).toEqual(["cid:twc-logo"]);
+      // A constellation's banner is its name in words, so it has no image at all; every other mail has the one logo.
+      const banner = !!mail.look?.constellation;
+      expect([...html.matchAll(/\bsrc="([^"]+)"/g)].map((m) => m[1]), name).toEqual(banner ? [] : ["cid:twc-logo"]);
       expect(html, name).not.toMatch(/<script|<link|@import|url\(|<iframe|<form/i);
-      expect(html, name).toMatch(/alt="The Women’s Collective"/);
+      if (!banner) expect(html, name).toMatch(/alt="The Women’s Collective"/);
     }
   });
 
@@ -207,18 +212,63 @@ describe("every email in the layout", () => {
     expect(parseText("Hi,\n\nTo stop emails like this (Replies), turn them off in one click: https://club.test/unsubscribe#t=x").footer).toHaveLength(1);
   });
 
-  it("grounds a constellation notice in its own colour, with ink footer text, and leaves the others on the Programme ground", () => {
+  it("heads a mail about one constellation with its colour and its whole name, on black; every other mail keeps the club's black banner on the pale ground", () => {
     const { mail } = emailSamples().find((s) => s.name === "admin.application")!;
-    const colours = { nb: "#63d873", wq: "#a685e2", sb: "#4fa6de", uptown: "#f8de6e", downtown: "#ec4a43" } as const;
-    for (const [constellation, colour] of Object.entries(colours)) {
-      const html = emailHtml({ ...mail, look: { kind: "admin.application", constellation: constellation as keyof typeof colours } });
-      expect(html).toContain(`<body class="bg" style="margin:0;padding:0;background:${colour}">`);
-      expect(html).toContain(`bgcolor="${colour}" style="background:${colour}"`);
-      expect(html).toMatch(/class="muted" style="[^"]*color:#151414[^"]*">This email was sent to/);
+    const names = { nb: "North Brooklyn Women Collective", wq: "Western Queens Women’s Collective", sb: "Brownstone Brooklyn Women’s Collective", uptown: "Uptown Manhattan Women’s Collective", downtown: "Downtown Manhattan Women’s Collective" } as const;
+    // The colours are the ones the code already has (twc-lexicon.css's `[data-con]`), not new ones.
+    expect(CONSTELLATION_COLOURS).toEqual({ nb: "#63d873", wq: "#a685e2", sb: "#4fa6de", uptown: "#f8de6e", downtown: "#ec4a43" });
+    for (const [constellation, colour] of Object.entries(CONSTELLATION_COLOURS) as [Constellation, string][]) {
+      const html = emailHtml({ ...mail, look: { kind: "admin.application", constellation } });
+      // The banner: the constellation's colour, its name as the home page writes it (here spelled out), in ink, no logo.
+      expect(html).toContain(`<td class="pad banner" bgcolor="${colour}" style="background:${colour};border-radius:28px 28px 0 0;`);
+      expect(html).toMatch(new RegExp(`class="pad banner"[^>]*text-transform:uppercase;color:${BANNER.words}">${names[constellation]}</td>`));
+      expect(html).not.toContain("<img");
+      // Behind the whole mail: black, where the constellation's colour was; the sheet stays white.
+      expect(html).toContain(`<body class="bg" style="margin:0;padding:0;background:${BANNER.ground}">`);
+      expect(html).toContain(`bgcolor="${BANNER.ground}" style="background:${BANNER.ground}"`);
+      expect(html).toContain('bgcolor="#ffffff"');
+      expect(html).not.toContain("background:#f1f4f8");
+      expect(html).toMatch(new RegExp(`class="muted" style="[^"]*color:${BANNER.footer}[^"]*">This email was sent to`));
     }
     const plain = emailHtml({ ...mail, look: { kind: "admin.application" } });
     expect(plain).toContain("background:#f1f4f8");
+    expect(plain).toContain('<td class="pad" bgcolor="#151414" style="background:#151414;border-radius:28px 28px 0 0;');
+    expect(plain).toContain('<img src="cid:twc-logo"');
+    expect(plain).not.toContain('class="pad banner"');
     expect(plain).toMatch(/class="muted" style="[^"]*color:#525a66[^"]*">This email was sent to/);
+  });
+
+  it("writes each banner's name as the canvas has it, and wears no logo and attaches none", () => {
+    for (const c of CANVAS) {
+      const con = ({ NB: "nb", WQ: "wq", SB: "sb", UP: "uptown", DT: "downtown" } as const)[c.short];
+      expect(emailHtml({ to: "a@x.test", subject: "S", text: "T", look: { constellation: con } }), c.short).toContain(`>${c.full.replace(/’/g, "’")}</td>`);
+      expect(wearsLogo({ constellation: con })).toBe(false);
+    }
+    expect(wearsLogo({ kind: "admin.application" })).toBe(true);
+    expect(wearsLogo(undefined)).toBe(true);
+  });
+
+  it("keeps the banner's words, the footer and the dark-mode pairs at WCAG AA, and never sets white on a constellation's colour", () => {
+    const AA = 4.5;
+    for (const [con, colour] of Object.entries(CONSTELLATION_COLOURS)) {
+      // The banner: ink on the colour, in light and in dark (the banner is never recoloured in a client's dark mode).
+      expect(contrast(BANNER.words, colour), `banner words on ${con}`).toBeGreaterThanOrEqual(AA);
+      // The reason it is ink: white doesn't pass on any of the five.
+      expect(contrast("#ffffff", colour), `white on ${con}`).toBeLessThan(AA);
+    }
+    // Behind the sheet: the footer's pale on black, and the dark-mode grey on the dark ground.
+    expect(contrast(BANNER.footer, BANNER.ground)).toBeGreaterThanOrEqual(AA);
+    expect(contrast(BANNER.darkMuted, BANNER.darkGround)).toBeGreaterThanOrEqual(AA);
+    // And what the HTML says is what was checked: the banner's own colours are the pair tested above.
+    for (const [con, colour] of Object.entries(CONSTELLATION_COLOURS)) {
+      const html = emailHtml({ to: "a@x.test", subject: "S", text: "T", look: { constellation: con as Constellation } });
+      const [, bg, ink] = /class="pad banner" bgcolor="(#[0-9a-f]{6})" style="background:#[0-9a-f]{6};[^"]*color:(#[0-9a-f]{6})"/.exec(html)!;
+      expect(bg).toBe(colour);
+      expect(contrast(ink!, bg!), con).toBeGreaterThanOrEqual(AA);
+      // Dark mode recolours the ground, the sheet and the text, never the banner.
+      expect(html).toContain(`.bg { background: ${BANNER.darkGround} !important; }`);
+      expect(html).not.toMatch(/\.banner\s*\{[^}]*background/);
+    }
   });
 });
 

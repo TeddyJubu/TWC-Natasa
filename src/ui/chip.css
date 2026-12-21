@@ -15,6 +15,8 @@
 
 /* Flag (canvas .twc-flag): a dashed mono label */
 .twc-flag { display: inline-block; padding: 3px 7px; border: 1px dashed var(--color-sb-muted); border-radius: var(--twc-radius-flag); color: var(--color-sb-muted); font: 500 10px/1.4 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; }
+/* Solid: paper on ink, the pair every ink chip and pill already clears AA with (contrast.test.tsx) */
+.twc-flag--solid { border: 1px solid var(--color-sb-ink); background: var(--color-sb-ink); color: var(--color-sb-paper); font-weight: 600; }
 
 /* Count: it lands when the first one arrives, and its number rolls when more do */
 .ui-count { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; min-width: 24px; height: 20px; padding: 0 6px; overflow: hidden; border-radius: var(--ui-radius-control); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 600 12px/20px var(--font-sans); font-variant-numeric: tabular-nums; animation: ui-mark-in var(--ui-dur) var(--ui-spring); }
@@ -36,5 +38,5 @@
   .ui-count { animation: none; }
   .ui-changing[data-roll] { animation-name: ui-arrive; }
 }
-@media (forced-colors: active) { .twc-chip, .ui-count { border: 1px solid; } }
+@media (forced-colors: active) { .twc-chip, .ui-count, .twc-flag--solid { border: 1px solid; } }
 }

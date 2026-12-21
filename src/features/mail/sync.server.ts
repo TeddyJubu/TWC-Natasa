@@ -76,7 +76,7 @@ function markError(db: DB, error: NonNullable<GmailStateRow["sync_error"]>): voi
       notifyAdmins(db, {
         kind: "admin.system",
         subject: "Admin Mail: Gmail is disconnected",
-        text: "The site can no longer read the club’s mail in Gmail (the connection was removed, or the Google password changed). Nataša can connect it again on /admin → Inbox → Mail.",
+        text: "The site can no longer read the club’s mail in Gmail (the connection was removed, or the Google password changed). Any admin can connect it again on /admin → Inbox → Mail.",
       });
     }
   });

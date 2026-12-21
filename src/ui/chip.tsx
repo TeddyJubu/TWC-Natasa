@@ -18,8 +18,13 @@ export function Chip({ tone = "muted", look = "status", className, children, ...
   return <span {...rest} className={cn("twc-chip", look === "status" && "twc-chip--caps", TONE[tone], className)}><Changing>{children}</Changing></span>;
 }
 
-/** What kind of thing this is, in dashed mono ("Ask", "This week", "Verified member"). */
-export const Flag = ({ className, ...rest }: React.ComponentProps<"span">) => <span {...rest} className={cn("twc-flag", className)} />;
+/**
+ * What kind of thing this is, in dashed mono ("Ask", "This week", "Verified member"). `look="solid"` fills it with ink for the
+ * one kind that must not be missed or mistaken for a plan: "Admin", on an account that runs the club.
+ */
+export const Flag = ({ className, look = "dashed", ...rest }: { look?: "dashed" | "solid" } & React.ComponentProps<"span">) => (
+  <span {...rest} className={cn("twc-flag", look === "solid" && "twc-flag--solid", className)} />
+);
 
 /** How many wait or are new; nothing at 0, "99+" past 99. Decorative: say the number in words beside it. */
 export function Count({ value, tone = "ok", size = "md", className }: { value: number; tone?: "ok" | "pending"; size?: "sm" | "md"; className?: string }) {

@@ -17,7 +17,7 @@ import { PointPanel, type Given } from "@/features/account/PointPanel";
 import { WeekStrip } from "@/features/account/WeekStrip";
 import { POINT_ORDER, coverOf, firstOpenPoint, progressOf, type CoverPart, type PointProgress } from "@/features/account/star-points";
 import { AccountSettings, AdminProofNotice } from "@/features/account/AccountSettings";
-import { AdminSection, MembershipBilling } from "@/features/account/AdminSections";
+import { AdminBanner, AdminSection, MembershipBilling } from "@/features/account/AdminSections";
 import { useAdminBilling } from "@/features/billing/queries";
 import { useSettledHash } from "@/features/account/settled-hash";
 import { AirShell } from "@/features/account/AirShell";
@@ -262,8 +262,14 @@ function ProfileEditorPage({ userId, email, profile, avatar, logoUrl, coverUrl, 
     // Eve's button floats at an admin's corner from lg: the page keeps clear of it, as the admin pages' column does.
     <main id="main" tabIndex={-1} className={cn("air-sec me outline-none", admin && "air-eve-clear")}>
       {children}
-      {/* A member who runs the club reads it under This week, with what else waits on her today. */}
-      {adminOnly && (secondFactor === "set-up" || secondFactor === "sign-in-again") && <AdminProofNotice state={secondFactor} className="max-w-3xl" />}
+      {/* An account that runs the club and has no membership says so first, in plain words, so it is never read as a member's
+          page (owner's ask); a member who runs the club reads why the admin pages wait under This week, with what else waits on her today. */}
+      {adminOnly && (
+        <div className="grid max-w-3xl gap-3">
+          <AdminBanner />
+          {(secondFactor === "set-up" || secondFactor === "sign-in-again") && <AdminProofNotice state={secondFactor} />}
+        </div>
+      )}
       <PhotoQuestion userId={userId} path={waitingPhoto} />
       {approved && welcome && <YoureIn userId={userId} />}
       <AccountHeader userId={userId} profile={profile} avatar={avatar} applied={applied} appliedAt={appliedAt} adminOnly={adminOnly} editor={editor} hoodList={hoodList}>
