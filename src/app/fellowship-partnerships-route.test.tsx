@@ -56,16 +56,12 @@ it("/fellowship names the club's boroughs", () => {
   expect(main().textContent).toMatch(/Brooklyn, Queens and Manhattan/);
 });
 
-describe.each([
-  ["/fellowship", Fellowship, "members-gathering", [800, 1080], 1600, "540px"],
-] as const)("%s arch photo", (_path, route, name, widths, original, sizes) => {
-  it("is the high-priority hero, with downscales and the drawn width as sizes", () => {
-    show(route);
+describe("/fellowship arch photo", () => {
+  it("is the club's own coffee photo, the high-priority hero, with its drawn width as sizes", () => {
+    show(Fellowship);
     const img = main().querySelector("img[fetchpriority=high]")!;
-    const srcset = img.getAttribute("srcset")!;
-    for (const w of widths) expect(srcset).toMatch(new RegExp(`${name}-${w}\\.webp ${w}w`));
-    expect(srcset).toMatch(new RegExp(`${name}\\.webp ${original}w$`));
-    expect(img.getAttribute("sizes")).toBe(sizes);
+    expect(img.getAttribute("src")).toMatch(/tile-coffee-group/);
+    expect(img.getAttribute("sizes")).toBe("540px");
   });
 });
 
