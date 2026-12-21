@@ -307,7 +307,13 @@ describe("/auth", () => {
     // Its ten star-map symbols are decorative images (empty alt), the only images it may hold.
     const dictionary = main.lastElementChild!;
     expect(dictionary.querySelector("a, button")).toBeNull();
-    expect([...dictionary.querySelectorAll("img")].every((img) => img.getAttribute("alt") === "")).toBe(true);
+    const words = [...dictionary.querySelectorAll(".twc-dict__list--words > div")];
+    expect(words).toHaveLength(10);
+    for (const row of words) {
+      expect(row.querySelectorAll("img.twc-dict__symbol")).toHaveLength(1);
+      expect(row.querySelector("img")!.getAttribute("alt")).toBe("");
+    }
+    expect(dictionary.querySelectorAll("img")).toHaveLength(10);
     expect(screen.getAllByRole("main").map((m) => m.id)).toEqual(["main"]);
     expect(screen.getByRole("banner")).toBeTruthy();
     expect(screen.getByRole("contentinfo")).toBeTruthy();
