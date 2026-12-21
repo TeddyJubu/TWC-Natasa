@@ -37,8 +37,8 @@ function sinceWhen(iso: string | null, now = new Date()) {
 /**
  * Each part is dropped when it is missing. Before approval one flag says where her application stands instead of her tier,
  * with a line under her name; `applied` (an application on file) tells a pending account waiting on a review from one that
- * hasn't applied yet. `adminOnly`, an admin with no membership, is flagged Admin and told what that means: never an
- * application's standing. A declined account has no `editor`: nothing here to fill in for a directory she isn't in.
+ * hasn't applied yet. `adminOnly`, an admin with no membership, is flagged Admin, in the solid flag so it isn't read as a
+ * plan, and never given an application's standing: what that means is the banner over the page (`AdminBanner`). A declined account has no `editor`: nothing here to fill in for a directory she isn't in.
  * `children` stand beside the column, in the same section.
  */
 export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adminOnly = false, editor, hoodList = [], children }: {
@@ -62,9 +62,7 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
   const sky = con && CONSTELLATIONS.find((c) => c.name === conName(con))?.star;
   const work = [profile.role_title.trim(), profile.business.trim()].filter(Boolean).join(" · ");
   const place = hood && [[hood, con && conName(con)].filter(Boolean).join(", "), sky].filter(Boolean).join(" · ");
-  const waiting = adminOnly
-    ? "This account runs the club as an admin. It has no membership, so it isn’t in the directory and has no member card or number."
-    : declined
+  const waiting = declined
     ? "We weren’t able to offer you a membership, so your card stays private."
     : applied
       ? "Polish your card while you wait. It stays private until you’re welcomed in, and only appears when you turn on the directory."
@@ -80,7 +78,7 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
             label={`${avatar ? "Replace" : "Upload"} a portrait (JPG, PNG or WebP, up to 5 MB)`} onFiles={([file]) => upload.mutate(file!)}
           />
           <div className="me-id__standing">
-            <p className="me-id__flags">{flags.map((f) => <Flag key={f}>{f}</Flag>)}</p>
+            <p className="me-id__flags">{flags.map((f) => <Flag key={f} look={adminOnly ? "solid" : "dashed"}>{f}</Flag>)}</p>
             {standing && <p className="me-mono">{standing}</p>}
             {/* An admin may have added it for her (/admin/photos), so taking it off is hers too. */}
             {avatar && (
@@ -95,9 +93,9 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
         <h1 id="account-name"><NameLine name={profile.full_name || "Welcome, neighbor"} /></h1>
         {work && <p className="me-id__work">{work}</p>}
         {place && <p className="me-id__place">{place}</p>}
-        {!approved && (
+        {!approved && !adminOnly && (
           <p className="me-id__waiting">
-            {waiting}{declined && !adminOnly && <> <TextLink look="tool" to="/contact">Have a question? Contact us</TextLink></>}
+            {waiting}{declined && <> <TextLink look="tool" to="/contact">Have a question? Contact us</TextLink></>}
           </p>
         )}
         {/* The step that opens everything on this page, at its top (UX audit ACC-01); a declined account is offered none. */}

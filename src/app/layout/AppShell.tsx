@@ -4,7 +4,7 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { LOCKUP, cn } from "@/index";
-import { Avatar, Button, Drawer, IconButton, FormAlert, Img, SideLink, SideNav, TabLink, TabLinks } from "@/ui";
+import { Avatar, Button, Drawer, Flag, IconButton, FormAlert, Img, SideLink, SideNav, TabLink, TabLinks } from "@/ui";
 import { Icon } from "./icons";
 import { useBelowLg } from "./narrow";
 import { useMailOn, useWaitingCounts } from "@/features/admin/waiting";
@@ -46,12 +46,17 @@ function WhoLinks({ who, bare }: { who: Who; bare?: boolean }) {
   );
 }
 
-/** Home, the areas, then Admin activity and Sign out; the same markup fills the sidebar and the drawer. */
+/**
+ * The solid Admin flag over Home, the areas, then Admin activity and Sign out; the same markup fills the sidebar and the
+ * drawer. These pages are only ever an admin's, and the flag says so on every one of them, as the member header's does on
+ * the pages of an account that runs the club (owner's ask: make it clear this is an admin).
+ */
 function ShellNav({ page, onSignOut, onNavigate }: { page: ShellPage; onSignOut: () => void; onNavigate?: () => void }) {
   const counts = useWaitingCounts();
   const here = areaOf(page);
   return (
     <SideNav name={onNavigate ? undefined : "admin"} className="flex flex-1 flex-col">
+      <p className="mt-3"><Flag look="solid">Admin</Flag></p>
       <nav aria-label="Main" className="mt-4">
         <ul className="flex flex-col border-t border-ink">
           <li><SideLink to="/admin" icon="house" label="Home" current={page === "/admin"} onClick={onNavigate} /></li>

@@ -1,7 +1,24 @@
 // What /account adds for an account with the admin role (owner's request, 2026-12-19: one My profile for everyone): the
 // way to the admin pages and to Eve, and, for an admin with no Membership card, the membership she still pays for.
-import { Section, TextAnchor, TextLink } from "@/ui";
+import { Notice, Section, TextAnchor, TextLink } from "@/ui";
 import { EveBarButton, EveLauncher } from "@/features/eve/EveLauncher";
+
+/**
+ * The first thing on the page of an account that runs the club and holds no membership (owner's ask, Notion: "make it clear
+ * that this is an ADMIN page and how it is different from any other member"): who she is signed in as, and what that
+ * account is not. Each claim is true of what /account draws for her (`adminOnly`, account.tsx): the flag is hers by the
+ * admin role, no membership means no member card (`MemberCard` is a member's), no number (a catalogue number is given at
+ * approval and the page shows one only to an approved member) and no place in the directory (it lists approved members who
+ * turned it on, `LISTED` in members.server.ts). A member never sees it. Its title is a paragraph, not a heading: the page's
+ * `h1` is her name, below it, and route focus lands there.
+ */
+export function AdminBanner({ className }: { className?: string }) {
+  return (
+    <Notice icon="shield-check" title="You’re signed in as the club admin" className={className}>
+      <p>This account runs the club. It has no membership, so it has no member card or number and isn’t in the directory. That’s how it differs from a member’s page.</p>
+    </Notice>
+  );
+}
 
 /**
  * "Admin", just before Account settings, only once her session has passed two-step sign-in. From lg Eve floats at the

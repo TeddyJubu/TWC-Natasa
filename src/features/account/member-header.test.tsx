@@ -459,7 +459,7 @@ describe("the plans' link and her flag follow her tier (the Claude export's navL
   it("an admin has the same six links, My profile included, and the way to /admin first in her menu", () => {
     shell({ viewer: { ...seen, admin: true, business: true }, admin: true });
     expect(links()).toEqual(["Feed", "Rooms", "Directory", "Calendar", "My profile", "Membership"]);
-    expect(trigger().getAttribute("aria-label")).toBe("Rosa Diaz, Business, account menu");
+    expect(trigger().getAttribute("aria-label")).toBe("Rosa Diaz, Business, Admin, account menu");
     const first = open()[0]!;
     expect([first.textContent, first.getAttribute("href")]).toEqual(["Admin", "/admin"]);
   });
@@ -479,5 +479,57 @@ describe("the plans' link and her flag follow her tier (the Claude export's navL
     shell({ viewer: seen });
     const frame = document.querySelector(".air")!;
     expect([...frame.children].slice(-2).map((el) => el.className)).toEqual(["twc-dict", "twc-footer"]);
+  });
+});
+
+describe("an account that runs the club says so on every page (owner's ask: make it clear this is an admin)", () => {
+  const seen = { signedIn: true, member: true, admin: false, declined: false };
+  // What her avatar wears, in order, and which of it is the solid flag.
+  const worn = () => [...document.querySelectorAll(".air-me-btn .twc-flag")].map((f) => [f.textContent, f.classList.contains("twc-flag--solid")]);
+  const links = () => [...screen.getByRole("navigation", { name: "Members" }).querySelectorAll("a")].map((a) => a.textContent);
+
+  it("an admin with no membership wears a solid Admin, on every page of the member frame", () => {
+    for (const page of ["/account", "/feed", "/directory", "/calendar", "/membership", "/account/notifications"] as const) {
+      shell({ page, viewer: { ...seen, member: false, admin: true }, admin: true, number: null });
+      expect(trigger().getAttribute("aria-label")).toBe("Rosa Diaz, Admin, account menu");
+      expect(worn()).toEqual([["Admin", true]]);
+      cleanup();
+    }
+  });
+
+  it.each(["set-up", "sign-in-again"])("so does one that has not yet passed two-step sign-in (%s), whose role is hers all the same, and no page opens for it", (secondFactor) => {
+    shell({ viewer: { ...seen, member: false, admin: false, secondFactor }, number: null });
+    expect(trigger().getAttribute("aria-label")).toBe("Rosa Diaz, Admin, account menu");
+    expect(worn()).toEqual([["Admin", true]]);
+    // What the row draws is unchanged: Rooms and Directory open only once the role is proven.
+    expect(links()).not.toContain("Directory");
+    expect(links()).not.toContain("Rooms");
+  });
+
+  it("an admin who is a member wears her tier and, beside it, the solid Admin", () => {
+    shell({ viewer: { ...seen, admin: true, business: true }, admin: true });
+    expect(worn()).toEqual([["Business", false], ["Admin", true]]);
+    cleanup();
+    // A role not yet proven is still hers.
+    shell({ viewer: { ...seen, secondFactor: "set-up" } });
+    expect(trigger().getAttribute("aria-label")).toBe("Rosa Diaz, Member, Admin, account menu");
+    expect(worn()).toEqual([["Member", false], ["Admin", true]]);
+  });
+
+  it("a member never wears it, nor does anyone while it isn't known who she is", () => {
+    shell({ viewer: seen });
+    expect(trigger().getAttribute("aria-label")).toBe("Rosa Diaz, Member, account menu");
+    expect(worn()).toEqual([["Member", false]]);
+    expect(document.querySelector(".twc-flag--solid")).toBeNull();
+    cleanup();
+    shell({ number: null });
+    expect(trigger().getAttribute("aria-label")).toBe("Rosa Diaz, account menu");
+    expect(worn()).toEqual([]);
+  });
+
+  it("is a solid flag: paper on ink, the pair the ink chips and pills already clear AA with", () => {
+    const flag = css("src/ui/chip.css");
+    expect(flag).toMatch(/\.twc-flag--solid \{ border: 1px solid var\(--color-sb-ink\); background: var\(--color-sb-ink\); color: var\(--color-sb-paper\);/);
+    expect(flag).toMatch(/@media \(forced-colors: active\) \{[^}]*\.twc-flag--solid/);
   });
 });
