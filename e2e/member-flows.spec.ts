@@ -94,12 +94,12 @@ test("a member saves a Lexicon answer for her card: it shows on her card's back 
   const owner = world.member(1);
   await go(page, "/account");
   const lexicon = page.getByRole("region", { name: "Your lexicon" });
-  // Each question opens in its own row.
-  await lexicon.getByRole("button", { name: /^(Add|Change): What do you do, in one line\?$/ }).click();
+  // Each question is typed in its own row.
   const field = lexicon.getByLabel("★ What do you do, in one line?", { exact: true });
   await field.fill(ANSWER);
   await field.locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' grid ')][1]").getByRole("checkbox", { name: /Show on my card/ }).check();
-  await lexicon.getByRole("button", { name: "Save lexicon" }).click();
+  // Leaving the row saves it (no Save button to press).
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await expect(lexicon.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
 
   await page.getByRole("button", { name: "View directory card" }).first().click();

@@ -30,6 +30,7 @@ vi.mock("@/features/portfolio/fns", () => ({ ownPortfolioFn: async () => ({ open
 vi.mock("@/features/badges/fns", () => ({ memberBadgesFn: async () => ({ "catalogue-27": ["founding"] }), setAwardedBadgeFn: async () => null, starsOfTheMonthFn: async () => [], setStarOfTheMonthFn: async () => null }));
 vi.mock("@/features/market/fns", () => ({ ownMarketFn: async () => ({ items: [], visibility: "members", limit: 6, offers: false }), marketTabFn: async () => null, saveMarketItemFn: async () => null, deleteMarketItemFn: async () => null, setMarketVisibilityFn: async () => null, removeMarketItemFn: async () => null }));
 // The Lexicon card loads on its own, outside the queue the other cards' calls share (its own test: lexicon-draft.test.ts).
+const lexiconSaves = vi.hoisted(() => [] as unknown[]);
 vi.mock("@/features/lexicon/fns", () => {
   const own = {
     answers: {}, visibility: { story: "members", business: "everyone", looking: "members", favorites: "members", fun: "members", month: "members" },
@@ -43,7 +44,7 @@ vi.mock("@/features/lexicon/fns", () => {
     back: { answers: [{ prompt: "spot", tab: "favorites", label: "Your favorite neighborhood spot", text: "Kinship Coffee", value: { kind: "name", name: "Kinship Coffee" } }] },
   };
   const page = { card, own: true, star: own.star, tabs: [], youBoth: null, neighbors: [] };
-  return { ownLexiconFn: async () => own, saveLexiconFn: async () => own, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => page, meTooFn: async () => [], setMemberTierFn: async () => null };
+  return { ownLexiconFn: async () => own, saveLexiconFn: async ({ data }: { data: unknown }) => { lexiconSaves.push(data); return own; }, lexiconDirectoryFn: async () => [], lexiconProfileFn: async () => page, meTooFn: async () => [], setMemberTierFn: async () => null };
 });
 // "Help me write it" (SYE-94): off here, as it is unless the server's AI_HELPER is on (its dialog: HelpMeWrite.test.tsx).
 const helper = vi.hoisted(() => ({ state: null as { left: number | null } | null, read: 0 }));
@@ -82,7 +83,7 @@ afterEach(() => {
 const base: Profile = {
   id: "u1", full_name: "Rosa Diaz", role_title: "Founder", business: "Diaz Bakery", neighborhood: "Astoria",
   specialty: "Food", bio: "", looking_for: "", website: "", avatar_path: null, business_logo_url: null, directory_visible: false,
-  public_profile: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "", cover_path: null,
+  public_profile: false, directory_public: false, status: "approved", catalogue_number: 27, member_since: "2026-01-05T12:00:00Z", card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "", cover_path: null,
   created_at: "", updated_at: "",
 };
 
@@ -531,11 +532,58 @@ describe("/account", () => {
     const visibility = () => screen.getByRole("region", { name: "Visibility" });
     const describedBy = (el: Element) => (el.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
 
-    it("offers only the member directory switch, and no public page or link", () => {
+    // The visitors' switch (owner's ask, 2026-12-21; `directory_public`, 0086): her own yes to her name and photo on the public /directory page.
+    const visitorsSwitch = () => screen.getByRole("switch", { name: "Show my name and photo to visitors on the public Directory page" }) as HTMLButtonElement;
+
+    it("offers the member directory switch and the visitors' switch, and no public-website switch or link", () => {
       renderAccount({ directory_visible: true, public_profile: true });
-      expect(within(visibility()).getAllByRole("switch")).toEqual([directorySwitch()]);
+      expect(within(visibility()).getAllByRole("switch")).toEqual([directorySwitch(), visitorsSwitch()]);
       expect(screen.queryByText(/public website/i)).toBeNull();
       expect(within(visibility()).queryByRole("link")).toBeNull();
+    });
+
+    it("keeps the visitors' switch off until she turns it on: not read from the directory switch or the old public one", () => {
+      renderAccount({ directory_visible: true, public_profile: true });
+      expect(visitorsSwitch().getAttribute("aria-checked")).toBe("false");
+      expect(describedBy(visitorsSwitch())).toMatch(/^Off: no one who isn’t signed in sees you\./);
+    });
+
+    it("saves the visitors' switch on its own, and says what it shows when it is on", async () => {
+      renderAccount({ directory_visible: true });
+      fireEvent.click(visitorsSwitch());
+      expect(visitorsSwitch().getAttribute("aria-checked")).toBe("true");
+      expect(describedBy(visitorsSwitch())).toBe("Anyone who isn’t signed in may see your name and photo there, with a few other members. Switch it off whenever you like.");
+      fake.results = [{ ...base, directory_visible: true, directory_public: true }];
+      fireEvent.click(save());
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveProfileFn", { directory_public: true }]));
+    });
+
+    it("is not offered until she is listed: first the directory, then visitors", async () => {
+      renderAccount({ directory_visible: false });
+      expect(visitorsSwitch().hasAttribute("disabled") || visitorsSwitch().getAttribute("aria-disabled") === "true").toBe(true);
+      expect(describedBy(visitorsSwitch())).toBe("Turn on your place in the member directory first.");
+      fireEvent.click(directorySwitch());
+      expect(visitorsSwitch().hasAttribute("disabled") || visitorsSwitch().getAttribute("aria-disabled") === "true").toBe(false);
+      fireEvent.click(visitorsSwitch());
+      fake.results = [{ ...base, directory_visible: true, directory_public: true }];
+      fireEvent.click(save());
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveProfileFn", { directory_visible: true, directory_public: true }]));
+    });
+
+    it("takes her off the visitors' page with her listing: one switch off turns the other off", async () => {
+      renderAccount({ directory_visible: true, directory_public: true });
+      expect(visitorsSwitch().getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(directorySwitch());
+      expect(visitorsSwitch().getAttribute("aria-checked")).toBe("false");
+      fake.results = [{ ...base, directory_visible: false, directory_public: false }];
+      fireEvent.click(save());
+      await waitFor(() => expect(fake.calls[0]).toEqual(["saveProfileFn", { directory_visible: false, directory_public: false }]));
+    });
+
+    it("is not offered to a pending member, who is not in the directory yet", () => {
+      renderAccount({ status: "pending", catalogue_number: null, member_since: null, directory_visible: true, directory_public: true });
+      expect(within(visibility()).getAllByRole("switch")).toEqual([directorySwitch()]);
+      expect(screen.queryByText(/visitors/i)).toBeNull();
     });
 
     it("says in one sentence who can see her card", () => {
@@ -901,20 +949,27 @@ describe("/account", () => {
       return selectOptions(document.getElementById(`lexicon-vis-${tab}`)!).map((o) => [o.dataset.value, o.textContent]);
     };
 
-    it("each point is a card under its own heading, and a question opens in its row, focused, then closes back on its button", async () => {
+    it("each point is a card under its own heading, and a question is typed in its row, with no button to open first", async () => {
       renderAccount();
       const favorites = within(await screen.findByRole("region", { name: "Favorites" }));
       expect(favorites.getByRole("heading", { level: 3, name: "Favorites" })).toBeTruthy();
       expect(favorites.getByText("Any 3 of 7 light it")).toBeTruthy();
       expect(document.getElementById("lexicon-vis-favorites")!.textContent).toBe("All members");
-      const add = favorites.getByRole("button", { name: /^Add\s*: Book on your nightstand$/ });
-      expect(add.getAttribute("aria-expanded")).toBe("false");
-      expect(document.getElementById("lexicon-book")).toBeNull();
-      fireEvent.click(add);
-      expect(add.getAttribute("aria-expanded")).toBe("true");
-      expect(document.activeElement).toBe(document.getElementById("lexicon-book"));
-      fireEvent.click(favorites.getByRole("button", { name: /^Close\s*: Book on your nightstand$/ }));
-      expect(document.activeElement).toBe(favorites.getByRole("button", { name: /^Add\s*: Book on your nightstand$/ }));
+      expect(favorites.queryByRole("button", { name: /Book on your nightstand/ })).toBeNull();
+      expect(favorites.getByLabelText(/^Book on your nightstand$/)).toBe(document.getElementById("lexicon-book"));
+    });
+
+    // Owner's request, 2026-12-21: "Type in place, avoid new forms all over again". Leaving a row saves it, alone.
+    it("saves a row by itself when she leaves it, sending only that answer, and says Saved.", async () => {
+      renderAccount();
+      await waitFor(() => expect(document.getElementById("lexicon-book")).toBeTruthy());
+      const book = document.getElementById("lexicon-book")!;
+      fireEvent.change(book, { target: { value: "Middlemarch" } });
+      expect(document.querySelector(".app-savebar:not([data-away])")).toBeTruthy();
+      fake.results = [{ profile: base, avatarUrl: undefined }, []];
+      lexiconSaves.length = 0;
+      fireEvent.blur(book, { relatedTarget: document.body });
+      await waitFor(() => expect(lexiconSaves).toEqual([{ answers: { book: { kind: "title", title: "Middlemarch" } } }]));
     });
 
     // Owner's decision, 2026-12-16: "hide Everyone". While public profiles are off it reaches the same people as All members.
@@ -938,13 +993,12 @@ describe("/account", () => {
 
   describe("Your lexicon's save bar (ACC-06, ACC-07)", () => {
     const lexicon = () => document.getElementById("lexicon")!;
-    const row = async (id: string) => { await waitFor(() => expect(document.getElementById(`lexicon-row-${id}`)).toBeTruthy()); return document.getElementById(`lexicon-row-${id}`) as HTMLButtonElement; };
-    /** A question's field, its row opened first when it is shut. */
+    /** A question's field: it stands in its row, open. */
     const field = async (id: string) => {
-      const button = await row(id);
-      if (button.getAttribute("aria-expanded") === "false") fireEvent.click(button);
+      await waitFor(() => expect(document.getElementById(`lexicon-${id}`)).toBeTruthy());
       return document.getElementById(`lexicon-${id}`) as HTMLTextAreaElement;
     };
+    const row = field;
     const lexiconBar = () => lexicon().querySelector(".app-savebar") as HTMLElement;
 
     it("floats at the window's foot while she has unsaved changes, like the profile's, and is out of sight otherwise", async () => {
@@ -984,7 +1038,7 @@ describe("/account", () => {
       const discard = screen.getByRole("button", { name: "Discard lexicon changes" });
       discard.focus();
       fireEvent.click(discard);
-      expect(document.getElementById("lexicon-book")).toBeNull();
+      expect((document.getElementById("lexicon-book") as HTMLTextAreaElement).value).toBe("");
       expect(document.activeElement).toBe(await row("currently"));
       expect((await field("currently")).value).toBe("");
     });
@@ -1142,7 +1196,7 @@ describe("/account", () => {
     it("offers Help me write it beside her business description, story and bio only while the server says it is on", async () => {
       renderAccount();
       const lexicon = document.getElementById("lexicon")!;
-      const open = async (id: string) => fireEvent.click(await waitFor(() => document.getElementById(`lexicon-row-${id}`) ?? Promise.reject(new Error(id))));
+      const open = async (id: string) => { await waitFor(() => document.getElementById(`lexicon-${id}`) ?? Promise.reject(new Error(id))); };
       await open("what_i_do");
       await waitFor(() => expect(helper.read).toBeGreaterThan(0));
       await act(async () => {});

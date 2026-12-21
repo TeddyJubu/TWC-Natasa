@@ -11,8 +11,8 @@ const TITLE: Record<NodeKind, string> = {
   wait_reply: "How long should it wait for a reply?", condition: "Ask a yes or no question",
 };
 const ABOUT: Partial<Record<NodeKind, string>> = {
-  email: "Write it like a note to a friend. You’ll see how it looks as you type.",
-  reply: "Write back to the person who wrote in. It goes as a reply in their conversation.",
+  email: "Write it like a note to a friend, from The Women’s Collective: say “we”, and sign it with the club’s name, not your own. You’ll see how it looks as you type.",
+  reply: "Write back to the person who wrote in, as The Women’s Collective (“we”, never your own name). It goes as a reply in their conversation.",
   wait: "Nothing happens until this time is over. Then the next step goes.",
   wait_reply: "It waits for them to write back. If they don’t reply in time, it stops.",
   condition: "If the answer is yes, the steps on the Yes side go next. If it’s no, the steps on the No side.",

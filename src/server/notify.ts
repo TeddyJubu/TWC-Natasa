@@ -11,6 +11,8 @@ import type { Constellation } from "@/features/mail/senders";
 import { DEFAULTS, bellOf, bellOnly, defaultEmail, groupOf, isAdminGroup, isNew, isRequired, summarizes, toGuests, type AdminKind, type EmailMode, type Group, type Kind } from "@/features/notifications/catalogue";
 import type { DB } from "./db";
 import { sendEmail, type Email, type EmailResult } from "./email";
+import { constellationFor, type ReaderSees } from "./email-constellation";
+import { may } from "./entitlements";
 import { CONFIRMATION, enqueueEmail } from "./outbox";
 import { pushChoice, pushOn, queuePush } from "./push";
 import { unsubscribeFooter, unsubscribeHeaders } from "./unsubscribe";
@@ -134,6 +136,8 @@ export type Notice = Email & {
   person?: string;
   /** The email layout's button label for a mail whose main link stands alone on its line (the welcome's sign-in). */
   button?: string;
+  /** The constellation the notice is about, offered to the layout's banner: whether this kind wears it, and for whom, is `email-constellation.ts`'s rule. */
+  constellation?: Constellation;
 };
 
 type Account = { id: string; member: boolean };
@@ -147,6 +151,12 @@ function accountOf(db: DB, notice: Pick<Notice, "to" | "userId">): Account | nul
         from "user" u left join profiles p on p.id = u.id where lower(trim(u.email)) = ? limit 2`).all(notice.to.trim().toLowerCase())) as { id: string; status: string | null; admin: number }[];
   if (rows.length !== 1) return null;
   return { id: rows[0]!.id, member: rows[0]!.status === "approved" || rows[0]!.admin === 1 };
+}
+
+/** How far the account at this address sees: all five constellations (Business, Nonprofit, an admin: `citywideDirectory`), one, or unknown without an account. */
+function seesOf(db: DB, notice: Pick<Notice, "to" | "userId">): ReaderSees {
+  const account = accountOf(db, notice);
+  return !account ? "unknown" : may(db, { id: account.id, email: notice.to }, "citywideDirectory") ? "all" : "one";
 }
 
 /** Stores one mail; false (and one log line, never the address) when the row can't be stored. */
@@ -203,8 +213,10 @@ export function reaches(db: DB, { kind, to, userId }: Pick<Notice, "kind" | "to"
  * it announces rolls back with it (a decision and its email land together).
  */
 export function notify(db: DB, notice: Notice, now?: number): boolean {
-  const { kind, userId, link: _link, noEmail, person, button, look: _look, ...text } = notice;
-  const mail: Email & { topic?: string } = { ...text, look: { kind, ...(person?.trim() ? { person: person.trim() } : {}), ...(button ? { button } : {}) } };
+  const { kind, userId, link: _link, noEmail, person, button, constellation, look: _look, ...text } = notice;
+  // The banner of a mail about one constellation, for a reader who sees one (email-constellation.ts); the club's for any other.
+  const wears = constellation ? constellationFor(kind, constellation, seesOf(db, notice)) : undefined;
+  const mail: Email & { topic?: string } = { ...text, look: { kind, ...(person?.trim() ? { person: person.trim() } : {}), ...(button ? { button } : {}), ...(wears ? { constellation: wears } : {}) } };
   if (isNew(kind) && !newNotificationsOn()) return false;
   const at = now ?? Date.now();
   // Her bell, beside her email: an account that may be told this kind (in, or a required kind), whatever her email choice.
@@ -287,7 +299,8 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
     to.push({ address: a.email, userId: required ? null : a.id });
   }
   if (!bellOnly(alert.kind)) for (const a of admins) queuePush(db, { id: a.id, member: true }, group, now);
-  const mail = { subject: alert.subject, text: alert.text, look: { kind: alert.kind, ...(alert.constellation ? { constellation: alert.constellation } : {}) }, ...(alert.topic ? { topic: alert.topic } : {}) };
+  const wears = constellationFor(alert.kind, alert.constellation);
+  const mail = { subject: alert.subject, text: alert.text, look: { kind: alert.kind, ...(wears ? { constellation: wears } : {}) }, ...(alert.topic ? { topic: alert.topic } : {}) };
   // Each admin's bell, as she chose (on by default, with or without the club inbox). Never fails the alert.
   for (const a of admins) {
     try {

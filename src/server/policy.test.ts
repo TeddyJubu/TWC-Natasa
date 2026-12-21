@@ -12,6 +12,7 @@ import { mediaFile, serveMedia, writeMedia } from "./media";
 import { directory, intros, memberPage, ownProfile, removeCover, removeLogo, removePortrait, saveProfile, uploadImage } from "@/features/members/members.server";
 import { NAME_MAX } from "@/features/members/profile-name";
 import { viewer } from "@/features/auth/viewer.server";
+import { directoryPreview } from "@/features/directory/preview.server";
 import { createPost, feed, reply } from "@/features/feed/feed.server";
 import { bookHeadshot } from "@/features/events/events.server";
 import {
@@ -305,6 +306,81 @@ describe("access rules (ported from the RLS checks)", () => {
   it("member still sees a listed portrait", () => expect(sees(B, `${F}/avatar-1.png`)).toBe(true));
   it("pending member cannot see a listed portrait", () => expect(sees(G, `${F}/avatar-1.png`)).toBe(false));
   it("admin still sees a pending applicant's portrait", () => expect(sees(A, `${G}/avatar-1.png`)).toBe(true));
+
+  // ---------- The visitors' /directory page (owner's ask, 2026-12-21; migration 0086): only a member's own yes ----------
+  // F is approved and listed (the old public switch off again); G is pending. A yes shows her name and her current
+  // portrait, nothing else, to anyone; it is never inferred from the directory switch or the old public one, and it
+  // goes the moment she says no, is unlisted or stops being approved.
+  const yes = (who: string) => get<{ n: number }>("select directory_public as n from profiles where id = ?", who).n;
+  it("is off for every account, whatever her other switches say, and the page names no one", () => {
+    expect(get<{ n: number }>("select count(*) as n from profiles where directory_public = 1").n).toBe(0);
+    expect(get<{ n: number }>("select count(*) as n from profiles where directory_visible = 1").n).toBeGreaterThan(1);
+    expect(directoryPreview(anon()).members).toEqual([]);
+    expect(directoryPreview(as(B)).members).toEqual([]);
+  });
+  it("is hers alone to give: not signed out, not pending, not unlisted, and only as a switch", () => {
+    throwsAccess(() => saveProfile(anon(), { directory_public: true }));
+    expect(() => saveProfile(as(G), { directory_public: true })).toThrow(/welcomed in/);
+    expect(() => saveProfile(as(F), { directory_public: "yes" })).toThrow();
+    saveProfile(as(F), { directory_visible: false });
+    expect(() => saveProfile(as(F), { directory_public: true })).toThrow(/member directory first/);
+    expect(() => saveProfile(as(F), { directory_visible: false, directory_public: true })).toThrow(/member directory first/);
+    saveProfile(as(F), { directory_visible: true });
+    expect([yes(F), yes(G)]).toEqual([0, 0]);
+  });
+  it("shows her name and exactly her current portrait to a visitor, and nothing else of her folder", () => {
+    file(F, "cover-1.png");
+    run("update profiles set cover_path = ? where id = ?", `${F}/cover-1.png`, F);
+    expect(sees(null, `${F}/avatar-1.png`)).toBe(false);
+    expect(saveProfile(as(F), { directory_public: true }).directory_public).toBe(true);
+    expect(sees(null, `${F}/avatar-1.png`)).toBe(true);
+    expect(sees(null, `${F}/cover-1.png`)).toBe(false);
+    expect(sees(null, `${G}/avatar-1.png`)).toBe(false);
+    expect(sees(null, `${E}/avatar-old.png`)).toBe(false);
+    expect(directoryPreview(anon()).members).toEqual([{ name: "Pia", photo: `/media/avatars/${F}/avatar-1.png` }]);
+    expect(directoryPreview(as(B)).members).toEqual([{ name: "Pia", photo: `/media/avatars/${F}/avatar-1.png` }]);
+    // What leaves is a name and a picture: no id, address, neighborhood or page.
+    expect(JSON.stringify(directoryPreview(anon()))).not.toMatch(/Astoria|@x\.test|catalogue|"id"|members\/\d/);
+  });
+  it("is private to the one browser and revalidated every time, so her no is not kept anywhere", () => {
+    const res = serveMedia(db, null, `/media/avatars/${F}/avatar-1.png`);
+    expect(res.headers.get("cache-control")).toBe("private, no-cache");
+    void res.body?.cancel();
+  });
+  it("goes the moment she says no", () => {
+    expect(saveProfile(as(F), { directory_public: false }).directory_public).toBe(false);
+    expect(sees(null, `${F}/avatar-1.png`)).toBe(false);
+    expect(sees(B, `${F}/avatar-1.png`)).toBe(true); // her listing is still hers to keep
+    expect(directoryPreview(anon()).members).toEqual([]);
+  });
+  it("goes with her listing, and a listing again doesn't bring it back", () => {
+    saveProfile(as(F), { directory_public: true });
+    expect(saveProfile(as(F), { directory_visible: false }).directory_public).toBe(false);
+    expect([sees(null, `${F}/avatar-1.png`), directoryPreview(anon()).members]).toEqual([false, []]);
+    expect(saveProfile(as(F), { directory_visible: true }).directory_public).toBe(false);
+    expect(directoryPreview(anon()).members).toEqual([]);
+    // An unlisting by any other hand (an admin's, a script) takes it too: the database says so, not only this function.
+    saveProfile(as(F), { directory_public: true });
+    run("update profiles set directory_visible = 0 where id = ?", F);
+    expect(yes(F)).toBe(0);
+    run("update profiles set directory_visible = 1 where id = ?", F);
+  });
+  it("goes when approval does, and an approval again doesn't bring it back", () => {
+    saveProfile(as(F), { directory_public: true });
+    run("update profiles set status = 'declined' where id = ?", F);
+    expect([yes(F), sees(null, `${F}/avatar-1.png`), directoryPreview(anon()).members]).toEqual([0, false, []]);
+    run("update profiles set status = 'approved' where id = ?", F);
+    expect([yes(F), sees(null, `${F}/avatar-1.png`), directoryPreview(anon()).members]).toEqual([0, false, []]);
+  });
+  it("is deleted with her account", () => {
+    const H = id("11");
+    addUser(H, "leaving@x.test");
+    run("update profiles set status = 'approved', directory_visible = 1, directory_public = 1, full_name = 'Leah', catalogue_number = 9001 where id = ?", H);
+    expect(directoryPreview(anon()).members.map((m) => m.name)).toEqual(["Leah"]);
+    run(`delete from "user" where id = ?`, H);
+    expect(directoryPreview(anon()).members).toEqual([]);
+    expect(get<{ n: number }>("select count(*) as n from profiles where id = ?", H).n).toBe(0);
+  });
 
   // Applicant signs up with the anonymous application's email: linked only after confirmation.
   it("unconfirmed sign-up does not claim the application", () => {

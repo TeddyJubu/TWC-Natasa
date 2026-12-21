@@ -93,6 +93,20 @@ describe("sendEmail", () => {
     expect(bodies[2]!.attachments).toEqual([{ content: EMAIL_LOGO_PNG_BASE64, content_id: "twc-logo", disposition: "inline", filename: "the-womens-collective.png", type: "image/png" }]);
   });
 
+  it("heads a mail about one constellation with its name in words, so sends no logo; its own files still go, and none means no attachments at all", async () => {
+    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ success: true })));
+    await sendEmail({ ...mail, look: { kind: "admin.application", constellation: "wq" } });
+    await sendEmail({ ...mail, look: { kind: "admin.application", constellation: "wq" }, attachments: [{ filename: "plan.pdf", type: "application/pdf", content: "JVBERi0x" }] });
+    await sendEmail({ ...mail, look: { kind: "admin.application" } });
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string) as { html: string; attachments?: Record<string, string>[] });
+    expect(bodies[0]!.html).toContain(">Western Queens Women’s Collective</td>");
+    expect(bodies[0]!.html).not.toContain("cid:");
+    expect("attachments" in bodies[0]!).toBe(false);
+    expect(bodies[1]!.attachments?.map((a) => [a.content_id, a.disposition])).toEqual([[undefined, "attachment"]]);
+    expect(bodies[2]!.html).toContain("cid:twc-logo");
+    expect(bodies[2]!.attachments?.map((a) => a.content_id)).toEqual(["twc-logo"]);
+  });
+
   it.each(["hello@thewomenscollective.club", "Club <hello@thewomenscollective.club>"])("uses EMAIL_FROM when set (%s), under the club's name", async (from) => {
     vi.stubEnv("EMAIL_FROM", from);
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true })));

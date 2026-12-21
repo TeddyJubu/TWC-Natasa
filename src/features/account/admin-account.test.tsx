@@ -63,7 +63,7 @@ afterEach(() => { cleanup(); fake.reset(); vi.clearAllMocks(); blocker.opts = un
 
 const profile: Profile = {
   id: "u1", full_name: "Nora Example", role_title: "", business: "", neighborhood: null, specialty: "", bio: "", looking_for: "", website: "",
-  avatar_path: null, business_logo_url: null, cover_path: null, directory_visible: false, public_profile: false, status: "pending", catalogue_number: null,
+  avatar_path: null, business_logo_url: null, cover_path: null, directory_visible: false, public_profile: false, directory_public: false, status: "pending", catalogue_number: null,
   member_since: null, card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "", created_at: "", updated_at: "",
 };
 const member = (tier: Profile["tier"]): Partial<Profile> => ({ status: "approved", catalogue_number: 3, member_since: "2026-01-05T12:00:00Z", directory_visible: true, neighborhood: "Astoria", tier });

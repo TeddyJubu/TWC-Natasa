@@ -127,12 +127,17 @@ function NameLine({ name }: { name: string }) {
 }
 
 /**
- * The directory switch; it marks the page unsaved like any other field. Its line says in one plain sentence who can see
- * her card with the switch as it stands. No public-website switch: the directory is members-only (owner decision,
- * 2026-11-24), so the stored `public_profile` flag publishes nothing and is no longer offered.
+ * The directory switches; each marks the page unsaved like any other field. The first says in one plain sentence who can
+ * see her card with it as it stands. No public-website switch: the directory is members-only (owner decision,
+ * 2026-11-24), so the stored `public_profile` flag publishes nothing and is no longer offered. The second is her own yes
+ * to a visitor's /directory page (owner's ask, 2026-12-21; `directory_public`, 0086): her name and portrait among at most
+ * six, drawn at random, for anyone who isn't signed in. Off until she turns it on, never inferred from the first, offered
+ * once she is welcomed in and listed, and switched off with the listing, so a card taken out of the directory never
+ * stays on the visitors' page.
  */
 export function Visibility({ editor, approved }: { editor: ProfileEditor; approved: boolean }) {
   const listed = editor.card.directory_visible;
+  const visitors = approved && listed && editor.card.directory_public;
   return (
     <section id="visibility" aria-labelledby="visibility-title" className="me-id__see">
       <h2 id="visibility-title" className="sr-only">Visibility</h2>
@@ -141,8 +146,19 @@ export function Visibility({ editor, approved }: { editor: ProfileEditor; approv
         description={!approved ? "Saved now, used from the day you’re welcomed in."
           : listed ? "Only signed-in members can find you." : "Only you and the collective’s admins can see your card."}
         checked={listed}
-        onCheckedChange={(on) => editor.set({ directory_visible: on })}
+        onCheckedChange={(on) => editor.set(on ? { directory_visible: true } : { directory_visible: false, directory_public: false })}
       />
+      {approved && (
+        <Toggle
+          label="Show my name and photo to visitors on the public Directory page"
+          description={!listed ? "Turn on your place in the member directory first."
+            : visitors ? "Anyone who isn’t signed in may see your name and photo there, with a few other members. Switch it off whenever you like."
+              : "Off: no one who isn’t signed in sees you. Nothing else of yours is ever shown, and there is no link to your page."}
+          checked={visitors}
+          disabled={!listed}
+          onCheckedChange={(on) => editor.set({ directory_public: on })}
+        />
+      )}
     </section>
   );
 }

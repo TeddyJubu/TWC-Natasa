@@ -168,6 +168,15 @@ export function canSeeAvatarFolder(db: DB, actor: Actor, ownerId: string): boole
 }
 
 /**
+ * The one file a visitor may read in the avatars bucket (owner's ask, 2026-12-21): the current portrait of a member who
+ * is approved, listed and has said yes to visitors (`directory_public`, 0086), the picture beside her name on the
+ * public /directory page. Only that file, never the rest of her folder (cover, logo, portfolio); no yes, no file.
+ */
+export function canSeePublicPortrait(db: DB, name: string): boolean {
+  return !!db.prepare(`select 1 from profiles where avatar_path = ? and status = 'approved' and directory_visible = 1 and directory_public = 1`).get(name);
+}
+
+/**
  * Newsfeed photos: approved members and admins, while the author still is one (the feed hides her posts otherwise).
  * A deleted post's files are deleted with it.
  */
@@ -200,7 +209,12 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   const [bucket, ...rest] = segments;
   if (bucket !== "avatars" && bucket !== "feed" && bucket !== "neighborhood-logos") return notFound();
   let file = mediaFile(bucket, rest.join("/"));
-  if (file && bucket === "avatars" && !canSeeAvatarFolder(db, actor, rest[0])) file = null;
+  // Her portrait alone, for anyone, while she has said yes to visitors; revalidated every time, so her no is immediate.
+  let visitorPortrait = false;
+  if (file && bucket === "avatars" && !canSeeAvatarFolder(db, actor, rest[0])) {
+    visitorPortrait = canSeePublicPortrait(db, rest.join("/"));
+    if (!visitorPortrait) file = null;
+  }
   if (file && bucket === "feed" && !canSeeFeedFolder(db, actor, rest[0])) file = null;
   // An article's cover (SYE-61) shows only while it is published, except to its author and admins.
   const cover = bucket === "feed" && isArticleCover(rest.join("/"));
@@ -221,7 +235,8 @@ export function serveMedia(db: DB, actor: Actor, pathname: string, requestHeader
   const cache = {
     // A cover goes dark the moment its article is unpublished, and a photo waiting for someone the moment she says it
     // isn't her: no browser keeps one.
-    "Cache-Control": open ? "public, max-age=60" : cover || waits ? "private, no-store" : "private, max-age=3600",
+    // A portrait a visitor may see goes dark with her no: the browser asks again each time (the ETag keeps that cheap).
+    "Cache-Control": open ? "public, max-age=60" : cover || waits ? "private, no-store" : visitorPortrait ? "private, no-cache" : "private, max-age=3600",
     ETag: `W/"${stat.size.toString(16)}-${mtime.toString(16)}-${stat.ino.toString(16)}"`,
     "Last-Modified": new Date(mtime).toUTCString(),
   };
