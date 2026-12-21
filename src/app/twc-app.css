@@ -372,6 +372,9 @@ a.air-msg-n:hover { text-decoration: underline; }
 /* The filters, quiet words between the composer and the first post: their 44px row sits in the canvas's 28px gap. */
 .air-feed-filters { margin: -14px 0 6px; }
 .twc-notice + .air-feed-filters { margin-top: 8px; } /* a Guest's locked line stands where the composer would */
+/* The two views (her constellation, Following) take the composer's gap; the filters then sit right under them. */
+.air-feed-scope { margin-bottom: 12px; }
+.air-feed-scope ~ .ui-tabpanel .air-feed-filters { margin-top: 0; }
 /* The post a shared link opened, over the composer. */
 .air-feed-shared { margin-bottom: var(--twc-space-40); border-bottom: 1px solid var(--bl-air-navy); --color-app-accent: var(--color-sb-ink); --link-size: 14px; --link-weight: 400; }
 .air-feed-shared > .air-empty { margin-bottom: 20px; }
@@ -516,6 +519,10 @@ a.air-entry-name:hover { text-decoration: underline; }
 .dir-people { margin: 0; padding: 0; list-style: none; }
 .dir-more { margin: var(--twc-space-40) 0 var(--twc-space-16); }
 .dir-shut { display: grid; justify-items: start; gap: 16px; } /* the visitor's page: whom the directory is for */
+/* The visitor's few members (2026-12-21): up to six names over portraits, above the way in; one card is the directory's own .dcard. */
+.dir-preview { display: grid; gap: var(--twc-space-24); width: 100%; margin-bottom: var(--twc-space-24); }
+.dir-preview .dir-people { grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); }
+.dir-preview .dprev-name { margin: 0; font: 400 22px/1.1 var(--font-serif); overflow-wrap: anywhere; }
 
 .dcard { position: relative; display: flex; flex-direction: column; align-items: flex-start; }
 .dcard-ph { width: 100%; aspect-ratio: 4 / 5; margin: 0 0 12px; overflow: hidden; background: var(--color-sb-grey); }

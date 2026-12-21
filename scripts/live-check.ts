@@ -160,36 +160,29 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
   const lexicon = () => page.getByRole("region", { name: "Your lexicon" });
   const card = (scope: Locator) => scope.getByRole("article").first();
   const field = (label: string) => lexicon().getByLabel(label, { exact: true });
-  /** A question's row button: "Add" while it has no answer, "Change" once it has one, "Close" while its field is open. */
-  const rowButton = (label: string, says: string) => lexicon().getByRole("button", { name: `${says}: ${label.replace("★ ", "")}`, exact: true });
-  /** Opens each question's row, where its field is (a save closes them all). */
-  const openRows = async () => {
-    for (const l of LEXICON_FIELDS) {
-      const closed = rowButton(l, "Add").or(rowButton(l, "Change"));
-      // Her answers may still be on their way: count nothing before the row is there, open or closed.
-      await closed.or(rowButton(l, "Close")).waitFor();
-      if (await closed.count()) await closed.click();
-      await field(l).waitFor();
-    }
+  /** Each question's field stands in its row, there to type in; her answers may still be on their way, so wait for it. */
+  const openRows = async () => { for (const l of LEXICON_FIELDS) await field(l).waitFor(); };
+  /** Leaving a row saves it (owner's request, 2026-12-21): blur, then wait until the bar is neither unsaved nor saving. */
+  const settle = async () => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await lexicon().getByText("Unsaved lexicon changes").first().waitFor({ state: "hidden" });
+    await lexicon().getByRole("button", { name: "Saving…" }).waitFor({ state: "hidden" });
   };
   /** A prompt's "Show on my card" box, there only while the prompt has an answer (Currently has none). */
   const pick = (label: string) => field(label).locator("xpath=ancestor::div[contains(concat(' ', @class, ' '), ' grid ')][1]").getByRole("checkbox", { name: /^Show on my card/ });
   const saveLexicon = async (values: Record<string, string>, picks: Record<string, boolean> = {}) => {
-    let changed = false;
     await openRows();
-    for (const [label, v] of Object.entries(values)) {
-      if ((await field(label).inputValue()) !== v) { await field(label).fill(v); changed = true; }
-    }
-    for (const [label, want] of Object.entries(picks)) {
+    // One question at a time, each saved as she leaves it, so a card pick never goes out before its answer.
+    for (const label of new Set([...Object.keys(values), ...Object.keys(picks)])) {
+      let changed = false;
+      const v = values[label];
+      if (v !== undefined && (await field(label).inputValue()) !== v) { await field(label).fill(v); changed = true; }
+      const want = picks[label];
       const box = pick(label);
       // A box that isn't there (no answer) or can't be ticked (three answers picked already) is left as it is.
-      if (!(await box.count()) || (await box.isChecked()) === want || (want && await box.isDisabled())) continue;
-      await box.setChecked(want);
-      changed = true;
+      if (want !== undefined && (await box.count()) && (await box.isChecked()) !== want && !(want && await box.isDisabled())) { await box.setChecked(want); changed = true; }
+      if (changed) await settle();
     }
-    if (!changed) return;
-    await lexicon().getByRole("button", { name: "Save lexicon" }).click();
-    await lexicon().getByRole("status").filter({ hasText: "Saved." }).waitFor();
   };
   const readLexicon = async () => { await openRows(); return Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, await field(l).inputValue()] as const))); };
   const readPicks = async () => { await openRows(); return Object.fromEntries(await Promise.all(LEXICON_FIELDS.map(async (l) => [l, (await pick(l).count()) > 0 && await pick(l).isChecked()] as const))); };
@@ -201,7 +194,10 @@ export function memberSteps(page: Page, base: URL, member: NonNullable<Config["m
    */
   const ownCardHasBack = async (dialog: Locator) => {
     const business = await card(dialog).getByRole("img", { name: "Business member" }).count() > 0;
-    const answered = async (label: string) => (await lexicon().getByRole("button", { name: `Change: ${label}`, exact: true }).count()) > 0;
+    const answered = async (label: string) => {
+      const f = lexicon().getByLabel(label, { exact: true }).or(lexicon().getByLabel(`★ ${label}`, { exact: true })).first();
+      return (await f.count()) > 0 && (await f.inputValue()) !== "";
+    };
     return await pickedCount() > 0 || await answered("What are you looking for right now?") || (business && await answered("Your current promotion"));
   };
   const openOwnCard = async () => {

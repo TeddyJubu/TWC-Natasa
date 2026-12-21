@@ -177,7 +177,7 @@ test("/join draws with no console error or CSP violation", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-// The directory is for members: the visitor's page says so, and names nobody.
+// The directory is for members: the visitor's page says so and names only a member who said yes (none, on this server).
 test("/directory signed out is the visitor's page at every width, with no console error, CSP violation or sideways scroll", async ({ page }) => {
   const problems = await watch(page);
   for (const width of [1440, 834, 390, 320]) {
@@ -188,7 +188,7 @@ test("/directory signed out is the visitor's page at every width, with no consol
     await expect(page.locator(".air-top, .dir-people, .dmap")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}px`).toBeLessThanOrEqual(0);
   }
-  await page.getByRole("link", { name: "Log in to access the directory" }).click();
+  await page.getByRole("link", { name: "Log in to see the full list and the map" }).click();
   await expect(page).toHaveURL(/\/auth\?next=(%2F|\/)directory$/);
   expect(problems).toEqual([]);
 });

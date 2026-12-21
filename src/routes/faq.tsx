@@ -25,7 +25,7 @@ const FAQ_GROUPS: Group[] = [
     id: "profile",
     title: "Your profile",
     items: [
-      { q: "Who can see my profile?", a: "Only members. After you’re approved, turn on “Show me in the member directory” and other members can see your card. The directory is for members only, so your card is never on the public website. Until you turn it on, only you and the admins can see your card." },
+      { q: "Who can see my profile?", a: "Only members. After you’re approved, turn on “Show me in the member directory” and other members can see your card. The full directory and its map are for members only, so your card is never on the public website. If you also turn on “Show my name and photo to visitors on the public Directory page”, your name and photo, and nothing else, may appear there among a few other members; it stays off until you turn it on. Until you turn the directory on, only you and the admins can see your card." },
       { q: "When do I get my catalogue number?", a: "It’s assigned once you’re approved." },
       { q: "Can I change my card later?", a: "Any time, from your account page. Short and warm beats long and formal." },
     ],

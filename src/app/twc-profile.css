@@ -45,6 +45,7 @@
 .me-id__see { margin-top: 20px; padding: 16px 0; border-block: 1px solid var(--color-sb-ink); scroll-margin-top: 16px; }
 .me-id__see .ui-toggle { align-items: center; padding: 0; }
 .me-id__see .ui-switch { margin-top: 0; }
+.me-id__see .ui-toggle + .ui-toggle { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--color-sb-stone-rule); } /* the visitors' switch under the directory's */
 .me-id__see .ui-toggle__label { font-size: 15px; line-height: 1.35; }
 .me-post { display: grid; gap: 8px; margin-top: 14px; }
 .me-post > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 22px; }
@@ -271,6 +272,9 @@ button.me-seen { gap: 6px; padding-right: 9px; }
 .me-row__line > button { flex: none; font-size: 13px; }
 .me-row__line > .twc-hit::after { inset: min(0px, calc(50% - 22px)); } /* "Add" is a short word: 44px wide to a finger too */
 .me-row__field { display: grid; gap: 10px; padding: 2px 0 16px; }
+.me-row[data-inline] > .me-row__line { align-items: flex-start; min-height: 0; padding: 12px 0; } /* a question typed in its row (owner's request, 2026-12-21): the field fills the line beside its mark */
+.me-row[data-inline] .me-row__line > .me-row__field { flex: 1 1 auto; min-width: 0; padding: 0; }
+.me-row[data-inline] .me-row__line .me-mark { margin-top: 3px; }
 .me-row__field .me-pair { grid-template-columns: minmax(0, 1fr); }
 /* The foot's own line closes the list, so the last question draws none. */
 .me-rows:has(+ .me-foot) > .me-row:last-child { border-bottom: 0; }

@@ -13,6 +13,9 @@ export const KINDS: Record<FeedKind, { label: string; icon: IconName }> = {
 /** "hood" is her own neighborhood, which the server reads from her profile (never passed in). */
 export const FEED_FILTERS = ["all", "hood", "asks", "gatherings"] as const;
 export type FeedFilter = (typeof FEED_FILTERS)[number];
+/** Whose posts: her whole constellation's ("all"), or only those of the members she follows within it (owner's decision, 2026-12-21). */
+export const FEED_SCOPES = ["all", "following"] as const;
+export type FeedScope = (typeof FEED_SCOPES)[number];
 export const MAX_PHOTOS = 4;
 export const MAX_POST = 5000;
 export const MAX_REPLY = 2000;
