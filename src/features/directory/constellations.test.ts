@@ -5,8 +5,9 @@ import { CONSTELLATIONS, conName, conOfHood } from "./constellations";
 import GEO from "./map-geo.json";
 
 describe("the directory's constellations", () => {
-  it("are the home page's five, in its order, with its names and statuses", () => {
-    expect(CONSTELLATIONS.map(({ name, status }) => ({ name, status }))).toEqual(CANVAS.map(({ name, status }) => ({ name, status })));
+  it("are the home page's five, in its order, with its names, statuses and live flags", () => {
+    expect(CONSTELLATIONS.map(({ name, status, live }) => ({ name, status, live })))
+      .toEqual(CANVAS.map(({ name, status, live }) => ({ name, status, live })));
     expect(conName("uptown")).toBe("Uptown Manhattan");
   });
 

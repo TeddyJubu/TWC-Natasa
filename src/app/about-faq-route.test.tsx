@@ -62,10 +62,10 @@ describe("/about", () => {
     ]);
   });
 
-  it("the arch photo is the high-priority hero, with an 800w downscale and its drawn width as sizes", () => {
+  it("the arch photo is the club's own garden photo, the high-priority hero, with its drawn width as sizes", () => {
     show(About);
     const img = main().querySelector("img[fetchpriority=high]")!;
-    expect(img.getAttribute("srcset")).toMatch(/about-gathering-800\.webp 800w, \S*about-gathering\.webp 1280w$/);
+    expect(img.getAttribute("src")).toMatch(/tile-group-garden/);
     expect(img.getAttribute("sizes")).toBe("336px");
   });
 

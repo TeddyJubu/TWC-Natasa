@@ -1,6 +1,5 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import membersGathering from "@/assets/photography/site/members-gathering.webp";
-import { membersGatheringSizes, membersGatheringSrcSet } from "@/app/responsive-images";
+import membersGathering from "@/assets/photography/home/tile-coffee-group.webp";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Icon, JoinButton } from "@/app/layout/twc";
 import { ButtonLink, Chip, Img } from "@/ui";
@@ -43,7 +42,7 @@ function FellowshipPage() {
             <p className="mt-6"><Chip look="tag" tone="outline"><Icon name="pin" />Brooklyn, Queens and Manhattan, New York</Chip></p>
           </div>
           <figure className="twc-phd__media twc-phd__media--wide">
-            <Img src={membersGathering} srcSet={membersGatheringSrcSet} sizes={membersGatheringSizes} alt="Two women in conversation at a stylish indoor event, holding wine glasses" width={1600} height={1069} fetchPriority="high" className="twc-hardphoto aspect-[3/2]" />
+            <Img src={membersGathering} sizes="540px" alt="A big group of members smiling around a café table at a Coffee Connection" width={614} height={475} fetchPriority="high" className="twc-hardphoto aspect-[3/2]" />
           </figure>
         </section>
 
