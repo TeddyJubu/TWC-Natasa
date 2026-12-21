@@ -8,13 +8,9 @@ export type ShellPage = "/admin" | "/admin/forms" | "/admin/forms/edit" | "/admi
 /**
  * `members`: a card a declined account doesn't get (/account shows her only the head and Account settings). `business`: a
  * card /account draws only for a Business member (or one who still has messages from when she was), named by AirShell's `leads`.
- * `admin`: one it draws only for an account that holds the admin role. `billing`: only while there is a
- * membership payment of hers to manage, named by AirShell's `billing`.
+ * `billing`: only while there is a membership payment of hers to manage, named by AirShell's `billing`.
  */
-export type NavItem = { label: string; icon: IconName; to: "/account"; hash: string; members?: true; business?: true; admin?: true; billing?: true };
-
-/** The small section an admin's /account ends with, before Account settings: the way to /admin, and Eve. */
-const ADMIN_CORNER: NavItem = { label: "Admin and Eve", icon: "shield-check", to: "/account", hash: "admin", admin: true };
+export type NavItem = { label: string; icon: IconName; to: "/account"; hash: string; members?: true; business?: true; billing?: true };
 
 /** /account's cards, in page order: every section the page draws for her (account-route.test.tsx checks each one is there). */
 export const MY_ACCOUNT: NavItem[] = [
@@ -33,32 +29,32 @@ export const MY_ACCOUNT: NavItem[] = [
   { label: "Guestbook", icon: "message-circle", to: "/account", hash: "guestbook", members: true },
   { label: "Introductions", icon: "users", to: "/account", hash: "introductions", members: true },
   { label: "Messages and profile stats", icon: "inbox", to: "/account", hash: "leads", members: true, business: true },
-  ADMIN_CORNER,
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
 ];
-/** /account's cards for an admin who has no membership, in page order: her own details and what the club's tools give her. */
+/** The cards of an admin who has no membership, in page order: who she is on what she posts, and how she signs in. */
 export const ADMIN_ACCOUNT: NavItem[] = [
   { label: "Profile", icon: "circle-user-round", to: "/account", hash: "profile" },
-  { label: "Your lexicon", icon: "notebook-pen", to: "/account", hash: "lexicon" },
-  { label: "This week’s question", icon: "circle-help", to: "/account", hash: "weekly" },
   { label: "Your details", icon: "id-card", to: "/account", hash: "directory-card" },
   { label: "In your words", icon: "pencil", to: "/account", hash: "words" },
   { label: "Members’ calendar", icon: "calendar", to: "/account", hash: "calendar-feed" },
-  { label: "Your market", icon: "tag", to: "/account", hash: "market" },
   { label: "Membership billing", icon: "badge-check", to: "/account", hash: "billing", billing: true },
-  ADMIN_CORNER,
   { label: "Account settings", icon: "lock", to: "/account", hash: "settings" },
 ];
 /**
  * The account menu's items for her, the sections /account draws for her and no other. `adminOnly`: an admin who has no
- * membership; `admin`: she holds the admin role. An admin who is a member has the member's cards and the
- * Admin section, a declined account only the cards it is shown, and `leads` (her Business messages) and `billing` (her
- * payments) are there only while /account draws them.
+ * membership. An admin who is a member has the member's cards, a declined account only the cards it is shown, and
+ * `leads` (her Business messages) and `billing` (her payments) are there only while /account draws them.
  */
-export const accountItems = ({ declined = false, adminOnly = false, admin = false, leads = false, billing = false }: {
-  declined?: boolean; adminOnly?: boolean; admin?: boolean; leads?: boolean; billing?: boolean;
+export const accountItems = ({ declined = false, adminOnly = false, leads = false, billing = false }: {
+  declined?: boolean; adminOnly?: boolean; leads?: boolean; billing?: boolean;
 }) =>
-  (adminOnly ? ADMIN_ACCOUNT : MY_ACCOUNT).filter((i) => (!declined || !i.members) && (leads || !i.business) && (admin || !i.admin) && (billing || !i.billing));
+  (adminOnly ? ADMIN_ACCOUNT : MY_ACCOUNT).filter((i) => (!declined || !i.members) && (leads || !i.business) && (billing || !i.billing));
+
+/**
+ * An admin's profile is part of /admin, where `#events` has long meant the club's calendar (old emails): a card of
+ * hers whose name a section of /admin has too is `your-<name>` there. Every other card keeps its name.
+ */
+export const ownHash = (hash: string) => (isAdminSection(canonical(hash)) ? `your-${canonical(hash)}` : canonical(hash));
 
 /** Renamed /account anchors: an old link (in a sent email, a bookmark) still lands on its card. */
 export const LEGACY_ANCHORS: Record<string, string> = { "public-card": "directory-card" };

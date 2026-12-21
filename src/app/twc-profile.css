@@ -35,8 +35,8 @@
 .me-id__standing { display: grid; justify-items: start; gap: 10px; min-width: 0; padding-bottom: 10px; }
 .me-id__flags { display: flex; flex-wrap: wrap; gap: 6px; }
 .me-id__off { font-size: 12px; }
-.me-id h1 { margin-top: 22px; font: 400 clamp(44px, 4.1vw, 60px)/0.95 var(--font-serif); letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }
-.me-id h1 i { font-style: italic; }
+.me-id__name { margin-top: 22px; font: 400 clamp(44px, 4.1vw, 60px)/0.95 var(--font-serif); letter-spacing: -0.03em; overflow-wrap: anywhere; text-wrap: balance; }
+.me-id__name i { font-style: italic; }
 .me-id__work { margin-top: 12px; font-size: 16px; line-height: 1.35; font-weight: 500; overflow-wrap: anywhere; }
 .me-id__place { margin-top: 10px; font-size: 15px; line-height: 1.4; color: var(--color-sb-muted); }
 .me-id__work + .me-id__place { margin-top: 4px; }
@@ -414,6 +414,35 @@ button.me-seen { gap: 6px; padding-right: 9px; }
 .me-band--leave .me-mono { color: var(--color-sb-danger); }
 .me-band--open { display: block; }
 .me-band--open > form { max-width: 560px; }
+
+/* ---- On an admin's one page (/admin) ----
+   The same cards in the column beside the admin pages' sidebar, about 350px narrower than the window from 1024px: each
+   layout above waits for a window that much wider. */
+.me-home { padding-top: 0; }
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .me-home .me-starside, .me-home .me-card3 { grid-template-columns: minmax(0, 1fr); }
+  .me-home .me-id { display: block; }
+  .me-home .me-id > .me-id__see { margin-top: 20px; }
+  .me-home .me-days { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  .me-home .me-day { min-height: 0; }
+  .me-home .me-day[data-empty] { display: none; }
+  .me-home .me-steps, .me-home .me-steps[data-steps="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .me-home .me-step:nth-child(2)::after { content: none; }
+}
+@media (min-width: 1280px) and (max-width: 1599px) {
+  .me-home .me-hero { grid-template-columns: minmax(0, 1fr); }
+  .me-home .me-hero:not([data-alone]) .me-id { display: grid; }
+  .me-home .me-id > .me-id__see { margin-top: 0; }
+  .me-home .me-card3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .me-home .me-points { grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
+  .me-home .me-week__head { flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
+  .me-home .me-week__head nav { flex-direction: row; }
+}
+/* Her week's days have a line of their own; what comes next and her counts share the one under it. */
+@media (min-width: 1024px) and (max-width: 1599px) {
+  .me-home .me-week { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .me-home :is(.me-week__head, .me-days, .me-days:nth-last-child(1)) { grid-column: 1 / -1; }
+}
 
 @media (max-width: 640px) {
   .me { gap: 44px; }

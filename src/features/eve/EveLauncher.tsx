@@ -1,5 +1,5 @@
-// Eve's button on every admin page and on an admin's /account: floating at the corner from lg; below it in the menu bar
-// (on /account, in the Admin section: `EveBarButton`), where nothing floats over a page's controls. The chat itself (and its libraries) loads on the first open. The root route
+// Eve's button on every admin page: floating at the corner from lg; below it in the menu bar (`EveBarButton`),
+// where nothing floats over a page's controls. The chat itself (and its libraries) loads on the first open. The root route
 // remounts its page on every navigation, so Eve has its own small React root: the conversation survives moving between
 // admin pages and is dropped on leaving the admin area. On a phone the chat is the whole screen, above the keyboard.
 import * as React from "react";
@@ -28,7 +28,7 @@ const useOpen = () => React.useSyncExternalStore(watchOpen, () => isOpen, () => 
 
 const PANEL_ID = "eve-panel";
 
-/** Eve's button below lg: in the menu bar (AppShell), where a narrow phone's shows the mark alone, and on /account in the Admin section's row. */
+/** Eve's button below lg: in the menu bar (AppShell), where a narrow phone's shows the mark alone. */
 export function EveBarButton({ className }: { className?: string }) {
   const open = useOpen();
   return (

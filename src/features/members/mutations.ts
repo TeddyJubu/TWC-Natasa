@@ -49,7 +49,7 @@ const refreshDirectory = (qc: QueryClient) =>
   Promise.all(["directory", "intros", "public-profiles", "lexicon"].map((key) => qc.invalidateQueries({ queryKey: [key] })));
 
 /** What she reads by her constellation (src/server/reach.ts), the directory's keys included. */
-const BY_CONSTELLATION = ["viewer", "directory", "intros", "public-profiles", "lexicon", "feed", "feed-post", "roster", "rooms", "room", "weekly", "market", "guestbook", "articles", "badges", "leads", "portfolio"];
+const BY_CONSTELLATION = ["viewer", "directory", "intros", "public-profiles", "lexicon", "feed", "feed-post", "roster", "rooms", "room", "weekly", "market", "guestbook", "articles", "badges", "leads", "portfolio", "follows"];
 
 /** She moved: what her old constellation showed her is dropped, never drawn again while the new answer loads, and what is on the page is read again. */
 const moved = (qc: QueryClient) => Promise.all(BY_CONSTELLATION.map((key) => {

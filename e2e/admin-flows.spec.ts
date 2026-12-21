@@ -75,6 +75,9 @@ test("an admin signs in with her email and password alone, and reaches the admin
   // No second step (owner's decision, 2026-12-21): the password opens the admin pages, as it opens a member's.
   await page.waitForURL((u) => u.pathname === "/admin");
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  // Her one page is /admin: /account only takes an admin there.
+  await page.goto("/account");
+  await page.waitForURL((u) => u.pathname === "/admin");
   await go(page, "/admin/applications");
   await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Applications" })).toBeVisible();

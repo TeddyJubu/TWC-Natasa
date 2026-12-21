@@ -7,6 +7,7 @@ vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/roster/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/follows/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
@@ -40,10 +41,11 @@ const seed: [unknown[], unknown][] = [
   [["viewer"], { signedIn: true, member: true, admin: false, business: true, constellation: "wq" }],
   [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 1 }, avatarUrl: undefined }],
   [["lexicon", "directory"], MEMBERS],
+  [["follows"], []],
 ];
 const sheet = () => screen.getByRole("list", { name: "Members" });
 const seeMore = () => screen.queryByRole("button", { name: "See more members" });
-const withCards = (...cards: unknown[]): [unknown[], unknown][] => [...seed.slice(0, 2), [["lexicon", "directory"], cards]];
+const withCards = (...cards: unknown[]): [unknown[], unknown][] => [...seed.slice(0, 2), [["lexicon", "directory"], cards], [["follows"], []]];
 const map = () => screen.getByRole("img", { name: /Planning-style map/ });
 const star = (name: string) => [...map().querySelectorAll<SVGGElement>(".mk")].find((g) => g.querySelector("title")?.textContent?.startsWith(name))!;
 const SEARCH = "Search the directory by name, business, or specialty";
@@ -101,6 +103,8 @@ describe("/directory", () => {
     expect(within(dialog).getByText("potting bulbs", { exact: false }).textContent).toBe("Currently: potting bulbs");
     expect(within(dialog).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/lucia-ferreira-3");
     expect(within(dialog).getByRole("link", { name: /Say hi/ }).getAttribute("href")).toBe("/contact");
+    // Following (2026-12-21): the same constellation as hers, so she may follow her from here.
+    expect(within(dialog).getByRole("button", { name: "Follow Lucía Ferreira" })).toBeTruthy();
     expect(within(dialog).getByRole("link", { name: /Website/ }).getAttribute("href")).toBe("https://shop.test");
     expect(within(dialog).getByRole("link", { name: /Instagram/ })).toBeTruthy();
     expect(within(dialog).queryByRole("link", { name: /LinkedIn/ })).toBeNull(); // only an http(s) address is a link
@@ -114,6 +118,7 @@ describe("/directory", () => {
     fireEvent.click(screen.getByRole("button", { name: /^View profile of Rosa Own/ }));
     const dialog = screen.getByRole("dialog", { name: "Rosa Own" });
     expect(within(dialog).queryByRole("link", { name: /Say hi/ })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /^Follow/ })).toBeNull();
     expect(within(dialog).getByRole("link", { name: /Learn more/ })).toBeTruthy();
   });
 

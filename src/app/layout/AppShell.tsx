@@ -26,7 +26,7 @@ function Brand({ className, small }: { className?: string; small?: boolean }) {
   );
 }
 
-/** Who is signed in: the head's link to her account, with her portrait (or initials) and name. */
+/** Who is signed in: the head's link to her profile, on Home, with her portrait (or initials) and name. */
 export type Who = { name: string; avatar?: string };
 /** Set by `AppShell` for the head: the menu bar draws her below lg, the `TopBar` from lg. */
 const WhoContext = React.createContext<Who | undefined>(undefined);
@@ -36,7 +36,7 @@ function WhoLinks({ who, bare }: { who: Who; bare?: boolean }) {
   return (
     <>
       <NotificationBell className="shrink-0" />
-      <Link to="/account" aria-label={`${who.name}, your account`} className={cn(
+      <Link to="/admin" hash="your-profile" activeOptions={{ exact: true, includeHash: true }} aria-label={`${who.name}, your profile`} className={cn(
         "flex min-h-11 items-center rounded-full text-sm font-semibold text-ink underline-offset-4 hover:underline", bare ? "w-11 shrink-0 justify-center" : "min-w-0 gap-2.5", ring,
       )}>
         <Avatar size="md" name={who.name} src={who.avatar} />
@@ -47,9 +47,8 @@ function WhoLinks({ who, bare }: { who: Who; bare?: boolean }) {
 }
 
 /**
- * The solid Admin flag over Home, the areas, then Admin activity and Sign out; the same markup fills the sidebar and the
- * drawer. These pages are only ever an admin's, and the flag says so on every one of them, as the member header's does on
- * the pages of an account that runs the club (owner's ask: make it clear this is an admin).
+ * The solid Admin flag over Home, the areas, then her own profile (on Home), Admin activity and Sign out; the same markup
+ * fills the sidebar and the drawer. These pages are only ever an admin's, and the flag says so on every one of them.
  */
 function ShellNav({ page, onSignOut, onNavigate }: { page: ShellPage; onSignOut: () => void; onNavigate?: () => void }) {
   const counts = useWaitingCounts();
@@ -68,6 +67,7 @@ function ShellNav({ page, onSignOut, onNavigate }: { page: ShellPage; onSignOut:
       </nav>
       <div className="mt-auto flex flex-col gap-3 pt-6">
         <ul className="border-t border-ink">
+          <li><SideLink to="/admin" hash="your-profile" icon="circle-user-round" label="Your profile" current={false} onClick={onNavigate} /></li>
           <li><SideLink to="/admin/$section" params={{ section: "activity" }} icon={sectionItem("activity").icon} label={sectionItem("activity").label} current={page === "/admin/activity"} onClick={onNavigate} /></li>
         </ul>
         <Button variant="outline" size="compact" onClick={onSignOut} className="w-full">

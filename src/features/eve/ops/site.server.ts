@@ -60,7 +60,7 @@ export const RECORD_PAGES = [
 const OTHER_PAGES = [
   { name: "Chat rooms", address: "/rooms", purpose: "The constellations’ chat rooms: reading, writing and removing a message are hers there." },
   { name: "An event’s public page", address: "/events/<slug>", purpose: "What members and visitors see. A member invites her guest here, under Bring a guest, while the guest waiver is set." },
-  { name: "Her account", address: "/account", purpose: "Her own profile and settings." },
+  { name: "Her profile", address: "/admin#your-profile", purpose: "Her own details, sign-in and settings, on Home under the club." },
   { name: "Her notifications", address: "/account/notifications", purpose: "What the club emails her, her bell and push." },
 ];
 

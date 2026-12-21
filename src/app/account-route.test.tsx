@@ -174,17 +174,11 @@ describe("/account", () => {
     expect(screen.getByRole("main").id).toBe("main");
   });
 
-  it("shows an Admin tab, linking /admin, to admins only", () => {
-    renderAccount({}, [], [], true);
-    // Its name carries the flag it shows (WCAG 2.5.3: the words on it are in its name).
+  it("names no way to the admin pages, and the account menu carries the flag it shows (WCAG 2.5.3)", () => {
+    renderAccount();
     const menu = screen.getByRole("button", { name: /account menu/ });
     expect(menu.getAttribute("aria-label")).toContain(menu.querySelector(".twc-flag")!.textContent!);
     fireEvent.click(menu);
-    const nav = screen.getByRole("navigation", { name: "My account" });
-    expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("href")).toBe("/admin");
-    expect(within(nav).getByRole("link", { name: "Admin" }).getAttribute("aria-current")).toBeNull();
-    cleanup();
-    renderAccount();
     expect(screen.queryByRole("link", { name: "Admin" })).toBeNull();
   });
 
@@ -454,11 +448,6 @@ describe("/account", () => {
         .toBe(`https://calendar.google.com/calendar/render?cid=${encodeURIComponent(URL_ONCE.replace("https:", "webcal:"))}`);
       expect(feedCard().getByRole("link", { name: "Apple or Outlook" }).getAttribute("href")).toBe(URL_ONCE.replace("https:", "webcal:"));
       expect(feedCard().getByRole("button", { name: "Get a new link" })).toBeTruthy();
-    });
-
-    it("a declined admin still gets the card, since admins may use the feed", () => {
-      renderAccount({ status: "declined" }, [], [], true);
-      expect(within(document.getElementById("calendar-feed")!).getByRole("button", { name: "Subscribe to the members’ calendar" })).toBeTruthy();
     });
 
     it("an existing link isn't shown again; Get a new link and Turn off each ask first", async () => {
@@ -1719,17 +1708,6 @@ describe("/account", () => {
       for (const p of settings().getByRole("form", { name: "Delete your account?" }).querySelectorAll("p")) expect(p.className).toMatch(/\bmax-w-\[58ch\]/);
       fireEvent.click(settings().getByRole("button", { name: "Cancel" }));
       expect(settings().getByRole("button", { name: "Delete my account" })).toBeTruthy();
-    });
-
-    it("is a member's for an admin too: the same two steps, no code step, and a line that her password opens the admin pages", () => {
-      const admin = [["viewer"], { signedIn: true, member: true, admin: true }] as [unknown[], unknown];
-      renderAccount({}, [], [], false, [admin]);
-      expect(settings().getByText("Your sign-in · 2 of 2 steps set")).toBeTruthy();
-      expect(settings().getAllByRole("listitem").map((li) => li.querySelector("h3")!.textContent)).toEqual(["rosa@example.test", "Password set"]);
-      expect(settings().getByText(/Your password also opens the admin pages/)).toBeTruthy();
-      expect(settings().queryByText(/two-step|emailed code|sign in again/i)).toBeNull();
-      // Nothing about a sign-in step waits in her week either.
-      expect(within(document.querySelector<HTMLElement>(".me-week")!).queryByText(/two-step|sign in again/i)).toBeNull();
     });
 
     it("says nothing about the admin pages to a member", () => {

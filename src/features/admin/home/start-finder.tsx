@@ -26,7 +26,7 @@ function together(reads: Read[]) {
 
 function Goto({ goes, ...rest }: { goes: Goes } & Omit<React.ComponentProps<"a">, "href">) {
   if ("event" in goes) return <Link to="/admin/events/$uid" params={{ uid: goes.event }} {...rest} />;
-  if (goes.page === "account") return <Link to="/account" {...rest} />;
+  if (goes.page === "account") return <Link to="/admin" hash="your-profile" {...rest} />;
   if (goes.page === "forms") return <Link to="/admin/forms" {...rest} />;
   return <Link to="/admin/$section" params={{ section: goes.page }} search={goes.q ? { q: goes.q } : {}} {...rest} />;
 }
