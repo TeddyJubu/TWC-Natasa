@@ -10,6 +10,7 @@ import { rememberPinless } from "@/app/site-preview";
 vi.mock("@/features/roster/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
+vi.mock("@/features/member-count/fns", async (orig) => (await import("@/test/app-router")).routedFns(await orig()));
 
 const MEMBER = { name: "Zelda Testmember", constellation: "NB", hood: "Greenpoint", photo: "/media/roster/zelda-testmember.webp", founder: false, role: "Founder, Zelda Studio" };
 
@@ -18,6 +19,7 @@ beforeEach(() => {
   server.handle("rosterFn", () => ({ members: [MEMBER], leads: { NB: MEMBER.name } }));
   server.handle("viewerFn", () => ({ signedIn: true, member: true, admin: false, declined: false }));
   server.handle("calEventsFn", () => ({ events: [], total: 0, categories: [], host: null }));
+  server.handle("openMemberCountFn", () => 42); // public: one number, no member
 });
 afterEach(async () => {
   await closeApp();
@@ -37,9 +39,10 @@ describe("the open home", () => {
       expect(document.body.textContent).not.toContain(MEMBER.name);
       expect(document.querySelector(`img[src="${MEMBER.photo}"]`)).toBeNull();
       expect(document.body.innerHTML).not.toContain("/media/roster/");
-      // The star charts: hubs, route, names and legend only; no member's spark, count or name, and no open seat on a live one.
+      // The one open band's star chart: hubs, route, names and legend only; no member's spark, count or name, and no
+      // open seat on a live one. The frozen bands carry no sheet, chart or link.
       const charts = [...document.querySelectorAll("svg.twc-starchart")];
-      expect(charts).toHaveLength(5);
+      expect(charts).toHaveLength(1);
       for (const svg of charts) {
         expect(svg.querySelectorAll("path.sc-hub").length).toBeGreaterThan(2);
         expect(svg.querySelectorAll(".sc-mem, .sc-pick")).toHaveLength(0);
@@ -47,7 +50,10 @@ describe("the open home", () => {
         expect(svg.getAttribute("aria-label")).not.toMatch(/members?$/);
       }
       expect(charts[0].querySelectorAll(".sc-open")).toHaveLength(0);
-      expect(charts[1].querySelectorAll(".sc-open")).toHaveLength(0);
+      for (const d of [...document.querySelectorAll("details.twc-cband")].slice(1)) {
+        expect(d.querySelector("svg.twc-starchart, .twc-pf-card, a, button")).toBeNull();
+        expect(d.querySelector(".twc-cband__st")!.textContent).toBe("Coming soon");
+      }
     });
   }
 

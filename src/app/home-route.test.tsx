@@ -14,6 +14,7 @@ import { fake } from "@/test/fake-fns";
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/cal/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/roster/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/member-count/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { Route } from "@/routes/index";
@@ -52,40 +53,34 @@ describe("/ (home): members come only from the roster", () => {
     expect(fake.calls).not.toContainEqual(["directoryFn"]);
   });
 
-  it("an empty roster: no portraits; open seats only where a constellation isn't live, and no card row or placeholder lead on a live one", () => {
+  it("an empty roster: no portraits; only North Brooklyn opens, with no card row or placeholder lead, and the frozen bands carry nothing", () => {
     const { container } = renderWithQueries(<Page />, withRoster({ members: [], leads: {} }));
     expect(container.querySelector(".twc-members .twc-pf-card")).toBeNull();
     expect(container.querySelectorAll(".sc-pick")).toHaveLength(0);
     const bands = bandsOf(container);
-    for (const d of bands.slice(0, 2)) { // North Brooklyn and Western Queens are live
-      const svg = d.querySelector("svg.twc-starchart")!;
-      expect(subLabels(svg)).toEqual([]);
-      expect(svg.querySelectorAll(".sc-open, .sc-mem, .sc-tie")).toHaveLength(0); // hubs, route and names only
-      expect(svg.querySelectorAll(".sc-hub").length).toBeGreaterThan(2);
-      expect(svg.getAttribute("aria-label")).not.toMatch(/members?$/);
-      expect(d.querySelector(".twc-pf")).toBeNull();
+    const [nb, ...frozen] = bands;
+    const svg = nb.querySelector("svg.twc-starchart")!;
+    expect(subLabels(svg)).toEqual([]);
+    expect(svg.querySelectorAll(".sc-open, .sc-mem, .sc-tie")).toHaveLength(0); // hubs, route and names only
+    expect(svg.querySelectorAll(".sc-hub").length).toBeGreaterThan(2);
+    expect(svg.getAttribute("aria-label")).not.toMatch(/members?$/);
+    expect(nb.querySelector(".twc-pf")).toBeNull();
+    expect(nb.querySelector(".twc-cband__facts")!.textContent).not.toMatch(/Led by/); // no placeholder lead
+    for (const d of frozen) {
+      expect(d.className).toContain("twc-cband--frozen");
+      expect(d.querySelector(".twc-cband__st")!.textContent).toBe("Coming soon");
+      expect(d.querySelector(".twc-cband__more, svg.twc-starchart, .twc-pf-card, a, button")).toBeNull();
+      expect(d.querySelector("summary")!.getAttribute("aria-disabled")).toBe("true");
+      expect(d.querySelector("summary")!.getAttribute("tabindex")).toBe("-1");
     }
-    // Brownstone Brooklyn looks for its leads; each Manhattan one has its ambassador and one programs lead seat open.
-    const seats = [["Ambassador", "Ambassador"], ["Programs Lead"], ["Programs Lead"]];
-    for (const [i, d] of bands.slice(2).entries()) {
-      const svg = d.querySelector("svg.twc-starchart")!;
-      expect(subLabels(svg).every((t) => t === "Your star here")).toBe(true);
-      expect(svg.querySelectorAll("path.sc-open")).toHaveLength(svg.querySelectorAll("path.sc-hub").length);
-      expect(svg.querySelectorAll(".sc-mem")).toHaveLength(0);
-      expect([...d.querySelectorAll(".twc-pf-card.is-open .twc-pf-card__tag")].map((c) => c.textContent)).toEqual(seats[i]);
-      expect(d.querySelectorAll(".twc-pf-card")).toHaveLength(seats[i].length);
-      expect(svg.querySelector("path.sc-open title")!.textContent).toMatch(i ? /: your star here$/ : /: ambassador wanted$/);
-    }
-    // No lead named for a live constellation: no "Led by" placeholder.
-    for (const d of bands.slice(0, 2)) expect(d.querySelector(".twc-cband__facts")!.textContent).not.toMatch(/Led by/);
   });
 
-  it("while the roster loads: no open-seat cards on a live band and no placeholder lead", () => {
+  it("while the roster loads: no open-seat cards or placeholder lead on North Brooklyn, and nothing in the frozen bands", () => {
     const { container } = renderWithQueries(<Page />);
-    const [nb, wq] = bandsOf(container);
+    const [nb, ...frozen] = bandsOf(container);
     expect(nb.querySelector(".twc-pf")).toBeNull();
-    expect(wq.querySelector(".twc-pf")).toBeNull();
-    expect(wq.querySelector(".twc-cband__facts")!.textContent).not.toMatch(/Led by/);
+    expect(nb.querySelector(".twc-cband__facts")!.textContent).not.toMatch(/Led by/);
+    for (const d of frozen) expect(d.querySelector(".twc-cband__more, .twc-pf-card")).toBeNull();
   });
 
   it("a roster: one star per member in her neighborhood, counts only of the roster's members, her card has her photo and name", () => {
@@ -99,10 +94,10 @@ describe("/ (home): members come only from the roster", () => {
     expect(subLabels(nbChart)).toEqual(["2 members", "1 member"]);
     expect(nbChart.querySelectorAll("path.sc-open")).toHaveLength(0);
     expect(nbChart.getAttribute("aria-label")).toBe("North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick, 3 members");
-    expect(wq.querySelectorAll("path.sc-mem")).toHaveLength(1);
-    expect(subLabels(wq.querySelector("svg.twc-starchart")!)).toEqual(["1 member"]);
+    // The other bands are frozen: a Western Queens member is in the roster but its band draws no chart, card or link.
+    expect(wq.querySelector("svg.twc-starchart, .twc-pf-card, a, button")).toBeNull();
+    expect(wq.querySelector(".twc-cband__st")!.textContent).toBe("Coming soon");
     expect(sb.querySelectorAll("path.sc-mem")).toHaveLength(0);
-    expect(sb.querySelectorAll(".twc-pf-card.is-open")).toHaveLength(2);
 
     const cards = [...nb.querySelectorAll(".twc-pf-card:not(.is-open)")];
     // The row's order is the draw's (strip.ts), so each card is found by her name.
@@ -110,7 +105,15 @@ describe("/ (home): members come only from the roster", () => {
     const ada = cards.find((c) => c.querySelector("img")!.getAttribute("alt") === "Ada Example")!;
     expect(ada.querySelector("img")!.getAttribute("src")).toBe("/media/roster/ada-example.webp");
     expect(ada.textContent).toMatch(/^AdaExample\d\dPotterClay CoGreenpoint$/);
-    expect(wq.querySelector(".twc-cband__facts")!.textContent).toBe("StatusLiveLed byEve Testcase★ Neighborhood ✦ Member");
+    expect(nb.querySelector(".twc-cband__facts")!.textContent).toBe("StatusLive · Founding 50★ Neighborhood ✦ Member");
+  });
+
+  it("North Brooklyn's band shows the member count when the server has it; frozen bands never do", () => {
+    const { container } = renderWithQueries(<Page />, [...withRoster(ROSTER), [["member-count"], 247]]);
+    const [nb, ...frozen] = bandsOf(container);
+    expect(nb.querySelector(".twc-cband__st")!.textContent).toBe("Live · Founding 50 · 247 members");
+    expect(nb.querySelector(".twc-cband__facts")!.textContent).toBe("StatusLive · Founding 50 · 247 members★ Neighborhood ✦ Member");
+    for (const d of frozen) expect(d.textContent).not.toMatch(/\d+ members?/);
   });
 
   it("a card carries the founding badge and industry only as the roster sends them, and Log in for more only for a signed-out visitor", () => {
@@ -148,23 +151,26 @@ describe("/ (home): members come only from the roster", () => {
     expect(card.classList.contains("is-hl")).toBe(true);
   });
 
-  it("Brownstone Brooklyn promises no date and offers launch news from the letter; North Brooklyn has its own words", () => {
+  it("the frozen bands promise no date and link nowhere; North Brooklyn has its own words", () => {
     const { container } = renderWithQueries(<Page />, withRoster(ROSTER));
-    const [nb, , sb] = bandsOf(container);
-    expect(sb.textContent).not.toMatch(/December|calendar/);
-    expect(within(sb).getByRole("link", { name: "Get launch news" }).getAttribute("href")).toBe("/#letter");
+    const [nb, ...frozen] = bandsOf(container);
+    for (const d of frozen) {
+      expect(d.textContent).not.toMatch(/December|calendar/);
+      expect(d.querySelector(".twc-cband__st")!.textContent).toBe("Coming soon");
+      expect(within(d).queryByRole("link")).toBeNull();
+      expect(d.querySelector(".twc-cband__cue")).toBeNull();
+    }
     expect(nb.querySelector(".twc-cband__head")!.textContent).toBe("The women behind the Collective");
     expect(nb.querySelector("p.body")!.textContent).toBe("A constellation of talent, ambition, and local connections. Meet the women shaping our community.");
-    for (const d of bandsOf(container)) expect(d.querySelector("summary .twc-cband__cue[aria-hidden]")).toBeTruthy();
+    expect(nb.querySelector("summary .twc-cband__cue[aria-hidden]")).toBeTruthy();
   });
 
-  it("the profile slider is keyboard reachable, with labelled previous and next buttons", () => {
+  it("the profile slider is keyboard reachable, with labelled previous and next buttons; frozen bands have none", () => {
     renderWithQueries(<Page />, withRoster(ROSTER));
     const region = screen.getByRole("region", { name: "North Brooklyn member profiles" });
     expect(region.tabIndex).toBe(0);
-    // Uptown and Downtown have one card here, the open seat, so nothing to turn to: no buttons that do nothing.
     const turns = bandsOf(document.body).map((d) => ["Previous profiles", "Next profiles"].map((name) => within(d as HTMLElement).queryAllByRole("button", { name }).length));
-    expect(turns).toEqual([[1, 1], [1, 1], [1, 1], [0, 0], [0, 0]]);
+    expect(turns).toEqual([[1, 1], [0, 0], [0, 0], [0, 0], [0, 0]]);
   });
 
   // Owner's request, 2026-12-19: the bands' own cards here too.
@@ -289,33 +295,33 @@ describe("/ (home) structure", () => {
     expect(meta.find((m) => m.name === "robots")).toBeUndefined();
   });
 
-  it("five constellation bands, as closed native details: the two live ones join, the others look for leads", () => {
+  it("five constellation bands, as closed native details: only North Brooklyn opens and joins; the rest say Coming soon and link nowhere", () => {
     renderWithQueries(<Page />);
     const section = screen.getByRole("heading", { name: "Five constellations", level: 2 }).closest("section")!;
     const bands = [...section.querySelectorAll("details.twc-cband")] as HTMLDetailsElement[];
     expect(bands.map((d) => d.querySelector(".twc-cband__name")!.textContent)).toEqual(
       ["North Brooklyn Women Collective", "Western Queens Women’s Collective", "Brownstone Brooklyn Women’s Collective", "Uptown Manhattan Women’s Collective", "Downtown Manhattan Women’s Collective"]);
     expect(bands.map((d) => d.querySelector(".twc-cband__st")!.textContent)).toEqual(
-      ["Live · Founding 50", "Live", "Launching", "Launching", "Launching"]);
+      ["Live · Founding 50", "Coming soon", "Coming soon", "Coming soon", "Coming soon"]);
     expect(bands.every((d) => !d.open)).toBe(true);
     // "Join <constellation>" opens the join flow with that constellation chosen (Tiers spec §6).
     expect(within(bands[0]).getByRole("link", { name: "Join North Brooklyn" }).getAttribute("href")).toBe("/join?area=north-brooklyn");
-    expect(within(bands[1]).getByRole("link", { name: "Join Western Queens" }).getAttribute("href")).toBe("/join?area=queens");
-    for (const d of bands.slice(2)) expect(within(d).getByRole("link", { name: "Apply to lead it" }).getAttribute("href")).toBe("/contact");
-    // Applying is open in the three forming constellations too (owner, 2026-12-07); they stay not live.
-    for (const [i, [name, id]] of [["Brownstone Brooklyn", "brownstone-brooklyn"], ["Uptown Manhattan", "uptown-manhattan"], ["Downtown Manhattan", "downtown-manhattan"]].entries()) {
-      expect(within(bands[i + 2]).getByRole("link", { name: `Join ${name}` }).getAttribute("href")).toBe(`/join?area=${id}`);
+    for (const d of bands.slice(1)) {
+      expect(d.className).toContain("twc-cband--frozen");
+      expect(within(d).queryByRole("link")).toBeNull();
+      expect(d.querySelector(".twc-cband__more, .twc-cband__cue")).toBeNull();
+      expect(d.querySelector("summary")!.getAttribute("aria-disabled")).toBe("true");
+      expect(d.querySelector("summary")!.getAttribute("tabindex")).toBe("-1");
+      fireEvent.click(d.querySelector("summary")!);
+      expect(d.open).toBe(false); // clicking a frozen band does nothing
     }
   });
 
-  it("each band's star chart names its neighborhoods, with the star key beside it; open seats only where no member lives", () => {
+  it("North Brooklyn's star chart names its neighborhoods, with the star key beside it; the frozen bands draw no chart", () => {
     const { container } = renderWithQueries(<Page />);
     const charts = [...container.querySelectorAll("svg.twc-starchart")];
-    expect(charts.map((s) => s.getAttribute("aria-label"))[0]).toBe("North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick");
-    expect(charts).toHaveLength(5);
-    expect([...container.querySelectorAll(".twc-cband__key")].map((k) => k.textContent)).toEqual(
-      [...Array(2).fill("★ Neighborhood ✦ Member"), ...Array(3).fill("★ Neighborhood ✦ Member ☆ Open seat")]);
-    expect(charts[4].textContent).toMatch(/Your star here/);
+    expect(charts.map((s) => s.getAttribute("aria-label"))).toEqual(["North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick"]);
+    expect([...container.querySelectorAll(".twc-cband__key")].map((k) => k.textContent)).toEqual(["★ Neighborhood ✦ Member"]);
   });
 
   it("seven experience tiles describe the ways to take part (not links), with five photos between them, the club's own captioned", () => {
