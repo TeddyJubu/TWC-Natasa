@@ -15,6 +15,7 @@ import { JoinButton } from "@/app/layout/twc";
 import { StarChart } from "@/app/StarChart";
 import { CONSTELLATIONS } from "./constellations";
 import { ProfileCard, ProfileSlider } from "./ProfileCards";
+import { currentDraw, drawnMembers } from "./strip";
 import { reduced } from "./reduced";
 import { ButtonLink, DisclosureMark } from "@/ui";
 
@@ -28,11 +29,12 @@ export function Bands({ cardHeading = "h3" }: { cardHeading?: "h2" | "h3" }) {
   const signedOut = useQuery(viewerQuery).data?.signedIn === false;
   const count = useQuery(memberCountQuery).data ?? null;
   const focus = useBandFocus();
+  const [draw] = useState(currentDraw); // kept while she is on the page, so no card moves under her
   return (
     <div className="twc-cbands">
       {CONSTELLATIONS.map((c, i) => (
-        <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]} focus={focus} signedOut={signedOut} count={c.open ? count : null}
-          members={(roster?.members ?? []).filter((m) => m.constellation === c.short && !m.founder)} />
+        <Band key={c.short} c={c} no={i + 1} H={cardHeading} lead={roster?.leads[c.short]} focus={focus} signedOut={signedOut} count={c.short === "NB" && c.open ? count : null}
+          members={drawnMembers((roster?.members ?? []).filter((m) => m.constellation === c.short && !m.founder), draw)} />
       ))}
     </div>
   );
@@ -144,7 +146,7 @@ function Band({ c, no, lead, members, H, focus, signedOut, count }: { count: num
     // Frozen for now: the band names the group and says "Coming soon", but nothing opens, joins or links from it.
     return (
       <details className={`twc-cband twc-cband--frozen ${c.field}`}>
-        <summary onClick={(e) => e.preventDefault()} aria-disabled="true">
+        <summary tabIndex={-1} onClick={(e) => e.preventDefault()} aria-disabled="true">
           <span className="twc-cband__no" aria-hidden="true">Nº{no}<b>{c.star}</b></span>
           <span className="twc-cband__name">{c.full}</span>
           <span className="twc-cband__st">{c.status}</span>

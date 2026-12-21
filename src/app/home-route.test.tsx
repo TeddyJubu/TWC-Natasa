@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { currentDraw, DRAW_MS, stripMembers } from "@/app/canvas/strip";
+import { currentDraw, DRAW_MS, drawnMembers, stripMembers } from "@/app/canvas/strip";
 import { hoursOf, programCard, programRow } from "@/app/canvas/program";
 import type { CalEvent } from "@/features/cal/types";
 import type { RosterMember } from "@/features/roster/queries";
@@ -92,7 +92,7 @@ describe("/ (home): members come only from the roster", () => {
     const { container } = renderWithQueries(<Page />, withRoster(ROSTER));
     const [nb, wq, sb] = bandsOf(container);
     const nbChart = nb.querySelector("svg.twc-starchart")!;
-    expect([...nbChart.querySelectorAll("g.sc-pick")].map((p) => p.querySelector("title")!.textContent)).toEqual(
+    expect([...nbChart.querySelectorAll("g.sc-pick")].map((p) => p.querySelector("title")!.textContent).sort()).toEqual(
       ["Ada Example · Potter · Clay Co, Greenpoint", "Bea Sample, Greenpoint", "Cy Placeholder · Florist, Williamsburg"]);
     expect(nbChart.querySelectorAll("path.sc-mem.sc-named")).toHaveLength(3);
     // Greenpoint 2, Williamsburg 1; Bushwick (nobody there, and North Brooklyn is live) keeps just its hub: no seat, no line.
@@ -105,9 +105,11 @@ describe("/ (home): members come only from the roster", () => {
     expect(sb.querySelectorAll(".twc-pf-card.is-open")).toHaveLength(2);
 
     const cards = [...nb.querySelectorAll(".twc-pf-card:not(.is-open)")];
-    expect(cards.map((c) => c.querySelector("img")!.getAttribute("alt"))).toEqual(["Ada Example", "Bea Sample", "Cy Placeholder"]);
-    expect(cards[0].querySelector("img")!.getAttribute("src")).toBe("/media/roster/ada-example.webp");
-    expect(cards[0].textContent).toBe("AdaExample01Potter" + "Clay Co" + "Greenpoint");
+    // The row's order is the draw's (strip.ts), so each card is found by her name.
+    expect(cards.map((c) => c.querySelector("img")!.getAttribute("alt")).sort()).toEqual(["Ada Example", "Bea Sample", "Cy Placeholder"]);
+    const ada = cards.find((c) => c.querySelector("img")!.getAttribute("alt") === "Ada Example")!;
+    expect(ada.querySelector("img")!.getAttribute("src")).toBe("/media/roster/ada-example.webp");
+    expect(ada.textContent).toMatch(/^AdaExample\d\dPotterClay CoGreenpoint$/);
     expect(wq.querySelector(".twc-cband__facts")!.textContent).toBe("StatusLiveLed byEve Testcase★ Neighborhood ✦ Member");
   });
 
@@ -115,8 +117,9 @@ describe("/ (home): members come only from the roster", () => {
     const roster = { ...ROSTER, members: ROSTER.members.map((m) => (m.name === "Ada Example" ? { ...m, founding: true, industry: "Arts" } : m)) };
     const cardsFor = (signedIn: boolean) => {
       const { container, unmount } = renderWithQueries(<Page />, [...withRoster(roster), [["viewer"], { signedIn, member: signedIn, admin: false }]]);
-      const seen = [...bandsOf(container)[0].querySelectorAll(".twc-pf-card:not(.is-open)")].map((c) =>
-        [c.querySelector(".twc-pf-card__badge")?.textContent, c.querySelector(".twc-pf-card__ind")?.textContent, c.querySelector(".twc-pf-card__login")?.getAttribute("href")]);
+      const seen = [...bandsOf(container)[0].querySelectorAll(".twc-pf-card:not(.is-open)")]
+        .sort((a, b) => a.querySelector("img")!.alt.localeCompare(b.querySelector("img")!.alt)) // the row's order is the draw's
+        .map((c) => [c.querySelector(".twc-pf-card__badge")?.textContent, c.querySelector(".twc-pf-card__ind")?.textContent, c.querySelector(".twc-pf-card__login")?.getAttribute("href")]);
       unmount();
       return seen;
     };
@@ -130,9 +133,10 @@ describe("/ (home): members come only from the roster", () => {
     const star = nb.querySelector<SVGGElement>("g.sc-pick")!, id = star.dataset.m!;
     fireEvent.mouseOver(star.querySelector("circle")!);
     expect(nb.querySelector(`.twc-pf-card[data-m="${id}"]`)!.classList.contains("is-hl")).toBe(true);
-    fireEvent.mouseOver(nb.querySelectorAll(".twc-pf-card")[2]);
+    const other = nb.querySelector<HTMLElement>(`.twc-pf-card:not(.is-open):not([data-m="${id}"])`)!;
+    fireEvent.mouseOver(other);
     expect(star.querySelector("path")!.classList.contains("is-hl")).toBe(false);
-    expect(nb.querySelectorAll("g.sc-pick path")[2].classList.contains("is-hl")).toBe(true);
+    expect(nb.querySelector(`g.sc-pick[data-m="${other.dataset.m}"] path`)!.classList.contains("is-hl")).toBe(true);
   });
 
   it("each star is a keyboard button: Enter shows her card", () => {
@@ -176,6 +180,15 @@ describe("/ (home): members come only from the roster", () => {
     for (const name of ["Previous profiles", "Next profiles"]) expect(within(section).getByRole("button", { name })).toBeTruthy();
     expect(within(section).getAllByRole("link", { name: /Open the directory/ }).map((a) => a.getAttribute("href"))).toEqual(["/directory"]);
     expect(container.textContent).not.toMatch(/demo/i);
+  });
+
+  it("a band's members are all kept, in an order that is the same for everyone and changes with each draw", () => {
+    const band = Array.from({ length: 12 }, (_, i) => person(`Nb ${i}`, "Greenpoint", "NB"));
+    const now = Math.floor(Date.UTC(2026, 11, 19, 9) / DRAW_MS);
+    const order = (draw: number) => drawnMembers(band, draw).map((m) => m.name);
+    expect([...order(now)].sort()).toEqual(band.map((m) => m.name).sort());
+    expect(order(now)).toEqual(order(now));
+    expect(order(now + 1)).not.toEqual(order(now));
   });
 
   it("draws eight members, both areas in turn, the same for everyone until the next four hours, and everybody in time", () => {
@@ -446,6 +459,17 @@ describe("/ (home) structure", () => {
     expect(container.querySelector(".twc-evcards")).toBeNull();
     expect(screen.getByText(/New dates are posted as they’re announced/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "See the calendar" }).getAttribute("href")).toBe("/events");
+  });
+
+  it("past events: at most six flyer cards, newest first, with a link to every past event on /events", () => {
+    const { container } = renderWithQueries(<Page />, [[["cal", "events", { tab: "past", take: 6 }], { events: [], total: 0, categories: [], host: null }]]);
+    const section = screen.getByRole("heading", { name: "Past events", level: 2 }).closest("section")!;
+    const cards = section.querySelectorAll(".twc-past__card");
+    expect(cards.length).toBe(6);
+    const times = [...section.querySelectorAll("time")].map((t) => Date.parse(t.getAttribute("datetime")!));
+    expect(times).toEqual([...times].sort((a, b) => b - a));
+    expect(container.querySelectorAll(".twc-past__card").length).toBe(6);
+    expect(within(section).getByRole("link", { name: "See all past events" }).getAttribute("href")).toBe("/events");
   });
 
   it("while the calendar loads the program shows nothing, so no empty state flashes first", () => {

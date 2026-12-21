@@ -25,3 +25,7 @@ export function stripMembers(members: RosterMember[], draw: number, n = 8): Rost
   for (let i = 0; out.length < n && lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length && out.length < n) out.push(l[i]);
   return out;
 }
+
+/** One band's members in this draw's order: all of them, shuffled the same way for everyone and again every four hours. */
+export const drawnMembers = (members: RosterMember[], draw: number): RosterMember[] =>
+  members.map((m) => ({ m, at: place(m, draw) })).sort((a, b) => a.at - b.at).map((x) => x.m);
