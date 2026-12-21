@@ -8,3 +8,12 @@ export const profileMonthFn = createServerFn()
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./month.server")]);
     return serve((c) => m.profileMonth(c, data.slug));
   });
+
+/**
+ * The visitors' /directory page's few members (preview.server.ts): up to six who said yes to being shown, drawn anew on
+ * every call, for anyone who may read the page. Not in PUBLIC_FNS: while the PIN is on the gate shuts it like the page.
+ */
+export const directoryPreviewFn = createServerFn().handler(async () => {
+  const [{ serve }, p] = await Promise.all([import("@/server/context.server"), import("./preview.server")]);
+  return serve((c) => p.directoryPreview(c));
+});

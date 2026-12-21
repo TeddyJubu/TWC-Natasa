@@ -158,6 +158,22 @@ export function rosterFacts(db: DB): Map<string, RosterFacts> {
   }));
 }
 
+/**
+ * The founder and the leads who agreed to be named to a visitor (`consent` in roster.json), by name and account address,
+ * and only while their account is an approved member listed in the directory (`shown`): the one public consent the home
+ * page already reads (`roster` below). It covers a name, never a photo (a visitor's roster entry has none), so the
+ * visitors' /directory page draws these as a name alone, and a member's own yes (`directory_public`) adds her portrait.
+ */
+export function consentedNames(db: DB): { name: string; email: string }[] {
+  const s = stored();
+  const agreed = new Set<unknown>(Array.isArray(s.consent) ? s.consent : []);
+  const { entries, leads } = shown(db, s);
+  const leading = new Set(Object.values(leads).filter(Boolean));
+  return entries
+    .filter((m) => agreed.has(m.name) && (m.founder || leading.has(m.name)))
+    .map((m) => ({ name: m.name, email: String(m.email).trim().toLowerCase() }));
+}
+
 /** The members' roster, founder and leads included (within her reach, `entriesFor`): approved members and admins, behind the PIN or not. */
 export function canSeeRoster(db: DB, actor: Actor): boolean {
   return isMember(db, actor?.id) || isAdmin(db, actor);

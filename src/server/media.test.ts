@@ -125,6 +125,36 @@ describe("serveMedia", () => {
     for (const path of ["/media/public/21/avatar", "/media/public/21/logo", "/media/public/22/avatar"]) expect(get(path).status).toBe(404);
   });
 
+  // Visitors' /directory page (owner's ask, 2026-12-21; 0086): her own yes serves her current portrait to anyone, and only it.
+  it("serves a visitor a portrait only for a member who said yes to visitors: that file, revalidated every time, until her no", () => {
+    const portrait = `/media/avatars/${OWNER}/avatar-1.png`;
+    writeMedia("avatars", `${OWNER}/cover-1.png`, PNG);
+    writeMedia("avatars", `${OWNER}/avatar-0.png`, PNG); // an older portrait of hers
+    db.prepare("update profiles set cover_path = ? where id = ?").run(`${OWNER}/cover-1.png`, OWNER);
+    expect(get(portrait).status).toBe(404); // listed and approved, the old public switch on: no yes, no file
+    db.prepare("update profiles set directory_public = 1 where id = ?").run(OWNER);
+    const res = get(portrait);
+    expect([res.status, res.headers.get("Cache-Control")]).toEqual([200, "private, no-cache"]);
+    void res.body?.cancel();
+    expect(get(`/media/avatars/${OWNER}/cover-1.png`).status).toBe(404);
+    expect(get(`/media/avatars/${OWNER}/avatar-0.png`).status).toBe(404);
+    expect(get(`/media/avatars/${OWNER}/notes.png`).status).toBe(404);
+    // A revalidation is answered only while the yes stands, so her no is not kept in a browser.
+    const tag = get(portrait).headers.get("ETag")!;
+    expect(serveMedia(db, null, portrait, new Headers({ "If-None-Match": tag })).status).toBe(304);
+    // A member reads it as ever, from the folder's own rule.
+    expect(own(portrait).headers.get("Cache-Control")).toBe("private, max-age=3600");
+    for (const [set, then] of [["directory_public = 0", "yes"], ["directory_visible = 0", "listing"], ["status = 'pending'", "approval"]] as const) {
+      db.prepare("update profiles set directory_public = 1, directory_visible = 1, status = 'approved' where id = ?").run(OWNER);
+      expect(get(portrait).status, `with ${then}`).toBe(200);
+      db.prepare(`update profiles set ${set} where id = ?`).run(OWNER);
+      expect(get(portrait).status, `without ${then}`).toBe(404);
+      expect(serveMedia(db, null, portrait, new Headers({ "If-None-Match": tag })).status, `revalidated without ${then}`).toBe(404);
+    }
+    db.prepare("update profiles set directory_public = 0, directory_visible = 1, status = 'approved' where id = ?").run(OWNER);
+    expect(get(portrait).status).toBe(404);
+  });
+
   // SITE-118/167: unlisted folders are indistinguishable from missing (404), never a stand-in.
   it("hides a hidden member's folder from everyone but herself", () => {
     db.prepare("update profiles set directory_visible = 0 where id = ?").run(OWNER);
