@@ -12,7 +12,7 @@ const ShootingStar = () => (
     <path d={starPath(18.5, 7.6, 6.6)} fill="currentColor" /></svg>
 );
 
-/** "Founding member" over her photo, here and on the member directory's cards: only ever from the flag an admin set. */
+/** "Founding member" over her photo, here and on the member directory's cards: only ever from her profile's flag (members of 2026, migration 0085, or an admin). */
 export const FoundingBadge = ({ as: As = "span" }: { as?: "span" | "figcaption" }) => <As className="twc-pf-card__badge"><ShootingStar />Founding member</As>;
 
 /** One member, as the roster sends her. `H` is her name's element: a heading, or "p" where the cards come before their

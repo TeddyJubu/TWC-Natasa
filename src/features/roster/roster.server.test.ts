@@ -31,6 +31,7 @@ beforeAll(() => {
   // In North Brooklyn, as Ann and Fay are: a Member's plan reads her own constellation.
   db.prepare("update profiles set status = 'approved', neighborhood = 'Greenpoint' where id = ?").run(MEMBER);
   for (const id of [ANN, FAY]) db.prepare("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Greenpoint' where id = ?").run(id);
+  db.prepare("update profiles set founding = 0").run(); // the badge of 2026 (0085) would follow today's date
   dir = mkdtempSync(join(tmpdir(), "twc-roster-"));
   mkdirSync(join(dir, "roster"));
   writeRoster();
@@ -257,7 +258,7 @@ describe("an entry follows her account: approved and listed, or not shown", () =
     });
   });
 
-  it("sends the founding badge only from the flag an admin set on her account", () => {
+  it("sends the founding badge only from the flag on her account", () => {
     vi.stubEnv("SITE_PIN", "1234");
     writeRoster();
     expect(roster({ db, actor: null }).members[0].founding).toBeUndefined();

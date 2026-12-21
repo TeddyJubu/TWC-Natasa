@@ -864,6 +864,7 @@ describe("lexicon", () => {
     expect(ownLexicon(as(M)).answers.book).toEqual({ kind: "title", title: "Middlemarch" });
   });
   it("tier, founding and ambassador: refused to members, set by an admin with an audit_log row", () => {
+    run("update profiles set founding = 0 where id = ?", M); // the badge of 2026 (0085) would follow today's date
     for (const key of ["tier", "founding", "ambassador"]) throwsAccess(() => saveLexicon(as(M), { [key]: true }));
     for (const who of [anon(), as(M), as(P)]) throwsAccess(() => setMemberTier(who, { id: M, tier: "business", founding: true }));
     expect(get("select tier, founding, ambassador from profiles where id = ?", M)).toEqual({ tier: "member", founding: 0, ambassador: 0 });

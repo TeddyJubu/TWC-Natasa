@@ -20,6 +20,7 @@ const now = () => new Date().toISOString();
 function member(who: string, name: string, hood: string, listed = true) {
   run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, ?, ?, 1, ?, ?)`, who, name, `${who}@x.test`, now(), now());
   run("update profiles set status = 'approved', directory_visible = ?, full_name = ?, neighborhood = ?, role_title = 'Founder' where id = ?", listed ? 1 : 0, name, hood, who);
+  run("update profiles set founding = 0 where id = ?", who); // the badge of 2026 (0085) would follow today's date
 }
 const num = (who: string) => (db.prepare("select catalogue_number as n from profiles where id = ?").get(who) as { n: number }).n;
 const slug = (who: string) => `x-${num(who)}`;
