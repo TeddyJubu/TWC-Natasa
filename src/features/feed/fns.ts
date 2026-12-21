@@ -5,7 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 const pass = <T,>(input: unknown) => input as T;
 
 export const feedFn = createServerFn()
-  .validator(pass<{ filter: string; cursor: string | null }>)
+  .validator(pass<{ filter: string; scope?: string; cursor: string | null }>)
   .handler(async ({ data }) => {
     const [{ serve }, f] = await Promise.all([import("@/server/context.server"), import("./feed.server")]);
     return serve((c) => f.feed(c, data));

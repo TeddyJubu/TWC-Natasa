@@ -8,6 +8,7 @@ import { flushSync } from "react-dom";
 import { cn, initials, safeHref } from "@/index";
 import { FoundingBadge } from "@/app/canvas/ProfileCards";
 import { BadgeStickers } from "@/features/badges/BadgeStickers";
+import { FollowButton } from "@/features/follows/FollowButton";
 import type { BadgeId } from "@/features/badges/rules";
 import { PROMPTS } from "@/features/lexicon/prompts";
 import { tierHas } from "@/features/membership/plans";
@@ -145,6 +146,7 @@ function Profile({ card, badges, own }: { card: Card; badges?: readonly BadgeId[
         {links.length > 0 && <p className="dprof-links">{links.map((l) => <TextAnchor key={l.label} look="quiet" className="twc-hit" href={l.href} newTab>{l.label} <span aria-hidden>↗</span></TextAnchor>)}</p>}
         <div className="dprof-acts">
           {!own && <ButtonLink to={SAY_HI_HREF}>Say hi<span className="sr-only"> to {card.name}</span></ButtonLink>}
+          {!own && <FollowButton member={{ name: card.name, catalogueNumber: card.catalogueNumber, constellation: card.constellation }} />}
           <ButtonLink to="/members/$slug" params={{ slug: card.slug }} variant="outline">Learn more<span className="sr-only"> about {card.name}</span></ButtonLink>
         </div>
       </div>

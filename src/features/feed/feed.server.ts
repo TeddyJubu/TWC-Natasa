@@ -19,10 +19,10 @@ import { memberSlug } from "@/features/members/map";
 import { excerptOf } from "@/features/articles/format";
 import { lookingForReadable } from "@/features/lexicon/lexicon.server";
 import { LOOKING_SHOWN } from "./looking-for.server";
-import { FEED_FILTERS, FEED_KINDS, MAX_ALT, MAX_PHOTOS, MAX_POST, MAX_REPLY, type FeedKind } from "./kinds";
+import { FEED_FILTERS, FEED_KINDS, FEED_SCOPES, MAX_ALT, MAX_PHOTOS, MAX_POST, MAX_REPLY, type FeedKind } from "./kinds";
 import { tellLove, tellReply } from "@/features/notifications/tell.server";
 
-export type { FeedFilter, FeedKind } from "./kinds";
+export type { FeedFilter, FeedKind, FeedScope } from "./kinds";
 const PAGE = 20;
 /** Reads of PAGE posts one page may take while passing over Looking for posts this reader can't see. */
 const READ_ROUNDS = 5;
@@ -229,6 +229,7 @@ export function feed(c: Ctx, input: unknown, search: FeedSearch = {}): FeedPage 
   const { db } = c;
   const options = isObject(input) ? input : {};
   const filter = oneOf(options.filter ?? "all", FEED_FILTERS, "filter");
+  const scope = oneOf(options.scope ?? "all", FEED_SCOPES, "scope");
   const cursor = options.cursor == null ? null : parseCursor(options.cursor);
   const admin = isAdmin(db, me);
   const hood = (db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined)?.neighborhood ?? null;
@@ -239,6 +240,9 @@ export function feed(c: Ctx, input: unknown, search: FeedSearch = {}): FeedPage 
   const named = writers ? [JSON.stringify(writers)] : [];
   const where = [ACTIVE, SHOWN, LOOKING_SHOWN, within];
   const args: string[] = [...named];
+  // Following (migration 0087): only the writers she follows, and still only the ones whose posts reach her (`within`
+  // above), so a follow of a member who is no longer in her constellation shows nothing. Her own posts are not here.
+  if (scope === "following") { where.push("p.author_id in (select followed_id from follows where follower_id = ?)"); args.push(me.id); }
   if (filter === "hood") { where.push(hood ? "a.neighborhood = ?" : "0"); if (hood) args.push(hood); }
   if (filter === "asks") where.push("p.kind in ('ask', 'offer')");
   if (filter === "gatherings") where.push("p.kind = 'gathering'");

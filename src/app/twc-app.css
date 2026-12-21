@@ -372,6 +372,9 @@ a.air-msg-n:hover { text-decoration: underline; }
 /* The filters, quiet words between the composer and the first post: their 44px row sits in the canvas's 28px gap. */
 .air-feed-filters { margin: -14px 0 6px; }
 .twc-notice + .air-feed-filters { margin-top: 8px; } /* a Guest's locked line stands where the composer would */
+/* The two views (her constellation, Following) take the composer's gap; the filters then sit right under them. */
+.air-feed-scope { margin-bottom: 12px; }
+.air-feed-scope ~ .ui-tabpanel .air-feed-filters { margin-top: 0; }
 /* The post a shared link opened, over the composer. */
 .air-feed-shared { margin-bottom: var(--twc-space-40); border-bottom: 1px solid var(--bl-air-navy); --color-app-accent: var(--color-sb-ink); --link-size: 14px; --link-weight: 400; }
 .air-feed-shared > .air-empty { margin-bottom: 20px; }
