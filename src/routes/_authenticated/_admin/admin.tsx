@@ -16,8 +16,8 @@ export const Route = createFileRoute("/_authenticated/_admin/admin")({
 });
 
 /**
- * Home: the whole club on one page, what waits on a decision first (src/features/admin/home/). The `_admin` guard only
- * lets admins in. An old /admin#<card> link (alert emails, bookmarks) forwards to that card's page; the
+ * An admin's one page: who she is, the whole club, then her own profile and settings (src/features/admin/home/). The
+ * `_admin` guard only lets admins in. An old /admin#<card> link (alert emails, bookmarks) forwards to that card's page; the
  * hash never reaches the server, so this happens here.
  */
 function AdminPage() {
@@ -33,7 +33,7 @@ function AdminPage() {
       <AppShell page="/admin" who={{ name: user.name || user.email }}>
         <main id="main" tabIndex={-1} className="outline-none">
           <TopBar title="Home" heading wide />
-          <AdminHome />
+          <AdminHome me={{ id: user.id, name: user.name, email: user.email }} />
         </main>
       </AppShell>
     </AppPage>

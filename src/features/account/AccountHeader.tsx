@@ -38,12 +38,14 @@ function sinceWhen(iso: string | null, now = new Date()) {
  * Each part is dropped when it is missing. Before approval one flag says where her application stands instead of her tier,
  * with a line under her name; `applied` (an application on file) tells a pending account waiting on a review from one that
  * hasn't applied yet. `adminOnly`, an admin with no membership, is flagged Admin, in the solid flag so it isn't read as a
- * plan, and never given an application's standing: what that means is the banner over the page (`AdminBanner`). A declined account has no `editor`: nothing here to fill in for a directory she isn't in.
+ * plan, and told what that means under her name: never an application's standing. A declined account has no `editor`:
+ * nothing here to fill in for a directory she isn't in.
  * `children` stand beside the column, in the same section.
  */
-export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adminOnly = false, editor, hoodList = [], children }: {
+export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adminOnly = false, nameAs: Name = "h1", editor, hoodList = [], children }: {
   userId: string; profile: Profile; avatar?: string; applied: boolean; appliedAt?: string; adminOnly?: boolean;
-  editor?: ProfileEditor; hoodList?: Neighborhood[]; children?: React.ReactNode;
+  /** Her name's heading: the page's h1 on /account, one under "Your profile" on an admin's page. */
+  nameAs?: "h1" | "h3"; editor?: ProfileEditor; hoodList?: Neighborhood[]; children?: React.ReactNode;
 }) {
   const upload = useUploadAvatar(userId);
   const remove = useRemovePortrait(userId);
@@ -62,7 +64,9 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
   const sky = con && CONSTELLATIONS.find((c) => c.name === conName(con))?.star;
   const work = [profile.role_title.trim(), profile.business.trim()].filter(Boolean).join(" · ");
   const place = hood && [[hood, con && conName(con)].filter(Boolean).join(", "), sky].filter(Boolean).join(" · ");
-  const waiting = declined
+  const waiting = adminOnly
+    ? "This account runs the club as an admin. It has no membership, so it isn’t in the directory and has no member card or number."
+    : declined
     ? "We weren’t able to offer you a membership, so your card stays private."
     : applied
       ? "Polish your card while you wait. It stays private until you’re welcomed in, and only appears when you turn on the directory."
@@ -90,12 +94,12 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
           </div>
         </div>
         {(upload.isError || remove.isError) && <FormAlert className="mt-3">{errorMessage(upload.isError ? upload.error : remove.error)}</FormAlert>}
-        <h1 id="account-name"><NameLine name={profile.full_name || "Welcome, neighbor"} /></h1>
+        <Name id="account-name" className="me-id__name"><NameLine name={profile.full_name || "Welcome, neighbor"} /></Name>
         {work && <p className="me-id__work">{work}</p>}
         {place && <p className="me-id__place">{place}</p>}
-        {!approved && !adminOnly && (
+        {!approved && (
           <p className="me-id__waiting">
-            {waiting}{declined && <> <TextLink look="tool" to="/contact">Have a question? Contact us</TextLink></>}
+            {waiting}{declined && !adminOnly && <> <TextLink look="tool" to="/contact">Have a question? Contact us</TextLink></>}
           </p>
         )}
         {/* The step that opens everything on this page, at its top (UX audit ACC-01); a declined account is offered none. */}

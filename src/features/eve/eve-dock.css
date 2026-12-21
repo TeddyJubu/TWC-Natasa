@@ -9,9 +9,6 @@
 .eve-bar-btn { --btn-bg: transparent; gap: 0.375rem; padding-inline: 0; min-width: 2.75rem; min-height: 2.75rem; }
 .eve-bar-btn > span { display: none; }
 @media (min-width: 375px) { .eve-bar-btn { padding-inline: 0.75rem 0.875rem; } .eve-bar-btn > span { display: inline; } }
-/* On /account below lg she is in the Admin section's row: the row's own outline, and her name however narrow the phone. */
-.eve-bar-btn.air-eve-row { --btn-line: var(--bl-air-line); padding-inline: 0.75rem 0.875rem; }
-.air-eve-row > span { display: inline; }
 /* From lg to 1100px Back to top has the same corner on the member pages (twc-app.css, .air-totop): it stops above her. */
 @media (min-width: 64rem) and (max-width: 1100px) { html:has(.eve-dock) .air-totop { bottom: 4.75rem; } }
 .eve-trigger[aria-expanded="true"], .eve-bar-btn[aria-expanded="true"] { --btn-bg: var(--ui-tint); }

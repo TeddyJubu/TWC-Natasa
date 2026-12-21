@@ -35,7 +35,7 @@ const WORDS: Record<HomePage | "account", string> = {
   question: "lexicon ask prompt",
   guests: "bring invite terms rules",
   activity: "log history changes audit",
-  account: "my profile password settings sign-in me",
+  account: "my account password settings sign-in me",
 };
 /** The pages she would use most, offered before she types. */
 const USUAL: HomePage[] = ["applications", "members", "events", "inbox", "photos", "question"];
@@ -51,7 +51,7 @@ const begins = (text: string, query: string) => {
 const rank = (name: string, query: string) => (fold(name).startsWith(fold(query).trim()) ? 0 : begins(name, query) ? 1 : 2);
 
 const PAGES: (HomePage | "account")[] = [...ADMIN_AREAS.flatMap((a): HomePage[] => [...(a.forms ? ["forms" as const] : []), ...a.sections]), "activity", "account"];
-const nameOf = (page: HomePage | "account") => (page === "account" ? "Your account" : pageName(page));
+const nameOf = (page: HomePage | "account") => (page === "account" ? "Your profile" : pageName(page));
 /** A page under the area it sits in, unless that says nothing more. */
 function pageHit(page: HomePage | "account"): Hit {
   const name = nameOf(page), area = ADMIN_AREAS.find((a) => (page === "forms" ? a.forms : a.sections.some((s) => s === page)))?.label;

@@ -95,9 +95,9 @@ describe("Lately", () => {
 
 describe("Everything", () => {
   const hrefs = () => screen.getAllByRole("link").map((a) => a.getAttribute("href"));
-  const EVERY = ["/admin/forms", "/account", ...ADMIN_SECTIONS.map((s) => `/admin/${s}`)].sort();
+  const EVERY = ["/admin/forms", "/admin#your-profile", ...ADMIN_SECTIONS.map((s) => `/admin/${s}`)].sort();
 
-  it("has every admin page once, in its area, and her own account", () => {
+  it("has every admin page once, in its area, and her own profile", () => {
     renderWithQueries(<Everything />, [home(), COUNTS]);
     expect(hrefs().sort()).toEqual(EVERY);
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Inbox", "Automations", "People", "Calendar", "Forms"]);
