@@ -83,6 +83,8 @@ describe("Activity's sentences", () => {
   it("describes the site's own jobs with their counts", () => {
     expect(say("account.unverified_purged", { accounts: 1 }, null)).toBe("removed 1 account never confirmed in 30 days");
     expect(say("waitlist.purged", { rows: 3, events: 2 }, null)).toBe("cleared 3 waitlist places from 2 past events");
+    expect(say("notion.event_mirror_failed", { attempts: 5, code: "http-500" }, ["event", "e1"])).toBe("gave up copying an event to the club’s Notion calendar after 5 tries (http-500)");
+    expect(say("notion.event_mirror_failed", { attempts: 1, code: "http-400" }, ["event", "e1"])).toBe("gave up copying an event to the club’s Notion calendar after 1 try (http-400)");
     const outbox = (kind: string, detail: Record<string, unknown>, op: string | null) =>
       describeAudit({ kind, subject_type: "outbox", subject_id: "9", detail, op }, names);
     expect(outbox("outbox.failed", { attempts: 5, code: "send-failed" }, "email")).toBe("gave up sending an email (send-failed)");
