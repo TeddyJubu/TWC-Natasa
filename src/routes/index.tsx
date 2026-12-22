@@ -21,7 +21,7 @@ import { Letter } from "@/app/canvas/Letter";
 import { jsonLdScript, organizationLd, parseSiteUrl } from "@/app/seo";
 import { siteUrl } from "@/app/site-url";
 import { AccountDeletedNotice } from "@/features/account/account-deleted";
-import membersGroup from "@/assets/photography/home/members-group.webp";
+import membersGroup from "@/assets/photography/home/members-milk-roses.webp";
 import { Photo } from "@/ui";
 
 export const Route = createFileRoute("/")({
@@ -123,7 +123,12 @@ function Members() {
         <p className="twc-members__aside">A constellation of talent, ambition, and local connections. Meet the women shaping our community.<br />
           <Link to="/directory" className="twc-hit">Open the directory <span aria-hidden>→</span></Link></p>
       </div>
-      {!members.length && <Photo src={membersGroup} alt="Seven members of the Collective smiling together in a lounge" loading="lazy" decoding="async" className="twc-members__photo" />}
+      {!members.length && (
+        <figure className="twc-members__fig">
+          <Photo src={membersGroup} alt="Members of the Collective together in the garden at Milk & Roses under string lights" loading="lazy" decoding="async" className="twc-members__photo" />
+          <figcaption className="twc-members__cap">Milk &amp; Roses Event, April 26</figcaption>
+        </figure>
+      )}
     </section>
   );
 }

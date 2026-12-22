@@ -296,7 +296,7 @@ describe("/auth", () => {
     const form = screen.getByRole("form", { name: "Log in to your constellation" });
     const order = [screen.getByText("Members"), screen.getByRole("heading", { level: 1, name: "Log in to your constellation" }), ...form.querySelectorAll("input"),
       screen.getByRole("button", { name: "Log in" }), screen.getByRole("button", { name: "Create an account" }), screen.getByRole("link", { name: "Apply to join" }),
-      screen.getByRole("region", { name: "The language of the Collective" })];
+      screen.getByRole("region", { name: "Our star dictionary" })];
     expect(order).toHaveLength(8);
     order.slice(1).forEach((el, n) => expect(order[n]!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING, `${n}`).toBeTruthy());
     expect(screen.getByLabelText(/^email/i).getAttribute("placeholder")).toBe("you@email.com");
@@ -304,16 +304,16 @@ describe("/auth", () => {
     expect(within(main).queryByRole("combobox")).toBeNull();
     expect(main.textContent).not.toMatch(/preview only/i);
     // The Star dictionary closes the page, and leads nowhere: /auth is open without the PIN.
-    // Its ten star-map symbols are decorative images (empty alt), the only images it may hold.
+    // Its ten star-map symbols and five seals are decorative inline drawings (aria-hidden), no image file.
     const dictionary = main.lastElementChild!;
     expect(dictionary.querySelector("a, button")).toBeNull();
     const words = [...dictionary.querySelectorAll(".twc-dict__list--words > div")];
     expect(words).toHaveLength(10);
     for (const row of words) {
-      expect(row.querySelectorAll("img.twc-dict__symbol")).toHaveLength(1);
-      expect(row.querySelector("img")!.getAttribute("alt")).toBe("");
+      expect(row.querySelectorAll("svg.twc-dict__symbol[aria-hidden='true']")).toHaveLength(1);
     }
-    expect(dictionary.querySelectorAll("img")).toHaveLength(10);
+    expect(dictionary.querySelectorAll("svg.twc-dict__seal[aria-hidden='true']")).toHaveLength(5);
+    expect(dictionary.querySelectorAll("img")).toHaveLength(0);
     expect(screen.getAllByRole("main").map((m) => m.id)).toEqual(["main"]);
     expect(screen.getByRole("banner")).toBeTruthy();
     expect(screen.getByRole("contentinfo")).toBeTruthy();

@@ -232,15 +232,16 @@ describe("/ (home): members come only from the roster", () => {
     "%s: the section still shows, with the group photo and no portraits", (_case, members) => {
       renderWithQueries(<Page />, members ? withRoster({ members, leads: {} }) : undefined);
       const section = screen.getByRole("heading", { name: "The women behind the collective", level: 2 }).closest("section")!;
-      expect(within(section).getAllByRole("img").map((i) => i.getAttribute("alt"))).toEqual(["Seven members of the Collective smiling together in a lounge"]);
+      expect(within(section).getAllByRole("img").map((i) => i.getAttribute("alt"))).toEqual(["Members of the Collective together in the garden at Milk & Roses under string lights"]);
       expect(section.querySelector(".twc-pf-card")).toBeNull();
       expect(section.textContent).not.toMatch(/Fay Founder/);
+      expect(section.querySelector("figure figcaption")!.textContent).toBe("Milk & Roses Event, April 26");
       expect(within(section).getByRole("link", { name: /Open the directory/ }).getAttribute("href")).toBe("/directory");
     });
 
   it("members see the portraits in place of the group photo", () => {
     renderWithQueries(<Page />, withRoster(ROSTER));
-    expect(screen.queryByAltText(/Seven members/)).toBeNull();
+    expect(screen.queryByAltText(/Milk & Roses/)).toBeNull();
   });
 
   it("no real member's name is in the source: the roster lives only on the server", () => {
