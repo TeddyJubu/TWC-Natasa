@@ -39,20 +39,23 @@ describe("the open home", () => {
       expect(document.body.textContent).not.toContain(MEMBER.name);
       expect(document.querySelector(`img[src="${MEMBER.photo}"]`)).toBeNull();
       expect(document.body.innerHTML).not.toContain("/media/roster/");
-      // The one open band's star chart: hubs, route, names and legend only; no member's spark, count or name, and no
-      // open seat on a live one. The frozen bands carry no sheet, chart or link.
+      // Each live band's star chart: hubs, route, names and legend only; no member's spark, count or name, and no
+      // open seat on a live one. Each band opens and carries its Join link.
       const charts = [...document.querySelectorAll("svg.twc-starchart")];
-      expect(charts).toHaveLength(1);
+      expect(charts).toHaveLength(5);
       for (const svg of charts) {
         expect(svg.querySelectorAll("path.sc-hub").length).toBeGreaterThan(2);
         expect(svg.querySelectorAll(".sc-mem, .sc-pick")).toHaveLength(0);
         expect(svg.textContent).not.toMatch(/\d+ members?/);
         expect(svg.getAttribute("aria-label")).not.toMatch(/members?$/);
+        expect(svg.querySelectorAll(".sc-open")).toHaveLength(0);
       }
-      expect(charts[0].querySelectorAll(".sc-open")).toHaveLength(0);
-      for (const d of [...document.querySelectorAll("details.twc-cband")].slice(1)) {
-        expect(d.querySelector("svg.twc-starchart, .twc-pf-card, a, button")).toBeNull();
-        expect(d.querySelector(".twc-cband__st")!.textContent).toBe("Coming soon");
+      for (const d of [...document.querySelectorAll("details.twc-cband")]) {
+        expect(d.className).not.toContain("twc-cband--frozen");
+        expect(d.querySelector(".twc-cband__st")!.textContent).toMatch(/^Live/);
+        expect(d.querySelector("a")).toBeTruthy();
+        expect(d.querySelector("svg.twc-starchart")).toBeTruthy();
+        expect(d.querySelector(".twc-pf-card")).toBeNull();
       }
     });
   }

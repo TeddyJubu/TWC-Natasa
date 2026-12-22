@@ -53,34 +53,31 @@ describe("/ (home): members come only from the roster", () => {
     expect(fake.calls).not.toContainEqual(["directoryFn"]);
   });
 
-  it("an empty roster: no portraits; only North Brooklyn opens, with no card row or placeholder lead, and the frozen bands carry nothing", () => {
+  it("an empty roster: no portraits; all five bands open with their charts and no card row or placeholder lead", () => {
     const { container } = renderWithQueries(<Page />, withRoster({ members: [], leads: {} }));
     expect(container.querySelector(".twc-members .twc-pf-card")).toBeNull();
     expect(container.querySelectorAll(".sc-pick")).toHaveLength(0);
     const bands = bandsOf(container);
-    const [nb, ...frozen] = bands;
-    const svg = nb.querySelector("svg.twc-starchart")!;
-    expect(subLabels(svg)).toEqual([]);
-    expect(svg.querySelectorAll(".sc-open, .sc-mem, .sc-tie")).toHaveLength(0); // hubs, route and names only
-    expect(svg.querySelectorAll(".sc-hub").length).toBeGreaterThan(2);
-    expect(svg.getAttribute("aria-label")).not.toMatch(/members?$/);
-    expect(nb.querySelector(".twc-pf")).toBeNull();
-    expect(nb.querySelector(".twc-cband__facts")!.textContent).not.toMatch(/Led by/); // no placeholder lead
-    for (const d of frozen) {
-      expect(d.className).toContain("twc-cband--frozen");
-      expect(d.querySelector(".twc-cband__st")!.textContent).toBe("Coming soon");
-      expect(d.querySelector(".twc-cband__more, svg.twc-starchart, .twc-pf-card, a, button")).toBeNull();
-      expect(d.querySelector("summary")!.getAttribute("aria-disabled")).toBe("true");
-      expect(d.querySelector("summary")!.getAttribute("tabindex")).toBe("-1");
+    for (const d of bands) {
+      expect(d.className).not.toContain("twc-cband--frozen");
+      expect(d.querySelector(".twc-cband__st")!.textContent).toMatch(/^Live/);
+      const svg = d.querySelector("svg.twc-starchart")!;
+      expect(subLabels(svg)).toEqual([]);
+      expect(svg.querySelectorAll(".sc-open, .sc-mem, .sc-tie")).toHaveLength(0); // hubs, route and names only
+      expect(svg.querySelectorAll(".sc-hub").length).toBeGreaterThan(2);
+      expect(svg.getAttribute("aria-label")).not.toMatch(/members?$/);
+      expect(d.querySelector(".twc-pf, .twc-pf-card")).toBeNull();
+      expect(within(d).getByRole("link", { name: /^Join / })).toBeTruthy();
     }
+    expect(bands[0].querySelector(".twc-cband__facts")!.textContent).not.toMatch(/Led by/); // no placeholder lead
   });
 
-  it("while the roster loads: no open-seat cards or placeholder lead on North Brooklyn, and nothing in the frozen bands", () => {
+  it("while the roster loads: no open-seat cards or placeholder lead on North Brooklyn, and no cards in the other bands", () => {
     const { container } = renderWithQueries(<Page />);
-    const [nb, ...frozen] = bandsOf(container);
+    const [nb, ...others] = bandsOf(container);
     expect(nb.querySelector(".twc-pf")).toBeNull();
     expect(nb.querySelector(".twc-cband__facts")!.textContent).not.toMatch(/Led by/);
-    for (const d of frozen) expect(d.querySelector(".twc-cband__more, .twc-pf-card")).toBeNull();
+    for (const d of others) expect(d.querySelector(".twc-pf-card")).toBeNull();
   });
 
   it("a roster: one star per member in her neighborhood, counts only of the roster's members, her card has her photo and name", () => {
@@ -94,9 +91,13 @@ describe("/ (home): members come only from the roster", () => {
     expect(subLabels(nbChart)).toEqual(["2 members", "1 member"]);
     expect(nbChart.querySelectorAll("path.sc-open")).toHaveLength(0);
     expect(nbChart.getAttribute("aria-label")).toBe("North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick, 3 members");
-    // The other bands are frozen: a Western Queens member is in the roster but its band draws no chart, card or link.
-    expect(wq.querySelector("svg.twc-starchart, .twc-pf-card, a, button")).toBeNull();
-    expect(wq.querySelector(".twc-cband__st")!.textContent).toBe("Coming soon");
+    // All five bands are live: Western Queens draws its roster member, and the empty bands still draw their charts.
+    expect(wq.querySelector("svg.twc-starchart, .twc-pf-card, a, button")).not.toBeNull();
+    expect(wq.querySelector(".twc-cband__st")!.textContent).toBe("Live");
+    const wqChart = wq.querySelector("svg.twc-starchart")!;
+    expect(wqChart.querySelectorAll("path.sc-mem")).toHaveLength(1);
+    expect(wqChart.getAttribute("aria-label")).toBe("Western Queens constellation: Astoria, Long Island City, Hunters Point, Sunnyside, Woodside, Jackson Heights, 1 member");
+    expect(sb.querySelector("svg.twc-starchart")).not.toBeNull();
     expect(sb.querySelectorAll("path.sc-mem")).toHaveLength(0);
 
     const cards = [...nb.querySelectorAll(".twc-pf-card:not(.is-open)")];
@@ -108,12 +109,12 @@ describe("/ (home): members come only from the roster", () => {
     expect(nb.querySelector(".twc-cband__facts")!.textContent).toBe("StatusLive · Founding 50★ Neighborhood ✦ Member");
   });
 
-  it("North Brooklyn's band shows the member count when the server has it; frozen bands never do", () => {
+  it("North Brooklyn's band shows the member count when the server has it; the other bands' status never does", () => {
     const { container } = renderWithQueries(<Page />, [...withRoster(ROSTER), [["member-count"], 247]]);
-    const [nb, ...frozen] = bandsOf(container);
+    const [nb, ...others] = bandsOf(container);
     expect(nb.querySelector(".twc-cband__st")!.textContent).toBe("Live · Founding 50 · 247 members");
     expect(nb.querySelector(".twc-cband__facts")!.textContent).toBe("StatusLive · Founding 50 · 247 members★ Neighborhood ✦ Member");
-    for (const d of frozen) expect(d.textContent).not.toMatch(/\d+ members?/);
+    for (const d of others) expect(d.querySelector(".twc-cband__st")!.textContent).toBe("Live");
   });
 
   it("a card carries the founding sign and industry only as the roster sends them, and Log in for more only for a signed-out visitor", () => {
@@ -152,26 +153,28 @@ describe("/ (home): members come only from the roster", () => {
     expect(card.classList.contains("is-hl")).toBe(true);
   });
 
-  it("the frozen bands promise no date and link nowhere; North Brooklyn has its own words", () => {
+  it("all five bands are live: each has its Join link, cue and body, and North Brooklyn has its own words", () => {
     const { container } = renderWithQueries(<Page />, withRoster(ROSTER));
-    const [nb, ...frozen] = bandsOf(container);
-    for (const d of frozen) {
-      expect(d.textContent).not.toMatch(/December|calendar/);
-      expect(d.querySelector(".twc-cband__st")!.textContent).toBe("Coming soon");
-      expect(within(d).queryByRole("link")).toBeNull();
-      expect(d.querySelector(".twc-cband__cue")).toBeNull();
+    const bands = bandsOf(container);
+    expect(bands.map((d) => d.querySelector(".twc-cband__st")!.textContent)).toEqual(["Live · Founding 50", "Live", "Live", "Live", "Live"]);
+    for (const d of bands) {
+      expect(d.className).not.toContain("twc-cband--frozen");
+      expect(within(d).getByRole("link", { name: /^Join / })).toBeTruthy();
+      expect(d.querySelector("summary .twc-cband__cue[aria-hidden]")).toBeTruthy();
+      expect(d.querySelector("p.body")!.textContent).not.toBe("");
     }
+    const nb = bands[0];
     expect(nb.querySelector(".twc-cband__head")!.textContent).toBe("The women behind the Collective");
     expect(nb.querySelector("p.body")!.textContent).toBe("A constellation of talent, ambition, and local connections. Meet the women shaping our community.");
-    expect(nb.querySelector("summary .twc-cband__cue[aria-hidden]")).toBeTruthy();
   });
 
-  it("the profile slider is keyboard reachable, with labelled previous and next buttons; frozen bands have none", () => {
+  it("the profile slider is keyboard reachable, with labelled previous and next buttons; bands with no cards have none", () => {
     renderWithQueries(<Page />, withRoster(ROSTER));
     const region = screen.getByRole("region", { name: "North Brooklyn member profiles" });
     expect(region.tabIndex).toBe(0);
     const turns = bandsOf(document.body).map((d) => ["Previous profiles", "Next profiles"].map((name) => within(d as HTMLElement).queryAllByRole("button", { name }).length));
-    expect(turns).toEqual([[1, 1], [0, 0], [0, 0], [0, 0], [0, 0]]);
+    // North Brooklyn and Western Queens have members (so a slider with arrows); the three with no roster member yet have none.
+    expect(turns).toEqual([[1, 1], [1, 1], [0, 0], [0, 0], [0, 0]]);
   });
 
   // Owner's request, 2026-12-19: the bands' own cards here too.
@@ -297,33 +300,37 @@ describe("/ (home) structure", () => {
     expect(meta.find((m) => m.name === "robots")).toBeUndefined();
   });
 
-  it("five constellation bands, as closed native details: only North Brooklyn opens and joins; the rest say Coming soon and link nowhere", () => {
+  it("five constellation bands, as closed native details: all five are live and open to join", () => {
     renderWithQueries(<Page />);
     const section = screen.getByRole("heading", { name: "Five constellations", level: 2 }).closest("section")!;
     const bands = [...section.querySelectorAll("details.twc-cband")] as HTMLDetailsElement[];
     expect(bands.map((d) => d.querySelector(".twc-cband__name")!.textContent)).toEqual(
       ["North Brooklyn Women Collective", "Western Queens Women’s Collective", "Brownstone Brooklyn Women’s Collective", "Uptown Manhattan Women’s Collective", "Downtown Manhattan Women’s Collective"]);
     expect(bands.map((d) => d.querySelector(".twc-cband__st")!.textContent)).toEqual(
-      ["Live · Founding 50", "Coming soon", "Coming soon", "Coming soon", "Coming soon"]);
+      ["Live · Founding 50", "Live", "Live", "Live", "Live"]);
     expect(bands.every((d) => !d.open)).toBe(true);
     // "Join <constellation>" opens the join flow with that constellation chosen (Tiers spec §6).
-    expect(within(bands[0]).getByRole("link", { name: "Join North Brooklyn" }).getAttribute("href")).toBe("/join?area=north-brooklyn");
-    for (const d of bands.slice(1)) {
-      expect(d.className).toContain("twc-cband--frozen");
-      expect(within(d).queryByRole("link")).toBeNull();
-      expect(d.querySelector(".twc-cband__more, .twc-cband__cue")).toBeNull();
-      expect(d.querySelector("summary")!.getAttribute("aria-disabled")).toBe("true");
-      expect(d.querySelector("summary")!.getAttribute("tabindex")).toBe("-1");
-      fireEvent.click(d.querySelector("summary")!);
-      expect(d.open).toBe(false); // clicking a frozen band does nothing
-    }
+    const areas = ["north-brooklyn", "queens", "brownstone-brooklyn", "uptown-manhattan", "downtown-manhattan"];
+    const names = ["North Brooklyn", "Western Queens", "Brownstone Brooklyn", "Uptown Manhattan", "Downtown Manhattan"];
+    bands.forEach((d, i) => {
+      expect(d.className).not.toContain("twc-cband--frozen");
+      expect(d.querySelector(".twc-cband__cue")).toBeTruthy();
+      expect(d.querySelector("summary")!.getAttribute("aria-disabled")).toBeNull();
+      expect(within(d).getByRole("link", { name: `Join ${names[i]}` }).getAttribute("href")).toBe(`/join?area=${areas[i]}`);
+    });
   });
 
-  it("North Brooklyn's star chart names its neighborhoods, with the star key beside it; the frozen bands draw no chart", () => {
+  it("each band's star chart names its neighborhoods, with the star key beside it", () => {
     const { container } = renderWithQueries(<Page />);
     const charts = [...container.querySelectorAll("svg.twc-starchart")];
-    expect(charts.map((s) => s.getAttribute("aria-label"))).toEqual(["North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick"]);
-    expect([...container.querySelectorAll(".twc-cband__key")].map((k) => k.textContent)).toEqual(["★ Neighborhood ✦ Member"]);
+    expect(charts.map((s) => s.getAttribute("aria-label"))).toEqual([
+      "North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick",
+      "Western Queens constellation: Astoria, Long Island City, Hunters Point, Sunnyside, Woodside, Jackson Heights",
+      "Brownstone Brooklyn constellation: DUMBO, Brooklyn Heights, Fort Greene, Clinton Hill, Cobble Hill, Boerum Hill, Prospect Heights, Carroll Gardens, Park Slope, Red Hook",
+      "Uptown Manhattan constellation: Lincoln Square, Upper West Side, Central Park West / West 80s–90s, Carnegie Hill, Upper East Side",
+      "Downtown Manhattan constellation: West Village, Greenwich Village, SoHo, Hudson Square, Tribeca",
+    ]);
+    expect([...container.querySelectorAll(".twc-cband__key")].map((k) => k.textContent)).toEqual(Array(5).fill("★ Neighborhood ✦ Member"));
   });
 
   it("seven experience tiles describe the ways to take part (not links), with five photos between them, the club's own captioned", () => {

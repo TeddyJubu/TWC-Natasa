@@ -5,7 +5,7 @@ import GEO from "./map-geo.json";
 export type ConId = "nb" | "wq" | "sb" | "uptown" | "downtown";
 const ID = { NB: "nb", WQ: "wq", SB: "sb", UP: "uptown", DT: "downtown" } as const satisfies Record<(typeof CANVAS)[number]["short"], ConId>;
 /** The five constellations, named and labelled as the home page has them (`src/app/canvas/constellations.ts`); `live`
- *  is whether the constellation is live for its members even while its public band is frozen ("Coming soon"). */
+ *  is whether the constellation is live (all five are, since 2026-12-23). */
 export const CONSTELLATIONS: { id: ConId; name: string; status: string; live: boolean }[] =
   CANVAS.map((c) => ({ id: ID[c.short], name: c.name, status: c.status, live: c.live }));
 /** The constellation a roster entry's short code names ("NB" → nb). */

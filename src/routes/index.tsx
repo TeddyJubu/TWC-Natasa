@@ -90,8 +90,7 @@ function Constellations() {
       <div className="twc-sec twc-sec--tight">
         <div className="twc-home-shead">
           <h2 id="constellations-title" className="twc-h3">Five <i>constellations</i></h2>
-          <p className="twc-meta">Live<br />North Brooklyn</p>
-          <p className="twc-meta">Coming soon<br />Western Queens, Brownstone, Uptown, Downtown</p>
+          <p className="twc-meta">Live<br />All five constellations</p>
         </div>
       </div>
       <FindConstellation H="h3" />

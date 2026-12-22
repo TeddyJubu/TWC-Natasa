@@ -54,8 +54,7 @@ const CHANNELS_SHOWN = 6;
 /** The weekly question comes after this many posts, so the newest words lead the page. */
 const BEFORE_WEEKLY = 3;
 
-/** "North Brooklyn · Founding 50": her constellation as the member pages name it, else her area, else nothing. A live
- *  constellation stays "Live" here even when its public band is frozen as "Coming soon". */
+/** "North Brooklyn · Founding 50": her constellation as the member pages name it, else her area, else nothing. */
 function constellationLine(hood: string | null): string | undefined {
   const id = hood ? conOf(hood) : undefined;
   const con = CONSTELLATIONS.find((c) => c.id === id);

@@ -12,7 +12,8 @@ import { chartOf, H, W, type ChartMember } from "./star-chart";
 
 afterEach(cleanup);
 
-const NB = CONSTELLATIONS[0], SB = CONSTELLATIONS[2];
+// Every constellation is live (2026-12-23); the chart's not-yet-live drawing is still checked on a copy that isn't.
+const NB = CONSTELLATIONS[0], SB = { ...CONSTELLATIONS[2], live: false };
 // Invented people: the real roster never enters this public repository.
 const member = (n: number, hood: string, card = true): ChartMember => ({ id: `nb-${String(n).padStart(2, "0")}`, name: `Test Person ${n}`, hood, card });
 const MEMBERS = [member(1, "Greenpoint"), member(2, "Greenpoint"), member(3, "Williamsburg"), member(4, "Greenpoint"), member(5, "Williamsburg")];
@@ -50,7 +51,7 @@ describe("StarChart", () => {
   });
 
   it("no open seat is drawn over a neighborhood's star", () => {
-    for (const c of CONSTELLATIONS.filter((x) => !x.live)) {
+    for (const c of CONSTELLATIONS) {
       const { hubs } = chartOf(c.short, c.hoods, false, []);
       for (const h of hubs) for (const o of hubs) expect(Math.hypot(h.seat!.x - o.x, h.seat!.y - o.y), `${h.name} seat, ${o.name}`).toBeGreaterThanOrEqual(26);
     }

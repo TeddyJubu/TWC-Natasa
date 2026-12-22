@@ -181,14 +181,14 @@ describe("/neighborhoods/:slug", () => {
     expect(screen.queryByText("Ambassador wanted")).toBeNull(); // Uptown has its ambassador (owner, 2026-12-16)
     expect(screen.getByText(/No one from Upper West Side is listed in the directory yet/)).toBeTruthy();
     cleanup();
-    const uptown = CONSTELLATIONS.find((c) => c.short === "UP")!, status = uptown.status;
-    uptown.status = "Ambassador wanted";
+    const uptown = CONSTELLATIONS.find((c) => c.short === "UP")!, { status, live } = uptown;
+    Object.assign(uptown, { status: "Ambassador wanted", live: false });
     try {
       renderWithQueries(<SlugPage />, [reader, [DIR, []], [["events"], []]]);
       const seat = within(screen.getByRole("list", { name: "Members in Upper West Side" })).getByRole("article");
       expect(within(seat).getByText("Ambassador wanted")).toBeTruthy();
     } finally {
-      uptown.status = status;
+      Object.assign(uptown, { status, live });
       cleanup();
     }
     withLoaderData(SlugRoute, { hood: astoria });

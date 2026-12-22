@@ -48,7 +48,7 @@ describe.each([["/constellations", Constellations], ["/membership", Membership],
 });
 
 describe("/constellations", () => {
-  it("draws the five bands; only North Brooklyn opens, and its cards are its roster members (the founder leads it, as on the canvas, with no card)", () => {
+  it("draws the five live bands; each opens and joins, and its cards are its roster members (the founder leads North Brooklyn, as on the canvas, with no card)", () => {
     show(Constellations, ROSTER);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Five Constellations");
     const bands = [...main().querySelectorAll("details.twc-cband")];
@@ -63,10 +63,15 @@ describe("/constellations", () => {
     expect(nb.getByText("Kiln")).toBeTruthy();
     expect(nb.queryByAltText("Ann Example")).toBeNull();
     expect(nb.getByRole("link", { name: /^Join North Brooklyn/ }).getAttribute("href")).toBe("/join?area=north-brooklyn");
-    for (const b of bands.slice(1)) {
-      expect(b.querySelector(".twc-cband__st")!.textContent).toBe("Coming soon");
-      expect(b.querySelector("svg.twc-starchart, .twc-pf-card, a, button")).toBeNull();
-    }
+    const areas = ["north-brooklyn", "queens", "brownstone-brooklyn", "uptown-manhattan", "downtown-manhattan"];
+    bands.forEach((b, i) => {
+      expect(b.className).not.toContain("twc-cband--frozen");
+      expect(b.querySelector(".twc-cband__st")!.textContent).toBe(i === 0 ? "Live · Founding 50" : "Live");
+      expect(b.querySelector("a")!.getAttribute("href")).toBe(`/join?area=${areas[i]}`);
+      expect(b.querySelector("svg.twc-starchart")).toBeTruthy();
+    });
+    // Western Queens' band shows its roster member's card.
+    expect(within(bands[1] as HTMLElement).getByAltText("Bea Sample").getAttribute("src")).toBe("/media/roster/bea.webp");
     // The chart: one spark per roster member with a card (not the founder), counted in her neighborhood.
     const chart = bands[0].querySelector("svg.twc-starchart")!;
     expect(chart.querySelectorAll("path.sc-mem")).toHaveLength(1);
@@ -86,26 +91,30 @@ describe("/constellations", () => {
     expect(sky).toEqual([...main().querySelectorAll(".twc-cband__no b")].map((b) => b.textContent));
   });
 
-  it("with no roster draws no open seats and names nobody; only North Brooklyn has a chart", () => {
+  it("with no roster draws no open seats and names nobody; all five live bands have a chart", () => {
     show(Constellations);
     expect(main().querySelectorAll(".twc-pf-card.is-open")).toHaveLength(0);
     expect(main().querySelector(".twc-pf-card:not(.is-open)")).toBeNull();
     expect(main().querySelector("img[src^='/media/roster/']")).toBeNull();
     const charts = [...main().querySelectorAll("svg.twc-starchart")];
-    expect(charts).toHaveLength(1);
-    expect(charts[0].querySelectorAll(".sc-mem, .sc-open")).toHaveLength(0);
-    expect(charts.some((s) => /\d+ members?/.test(s.textContent ?? ""))).toBe(false);
+    expect(charts).toHaveLength(5);
+    for (const chart of charts) {
+      expect(chart.querySelectorAll(".sc-mem, .sc-open")).toHaveLength(0);
+      expect(/\d+ members?/.test(chart.textContent ?? "")).toBe(false);
+    }
   });
 
-  it("names the frozen constellations as coming soon, with no body, lead or seats", () => {
+  it("all five bands are live: each has its body, join link and no open seats", () => {
     show(Constellations);
     const bands = [...main().querySelectorAll("details.twc-cband")];
-    for (const b of bands.slice(1)) {
-      expect(b.querySelector(".twc-cband__st")!.textContent).toBe("Coming soon");
-      expect(b.querySelector(".twc-cband__more, p.body, .twc-cband__facts, a")).toBeNull();
-      expect(b.textContent).not.toMatch(/ambassador wanted|looking for|Led by/i);
+    for (const b of bands) {
+      expect(b.className).not.toContain("twc-cband--frozen");
+      expect(b.querySelector(".twc-cband__st")!.textContent).toMatch(/^Live/);
+      expect(b.querySelector("p.body")!.textContent).not.toBe("");
+      expect(b.querySelector("a[href^='/join?area=']")).toBeTruthy();
+      expect(b.querySelector(".twc-pf-card.is-open")).toBeNull();
+      expect(b.textContent).not.toMatch(/ambassador wanted|Coming soon(?!.*Moremembers)|Apply to lead it/);
     }
-    expect(bands.slice(3).map((b) => b.querySelector(".twc-cband__st")!.textContent)).toEqual(["Coming soon", "Coming soon"]);
   });
 
   it("a member's card has her own line and a link to her page when the server sent them; the row ends with More members", () => {
@@ -116,12 +125,13 @@ describe("/constellations", () => {
     expect(within(wq).queryByRole("link", { name: /View profile/ })).toBeNull();
     const last = (b: HTMLElement) => [...b.querySelectorAll(".twc-pf-card")].at(-1)!.textContent;
     expect(last(nb)).toBe("Moremembers++More North Brooklyn members are joining. Profiles are added as they finish their headshots.Coming soon");
-    expect(wq.querySelector(".twc-pf-card")).toBeNull(); // frozen
-    expect(sb.textContent).not.toMatch(/Moremembers/);
+    expect(wq.querySelector(".twc-pf-card")).not.toBeNull(); // her member's card
+    expect(sb.textContent).not.toMatch(/Moremembers/); // no members yet, and live: no seats either
+    expect(sb.querySelector(".twc-pf-card")).toBeNull();
   });
 
   // Owner's request, 2026-11-30: an opened band takes the screen, just under the header; closing it goes back.
-  it("scrolls North Brooklyn up under the header when opened and returns to where the page was when closed; frozen bands never open", async () => {
+  it("scrolls an opened band up under the header and returns to where the page was when closed; every band can open", async () => {
     const into = vi.fn();
     Element.prototype.scrollIntoView = into;
     const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
@@ -135,15 +145,14 @@ describe("/constellations", () => {
       expect(into).toHaveBeenLastCalledWith(expect.objectContaining({ block: "start" }));
       expect(into.mock.contexts.at(-1)).toBe(bands[0]);
       Object.defineProperty(window, "scrollY", { configurable: true, value: 900 }); // scrolled while reading it
-      // A frozen band's click is ignored: it does not open, fold North Brooklyn, or move the page.
+      // Any band can take the screen: opening Uptown folds North Brooklyn and moves to it.
       fireEvent.click(bands[3].querySelector("summary")!);
       await toggled();
-      expect(bands.map((b) => b.open)).toEqual([true, false, false, false, false]);
-      expect(into.mock.contexts.at(-1)).toBe(bands[0]);
-      expect(scrollTo).not.toHaveBeenCalled();
-      bands[0].open = false;
+      expect(bands.map((b) => b.open)).toEqual([false, false, false, true, false]);
+      expect(into.mock.contexts.at(-1)).toBe(bands[3]);
+      bands[3].open = false;
       await toggled();
-      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 640 })); // before the band opened
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 640 })); // before the first band opened
     } finally {
       scrollTo.mockRestore();
       delete (Element.prototype as Partial<Element>).scrollIntoView;
