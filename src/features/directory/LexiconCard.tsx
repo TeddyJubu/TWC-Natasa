@@ -15,7 +15,7 @@ import { BadgeStickers } from "@/features/badges/BadgeStickers";
 import { PROMPTS } from "@/features/lexicon/prompts";
 import { tierHas } from "@/features/membership/plans";
 import type { BadgeId } from "@/features/badges/rules";
-import { ButtonLink, Chip, Img, Photo } from "@/ui";
+import { ButtonLink, Chip, FoundingName, Img, Photo } from "@/ui";
 import { enteredMoving } from "./pointer-track";
 
 
@@ -158,7 +158,8 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           {business && <span className="lex-ribbon" role="img" aria-label="Business member"><span aria-hidden>★</span></span>}
           <CornerStickers card={card} badges={badges} />
           <Polaroid card={card} sizes={lead ? "300px" : "240px"} mark={card.featured && <Chip tone="featured">Featured this week</Chip>} />
-          <H className="lex-name">{card.name}</H>
+          {/* The corner's sticker says "Founding", so the sign before her name is silent. */}
+          <H className="lex-name"><FoundingName name={card.name} founding={card.founding} /></H>
           {(work || card.logo) && <p className="lex-work"><BusinessLogo card={card} />{work}</p>}
           {(card.neighborhood || card.starFull) && (
             <p className="lex-meta">

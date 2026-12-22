@@ -59,10 +59,6 @@
 .twc-pf-card__tag { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 12px 4px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 500 12px/1 var(--font-serif); text-transform: uppercase; letter-spacing: .02em; }
 .twc-pf-card .twc-pf-card__foot > .twc-inlink { margin-top: 10px; padding-bottom: 3px; border-bottom: 1.5px solid; color: var(--color-sb-ink); font-weight: 500; text-decoration: none; } /* ink on every ground, a band's field or the page */
 .twc-pf-card__tag:has(+ a) { margin-bottom: 17px; } /* no industry: the pills of a row still line up */
-.twc-pf-card__ph:has(> .twc-pf-card__badge) { position: relative; }
-.twc-pf-card__badge { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 20px); box-sizing: border-box; padding: 4px 11px 4px 6px;
-  border-radius: 4px var(--twc-radius-pill) var(--twc-radius-pill) 4px; box-shadow: 0 0 0 1.5px var(--color-sb-paper); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 500 9.5px/1 var(--font-plex); letter-spacing: .1em; text-transform: uppercase; }
-.twc-pf-card__badge svg { flex: none; width: 22px; height: 15px; overflow: visible; }
 .twc-pf-card__ind { font: 500 9.5px/1.2 var(--font-plex); letter-spacing: .08em; text-transform: uppercase; color: var(--color-sb-muted); }
 .twc-pf-card .twc-pf-card__foot > .twc-pf-card__login { padding: 0; border: 0; font: 500 11px/1.2 var(--font-plex); letter-spacing: .06em; text-transform: uppercase; text-decoration: underline 1px; text-underline-offset: 3px; color: var(--color-sb-muted); }
 .twc-pf-card .twc-pf-card__foot > .twc-pf-card__login:hover { color: var(--color-sb-ink); }

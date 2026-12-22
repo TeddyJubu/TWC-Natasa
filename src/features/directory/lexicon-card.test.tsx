@@ -315,6 +315,39 @@ describe("EmptySeatCard", () => {
   });
 });
 
+describe("the founding sign before a name", () => {
+  const signs = (el: Element) => [...el.querySelectorAll(".ui-fsign")];
+  const saidIn = (el: Element) => (el.textContent?.match(/Founding/g) ?? []).length;
+
+  it("a founding member's card has it before her name, silent, since the corner's sticker says Founding once; no one else's does", () => {
+    const card = cardOf(lexMember);
+    const h = within(card).getByRole("heading", { level: 3 });
+    expect(signs(h)).toHaveLength(1);
+    expect(signs(h)[0]!.getAttribute("aria-hidden")).toBe("true");
+    expect(h.firstElementChild?.className).toBe("ui-fname");
+    expect(within(card).getByRole("heading", { name: lexMember.name })).toBe(h); // her name alone
+    expect(card.querySelector(".lex-polaroid .ui-fsign, .lex-stickers .ui-fsign")).toBeNull(); // not on the photo
+    expect(saidIn(faces(card).front.querySelector(".lex-stickers")!)).toBe(1);
+    expect(card.querySelector(".sr-only")?.textContent ?? "").not.toMatch(/Founding/);
+    cleanup();
+    expect(signs(cardOf(lexBusiness))).toEqual([]);
+  });
+
+  it("her profile page has it before the name in the h1, silent beside the badge that says it", () => {
+    const founding = { ...lexProfile, card: { ...lexProfile.card, founding: true } };
+    renderWithQueries(<LexiconProfile profile={founding} month={{ status: "ok", events: [] }} loadMeToo={() => Promise.resolve([])} />);
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(within(h1.closest("section")!).getByRole("list", { name: "Badges" }).textContent).toBe("Founding");
+    expect(signs(h1)).toHaveLength(1);
+    expect(signs(h1)[0]!.getAttribute("aria-hidden")).toBe("true");
+    expect(h1.textContent).toBe(lexProfile.card.name);
+    expect(screen.getByRole("heading", { level: 1, name: lexProfile.card.name })).toBe(h1);
+    cleanup();
+    renderWithQueries(<LexiconProfile profile={lexProfile} month={{ status: "ok", events: [] }} loadMeToo={() => Promise.resolve([])} />);
+    expect(signs(screen.getByRole("heading", { level: 1 }))).toEqual([]);
+  });
+});
+
 describe("LexiconProfile", () => {
   const load = vi.fn(() => Promise.resolve([lexMember]));
   const page = (p = lexProfile, extra: Partial<React.ComponentProps<typeof LexiconProfile>> = {}) => renderWithQueries(<LexiconProfile profile={p} month={{ status: "ok", events: lexMonth }} loadMeToo={load} {...extra} />);

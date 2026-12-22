@@ -5,7 +5,7 @@
 // says so and what is missing from it.
 import * as React from "react";
 import { initials } from "@/index";
-import { ButtonAnchor, ButtonLink, Flag, Icon, Img, TextLink } from "@/ui";
+import { ButtonAnchor, ButtonLink, Flag, FoundingName, Icon, Img, TextLink } from "@/ui";
 import { conName } from "./constellations";
 import { BusinessLogo, Stickers } from "./LexiconCard";
 import { BadgeStickers } from "@/features/badges/BadgeStickers";
@@ -129,7 +129,8 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction,
           <ProfileSeal card={card} star={star} />
           <div className="book-who">
             <p className="book-mono">{kicker}</p>
-            <h1 id={nameId}>{card.name}</h1>
+            {/* Her badge below says "Founding Member", so the sign before her name is silent. */}
+            <h1 id={nameId}><FoundingName name={card.name} founding={card.founding} /></h1>
             {(work || card.logo) && <p className="book-work"><BusinessLogo card={card} />{work}</p>}
             <ul className="book-facts">
               {card.neighborhood && <li><Icon name="map-pin" />{[card.neighborhood, place].filter(Boolean).join(", ")}</li>}
