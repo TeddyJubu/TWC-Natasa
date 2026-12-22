@@ -714,6 +714,8 @@ const BOOKING_TABS: FilterOption<BookingStatusFilter>[] = [
 export function AdminBookingsTable({ business }: { business?: string }) {
   const [status, setStatus] = React.useState<BookingStatusFilter>("upcoming");
   const [skip, setSkip] = React.useState(0);
+  const [forBusiness, setForBusiness] = React.useState(business);
+  if (forBusiness !== business) { setForBusiness(business); setSkip(0); }
   const bookings = useQuery({ ...adminCalBookingsQuery({ status, skip, ...(business ? { business } : {}) }), retry: false });
   const narrow = useNarrow();
   const cells = (b: AdminBooking) => ({

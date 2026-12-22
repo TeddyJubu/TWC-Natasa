@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+// /my-articles' undriven controls: Edit on an existing article, picking and removing a cover, Back's unsaved
+// confirmation, Unpublish, and the Publish error alert. The page's locked and layout states are in my-articles-route.test.tsx.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { renderWithQueries } from "@/test/dom";
+import { fake } from "@/test/fake-fns";
+
+const navigate = vi.hoisted(() => vi.fn());
+const confirmMock = vi.hoisted(() => vi.fn());
+const store = vi.hoisted(() => ({
+  mine: { articles: [] as Record<string, unknown>[], allowance: { month: "2026-12", used: 0, limit: 2 } },
+  calls: [] as unknown[],
+  publishFail: null as Error | null,
+}));
+
+vi.mock("@/features/articles/fns", () => ({
+  myArticlesFn: async () => { store.calls.push(["myArticlesFn"]); return store.mine; },
+  publishArticleFn: async ({ data }: { data: { id: string } }) => {
+    store.calls.push(["publishArticleFn", data]);
+    if (store.publishFail) throw store.publishFail;
+    return null;
+  },
+  unpublishArticleFn: async ({ data }: { data: { id: string } }) => { store.calls.push(["unpublishArticleFn", data]); return null; },
+  articleFn: async () => null,
+  memberArticlesFn: async () => [],
+  removeArticleFn: async () => null,
+  liftArticleLimitFn: async () => null,
+}));
+vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
+vi.mock("@/app/layout/confirm", async (orig) => ({
+  ...(await orig<typeof import("@/app/layout/confirm")>()),
+  askConfirm: (...args: unknown[]) => Promise.resolve(confirmMock(...args)),
+}));
+vi.mock("@tanstack/react-router", async (orig) => ({
+  ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs,
+  useNavigate: () => navigate,
+  useBlocker: () => ({ status: "idle" }),
+}));
+
+import { Route } from "@/routes/_authenticated/my-articles";
+
+vi.spyOn(Route, "useRouteContext").mockReturnValue({ user: { id: "u1", name: "Rosa", email: "u1@x.test" } } as never);
+const search = vi.spyOn(Route, "useSearch");
+const Page = Route.options.component as React.ComponentType;
+
+const article = (over: Record<string, unknown> = {}) => ({
+  id: "a1", slug: "my-first-article", title: "My first article", excerpt: "Body words", body: "Body words",
+  cover: undefined as string | undefined, publishedAt: "2026-12-01T12:00:00.000Z", status: "published", ...over,
+});
+const seed = (articles: Record<string, unknown>[]): [unknown[], unknown][] => {
+  store.mine = { articles, allowance: { month: "2026-12", used: 1, limit: 2 } };
+  return [
+    [["viewer"], { signedIn: true, member: true, admin: false }],
+    [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 1 }, avatarUrl: undefined }],
+    [["articles", "mine"], store.mine],
+  ];
+};
+
+beforeEach(() => {
+  search.mockReturnValue({} as never);
+  confirmMock.mockReset();
+  store.calls = [];
+  store.publishFail = null;
+  store.mine = { articles: [], allowance: { month: "2026-12", used: 0, limit: 2 } };
+});
+afterEach(() => {
+  cleanup();
+  fake.reset();
+  vi.clearAllMocks();
+  navigate.mockReset();
+});
+
+describe("/my-articles controls", () => {
+  it("Edit on an existing article opens its editor prefilled and Save changes sends id, title and body", async () => {
+    const a1 = article();
+    renderWithQueries(<Page />, seed([a1]));
+    const row = screen.getByRole("link", { name: "My first article" }).closest("li")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Edit" }));
+    expect(navigate).toHaveBeenCalledWith({ to: "/my-articles", search: { edit: "a1" } });
+    cleanup();
+
+    navigate.mockClear();
+    search.mockReturnValue({ edit: "a1" } as never);
+    renderWithQueries(<Page />, seed([a1]));
+    const form = screen.getByRole("form", { name: "Edit article" });
+    expect((within(form).getByLabelText("Title") as HTMLInputElement).value).toBe("My first article");
+    expect((within(form).getByLabelText("Your article") as HTMLTextAreaElement).value).toBe("Body words");
+    expect(within(form).getByRole("button", { name: "Save changes" })).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "My first article, revised" } });
+    fake.results = [{ ...a1, title: "My first article, revised" }];
+    fireEvent.click(within(form).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/articles")).toBe(true));
+    const sent = fake.calls.find(([path]) => path === "/api/articles")![1] as FormData;
+    expect([sent.get("id"), sent.get("title"), sent.get("body"), sent.get("removeCover")]).toEqual(["a1", "My first article, revised", "Body words", null]);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/my-articles", search: {} }));
+  });
+
+  it("picks a cover photo and removes an existing cover, sending each choice", async () => {
+    const withCover = article({ id: "a1", cover: "/media/feed/u1/article-1.jpg" });
+    search.mockReturnValue({ edit: "a1" } as never);
+    renderWithQueries(<Page />, seed([withCover]));
+    expect(await screen.findByRole("button", { name: "Remove the cover" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove the cover" }));
+    expect(screen.queryByRole("button", { name: "Remove the cover" })).toBeNull();
+    fake.results = [{ ...withCover, cover: undefined }];
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/articles")).toBe(true));
+    const removed = fake.calls.find(([path]) => path === "/api/articles")![1] as FormData;
+    expect([removed.get("id"), removed.get("removeCover"), removed.get("cover")]).toEqual(["a1", "on", null]);
+    cleanup();
+
+    fake.reset();
+    navigate.mockClear();
+    const draft = article({ id: "a2", slug: "draft", title: "Draft", status: "draft", publishedAt: null, cover: undefined });
+    search.mockReturnValue({ edit: "a2" } as never);
+    renderWithQueries(<Page />, seed([draft]));
+    const input = screen.getByLabelText("Cover photo") as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["x"], "cover.png", { type: "image/png" })] } });
+    expect(await screen.findByText("New cover: cover.png")).toBeTruthy();
+    fake.results = [{ ...draft }];
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/articles")).toBe(true));
+    const picked = fake.calls.find(([path]) => path === "/api/articles")![1] as FormData;
+    expect([picked.get("id"), (picked.get("cover") as File).name, picked.get("removeCover")]).toEqual(["a2", "cover.png", null]);
+  });
+
+  it("Back asks before dropping unsaved changes, stays on no, and leaves on yes", async () => {
+    search.mockReturnValue({ edit: "a1" } as never);
+    renderWithQueries(<Page />, seed([article()]));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Changed title" } });
+    confirmMock.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole("button", { name: "Back to my articles" }));
+    await waitFor(() => expect(confirmMock).toHaveBeenCalledWith("Leave this article? Your unsaved changes to this article will be lost.", "Leave", true, "Stay"));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(navigate).not.toHaveBeenCalled();
+    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Changed title");
+
+    confirmMock.mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole("button", { name: "Back to my articles" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/my-articles", search: {} }));
+  });
+
+  it("Unpublish sends the unpublish call and shows the article as taken down", async () => {
+    const a1 = article();
+    renderWithQueries(<Page />, seed([a1]));
+    const row = screen.getByRole("link", { name: "My first article" }).closest("li")!;
+    store.mine = { articles: [{ ...a1, status: "draft" }], allowance: { month: "2026-12", used: 0, limit: 2 } };
+    fireEvent.click(within(row).getByRole("button", { name: "Unpublish" }));
+    await waitFor(() => expect(store.calls).toContainEqual(["unpublishArticleFn", { id: "a1" }]));
+    expect(await within(row).findByRole("button", { name: "Publish" })).toBeTruthy();
+    expect(within(row).getByText("Taken down")).toBeTruthy();
+  });
+
+  it("Publish shows the server's error alert and comes back ready to try again", async () => {
+    const draft = article({ id: "a2", slug: "draft", title: "Draft article", status: "draft", publishedAt: null });
+    renderWithQueries(<Page />, seed([draft]));
+    const row = screen.getByRole("link", { name: "Draft article" }).closest("li")!;
+    store.publishFail = new Error("You’ve used all 2 articles this month.");
+    fireEvent.click(within(row).getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(store.calls).toContainEqual(["publishArticleFn", { id: "a2" }]));
+    expect((await within(row).findByRole("alert")).textContent).toMatch(/used all 2 articles this month/);
+    expect(within(row).getByRole("button", { name: "Publish" })).toBeTruthy();
+  });
+});

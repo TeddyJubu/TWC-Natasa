@@ -95,7 +95,7 @@ describe("checkStripeAccount", () => {
 });
 
 describe("scripts/stripe-contract.ts", () => {
-  const run = (extra: Record<string, string>, args: string[] = []) => promisify(execFile)("bun", ["scripts/stripe-contract.ts", ...args], {
+  const run = (extra: Record<string, string>, args: string[] = []) => promisify(execFile)("bun", ["--no-env-file", "scripts/stripe-contract.ts", ...args], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, MEMBERSHIP_STRIPE_API_URL: fake.origin, ...extra },
   }).then(({ stdout }) => ({ code: 0, out: stdout }), (e: { code: number; stdout: string; stderr: string }) => ({ code: e.code, out: e.stdout + e.stderr }));
 
