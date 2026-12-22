@@ -171,6 +171,24 @@ test("on a phone the home page's tiles fill their rows, their words fit, and the
   }
 });
 
+// The live band's status with its member number is longer than the 230px column: it ran off the right edge ("172 memb"),
+// which a page-width check can't see. No Notion here, so the words are put in as the live site has them.
+test("the live constellation's status fits its band with the member number in it, clear of the name, at every width", async ({ page }) => {
+  await open(page, "/");
+  await page.locator("details.twc-cband .twc-cband__st").first().evaluate((el) => { el.firstChild!.textContent = "Live · Founding 50 · 1,172 members"; });
+  for (const width of [320, 390, 768, 1100, 1101, 1200, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const found = await page.locator("details.twc-cband").first().evaluate((band) => {
+      const words = (selector: string) => { const r = document.createRange(); r.selectNodeContents(band.querySelector(selector)!); return r.getBoundingClientRect(); };
+      const [no, name, status] = [words(".twc-cband__no"), words(".twc-cband__name"), words(".twc-cband__st")];
+      const apart = (a: DOMRect, b: DOMRect) => a.right + 8 <= b.left || b.right + 8 <= a.left || a.bottom <= b.top + 2 || b.bottom <= a.top + 2;
+      const edge = band.getBoundingClientRect().right - parseFloat(getComputedStyle(band.querySelector("summary")!).paddingRight);
+      return { inside: status.right <= edge + 1, clearOfName: apart(status, name), clearOfNumber: apart(status, no) };
+    });
+    expect(found, `${width}px`).toEqual({ inside: true, clearOfName: true, clearOfNumber: true });
+  }
+});
+
 test("/join draws with no console error or CSP violation", async ({ page }) => {
   const problems = await watch(page);
   await open(page, "/join");
