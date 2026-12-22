@@ -196,6 +196,10 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     ["muted", "paper"], ["muted", "cream"], ["blue-ink", "paper"], ["blue-ink", "cream"],
     ["white", "cobalt"], ["white", "wine"], ["danger", "paper"], ["ink", "paper"], ["ink", "cream"],
   ];
+  // The founding sign (`.ui-fsign`, cobalt) before a name: 3:1 is a graphic's bar, and it stands on a white card or sheet, or the stone ground.
+  it.each(["paper", "cream", "grey"])("the founding sign's cobalt clears the 3:1 bar for graphics on %s", (bg) => {
+    expect(contrast(sb["blue-ink"], sb[bg])).toBeGreaterThanOrEqual(3);
+  });
   it.each(pairs)("%s on %s clears AA", (fg, bg) => {
     expect(sb[fg]).toBeDefined();
     expect(sb[bg]).toBeDefined();
