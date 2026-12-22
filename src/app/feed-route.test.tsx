@@ -561,20 +561,36 @@ describe("/feed", () => {
     const at = (id: string, viewer?: object) => { search.mockReturnValue({ post: id } as never); return renderWithQueries(<Page />, seed(viewer as never)); };
     const opened = () => within(screen.getByRole("region", { name: "The post you opened" }));
 
-    it("is copied by Share, which says who can open it", async () => {
+    it("has a Share menu on every post, for that post's own link and in the site's neutral words", async () => {
+      set("share", undefined);
+      renderWithQueries(<Page />, seed());
+      for (const [name, id] of [[/^Offer from Yuna Park/, "p1"], [/^Ask from Rosa/, "p2"]] as const) {
+        const button = within(post(name)).getByRole("button", { name: "Share" });
+        expect(button.textContent).toBe("Share ↗");
+        fireEvent.click(button);
+        const links = (await screen.findAllByRole("link", { name: /^(Facebook|Email)/, hidden: true })).map((a) => decodeURIComponent(a.getAttribute("href")!));
+        expect(links[0]).toContain(`${window.location.origin}/feed?post=${id}`);
+        expect(links.join("\n")).toContain("A post in The Women’s Collective newsfeed");
+        expect(links.join("\n")).not.toMatch(/Yuna|Park|Wholesale|bud vases/);
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+        await waitFor(() => expect(screen.queryByRole("link", { name: /^Facebook/, hidden: true })).toBeNull());
+      }
+    });
+    it("copies the post's link from that menu", async () => {
       const writeText = vi.fn(() => Promise.resolve());
       set("share", undefined); set("clipboard", { writeText });
       renderWithQueries(<Page />, seed());
-      const button = within(post(/^Offer from Yuna Park/)).getByRole("button", { name: "Share" });
-      expect(button.textContent).toBe("Share ↗");
-      fireEvent.click(button);
-      expect(await screen.findByText("Link copied. Only members of the writer’s constellation can open it.")).toBeTruthy();
+      fireEvent.click(within(post(/^Offer from Yuna Park/)).getByRole("button", { name: "Share" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Copy link", hidden: true }));
+      expect(await screen.findByText("Link copied.")).toBeTruthy();
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/feed?post=p1`);
     });
     it("opens the feed with that post first, over the composer, and shows it once", async () => {
       fake.results = [old];
       at("old");
       expect(await opened().findByText("From last spring.")).toBeTruthy();
+      // It lands on the post: the post itself has the focus.
+      await waitFor(() => expect(document.activeElement).toBe(opened().getByRole("article")));
       expect(fake.calls).toContainEqual(["feedPostFn", { id: "old" }]);
       expect(screen.getAllByRole("article")[0]!.getAttribute("aria-label")).toBe("Offer from Cara Lind");
       expect(opened().getByRole("link", { name: /Just the feed/ }).getAttribute("href")).toBe("/feed");

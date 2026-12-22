@@ -1,23 +1,45 @@
-// Sharing a page of this site: the phone's share sheet, else its address copied and said so in the page's one toast.
-import { useToast } from "@/ui";
+// Sharing a post or an article of this site: the one set of words and addresses behind the Share menu (`ShareMenu`).
+// Nothing here fetches anything: every target is a plain link the member's own click opens.
+import { siteUrl } from "@/app/site-url";
+
+/** What is being shared. A draft is never one of these: only a published article and a post in the feed have a Share. */
+export type ShareKind = "post" | "article";
 
 /**
- * `const { share, toastNode } = useShareLink()`: render `toastNode` once, then `share({ title, path, copied })`. `title`
- * goes to the share sheet, so it names no member; `copied` is what the toast says once the address is on the clipboard.
+ * Fixed and neutral on purpose: what leaves the site with a link names no member, no post text and nothing of an article.
+ * `note` is the one line the menu says about who can open the link.
  */
-export function useShareLink() {
-  const { toast, toastNode } = useToast();
-  const share = async ({ title, path, copied = "Link copied" }: { title: string; path: string; copied?: string }) => {
-    const url = new URL(path, window.location.origin).href;
-    try {
-      if (typeof navigator.share === "function") return await navigator.share({ title, url });
-      await navigator.clipboard.writeText(url);
-      toast(copied, { done: true });
-    } catch (error) {
-      // Closing the share sheet is no failure.
-      if ((error as Error).name !== "AbortError") toast(`Couldn’t copy the link. Here it is: ${url}`);
-    }
-    return undefined;
-  };
-  return { share, toastNode };
+export const SHARE_WORDS: Record<ShareKind, { title: string; message: string; note: string }> = {
+  post: {
+    title: "A post in The Women’s Collective newsfeed",
+    message: "A post in The Women’s Collective newsfeed. Members can read it once signed in.",
+    note: "Only signed-in members who can see this post can open it.",
+  },
+  article: {
+    title: "An article from The Women’s Collective",
+    message: "An article from The Women’s Collective. Members can read it once signed in.",
+    note: "Members of the Collective can read it once signed in.",
+  },
+};
+
+/** The full address of a path on this site: the site's own origin (APP_URL; in a page without one, the page's own), never a host written in code. */
+export const shareUrl = (path: string) => new URL(path, siteUrl() ?? window.location.origin).href;
+
+export type ShareTarget = { id: string; label: string; href: string; /** Opens in a new tab (the web ones); mail and text hand over to the device's own app. */ tab: boolean };
+
+/** The ways to send the link on, besides the copy button and the device's own share sheet. Plain `https:`, `mailto:` and `sms:` links. */
+export function shareTargets(kind: ShareKind, url: string): ShareTarget[] {
+  const { title, message } = SHARE_WORDS[kind];
+  const q = encodeURIComponent;
+  return [
+    { id: "whatsapp", label: "WhatsApp", href: `https://wa.me/?text=${q(`${message} ${url}`)}`, tab: true },
+    { id: "facebook", label: "Facebook", href: `https://www.facebook.com/sharer/sharer.php?u=${q(url)}`, tab: true },
+    { id: "x", label: "X", href: `https://x.com/intent/post?text=${q(message)}&url=${q(url)}`, tab: true },
+    { id: "linkedin", label: "LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?url=${q(url)}`, tab: true },
+    { id: "email", label: "Email", href: `mailto:?subject=${q(title)}&body=${q(`${message}\n\n${url}`)}`, tab: false },
+    { id: "text", label: "Text message", href: `sms:?&body=${q(`${message} ${url}`)}`, tab: false },
+  ];
 }
+
+/** The device's own share sheet, where it has one. */
+export const canShareNatively = () => typeof navigator !== "undefined" && typeof navigator.share === "function";

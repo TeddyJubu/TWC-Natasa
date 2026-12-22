@@ -5,6 +5,7 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { askConfirm } from "@/app/layout/confirm";
+import { ShareMenu } from "@/app/share/ShareMenu";
 import { cn } from "@/index";
 import { ActButton, Avatar, Flag, FormAlert, Icon, IconButton, Img, Input, Spinner, TextButton } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
@@ -28,9 +29,9 @@ function Name({ author }: { author: FeedAuthor }) {
 
 const When = ({ iso }: { iso: string }) => <time dateTime={iso} title={postedAt(iso)}>{postedAgo(iso)}</time>;
 
-/** `canReply`: false on a tier without feed posts (Tiers §2), which reads the thread but adds nothing to it. `onShare`
- *  shares the post's own link; the page holds the one toast that says it was copied. */
-export function FeedPost({ post, canReply = true, onShare }: { post: Post; canReply?: boolean; onShare?: (post: Post) => void }) {
+/** `canReply`: false on a tier without feed posts (Tiers §2), which reads the thread but adds nothing to it. Every post
+ *  drawn is a published one, so each has Share: the menu for its own link, `/feed?post=<id>` (`ShareMenu`). */
+export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boolean }) {
   // A new article (SYE-61) reads as one, whatever kind its post is stored as.
   const kind = post.article ? { ...KINDS[post.kind], label: "Article" } : post.lookingFor ? { ...KINDS[post.kind], label: "Looking for" } : KINDS[post.kind];
   const love = useLove(post.id);
@@ -92,7 +93,7 @@ export function FeedPost({ post, canReply = true, onShare }: { post: Post; canRe
             Comment
           </ActButton>
         )}
-        {onShare && <ActButton onClick={() => onShare(post)}>Share <span aria-hidden>↗</span></ActButton>}
+        <ShareMenu kind="post" path={`/feed?post=${encodeURIComponent(post.id)}`} />
         {loves > 0 && <p className="air-entry-loved">{lovedLine(loves, loved, post.lovedBy)}</p>}
       </footer>
       {love.isError && <FormAlert className="air-entry-alert">{errorMessage(love.error)}</FormAlert>}
