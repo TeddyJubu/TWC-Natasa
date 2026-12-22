@@ -299,13 +299,22 @@
 .twc-dict__list > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 9px 0; border-bottom: var(--twc-border-hairline) solid var(--color-sb-hairline); }
 .twc-dict__list dt { margin: 0; font: 600 13px/1.3 var(--font-sans); }
 .twc-dict__list dd { margin: 0; font-size: 13.5px; line-height: 1.4; }
-.twc-dict__list--words > div { grid-template-columns: 44px 100px minmax(0, 1fr); align-items: center; }
-.twc-dict__symbol { display: block; width: 44px; height: 44px; }
+/* the constellations: the seal beside the neighbourhood (bold) over its star's name (lighter), then the line about her */
+.twc-dict__list--sky > div { grid-template-columns: 64px minmax(0, 1fr); gap: 2px 16px; align-items: center; padding: 10px 0; }
+.twc-dict__badge { grid-row: 1 / 3; }
+.twc-dict__seal { display: block; width: 64px; height: 64px; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .18)); }
 .twc-dict__list--sky dt { font: 400 20px/1.1 var(--font-serif); }
+.twc-dict__list--sky dt b { display: block; font-weight: 800; font-synthesis-weight: auto; } /* the serif has one weight; the design draws the name heavier, so this one place lets the browser thicken it (theme.css turns it off elsewhere) */
+.twc-dict__list--sky dt span { display: block; opacity: .75; }
+.twc-dict__list--sky dd { grid-column: 2; }
+/* the words: the symbol in the name's own line, the meaning beside it */
+.twc-dict__list--words > div { grid-template-columns: 200px minmax(0, 1fr); align-items: center; }
+.twc-dict__list--words dt { display: flex; align-items: center; gap: 12px; }
+.twc-dict__ic { flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; }
+.twc-dict__symbol { display: block; width: 28px; height: 28px; }
 @media (max-width: 1100px) { .twc-dict { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--twc-space-40); } .twc-dict__head { grid-column: 1 / -1; } }
 @media (max-width: 760px) {
   .twc-dict { grid-template-columns: minmax(0, 1fr); }
-  .twc-dict__list--words > div { grid-template-columns: 36px 96px minmax(0, 1fr); }
-  .twc-dict__symbol { width: 36px; height: 36px; }
+  .twc-dict__list--words > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 }

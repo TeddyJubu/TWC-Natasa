@@ -1,30 +1,21 @@
-// The Claude export's Star dictionary (owner's request, 2026-12-18: "add this part too" on /events), in its words: each
-// constellation's sky name (constellations.ts), then the club's other star words. Two definition lists beside the headline; styles in
-// twc-public.css (.twc-dict). Each of the club's own words carries its small star-map symbol from the welcome email (owner's
-// request, 2026-12-21), decorative: the word and its meaning say the same in text.
+// The Star dictionary, as the owner's design of 2026-12-22 draws it: a headline beside two ruled definition lists. The left one
+// gives each constellation its round seal, its neighbourhood, its star's name and the line about the woman it stands for
+// (constellations.ts); the right one the club's ten words, each with its small line symbol. The drawings are inline SVG
+// (dictionary-art.tsx), decorative: the words say the same. Styles in twc-public.css (.twc-dict).
 import { CONSTELLATIONS } from "./constellations";
-import constellation from "@/assets/illustrations/dictionary/constellation.webp";
-import star from "@/assets/illustrations/dictionary/star.webp";
-import firstLight from "@/assets/illustrations/dictionary/first-light.webp";
-import keeper from "@/assets/illustrations/dictionary/keeper.webp";
-import brightStar from "@/assets/illustrations/dictionary/bright-star.webp";
-import starCall from "@/assets/illustrations/dictionary/star-call.webp";
-import morningOrbit from "@/assets/illustrations/dictionary/morning-orbit.webp";
-import eveningOrbit from "@/assets/illustrations/dictionary/evening-orbit.webp";
-import starMap from "@/assets/illustrations/dictionary/star-map.webp";
-import brightestStar from "@/assets/illustrations/dictionary/brightest-star.webp";
+import { Seal, WordSymbol } from "./dictionary-art";
 
-const WORDS: [string, string, string][] = [
-  ["Constellation", constellation, "Your neighborhood chapter"],
-  ["Star", star, "A member"],
-  ["First light", firstLight, "A founding member"],
-  ["Keeper", keeper, "The ambassador who leads a constellation"],
-  ["Bright star", brightStar, "A Business member, seen citywide"],
-  ["Star call", starCall, "The monthly Constellation Zoom"],
-  ["Morning orbit", morningOrbit, "A Coffee Connection"],
-  ["Evening orbit", eveningOrbit, "A happy hour"],
-  ["Star map", starMap, "The member directory"],
-  ["Brightest star", brightestStar, "The member spotlight"],
+const WORDS: [string, string][] = [
+  ["Constellation", "Your neighborhood chapter"],
+  ["Star", "A member"],
+  ["First light", "A founding member"],
+  ["Keeper", "The ambassador who leads a constellation"],
+  ["Bright star", "A Business member, seen citywide"],
+  ["Star call", "The monthly Constellation Zoom"],
+  ["Morning orbit", "A Coffee Connection"],
+  ["Evening orbit", "A happy hour"],
+  ["Star map", "The member directory"],
+  ["Brightest star", "The member spotlight"],
 ];
 
 export function StarDictionary() {
@@ -32,22 +23,22 @@ export function StarDictionary() {
     <section aria-labelledby="dictionary-title" className="twc-dict">
       <div className="twc-dict__head">
         <span className="twc-eyebrow text-sb-ink!">Star dictionary</span>
-        <h2 id="dictionary-title" className="twc-h3">The language of <i>the Collective</i></h2>
-        <p className="twc-lede">Each chapter is named after a constellation linked to a woman in the sky.</p>
+        <h2 id="dictionary-title" className="twc-h3">Our star <i>dictionary</i></h2>
+        <p className="twc-lede">We have our own language too, and every word has its own sign. You will see these words on the website and in our invitations.</p>
       </div>
       <dl className="twc-dict__list twc-dict__list--sky">
         {CONSTELLATIONS.map((c) => (
           <div key={c.short}>
-            <dt>{c.star}</dt>
-            <dd>{c.full}. {c.sky}</dd>
+            <span className="twc-dict__badge"><Seal short={c.short} /></span>
+            <dt><b>{c.name}</b><span>{c.star}</span></dt>
+            <dd>{c.sky}</dd>
           </div>
         ))}
       </dl>
       <dl className="twc-dict__list twc-dict__list--words">
-        {WORDS.map(([word, symbol, meaning]) => (
+        {WORDS.map(([word, meaning]) => (
           <div key={word}>
-            <img src={symbol} alt="" width={44} height={44} className="twc-dict__symbol" />
-            <dt>{word}</dt>
+            <dt><span className="twc-dict__ic"><WordSymbol word={word} /></span>{word}</dt>
             <dd>{meaning}</dd>
           </div>
         ))}
