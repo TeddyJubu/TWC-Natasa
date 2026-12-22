@@ -15,6 +15,9 @@ describe("memberCount", () => {
     expect(await memberCount(env, fetcher as unknown as typeof fetch)).toBe(175);
     expect(JSON.parse(fetcher.mock.calls[1][1].body).start_cursor).toBe("c2");
     expect(JSON.parse(fetcher.mock.calls[0][1].body).filter).toEqual({ property: "Person type", select: { equals: "Member" } });
+    // Notion refuses a body with `filter_properties` (400): it belongs in the address.
+    expect(fetcher.mock.calls[0][0]).toMatch(/\/query\?filter_properties=title$/);
+    expect(Object.keys(JSON.parse(fetcher.mock.calls[1][1].body)).sort()).toEqual(["filter", "page_size", "start_cursor"]);
   });
 
   it("is null with no key or no list, without asking Notion", async () => {

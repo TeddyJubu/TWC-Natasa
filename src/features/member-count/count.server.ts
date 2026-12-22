@@ -18,10 +18,11 @@ async function count(env: Env, fetcher: typeof fetch): Promise<number | null> {
   if (!key || !source || !/^[0-9a-f-]{32,36}$/i.test(source)) return null;
   let n = 0, cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const res = await fetcher(`${API}/data_sources/${source}/query`, {
+    // `filter_properties` goes in the address: Notion answers 400 to a body that carries it.
+    const res = await fetcher(`${API}/data_sources/${source}/query?filter_properties=title`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Notion-Version": VERSION, "Content-Type": "application/json" },
-      body: JSON.stringify({ filter: { property: "Person type", select: { equals: "Member" } }, page_size: 100, filter_properties: ["title"], ...(cursor ? { start_cursor: cursor } : {}) }),
+      body: JSON.stringify({ filter: { property: "Person type", select: { equals: "Member" } }, page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) { console.error(`[member-count] notion answered ${res.status}`); return null; }
