@@ -93,7 +93,8 @@ function Ways({ kind, path }: { kind: ShareKind; path: string }) {
           </li>
         ))}
       </ul>
-      <p role="status" aria-live="polite" className="flex min-h-0 items-center gap-1.5 px-4 py-2 text-sm text-air-muted empty:hidden">
+      {/* Always there, empty or not: a screen reader reads out only what changes in a region it already knew. */}
+      <p role="status" aria-live="polite" className={cn("flex items-center gap-1.5 px-4 text-sm text-air-muted", status && "py-2")}>
         {status?.done && <Tick key={status.text} />}{status?.text}
       </p>
     </div>

@@ -11,9 +11,9 @@ import { conOf } from "@/features/directory/people";
  * hasn't set is dropped, never filled in.
  */
 export type IdFacts = {
-  name: string; avatar?: string; profession: string; neighborhood: string;
+  name: string; avatar?: string; neighborhood: string;
   status: "approved" | "pending"; applied: boolean;
-  catalogueNumber: number | null; memberSince: string | null; appliedAt?: string;
+  catalogueNumber: number | null; appliedAt?: string;
 };
 
 const SHORT = { nb: "NB", wq: "WQ", sb: "SB", uptown: "UP", downtown: "DT" } as const satisfies Record<ConId, string>;
@@ -22,7 +22,7 @@ const dateOf = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" }) : null;
 
 /** "NB-000012": her constellation's letters (when she has one) and her catalogue number. */
-const memberNumber = (n: number, con?: ConId) => `${con ? `${SHORT[con]}-` : "No. "}${String(n).padStart(6, "0")}`;
+const memberNumber = (n: number, con?: ConId) => `${con ? `${SHORT[con]}-` : ""}${String(n).padStart(6, "0")}`;
 
 export function MemberIdCard({ facts }: { facts: IdFacts }) {
   const hood = facts.neighborhood.trim();

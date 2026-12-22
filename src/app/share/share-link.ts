@@ -17,8 +17,8 @@ export const SHARE_WORDS: Record<ShareKind, { title: string; message: string; no
   },
   article: {
     title: "An article from The Women’s Collective",
-    message: "An article from The Women’s Collective. Members can read it once signed in.",
-    note: "Members of the Collective can read it once signed in.",
+    message: "An article from The Women’s Collective. Members can read it; anyone else may be asked to sign in.",
+    note: "Members can read it. Anyone else may be asked to sign in.",
   },
 };
 

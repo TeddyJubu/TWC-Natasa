@@ -34,6 +34,16 @@ describe("FoundingName", () => {
   });
 });
 
+describe("a long first word", () => {
+  it("may break, a shorter one never parts from its sign", () => {
+    const lead = (name: string) => render(<h2><FoundingName name={name} founding /></h2>).container.querySelector(".ui-fname")!.className;
+    expect(lead("Wolfeschlegelsteinhausen Lovelace")).toContain("ui-fname--long");
+    expect(lead("Bartholomewina")).toContain("ui-fname--long");
+    expect(lead("Alexandrina Lovelace")).toBe("ui-fname");
+    expect(readFileSync(`${process.cwd()}/src/ui/founding.css`, "utf8")).toMatch(/\.ui-fname--long \{ white-space: normal; overflow-wrap: anywhere; \}/);
+  });
+});
+
 describe("FoundingSign and FoundingSaid", () => {
   it("the sign is drawn, never read out, and carries no text of its own", () => {
     const { container } = render(<FoundingSign />);

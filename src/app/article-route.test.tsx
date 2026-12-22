@@ -35,7 +35,7 @@ describe("/articles/<slug>: Share", () => {
     expect(email).toContain("An article from The Women’s Collective");
     // Only the address itself carries the article's slug; the words around it say nothing of it.
     expect(email.replace("https://club.example/articles/a-winter-list", "")).not.toMatch(/winter|Soup|Cara|Lind/i);
-    expect(menu.textContent).toContain("Members of the Collective can read it once signed in.");
+    expect(menu.textContent).toContain("Members can read it. Anyone else may be asked to sign in.");
   });
 
   it("is not on a draft, nor on a note that asks a visitor to sign in", () => {

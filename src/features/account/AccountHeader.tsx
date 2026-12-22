@@ -203,8 +203,8 @@ function MemberCard({ profile, avatar, applied, appliedAt }: { profile: Profile;
         <div className="lex-dialog me-carddialog">
           <DialogClose bare className="lex-dialog-x" aria-label="Close your member card">×</DialogClose>
           <MemberIdCard facts={{
-            name: profile.full_name, avatar, profession: profile.role_title, neighborhood: profile.neighborhood ?? "",
-            status: approved ? "approved" : "pending", applied, catalogueNumber: profile.catalogue_number, memberSince: profile.member_since, appliedAt,
+            name: profile.full_name, avatar, neighborhood: profile.neighborhood ?? "",
+            status: approved ? "approved" : "pending", applied, catalogueNumber: profile.catalogue_number, appliedAt,
           }} />
         </div>
       </DialogShell>

@@ -95,9 +95,13 @@ function FeedPage() {
   const opened = shared.data && sharedId ? shared.data.id : undefined;
   React.useEffect(() => {
     if (!opened) return;
-    const el = document.querySelector<HTMLElement>(".air-feed-shared article");
-    el?.scrollIntoView?.({ block: "start" });
-    el?.focus({ preventScroll: true });
+    // A frame later, after the page change has put focus on the heading (useRouteFocus): a post already read is here at once.
+    const frame = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(".air-feed-shared article");
+      el?.scrollIntoView?.({ block: "start" });
+      el?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [opened]);
   // "Just the feed" goes with the post above the list: the focus it held moves to the page, not nowhere.
   const had = React.useRef(sharedId);

@@ -47,7 +47,7 @@ describe("ShareMenu", () => {
   it("says in one line that people need to be members and sign in", async () => {
     expect((await openMenu()).textContent).toContain("Only signed-in members who can see this post can open it.");
     cleanup();
-    expect((await openMenu("article", "/articles/a-winter-list")).textContent).toContain("Members of the Collective can read it once signed in.");
+    expect((await openMenu("article", "/articles/a-winter-list")).textContent).toContain("Members can read it. Anyone else may be asked to sign in.");
   });
 
   it("copies the link and says so, and says where it is when it can't", async () => {

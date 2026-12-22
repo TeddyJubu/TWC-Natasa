@@ -96,8 +96,10 @@ describe("/events", () => {
     renderPage();
     const dict = screen.getByRole("region", { name: "Our star dictionary" });
     expect(screen.getByText("We have our own language too, and every word has its own sign. You will see these words on the website and in our invitations.")).toBeTruthy();
+    // What is read out: the seal in the term is aria-hidden, its lettering with it.
+    const spoken = (el: Element) => [...el.childNodes].filter((n) => !(n as Element).querySelector?.("svg[aria-hidden='true']")).map((n) => n.textContent).join("");
     const [sky, words] = [...dict.querySelectorAll("dl")].map((dl) =>
-      [...dl.querySelectorAll(":scope > div")].map((row) => [row.querySelector("dt")!.textContent, row.querySelector("dd")!.textContent]));
+      [...dl.querySelectorAll(":scope > div")].map((row) => [spoken(row.querySelector("dt")!), row.querySelector("dd")!.textContent]));
     expect(sky).toEqual([
       ["North BrooklynPleiades", "The Connector: she opens doors and brings people together."],
       ["Western QueensLyra", "The Standout: she knows her worth and says it out loud."],

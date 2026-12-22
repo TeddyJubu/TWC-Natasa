@@ -18,14 +18,14 @@ export function FoundingSign({ className }: { className?: string }) {
 }
 
 /**
- * Her name with the sign before it when `founding`, else the name as it is. The sign stays on the first word's line (the two never part), and `split` is what falls between the first word and the rest (a space, or a `<br />` where the
+ * Her name with the sign before it when `founding`, else the name as it is. The sign stays on the first word's line (the two never part, except a word too long for a phone's card, which may break), and `split` is what falls between the first word and the rest (a space, or a `<br />` where the
  * card sets the first name alone). The sign is `aria-hidden`: put `FoundingSaid` beside the heading, never in it, so her heading and links keep her name alone, unless the page says it already.
  * @example <h2><FoundingName name={card.name} founding={card.founding} /></h2>
  */
 export function FoundingName({ name, founding, split = " " }: { name: string; founding?: boolean; split?: React.ReactNode }) {
   const i = name.indexOf(" ");
   if (!founding) return i < 0 || split === " " ? <>{name}</> : <>{name.slice(0, i)}{split}{name.slice(i + 1)}</>;
-  return <><span className="ui-fname"><FoundingSign />{i < 0 ? name : name.slice(0, i)}</span>{i < 0 ? null : <>{split}{name.slice(i + 1)}</>}</>;
+  return <><span className={cn("ui-fname", (i < 0 ? name.length : i) > 11 && "ui-fname--long")}><FoundingSign />{i < 0 ? name : name.slice(0, i)}</span>{i < 0 ? null : <>{split}{name.slice(i + 1)}</>}</>;
 }
 
 /** "Founding member", said once, for a screen reader: beside her heading when a sign stands before her name and the card has no badge that says it. */

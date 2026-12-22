@@ -6,8 +6,8 @@ import { MemberIdCard, type IdFacts } from "./MemberIdCard";
 afterEach(cleanup);
 
 const waiting: IdFacts = {
-  name: "Elena Marsh", profession: "Architect & Interior Designer", neighborhood: "Greenpoint",
-  status: "pending", applied: true, catalogueNumber: null, memberSince: null, appliedAt: "2026-12-16T15:04:00.000Z",
+  name: "Elena Marsh", neighborhood: "Greenpoint",
+  status: "pending", applied: true, catalogueNumber: null, appliedAt: "2026-12-16T15:04:00.000Z",
 };
 const card = () => screen.getByRole("article");
 const value = (label: string) => within(card()).queryByText(label, { selector: "dt" })?.nextElementSibling?.textContent;
@@ -24,7 +24,7 @@ describe("MemberIdCard", () => {
   });
 
   it("is her membership card once she is welcomed in: her number and Member", () => {
-    render(<MemberIdCard facts={{ ...waiting, status: "approved", catalogueNumber: 12, memberSince: "2026-12-17T14:00:00.000Z" }} />);
+    render(<MemberIdCard facts={{ ...waiting, status: "approved", catalogueNumber: 12 }} />);
     expect(screen.getByRole("article", { name: "Your membership card" })).toBeTruthy();
     expect(screen.getByText("Membership card")).toBeTruthy();
     expect(screen.getByText("Member")).toBeTruthy();
@@ -33,15 +33,15 @@ describe("MemberIdCard", () => {
   });
 
   it("numbers a member by her constellation's letters, or plainly when she has no neighborhood", () => {
-    render(<MemberIdCard facts={{ ...waiting, neighborhood: "Astoria", status: "approved", catalogueNumber: 44, memberSince: "2025-06-02T14:00:00.000Z" }} />);
+    render(<MemberIdCard facts={{ ...waiting, neighborhood: "Astoria", status: "approved", catalogueNumber: 44 }} />);
     expect(value("Member no.")).toBe("WQ-000044");
     cleanup();
-    render(<MemberIdCard facts={{ ...waiting, neighborhood: "", status: "approved", catalogueNumber: 7, memberSince: null }} />);
-    expect(value("Member no.")).toBe("No. 000007");
+    render(<MemberIdCard facts={{ ...waiting, neighborhood: "", status: "approved", catalogueNumber: 7 }} />);
+    expect(value("Member no.")).toBe("000007");
   });
 
   it("drops every fact she hasn't set, and says she hasn't applied", () => {
-    render(<MemberIdCard facts={{ name: "June Park", profession: "", neighborhood: "", status: "pending", applied: false, catalogueNumber: null, memberSince: null }} />);
+    render(<MemberIdCard facts={{ name: "June Park", neighborhood: "", status: "pending", applied: false, catalogueNumber: null }} />);
     expect(screen.getByRole("heading", { name: "June Park" })).toBeTruthy();
     expect(screen.getByText("Not yet applied")).toBeTruthy();
     expect(card().querySelector("dl")).toBeNull();

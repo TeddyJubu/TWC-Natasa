@@ -29,8 +29,7 @@ export function StarDictionary() {
       <dl className="twc-dict__list twc-dict__list--sky">
         {CONSTELLATIONS.map((c) => (
           <div key={c.short}>
-            <span className="twc-dict__badge"><Seal short={c.short} /></span>
-            <dt><b>{c.name}</b><span>{c.star}</span></dt>
+            <dt><span className="twc-dict__badge"><Seal short={c.short} /></span><b>{c.name}</b><span className="twc-dict__star">{c.star}</span></dt>
             <dd>{c.sky}</dd>
           </div>
         ))}

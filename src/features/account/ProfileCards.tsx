@@ -194,9 +194,9 @@ export function MembershipCard({ profile, applied, appliedAt, avatar }: { profil
     <Section id="membership" look="part" eyebrow="Your standing in the collective" title="Membership">
       <div>
         <MemberIdCard facts={{
-          name: profile.full_name, avatar, profession: profile.role_title, neighborhood: profile.neighborhood ?? "",
+          name: profile.full_name, avatar, neighborhood: profile.neighborhood ?? "",
           status: approved ? "approved" : "pending", applied,
-          catalogueNumber: profile.catalogue_number, memberSince: profile.member_since, appliedAt,
+          catalogueNumber: profile.catalogue_number, appliedAt,
         }} />
       </div>
       {(!approved && !applied) || billing?.enabled ? (

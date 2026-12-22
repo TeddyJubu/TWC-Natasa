@@ -300,13 +300,12 @@
 .twc-dict__list dt { margin: 0; font: 600 13px/1.3 var(--font-sans); }
 .twc-dict__list dd { margin: 0; font-size: 13.5px; line-height: 1.4; }
 /* the constellations: the seal beside the neighbourhood (bold) over its star's name (lighter), then the line about her */
-.twc-dict__list--sky > div { grid-template-columns: 64px minmax(0, 1fr); gap: 2px 16px; align-items: center; padding: 10px 0; }
-.twc-dict__badge { grid-row: 1 / 3; }
+.twc-dict__list--sky > div { position: relative; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: center; min-height: 85px; padding: 10px 0 10px 80px; }
+.twc-dict__badge { position: absolute; left: 0; top: 50%; transform: translateY(-50%); }
 .twc-dict__seal { display: block; width: 64px; height: 64px; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .18)); }
 .twc-dict__list--sky dt { font: 400 20px/1.1 var(--font-serif); }
 .twc-dict__list--sky dt b { display: block; font-weight: 800; font-synthesis-weight: auto; } /* the serif has one weight; the design draws the name heavier, so this one place lets the browser thicken it (theme.css turns it off elsewhere) */
-.twc-dict__list--sky dt span { display: block; opacity: .75; }
-.twc-dict__list--sky dd { grid-column: 2; }
+.twc-dict__star { display: block; opacity: .75; }
 /* the words: the symbol in the name's own line, the meaning beside it */
 .twc-dict__list--words > div { grid-template-columns: 200px minmax(0, 1fr); align-items: center; }
 .twc-dict__list--words dt { display: flex; align-items: center; gap: 12px; }
