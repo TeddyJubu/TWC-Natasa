@@ -16,7 +16,7 @@ describe("MemberIdCard", () => {
   it("is her application while she waits: her name, its date and Under review, no number", () => {
     render(<MemberIdCard facts={waiting} />);
     expect(screen.getByRole("article", { name: "Your membership application" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Elena Marsh" })).toBeTruthy();
+    expect(screen.getByText("Elena Marsh", { selector: "p.mid-name" })).toBeTruthy();
     expect(screen.getByText("Membership application")).toBeTruthy();
     expect(screen.getByText("Under review")).toBeTruthy();
     expect(value("Application date")).toBe("Dec 16, 2026");
@@ -42,7 +42,7 @@ describe("MemberIdCard", () => {
 
   it("drops every fact she hasn't set, and says she hasn't applied", () => {
     render(<MemberIdCard facts={{ name: "June Park", neighborhood: "", status: "pending", applied: false, catalogueNumber: null }} />);
-    expect(screen.getByRole("heading", { name: "June Park" })).toBeTruthy();
+    expect(screen.getByText("June Park", { selector: "p.mid-name" })).toBeTruthy();
     expect(screen.getByText("Not yet applied")).toBeTruthy();
     expect(card().querySelector("dl")).toBeNull();
   });
@@ -52,12 +52,13 @@ describe("MemberIdCard", () => {
     const text = card().textContent ?? "";
     for (const gone of ["Architect", "Greenpoint", "Williamsburg", "Bushwick", "North Brooklyn", "constellation"]) expect(text).not.toContain(gone);
     expect(card().querySelector("svg")).toBeNull();
-    expect(card().querySelectorAll("h3, dl")).toHaveLength(2);
+    expect(card().querySelectorAll("dl")).toHaveLength(1);
+    expect(card().querySelector("h1, h2, h3")).toBeNull(); // her name is the page's own heading already
   });
 
   it("lets a long name wrap rather than push the card wide", () => {
     const name = "Maria-Alexandra Konstantinopoulou-Featherstonehaugh";
     render(<MemberIdCard facts={{ ...waiting, name }} />);
-    expect(screen.getByRole("heading", { name }).className).toBe("mid-name");
+    expect(screen.getByText(name).className).toBe("mid-name");
   });
 });

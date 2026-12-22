@@ -41,7 +41,7 @@ export function MemberIdCard({ facts }: { facts: IdFacts }) {
         <span>The Women’s Collective</span>
       </div>
       <div className="mid-photo"><Portrait name={name} src={facts.avatar} /></div>
-      {name && <h3 className="mid-name">{name}</h3>}
+      {name && <p className="mid-name">{name}</p>}
       <p className="mid-kind">{member ? "Membership card" : "Membership application"}</p>
       <p className="mid-status"><span>{status}</span></p>
       {line && <dl className="mid-line"><dt>{line.label}</dt><dd>{line.value}</dd></dl>}

@@ -82,7 +82,7 @@ describe("/constellations", () => {
     expect([...main().children].map((el) => el.className)).toEqual(["twc-phd", "twc-cbands", "twc-find", "twc-dict"]);
     expect([...main().querySelectorAll("section h2")].map((h) => h.textContent)).toEqual(
       ["Find your constellation", "Our star dictionary"]);
-    const sky = [...main().querySelectorAll(".twc-dict__list--sky dt span")].map((n) => n.textContent);
+    const sky = [...main().querySelectorAll(".twc-dict__star")].map((n) => n.textContent);
     expect(sky).toEqual([...main().querySelectorAll(".twc-cband__no b")].map((b) => b.textContent));
   });
 
