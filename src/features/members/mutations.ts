@@ -62,7 +62,8 @@ export const saveProfileMutation = (qc: QueryClient, id: string) => ({
   onSuccess: (profile: Profile) => {
     const before = qc.getQueryData<ProfileData | null>(["profile", id])?.profile.neighborhood;
     qc.setQueryData<ProfileData | null>(["profile", id], (prev) => (prev ? { ...prev, profile } : prev));
-    return before === profile.neighborhood ? refreshDirectory(qc) : moved(qc);
+    // The refreshes run in the background: Save settles once the row is saved, not once every invalidated read has answered.
+    void (before === profile.neighborhood ? refreshDirectory(qc) : moved(qc));
   },
 });
 
