@@ -42,9 +42,9 @@ describe("the visitor's directory", () => {
     expect(login().getAttribute("href")).toBe("/auth?next=%2Fdirectory");
     const invite = screen.getByRole("region", { name: "Want to be listed in the Collective Directory?" });
     expect(within(invite).getByRole("link", { name: "Apply for membership" }).getAttribute("href")).toBe("/join");
-    // Nobody to show: never an empty grid, a heading with nothing under it, or a gap. (The Star dictionary's ten
-    // symbols are decorative images of the page's own and are not members.)
-    expect(main().querySelector(".dir-preview, .dir-people, .dcard, img:not(.twc-dict__symbol)")).toBeNull();
+    // Nobody to show: never an empty grid, a heading with nothing under it, or a gap. (The Star dictionary's
+    // seals and symbols are decorative drawings of the page's own, inline SVG, and are not members.)
+    expect(main().querySelector(".dir-preview, .dir-people, .dcard, img")).toBeNull();
     expect(screen.queryByRole("heading", { name: /our members/i })).toBeNull();
   });
 

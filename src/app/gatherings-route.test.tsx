@@ -73,7 +73,7 @@ describe("/events", () => {
     expect(card.closest(".twc-evc")!.querySelector(".twc-evc__meta")!.textContent).toMatch(/\d:\d\d (am|pm) E[SD]T/);
     const order = [h1(), screen.getByRole("heading", { level: 2, name: `Program, ${monthOf(future(3))}` }), card,
       screen.getByRole("heading", { level: 2, name: "Past events" }), screen.getByRole("heading", { level: 2, name: "Propose an event" }),
-      screen.getByRole("heading", { level: 2, name: "The language of the Collective" })];
+      screen.getByRole("heading", { level: 2, name: "Our star dictionary" })];
     order.slice(1).forEach((el, i) => expect(order[i].compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
     // The canvas has no filters, tabs, view toggle or calendar subscription here.
     expect(screen.queryByRole("searchbox")).toBeNull();
@@ -91,17 +91,49 @@ describe("/events", () => {
     expect(panels.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/events/propose", "/events/host", "/membership"]);
   });
 
-  it("ends on the Star dictionary: each constellation's star name, then the club's star words", () => {
+  it("ends on the Star dictionary: each constellation's seal, neighborhood, star name and line, then the club's star words", () => {
     loaderData = listLoad([event("e1", "Supper club")]);
     renderPage();
-    const dict = screen.getByRole("region", { name: "The language of the Collective" });
+    const dict = screen.getByRole("region", { name: "Our star dictionary" });
+    expect(screen.getByText("We have our own language too, and every word has its own sign. You will see these words on the website and in our invitations.")).toBeTruthy();
+    // What is read out: the seal in the term is aria-hidden, its lettering with it.
+    const spoken = (el: Element) => [...el.childNodes].filter((n) => !(n as Element).querySelector?.("svg[aria-hidden='true']")).map((n) => n.textContent).join("");
     const [sky, words] = [...dict.querySelectorAll("dl")].map((dl) =>
-      [...dl.querySelectorAll(":scope > div")].map((row) => [row.querySelector("dt")!.textContent, row.querySelector("dd")!.textContent]));
-    expect(sky.map(([star]) => star)).toEqual(["Pleiades", "Lyra", "Cassiopeia", "Andromeda", "Vega"]);
-    expect(sky[0][1]).toBe("North Brooklyn Women Collective. The Seven Sisters: our founding circle.");
-    expect(sky[4][1]).toBe("Downtown Manhattan Women’s Collective. One of the brightest stars in the night sky.");
-    expect(words).toHaveLength(10);
+      [...dl.querySelectorAll(":scope > div")].map((row) => [spoken(row.querySelector("dt")!), row.querySelector("dd")!.textContent]));
+    expect(sky).toEqual([
+      ["North BrooklynPleiades", "The Connector: she opens doors and brings people together."],
+      ["Western QueensLyra", "The Standout: she knows her worth and says it out loud."],
+      ["Brownstone BrooklynCassiopeia", "The Leader: she keeps her word and her standards."],
+      ["Uptown ManhattanAndromeda", "The Visionary: she sees what is possible and is brave enough to start."],
+      ["Downtown ManhattanVega", "The Guide: she shares what she knows and brings others up with her."],
+    ]);
+    expect(dict.querySelectorAll("dl")[0]!.querySelectorAll("dt b")).toHaveLength(5);
+    expect(words.map(([word]) => word)).toEqual(["Constellation", "Star", "First light", "Keeper", "Bright star", "Star call", "Morning orbit", "Evening orbit", "Star map", "Brightest star"]);
     expect(words).toContainEqual(["Morning orbit", "A Coffee Connection"]);
+  });
+
+  // The seals and symbols are inline SVG, decorative, and made for one dictionary: a second on the page must not reuse an id
+  // (a gradient would then paint from the first), and nothing in them is a style attribute (the CSP).
+  it("draws five seals and ten symbols, aria-hidden, with ids of their own and no style attribute", async () => {
+    const { render } = await import("@testing-library/react");
+    const { StarDictionary } = await import("@/app/canvas/StarDictionary");
+    const { container } = render(<><StarDictionary /><StarDictionary /></>);
+    const dicts = [...container.querySelectorAll(".twc-dict")];
+    expect(dicts).toHaveLength(2);
+    for (const d of dicts) {
+      expect(d.querySelectorAll("svg.twc-dict__seal")).toHaveLength(5);
+      expect(d.querySelectorAll(".twc-dict__list--words svg.twc-dict__symbol")).toHaveLength(10);
+      expect(d.querySelectorAll("img")).toHaveLength(0);
+      for (const svg of d.querySelectorAll("svg")) expect(svg.getAttribute("aria-hidden")).toBe("true");
+    }
+    const ids = [...container.querySelectorAll("[id]")].map((el) => el.id).filter((id) => id !== "dictionary-title");
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const el of container.querySelectorAll("textPath, [fill^='url(']")) {
+      const target = /#([\w-]+)/.exec(el.getAttribute("fill") ?? el.getAttribute("href") ?? "")?.[1];
+      expect(container.querySelectorAll(`#${target}`)).toHaveLength(1);
+    }
+    expect(container.querySelector("[style]")).toBeNull();
   });
 
   it("names a month only when every upcoming event is in it; a program that runs on is Upcoming events, with its span", () => {

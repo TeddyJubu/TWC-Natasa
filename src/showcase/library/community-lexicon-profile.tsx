@@ -20,6 +20,9 @@ const entry: Entry = {
       <Stage title="Another member, full (open a Me too)" on="app" className="block">
         <LexiconProfile profile={lexProfile} month={{ status: "ok", events: lexMonth }} loadMeToo={meTooOf} />
       </Stage>
+      <Stage title="A founding member: the sign before her name" on="app" className="block">
+        <LexiconProfile profile={{ ...lexProfile, card: { ...lexProfile.card, founding: true } }} month={{ status: "pending" }} loadMeToo={meTooOf} />
+      </Stage>
       <Stage title="Her own page, half filled, under what others don’t get" on="app" className="block">
         <LexiconProfile profile={lexOwnProfile} month={{ status: "pending" }} loadMeToo={meTooOf} />
       </Stage>

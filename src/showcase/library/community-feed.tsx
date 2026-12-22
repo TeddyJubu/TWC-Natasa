@@ -8,7 +8,7 @@ import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 const Post = ({ name, post, canReply, links = true }: { name: string; post: (typeof feedPosts)[keyof typeof feedPosts]; canReply?: boolean; links?: boolean }) => (
   <State name={name} className="w-full items-stretch max-w-[640px] [&>article]:w-full">
-    <ProfileLinks.Provider value={links}><FeedPost post={post} canReply={canReply} onShare={() => {}} /></ProfileLinks.Provider>
+    <ProfileLinks.Provider value={links}><FeedPost post={post} canReply={canReply} /></ProfileLinks.Provider>
   </State>
 );
 

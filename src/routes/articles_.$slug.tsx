@@ -4,6 +4,7 @@ import { Link, createFileRoute, notFound, useNavigate } from "@tanstack/react-ro
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { NotFound } from "@/app/layout/StatusPages";
+import { ShareMenu } from "@/app/share/ShareMenu";
 import { askConfirm } from "@/app/layout/confirm";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
 import { ArticleBody } from "@/features/articles/ArticleBody";
@@ -73,6 +74,7 @@ function Article({ article: a }: { article: ArticleView }) {
           By {a.author.slug ? <Link to="/members/$slug" params={{ slug: a.author.slug }} className="twc-link">{a.author.name}</Link> : a.author.name}
           {a.publishedAt && <> · <time dateTime={a.publishedAt}>{day(a.publishedAt)}</time></>}
         </p>
+        {a.status === "published" && <ShareMenu kind="article" path={`/articles/${a.slug}`} look="button" className="self-start" />}
       </header>
       <Img src={a.cover} alt="" className="w-full max-w-[880px] border border-sb-ink object-cover" />
       <ArticleBody body={a.body} />

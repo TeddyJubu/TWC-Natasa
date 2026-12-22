@@ -10,7 +10,6 @@ import { cn, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
 import { ring } from "@/app/layout/app-classes";
 import { Refusal } from "@/app/refusal";
-import { useShareLink } from "@/app/share/share-link";
 import { AirShell } from "@/features/account/AirShell";
 import { DeclinedSlot } from "@/features/account/shared";
 import { eventsQuery, rsvpsQuery } from "@/features/events/queries";
@@ -89,15 +88,21 @@ function FeedPage() {
   const posts = pages.flatMap((p) => p.posts);
   const head = pages[0];
   const shared = useQuery({ ...feedPostQuery(sharedId ?? ""), enabled: member && !!sharedId });
-  const { share, toastNode } = useShareLink();
-  const onShare = (p: Post) => void share({
-    // No member's name leaves the site with the link; what it opens is for signed-in members only.
-    title: "A post on The Women’s Collective", path: `/feed?post=${encodeURIComponent(p.id)}`,
-    copied: p.lookingFor ? "Link copied. Only members who may see this answer can open it." : "Link copied. Only members of the writer’s constellation can open it.",
-  });
-  const draw = (p: Post) => <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts} onShare={onShare} />;
+  const draw = (p: Post) => <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts} />;
   // The shared post stands above the list, so the list leaves it out, once it is there.
   const listed = shared.data && sharedId ? posts.filter((p) => p.id !== sharedId) : posts;
+  // A shared link lands on its post: scrolled into view and focused (its article takes the focus), once it has come.
+  const opened = shared.data && sharedId ? shared.data.id : undefined;
+  React.useEffect(() => {
+    if (!opened) return;
+    // A frame later, after the page change has put focus on the heading (useRouteFocus): a post already read is here at once.
+    const frame = requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(".air-feed-shared article");
+      el?.scrollIntoView?.({ block: "start" });
+      el?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [opened]);
   // "Just the feed" goes with the post above the list: the focus it held moves to the page, not nowhere.
   const had = React.useRef(sharedId);
   React.useEffect(() => {
@@ -211,7 +216,6 @@ function FeedPage() {
           )}
           </div>
           </section>
-          {toastNode}
           <MemberDialog member={openMember} onClose={() => setOpenMember(null)} />
         </main>
       </AirShell>

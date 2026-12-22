@@ -50,7 +50,7 @@ describe("in the member frame", () => {
     expect(screen.getByRole("button", { name: "Rosa Diaz, Member, account menu" })).toBeTruthy();
     expect(screen.getAllByRole("main")).toHaveLength(1);
     expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
-    expect(screen.getAllByRole("heading", { name: "The language of the Collective" })).toHaveLength(1);
+    expect(screen.getAllByRole("heading", { name: "Our star dictionary" })).toHaveLength(1);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expectNoSkippedHeadings();
   });
@@ -140,7 +140,7 @@ describe("outside it", () => {
     expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
     expect(screen.queryByRole("navigation", { name: "Members" })).toBeNull();
     expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
-    expect(screen.getAllByRole("heading", { name: "The language of the Collective" })).toHaveLength(1);
+    expect(screen.getAllByRole("heading", { name: "Our star dictionary" })).toHaveLength(1);
     expect([foot("Guest"), foot("Member"), foot("Business")]).toEqual([["Start free", "#letter"], ["Become a Member", "/join?plan=member"], ["Go Business", "/join?plan=business"]]);
     expect(badge()).toEqual([["Most promotion", "Business"]]);
   });

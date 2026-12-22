@@ -5,7 +5,7 @@ The club's own photos, from the owner's design prototype (2026-12-16; she asked 
 
 | File | Shows |
 |---|---|
-| `members-group.webp` | Seven members together in a lounge (the home page's "The women behind the collective") |
+| `members-milk-roses.webp` | Members together in the garden at Milk & Roses under string lights, the April 26 event (the home page's "The women behind the collective", with its caption; the owner's photo of 2026-12-22, as sent) |
 | `tile-coffee-group.webp` | A Coffee Connection in Greenpoint |
 | `tile-volleyball2.webp` | The volleyball league |
 | `tile-group-garden.webp` | An evening at Milk & Roses, Greenpoint |

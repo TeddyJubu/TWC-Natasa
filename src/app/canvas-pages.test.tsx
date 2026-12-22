@@ -81,8 +81,8 @@ describe("/constellations", () => {
     show(Constellations);
     expect([...main().children].map((el) => el.className)).toEqual(["twc-phd", "twc-cbands", "twc-find", "twc-dict"]);
     expect([...main().querySelectorAll("section h2")].map((h) => h.textContent)).toEqual(
-      ["Find your constellation", "The language of the Collective"]);
-    const sky = [...main().querySelectorAll(".twc-dict__list--sky dt")].map((dt) => dt.textContent);
+      ["Find your constellation", "Our star dictionary"]);
+    const sky = [...main().querySelectorAll(".twc-dict__star")].map((n) => n.textContent);
     expect(sky).toEqual([...main().querySelectorAll(".twc-cband__no b")].map((b) => b.textContent));
   });
 
@@ -232,7 +232,7 @@ describe("/membership", () => {
     show(Membership);
     expect(main().textContent).toMatch(/One price in every constellation, billed yearly\. Paid membership starts 1 January 2027; nothing is charged before then\. Full refund within 14 days if you haven’t attended an included event\./);
     expect(within(main()).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Guest", "Member", "Business", "Founding members", "Donate and support the Collective",
-      "What each tier includes", "Events: included or ticketed", "Payment rules", "How joining works", "The Collective letter", "The language of the Collective"]);
+      "What each tier includes", "Events: included or ticketed", "Payment rules", "How joining works", "The Collective letter", "Our star dictionary"]);
     // Folded, but in the page: find in page and a search engine read them.
     const folds = [...main().querySelectorAll(".twc-folds details")] as HTMLDetailsElement[];
     expect(folds.map((d) => d.open)).toEqual([false, false, false, false]);
@@ -405,7 +405,7 @@ describe("/leadership", () => {
 
   it("closes on the Star dictionary, as the Claude export does", () => {
     show(Leadership, ROSTER);
-    expect(within(main().lastElementChild as HTMLElement).getByRole("heading", { level: 2, name: "The language of the Collective" })).toBeTruthy();
+    expect(within(main().lastElementChild as HTMLElement).getByRole("heading", { level: 2, name: "Our star dictionary" })).toBeTruthy();
   });
 
   it("keeps the founder's seat in place until the roster answers, saying nothing of who holds it", () => {

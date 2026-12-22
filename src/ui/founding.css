@@ -1,0 +1,11 @@
+/* FoundingSign and FoundingName (src/ui/founding.tsx) */
+@layer components {
+/* The first word and the sign before it never part; the rest of the name wraps as it always did. */
+.ui-fname { white-space: nowrap; }
+/* A first word of 12 letters or more may break, so it never runs out of a narrow card. */
+.ui-fname--long { white-space: normal; overflow-wrap: anywhere; }
+/* As large as the name's type, 16 to 28px; its centre on the capitals' middle, so it sits on the line and not above it. Cobalt, the link blue: 4.8:1 and more on paper, stone and every white sheet a name is set on. */
+.ui-fsign { display: inline-block; flex: none; width: clamp(16px, 0.9em, 28px); height: clamp(16px, 0.9em, 28px); margin-inline-end: 0.28em; vertical-align: -0.12em; color: var(--color-sb-blue-ink); text-transform: none; }
+.ui-fsign > svg { display: block; width: 100%; height: 100%; }
+@media (forced-colors: active) { .ui-fsign { color: LinkText; } }
+}

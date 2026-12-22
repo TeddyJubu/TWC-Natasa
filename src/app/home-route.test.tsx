@@ -116,18 +116,19 @@ describe("/ (home): members come only from the roster", () => {
     for (const d of frozen) expect(d.textContent).not.toMatch(/\d+ members?/);
   });
 
-  it("a card carries the founding badge and industry only as the roster sends them, and Log in for more only for a signed-out visitor", () => {
+  it("a card carries the founding sign and industry only as the roster sends them, and Log in for more only for a signed-out visitor", () => {
     const roster = { ...ROSTER, members: ROSTER.members.map((m) => (m.name === "Ada Example" ? { ...m, founding: true, industry: "Arts" } : m)) };
     const cardsFor = (signedIn: boolean) => {
       const { container, unmount } = renderWithQueries(<Page />, [...withRoster(roster), [["viewer"], { signedIn, member: signedIn, admin: false }]]);
       const seen = [...bandsOf(container)[0].querySelectorAll(".twc-pf-card:not(.is-open)")]
         .sort((a, b) => a.querySelector("img")!.alt.localeCompare(b.querySelector("img")!.alt)) // the row's order is the draw's
-        .map((c) => [c.querySelector(".twc-pf-card__badge")?.textContent, c.querySelector(".twc-pf-card__ind")?.textContent, c.querySelector(".twc-pf-card__login")?.getAttribute("href")]);
+        .map((c) => [c.querySelectorAll(".ui-fsign").length + [...c.querySelectorAll(".sr-only")].filter((e) => e.textContent === "Founding member").length + c.querySelectorAll(".twc-pf-card__ph .ui-fsign").length * 10, c.querySelector(".twc-pf-card__ind")?.textContent, c.querySelector(".twc-pf-card__login")?.getAttribute("href")]);
       unmount();
       return seen;
     };
-    expect(cardsFor(false)).toEqual([["Founding member", "Arts", "/auth"], [undefined, undefined, "/auth"], [undefined, undefined, "/auth"]]);
-    expect(cardsFor(true)[0]).toEqual(["Founding member", "Arts", undefined]);
+    // [one sign + said once = 2 (never on the photo: +10)]
+    expect(cardsFor(false)).toEqual([[2, "Arts", "/auth"], [0, undefined, "/auth"], [0, undefined, "/auth"]]);
+    expect(cardsFor(true)[0]).toEqual([2, "Arts", undefined]);
   });
 
   it("hovering a member's star lights her card, and her card lights her star", () => {
@@ -232,15 +233,16 @@ describe("/ (home): members come only from the roster", () => {
     "%s: the section still shows, with the group photo and no portraits", (_case, members) => {
       renderWithQueries(<Page />, members ? withRoster({ members, leads: {} }) : undefined);
       const section = screen.getByRole("heading", { name: "The women behind the collective", level: 2 }).closest("section")!;
-      expect(within(section).getAllByRole("img").map((i) => i.getAttribute("alt"))).toEqual(["Seven members of the Collective smiling together in a lounge"]);
+      expect(within(section).getAllByRole("img").map((i) => i.getAttribute("alt"))).toEqual(["Members of the Collective together in the garden at Milk & Roses under string lights"]);
       expect(section.querySelector(".twc-pf-card")).toBeNull();
       expect(section.textContent).not.toMatch(/Fay Founder/);
+      expect(section.querySelector("figure figcaption")!.textContent).toBe("Milk & Roses Event, April 26");
       expect(within(section).getByRole("link", { name: /Open the directory/ }).getAttribute("href")).toBe("/directory");
     });
 
   it("members see the portraits in place of the group photo", () => {
     renderWithQueries(<Page />, withRoster(ROSTER));
-    expect(screen.queryByAltText(/Seven members/)).toBeNull();
+    expect(screen.queryByAltText(/Milk & Roses/)).toBeNull();
   });
 
   it("no real member's name is in the source: the roster lives only on the server", () => {
