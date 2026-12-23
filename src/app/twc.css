@@ -152,8 +152,7 @@ html { scroll-padding-top: var(--twc-header-h); }
 @media (max-width: 360px) { .twc-header { gap: var(--twc-space-8); } .twc-nav { gap: 0 14px; } } /* the next link peeks in, so the row reads as going on */
 
 /* Site footer (owner's request, 2026-12-23): four airy columns of Plex Mono links under small heads in capitals, then the
-   Brooklyn engraving from edge to edge and the small print under it; white, no rules but the thin ink one on top. The
-   picture's sky and foot are the paper's own white, so it has no edge. */
+   small print under them; white, no rules but the thin ink one on top. */
 .twc-footer { background: var(--color-sb-paper); color: var(--color-sb-ink); border-top: 1px solid var(--color-sb-ink); padding: var(--twc-space-90) var(--twc-gut, 40px) var(--twc-space-28); font: 400 12.5px/1.6 var(--font-plex); }
 .twc-footer p { margin: 0; }
 .twc-footer a { color: inherit; text-decoration: none; }
@@ -166,16 +165,14 @@ html { scroll-padding-top: var(--twc-header-h); }
 .twc-footer__way, .twc-footer__way a, .twc-footer__ig a { display: inline-flex; align-items: center; gap: 10px; }
 .twc-footer__label { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 .twc-footer__cols nav { display: flex; flex-direction: column; align-items: flex-start; gap: var(--twc-space-10); margin-top: var(--twc-space-28); }
-.twc-footer__view { display: block; width: calc(100% + 2 * var(--twc-gut, 40px)); max-width: none; height: auto; margin: var(--twc-space-24) calc(-1 * var(--twc-gut, 40px)) 0; }
-.twc-footer__foot { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: baseline; gap: var(--twc-space-40); margin-top: var(--twc-space-16); }
+.twc-footer__foot { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: baseline; gap: var(--twc-space-40); margin-top: var(--twc-space-60); }
 .twc-footer__foot > p:nth-child(2) { max-width: 82ch; color: var(--color-sb-muted); }
 @media (max-width: 1100px) {
   .twc-footer { padding-top: var(--twc-space-60); }
   .twc-footer__cols { grid-template-columns: minmax(0, 1fr) minmax(38ch, 1fr); }
   .twc-footer__foot { grid-template-columns: minmax(0, 1fr); gap: var(--twc-space-10); }
 }
-/* Phones: the columns stack, the Collective's pages two to a row; every link is a 44px row, the five names one link. The
-   whole panorama would be 85px tall, so it is cut to the brownstones and the bridge. */
+/* Phones: the columns stack, the Collective's pages two to a row; every link is a 44px row, the five names one link. */
 @media (max-width: 640px) {
   .twc-footer { padding-block: var(--twc-space-40) var(--twc-space-16); }
   .twc-footer__cols { grid-template-columns: minmax(0, 1fr); gap: var(--twc-space-30); }
@@ -185,7 +182,7 @@ html { scroll-padding-top: var(--twc-header-h); }
   .twc-footer__cols a { min-width: 44px; min-height: 44px; }
   .twc-footer__cols nav a, .twc-footer__club a, .twc-footer__foot a { display: flex; align-items: center; min-height: 44px; }
   .twc-footer__cons a { font-size: min(12.5px, 3.8vw); } /* the longest name on one line from 320px */
-  .twc-footer__view { height: 200px; object-fit: cover; object-position: 20% 100%; }
+  .twc-footer__foot { margin-top: var(--twc-space-30); }
   .twc-footer__foot p { text-wrap: pretty; }
 }
 

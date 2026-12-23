@@ -10,7 +10,6 @@ import { showInRow } from "./show-in-row";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { areaOf } from "@/app/canvas/find-areas";
 import { INSTAGRAM } from "@/app/social";
-import { panorama, panoramaSizes, panoramaSrcSet } from "@/app/responsive-images";
 import { ButtonAnchor, ButtonLink, Icon, Img, NavAnchor, NavLink, SkipLink } from "@/ui";
 import { JoinButton } from "./twc";
 
@@ -183,12 +182,13 @@ const FOOTER: SiteLink[] = [
   { label: "Contact", to: "/contact" },
 ];
 
-/** Site footer (owner's request, 2026-12-23: airy columns over an engraving): four quiet columns (the club with its mark,
+/** Site footer (owner's request, 2026-12-23: airy columns; the engraving under them came off the same day): four quiet
+ *  columns (the club with its mark,
  *  "find your people.", its email and where it is; the five constellations by their full names; the Collective's pages;
  *  the Instagram accounts, each with the logo and opening in a new tab), a small head in capitals over each list and one
- *  item to a line, then the owner's Brooklyn panorama from edge to edge, decorative, and the small print under it. No
+ *  item to a line, then the small print under them. No
  *  legal links until the pages exist again (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns stack, the pages two
- *  to a row, and the picture is cut to its brownstones and bridge (twc.css).
+ *  to a row (twc.css).
  *  The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
  *  PIN, its links load from the server while the PIN is on: a router Link would draw the unpublished site in the
  *  browser, past the PIN. Once SITE_PIN is unset they are router Links like any page's. */
@@ -225,7 +225,6 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
           </nav>
         </div>
       </div>
-      <Img src={panorama} srcSet={panoramaSrcSet} sizes={panoramaSizes} width={2000} height={460} alt="" loading="lazy" decoding="async" className="twc-footer__view" />
       <div className="twc-footer__foot">
         <p className="twc-footer__label">Small print</p>
         {/* Owner's request, 2026-11-27 */}

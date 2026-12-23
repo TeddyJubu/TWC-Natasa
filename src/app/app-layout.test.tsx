@@ -397,15 +397,10 @@ describe("AppFooter", () => {
     expect(screen.getByRole("link", { name: "Instagram: North Brooklyn" })).toBe(ig[1]);
   });
 
-  // Owner's request, 2026-12-23: her Brooklyn engraving under the columns, on every page, so loaded only when reached.
-  it("draws the Brooklyn panorama above the small print: decorative, lazy, in three widths", () => {
+  // Owner's request, 2026-12-23: the Brooklyn engraving came off again; the small print follows the columns.
+  it("draws no picture between the columns and the small print", () => {
     const { container } = render(<AppFooter />);
-    const view = container.querySelector<HTMLImageElement>("img.twc-footer__view")!;
-    expect(view.getAttribute("alt")).toBe("");
-    expect(view.getAttribute("loading")).toBe("lazy");
-    expect(view.getAttribute("srcset")!.split(", ").map((v) => v.split(" ")[1])).toEqual(["1000w", "1500w", "2000w"]);
-    expect(view.previousElementSibling?.className).toBe("twc-footer__cols");
-    expect(view.nextElementSibling?.className).toBe("twc-footer__foot");
+    expect(container.querySelector(".twc-footer__cols")?.nextElementSibling?.className).toBe("twc-footer__foot");
   });
 
   it("names the Google data page for a member, not the admin tool (owner's decision, 2026-12-16, UX audit GLB-03)", () => {
