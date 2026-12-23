@@ -1,6 +1,6 @@
 // An admin is a member who holds the admin role, signed in as any member is: her confirmed address and her password,
 // with no second step (owner's decision, 2026-12-21, over audit A-23's emailed code). Accounts that turned the old
-// code on keep their `twoFactorEnabled` mark and `twoFactor` row (0038, left unused): neither may block a sign-in.
+// code on keep their `twoFactorEnabled` mark (0038, left unused; its table went in 0090): neither may block a sign-in.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "./db";
 import { viewer } from "@/features/auth/viewer.server";
@@ -49,10 +49,9 @@ async function account(email: string, role: "admin" | "member" = "member") {
   return { id, signIn: () => call("/sign-in/email", { email, password: PASSWORD }) };
 }
 
-/** What an account that turned the old emailed code on left behind (0038): the mark and the row, never read now. */
+/** What an account that turned the old emailed code on left behind (0038): the mark, never read now. */
 function leaveOldEnrolment(id: string) {
   db.prepare(`update "user" set twoFactorEnabled = 1 where id = ?`).run(id);
-  db.prepare("insert into twoFactor (id, secret, backupCodes, userId) values (?, 'sealed', 'sealed', ?)").run(`tf-${id}`, id);
 }
 
 beforeEach(() => {
@@ -134,7 +133,6 @@ describe("accounts that turned the old emailed code on (migration 0038, left in 
     expect(viewer({ db, actor })).toMatchObject({ signedIn: true, admin: true });
     // Nothing was written to the old row or mark either.
     expect(db.prepare(`select twoFactorEnabled from "user" where id = ?`).get(ada.id)).toEqual({ twoFactorEnabled: 1 });
-    expect(db.prepare("select count(*) as n from twoFactor").get()).toEqual({ n: 1 });
   });
 
   it("a session she already had, from before the change, keeps working and is an admin's whatever its mark says", async () => {

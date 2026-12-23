@@ -65,3 +65,36 @@ describe("grantListedAdmin", () => {
     expect(grantListedAdmin(db, "natasa", {})).toBe(false);
   });
 });
+
+describe("an admin is a member", () => {
+  const env = { ADMIN_EMAILS: "natasa@example.com" };
+  const profile = (db: DB, id: string) =>
+    db.prepare("select status, directory_visible as listed, catalogue_number as n, member_since as since from profiles where id = ?").get(id) as
+      { status: string; listed: number; n: number | null; since: string | null };
+
+  it("gets an approved, listed profile with a catalogue number when the role is granted, at startup and at sign-in", () => {
+    const db = openDb(":memory:");
+    account(db, "natasa", "natasa@example.com");
+    expect(profile(db, "natasa")).toMatchObject({ status: "pending", listed: 0, n: null });
+    grantListedAdmins(db, env);
+    expect(profile(db, "natasa")).toMatchObject({ status: "approved", listed: 1 });
+    expect(profile(db, "natasa").n).toBeGreaterThan(0);
+    expect(profile(db, "natasa").since).toBeTruthy();
+
+    account(db, "second", "second@example.com");
+    expect(grantListedAdmin(db, "second", { ADMIN_EMAILS: "second@example.com" })).toBe(true);
+    expect(profile(db, "second")).toMatchObject({ status: "approved", listed: 1 });
+    expect(profile(db, "second").n).not.toBe(profile(db, "natasa").n);
+  });
+
+  it("leaves an approved admin's own choice to hide her card alone, and every member who is not an admin pending", () => {
+    const db = openDb(":memory:");
+    account(db, "natasa", "natasa@example.com");
+    account(db, "member", "member@example.com");
+    grantListedAdmins(db, env);
+    db.prepare("update profiles set directory_visible = 0 where id = 'natasa'").run();
+    grantListedAdmins(db, env);
+    expect(profile(db, "natasa")).toMatchObject({ status: "approved", listed: 0 });
+    expect(profile(db, "member")).toMatchObject({ status: "pending", listed: 0, n: null });
+  });
+});
