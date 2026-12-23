@@ -20,7 +20,7 @@ describe("the directory's constellations", () => {
       expect(areaOfPlace(h)?.id, h).toBe("brownstone-brooklyn");
       expect(spots[h], h).toHaveLength(24);
     }
-    expect(Object.keys(GEO).sort()).toEqual(["con", "land", "nj", "parks", "spots", "vb"]); // geography only: no member, no address
+    expect(Object.keys(GEO).sort()).toEqual(["con", "spots", "vb"]); // geography only: no member, no address
   });
 
   it("place a neighborhood the map draws, and nothing for a name that is only an object's own key", () => {
