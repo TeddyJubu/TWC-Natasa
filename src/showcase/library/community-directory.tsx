@@ -26,11 +26,11 @@ function Bar() {
 
 /** Fourteen of them, so See more members has two to bring and then the closing card. */
 const MANY = Array.from({ length: 14 }, (_, i) => ({ ...lexDirectory[i % lexDirectory.length]!, key: `demo-${i}` }));
-function Grid() {
+function Grid({ sample }: { sample?: boolean }) {
   const [open, setOpen] = React.useState<string | null>(null);
   return (
     <>
-      <People people={MANY} closing onOpen={setOpen} />
+      <People people={MANY} sample={sample} closing onOpen={setOpen} />
       <ProfileDialog card={MANY.find((m) => m.key === open) ?? null} onClose={() => setOpen(null)} />
     </>
   );
@@ -49,7 +49,7 @@ function Map({ start = "all" }: { start?: ConId | "all" }) {
 
 const entry: Entry = {
   id: "directory", name: "Directory bar, people and map", group: "Members", source: "src/features/directory/DirectoryFilters.tsx",
-  use: "/directory’s search, constellation, neighborhood and industry filters with the count they announce, its people with See more members, and the dark survey map whose stars and pins open a profile.",
+  use: "/directory’s search, constellation, neighborhood and industry filters with the count they announce, its people (six and View all members, or twelve at a time when filtered), and the dark survey map whose stars and pins open a profile.",
   render: () => (
     <>
       <Stage title="The bar (search, choose, filter)" on="app" className="block">
@@ -57,6 +57,9 @@ const entry: Entry = {
       </Stage>
       <Stage title="The people (View profile, See more members)" on="app" className="block max-w-[706px]">
         <Grid />
+      </Stage>
+      <Stage title="The people as the page opens (six, View all members)" on="app" className="block max-w-[706px]">
+        <Grid sample />
       </Stage>
       <Stage title="The map" on="app">
         <State name="all five (press a constellation)" className="w-[420px] max-w-full items-stretch"><Map /></State>

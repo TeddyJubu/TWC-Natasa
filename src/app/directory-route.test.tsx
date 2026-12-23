@@ -48,6 +48,7 @@ const seed: [unknown[], unknown][] = [
 ];
 const sheet = () => screen.getByRole("list", { name: "Members" });
 const seeMore = () => screen.queryByRole("button", { name: "See more members" });
+const viewAll = () => screen.queryByRole("button", { name: "View all members" });
 const withCards = (...cards: unknown[]): [unknown[], unknown][] => [...seed.slice(0, 2), [["lexicon", "directory"], cards], [["follows"], []]];
 const map = () => screen.getByRole("img", { name: /^Map of New York/ });
 /** Her mark on the map (by her catalogue number), once the map has loaded and drawn it. */
@@ -69,16 +70,18 @@ describe("/directory", () => {
     expect(meta(null)[0]).toEqual({ title: "Directory — The Women’s Collective" });
   });
 
-  it("shows twelve members under one h1 beside the map, then the rest at See more members, with the focus on the first it brought", async () => {
+  it("shows six members at random under one h1 beside the map, then everyone at View all members, with the focus on the first it brought", async () => {
     renderWithQueries(<Page />, seed);
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["Women-owned, nearby"]);
-    expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
-    const before = within(sheet()).getAllByRole("article")[0];
-    fireEvent.click(seeMore()!);
+    const names = () => within(sheet()).getAllByRole("heading").map((h) => h.textContent);
+    const before = within(sheet()).getAllByRole("article"), six = names();
+    expect(new Set(six).size).toBe(6);
+    fireEvent.click(viewAll()!);
     const cards = within(sheet()).getAllByRole("article");
     expect(cards).toHaveLength(13);
-    expect(cards[0]).toBe(before); // the twelve stay where they are
-    expect(document.activeElement).toBe(within(cards[12]!).getByRole("button", { name: /^View profile/ }));
+    expect(cards.slice(0, 6)).toEqual(before); // the six stay where they are
+    expect(names().slice(0, 13).sort()).toEqual(MEMBERS.map((m) => m.name).sort()); // each once
+    expect(document.activeElement).toBe(within(cards[6]!).getByRole("button", { name: /^View profile/ }));
     expect(screen.getByText("Showing 13 of 13 members").getAttribute("role")).toBe("status");
     expect(seeMore()).toBeNull();
     // Every member the map can place is a star at her neighborhood (Woodside and Astoria are both drawn).
@@ -163,6 +166,30 @@ describe("/directory", () => {
     expect(screen.getByText("1 of 4 members match")).toBeTruthy();
   });
 
+  it("draws the six anew for each visit and keeps them through a visit's refetch", () => {
+    const names = () => within(sheet()).getAllByRole("heading").map((h) => h.textContent);
+    const chance = vi.spyOn(Math, "random").mockReturnValue(0);
+    const { queryClient } = renderWithQueries(<Page />, seed);
+    const first = names();
+    expect(first).toEqual(MEMBERS.slice(0, 6).map((m) => m.name));
+    chance.mockReturnValue(0.999);
+    act(() => { queryClient.setQueryData(["lexicon", "directory"], [...MEMBERS, member(50, "New Here", "Astoria")]); });
+    expect(names()).toEqual(first);
+    cleanup();
+    renderWithQueries(<Page />, seed);
+    expect(names()).toEqual(MEMBERS.slice(-6).reverse().map((m) => m.name));
+    chance.mockRestore();
+  });
+
+  it("searched or filtered, lists every match in the server's order, twelve at a time", () => {
+    renderWithQueries(<Page />, seed);
+    chooseValue(conSelect(), "wq");
+    expect(within(sheet()).getAllByRole("heading").map((h) => h.textContent)).toEqual(MEMBERS.slice(0, 12).map((m) => m.name));
+    expect(viewAll()).toBeNull();
+    fireEvent.click(seeMore()!);
+    expect(within(sheet()).getAllByRole("article")).toHaveLength(13);
+  });
+
   it("draws no industry pills while no one's industry is known", () => {
     renderWithQueries(<Page />, seed);
     expect(screen.queryByRole("group", { name: "Industry" })).toBeNull();
@@ -201,9 +228,10 @@ describe("/directory", () => {
     expect(screen.queryByText("Lucía Ferreira")).toBeNull();
   });
 
-  it("keeps the server's order, which places Business and Nonprofit members first (lexiconDirectory)", () => {
+  it("filtered, keeps the server's order, which places Business and Nonprofit members first (lexiconDirectory)", () => {
     const withBusiness = [...seed.slice(0, 2), [["lexicon", "directory"], [member(40, "Bea Business", "Astoria", { tier: "business" }), ...MEMBERS]]] as [unknown[], unknown][];
     renderWithQueries(<Page />, withBusiness);
+    chooseValue(conSelect(), "wq");
     expect(within(sheet()).getAllByRole("heading")[0]!.textContent).toBe("Bea Business");
   });
 
@@ -220,8 +248,8 @@ describe("/directory", () => {
     await drawn();
     expect(map().querySelectorAll("[tabindex], [role=button], a, button")).toHaveLength(0);
     // Each member the map draws has a card with a button that opens the same dialog.
-    expect(screen.getAllByRole("button", { name: /^View profile of / })).toHaveLength(12);
-    fireEvent.click(seeMore()!);
+    expect(screen.getAllByRole("button", { name: /^View profile of / })).toHaveLength(6);
+    fireEvent.click(viewAll()!);
     expect(screen.getAllByRole("button", { name: /^View profile of / })).toHaveLength(13);
   });
 
@@ -270,7 +298,7 @@ describe("/directory", () => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     renderWithQueries(<Page />, seed);
     expect(await screen.findByText(/^The map can’t be drawn in this browser\./)).toBeTruthy();
-    expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
+    expect(within(sheet()).getAllByRole("article")).toHaveLength(6);
     chooseValue(conSelect(), "nb");
     expect(screen.getByText("No members match yet.")).toBeTruthy();
     webgl.on = true;
@@ -287,14 +315,14 @@ describe("/directory", () => {
     it("says whose members she reads; another constellation is named and shows none, with the way back and the plan that does", () => {
       renderWithQueries(<Page />, own({ constellation: "wq" }, "Astoria"));
       expect(document.querySelector(".twc-phd")!.textContent).toBe("Directory & mapWomen-owned, nearbySearch the members of Western Queens, your own constellation.Western Queens only");
-      expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
+      expect(within(sheet()).getAllByRole("article")).toHaveLength(6);
       expect(map()).toBeTruthy();
       chooseValue(conSelect(), "nb");
       expect(screen.getByText("North Brooklyn members see each other")).toBeTruthy();
       expect(screen.getByRole("link", { name: "Upgrade to Business." }).getAttribute("href")).toBe("/membership");
       expect(screen.queryByText(/No members match|No one is listed/)).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Back to your constellation" }));
-      expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
+      expect(within(sheet()).getAllByRole("article")).toHaveLength(6);
     });
     it.each([[null, "Choose your neighborhood first"], ["Yonkers", "No constellation where you are yet"]])("with neighborhood %s: %s", (hood, title) => {
       renderWithQueries(<Page />, own({}, hood, []));
@@ -339,6 +367,7 @@ describe("/directory", () => {
 
   it("marks this week's pick on her card, in her place, and in her dialog", async () => {
     renderWithQueries(<Page />, withCards(...MEMBERS.map((m) => (m.key === "catalogue-12" ? { ...m, featured: true } : m))));
+    chooseValue(conSelect(), "wq");
     const marks = screen.getAllByText("Featured this week");
     expect(marks).toHaveLength(1);
     expect(marks[0]!.closest("li")).toBe(sheet().children[3]);
@@ -356,7 +385,7 @@ describe("/directory", () => {
     renderWithQueries(<Page />, seed);
     const more = () => screen.queryByRole("heading", { level: 2, name: "More members joining" });
     expect(more()).toBeNull();
-    fireEvent.click(seeMore()!);
+    fireEvent.click(viewAll()!);
     expect(sheet().lastElementChild!.textContent).toBe("+More members joiningProfiles on the wayNew members are added as they finish their headshots and profiles.");
     expect(more()).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "lucia" } });
