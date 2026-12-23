@@ -11,19 +11,19 @@ import { FollowButton } from "@/features/follows/FollowButton";
 import type { BadgeId } from "@/features/badges/rules";
 import { PROMPTS } from "@/features/lexicon/prompts";
 import { tierHas } from "@/features/membership/plans";
-import { ButtonLink, DialogClose, DialogShell, FoundingName, FoundingSaid, Img, ShowMore, TextAnchor, TextButton } from "@/ui";
+import { ButtonLink, DialogClose, DialogShell, Img, ShowMore, TextAnchor, TextButton } from "@/ui";
 import { conName } from "./constellations";
 import type { LexiconCard as Card } from "./lexicon-shape";
 import { SAY_HI_HREF } from "./lexicon-text";
 
 /** What a person's card shows: the part of her Lexicon card it draws. */
-export type Person = Pick<Card, "name" | "role" | "business" | "neighborhood"> & Partial<Pick<Card, "image" | "line" | "constellation" | "tier" | "founder" | "founding" | "featured">>;
+export type Person = Pick<Card, "name" | "role" | "business" | "neighborhood"> & Partial<Pick<Card, "image" | "line" | "constellation" | "tier" | "founder" | "featured">>;
 
 const Portrait = ({ card, alt = "", eager }: { card: Pick<Person, "name" | "image">; alt?: string; eager?: boolean }) => (
   <Img src={card.image} alt={alt} loading={eager ? "eager" : "lazy"} decoding="async" fallback={<span className="dcard-mono" aria-hidden>{initials(card.name)}</span>} />
 );
 
-/** The canvas's badges on the photo, each from a stored fact: the roster's founder, this week's pick, her tier. The founding flag is no badge: its sign stands before her name (`FoundingName`). */
+/** The canvas's badges on the photo, each from a stored fact: the roster's founder, this week's pick, her tier. The founding flag is not shown in the directory (owner's request, 2026-12-24). */
 function CanvasBadges({ card }: { card: Person }) {
   const business = !!card.tier && tierHas(card.tier, "goldRibbon");
   if (!card.founder && !card.featured && !business) return null;
@@ -49,8 +49,7 @@ export function PersonCard({ card, children }: { card: Person; children: React.R
     <article className="dcard" aria-label={card.name}>
       <div className="dcard-ph"><Portrait card={card} /></div>
       <CanvasBadges card={card} />
-      <h2><FoundingName name={card.name} founding={card.founding} /></h2>
-      {card.founding && <FoundingSaid />}
+      <h2>{card.name}</h2>
       <Job card={card} />
       {where(card) && <p className="dcard-where">{where(card)}</p>}
       {card.line && <p className="dcard-line">{card.line}</p>}
@@ -120,7 +119,7 @@ function Profile({ card, badges, own }: { card: Card; badges?: readonly BadgeId[
   const { answers, lookingFor, promotion } = card.back;
   const links = [...(card.website ? [{ label: "Website", url: card.website }] : []), ...(card.socials ?? [])]
     .flatMap((l) => { const href = safeHref(l.url); return href ? [{ label: l.label, href }] : []; });
-  // The founding flag is the sign before her name; the badges the canvas has no drawing for keep their stickers.
+  // The founding flag is not shown in the directory; the badges the canvas has no drawing for keep their stickers.
   const others = (badges ?? (card.ambassador ? ["ambassador" as const] : [])).filter((b) => b !== "founding");
   return (
     <div className="dprof">
@@ -130,8 +129,7 @@ function Profile({ card, badges, own }: { card: Card; badges?: readonly BadgeId[
       </div>
       <div className="dprof-txt">
         <CanvasBadges card={card} />
-        <h2><FoundingName name={card.name} founding={card.founding} /></h2>
-        {card.founding && <FoundingSaid />}
+        <h2>{card.name}</h2>
         <Job card={card} />
         <p className="dcard-where">{[where(card), `Star #${card.catalogueNumber}`, card.starFull && "Full star"].filter(Boolean).join(" · ")}</p>
         <BadgeStickers badges={others} max={others.length} className="dprof-stickers" />

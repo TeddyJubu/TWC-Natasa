@@ -100,7 +100,7 @@ describe("/directory", () => {
   it("a card says who she is, and only what she has filled in", () => {
     renderWithQueries(<Page />, withCards(FULL, member(4, "Bo Bare", "", { constellation: undefined, role: "", business: "" })));
     const card = within(sheet()).getByRole("article", { name: "Lucía Ferreira" });
-    expect(card.textContent).toBe("LFBusinessLucía FerreiraFounding memberOwnerShop 3Woodside · Western QueensFlowers for small weddings.View profile of Lucía Ferreira →");
+    expect(card.textContent).toBe("LFBusinessLucía FerreiraOwnerShop 3Woodside · Western QueensFlowers for small weddings.View profile of Lucía Ferreira →");
     expect(card.querySelector("img")).toBeNull(); // no photo: her initials, never a stand-in
     expect(within(sheet()).getByRole("article", { name: "Bo Bare" }).textContent).toBe("BBBo BareView profile of Bo Bare →");
   });
@@ -144,19 +144,13 @@ describe("/directory", () => {
     expect(on("Cy M")).toEqual([]);
   });
 
-  it("the founding sign stands before the name of every founding member and no one else's, said once and never in the heading or on the photo", () => {
-    renderWithQueries(<Page />, withCards(member(1, "Ada Founder", "Astoria", { founding: true }), member(2, "Bea Newer", "Astoria", { founding: false }), member(4, "Cy", "Astoria", { founding: true })));
-    const card = (name: string) => screen.getByRole("article", { name });
-    for (const [name, has] of [["Ada Founder", true], ["Bea Newer", false], ["Cy", true]] as const) {
-      const c = card(name), h = within(c).getByRole("heading", { name });
-      expect(h.querySelectorAll(".ui-fsign"), name).toHaveLength(has ? 1 : 0);
-      expect(h.firstElementChild?.matches(".ui-fname") ?? false).toBe(has); // before the name
-      expect(h.textContent).toBe(name); // her heading is her name alone
-      expect(c.querySelectorAll(".ui-fsign[aria-hidden='true']")).toHaveLength(has ? 1 : 0);
-      expect([...c.querySelectorAll(".sr-only")].filter((e) => e.textContent === "Founding member")).toHaveLength(has ? 1 : 0);
-      expect(c.querySelector(".dcard-ph .ui-fsign, .dcard-badges .ui-fsign")).toBeNull(); // not on the photo
+  it("a founding member's name stands plain, on her card and in her dialog (owner's request, 2026-12-24)", () => {
+    renderWithQueries(<Page />, withCards(member(1, "Ada Founder", "Astoria", { founding: true })));
+    fireEvent.click(screen.getByRole("button", { name: /^View profile of Ada Founder/ }));
+    for (const el of [within(sheet()).getByRole("article", { name: "Ada Founder", hidden: true }), screen.getByRole("dialog", { name: "Ada Founder" })]) {
+      expect(el.querySelector("h2")!.innerHTML).toBe("Ada Founder");
+      expect(el.querySelector(".ui-fsign")).toBeNull();
     }
-    expect(card("Ada Founder").querySelector(".ui-fname")?.textContent).toBe("Ada"); // the sign and the first word never part
   });
 
   it("filters by industry, offering only those a listed member has, in the design's order; a member with none shows under All", () => {
