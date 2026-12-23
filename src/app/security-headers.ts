@@ -25,7 +25,8 @@ export function contentSecurityPolicy({ doop = doopSyncOn(), nonce, inline = fal
     "style-src 'self' 'unsafe-inline'",
     // Every page, the events pages too: an event's cover comes from our own /media/covers (src/server/covers.ts).
     "img-src 'self' data: blob:",
-    // OpenFreeMap: the /account neighborhood map's style, vector tiles, glyphs and sprites (NeighborhoodMap.tsx).
+    // OpenFreeMap: the /account neighborhood map's style, vector tiles, glyphs and sprites (NeighborhoodMap.tsx), and the
+    // streets of the directory's map (ConstellationMap.tsx).
     `connect-src 'self'${sync} https://tiles.openfreemap.org`,
     "font-src 'self'",
     // Luma's RSVP form on an event page, only after someone taps for it (rsvp.tsx).
