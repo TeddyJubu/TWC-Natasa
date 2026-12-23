@@ -12,6 +12,12 @@ textarea.twc-input { min-height: 132px; padding: 12px 14px; border-radius: 0; re
 /* A one-line answer that may run long (LineField): the same pill, growing into a box with its 22px corners as it wraps. */
 textarea.twc-input.air-grow { display: block; min-height: var(--ui-control-h); border-radius: 22px; padding: calc((var(--ui-control-h) - 1lh) / 2 - var(--ui-border)) 16px; resize: none; overflow: hidden; }
 .twc-input--sm { min-height: 40px; padding-block: 8px; font-size: 14px; }
+/* Many fields in one card (`soft`): one box for a line, a wrapped line and a story, its edge a muted hairline until she is in it. */
+:is(input, textarea).twc-input.twc-input--soft { min-height: 40px; padding: 9px 11px; border: 1px solid var(--color-sb-muted); border-radius: 8px; font-size: 14px; }
+textarea.twc-input--soft.twc-input:not(.air-grow) { min-height: 104px; }
+:is(input, textarea).twc-input.twc-input--soft:focus-visible { border-color: var(--ui-focus); outline-width: 1px; outline-offset: 0; }
+:is(input, textarea).twc-input.twc-input--soft[aria-invalid="true"] { border-color: var(--color-sb-danger); }
+@media (max-width: 640px) { :is(input, textarea).twc-input.twc-input--soft { min-height: var(--ui-control-h); font-size: 16px; } }
 @media (max-width: 640px) { .twc-input { font-size: 16px; } .twc-input--sm { min-height: var(--ui-control-h); } } /* iOS Safari zooms into a focused field under 16px */
 
 /* The ring lands on the field: it starts on its edge and steps 2px out. */

@@ -5,6 +5,9 @@ import heroRock from "@/assets/photography/home/hero-rock.webp";
 import heroRock960 from "@/assets/photography/home/hero-rock-960.webp";
 import heroRock1280 from "@/assets/photography/home/hero-rock-1280.webp";
 import heroRock1600 from "@/assets/photography/home/hero-rock-1600.webp";
+import panorama from "@/assets/illustrations/brooklyn-panorama.webp";
+import panorama1000 from "@/assets/illustrations/brooklyn-panorama-1000.webp";
+import panorama1500 from "@/assets/illustrations/brooklyn-panorama-1500.webp";
 import event800 from "@/assets/photography/event-800.webp";
 import event from "@/assets/photography/event.jpg";
 import lic480 from "@/assets/photography/neighborhood-lic-480.webp";
@@ -31,3 +34,9 @@ export const eventPolaroidSizes = "(min-width: 80rem) 270px, (min-width: 64rem) 
 /** Neighborhood photos: 480w WebP, then the 816px original. */
 const hood480 = { lic: lic480, sunnyside: sunnyside480, astoria: astoria480, "jackson-heights": jacksonHeights480, elmhurst: elmhurst480, "forest-hills": forestHills480, "rego-park": regoPark480 };
 export const neighborhoodSrcSet = (slug: keyof typeof hood480, original: string) => `${hood480[slug]} 480w, ${original} 816w`;
+
+/** The site footer's engraving (the owner's, 2026-12-23; 2000×460, its sky cut and its paper pure white): edge to edge,
+ *  and on phones 200px tall and cropped, so drawn 870px wide. */
+export { panorama };
+export const panoramaSrcSet = `${panorama1000} 1000w, ${panorama1500} 1500w, ${panorama} 2000w`;
+export const panoramaSizes = "(max-width: 640px) 870px, 100vw";

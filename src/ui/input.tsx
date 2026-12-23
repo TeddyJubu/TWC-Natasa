@@ -9,21 +9,23 @@ import { Icon } from "./icon";
 type FieldLook = {
   /** 40px in the signed-in tools, 44px on a phone. */
   compact?: boolean;
+  /** A lighter box for many fields in one card: a muted hairline edge and small corners, the ink edge while she types. */
+  soft?: boolean;
   /** Shown and copied but not changed here: a slug in use, an address from the account. */
   locked?: boolean;
 };
-const look = ({ compact, locked }: FieldLook, className?: string) => ({
-  className: cn("twc-input", compact && "twc-input--sm", className),
+const look = ({ compact, soft, locked }: FieldLook, className?: string) => ({
+  className: cn("twc-input", compact && "twc-input--sm", soft && "twc-input--soft", className),
   ...(locked && { readOnly: true, "data-locked": "" }),
 });
 
 /** Every one-line `<input>` that isn't a tick: text, email, number, date, time, colour. */
-export function Input({ compact, locked, className, ...rest }: FieldLook & React.ComponentProps<"input">) {
-  return <input {...rest} {...look({ compact, locked }, className)} />;
+export function Input({ compact, soft, locked, className, ...rest }: FieldLook & React.ComponentProps<"input">) {
+  return <input {...rest} {...look({ compact, soft, locked }, className)} />;
 }
 
-export function Textarea({ locked, className, ...rest }: Omit<FieldLook, "compact"> & React.ComponentProps<"textarea">) {
-  return <textarea {...rest} {...look({ locked }, className)} />;
+export function Textarea({ soft, locked, className, ...rest }: Omit<FieldLook, "compact"> & React.ComponentProps<"textarea">) {
+  return <textarea {...rest} {...look({ soft, locked }, className)} />;
 }
 
 const unbroken = (text: string) => text.replace(/\s*\n\s*/g, " ");
@@ -87,10 +89,10 @@ export function GrowText({ oneLine, value, onText, onKeyDown, onPaste, className
 /** A `GrowText`'s classes as a field: the canvas pill on one line, a box with the same corners once its words wrap. */
 export const growField = "twc-input air-grow";
 /** A one-line text field that shows all of a long answer: the `<input>` pill (44px while it fits), growing by a line where an input would cut the text. */
-export function LineField({ onValue, className, ...field }: {
+export function LineField({ onValue, soft, className, ...field }: Pick<FieldLook, "soft"> & {
   onValue: (value: string) => void;
 } & Omit<React.ComponentProps<typeof GrowText>, "onText" | "oneLine">) {
-  return <GrowText {...field} oneLine onText={onValue} className={cn(growField, className)} />;
+  return <GrowText {...field} oneLine onText={onValue} className={cn(growField, soft && "twc-input--soft", className)} />;
 }
 
 /**
