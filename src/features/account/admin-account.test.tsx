@@ -67,7 +67,7 @@ const profile: Profile = {
   member_since: null, card_color: "mustard", tier: "member", founding: false, ambassador: false, currently: "", created_at: "", updated_at: "",
 };
 const member = (tier: Profile["tier"]): Partial<Profile> => ({ status: "approved", catalogue_number: 3, member_since: "2026-01-05T12:00:00Z", directory_visible: true, neighborhood: "Astoria", tier });
-const noBilling = { enabled: true, status: "none", payLink: null, cardSaved: false, portal: false };
+const noBilling = { enabled: true, status: "none", payLink: null, choices: [], cardSaved: false, portal: false };
 type Role = "admin" | undefined;
 
 const viewerOf = (role: Role, p: Profile) => ({

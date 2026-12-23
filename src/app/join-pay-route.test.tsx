@@ -62,7 +62,7 @@ describe("/join/pay", () => {
     fake.results = [{ year: "$85 a year", changed: null }];
     renderWithQueries(<Page />, seed());
     expect(screen.getByRole("heading", { level: 1, name: "Save your card." })).toBeTruthy();
-    expect(screen.getByText("Your plan: Member. Nothing is charged now. Your first payment is taken only when you’re approved, and never before 1 January 2027.")).toBeTruthy();
+    expect(screen.getByText("Your plan: Member. Nothing is charged until you’re approved: your first payment is taken then, or as soon as you save your card if you’re already a member.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save my card on Stripe" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Do this later: the link is in your thank-you email" }).getAttribute("href")).toBe("/join/thanks");
     expect(await screen.findByText("$85 a year")).toBeTruthy();

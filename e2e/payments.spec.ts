@@ -43,7 +43,6 @@ const confirm = async (page: Page, action: string) => {
   await expect(dialog).toBeHidden();
 };
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
-const JAN_2027 = Date.UTC(2027, 0, 1, 5);
 const JAN_2028 = Date.UTC(2028, 0, 1, 5);
 
 /** Her Stripe subscription, once the approval's start has made it. */
@@ -121,13 +120,11 @@ test("1. an applicant picks Member, saves her card at application, is approved, 
   await applyAndSaveCard(page, who, "member", "$85 a year");
   await approve(who);
   const sub = await subscriptionOf(who);
-  await billing(page, "Standing", `Your membership is active. Your first payment is on ${day(JAN_2027)}.`);
+  await billing(page, "Standing", "Your membership is active.");
   await billing(page, "Price", "$85 a year");
-  await billing(page, "Next charge", day(JAN_2027));
   await expect(page.locator(".air-mrow").filter({ hasText: "Tier" }).locator("dd")).toHaveText("Member");
 
-  stripe().bill(sub);
-  await billing(page, "Standing", "Your membership is active.");
+  // Paid on approval, with no free time before it (owner's decision, 2026-12-23).
   const paid = [...stripe().objects.values()].filter((o) => o.object === "invoice" && o.subscription === sub && o.status === "paid" && o.amount_paid === 8500);
   expect(paid).toHaveLength(1);
   await billing(page, "Next charge", day(Number(stripe().objects.get(sub)!.current_period_end) * 1000));
@@ -157,11 +154,9 @@ test("2. the founding free year at the Business list price, and no first-year co
   await approve(c);
   const cSub = await subscriptionOf(c);
   await billing(cPage, "Price", "$85 a year");
-  await billing(cPage, "Next charge", day(JAN_2027));
   expect(stripe().objects.get(cSub)!.discount ?? null).toBeNull();
-  stripe().bill(cSub);
   await billing(cPage, "Standing", "Your membership is active.");
-  expect([...stripe().objects.values()].filter((o) => o.object === "invoice" && o.subscription === cSub && o.status === "paid").map((o) => o.amount_paid)).toEqual([0, 8500]);
+  expect([...stripe().objects.values()].filter((o) => o.object === "invoice" && o.subscription === cSub && o.status === "paid").map((o) => o.amount_paid)).toEqual([8500]);
   yearly = { who: c, page: cPage, sub: cSub };
 });
 
@@ -205,7 +200,6 @@ test("3. upgrade to Business: a card that pays; a card that fails, then pays on 
   await applyAndSaveCard(page, d, "member");
   await approve(d);
   const sub = await subscriptionOf(d);
-  stripe().bill(sub);
   await billing(page, "Standing", "Your membership is active.");
   card(sub).declined = true;
   await upgrade(page);

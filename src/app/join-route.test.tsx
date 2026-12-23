@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
+import { PRICE, usd } from "@/features/membership/plans";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -84,18 +84,9 @@ function fillMinimum() {
 const renderSignedOut = () => renderWithQueries(<Page />, [[["applicant"], null]]);
 
 describe("/join", () => {
-  it("says membership is free until 1 January 2027 in New York, then drops the line", () => {
-    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-01T04:59:59Z"));
-    try {
-      renderSignedOut();
-      expect(screen.getByText("Membership is free until 1 January 2027. Paid plans start that day.")).toBeTruthy();
-      cleanup();
-      now.mockReturnValue(Date.parse("2027-01-01T05:00:00Z"));
-      renderSignedOut();
-      expect(screen.queryByText(/Membership is free until/)).toBeNull();
-    } finally {
-      now.mockRestore();
-    }
+  it("no longer says membership is free until a date", () => {
+    renderSignedOut();
+    expect(screen.queryByText(/Membership is free until|1 January 2027; nothing/)).toBeNull();
   });
 
   it("moves on to /join/thanks only after the insert resolves", async () => {
@@ -616,7 +607,7 @@ describe("/join's plan step (Tiers spec §7 step 2)", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({ area: "uptown-manhattan" } as never);
     renderSignedOut();
     expect(screen.getByRole("heading", { name: "Choose your plan", level: 2 })).toBeTruthy();
-    expect(screen.getByText(new RegExp(`paid membership starts ${PAID_FROM}; nothing is charged before then`, "i"))).toBeTruthy();
+    expect(screen.getByText(/your first payment is taken when you’re approved/i)).toBeTruthy();
     expect(screen.getByText(/an application is a request, not a confirmed place/i)).toBeTruthy();
     const plans = within(screen.getByRole("region", { name: "Choose your plan" }));
     for (const plan of ["guest", "member", "business"]) {

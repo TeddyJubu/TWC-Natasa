@@ -29,7 +29,7 @@ const JAN1 = Date.parse("2027-01-01T05:00:00Z");
 const profile = { profile: { full_name: "Rosa Diaz", status: "approved", catalogue_number: 27, tier: "member" }, hasApplication: true };
 const view = (over: Partial<BillingView> = {}): BillingView => ({
   enabled: true, status: "trialing", tier: "member", price: "$85 a year", nextChargeAt: JAN1,
-  endsAt: null, cancelFrom: JAN1, chargesUntilEnd: false, payLink: null, cardSaved: false,
+  endsAt: null, cancelFrom: JAN1, chargesUntilEnd: false, payLink: null, choices: [], cardSaved: false,
   upgrade: { price: "$145 a year" }, portal: true, ...over,
 });
 type Seed = [unknown[], unknown][];
@@ -71,9 +71,20 @@ describe("/account/billing", () => {
     expect(screen.queryByRole("button", { name: "Card and invoices" })).toBeNull();
   });
 
+  it("lets a member with no plan choose one, and leaves for step 5's page", async () => {
+    fake.results = [{ url: "/join/pay?t=abc" }];
+    renderWithQueries(<Page />, seed(view({ status: "none", price: null, nextChargeAt: null, cancelFrom: null, upgrade: null, portal: false,
+      choices: [{ plan: "member", price: "$85 a year" }, { plan: "business", price: "$145 a year" }] })));
+    expect(screen.getByText("Choose a plan to start your membership.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Choose Member, $85 a year" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Choose Business, $145 a year" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/join/pay?t=abc"));
+    expect(fake.calls).toEqual([["choosePlanFn", { plan: "business" }]]);
+  });
+
   it("shows a saved card's standing before approval", () => {
     renderWithQueries(<Page />, seed(view({ status: "none", price: null, nextChargeAt: null, cancelFrom: null, upgrade: null, portal: false, cardSaved: true })));
-    expect(screen.getByText("Your card is saved. Nothing is charged until you’re approved, and never before 1 January 2027.")).toBeTruthy();
+    expect(screen.getByText("Your card is saved. Your first payment is taken when you’re approved.")).toBeTruthy();
   });
 
   it("opens Stripe's portal with 'Card and invoices', shows the busy label while it opens, and leaves for its URL", async () => {

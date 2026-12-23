@@ -25,8 +25,8 @@ export const PLANS: Readonly<Record<PlanKey, Plan>> = {
 
 export const isPlanKey = (v: unknown): v is PlanKey => typeof v === "string" && (PLAN_KEYS as readonly string[]).includes(v);
 
-/** Nothing is charged before this instant: 1 January 2027, midnight in New York. */
-export const PAID_FROM = Date.parse("2027-01-01T05:00:00Z");
+/** Nothing is charged before this instant: 23 December 2026, midnight in New York, the day the owner opened paid membership to everyone (it was 1 January 2027). */
+export const PAID_FROM = Date.parse("2026-12-23T05:00:00Z");
 /** The founding cohorts' free 2027 is a trial to this instant (1 January 2028, midnight in New York), whenever it starts. */
 export const FOUNDING_TRIAL_END = Date.parse("2028-01-01T05:00:00Z");
 /** The cohorts with the free 2027; `registered_2026` keeps only her free profile (the first-year price is gone). */
@@ -35,16 +35,16 @@ export const FOUNDING_COHORTS: readonly Cohort[] = ["nb50", "wq12"];
 export const COHORTS: readonly Cohort[] = ["nb50", "wq12", "registered_2026"];
 /** Seats in each founding cohort (Tiers §4): the North Brooklyn Founding 50 and the first 12 Western Queens. */
 export const COHORT_SEATS: Readonly<Record<"nb50" | "wq12", number>> = { nb50: 50, wq12: 12 };
-/** "Registered by 31 December 2026": an account made, or an application sent, before this instant (PAID_FROM). */
-export const REGISTERED_BY = PAID_FROM;
+/** "Registered by 31 December 2026": an account made, or an application sent, before this instant (1 January 2027, midnight in New York). */
+export const REGISTERED_BY = Date.parse("2027-01-01T05:00:00Z");
 
 /**
  * Donations (owner's request, 2026-12-21; docs/agents/payments.md): a member gives a whole number of dollars, from
  * `minDollars` to `maxDollars` (the one-off payments' own ceiling, `event_tickets.cents`), after the three suggested
- * amounts or her own. They open when payments do and not before `DONATIONS_FROM`, the first charge: one edit each.
+ * amounts or her own. They open when payments do and not before `DONATIONS_FROM`, 1 January 2027: one edit each.
  */
 export const DONATION = { suggested: [25, 50, 100], minDollars: 5, maxDollars: 1000 } as const;
-export const DONATIONS_FROM = PAID_FROM;
+export const DONATIONS_FROM = Date.parse("2027-01-01T05:00:00Z");
 
 export const REFUND_DAYS = 14;
 export const RENEWAL_NOTICE_DAYS = 14;

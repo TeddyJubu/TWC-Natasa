@@ -14,7 +14,6 @@ import type * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
-import { freeUntilLine } from "@/features/membership/free-until";
 import { PRICE, usd, type Benefits } from "@/features/membership/plans";
 import { ButtonAnchor, ButtonLink, Disclosure } from "@/ui";
 
@@ -100,7 +99,6 @@ function MineFoot({ tier, mine }: { tier: Tier; mine: Mine }) {
 /** The arches section. `heading` is "h2" on a page that has its own h1 (home), "h1" where it opens the page (/membership).
  *  `mine` is the signed-in member's own plan, there alone. */
 export function Arches({ heading: H = "h2", mine }: { heading?: "h1" | "h2"; mine?: Mine } = {}) {
-  const free = freeUntilLine();
   const T = H === "h1" ? "h2" : "h3"; // the tiers sit one level under the headline
   return (
     <section className="twc-arches" aria-labelledby="arches-title">
@@ -108,7 +106,6 @@ export function Arches({ heading: H = "h2", mine }: { heading?: "h1" | "h2"; min
         <div>
           <span className="twc-eyebrow">Membership 2027</span>
           <H id="arches-title" className="twc-h2 mt-3">Community is free to try. <i>Belonging</i> is a commitment.</H>
-          {free && <p className="twc-lede mt-3">{free}</p>}
         </div>
         <p className="twc-meta twc-arches__bill">Billed yearly</p>
       </div>

@@ -124,7 +124,7 @@ describe("/faq", () => {
   it("answers what membership costs without naming a price, linking the membership page", () => {
     show(Faq);
     const answer = screen.getByText(/Guest is free and needs no application/).closest("details, div, li")!;
-    expect(answer.textContent).toMatch(/starting 1 January 2027; nothing is charged before then, and women who join in 2026 get founding terms/);
+    expect(answer.textContent).toMatch(/paid yearly, and your first payment is taken when you’re approved\. Women who join in 2026 get founding terms/);
     expect(answer.textContent).not.toMatch(/\$\d/);
     expect(within(answer as HTMLElement).getByRole("link", { name: "the membership page" }).getAttribute("href")).toBe("/membership");
   });

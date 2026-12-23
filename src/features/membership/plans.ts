@@ -4,9 +4,6 @@
 // /membership (`Arches`, the tables), the join form's plan step and the admin's Applications card.
 import type { Tier } from "@/features/lexicon/prompts";
 
-/** The day paid membership starts. Nothing is charged before it. */
-export const PAID_FROM = "1 January 2027";
-
 export const PRICE = {
   member: { year: 85 },
   business: { year: 145 },

@@ -97,7 +97,7 @@ const profileSeeds = (id: string, filled: boolean): Seed[] => [
 
 const billingOn: BillingView = {
   enabled: true, status: "active", tier: "member", price: "$85 a year", nextChargeAt: Date.parse("2027-11-02T12:00:00Z"), endsAt: null,
-  cancelFrom: Date.parse("2027-11-02T12:00:00Z"), chargesUntilEnd: false, payLink: null, cardSaved: false, upgrade: null, portal: true,
+  cancelFrom: Date.parse("2027-11-02T12:00:00Z"), chargesUntilEnd: false, payLink: null, choices: [], cardSaved: false, upgrade: null, portal: true,
 };
 
 const groups: NotificationsView["groups"] = [

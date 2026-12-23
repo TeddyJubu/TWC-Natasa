@@ -336,7 +336,7 @@ describe("Eve's reads of the club's newer records", () => {
   });
 
   it("answers plans and a member's standing from plans.ts and her stored tier", async () => {
-    expect(await run("get_plans")).toMatchObject({ paidFrom: "1 January 2027", limits: { articlesPerMonth: { guest: 0, member: 1, business: 2 } }, benefitsOfTier: { nonprofit: "business" } });
+    expect(await run("get_plans")).toMatchObject({ limits: { articlesPerMonth: { guest: 0, member: 1, business: 2 } }, benefitsOfTier: { nonprofit: "business" } });
     db.prepare("update profiles set tier = 'nonprofit', founding_cohort = 'registered_2026' where id = ?").run(MEMBER);
     const standing = await run("get_member_standing", { id: MEMBER }) as { standing: Record<string, unknown>; entitlements: Record<string, unknown>; articlesThisMonth: Record<string, unknown> };
     expect(standing.standing).toMatchObject({ tier: "nonprofit", tierSource: "admin", cohort: "registered_2026", nonprofitVerifiedAt: null });

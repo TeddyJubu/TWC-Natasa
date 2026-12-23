@@ -14,6 +14,8 @@ import { retireEmails } from "@/server/outbox";
 import { HttpError, rateLimit } from "@/server/request";
 import { changePrice, clubPortalConfiguration, createPortalSession, forgetClubPortal, paymentsEnabled, pricesByLookupKey, retrieveSubscription, setCancelAt, voidInvoice, type StripeSubscription } from "@/server/stripe.server";
 import { payPath, payToken } from "./pay-link.server";
+import { isAppliedPlan, type AppliedPlan } from "@/features/membership/plans";
+import { isObject } from "@/server/validate";
 import { PLANS, POLICY, isPlanKey, planFor, type Cohort, type PlanKey, type Tier } from "./plans";
 import { formatPrice, priceWording } from "./price";
 import { subscriptionOffer, subscriptionPrice } from "./price.server";
@@ -71,11 +73,17 @@ function upgradePlan(db: DB, userId: string, sub: Sub | undefined): PlanKey | nu
   return planFor("business", PLANS[sub.plan].period, { cohort: p?.founding_cohort ?? null, nonprofitVerified: !!p?.nonprofit_verified_at });
 }
 
+/** The application her start follows (appliedPlan's): her newest approved one, else her newest open one. */
+const ownApplication = (db: DB, userId: string) => db.prepare(`select id, answers from applications where user_id = ? and closed_as is null and status <> 'declined'
+  order by status = 'approved' desc, created_at desc, id desc limit 1`).get(userId) as { id: string; answers: string } | undefined;
+
+const CHOICES: Record<AppliedPlan, PlanKey> = { member: "member_yearly", business: "business_yearly" };
+
 /** Her billing page, from what is stored: no call to Stripe. */
 export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Date.now()): BillingView {
   const me = requireSession(actor);
   const p = standing(db, me.id);
-  const off: BillingView = { enabled: false, status: "none", tier: p?.tier ?? "guest", price: null, nextChargeAt: null, endsAt: null, cancelFrom: null, chargesUntilEnd: false, payLink: null, cardSaved: false, upgrade: null, portal: false };
+  const off: BillingView = { enabled: false, status: "none", tier: p?.tier ?? "guest", price: null, nextChargeAt: null, endsAt: null, cancelFrom: null, chargesUntilEnd: false, payLink: null, choices: [], cardSaved: false, upgrade: null, portal: false };
   if (!paymentsEnabled(env) || !p) return off;
   const sub = mine(db, me.id);
   const price = subscriptionPrice(db, me.id);
@@ -85,8 +93,7 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
   let payLink: string | null = null;
   if (!sub && p.status !== "declined" && applied && !card) {
     // The application her start would follow (appliedPlan's), with its own plan in the link.
-    const app = db.prepare(`select id, answers from applications where user_id = ? and closed_as is null and status <> 'declined'
-      order by status = 'approved' desc, created_at desc, id desc limit 1`).get(me.id) as { id: string; answers: string } | undefined;
+    const app = ownApplication(db, me.id);
     const plan = app ? (JSON.parse(app.answers) as { plan?: unknown }).plan : undefined;
     if (app && plan === applied) payLink = payPath(payToken(app.id, applied, now));
   }
@@ -101,6 +108,8 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
     endsAt: holding ? sub!.cancel_at : null,
     cancelFrom,
     payLink,
+    choices: !sub && !card && p.status !== "declined" && ownApplication(db, me.id) ? (Object.keys(CHOICES) as AppliedPlan[]).filter((plan) => plan !== applied)
+      .map((plan) => ({ plan, price: formatPrice({ cents: PLANS[CHOICES[plan]].cents, currency: "usd", period: "year" }) })) : [],
     cardSaved: card,
     upgrade: up ? { price: formatPrice({ cents: PLANS[up].cents, currency: "usd", period: PLANS[up].period }) } : null,
     portal: !!(db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null").get(me.id)
@@ -111,6 +120,9 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
 
 const UNAVAILABLE = () => new HttpError("We couldn’t reach our payment provider just now. Please try again in a few minutes.", 503, "PAYMENT_UNAVAILABLE");
 const NOTHING = () => new HttpError("There’s no membership payment to change here.", 409, "NO_SUBSCRIPTION");
+
+/** 10 plan choices per member per 10 minutes: each writes, none calls Stripe. */
+const allowChoice = rateLimit(10, 10 * 60 * 1000);
 
 /** 10 billing changes or portal openings per member per 10 minutes: each one calls Stripe. */
 const allow = rateLimit(10, 10 * 60 * 1000);
@@ -123,6 +135,30 @@ function actOn(c: Ctx, env: Env): { userId: string; sub: Sub & { stripe_subscrip
   const sub = mine(c.db, me.id);
   if (!sub?.stripe_subscription_id || !(STANDING as readonly string[]).includes(sub.status)) throw NOTHING();
   return { userId: me.id, sub: sub as Sub & { stripe_subscription_id: string } };
+}
+
+/**
+ * She chooses a paid plan from her billing page (owner's decision, 2026-12-23: anyone may subscribe), as most members
+ * joined before plans existed. It is written on the application her start follows and answers step 5's link, where she
+ * saves her card; refused once she has a subscription or a card, which other actions change.
+ */
+export function choosePlan(c: Ctx, input: unknown, env: Env = process.env, now = Date.now()): { url: string } {
+  const { db } = c;
+  const me = requireSession(c.actor);
+  if (!paymentsEnabled(env)) throw new HttpError("Payments aren’t open yet.", 404);
+  if (!isObject(input) || !isAppliedPlan(input.plan)) throw new HttpError("Please choose Member or Business.", 400, "INVALID");
+  if (!allowChoice(me.id)) throw new HttpError("Too many changes in a short time. Please try again in a few minutes.", 429);
+  const plan = input.plan;
+  return tx(db, () => {
+    const app = ownApplication(db, me.id);
+    if (!app || standing(db, me.id)?.status === "declined") throw new HttpError("Please apply first, then choose your plan.", 409, "NO_APPLICATION");
+    if (mine(db, me.id) || hasUsableCard(db, me.id)) throw new HttpError("Your membership payment is already set up.", 409, "ALREADY_SET_UP");
+    if ((JSON.parse(app.answers) as { plan?: unknown }).plan !== plan) {
+      db.prepare("update applications set answers = json_set(answers, '$.plan', ?) where id = ?").run(plan, app.id);
+      logAudit(db, { actor: me.id, kind: "billing.plan_chosen", subject: { type: "member", id: me.id }, detail: { application: app.id, plan } });
+    }
+    return { url: payPath(payToken(app.id, plan, now)) };
+  });
 }
 
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });

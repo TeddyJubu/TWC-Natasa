@@ -44,7 +44,7 @@ function JoinThanks() {
       {setup && <CardStatus session={setup} />}
       {emailed && !setup && (
         <p role="status" className="twc-fmono w-full max-w-[62ch]">
-          We’ll email you a link to save your card for your plan. Nothing is charged until you’re approved, and never before 1 January 2027.
+          We’ll email you a link to save your card for your plan. Your first payment is taken when you’re approved.
         </p>
       )}
       <section aria-labelledby="next-title" className="flex w-full max-w-[62ch] flex-col gap-4">
