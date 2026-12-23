@@ -56,6 +56,8 @@
 .twc-pf-card__job span { display: block; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; font-size: 11.5px; font-weight: 400; color: var(--color-sb-muted); }
 .twc-pf-card__desc { flex: none; margin: -2px 0 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font: 400 12px/1.38 var(--font-sans); }
 .twc-pf-card__foot { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: auto; min-width: 0; font: 400 12.5px/1 var(--font-sans); }
+.twc-pf-card__foot:has(> .twc-pf-card__seal) { position: relative; justify-content: flex-end; min-height: 64px; padding-right: 70px; } /* the seal's own column: no name, tag or link runs under it */
+.twc-pf-card__seal { position: absolute; right: 0; bottom: 0; }
 .twc-pf-card__tag { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 5px 12px 4px; border-radius: var(--twc-radius-pill); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 500 12px/1 var(--font-serif); text-transform: uppercase; letter-spacing: .02em; }
 .twc-pf-card .twc-pf-card__foot > .twc-inlink { margin-top: 10px; padding-bottom: 3px; border-bottom: 1.5px solid; color: var(--color-sb-ink); font-weight: 500; text-decoration: none; } /* ink on every ground, a band's field or the page */
 .twc-pf-card__tag:has(+ a) { margin-bottom: 17px; } /* no industry: the pills of a row still line up */
