@@ -443,9 +443,12 @@ button.me-seen { gap: 6px; padding-right: 9px; }
   .me-home .me-hero:not([data-alone]) .me-id { display: grid; }
   .me-home .me-id > .me-id__see { margin-top: 0; }
   .me-home .me-card3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .me-home .me-points { grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
   .me-home .me-week__head { flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
   .me-home .me-week__head nav { flex-direction: row; }
+}
+/* Three across at every wide size, the extra pages under them on the same columns (owner's request, 2026-12-23). */
+@media (min-width: 1280px) {
+  .me-home :is(.me-points, .me-extras) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 /* Her week's days have a line of their own; what comes next and her counts share the one under it. */
 @media (min-width: 1024px) and (max-width: 1599px) {
