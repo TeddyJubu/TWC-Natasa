@@ -340,9 +340,8 @@ describe("/ (home) structure", () => {
       "Expert Panels", "Hands-on Workshops", "Incubator Growth Sessions", "Happy Hours"]);
     expect(grid.querySelectorAll("a")).toHaveLength(0);
     expect(grid.querySelectorAll(".twc-tile--photo img")).toHaveLength(5);
-    // The Zoom photo is stock, so it has no caption: the prototype's shows people's full names.
     expect([...grid.querySelectorAll("figure.twc-tile--photo")].map((f) => f.querySelector("figcaption")?.textContent ?? null)).toEqual(
-      [null, "Coffee, Greenpoint", "Volleyball League", "Milk & Roses, Greenpoint", "Halloween, Williamsburg"]);
+      ["Zoom night", "Coffee, Greenpoint", "Volleyball League", "Milk & Roses, Greenpoint", "Halloween, Williamsburg"]);
     for (const img of grid.querySelectorAll("img")) expect(img.alt).not.toBe("");
     expect(grid.children).toHaveLength(12);
   });

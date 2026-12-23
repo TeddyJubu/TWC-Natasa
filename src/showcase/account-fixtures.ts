@@ -2,7 +2,7 @@
 // guest). No real member, no real address; every email is on the reserved .invalid domain.
 import coffee from "@/assets/photography/home/tile-coffee-group.webp";
 import garden from "@/assets/photography/home/tile-group-garden.webp";
-import room from "@/assets/photography/home/xp-zoom.webp";
+import room from "./assets/video-call.webp";
 import type { Booking, EventRow, MemberPlan } from "@/features/events/queries";
 import type { ProfileEditor } from "@/features/account/helpers";
 import type { CardKey } from "@/features/account/helpers";
