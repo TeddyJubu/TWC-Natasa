@@ -49,7 +49,7 @@ function Map({ start = "all" }: { start?: ConId | "all" }) {
 
 const entry: Entry = {
   id: "directory", name: "Directory bar, people and map", group: "Members", source: "src/features/directory/DirectoryFilters.tsx",
-  use: "/directory’s search, constellation, neighborhood and industry filters with the count they announce, its people with See more members, and the planning map whose stars and pins open a profile.",
+  use: "/directory’s search, constellation, neighborhood and industry filters with the count they announce, its people with See more members, and the dark survey map whose stars and pins open a profile.",
   render: () => (
     <>
       <Stage title="The bar (search, choose, filter)" on="app" className="block">

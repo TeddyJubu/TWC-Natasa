@@ -1,10 +1,10 @@
 // The design canvas's inline headline and experience tiles (docs/design-canvas/, inlineHead() + tiles()): seven ways to
 // take part as colour tiles, in the owner's prototype's words, with film photos between them (12 cells: 6 / 3 / 2 across).
-// The photos are the club's own, captioned as the prototype has them (owner's request, 2026-12-16), but for the Zoom one:
-// the prototype's shows people's full names, so a stock photo stands there, uncaptioned
-// (src/assets/photography/home/CREDITS.md). The tiles are descriptions, not links (the calendar is one link under them on
+// The photos are the club's own, captioned as the prototype has them (owner's request, 2026-12-16); the Zoom one is the
+// prototype's call with every name label cut away (owner's request, 2026-12-24; src/assets/photography/home/CREDITS.md).
+// The tiles are descriptions, not links (the calendar is one link under them on
 // the home page, and /events is where they sit).
-import xpZoom from "@/assets/photography/home/xp-zoom.webp";
+import zoomCall from "@/assets/photography/home/tile-zoom.webp";
 import coffeeGroup from "@/assets/photography/home/tile-coffee-group.webp";
 import volleyball from "@/assets/photography/home/tile-volleyball2.webp";
 import garden from "@/assets/photography/home/tile-group-garden.webp";
@@ -21,7 +21,7 @@ const XP = [
   { k: "Happy Hours", h: "An informal evening to meet members in your neighborhood. New dates posted as they’re announced.", a: ["Included in membership", "First visit complimentary for invited guests", "Drinks purchased separately"], field: "bg-sb-ev-coral" },
 ] as const;
 const PHOTOS: Record<"zoom" | "coffee" | "volleyball" | "garden" | "halloween", { src: string; alt: string; caption?: string }> = {
-  zoom: { src: xpZoom, alt: "A woman waving on a video call on a laptop" },
+  zoom: { src: zoomCall, alt: "Nine members of the Collective together on a monthly Zoom call", caption: "Zoom night" },
   coffee: { src: coffeeGroup, alt: "A big group of members smiling around a café table at a Coffee Connection", caption: "Coffee, Greenpoint" },
   volleyball: { src: volleyball, alt: "Members of the NBWC volleyball league with a ball on an indoor court", caption: "Volleyball League" },
   garden: { src: garden, alt: "A large group of Collective members together in a garden under string lights", caption: "Milk & Roses, Greenpoint" },
