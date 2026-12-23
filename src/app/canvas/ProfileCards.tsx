@@ -2,16 +2,20 @@
 // members: the constellation bands (Bands.tsx) and the home page's "The women behind the collective".
 import type { ReactNode, RefObject } from "react";
 import type { RosterMember } from "@/features/roster/queries";
-import { ArrowButton, FoundingName, FoundingSaid, Img, TextLink, useScrollEnds } from "@/ui";
+import { ArrowButton, Img, TextLink, useScrollEnds } from "@/ui";
 import { reduced } from "./reduced";
+
+const splitName = (name: string) => {
+  const i = name.indexOf(" ");
+  return i < 0 ? name : <>{name.slice(0, i)}<br />{name.slice(i + 1)}</>;
+};
 
 /** One member, as the roster sends her. `H` is her name's element: a heading, or "p" where the cards come before their
  *  section's own heading. `id` and `hl` tie a band's card to her star. */
 export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; no: number; H: "h2" | "h3" | "p"; id?: string; hl?: boolean; signedOut: boolean }) {
   return (
     <article data-m={id} className={`twc-pf-card${hl ? " is-hl" : ""}`}>
-      <H className="twc-pf-card__name"><FoundingName name={m.name} founding={m.founding} split={<br />} /><sup>{String(no).padStart(2, "0")}</sup></H>
-      {m.founding && <FoundingSaid />}
+      <H className="twc-pf-card__name">{splitName(m.name)}<sup>{String(no).padStart(2, "0")}</sup></H>
       <figure className="twc-pf-card__ph">
         <Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} />
       </figure>
