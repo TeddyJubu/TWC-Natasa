@@ -48,3 +48,14 @@ describe("an admin's tab change", () => {
     expect(server.count("adminCountsFn")).toBe(1);
   });
 });
+
+describe("the harness's closeApp", () => {
+  // Eve's dock is its own React root, unmounted 400 ms after the last admin page: a file that ended just then failed
+  // the whole run with "window is not defined", thrown by React's scheduler after jsdom had gone.
+  it("leaves no dock behind to unmount in a later test or after the file", async () => {
+    await openApp("/admin/applications");
+    expect(document.querySelector(".eve-dock")).not.toBeNull();
+    await closeApp();
+    expect(document.querySelector(".eve-dock")).toBeNull();
+  });
+});

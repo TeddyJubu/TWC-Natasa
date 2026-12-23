@@ -102,7 +102,11 @@ export function quietConsole(extra?: RegExp) {
   }
 }
 
-/** For afterEach: unmounts, empties the query cache and the test server, and puts the address back. */
+/**
+ * For afterEach: unmounts, empties the query cache and the test server, puts the address back, and waits until Eve's
+ * dock has left. The dock is a React root of its own that EveLauncher unmounts 400 ms after the last admin page; left to
+ * itself, that landed in a later test or as the file ended, and React's follow-up work then ran with no window.
+ */
 export async function closeApp() {
   cleanup();
   if (current) {
@@ -114,4 +118,5 @@ export async function closeApp() {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
+  while (document.querySelector(".eve-dock")) await settle(10); // under act, so the unmount's own work is done too
 }
