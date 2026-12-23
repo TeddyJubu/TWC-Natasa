@@ -259,7 +259,10 @@ The site runs on our VPS (Ubuntu 24.04, Node 22): Caddy terminates TLS and proxi
 It fast-forwards the checkout `/opt/twc-natasa` to `origin/main` (the hand-run scripts' installs and Eve use it),
 then clones the commit into its own release folder, `/opt/twc-natasa-releases/<sha>`, and runs the gate there as the
 build user `twc-build` (below), which can read neither `app.env` nor the data and isn't root: `bun install
---frozen-lockfile --backend=copyfile`, typecheck, lint, tests and build. The release is the build user's only while the gate
+--frozen-lockfile --backend=copyfile`, typecheck, lint, tests and build. Typecheck, lint and tests are skipped when GitHub
+holds a passing `twc-check` status for that very commit (`twc-ship` ran the same steps on it before it reached `main`;
+owner's decision, 2026-12-23: the second run took over half an hour); a commit without one, or no answer from GitHub, gets
+the whole gate. The journal says which. The release is the build user's only while the gate
 runs, then root's again, before anything reads it, and a release it left holding a symbolic link outside
 `node_modules` or a hard link to a file with a link outside the release is refused there. The install and the build get a second try
 after 30 seconds, since a registry hiccup or a killed worker is not the commit's fault; typecheck, lint and tests run once.
@@ -1268,8 +1271,8 @@ systemctl start twc-natasa-alert@check.service
 
 Check: the first prints `alert sent to N recipient(s)` and both emails arrive (the second as "check failed on …");
 `systemctl show twc-natasa -p OnFailure` names `twc-natasa-alert@twc-natasa.service.service`;
-`systemctl show twc-natasa-deploy -p TimeoutStartUSec` gives `40min` (the deploy script's lock wait plus its gate need
-it: under the old 20 minutes systemd could kill a run before its alert); the next deploy's journal still ends with
+`systemctl show twc-natasa-deploy -p TimeoutStartUSec` gives `55min` (the deploy script's lock wait plus its whole gate need
+it: under the old 40 minutes systemd killed a run on 2026-12-23); the next deploy's journal still ends with
 `deployed <sha>` (or `already deployed <sha>`).
 
 **The deploy's `OnFailure=`** (audit O-10; as root, after the release that brings it is deployed):
@@ -1298,7 +1301,7 @@ that stopped, a run killed before its end, a night with no backup. `twc-natasa-h
 file or no line pings nothing.
 
 1. In Better Stack, two heartbeats (set up 2026-12-07): `TWC deploy` (552024), every 300 s with a 3600 s grace (a deploy
-   can hold the run for up to 40 minutes), and `TWC backup` (552025), every 86400 s with a 10800 s grace (it starts at
+   can hold the run for up to 55 minutes), and `TWC backup` (552025), every 86400 s with a 10800 s grace (it starts at
    04:15 UTC). Each URL carries its secret.
 2. On the server, `/etc/twc-natasa/heartbeats.env` (`root:root`, 600) holds the two lines, `DEPLOY_HEARTBEAT_URL=https://…`
    and `BACKUP_HEARTBEAT_URL=https://…`, written with an editor, never `echo`ed on a command line (in place since

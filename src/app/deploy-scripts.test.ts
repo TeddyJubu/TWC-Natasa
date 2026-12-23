@@ -182,6 +182,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
   const SHA = "0123456789abcdef0123456789abcdef01234567";
   const OLD = "fedcba9876543210fedcba9876543210fedcba98";
   const APP = "http://app.test";
+  const CHECKS = "http://github.test/commits";
   /** The exit of a run that failed and has emailed about it, which the unit counts as a success (SuccessExitStatus=3). */
   const REPORTED = 3;
   /** The body of a fake that fails the first `times` calls whose arguments match `pattern`, then works. */
@@ -231,6 +232,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
       TWC_ALERT: join(dir, "bin/alert"),
       TWC_HEARTBEAT: join(dir, "bin/heartbeat"),
       TWC_APP_URL: APP,
+      TWC_CHECKS: CHECKS,
       TWC_EVE_NODE: join(dir, "bin/node24"),
       TWC_EVE_SETTLE: "0",
       TWC_EVE_UNIT: join(dir, "twc-eve.service"),
@@ -469,6 +471,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(readdirSync(join(dir, "state")).filter((f) => f.startsWith("rehearsal"))).toEqual([]);
     expect(calls("systemctl")).toEqual(["restart twc-natasa.service"]);
     expect(calls("curl")).toEqual([
+      `--max-time 10 -sf ${CHECKS}/${SHA}/status`,
       `--max-time 2 -s -o /dev/null -w %{http_code} ${APP}/healthz`,
       `--max-time 10 -sf ${APP}/join`,
       `--max-time 10 -s -o /dev/null -w %{http_code} ${APP}/assets/app-x.js`,
@@ -480,6 +483,42 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(log("sleep")).toBe("");
     expect(go().out).toContain(`already deployed ${SHA}`);
     expect(calls("systemctl")).toHaveLength(1);
+  });
+
+  describe("a commit GitHub holds a twc-check for", () => {
+    const INSTALL = "install --frozen-lockfile --backend=copyfile";
+    const WHOLE = [INSTALL, "run typecheck", "run lint", "run test", "run build"];
+    /** GitHub's combined status for the commit, in front of a site that works. */
+    const github = (answer: string) => ['case "$*" in', `  *github.test*) ${answer} ;;`, "esac", SITE].join("\n");
+    const status = (state: string, { sha = SHA, context = "twc-check" } = {}) =>
+      `printf '%s' '${JSON.stringify({ state, sha, statuses: [{ context: "other", state: "success" }, { context, state }] })}'; exit 0`;
+
+    it("installs, builds, rehearses and smokes it, without typecheck, lint or tests", () => {
+      const r = deploy({ curl: github(status("success")), database: true })();
+      expect(r.status).toBe(0);
+      expect(r.out).toContain(`twc-check passed on ${SHA}: typecheck, lint and tests skipped`);
+      expect(calls("bun")).toEqual([INSTALL, "run build"]);
+      expect(calls("node")).toHaveLength(2);
+      expect(calls("curl").filter((c) => c.includes(APP))).toHaveLength(4);
+      expect(state("deployed-sha")).toBe(SHA);
+    });
+
+    it.each([
+      ["a failed check", status("failure")],
+      ["a check still running", status("pending")],
+      ["another check's pass", status("success", { context: "twc-check-2" })],
+      ["a pass of another commit", status("success", { sha: OLD })],
+      ["no status at all", `printf '{"sha":"${SHA}","state":"pending","statuses":[]}'; exit 0`],
+      ["an answer that is no JSON", "printf '<html>success</html>'; exit 0"],
+      ["an empty answer", "exit 0"],
+      ["no answer", "exit 28"],
+    ])("runs the whole gate on %s", (_, answer) => {
+      const r = deploy({ curl: github(answer) })();
+      expect(r.status).toBe(0);
+      expect(r.out).toContain(`no passing twc-check on ${SHA}: running the whole gate`);
+      expect(calls("bun")).toEqual(WHOLE);
+      expect(log("alert")).toBe("");
+    });
   });
 
   it("runs the gate as the build user, with only its own environment, and hands the release back to root after", () => {
@@ -645,7 +684,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     expect(r.out).toContain("migration 0028_x.sql failed");
     expect(current()).toBe(join(dir, "releases", OLD));
     expect(log("systemctl")).toBe("");
-    expect(log("curl")).toBe("");
+    expect(calls("curl").filter((c) => c.includes(APP))).toEqual([]);
     // Neither the copy of the live database nor the release that will never run is kept.
     expect(readdirSync(join(dir, "state")).filter((f) => f.startsWith("rehearsal"))).toEqual([]);
     expect(releases()).toEqual(["current", OLD]);
@@ -714,7 +753,7 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     let go = deploy({ curl: "printf 503" });
     let r = go();
     expect(r.status).toBe(REPORTED);
-    expect(calls("curl")).toHaveLength(30);
+    expect(calls("curl").filter((c) => c.includes("healthz"))).toHaveLength(30);
     expect(log("alert")).toContain("could not be brought back on an earlier release, so the\nsite may be down");
     expect(current()).toBe(join(dir, "releases", SHA));
     rmSync(dir, { recursive: true, force: true });
@@ -909,6 +948,10 @@ describe("twc-natasa-deploy", { timeout: 30_000 }, () => {
     const unit = readFileSync(join(SCRIPTS, "twc-natasa-deploy.service"), "utf8");
     expect(unit).toMatch(/^\[Unit\][^[]*^OnFailure=twc-natasa-alert@%n\.service$/m);
     expect(unit).toMatch(/^\[Service\][^[]*^SuccessExitStatus=3$/m);
+    // Room for the lock wait and the whole gate, and under the heartbeat's hour of grace (README "Heartbeats").
+    const minutes = Number(/^TimeoutStartSec=(\d+)min$/m.exec(unit)?.[1]);
+    expect(minutes).toBeGreaterThanOrEqual(55);
+    expect(minutes).toBeLessThan(60);
     expect(readFileSync(join(SCRIPTS, "twc-natasa-deploy"), "utf8")).toContain("readonly REPORTED=3");
   });
 
