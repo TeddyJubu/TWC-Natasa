@@ -3,13 +3,14 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
-import { ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcSet } from "@/index";
+import { ConstellationLogo, ImageTrail, LOCKUP, cn, constellationLogoSources, constellationLogoSrcSet } from "@/index";
 import { viewerQuery } from "@/features/members/queries";
 import { previewOn } from "@/app/site-preview";
 import { showInRow } from "./show-in-row";
 import { CONSTELLATIONS } from "@/app/canvas/constellations";
 import { areaOf } from "@/app/canvas/find-areas";
 import { INSTAGRAM } from "@/app/social";
+import { panorama, panoramaSizes, panoramaSrcSet } from "@/app/responsive-images";
 import { ButtonAnchor, ButtonLink, Icon, Img, NavAnchor, NavLink, SkipLink } from "@/ui";
 import { JoinButton } from "./twc";
 
@@ -182,11 +183,12 @@ const FOOTER: SiteLink[] = [
   { label: "Contact", to: "/contact" },
 ];
 
-/** Site footer (owner's request, 2026-12-19: a new layout in the canvas's fonts): a giant "find your people." over four
- *  columns (the club with its email, the five constellations by their full names, the Collective's pages, the Instagram
- *  accounts, each with the logo and opening in a new tab), a bold head on a hairline over each list and one item to a
- *  line, then the small print across the foot. No legal links until the pages exist again
- *  (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns stack, the pages two to a row (twc.css).
+/** Site footer (owner's request, 2026-12-23: airy columns over an engraving): four quiet columns (the club with its mark,
+ *  "find your people.", its email and where it is; the five constellations by their full names; the Collective's pages;
+ *  the Instagram accounts, each with the logo and opening in a new tab), a small head in capitals over each list and one
+ *  item to a line, then the owner's Brooklyn panorama from edge to edge, decorative, and the small print under it. No
+ *  legal links until the pages exist again (docs/LEGAL-PAGES-REQUIRED.md). On a phone the columns stack, the pages two
+ *  to a row, and the picture is cut to its brownstones and bridge (twc.css).
  *  The same on every page (owner's request, 2026-11-30); on a `bare` one, which needs no
  *  PIN, its links load from the server while the PIN is on: a router Link would draw the unpublished site in the
  *  browser, past the PIN. Once SITE_PIN is unset they are router Links like any page's. */
@@ -195,12 +197,13 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
   const link = (to: SiteLink["to"], label: React.ReactNode) => (plain ? <a key={to} href={to}>{label}</a> : <Link key={to} to={to}>{label}</Link>);
   return (
     <footer className="twc-footer">
-      <p className="twc-footer__big">find your people.</p>
       <div className="twc-footer__cols">
         <div className="twc-footer__club">
-          <p className="twc-footer__wm">The Women’s <i>Collective</i></p>
+          <p className="twc-footer__wm"><ConstellationLogo alt="" sizes="30px" className="h-auto w-7.5" /><span>The Women’s <i>Collective</i></span></p>
+          <p className="twc-footer__line">find your people.</p>
           <p>A local-first network of women in business, one neighborhood at a time.</p>
-          <p><a href="mailto:info@thewomenscollective.club">info@thewomenscollective.club</a></p>
+          <p className="twc-footer__way"><a href="mailto:info@thewomenscollective.club"><Icon name="mail" />info@thewomenscollective.club</a></p>
+          <p className="twc-footer__way"><Icon name="map-pin" />Brooklyn, Queens and Manhattan</p>
         </div>
         <div className="twc-footer__cons">
           <p className="twc-footer__label">Constellations</p>
@@ -222,6 +225,7 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
           </nav>
         </div>
       </div>
+      <Img src={panorama} srcSet={panoramaSrcSet} sizes={panoramaSizes} width={2000} height={460} alt="" loading="lazy" decoding="async" className="twc-footer__view" />
       <div className="twc-footer__foot">
         <p className="twc-footer__label">Small print</p>
         {/* Owner's request, 2026-11-27 */}
