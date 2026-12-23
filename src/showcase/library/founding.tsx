@@ -1,4 +1,3 @@
-import { ProfileCard } from "@/app/canvas/ProfileCards";
 import { FoundingName, FoundingSaid, FoundingSign } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
@@ -17,10 +16,6 @@ const entry: Entry = {
           <State name="narrow, wraps after the first word"><p className="m-0 w-28 font-serif text-2xl"><FoundingName name="Maria Gabriela Example" founding /></p></State>
         </Stage>
       ))}
-      <Stage title="Home and band cards" on="public">
-        <State name="founding"><div className="twc-pf"><ProfileCard m={{ name: "Ada Example", hood: "Astoria", constellation: "WQ", photo: "", role: "Ceramic artist", business: "Soft Earth Studio", line: "Mugs, bowls and a Saturday studio.", founding: true }} no={1} H="h3" signedOut={false} /></div></State>
-        <State name="not founding"><div className="twc-pf"><ProfileCard m={{ name: "Bea Example", hood: "Astoria", constellation: "WQ", photo: "", role: "Baker", line: "Bread, early.", founding: false }} no={2} H="h3" signedOut={false} /></div></State>
-      </Stage>
       <Stage title="The sign alone" on="public"><State name="as drawn"><span className="text-[28px]"><FoundingSign /></span></State></Stage>
     </>
   ),
