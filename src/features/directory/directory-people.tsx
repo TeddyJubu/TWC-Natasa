@@ -15,6 +15,7 @@ import { ButtonLink, DialogClose, DialogShell, Img, ShowMore, TextAnchor, TextBu
 import { conName } from "./constellations";
 import type { LexiconCard as Card } from "./lexicon-shape";
 import { SAY_HI_HREF } from "./lexicon-text";
+import { SAMPLE } from "./sample";
 
 /** What a person's card shows: the part of her Lexicon card it draws. */
 export type Person = Pick<Card, "name" | "role" | "business" | "neighborhood"> & Partial<Pick<Card, "image" | "line" | "constellation" | "tier" | "founder" | "featured">>;
@@ -72,14 +73,15 @@ export function MoreMembersCard() {
 /** How many more cards each press brings: whole rows of three and of two. */
 const STEP = 12;
 
-/** The grid, the first twelve and then twelve more a press. Keyed by the page on what is filtered, so a new answer starts over. */
-export function People({ people, closing, onOpen }: { people: readonly Card[]; /** End with "More members joining". */ closing: boolean; onOpen: (key: string) => void }) {
-  const [limit, setLimit] = React.useState(STEP);
+/** The grid: the first twelve and then twelve more a press, or as a `sample` the first six and then everyone. Keyed by the page on what is filtered, so a new answer starts over. */
+export function People({ people, sample = false, closing, onOpen }: { people: readonly Card[]; sample?: boolean; /** End with "More members joining". */ closing: boolean; onOpen: (key: string) => void }) {
+  const first = sample ? SAMPLE : STEP;
+  const [limit, setLimit] = React.useState(first);
   const list = React.useRef<HTMLUListElement>(null);
   const shown = people.slice(0, limit), left = people.length - shown.length;
   // The button moves down (or goes), so the focus lands on the first card it brought.
   const more = () => {
-    flushSync(() => setLimit(limit + STEP));
+    flushSync(() => setLimit(sample ? people.length : limit + STEP));
     list.current?.children[limit]?.querySelector("button")?.focus();
   };
   return (
@@ -95,8 +97,8 @@ export function People({ people, closing, onOpen }: { people: readonly Card[]; /
         ))}
         {closing && left === 0 && <li><MoreMembersCard /></li>}
       </ul>
-      <p role="status" className="sr-only">{limit > STEP && `Showing ${shown.length} of ${people.length} members`}</p>
-      {left > 0 && <ShowMore className="dir-more" onClick={more}>See more members</ShowMore>}
+      <p role="status" className="sr-only">{limit > first && `Showing ${shown.length} of ${people.length} members`}</p>
+      {left > 0 && <ShowMore className="dir-more" onClick={more}>{sample ? "View all members" : "See more members"}</ShowMore>}
     </>
   );
 }

@@ -1,6 +1,6 @@
 // The signed-in directory (DESIGN.md "Member directory"): the canvas's `directory()` as the Claude version draws it
 // (owner's request, 2026-12-18) — its page head, the search, the constellation and neighborhood selects and the industry
-// pills, the people grid (Business members first, as the server sends them) beside the constellation map. View profile, a
+// pills, the people grid (six at random and View all members; searched or filtered, the server's order, Business first) beside the constellation map. View profile, a
 // portrait or a map star opens her profile in the page's one dialog. Members and admins read the real directory
 // (`lexiconDirectoryQuery`); anyone else signed in sees only a notice (owner's decision, 2026-12-01: members only, behind
 // the preview's PIN too). On the Member plan the server sends her own constellation's members only (owner's answer,
@@ -17,6 +17,7 @@ import { DirectoryMap } from "@/features/directory/DirectoryMap";
 import { People, ProfileDialog } from "@/features/directory/directory-people";
 import { industriesOf } from "@/features/directory/industries";
 import { badgesOf } from "@/features/directory/lexicon-text";
+import { drawSample } from "@/features/directory/sample";
 import { memberBadgesQuery } from "@/features/badges/queries";
 import type { LexiconCard as Card } from "@/features/directory/lexicon-shape";
 import { lexiconDirectoryQuery } from "@/features/lexicon/queries";
@@ -53,6 +54,11 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
   const hoods = [...new Set(inCon.map((p) => p.neighborhood).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const shown = inCon.filter((p) => (!hood || p.neighborhood === hood) && (industry === "All" || p.industry === industry)
     && matchesSearch(query, [p.name, p.role, p.business, p.specialty, p.industry, p.line, p.neighborhood, p.constellation && conName(p.constellation), p.currently, p.back.lookingFor, p.back.promotion, ...p.back.answers.map((a) => a.text)]));
+  // Six at random until she searches or filters, then the rest in the server's order. Drawn once a visit, so a refetch moves nothing.
+  const [drawn, setDrawn] = React.useState<readonly string[] | null>(null);
+  if (!drawn && all.length > 0) setDrawn(drawSample(all));
+  const sample = con === "all" && !hood && industry === "All" && !query.trim();
+  const people = sample && drawn ? [...drawn.flatMap((key) => all.find((p) => p.key === key) ?? []), ...all.filter((p) => !drawn.includes(p.key))] : shown;
   const open = all.find((p) => p.key === openKey) ?? null;
   const chooseCon = (next: ConId | "all") => { setCon(next); setHood(""); };
   const everyone = () => { chooseCon("all"); setIndustry("All"); setQuery(""); };
@@ -123,7 +129,7 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
                       {all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, specialty, industry or neighborhood."}
                     </Empty>
                   ) : (
-                    <People key={[con, hood, industry, query.trim()].join("|")} people={shown} closing={!query.trim()} onOpen={setOpenKey} />
+                    <People key={[con, hood, industry, query.trim()].join("|")} people={people} sample={sample} closing={!query.trim()} onOpen={setOpenKey} />
                   )}
                 </div>
                 <DirectoryMap
