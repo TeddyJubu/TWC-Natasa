@@ -21,18 +21,18 @@ const blank = (id: PromptId): AnswerValue => {
 
 /**
  * One prompt's field. Without `onPick` (the panel beside her star) it offers no "Show on my card", and with `star={false}`
- * its label has no ★. `form` joins its fields to the Lexicon's form, so Enter saves.
+ * its label has no ★. `soft` draws the lighter boxes of the cards. `form` joins its fields to the Lexicon's form, so Enter saves.
  */
-export function PromptField({ id, value, onChange, picked = false, canPick = false, onPick, idPrefix = "lexicon", star = true, form }: {
+export function PromptField({ id, value, onChange, picked = false, canPick = false, onPick, idPrefix = "lexicon", star = true, soft, form }: {
   id: PromptId; value: AnswerValue | undefined; onChange: (v: AnswerValue | undefined) => void;
-  picked?: boolean; canPick?: boolean; onPick?: () => void; idPrefix?: string; star?: boolean; form?: string;
+  picked?: boolean; canPick?: boolean; onPick?: () => void; idPrefix?: string; star?: boolean; soft?: boolean; form?: string;
 }) {
   const fid = (key: string) => `${idPrefix}-${key}`;
   const p = PROMPTS[id];
   const v = value ?? blank(id);
   const label = `${star && p.required ? "★ " : ""}${p.label}`;
   const input = (key: string, text: string, set: (s: string) => void, opts: { max?: number; placeholder?: string; label?: string; type?: string } = {}) => {
-    const field = { form, id: fid(key), value: text, maxLength: opts.max ?? LIMITS.short, placeholder: opts.placeholder, "aria-label": opts.label };
+    const field = { form, soft, id: fid(key), value: text, maxLength: opts.max ?? LIMITS.short, placeholder: opts.placeholder, "aria-label": opts.label };
     // Words wrap onto the next line instead of being cut; a link and a date stay one line.
     return opts.type
       ? <Input {...field} type={opts.type} onChange={(e) => set(e.currentTarget.value)} />
@@ -69,7 +69,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
     case "line": body = input(id, v.text, (s) => onChange({ ...v, text: s }), { max: LIMITS.line }); break;
     case "story":
       body = <>
-        <Textarea id={fid(id)} value={v.text} maxLength={LIMITS.story} rows={4} aria-describedby={fid(`${id}-count`)} onChange={(e) => onChange({ ...v, text: e.currentTarget.value })} />
+        <Textarea soft={soft} id={fid(id)} value={v.text} maxLength={LIMITS.story} rows={4} aria-describedby={fid(`${id}-count`)} onChange={(e) => onChange({ ...v, text: e.currentTarget.value })} />
         <Counter id={fid(`${id}-count`)} count={v.text.length} max={LIMITS.story} className="justify-self-end" />
       </>;
       break;
