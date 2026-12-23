@@ -2,7 +2,9 @@
 # Deploys GitHub main as a release: runs every 5 min (twc-natasa-deploy.timer).
 # The checkout /opt/twc-natasa is fetched and fast-forwarded; the commit is cloned into its own folder,
 # /opt/twc-natasa-releases/<sha>, and the gate runs there as the build user (twc-build, which can read neither app.env
-# nor the data): frozen install -> typecheck -> lint -> tests -> build. Then the folder is root's again.
+# nor the data): frozen install -> typecheck -> lint -> tests -> build. Then the folder is root's again. A commit GitHub
+# holds a passing `twc-check` status for has been through typecheck, lint and the tests already (twc-ship): those three
+# are skipped, and only then; no status, or no answer from GitHub, means the whole gate.
 # A failing gate leaves the running site alone. Install and build get a second try after a pause (a registry hiccup or a killed worker
 # is not the commit's fault). Then: a database snapshot, the new release's migrations rehearsed on a copy of it, the
 # serving release's recent assets copied in (an open tab still loads its chunks), the `current` link switched, one
@@ -25,6 +27,8 @@ readonly GOOD="$STATE_DIR/good-releases"
 readonly DB=${TWC_DB:-/var/lib/twc-natasa/data/twc.db} BACKUPS=${TWC_BACKUPS:-/var/backups/twc-natasa}
 readonly RELEASES=${TWC_RELEASES:-/opt/twc-natasa-releases}
 readonly APP=${TWC_APP_URL:-http://172.18.0.1:8788}
+# Where a commit's statuses are read, without a token: the repository is public.
+readonly CHECKS=${TWC_CHECKS:-https://api.github.com/repos/TeddyJubu/TWC-Natasa/commits}
 readonly LOCK_DIR=${TWC_LOCK_DIR:-/run/lock} ALERT=${TWC_ALERT:-/usr/local/sbin/twc-natasa-alert}
 readonly HEARTBEAT=${TWC_HEARTBEAT:-/usr/local/sbin/twc-natasa-heartbeat}
 readonly RETRY_PAUSE=${TWC_RETRY_PAUSE:-30}
@@ -155,6 +159,14 @@ twice() {
   step="$what (tried twice)"
   "$@" || return 1
   step=
+}
+# Whether GitHub holds a passing twc-check for this very commit. Anything else (none, a failed one, an answer about
+# another commit or that can't be read, no answer) is a no, which runs the whole gate.
+checked() {
+  local state
+  state="$(curl --max-time 10 -sf "$CHECKS/$remote_sha/status" 2>/dev/null \
+    | jq -r --arg sha "$remote_sha" 'select(.sha == $sha) | [.statuses[] | select(.context == "twc-check") | .state] | first // empty' 2>/dev/null || true)"
+  [[ $state == success ]]
 }
 # The app's reader is www-data: it reads everything, writes nothing here. Two commands, so either failing stops it.
 # The second argument names another group, for the checkout's eve/ (below).
@@ -377,9 +389,14 @@ git -C "$release" checkout -q --detach "$remote_sha"
 chown -R "$BUILD_USER:$BUILD_USER" "$release"
 cd "$release"
 twice as_builder bun install --frozen-lockfile --backend=copyfile
-step="bun run typecheck"; as_builder bun run typecheck
-step="bun run lint"; as_builder bun run lint
-step="bun run test"; as_builder bun run test
+if checked; then
+  echo "twc-check passed on $remote_sha: typecheck, lint and tests skipped"
+else
+  echo "no passing twc-check on $remote_sha: running the whole gate"
+  step="bun run typecheck"; as_builder bun run typecheck
+  step="bun run lint"; as_builder bun run lint
+  step="bun run test"; as_builder bun run test
+fi
 step=
 twice as_builder bun run build
 cd "$REPO"

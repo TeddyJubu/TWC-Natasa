@@ -122,7 +122,9 @@ const save = () => saveBar().getByRole("button", { name: /save changes/i }) as H
 const noSave = () => saveBar().queryByRole("button", { name: /save changes/i }) === null;
 /** The save bar's own words (other parts of the page have theirs: a loading line, a field's counter, "Password changed"). */
 const status = () => saveBar().getByRole("status").textContent;
-const editDirectoryCard = () => fireEvent.click(button("Edit directory card"));
+/** Her directory card's part of the page; its button and fields are read inside it, for the save bar's reason. */
+const directoryCard = () => within(document.getElementById("directory-card")!);
+const editDirectoryCard = () => fireEvent.click(directoryCard().getByRole("button", { name: "Edit directory card" }));
 
 describe("/account", () => {
   describe("business logo", () => {
@@ -329,9 +331,9 @@ describe("/account", () => {
     it("an answer given beside her star is the one the cards keep, over an older edit still waiting there", async () => {
       renderAccount({ role_title: "" });
       editDirectoryCard();
-      const role = screen.getByLabelText<HTMLInputElement>(/^role/i); // found once: the wait below would search the whole page at every redraw
+      const role = directoryCard().getByLabelText<HTMLInputElement>(/^role/i); // found once: the wait below would search the whole page at every redraw
       fireEvent.change(role, { target: { value: "An old thought" } });
-      fireEvent.change(screen.getByLabelText(/^specialty/i), { target: { value: "Bread" } });
+      fireEvent.change(directoryCard().getByLabelText(/^specialty/i), { target: { value: "Bread" } });
       const star = within((await screen.findByText("Skip for now", { selector: "button" })).closest("section")!);
       fireEvent.click(star.getByRole("button", { name: "Skip for now" })); // her headshot
       fireEvent.change(star.getByLabelText(/^your profession/i), { target: { value: "Baker" } });
@@ -806,7 +808,7 @@ describe("/account", () => {
       await act(() => new Promise((r) => setTimeout(r, 20))); // let the upload take its never-settling result
       expect(noSave()).toBe(true);
       editDirectoryCard();
-      const name = screen.getByLabelText(/^full name/i);
+      const name = directoryCard().getByLabelText(/^full name/i);
       fireEvent.change(name, { target: { value: "Rosa M. Diaz" } });
       fireEvent.change(name, { target: { value: "Rosa Diaz" } });
       expect(noSave()).toBe(true);

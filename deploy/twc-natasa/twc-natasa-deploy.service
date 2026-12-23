@@ -16,8 +16,9 @@ StateDirectory=twc-natasa-deploy
 CacheDirectory=twc-natasa-deploy
 ExecStart=/usr/local/sbin/twc-natasa-deploy
 SuccessExitStatus=3
-# Up to 15 min waiting for the heavy-job lock, then the gate (install, typecheck, lint, tests, build) and the health check.
-TimeoutStartSec=40min
+# Up to 15 min waiting for the heavy-job lock, then the whole gate (install, typecheck, lint, tests, build: 31-40 min in
+# December 2026, when the commit has no twc-check) and the health check. Under the deploy heartbeat's hour of grace.
+TimeoutStartSec=55min
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
