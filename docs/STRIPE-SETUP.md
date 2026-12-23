@@ -186,7 +186,7 @@ so it is the owner's to decide with it.
 3. **Settings → Billing → Email notifications and customer management:** **Send emails about upcoming renewals** off.
    Leave the email **before a free trial ends** on: the site reminds only the founding members before their free 2027
    ends, and card networks require a reminder before every free trial turns into a charge, which includes everyone
-   whose card is saved before 1 January 2027.
+   on a founding free year.
 4. **Settings → Business → Customer emails:** **Successful payments** on and **Refunds** on. These are the receipts.
    (Whether Stripe or the site sends receipts is open decision 7; until you decide, it is Stripe.)
 5. **Settings → Business → Public details and Branding:** the name, logo and colours members see on Checkout, the
@@ -288,7 +288,7 @@ before `PAYMENTS_ENABLED=true` goes on the live site. Each one either passes or 
 5. **The prices are there.** The contract check passes in full: every lookup key has one active price at the right
    amount with its `plan` metadata.
 6. **A real run.** In the sandbox: apply with test card `4242 4242 4242 4242`, approve her in the admin, and check that
-   her subscription in Stripe has its trial ending on 1 January 2027 (1 January 2028 for a founding member). Then a
+   her subscription in Stripe has active and paid at once (trialing to 1 January 2028 for a founding member). Then a
    3-D Secure card, `4000 0027 6000 3184`, for the off-session path: once its invoice is due (end the trial a minute
    ahead, as [the sandbox run's check 4](STRIPE-SANDBOX-RUN.md#4-the-checks) says; a test clock can't be used, because the site makes its
    customers without one, and Stripe holds the invoice as a draft for up to an hour unless it is finalized), the site sends the email with Stripe's hosted page,

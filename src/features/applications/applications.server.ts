@@ -114,7 +114,7 @@ export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: st
     "3. You can create your login now, with this email address:",
     signupUrl(), "",
     // Membership payments (slice B3): step 5's link, for a card not saved yet. Nothing is charged until she is approved.
-    ...(pay ? ["Finish your payment details: save your card for your plan. Nothing is charged until you're approved, and never before 1 January 2027.", `${appUrl()}${pay}`, ""] : []),
+    ...(pay ? ["Finish your payment details: save your card for your plan. Your first payment is taken when you're approved.", `${appUrl()}${pay}`, ""] : []),
     // What she would actually pay, where it differs from the list price (the founding free year).
     ...(pay && offers.length ? ["What you'll pay:", ...offers, ""] : []),
     confirmFooter("membership application"),

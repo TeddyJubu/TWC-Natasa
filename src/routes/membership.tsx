@@ -9,12 +9,12 @@ import { Donate } from "@/features/donate/Donate";
 import { profileQuery, viewerQuery, type Viewer } from "@/features/members/queries";
 import { inMemberFrame, loadMemberFrame, memberFrame, readyMemberFrame, sessionQuery } from "@/features/membership/member-page";
 import { REFUND_DAYS } from "@/features/billing/plans";
-import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
+import { PRICE, usd } from "@/features/membership/plans";
 import { EVENTS, INCLUDES, PAYMENT } from "@/features/membership/tiers-spec";
 import { Disclosure, FactsTable } from "@/ui";
 
 const TITLE = "Membership — The Women’s Collective";
-const DESCRIPTION = `Guest is free. Member is ${usd(PRICE.member.year)} a year for your own constellation, Business ${usd(PRICE.business.year)} a year for every constellation. Paid membership starts ${PAID_FROM}.`;
+const DESCRIPTION = `Guest is free. Member is ${usd(PRICE.member.year)} a year for your own constellation, Business ${usd(PRICE.business.year)} a year for every constellation.`;
 
 export const Route = createFileRoute("/membership")({
   head: () => ({
@@ -63,7 +63,7 @@ function useFoldInAddress() {
 function FoundingMembers() {
   return (
     <section className="twc-sec twc-sec--tight twc-founding">
-      <p className="twc-lede">One price in every constellation, billed yearly. Paid membership starts {PAID_FROM}; nothing is charged before then. Full refund within {REFUND_DAYS} days if you haven’t attended an included event.</p>
+      <p className="twc-lede">One price in every constellation, billed yearly. Your first payment is taken when you’re approved. Full refund within {REFUND_DAYS} days if you haven’t attended an included event.</p>
       <h2 id="founding-title" className="twc-h3">Founding <i>members</i></h2>
       <p className="twc-lede">The North Brooklyn Founding 50 and the first 12 Western Queens members are our Founding Members: a thank-you to the women who helped get the Collective started. They receive:</p>
       <ul>

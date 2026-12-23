@@ -133,7 +133,7 @@ describe("the amounts", () => {
 describe("before donations open", () => {
   it("says when, and offers nothing to press, ahead of the first charge's day", () => {
     renderWithQueries(<Donate who={member} userId={ME} />, open("soon"));
-    expect(section().textContent).toContain("Donations open on 1 January 2027, when card payments go live.");
+    expect(section().textContent).toContain("Donations open on 1 January 2027.");
     expect(within(section()).queryByRole("button")).toBeNull();
     expect(within(section()).queryAllByRole("radio")).toEqual([]);
     expect(fake.calls).toEqual([]);

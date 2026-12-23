@@ -31,8 +31,8 @@ function standing(b: BillingView): string {
     case "incomplete": return "Your first payment isn’t finished. Use the link we emailed you, or update your card below.";
     case "starting": return "Your membership payment is being set up.";
     case "paused": return "Your membership payments are paused.";
-    case "none": return b.cardSaved ? "Your card is saved. Nothing is charged until you’re approved, and never before 1 January 2027."
-      : b.payLink ? "Your plan is waiting on your payment details." : "You have no membership payment.";
+    case "none": return b.cardSaved ? "Your card is saved. Your first payment is taken when you’re approved."
+      : b.payLink ? "Your plan is waiting on your payment details." : b.choices.length ? "Choose a plan to start your membership." : "You have no membership payment.";
   }
 }
 
@@ -44,8 +44,8 @@ function BillingPage() {
   const act = useBillingAction();
   const name = own?.profile.full_name || user.name || user.email;
   const b = billing.data;
-  const busy = act.cancel.isPending || act.keep.isPending || act.upgrade.isPending || act.portal.isPending;
-  const failed = [act.cancel, act.keep, act.upgrade, act.portal].find((m) => m.isError)?.error;
+  const busy = act.cancel.isPending || act.keep.isPending || act.upgrade.isPending || act.portal.isPending || act.choose.isPending;
+  const failed = [act.cancel, act.keep, act.upgrade, act.portal, act.choose].find((m) => m.isError)?.error;
 
   const cancel = async () => {
     if (!b?.cancelFrom) return;
@@ -88,6 +88,10 @@ function BillingPage() {
                     {/* The one pressed turns until its answer is in; the others wait. */}
                     <div className="flex flex-wrap gap-3">
                       {b.payLink && <ButtonAnchor href={b.payLink}>Finish your payment details</ButtonAnchor>}
+                      {b.choices.map(({ plan, price }) => (
+                        <Button key={plan} variant={b.payLink ? "outline" : undefined} disabled={busy && !(act.choose.isPending && act.choose.variables === plan)}
+                          busy={act.choose.isPending && act.choose.variables === plan} onClick={() => act.choose.mutate(plan)}>Choose {TIER[plan]}, {price}</Button>
+                      ))}
                       {b.upgrade && <Button disabled={busy && !act.upgrade.isPending} busy={act.upgrade.isPending} onClick={() => void upgrade()}>Move to Business, {b.upgrade.price}</Button>}
                       {b.portal && <Button variant="outline" disabled={busy && !act.portal.isPending} busy={act.portal.isPending} busyLabel="Opening Stripe…" onClick={() => act.portal.mutate()}>Card and invoices</Button>}
                       {b.endsAt && <Button variant="outline" disabled={busy && !act.keep.isPending} busy={act.keep.isPending} onClick={() => act.keep.mutate()}>Keep my membership</Button>}

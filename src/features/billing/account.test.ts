@@ -14,7 +14,7 @@ import { runBillingJobs } from "./jobs.server";
 import { payToken, readPayToken } from "./pay-link.server";
 import { FOUNDING_TRIAL_END, PAID_FROM, PLANS } from "./plans";
 import { PRICE } from "@/features/membership/plans";
-import { billingPortal, billingView, cancelMembership, keepMembership, upgradeToBusiness } from "./account.server";
+import { billingPortal, billingView, cancelMembership, choosePlan, keepMembership, upgradeToBusiness } from "./account.server";
 import { forgetClubPortal } from "@/server/stripe.server";
 import { payQuote, startSetup } from "./setup.server";
 import { startIfOwed } from "./start.server";
@@ -125,6 +125,54 @@ describe("her billing page", () => {
     await member("year");
     run("update subscriptions set price_cents = 20000");
     expect(view().price).toBe("$200 a year");
+  });
+});
+
+describe("choosing a plan (a member let in before plans existed)", () => {
+  beforeEach(() => {
+    vi.setSystemTime(PAID_FROM + 60_000);
+    run("update applications set answers = json_remove(answers, '$.plan'), status = 'approved' where id = ?", application);
+    run("update profiles set status = 'approved', tier = 'member', tier_source = 'admin' where id = ?", ROSA);
+  });
+  const pay = async (plan: string) => {
+    const { url } = choosePlan(as(ROSA), { plan }, env);
+    const { url: checkout } = await startSetup(db, { t: decodeURIComponent(url.split("t=")[1]), period: "year" }, env, Date.now());
+    fake.complete(checkout.split("/").pop()!, {});
+    await deliver();
+    await settle();
+  };
+
+  it("offers both plans, and Business is charged at once and gives her Business", async () => {
+    expect(view()).toMatchObject({ payLink: null, choices: [{ plan: "member", price: M }, { plan: "business", price: B }] });
+    await pay("business");
+    expect(stripeSubs()).toHaveLength(1);
+    expect(sub()).toMatchObject({ status: "active", trial_end: null });
+    expect(tier()).toEqual({ tier: "business", tier_source: "payment" });
+    expect(view()).toMatchObject({ status: "active", tier: "business", choices: [] });
+    expect(() => choosePlan(as(ROSA), { plan: "member" }, env)).toThrow(/already set up/);
+  });
+
+  it("keeps a tier an admin chose, unless she pays for more", async () => {
+    run("insert into audit_log (at, actor_id, kind, subject_type, subject_id, detail) values (?, ?, 'member.tier', 'member', ?, ?)", AT, ADMIN, ROSA, JSON.stringify({ from_tier: "guest", tier: "member" }));
+    await pay("member");
+    expect(tier()).toEqual({ tier: "member", tier_source: "admin" });
+  });
+
+  it("offers the other plan while the chosen one has no card", () => {
+    choosePlan(as(ROSA), { plan: "member" }, env);
+    expect(view()).toMatchObject({ choices: [{ plan: "business", price: B }] });
+    expect(readPayToken(decodeURIComponent(view().payLink!.split("t=")[1]))).toMatchObject({ applicationId: application, plan: "member" });
+  });
+
+  it("refuses a visitor, an unknown plan, no application, a declined member and payments off", () => {
+    expect(() => choosePlan(as(null), { plan: "member" }, env)).toThrow(/sign in/i);
+    for (const bad of [{ plan: "guest" }, { plan: "x" }, null]) expect(() => choosePlan(as(ROSA), bad, env)).toThrow(/choose Member or Business/);
+    expect(() => choosePlan(as(ROSA), { plan: "member" }, { ...env, PAYMENTS_ENABLED: "" })).toThrow(/open yet/);
+    run("update profiles set status = 'declined' where id = ?", ROSA);
+    expect(() => choosePlan(as(ROSA), { plan: "member" }, env)).toThrow(/apply first/);
+    run("update profiles set status = 'approved' where id = ?", ROSA);
+    run("delete from applications");
+    expect(() => choosePlan(as(ROSA), { plan: "member" }, env)).toThrow(/apply first/);
   });
 });
 

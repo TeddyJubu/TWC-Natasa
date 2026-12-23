@@ -24,7 +24,7 @@ const memberSeed = (donation = "open"): Seed => [
   [["viewer"], viewer()],
   [["session"], ME],
   [["profile", "u1"], { profile: { full_name: "Rosa Diaz", status: "approved", catalogue_number: 27, tier: "member" }, hasApplication: true }],
-  [["billing", "u1"], { enabled: false, status: "none", upgrade: null, payLink: null, cardSaved: false, portal: false }],
+  [["billing", "u1"], { enabled: false, status: "none", upgrade: null, payLink: null, choices: [], cardSaved: false, portal: false }],
   [["donation", "u1"], { state: donation }],
   [["notifications", "bell"], { items: [], unread: 0 }],
 ];
@@ -98,7 +98,7 @@ describe("/membership donations as a member", () => {
 
   it("shows the 'soon' notice and no form before donations open, even for a member", () => {
     renderWithQueries(<Page />, memberSeed("soon"));
-    expect(section().textContent).toContain("Donations open on 1 January 2027, when card payments go live.");
+    expect(section().textContent).toContain("Donations open on 1 January 2027.");
     expect(within(section()).queryByRole("button")).toBeNull();
     expect(within(section()).queryAllByRole("radio")).toEqual([]);
     expect(fake.calls).toEqual([]);

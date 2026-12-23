@@ -74,7 +74,7 @@ describe("an approval's money", () => {
   it.each(APPROVALS)("%s names the subscription that starts, its price and its first charge, and her tier until then", async (operation, input) => {
     saveCard();
     const card = await cardFor(operation, input);
-    expect(row(card, "Subscription")).toEqual({ label: "Subscription", before: "None", after: "Member yearly starts: $85 a year, first charged January 1, 2027" });
+    expect(row(card, "Subscription")).toEqual({ label: "Subscription", before: "None", after: "Member yearly starts: $85 a year, first charged December 23, 2026" });
     expect(row(card, "Tier")).toEqual({ label: "Tier", before: "Member", after: "Guest, until her payment sets it" });
     expect(await confirm(card)).toMatchObject({ ok: true });
     expect(jobs()).toEqual([{ kind: "start_subscription", status: "queued" }]);
@@ -128,7 +128,7 @@ describe("an approval's money", () => {
     saveCard();
     automation("a1", "Welcome series");
     const card = await cardFor("review_application", { id: APP, status: "approved" });
-    expect(row(card, "Subscription")).toMatchObject({ after: "Member yearly starts once she has her account: $85 a year, first charged January 1, 2027" });
+    expect(row(card, "Subscription")).toMatchObject({ after: "Member yearly starts once she has her account: $85 a year, first charged December 23, 2026" });
     expect(row(card, "Automations that start once she has her account")).toMatchObject({ after: "“Welcome series”" });
     // An imported member's first sign-in starts no welcome.
     run("insert into legacy_members (legacy_id, email, full_name) values ('L1', 'pia.applies@x.test', 'Pia Old')");

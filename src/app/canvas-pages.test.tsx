@@ -223,23 +223,14 @@ describe("/membership", () => {
     expect(main().textContent).not.toMatch(/per month|Nonprofit|\$(25|220|250|295|450)\b/); // $45 is §2's guest workshop example
   });
 
-  it("says membership is free until 1 January 2027 in New York, then drops the line", () => {
-    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-01T04:59:59Z"));
-    try {
-      show(Membership);
-      expect(screen.getByText("Membership is free until 1 January 2027. Paid plans start that day.")).toBeTruthy();
-      cleanup();
-      now.mockReturnValue(Date.parse("2027-01-01T05:00:00Z"));
-      show(Membership);
-      expect(screen.queryByText(/Membership is free until/)).toBeNull();
-    } finally {
-      now.mockRestore();
-    }
+  it("no longer says membership is free until a date", () => {
+    show(Membership);
+    expect(screen.queryByText(/Membership is free until|1 January 2027; nothing/)).toBeNull();
   });
 
   it("is in the Claude export's order: the arches, the price line and founding members, Donate, the fuller facts folded, the letter, the Star dictionary", () => {
     show(Membership);
-    expect(main().textContent).toMatch(/One price in every constellation, billed yearly\. Paid membership starts 1 January 2027; nothing is charged before then\. Full refund within 14 days if you haven’t attended an included event\./);
+    expect(main().textContent).toMatch(/One price in every constellation, billed yearly\. Your first payment is taken when you’re approved\. Full refund within 14 days if you haven’t attended an included event\./);
     expect(within(main()).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Guest", "Member", "Business", "Founding members", "Donate and support the Collective",
       "What each tier includes", "Events: included or ticketed", "Payment rules", "How joining works", "The Collective letter", "Our star dictionary"]);
     // Folded, but in the page: find in page and a search engine read them.

@@ -69,7 +69,7 @@ function Give({ userId }: { userId: string }) {
 function NotOpen({ state }: { state: Exclude<DonationState, "open"> }) {
   return (
     <Notice icon="clock">
-      {state === "soon" ? `Donations open on ${DONATIONS_OPEN_ON}, when card payments go live.` : "Donations aren’t open just now. Please check back soon."}
+      {state === "soon" ? `Donations open on ${DONATIONS_OPEN_ON}.` : "Donations aren’t open just now. Please check back soon."}
     </Notice>
   );
 }
