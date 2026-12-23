@@ -175,7 +175,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
     const unsaved = JSON.stringify(filled(value) ? value : undefined) !== JSON.stringify(saved.answers[id]);
     return (
       <Row key={id} done={filled(saved.answers[id])} unsaved={unsaved} onCard={!adminOnly && draft.cardPrompts.includes(id)} onLeave={() => leaveRow(id)}>
-        <PromptField form={FORM} id={id} value={value} onChange={(v) => setAnswer(id, v)} {...pickable(id)} />
+        <PromptField soft form={FORM} id={id} value={value} onChange={(v) => setAnswer(id, v)} {...pickable(id)} />
         {helper && isHelpPrompt(id) && (
           <HelpMeWrite prompt={id} left={helper.left} current={value && "text" in value ? value.text : ""} onUse={(text) => setAnswer(id, { kind: PROMPTS[id].kind as "line" | "story", text })} />
         )}
@@ -230,7 +230,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
                     <div className="air-ask grid gap-1.5">
                       <label htmlFor={fid("currently")} className="air-lbl">Currently</label>
                       <LineField
-                        id={fid("currently")} form={FORM} value={draft.currently} maxLength={LIMITS.currently} placeholder="e.g. launching my spring collection"
+                        soft id={fid("currently")} form={FORM} value={draft.currently} maxLength={LIMITS.currently} placeholder="e.g. launching my spring collection"
                         onValue={(currently) => { setDone(false); setDraft((d) => ({ ...d, currently })); }}
                       />
                       <p className="text-xs text-app-muted">{adminOnly ? "One line" : "One line on your card"}, in your own words. Change it whenever you like.</p>

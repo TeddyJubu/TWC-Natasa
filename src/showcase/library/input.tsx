@@ -53,6 +53,12 @@ const entry: Entry = {
         <State name='type="number"' className={box}><Field label="Places" className="w-full"><Input type="number" min={1} defaultValue={24} /></Field></State>
         <State name='type="color"' className={box}><Field label="Colour" className="w-full"><Input type="color" defaultValue="#63d873" /></Field></State>
       </Stage>
+      <Stage title="Soft, for many fields in one card" on="app">
+        <State name="empty" className={box}><Input soft aria-label="Place" placeholder="City or place" /></State>
+        <State name="wrapped" className={box}><LineField soft aria-label="What you do" value="Small-batch tableware for restaurants and homes" onValue={() => {}} /></State>
+        <State name="textarea" className={box}><Textarea soft aria-label="How it started" placeholder="A few sentences" /></State>
+        <State name="invalid" className={box}><Input soft aria-label="Link" aria-invalid defaultValue="not a link" /></State>
+      </Stage>
       <Stage title="LineField" on="app">
         <State name="one line" className={box}><Line start="Baking for a wedding" /></State>
         <State name="wrapped" className={box}><Line start="Baking for a wedding in Red Hook, looking for a florist, and learning to make croissants" /></State>
