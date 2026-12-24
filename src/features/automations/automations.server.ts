@@ -14,6 +14,8 @@ import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { matchesSearch } from "@/features/admin/format";
 import { says } from "./story";
+import { conOf } from "@/features/directory/people";
+import { isArtKey } from "./art";
 import { automationEmail, enroll, eventTopicOf, MANUAL_SUBJECT, tagValues, topicOf, wakeAfterCommit } from "./engine.server";
 import { LIMITS, emptyGraph, isTriggerKind, parseGraph, problems, triggerOf, unknownTags, type Graph, type Problem, type TriggerKind } from "./graph";
 import type { Automation, AutomationOptions, AutomationRun, AutomationStatus, AutomationSummary, MemberChoice, RunsPage, RunStatus } from "./types";
@@ -362,7 +364,9 @@ export function sendTestEmail({ db, actor }: Ctx, input: unknown): { sent: true 
       .get(me.id) as { email: string; name: string } | undefined;
     if (!who) throw new AccessError("Please sign in.", 401);
     const mail = automationEmail({ subject, body }, tagValues(who.name));
-    if (!notify(db, { kind: "automation.email", to: who.email, userId: me.id, ...mail, topic: `automation-test:${me.id}` })) {
+    const hoodName = (db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined)?.neighborhood;
+    const hood = hoodName ? conOf(hoodName) : undefined;
+    if (!notify(db, { kind: "automation.email", to: who.email, userId: me.id, ...mail, ...(hood ? { hood } : {}), ...(isArtKey(input.art) ? { art: input.art } : {}), topic: `automation-test:${me.id}` })) {
       throw new AccessError("Your own Community email is off on Account → Notifications, so a test can’t reach you. Nothing was sent.", 409, "EMAIL_OFF");
     }
     logAudit(db, { actor: me.id, kind: "automation.test_sent", subject: { type: "member", id: me.id } });

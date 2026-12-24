@@ -63,7 +63,7 @@ describe("oldHostRedirect", () => {
 
   it("serves what a tab opened before the move still loads in place: its chunks, its images, the icons", () => {
     const env = { ...MOVED, APP_OLD_CALLS: "redirect" };
-    for (const path of ["/assets/index-abc123.js", "/assets/route-x.css", "/media/avatars/a/b.webp", "/media/covers/evt1?v=abc", "/favicon.ico", "/favicon.png", "/apple-touch-icon.png"]) {
+    for (const path of ["/assets/index-abc123.js", "/assets/route-x.css", "/media/avatars/a/b.webp", "/media/covers/evt1?v=abc", "/email/logo-white.png", "/favicon.ico", "/favicon.png", "/apple-touch-icon.png"]) {
       expect(at(`https://new.club.test${path}`, {}, env), path).toBeNull();
     }
     expect(at("https://new.club.test/assets", {}, env)!.status).toBe(301);

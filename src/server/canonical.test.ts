@@ -11,7 +11,7 @@ const routerPath = (href: string) => getNormalizedURL(new URL(href)).url.pathnam
 
 describe("isCanonical", () => {
   it.each([
-    "/", "/join", "/join/", "/f/salon-rsvp", "/f/salon-rsvp/thanks", "/assets/index-B1x_9.js", "/sitemap.xml", "/.well-known/security.txt",
+    "/", "/join", "/join/", "/f/salon-rsvp", "/f/salon-rsvp/thanks", "/assets/index-B1x_9.js", "/email/logo-white.png", "/sitemap.xml", "/.well-known/security.txt",
     "/API/Feed", "/api/feed/", "/api/calendar/abc123.ics", "/media/avatars/5f0c/portrait.webp", "/members/zo%C3%AB-12", "/members/zo%c3%ab-12",
     "/f/two%20words", "/_serverFn/open-applicantFn", "/api/auth/callback/google",
   ])("lets %s through", (path) => {

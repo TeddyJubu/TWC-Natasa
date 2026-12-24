@@ -31,7 +31,7 @@ export function saveForm(db: DB, def: FormDefinition): void {
   tx(db, () => {
     // A choice taken off a question keeps its label here, so answers that picked it still read as they did.
     const stored = db.prepare("select questions, removed_questions as removed from custom_forms where id = ?").get(def.id) as { questions: string; removed: string } | undefined;
-    // A question taken off is kept too (0092), with its choices, for the same reason; one whose key comes back is a question again.
+    // A question taken off is kept too (0093), with its choices, for the same reason; one whose key comes back is a question again.
     const was = new Map((stored ? [...JSON.parse(stored.removed) as Question[], ...JSON.parse(stored.questions) as Question[]] : []).map((q) => [q.key, q]));
     for (const q of questions) {
       const old = was.get(q.key);

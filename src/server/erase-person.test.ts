@@ -11,7 +11,7 @@ let starMonths = 0;
 let headshots = 0;
 /** Tables erasePerson empties of her: each is seeded with a row of hers below, and none is left after. */
 const ERASED = [
-  "user", "account", "session", "verification", "twoFactor", "user_roles", "profiles", "calendar_feeds",
+  "user", "account", "session", "verification", "user_roles", "profiles", "calendar_feeds",
   "applications", "admin_notes", "logged_actions", "logged_action_events", "legacy_members", "spotlight_answers",
   "event_rsvps", "event_waitlist", "guest_rsvp_links", "headshot_bookings", "member_links", "member_reviews",
   "feed_posts", "feed_loves", "feed_replies", "inbox_messages", "custom_form_responses", "outbox",
@@ -96,7 +96,6 @@ function seed(id: string, email: string, legacy: string): Marks {
   run(`insert into account (id, accountId, providerId, userId, createdAt, updatedAt) values (?, ?, 'credential', ?, ?, ?)`, `acc-${id}`, id, id, AT, AT);
   run(`insert into session (id, expiresAt, token, createdAt, updatedAt, userId) values (?, ?, ?, ?, ?, ?)`, `ses-${id}`, AT, `tok-${id}`, AT, AT, id);
   run(`insert into verification (id, identifier, value, expiresAt, createdAt, updatedAt) values (?, ?, ?, ?, ?, ?)`, `ver-${id}`, `reset-password:${id}`, id, AT, AT, AT);
-  run(`insert into twoFactor (id, secret, backupCodes, userId) values (?, 's', 'b', ?)`, `tf-${id}`, id);
   run(`insert or ignore into user_roles (user_id, role) values (?, 'member')`, id);
   run(`update profiles set status = 'approved' where id = ?`, id);
   run(`insert into calendar_feeds (user_id, token_hash) values (?, ?)`, id, hash(`feed-${id}`));
