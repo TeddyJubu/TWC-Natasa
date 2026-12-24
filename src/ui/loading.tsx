@@ -48,7 +48,7 @@ export function Skeleton({ shape = "row", count = 3, label = "Loading…", class
   );
 }
 
-type Read<T> = { data: T | undefined; isError: boolean; refetch: () => unknown };
+type Read<T> = { data: T | undefined; isError: boolean; error?: unknown; refetch: () => unknown };
 
 /**
  * What a read shows until its data is in: a quiet line (`rows`: that many skeleton rows, in `shape`), then "We couldn’t
@@ -62,7 +62,7 @@ export function QueryGate<T>({ query, what, problem, rows, shape, wait, children
   // A retry turns the read from failed to pending: remembered, so the button she pressed isn't swapped for "Loading…".
   const [failed, setFailed] = React.useState(false);
   if (failed !== query.isError && (query.isError || query.data !== undefined)) setFailed(query.isError);
-  const error = (latest: string) => <LoadError message={problem ?? `We couldn’t load ${latest}${what} right now.`} onRetry={() => query.refetch()} />;
+  const error = (latest: string) => <LoadError message={problem ?? `We couldn’t load ${latest}${what} right now.`} error={query.error} onRetry={() => query.refetch()} />;
   if (query.data === undefined) {
     if (failed || query.isError) return error("");
     if (wait !== undefined) return <>{false}{wait}</>; // in the data's own place below, so a piece drawn in both stays, with what she typed

@@ -98,14 +98,28 @@ function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false 
   // Change puts the field where its button was: focus follows, so a keyboard user keeps her place.
   const [focusField, setFocusField] = React.useState(false);
   React.useEffect(() => { if (focusField && editing) { field.current?.focus(); setFocusField(false); } }, [focusField, editing]);
-  React.useEffect(() => { setDraft(q.mine ?? ""); setEditing(q.mine === null); }, [q.week, q.mine]);
   const unsent = editing && draft.trim() !== (q.mine ?? "") ? draft.trim() : "";
+  // The wording she began writing to: a question reworded since is refused once, so she sees the new one before her words go under it.
+  const begun = React.useRef<string | undefined>(undefined);
+  // Next week's question took this one's place while she wrote: her words are shown back, never dropped or moved to it.
+  const [lost, setLost] = React.useState("");
+  const week = React.useRef(q.week);
+  React.useEffect(() => {
+    if (week.current !== q.week) setLost(unsent);
+    week.current = q.week;
+    begun.current = undefined;
+    setDraft(q.mine ?? "");
+    setEditing(q.mine === null);
+  }, [q.week, q.mine]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { onUnsent(unsent); }, [unsent, onUnsent]);
   // The form gives way to her answer, and back: focus goes to what took its place (MEM-1).
   const land = useFocusLanding();
   const box = React.useRef<HTMLDivElement>(null);
   const stay = () => land(() => box.current?.querySelector<HTMLElement>("textarea, button") ?? box.current);
-  const send = (value: string | null) => { if (answer.isPending) return; stay(); answer.reset(); answer.mutate({ week: q.week, answer: value, revision: q.revision }); };
+  const send = (value: string | null) => { if (answer.isPending) return; stay(); answer.reset(); setLost("");
+    const revision = (value !== null && unsent && begun.current) || q.revision;
+    answer.mutate({ week: q.week, answer: value, revision }, { onError: () => { begun.current = undefined; } });
+  };
   const tab = tabLabel(q.tab);
 
   return (
@@ -119,7 +133,7 @@ function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false 
       ) : editing ? (
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim() && !answer.isPending) send(draft); }}>
           <LineField ref={field} id={fieldId} aria-label="Your answer" className="min-w-0 flex-1" value={draft} maxLength={WEEKLY_LIMITS.answer}
-            onValue={setDraft} placeholder="A short answer" autoComplete="off" />
+            onValue={(v) => { if (!unsent) begun.current = q.revision; setDraft(v); }} placeholder="A short answer" autoComplete="off" />
           <Button type="submit" size="compact" disabled={!draft.trim()} busy={answer.isPending} busyLabel="Saving…">Answer</Button>
           {q.mine !== null && <Button variant="outline" size="compact" onClick={() => { stay(); setDraft(q.mine ?? ""); setEditing(false); }} disabled={answer.isPending}>Cancel</Button>}
         </form>
@@ -137,6 +151,7 @@ function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false 
           {" "}(<TextLink to="/account" hash="lexicon">change who</TextLink>).
         </> : !adminOnly && "Only you see it: others do once your card is listed in the directory."}
       </p>}
+      {lost && <FormAlert className="wrap-anywhere">This is a new week’s question, so the answer you were writing wasn’t saved. You wrote: “{lost}”</FormAlert>}
       {answer.isError && <FormAlert>{errorMessage(answer.error)}</FormAlert>}
     </div>
   );

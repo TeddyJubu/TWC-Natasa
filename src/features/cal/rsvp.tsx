@@ -401,16 +401,19 @@ function EarlierAnswer({ event, children }: { event: CalEvent; children?: React.
   // A ticket she paid for stays hers when online sales are switched off.
   if (!children && mine.data?.ticket) return <MemberTicket event={event} />;
   const status = mine.data?.status;
+  const refund = mine.data?.refund;
   const coming = status === "GOING" || status === "MAYBE";
   return (
     <div ref={box} tabIndex={-1} className="flex flex-col gap-4 outline-none empty:hidden">
       {/* Can't go is also what a refund leaves in Cal, so it is hers only when she just said it. */}
-      {status && <RsvpOutcome>{coming ? CONFIRMED[status] : out.isSuccess ? "You said you can’t go." : "You’re not on the list for this event."}</RsvpOutcome>}
+      {status && <RsvpOutcome>{coming ? refund ? "Your refund" : CONFIRMED[status] : out.isSuccess ? "You said you can’t go." : "You’re not on the list for this event."}</RsvpOutcome>}
       {coming && (
         <>
-          <p className="text-sm">You’re on the list without a ticket, and your answer stands.</p>
-          <Button variant="outline" className="w-fit" busy={out.isPending} busyLabel="Saving…" onClick={() => out.mutate()}>I can’t go</Button>
-          <AddToCalendar entry={calendarEntry(event)} />
+          <p className="text-sm">{refund === "under_way" ? "Your ticket is being refunded. Once the refund has gone through you’re off the list, and we’ll email you."
+            : refund === "failed" ? "We’re refunding your ticket, but the refund didn’t go through and we’re looking into it. Questions? Write to info@thewomenscollective.club."
+            : "You’re on the list without a ticket, and your answer stands."}</p>
+          {!refund && <Button variant="outline" className="w-fit" busy={out.isPending} busyLabel="Saving…" onClick={() => out.mutate()}>I can’t go</Button>}
+          {!refund && <AddToCalendar entry={calendarEntry(event)} />}
         </>
       )}
       {out.isError && <Notice tone="danger">{errorMessage(out.error)}</Notice>}

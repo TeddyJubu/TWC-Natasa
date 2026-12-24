@@ -466,7 +466,7 @@ function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingS
       <p id={standingId} tabIndex={-1} className="outline-none">
         Subscription: <b>{sub ? `${planLabel(sub.plan)}, ${SUB_STATUS[sub.status] ?? sub.status}` : "none live"}</b>
         {sub?.paidAt != null && sub.paidCents != null && ` · paid ${dollars(sub.paidCents)} on ${onDay(sub.paidAt)}`}
-        {sub?.cancelAt != null ? ` · ends ${onDay(sub.cancelAt)}` : sub?.periodEnd != null && ` · renews ${onDay(sub.periodEnd)}`}
+        {sub?.cancelAt != null ? ` · ends ${onDay(sub.cancelAt)}` : sub?.periodEnd != null && sub.status !== "incomplete" && ` · renews ${onDay(sub.periodEnd)}`}
       </p>
       {s.ended && <p className={meta}>Her {dollars(s.ended.cents)}, paid on {onDay(s.ended.paidAt)}, wasn’t refunded here. If she should have it back, refund it in Stripe’s dashboard; the 14 days end {onDay(s.ended.until)}.</p>}
       {sub?.refundPending && <p className={meta}>A refund is under way; her subscription ends once it has gone through.</p>}

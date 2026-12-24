@@ -102,6 +102,8 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
   const applied = appliedPlan(db, me.id);
   const setup = !sub && p.status !== "declined" && applied ? usableSetup(db, me.id) : undefined;
   const card = !!setup;
+  const offer = setup && isPlanKey(setup.plan) ? planOffer(p, setup.plan, now) : null;
+  const free = offer && "freeUntil" in offer ? offer.freeUntil : undefined;
   const why = whyNot(db, me.id, p.status, !!sub, setup, now);
   let payLink: string | null = null;
   // A card that can't be charged as it is (new terms, a start that gave up) is saved again there.
@@ -127,6 +129,7 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
     choices: !sub && !card && p.status !== "declined" && ownApplication(db, me.id) ? (Object.keys(CHOICES) as AppliedPlan[]).filter((plan) => plan !== applied)
       .map((plan) => ({ plan, price: priceWording({ cents: PLANS[CHOICES[plan]].cents, currency: "usd", period: "year" }, planOffer(p, CHOICES[plan], now)) })) : [],
     cardSaved: card,
+    ...(free ? { freeUntil: free } : {}),
     ...(why ? { why } : {}),
     upgrade: up ? { price: formatPrice({ cents: PLANS[up].cents, currency: "usd", period: PLANS[up].period }) } : null,
     portal: !!(db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null").get(me.id)

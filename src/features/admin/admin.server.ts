@@ -25,6 +25,7 @@ import { prefillProfileFromApplication } from "@/features/members/prefill-from-a
 import { accountFor, claimForAccount } from "@/features/members/claim";
 import { isAppliedPlan, planName } from "@/features/membership/plans";
 import { savedCards } from "@/features/billing/setup.server";
+import { approvalOffer } from "@/features/billing/price.server";
 import { waitingForTerms } from "@/features/billing/reconfirm.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { gmailOn } from "@/server/gmail";
@@ -51,6 +52,10 @@ export type AdminApplication = {
    * plan. `reconfirm`: saved, and her start waits for her to confirm the price she now qualifies for (reconfirm.server).
    */
   card: "saved" | "reconfirm" | "none" | null;
+  /** What approving her starts, where a saved card isn't charged its list price then ("Free until January 1, 2028, then $85 a year"). */
+  card_offer?: string;
+  /** Not linked, but her address already has an account (she applied signed out). */
+  has_account?: true;
 };
 /**
  * `email`: her account's address, the one she signs in with (audit A-27); `applicationEmail`: her newest linked
@@ -92,7 +97,7 @@ function flagDuplicates<A extends Parameters<typeof duplicatesOf>[0][number]>(db
 
 export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   requireAdmin(db, actor);
-  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card" | "awaits_account"> & { answers: string; idempotency_key?: string | null })[];
+  const rows = db.prepare("select * from applications").all() as (Omit<AdminApplication, "answers" | "duplicate" | "card" | "card_offer" | "has_account" | "awaits_account"> & { answers: string; idempotency_key?: string | null })[];
   const duplicates = flagDuplicates(db, rows);
   const saved = paymentsEnabled() ? savedCards(db) : null;
   const waiting = saved ? waitingForTerms(db) : null;
@@ -108,7 +113,8 @@ export function adminApplications({ db, actor }: Ctx): AdminApplication[] {
   return sortApplications(rows.map(({ idempotency_key: _key, ...row }) => {
     const answers = JSON.parse(row.answers) as { [key: string]: Json };
     const card = saved && isAppliedPlan(answers.plan) ? (waiting?.has(row.id) ? "reconfirm" : saved.has(row.id) ? "saved" : "none") : null;
-    return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card, awaits_account: awaiting.get(address(row)) === row.id };
+    const offer = card === "saved" && row.status !== "approved" ? approvalOffer(db, row.id) : null;
+    return { ...row, answers, duplicate: duplicates.get(row.id) ?? null, card, ...(offer ? { card_offer: offer } : {}), ...(!row.user_id && accounts.has(address(row)) ? { has_account: true as const } : {}), awaits_account: awaiting.get(address(row)) === row.id };
   }));
 }
 

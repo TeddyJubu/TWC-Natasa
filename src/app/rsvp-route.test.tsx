@@ -90,6 +90,27 @@ describe("/rsvp", () => {
     expect(google()).not.toContain("/events/money-talk");
   });
 
+  it("shows who she brings, warns before a change drops them, and lets her say how many with a Going", async () => {
+    answer(200, view({ rsvp: { name: "Vi", email: "vi@x.test", status: "GOING", plusOnes: 2 } }));
+    renderWithQueries(<Page />);
+    expect(await screen.findByText("You’re going, with 2 guests.")).toBeTruthy();
+    const guests = () => screen.getByLabelText("Guests you’re bringing") as HTMLInputElement;
+    const change = () => screen.getByRole("button", { name: "Change my RSVP" }) as HTMLButtonElement;
+    expect(guests().value).toBe("2");
+    expect(change().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Maybe" }));
+    expect(screen.getByText("The places for your 2 guests go with this change.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: /^Going/ }));
+    fireEvent.change(guests(), { target: { value: "40" } });
+    fireEvent.click(change());
+    expect(await screen.findByText("Bring between 0 and 10 guests.")).toBeTruthy();
+    fireEvent.change(guests(), { target: { value: "1" } });
+    answer(200, { status: "GOING", plusOnes: 1, emailed: true });
+    fireEvent.click(change());
+    expect(await screen.findByText("You’re going, with 1 guest.")).toBeTruthy();
+    expect(sent(1).body).toEqual({ token: "tok-123", status: "GOING", plusOnes: 1 });
+  });
+
   it("stops showing her old answer when the link turns out to be used", async () => {
     answer(200, view());
     answer(404, { error: "This link has been used or has expired.", code: "NOT_FOUND" });

@@ -314,6 +314,19 @@ describe("what she will actually pay (SYE-98)", () => {
     expect(view().price).toBe(M);
   });
 
+  it("a founder's saved card says when she first pays, to her and to the admin who approves her; another's says nothing", async () => {
+    const card = () => adminApplications(as(ADMIN)).find((a) => a.id === application)!;
+    await saveCard("year");
+    expect(view()).toMatchObject({ cardSaved: true });
+    expect(view().freeUntil).toBeUndefined();
+    expect(card()).toMatchObject({ card: "saved" });
+    expect(card().card_offer).toBeUndefined();
+    cohort("nb50");
+    await saveCard("year");
+    expect(view()).toMatchObject({ cardSaved: true, freeUntil: FOUNDING_TRIAL_END });
+    expect(card()).toMatchObject({ card: "saved", card_offer: FREE(M) });
+  });
+
   it("an application sent signed out is quoted for the verified account that owns its address", async () => {
     cohort("nb50");
     const signedOut = submitApplication(as(null), sampleApplication("Rosa@X.test", { answers: { plan: "member" } }))!.id!;

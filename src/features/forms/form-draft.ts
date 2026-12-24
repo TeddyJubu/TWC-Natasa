@@ -82,12 +82,16 @@ export const sameQuestions = (a: QuestionsDraft, b: QuestionsDraft) =>
   a.name === b.name && a.intro === b.intro && a.thanks === b.thanks && JSON.stringify(questionsFromDraft(a.questions)) === JSON.stringify(questionsFromDraft(b.questions));
 
 /** A link name from a form name: what checkQuestions' slug rules accept (a–z, 0–9, single hyphens, ≤ 40). */
-export const slugFrom = (name: string) =>
-  name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 40).replace(/-+$/, "");
+export function slugFrom(name: string): string {
+  const whole = name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const cut = (n: number) => whole.slice(0, n).replace(/-+$/, "");
+  // A copy's address keeps its "-copy" however long the name is: without it, it is the first form's own.
+  return whole.length > 40 && whole.endsWith("-copy") ? `${cut(35)}-copy` : cut(40);
+}
 
 /** What a copy is made from: a custom form, or a built-in form's template (`built-in-copies.ts`). */
 export type FormSource = Pick<FormFields, "name" | "intro" | "thanks" | "questions"> & Partial<Pick<FormFields, "closed_message" | "one_per_email" | "max_responses" | "confirm">>;
-export const copyName = (from: FormSource) => `${from.name} (copy)`.slice(0, 80);
+export const copyName = (from: FormSource) => `${from.name.slice(0, 73).trimEnd()} (copy)`;
 /** Duplicate, on the page and through Eve: the source's words, questions and settings as a new form, closed and without its schedule. */
 // ponytail: the schedule isn't copied — an old form's dates are usually past; set new ones in Settings.
 export const copyOf = (from: FormSource, name: string, slug: string): CreateFormInput => ({

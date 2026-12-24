@@ -165,15 +165,16 @@ describe("TicketsCard refund flow", () => {
       "Refund Rosa Diaz’s $45 ticket? $10 was refunded already, so Stripe refunds the $35 left, her RSVP turns to Can’t go and she is emailed."));
   });
 
-  it("shows the server's sentence when the refund is refused and keeps the row", async () => {
+  it("shows the server's sentence when the refund is refused, and how the ticket stands now", async () => {
     const sentence = "That ticket can’t be refunded now.";
-    fake.results = [Object.assign(new Error(sentence), { status: 409, code: "NOT_REFUNDABLE" })];
+    fake.results = [Object.assign(new Error(sentence), { status: 409, code: "NOT_REFUNDABLE" }), [ticket("t1", "Rosa Diaz", "refunding"), ...list.slice(1)]];
     renderCard();
     const rosa = () => row("Rosa Diaz");
     chooseValue(within(rosa()).getByRole("combobox", { name: "Why refund Rosa Diaz’s ticket" }), "cant_come");
     fireEvent.click(within(rosa()).getByRole("button", { name: /^Refund ticket\s*: Rosa Diaz$/ }));
     expect((await within(rosa()).findByRole("alert")).textContent).toBe(sentence);
-    expect(fake.calls).toEqual([["adminRefundTicketFn", { ticket: "t1", why: "cant_come" }]]);
-    expect(within(rosa()).getByText("Paid, seating")).toBeTruthy();
+    expect(fake.calls[0]).toEqual(["adminRefundTicketFn", { ticket: "t1", why: "cant_come" }]);
+    expect(await within(rosa()).findByText("Refunding")).toBeTruthy();
+    expect(within(rosa()).queryByRole("button")).toBeNull();
   });
 });

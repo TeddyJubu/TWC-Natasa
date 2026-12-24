@@ -26,7 +26,8 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
   const [why, setWhy] = React.useState<AdminRefundWhy | "">("");
   const refund = useMutation({
     mutationFn: (w: AdminRefundWhy) => adminRefundTicketFn({ data: { ticket: t.id, why: w } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: adminTicketsQuery(uid).queryKey }),
+    // After a refusal too: it usually means another admin got there first.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: adminTicketsQuery(uid).queryKey }),
   });
   const who = t.name ?? "A removed account";
   const [label, tone] = STATUS[t.status];

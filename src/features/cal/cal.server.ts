@@ -30,7 +30,7 @@ import { passportOf, type EventPassport } from "@/features/events/passport";
 import { constellationName } from "@/app/canvas/program";
 import { startRuns, stopEventRuns } from "@/features/automations/engine.server";
 import {
-  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsOnSale, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
+  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsOnSale, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, MAX_PLUS_ONES, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
   type CalEventDetail, type CalSlot, type EventAccess, type EventInput, type EventMode, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventTypeInput, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
   type EventVisibility, type GuestRsvpView, type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
@@ -774,7 +774,7 @@ export async function memberEventRsvp({ db, actor }: Ctx, input: unknown): Promi
   const uid = uidOf(isObject(input) ? input.eventId : undefined);
   notDraft(db, uid, who);
   const mine = await ownRsvp(account(), uid, who.email);
-  return { status: mine?.status ?? null, plusOnes: mine?.plusOnes ?? 0, waitlisted: onWaitlist(db, uid, who.email), ...(holdsTicket(db, uid, who.id) ? { ticket: true } : {}) };
+  return { status: mine?.status ?? null, plusOnes: mine?.plusOnes ?? 0, waitlisted: onWaitlist(db, uid, who.email), ...(holdsTicket(db, uid, who.id) ? { ticket: true } : refundOf(db, uid, who.id)) };
 }
 
 /** Whether she has paid for a ticket to it on the site and still holds it (SYE-79): a refunded one is no longer hers. */
@@ -782,6 +782,13 @@ export async function memberEventRsvp({ db, actor }: Ctx, input: unknown): Promi
 const holdsTicket = (db: DB, uid: string, userId: string) =>
   !!db.prepare(`select 1 from event_tickets where event_uid = ? and ${TICKET_HOLDS}
     and (user_id = ? or (user_id is null and email = (select lower(trim(email)) from "user" where id = ? and emailVerified = 1)))`).get(uid, userId, userId);
+
+/** Her ticket's refund that hasn't gone through, when she holds no other: the page then never says she came without one. */
+function refundOf(db: DB, uid: string, userId: string): Pick<MemberEventRsvp, "refund"> {
+  const row = db.prepare(`select status from event_tickets where event_uid = ? and status in ('refunding', 'refund_failed')
+    and (user_id = ? or (user_id is null and email = (select lower(trim(email)) from "user" where id = ? and emailVerified = 1))) order by created_at desc limit 1`).get(uid, userId, userId) as { status: string } | undefined;
+  return row ? { refund: row.status === "refunding" ? "under_way" : "failed" } : {};
+}
 
 /** Seats Cal still counts as free that other people are paying for, or have paid for and wait for: not hers to take. */
 const heldByBuyers = (db: DB, uid: string, email: string) =>
@@ -1925,7 +1932,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     if (result.status === "NOT_GOING" && isObject(input) && typeof input.email === "string") withdrawn(db, uidOf(uid), input.email);
     await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
     // The call's details go only by email now, with her link to change her answer (task E-15b), never in this answer.
-    const confirmed = await confirmGuest(db, account(businessOf(input)), uidOf(uid), businessOf(input), { name: who.name, email: who.email, status: result.status });
+    const confirmed = await confirmGuest(db, account(businessOf(input)), uidOf(uid), businessOf(input), { name: who.name, email: who.email, status: result.status, plusOnes: result.plusOnes });
     return { ...result, emailed: confirmed.emailed, ...(confirmed.joining ? { joining: true } : {}) };
   });
 }
@@ -1944,7 +1951,7 @@ const GUEST_LINK_GONE = "This link has been used or has expired. Your newest ema
  * A-39): her answer stands, and the event's page sends her link again. `joining`: the mail carries how to join.
  */
 async function confirmGuest(
-  db: DB, acc: Account, uid: string, business: string | undefined, who: { name: string; email: string; status: RsvpStatus },
+  db: DB, acc: Account, uid: string, business: string | undefined, who: { name: string; email: string; status: RsvpStatus; plusOnes?: number },
 ): Promise<{ emailed: boolean; joining?: boolean }> {
   if (draftUids(db).has(uid)) return { emailed: false };
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
@@ -1952,7 +1959,7 @@ async function confirmGuest(
   const facts = factsOf(event, eventPlaces(db).get(uid));
   tx(db, () => {
     const token = mintGuestLink(db, uid, business, who.email, Date.parse(event.endTime));
-    enqueueAll(db, [rsvpMail(facts, { name: who.name, email: who.email.trim().toLowerCase() }, who.status, manageUrl(token), { business, membersOnly: membersOnlyUids(db).has(uid) })], moveTopic(uid));
+    enqueueAll(db, [rsvpMail(facts, { name: who.name, email: who.email.trim().toLowerCase() }, who.status, manageUrl(token), { business, membersOnly: membersOnlyUids(db).has(uid), guests: who.plusOnes })], moveTopic(uid));
   });
   return { emailed: true, joining: who.status !== "NOT_GOING" && !!facts.joinDetails?.trim() };
 }
@@ -1963,7 +1970,7 @@ const guestLinkLimit = rateLimit(30, 10 * 60_000);
 
 /**
  * A guest's link (`/rsvp#<token>`): `{ token }` reads her answer, the event and, while she is Going or Maybe, the
- * call's details; `{ token, status }` changes her answer through the owner endpoint, as an admin's does, which uses
+ * call's details; `{ token, status, plusOnes? }` changes her answer through the owner endpoint, as an admin's does, which uses
  * the link (every link she holds for the event goes) and emails her a fresh one. Going is refused when the event has no
  * room for her and her guests, as Cal refuses it on the event's page. The same change sent again by a link it used (its
  * answer was lost) is answered as the first one was.
@@ -1973,7 +1980,7 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     if (!guestLinkLimit(clientIp(request.headers))) throw limited();
     const input = await readJson(request);
     const change = isObject(input) && typeof input.token === "string" && input.status !== undefined;
-    return changedByLink(change ? hashToken(input.token as string) : null, [], change && input.status, () => guestRsvp(db, input));
+    return changedByLink(change ? hashToken(input.token as string) : null, [], change && [input.status, input.plusOnes ?? null], () => guestRsvp(db, input));
   });
 }
 const changedByLink = replays<Promise<object>>();
@@ -2011,10 +2018,15 @@ async function guestRsvp(db: DB, input: unknown): Promise<object> {
   const hers = mine?.status === "GOING"
     || !!db.prepare(`select 1 from event_tickets where event_uid = ? and email = ? and ${TICKET_HOLDS}`).get(uid, link.email);
   if (status !== "NOT_GOING" && !(status === "GOING" && hers)) notTicketed(db, uid);
-  const plusOnes = status === "GOING" ? mine?.plusOnes ?? 0 : 0;
+  const asked = isObject(input) ? input.plusOnes : undefined;
+  if (asked !== undefined && !(Number.isInteger(asked) && (asked as number) >= 0 && (asked as number) <= MAX_PLUS_ONES)) throw new CalError(`Bring between 0 and ${MAX_PLUS_ONES} guests.`, 400, "BAD_REQUEST");
+  // How many she brings is hers to say with a Going, but where seats are sold no link adds a free one.
+  const brought = mine?.plusOnes ?? 0;
+  const said = (asked as number | undefined) ?? brought;
+  const plusOnes = status !== "GOING" ? 0 : ticketsSoon(eventAccess(db).get(uid)) ? Math.min(said, brought) : said;
   const seats = (mine?.status === "GOING" ? 1 + (mine.plusOnes ?? 0) : 0);
-  if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats - (seats ? 0 : heldByBuyers(db, uid, link.email)) < 1 + plusOnes) {
-    throw new CalError("This event is full.", 409, "EVENT_FULL");
+  if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats - (seats >= 1 + plusOnes ? 0 : heldByBuyers(db, uid, link.email)) < 1 + plusOnes) {
+    throw new CalError(plusOnes ? `There isn’t room left for you and ${plusOnes} ${plusOnes === 1 ? "guest" : "guests"}.` : "This event is full.", 409, "EVENT_FULL");
   }
   // Taken before Cal is asked, so two tabs can't both change it; given back when Cal refuses, so she can try again.
   const taken = takeGuestLink(db, link);
@@ -2035,9 +2047,9 @@ async function guestRsvp(db: DB, input: unknown): Promise<object> {
   if (status !== "GOING") stopGoing(db, uid, link.email);
   if (status === "NOT_GOING") withdrawn(db, uid, link.email);
   await alertOpenSpot(db, acc, uid);
-  const { emailed } = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });
+  const { emailed } = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus, plusOnes });
   // Whoever holds the link reads how to join while she is coming, so her calendar entry keeps it after a change too.
-  return { status, emailed, joinDetails: status === "NOT_GOING" ? null : eventPlace(event, eventPlaces(db).get(uid)).joinDetails };
+  return { status, emailed, ...(status === "GOING" ? { plusOnes } : {}), joinDetails: status === "NOT_GOING" ? null : eventPlace(event, eventPlaces(db).get(uid)).joinDetails };
 }
 
 /**
@@ -2057,7 +2069,7 @@ export function guestLinkAgainRequest(request: Request, uid: string, db: DB): Pr
     const rsvps = await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uidOf(uid))}/rsvps` });
     const mine = rsvps.find((r) => r.email.trim().toLowerCase() === email);
     // Not awaited: an address with an answer gets its answer as fast as one without, so the timing tells nothing either.
-    if (mine) void confirmGuest(db, acc, uidOf(uid), business, { name: mine.name, email, status: mine.status }).catch(() => undefined);
+    if (mine) void confirmGuest(db, acc, uidOf(uid), business, { name: mine.name, email, status: mine.status, plusOnes: mine.plusOnes }).catch(() => undefined);
     return { sent: true };
   });
 }

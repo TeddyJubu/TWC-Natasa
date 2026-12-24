@@ -517,6 +517,31 @@ describe("/feed", () => {
       act(() => { queryClient.setQueryData(["weekly", "question"], null); });
       expect(await screen.findByText(/You wrote: “Matcha”$/)).toBeTruthy();
     });
+    it("sends the wording she began writing to, so a question reworded meanwhile is refused once, never answered unseen", async () => {
+      const { queryClient } = renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      const write = (value: string) => fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value } });
+      write("Middlemarch");
+      const reworded = { ...question, choices: [], revision: "r2" };
+      act(() => { queryClient.setQueryData(["weekly", "question"], { ...reworded, listed: false }); });
+      await within(item()).findByText(/^Only you see it/);
+      write("Middlemarch, easily");
+      fake.results = [Object.assign(new Error("The question has just been reworded. Here’s the new wording."), { status: 409, code: "QUESTION_CHANGED" }), reworded];
+      fireEvent.click(within(item()).getByRole("button", { name: "Answer" }));
+      expect(await within(item()).findByText(/just been reworded/)).toBeTruthy();
+      expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Middlemarch, easily", revision: "r1" }]);
+      await waitFor(() => expect(fake.results).toEqual([]));
+      fake.results = [{ ...reworded, mine: "Middlemarch, easily" }];
+      fireEvent.click(await within(item()).findByRole("button", { name: "Answer" }));
+      await waitFor(() => expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Middlemarch, easily", revision: "r2" }]));
+      expect(await within(item()).findByText("“Middlemarch, easily”")).toBeTruthy();
+    });
+    it("shows her words back when next week's question takes this one's place while she writes", async () => {
+      const { queryClient } = renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha" } });
+      act(() => { queryClient.setQueryData(["weekly", "question"], { ...question, choices: [], week: "2026-12-14", revision: "r9" }); });
+      expect(await screen.findByText(/^This is a new week’s question.*You wrote: “Matcha”$/)).toBeTruthy();
+      expect((within(item()).getByRole("textbox", { name: "Your answer" }) as HTMLInputElement).value).toBe("");
+    });
     it("says so, with Try again, when the question can't be read", async () => {
       fake.results = [new Error("down"), new Error("down")]; // the read and its one retry
       renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "weekly"));

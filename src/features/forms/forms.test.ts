@@ -335,7 +335,7 @@ describe("saveAdminForm", () => {
     expect(() => saveAdminForm(admin(), { ...base, slug: "events" })).toThrow(/keeps “events” for its own pages/);
     expect(() => saveAdminForm(admin(), { ...base, slug: "salon-rsvp" })).toThrow(/already taken/i);
     expect(() => saveAdminForm(admin(), { ...base, slug: "ok-form", questions: [{ key: "a", type: "file", label: "x" }] as never })).toThrow(/unknown type/);
-    expect(() => saveAdminForm(admin(), { ...base, id: "nope0001", slug: "ok-form" })).toThrow(/Invalid form/);
+    expect(() => saveAdminForm(admin(), { ...base, id: "nope0001", slug: "ok-form" })).toThrow(/couldn’t find that form/);
   });
 });
 
@@ -371,7 +371,7 @@ describe("setFormOpen", () => {
   });
 
   it("refuses an unknown form, a bad open flag and a message over 1,000 characters", () => {
-    expect(() => setFormOpen(admin(), { id: "nope0001", open: false })).toThrow(/Invalid form/);
+    expect(() => setFormOpen(admin(), { id: "nope0001", open: false })).toThrow(/couldn’t find that form/);
     expect(() => setFormOpen(admin(), { id: "demo0001", open: "yes" })).toThrow(/Invalid open/);
     expect(() => setFormOpen(admin(), { id: "demo0001", open: false, message: "x".repeat(CLOSED_MESSAGE_MAX + 1) })).toThrow(/Invalid message/);
   });
@@ -432,7 +432,7 @@ describe("deleteAdminForm", () => {
   });
 
   it("refuses an unknown or malformed id and deletes nothing", () => {
-    expect(() => deleteAdminForm(admin(), { id: "nope0001" })).toThrow(/Invalid form/);
+    expect(() => deleteAdminForm(admin(), { id: "nope0001" })).toThrow(/couldn’t find that form/);
     expect(() => deleteAdminForm(admin(), { id: 7 })).toThrow(/Invalid form/);
     expect(adminFormResponses(admin())).toHaveLength(2);
   });

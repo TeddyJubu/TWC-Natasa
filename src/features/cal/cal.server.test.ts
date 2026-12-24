@@ -1029,6 +1029,25 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ name: "Vi", email: "vi@x.test", status: "MAYBE", plusOnes: 0 }]);
   });
 
+  it("brings the guests she says with a Going, within the room there is, and never a free one where seats are sold", async () => {
+    let token = await answered();
+    const send = async (plusOnes: number) => {
+      const done = await manage({ token, status: "GOING", plusOnes });
+      if (done.status === 200) token = tokenIn(mails().at(-1)!.body);
+      return done;
+    };
+    owner = [{ email: "vi@x.test", name: "Vi", status: "MAYBE", plusOnes: 0, note: null }];
+    calls = [];
+    expect(await send(2)).toMatchObject({ status: 200, body: { status: "GOING", plusOnes: 2 } });
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ name: "Vi", email: "vi@x.test", status: "GOING", plusOnes: 2 }]);
+    expect(mails().at(-1)!.body).toContain("Bringing: 2 guests");
+    for (const bad of [-1, 11, 1.5]) expect((await send(bad)).status).toBe(400);
+    expect(await send(5)).toMatchObject({ status: 409, body: { code: "EVENT_FULL", error: "There isn’t room left for you and 5 guests." } });
+    owner = [{ email: "vi@x.test", name: "Vi", status: "GOING", plusOnes: 1, note: null }];
+    setAccess(db, "call", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000, online: true });
+    expect((await send(3)).body).toMatchObject({ plusOnes: 1 });
+  });
+
   it("ticketed since: her Going stays hers to correct, no link takes a new free seat, and Can't go is never shut", async () => {
     const token = await answered();
     setAccess(db, "call", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000, online: true });
@@ -2244,7 +2263,13 @@ describe("who an event is for (SYE-54)", () => {
     await setMemberRsvp(as(DEE), { eventId: "panel", status: "GOING" });
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
     await expect(setMemberRsvp(as(DEE), { eventId: "panel", status: "MAYBE" })).rejects.toMatchObject({ code: "TICKETS_SOON" });
+    // While its refund is under way, or failed, the page says so, never that she came without a ticket.
+    for (const [status, refund] of [["refunding", "under_way"], ["refund_failed", "failed"]]) {
+      db.prepare("update event_tickets set status = ? where id = 'ticket-of-dee-0001'").run(status!);
+      expect(await memberEventRsvp(as(DEE), { eventId: "panel" })).toMatchObject({ refund });
+    }
     db.prepare("update event_tickets set status = 'refunded' where id = 'ticket-of-dee-0001'").run();
+    expect(await memberEventRsvp(as(DEE), { eventId: "panel" })).not.toHaveProperty("refund");
     expect(await memberEventRsvp(as(DEE), { eventId: "panel" })).not.toHaveProperty("ticket");
     await expect(setMemberRsvp(as(DEE), { eventId: "panel", status: "GOING" })).rejects.toMatchObject({ code: "TICKETS_SOON" });
     vi.unstubAllEnvs();

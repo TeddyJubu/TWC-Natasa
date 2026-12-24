@@ -776,6 +776,19 @@ describe("Reply by email on the Inbox", () => {
     expect(fake.calls[0]).toEqual(["replyToInboxFn", { id: "m1", text: "Hi Rosa,\n\nYes, let’s talk." }]);
   });
 
+  it("keeps an unsent reply while its message is archived, searched away or in the other view", async () => {
+    const message = { ...inboxMessage, id: "m-kept" };
+    const seeded = () => renderWithQueries(<InboxPanel />, [[["admin", "inbox"], [message]], [["admin", "counts"], counts(true)]]);
+    const box = () => within(screen.getByRole("article", { name: "Rosa Diaz" })).getByLabelText("Your reply to rosa@x.test") as HTMLTextAreaElement;
+    seeded();
+    fireEvent.change(box(), { target: { value: "Hi Rosa,\n\nHalf a thought" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Archived/ }));
+    await waitFor(() => expect(screen.queryByRole("article", { name: "Rosa Diaz" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /^Needs attention/ }));
+    await waitFor(() => expect(box().value).toBe("Hi Rosa,\n\nHalf a thought"));
+    fireEvent.change(box(), { target: { value: greeting("Rosa Diaz") } });
+  });
+
   it("greets a plain first name, and says a reply's outcome", () => {
     expect(greeting("Rosa Diaz")).toBe("Hi Rosa,\n\n");
     expect(greeting("http://spam.test")).toBe("Hi,\n\n");

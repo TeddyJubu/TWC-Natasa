@@ -156,7 +156,9 @@ export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEW
 /** A signed-in member's own answer for one event, and whether she is waiting for a place (event_waitlist, 0021). */
 export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean;
   /** She holds a ticket paid for on the site (SYE-79): hers whatever she answers, so going again never asks her to pay twice. */
-  ticket?: boolean };
+  ticket?: boolean;
+  /** Her ticket is being refunded, or that refund failed: her answer stands only until the money has gone back. */
+  refund?: "under_way" | "failed" };
 /** One person waiting for a place at a full event, for the admin only. */
 export type WaitlistEntry = { id: number; name: string; email: string; member: boolean; createdAt: string };
 

@@ -58,7 +58,7 @@ function JoinThanks() {
       {setup && <CardStatus session={setup} onMember={setMember} />}
       {emailed && !setup && (
         <p role="status" className="twc-fmono w-full max-w-[62ch]">
-          We’ll email you a link to save your card for your plan. Your first payment is taken when you’re approved.
+          We’ll email you a link to save your card for your plan, with what you’ll pay. Nothing is charged until you’re approved.
         </p>
       )}
       <section aria-labelledby="next-title" className="flex w-full max-w-[62ch] flex-col gap-4">

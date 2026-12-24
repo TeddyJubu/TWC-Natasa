@@ -246,7 +246,7 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
         `You're going to ${oneLine(event.title)}, ${dateOf(event)}.`,
         `Paid: ${formatCents(row.cents)}, a ${row.kind} ticket. Stripe sends your receipt.`,
         "",
-        row.kind === "member" ? `Your RSVP is on your account: ${appUrl(deps.env)}/account` : "A second email from us has your link to change your RSVP.",
+        row.kind === "member" ? `Your RSVP is on your account: ${appUrl(deps.env)}/account\nWhere it is, and how to join if it is online, are on the event's page: ${appUrl(deps.env)}/events/${encodeURIComponent(event.slug || row.event_uid)}` : "A second email from us has your link to change your RSVP.",
         "",
         "Tickets aren't refunded when you can't go. If the event is cancelled, your ticket is refunded in full.",
         `Questions? Write to ${POLICY.cancelAddress}.`,

@@ -46,7 +46,7 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const decisions = useDecisions(useReviewApplication());
   const approveAll = useApproveAllPending();
   const waiting = all.filter((a) => isWaiting(a)).length;
-  const cards = all.filter((a) => isWaiting(a) && a.card === "saved").length;
+  const cards = all.filter((a) => isWaiting(a) && a.card === "saved" && !a.card_offer).length;
   return (
     <Card id="applications" title="Applications" action={<div className="flex flex-wrap items-start justify-end gap-2">
       {(waiting > 0 || approveAll.data) && (
@@ -153,7 +153,7 @@ export function ApplicationDecisions({ app, decisions }: { app: AdminApplication
       pending={decisions.pending}
       declineTo={{ name: app.full_name, email: app.email }}
       welcomeTo={app.email}
-      approveNote={app.card === "saved" ? "Her card is saved, so her membership payment starts now." : undefined}
+      approveNote={app.card !== "saved" ? undefined : app.card_offer ? `Her card is saved, so her membership starts now: ${app.card_offer}.` : "Her card is saved, so her membership payment starts now."}
       onDecide={(status, was, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, was, sendDeclineEmail })}
     >
       {/* Only where the server would agree it is one: the flag and closeAsDuplicate read the same facts. */}

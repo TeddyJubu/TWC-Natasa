@@ -764,6 +764,12 @@ describe("/admin", () => {
       cleanup();
       renderAdmin({ standings: { u1: base } });
       expect(box().textContent).toContain("Subscription: Member yearly, active · paid $250 on Feb 1, 2027 · renews Feb 1, 2028");
+      cleanup();
+      renderAdmin({ standings: { u1: { ...base, subscription: { ...base.subscription, status: "incomplete", paidAt: null, paidCents: null, refundableUntil: null } } } });
+      expect(box().textContent).toContain("first payment pending");
+      expect(box().textContent).not.toContain("renews");
+      cleanup();
+      renderAdmin({ standings: { u1: base } });
       fireEvent.click(within(box()).getByRole("checkbox"));
       fireEvent.click(within(box()).getByRole("button", { name: "Refund $250 · until Feb 15, 2027" }));
       await settle();
@@ -943,13 +949,17 @@ describe("/admin", () => {
     });
 
     it("says a saved card is charged, in Approve's question and in Approve all waiting's", async () => {
-      renderAdmin({ applications: [application("a1", "Pia Pending", { card: "saved" }), application("a2", "Noa Nocard", { card: "none" })] });
+      renderAdmin({ applications: [application("a1", "Pia Pending", { card: "saved" }), application("a2", "Noa Nocard", { card: "none" }), application("a3", "Fia Founder", { card: "saved", card_offer: "Free until January 1, 2028, then $85 a year", has_account: true })] });
+      expect(within(card("Applications")).getByRole("article", { name: "Fia Founder" }).textContent).toContain("Has an account, not linked yet");
+      confirm.mockResolvedValueOnce(false);
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve Fia Founder" }));
+      expect(confirm).toHaveBeenLastCalledWith("Approve Fia Founder? We’ll email the welcome to a3@x.test. Her card is saved, so her membership starts now: Free until January 1, 2028, then $85 a year.");
       confirm.mockResolvedValueOnce(false);
       fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve Pia Pending" }));
       expect(confirm).toHaveBeenLastCalledWith("Approve Pia Pending? We’ll email the welcome to a1@x.test. Her card is saved, so her membership payment starts now.");
       confirm.mockResolvedValueOnce(false);
       fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve all waiting" }));
-      expect(confirm.mock.lastCall![0]).toMatch(/^Approve all 2 waiting .* 1 of them saved a card: that membership payment starts now\.$/);
+      expect(confirm.mock.lastCall![0]).toMatch(/^Approve all 3 waiting .* 1 of them saved a card: that membership payment starts now\.$/);
       await settle();
     });
 

@@ -38,7 +38,7 @@ function standing(b: BillingView): string {
       if (b.why === "setup") return "Your membership payment is being set up.";
       if (b.why === "failed") return "We couldn’t start your membership payment. Save your card again, or write to us at info@thewomenscollective.club.";
       if (b.why === "ended") return "Your membership payments have ended.";
-      return b.cardSaved ? "Your card is saved. Your first payment is taken when you’re approved."
+      return b.cardSaved && b.freeUntil ? `Your card is saved. Your membership starts when you’re approved, and your first payment is on ${day(b.freeUntil)}.` : b.cardSaved ? "Your card is saved. Your first payment is taken when you’re approved."
       : b.payLink ? "Your plan is waiting on your payment details." : b.choices.length ? "Choose a plan to start your membership." : "You have no membership payment.";
   }
 }

@@ -22,7 +22,7 @@ export const saidOf = (name: string, decision: Decision | undefined, error: unkn
 export const applicationFacts = (app: AdminApplication): string[] => [
   applicationOrigin(app.answers),
   planName(app.answers.plan) ? `Plan: ${planName(app.answers.plan)}` : "No plan given",
-  app.user_id ? "Linked to an account" : "No account yet",
+  app.user_id ? "Linked to an account" : app.has_account ? "Has an account, not linked yet" : "No account yet",
   ...(app.card ? [app.card === "saved" ? "Card saved" : app.card === "reconfirm" ? "Card saved, waiting for her to confirm her new price" : "No card"] : []),
 ];
 

@@ -1,6 +1,7 @@
 // The /account cards' error words (TWCN-21, MEM-7): a call that never got an answer says what the app says for that.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UNREACHABLE } from "@/app/api";
+import { Refusal } from "@/app/refusal";
 import type { Profile } from "@/features/members/queries";
 import { asTags, errorMessage, landingAfterSave, rebaseProfile } from "./helpers";
 
@@ -51,6 +52,10 @@ describe("errorMessage", () => {
   it("keeps a refusal's own sentence, and a generic one when there is none", () => {
     expect(errorMessage(new Error("That name is too long."))).toBe("That name is too long.");
     expect(errorMessage(null)).toBe("Something went wrong. Please try again.");
+  });
+  it("says her session has ended, and that what she typed stays", () => {
+    expect(errorMessage(new Refusal("Please sign in.", 401, "UNAUTHENTICATED"))).toBe("You’ve been signed out. Log in again in another tab, then try again here: what you typed stays.");
+    expect(errorMessage(new Refusal("That link has expired.", 401, "LINK_EXPIRED"))).toBe("That link has expired.");
   });
   it("leaves another TypeError's words alone", () => {
     expect(errorMessage(new TypeError("x is not a function"))).toBe("x is not a function");

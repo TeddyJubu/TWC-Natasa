@@ -95,7 +95,7 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
               )
             )}
             {failed ? (
-              <LoadError message="We couldn’t load the member directory right now." onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
+              <LoadError message="We couldn’t load the member directory right now." error={viewer.error ?? list.error} onRetry={() => (viewer.isError ? viewer.refetch() : list.refetch())} />
             ) : viewer.isPending ? (
               // Until we know who is looking, one quiet line: the cards' skeleton only for a member, so a non-member's
               // page doesn't draw six cards and then fold them into one line (UX audit LCK-02). Hers load inside the

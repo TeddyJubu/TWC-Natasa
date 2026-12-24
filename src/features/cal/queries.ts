@@ -135,8 +135,8 @@ export const sendRsvp = (eventUid: string, input: RsvpInput & { business?: strin
   postCal<RsvpResult>(`/api/gatherings/${encodeURIComponent(eventUid)}/rsvp`, input);
 /** A guest's own link: `readGuestRsvp` shows her answer, `changeGuestRsvp` changes it once (task E-15b). */
 export const readGuestRsvp = (token: string) => postCal<GuestRsvpView>("/api/gatherings/manage", { token });
-export const changeGuestRsvp = (token: string, status: RsvpStatus) =>
-  postCal<{ status: RsvpStatus; emailed: boolean; joinDetails?: string | null }>("/api/gatherings/manage", { token, status });
+export const changeGuestRsvp = (token: string, status: RsvpStatus, plusOnes?: number) =>
+  postCal<{ status: RsvpStatus; plusOnes?: number; emailed: boolean; joinDetails?: string | null }>("/api/gatherings/manage", { token, status, ...(plusOnes === undefined ? {} : { plusOnes }) });
 /** "Email me my link": her link to change an answer this address already gave (task E-15b). */
 export const askForLink = (eventUid: string, input: { email: string; business?: string }) =>
   postCal<{ sent: true }>(`/api/gatherings/${encodeURIComponent(eventUid)}/rsvp-link`, input);
@@ -182,13 +182,13 @@ export function lastRsvp(eventUid: string): LastRsvp | undefined {
 }
 
 /** Her answer changed through her emailed link: what this device shows for it follows, if it is hers. */
-export function keepChangedRsvp(eventUid: string, email: string, status: RsvpStatus) {
+export function keepChangedRsvp(eventUid: string, email: string, status: RsvpStatus, plusOnes?: number) {
   // As on the event's own page: Going and Can't go have taken her off the waitlist, so this device stops saying she waits.
   if (status !== "MAYBE" && waitlistedHere(eventUid) === email.trim().toLowerCase()) forgetWaitlist(eventUid);
   const kept = lastRsvp(eventUid);
   if (!kept || kept.email !== email.trim().toLowerCase()) return;
   try {
-    window.localStorage.setItem(`twc-rsvp-last:${eventUid}`, JSON.stringify({ ...kept, status, plusOnes: status === "GOING" ? kept.plusOnes : 0 }));
+    window.localStorage.setItem(`twc-rsvp-last:${eventUid}`, JSON.stringify({ ...kept, status, plusOnes: status === "GOING" ? plusOnes ?? kept.plusOnes : 0 }));
   } catch {
     // Private windows can refuse; the event's page then shows what it kept.
   }

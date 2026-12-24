@@ -77,7 +77,7 @@ const SUBJECT = { GOING: "You’re going", MAYBE: "You said maybe", NOT_GOING: "
  */
 /** `business`: the calendar she answered on, kept in the event's link; `membersOnly`: no link to a page she may not open. */
 export function rsvpMail(
-  e: EventFacts, to: Recipient, status: keyof typeof ANSWERED, manageUrl: string, { business, membersOnly = false }: { business?: string; membersOnly?: boolean } = {},
+  e: EventFacts, to: Recipient, status: keyof typeof ANSWERED, manageUrl: string, { business, membersOnly = false, guests = 0 }: { business?: string; membersOnly?: boolean; guests?: number } = {},
 ) {
   const eventPage = membersOnly ? "" : ` The event's page: ${page(e)}${business ? `?business=${encodeURIComponent(business)}` : ""}`;
   const place = (e.location ?? "").trim();
@@ -87,7 +87,7 @@ export function rsvpMail(
     to: to.email,
     subject: oneLine(`${SUBJECT[status]}: ${e.title}`),
     text: `Hi ${firstName(to.name)},\n\n${ANSWERED[status]} ${oneLine(e.title)}.\n\n`
-      + `When: ${when(e)}\n${place ? `Where: ${oneLine(place)}\n` : ""}${join ? `Join: ${oneLine(join)}\n` : ""}\n`
+      + `When: ${when(e)}\n${place ? `Where: ${oneLine(place)}\n` : ""}${join ? `Join: ${oneLine(join)}\n` : ""}${status === "GOING" && guests ? `Bringing: ${guests} ${guests === 1 ? "guest" : "guests"}\n` : ""}\n`
       + `To change your answer, open your link: ${manageUrl}\nIt works once; each change sends you a new one.${eventPage}\n\n`
       + "You’re getting this because this address was used to RSVP on our site. If that wasn’t you, you can ignore it.\n\nThe Women's Collective\n",
   };

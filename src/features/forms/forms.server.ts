@@ -328,7 +328,7 @@ export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
   // One transaction: the version that is compared is the version that is replaced.
   return tx(db, () => {
     const stored = existingId ? db.prepare("select * from custom_forms where id = ?").get(existingId) as Row | undefined : undefined;
-    if (existingId && !stored) throw bad("form");
+    if (existingId && !stored) throw goneForm();
     if (stored) {
       if (!Number.isInteger(input.expected_version)) throw new AccessError(VERSION_NEEDED, 400);
       if (input.expected_version !== stored.version) throw new AccessError(FORM_CHANGED, 409);
@@ -388,6 +388,9 @@ export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
   });
 }
 
+/** Deleted since the page was read: by another admin, or in another tab. */
+const goneForm = () => new AccessError("We couldn’t find that form. It may have been removed; reload the page.", 404);
+
 /**
  * Open or close a custom form (CRM-100). Closing keeps /f/<slug> reachable with closed_message (openForm).
  * Opening with no message keeps the last closed_message; a provided message (≤ 1,000 chars) is stored either way.
@@ -403,7 +406,7 @@ export function setFormOpen({ db, actor }: Ctx, input: unknown): void {
   const wordsOnly = input.open === undefined && input.message !== undefined;
   if (!wordsOnly && input.open !== true && input.open !== false) throw bad("open");
   const row = db.prepare("select name, open, closed_message from custom_forms where id = ?").get(id) as { name: string; open: number; closed_message: string } | undefined;
-  if (!row) throw bad("form");
+  if (!row) throw goneForm();
   const open = wordsOnly ? row.open === 1 : input.open === true;
   let message = row.closed_message;
   if (input.message !== undefined) {
@@ -431,7 +434,7 @@ export function deleteAdminForm({ db, actor }: Ctx, input: unknown): void {
   tx(db, () => {
     const answers = Number(db.prepare("delete from custom_form_responses where form_id = ?").run(id).changes);
     const gone = db.prepare("delete from custom_forms where id = ? returning name").get(id) as { name: string } | undefined;
-    if (!gone) throw bad("form");
+    if (!gone) throw goneForm();
     logAudit(db, { actor: me.id, kind: "form.deleted", subject: { type: "form", id }, detail: { name: gone.name, answers } });
   });
 }
@@ -450,7 +453,7 @@ export function formResponsesCsv({ db, actor }: Ctx, input: unknown): CsvExport 
   const id = str(input.id, "form", 8);
   if (id.length !== 8) throw bad("form");
   const form = db.prepare("select slug, questions, removed_questions from custom_forms where id = ?").get(id) as Pick<Row, "slug" | "questions" | "removed_questions"> | undefined;
-  if (!form) throw bad("form");
+  if (!form) throw goneForm();
   const questions = JSON.parse(form.questions) as Question[];
   const gone = JSON.parse(form.removed_questions) as Question[];
   const seen = new Map<string, number>();
