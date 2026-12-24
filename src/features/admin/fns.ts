@@ -93,6 +93,13 @@ export const approveAndWelcomeFn = createServerFn({ method: "POST" })
     return serve((c) => m.approveAndWelcome(c, data));
   });
 
+/** Approves every waiting application with no welcome email (the owner's one-off catch-up). */
+export const approveAllPendingFn = createServerFn({ method: "POST" })
+  .handler(async () => {
+    const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./approve-welcome.server")]);
+    return serve((c) => m.approveAllPending(c));
+  });
+
 /** Declines and sends the kind email, only when the admin chose to send it. */
 export const declineAndEmailFn = createServerFn({ method: "POST" })
   .validator(pass<{ kind: "application" | "member"; id: string; was: Status }>)

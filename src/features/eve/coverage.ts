@@ -6,6 +6,7 @@ const each = (why: string, keys: string[]): Record<string, string> => Object.fro
 export const EVE_EXCEPTIONS: Record<string, string> = {
   // Files: Eve has none to send. The admin uploads on the page; Eve can then set what refers to it.
   "features/admin/approve-welcome.server.ts#approveNow": "The synchronous step inside an approval: Eve's approve card runs it through the page's own function, and its decision card rehearses it (cards.server.ts).",
+  "features/admin/approve-welcome.server.ts#approveAllPending": "The page's one-off \"Approve all waiting\" catch-up, with no welcome email; Eve approves one person at a time through approve_application, each on its own confirm card.",
   "features/admin/decline-email.server.ts#declineNow": "The synchronous step inside decline_and_email: Eve runs it through the page's own function, and her decision card rehearses it (cards.server.ts).",
   "features/admin/admin.server.ts#neighborhoodLogoRequest": "The upload route the admin's neighborhood-logo attachment goes through; Eve's set_neighborhood_logo takes the stored upload, never the request.",
   "features/members/members.server.ts#uploadImageRequest": "The upload route the admin's member-photo and event-cover attachments go through; Eve's writes take the stored upload, never the request.",
