@@ -104,8 +104,8 @@
 .twc-c-cobalt { background: var(--color-sb-cobalt); color: var(--color-sb-paper); }
 
 /* ---- Inline headline + tiles (canvas .twc-inline, .twc-grid6, .twc-tile) ---- */
-.twc-inline { margin: 0; padding: var(--twc-space-120) var(--twc-gut) var(--twc-space-60); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); text-align: center; text-transform: uppercase; font: 800 clamp(2.2rem, 4.8vw, 4.6rem)/1.16 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; }
-.twc-inline em { font: italic 400 1.12em/1 var(--font-serif); text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.twc-inline { margin: 0; padding: var(--twc-space-120) var(--twc-gut) var(--twc-space-60); border-top: var(--twc-border-hairline) solid var(--color-sb-ink); text-align: center; text-transform: uppercase; font: 800 clamp(min(2.2rem, 11vw), 4.8vw, 4.6rem)/1.16 var(--font-display); letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: break-word; }
+.twc-inline em { font: italic 400 1.12em/1 var(--font-serif); text-transform: none; letter-spacing: 0; display: inline-block; max-width: 100%; }
 .twc-inline .twc-chipmark { display: inline-block; width: 1.5em; height: 0.78em; margin: 0 0.1em; vertical-align: -0.04em; }
 .twc-inline__star { font-size: 0.8em; vertical-align: 0.04em; }
 .twc-chipmark--green { background: var(--color-sb-ev-green); }
