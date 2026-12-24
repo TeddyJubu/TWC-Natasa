@@ -243,9 +243,9 @@ Eve for her signed-in session. Admin power therefore rests on one password. What
 a confirmed address, wrong passwords lock an account for 15 minutes after ten (`src/server/ceilings.ts`), the reset
 link goes to the same mailbox, so that mailbox is what guards admin tools (keep it on its own strong password and
 the mail provider's own two-step sign-in), and Eve's writes still run only on the admin's own Confirm and with
-`EVE_ADMIN_WRITES=on`. An admin who turned the old code on keeps her leftover rows (`twoFactor`, `user.twoFactorEnabled`,
-`session.secondFactor`, migration 0038): nothing reads them, she signs in with her password alone, and a later migration
-can drop them. A Google sign-in, where it is switched on, is an admin's too once Google confirms an address on `ADMIN_EMAILS` (before,
+`EVE_ADMIN_WRITES=on`. An admin who turned the old code on keeps two unused marks (`user.twoFactorEnabled`,
+`session.secondFactor`, migration 0038): nothing reads them and she signs in with her password alone; its `twoFactor`
+table went in migration 0092. A Google sign-in, where it is switched on, is an admin's too once Google confirms an address on `ADMIN_EMAILS` (before,
 it never was), so Google's own account for that mailbox guards admin tools as well. An address Google hasn't verified is
 refused (no user, no link, no session), and Google links to an existing account only when its address is confirmed here
 (`src/server/auth.server.ts`, `src/server/admin-google.test.ts`).
