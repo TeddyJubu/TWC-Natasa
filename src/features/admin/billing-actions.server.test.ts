@@ -315,6 +315,17 @@ describe("declining a paying member", () => {
     await settle();
     expect(stripeOf("refund")).toEqual([]);
     expect(standing()).toMatchObject({ subscription: null, ended: { cents: paid.paidCents, paidAt: paid.paidAt, until: paid.refundableUntil } });
+    // A refund asked for before the decline: the newest job on it is the word, not the first, which only saw it pending.
+    const { invoice } = db.prepare("select latest_invoice_id as invoice from subscriptions where user_id = ?").get(ROSA) as { invoice: string };
+    const job = (key: string, status: string, error: string | null) =>
+      db.prepare("insert into billing_jobs (kind, user_id, payload, idempotency_key, status, last_error, next_at, created_at, updated_at) values ('refund', ?, ?, ?, ?, ?, 1, 1, 1)").run(ROSA, JSON.stringify({ invoice }), key, status, error);
+    job("r-1", "done", null);
+    expect(standing().ended).toBeUndefined();
+    job("r-2", "failed", "refund-failed");
+    expect(standing().ended).toMatchObject({ cents: paid.paidCents });
+    job("r-3", "failed", "cancel-http-500");
+    expect(standing().ended).toBeUndefined();
+    db.prepare("delete from billing_jobs where kind = 'refund'").run();
     vi.setSystemTime(paid.refundableUntil! + 1);
     expect(standing().ended).toBeUndefined();
   });

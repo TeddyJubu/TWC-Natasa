@@ -133,6 +133,22 @@ describe("long answers and answers sent again", () => {
   });
 });
 
+describe("a form changed, or answered at too great a length", () => {
+  it("refuses an answer to a question taken off since her page opened, and only then", async () => {
+    const say = (body: object) => send("salon-rsvp", { answers: { ...good, gone_now: "A long story" }, ...body });
+    const now = openForm(ctx(), { slug: "salon-rsvp" })!.version;
+    expect(await say({ version: now + 1 })).toMatchObject({ status: 400, body: { error: expect.stringMatching(/^This form has changed/) } });
+    expect((await send("salon-rsvp", { answers: { ...good, gone_now: " " }, version: now + 1 })).status).toBe(204);
+  });
+
+  it("names a long answer when all of them together are too long to keep", () => {
+    const many: Question[] = Array.from({ length: 18 }, (_, i) => ({ key: `q${i}`, type: "paragraph", label: `Question ${i}` }));
+    const answers = (n: number) => Object.fromEntries(many.map((q, i) => [q.key, "x".repeat(i === 4 ? n + 1 : n)]));
+    expect(checkAnswers(many, answers(3900))).toEqual({ errors: { q4: expect.stringMatching(/^Please shorten “Question 4” or another long answer: together your answers are [\d,]+ characters over/) } });
+    expect(checkAnswers(many, answers(3600))).toHaveProperty("value");
+  });
+});
+
 describe("custom_forms table", () => {
   it.each(["media", "beacon", "admin", "Bad", "-a", "a-", "a--b", "a_b", "x".repeat(41)])("refuses the slug %s", (slug) => {
     expect(() => saveForm(db, { ...DEMO_FORMS[1]!, id: "demo0009", slug })).toThrow(/CHECK/);

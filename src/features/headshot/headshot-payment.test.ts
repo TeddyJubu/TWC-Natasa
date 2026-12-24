@@ -287,6 +287,14 @@ describe("the headshot payment", () => {
     expect(payments().map((p) => p.status)).toEqual(["seated", "seated"]);
   });
 
+  it("keeps a request whose payment was refunded in part, and records it", async () => {
+    await paid();
+    await dashboardRefund(500);
+    await deliver();
+    expect(booking()?.status).toBe("requested");
+    expect(db.prepare("select json_extract(detail, '$.refunded') as cents from audit_log where kind = 'headshot.partly_refunded'").all()).toEqual([{ cents: 500 }]);
+  });
+
   it("declines the request once Stripe's dashboard refund has gone through (charge.refunded, then the refund itself)", async () => {
     await paid();
     await dashboardRefund(2000);

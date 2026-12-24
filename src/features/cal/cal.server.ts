@@ -9,11 +9,12 @@ import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/se
 import { decide, notify, notifyAdmins, oneLine, type Notice } from "@/server/notify";
 import { logAudit } from "@/server/audit-log";
 import { retireEmails } from "@/server/outbox";
-import { TICKET_STANDS, expireTicketCheckouts, refundEventTickets, ticketsToRefund, type TicketRefunds } from "@/features/tickets/queue.server";
+import { TICKET_HOLDS, TICKET_STANDS, expireTicketCheckouts, refundEventTickets, ticketsToRefund, type TicketRefunds } from "@/features/tickets/queue.server";
 import { paymentsEnabled } from "@/server/stripe.server";
-import { extendGuestInvitations, extendGuestLinks, guestLink, invitedGuests, inviters, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
+import { extendGuestInvitations, extendGuestLinks, guestLink, invitedGuests, inviters, mintGuestLink, releaseGuestLink, takeGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { replays } from "@/server/replays";
+import { hashToken } from "@/features/member-links/member-links.server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients, type EventFacts, type Recipient } from "./event-mail.server";
@@ -758,7 +759,7 @@ export async function memberEventRsvp({ db, actor }: Ctx, input: unknown): Promi
 /** Whether she has paid for a ticket to it on the site and still holds it (SYE-79): a refunded one is no longer hers. */
 /** One bought signed out is hers too, by her account's own confirmed address. */
 const holdsTicket = (db: DB, uid: string, userId: string) =>
-  !!db.prepare(`select 1 from event_tickets where event_uid = ? and ${TICKET_STANDS}
+  !!db.prepare(`select 1 from event_tickets where event_uid = ? and ${TICKET_HOLDS}
     and (user_id = ? or (user_id is null and email = (select lower(trim(email)) from "user" where id = ? and emailVerified = 1)))`).get(uid, userId, userId);
 
 /** Seats Cal still counts as free that other people are paying for, or have paid for and wait for: not hers to take. */
@@ -1943,72 +1944,79 @@ const guestLinkLimit = rateLimit(30, 10 * 60_000);
  * A guest's link (`/rsvp#<token>`): `{ token }` reads her answer, the event and, while she is Going or Maybe, the
  * call's details; `{ token, status }` changes her answer through the owner endpoint, as an admin's does, which uses
  * the link (every link she holds for the event goes) and emails her a fresh one. Going is refused when the event has no
- * room for her and her guests, as Cal refuses it on the event's page.
+ * room for her and her guests, as Cal refuses it on the event's page. The same change sent again by a link it used (its
+ * answer was lost) is answered as the first one was.
  */
 export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
   return respondCal(async () => {
     if (!guestLinkLimit(clientIp(request.headers))) throw limited();
     const input = await readJson(request);
-    const link = guestLink(db, isObject(input) ? input.token : undefined);
-    if (!link) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
-    const uid = link.event_uid;
-    const business = link.business ?? undefined;
-    // The link is her standing: a members-only event an admin added her to opens too, a draft never does.
-    if (draftUids(db).has(uid)) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
-    takenHere(db, uid);
-    const acc = account(business);
-    const [event, rsvps] = await Promise.all([
-      call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }),
-      call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }),
-    ]);
-    const mine = rsvps.find((r) => r.email.trim().toLowerCase() === link.email);
-    // Moved later, its links last until the new end (`extendGuestLinks`); over, it opens nothing, call details least of all.
-    if (isPast(event)) throw new CalError("This event has ended.", 410, "ENDED");
-    const status = isObject(input) ? input.status : undefined;
-    if (status === undefined) {
-      const coming = !!mine && mine.status !== "NOT_GOING" && event.status === "SCHEDULED";
-      return {
-        event: toPublicEvent(event, acc.name, outsideRsvps(db).get(uid), false, eventPlaces(db).get(uid), eventAccess(db).get(uid)), business: link.business,
-        membersOnly: membersOnlyUids(db).has(uid),
-        rsvp: mine ? { name: mine.name, email: link.email, status: mine.status, plusOnes: mine.plusOnes ?? 0 } : null,
-        joinDetails: coming ? eventPlace(event, eventPlaces(db).get(uid)).joinDetails : null,
-      } satisfies GuestRsvpView;
-    }
-    if (!RSVP_STATUSES.includes(status as RsvpStatus)) throw bad("RSVP");
-    if (event.status !== "SCHEDULED") throw new CalError("This event was cancelled, so its answers can’t change.", 400, "BAD_REQUEST");
-    if (outsideRsvps(db).has(uid)) throw new CalError("RSVPs for this event are taken elsewhere now.", 409, "RSVP_ELSEWHERE");
-    // Ticketed since she answered: the seat she has (or her paid ticket's) stays hers, but no link takes a new free one.
-    const hers = mine?.status === "GOING"
-      || !!db.prepare(`select 1 from event_tickets where event_uid = ? and email = ? and ${TICKET_STANDS}`).get(uid, link.email);
-    if (status !== "NOT_GOING" && !(status === "GOING" && hers)) notTicketed(db, uid);
-    const plusOnes = status === "GOING" ? mine?.plusOnes ?? 0 : 0;
-    const seats = (mine?.status === "GOING" ? 1 + (mine.plusOnes ?? 0) : 0);
-    if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats - (seats ? 0 : heldByBuyers(db, uid, link.email)) < 1 + plusOnes) {
-      throw new CalError("This event is full.", 409, "EVENT_FULL");
-    }
-    // Taken before Cal is asked, so two tabs can't both change it; given back when Cal refuses, so she can try again.
-    const taken = useGuestLink(db, link);
-    if (!taken) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
-    const name = mine?.name ?? link.email;
-    try {
-      // plusOnes always: left out, Cal keeps the guests a Going had when she changes to Maybe or Can't go.
-      await call(acc, "community-events", {
-        path: `/${encodeURIComponent(uid)}/rsvps`,
-        body: { name, email: link.email, status, plusOnes, ...(mine?.note ? { note: mine.note } : {}) },
-      });
-    } catch (error) {
-      releaseGuestLink(db, link, taken);
-      throw error;
-    }
-    invalidate(acc);
-    if (status !== "MAYBE") leaveWaitlist(db, uid, link.email);
-    if (status !== "GOING") stopGoing(db, uid, link.email);
-    if (status === "NOT_GOING") withdrawn(db, uid, link.email);
-    await alertOpenSpot(db, acc, uid);
-    const { emailed } = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });
-    // Whoever holds the link reads how to join while she is coming, so her calendar entry keeps it after a change too.
-    return { status, emailed, joinDetails: status === "NOT_GOING" ? null : eventPlace(event, eventPlaces(db).get(uid)).joinDetails };
+    const change = isObject(input) && typeof input.token === "string" && input.status !== undefined;
+    return changedByLink(change ? hashToken(input.token as string) : null, [], change && input.status, () => guestRsvp(db, input));
   });
+}
+const changedByLink = replays<Promise<object>>();
+
+async function guestRsvp(db: DB, input: unknown): Promise<object> {
+  const link = guestLink(db, isObject(input) ? input.token : undefined);
+  if (!link) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
+  const uid = link.event_uid;
+  const business = link.business ?? undefined;
+  // The link is her standing: a members-only event an admin added her to opens too, a draft never does.
+  if (draftUids(db).has(uid)) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
+  takenHere(db, uid);
+  const acc = account(business);
+  const [event, rsvps] = await Promise.all([
+    call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }),
+    call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` }),
+  ]);
+  const mine = rsvps.find((r) => r.email.trim().toLowerCase() === link.email);
+  // Moved later, its links last until the new end (`extendGuestLinks`); over, it opens nothing, call details least of all.
+  if (isPast(event)) throw new CalError("This event has ended.", 410, "ENDED");
+  const status = isObject(input) ? input.status : undefined;
+  if (status === undefined) {
+    const coming = !!mine && mine.status !== "NOT_GOING" && event.status === "SCHEDULED";
+    return {
+      event: toPublicEvent(event, acc.name, outsideRsvps(db).get(uid), false, eventPlaces(db).get(uid), eventAccess(db).get(uid)), business: link.business,
+      membersOnly: membersOnlyUids(db).has(uid),
+      rsvp: mine ? { name: mine.name, email: link.email, status: mine.status, plusOnes: mine.plusOnes ?? 0 } : null,
+      joinDetails: coming ? eventPlace(event, eventPlaces(db).get(uid)).joinDetails : null,
+    } satisfies GuestRsvpView;
+  }
+  if (!RSVP_STATUSES.includes(status as RsvpStatus)) throw bad("RSVP");
+  if (event.status !== "SCHEDULED") throw new CalError("This event was cancelled, so its answers can’t change.", 400, "BAD_REQUEST");
+  if (outsideRsvps(db).has(uid)) throw new CalError("RSVPs for this event are taken elsewhere now.", 409, "RSVP_ELSEWHERE");
+  // Ticketed since she answered: the seat she has (or her paid ticket's) stays hers, but no link takes a new free one.
+  const hers = mine?.status === "GOING"
+    || !!db.prepare(`select 1 from event_tickets where event_uid = ? and email = ? and ${TICKET_HOLDS}`).get(uid, link.email);
+  if (status !== "NOT_GOING" && !(status === "GOING" && hers)) notTicketed(db, uid);
+  const plusOnes = status === "GOING" ? mine?.plusOnes ?? 0 : 0;
+  const seats = (mine?.status === "GOING" ? 1 + (mine.plusOnes ?? 0) : 0);
+  if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats - (seats ? 0 : heldByBuyers(db, uid, link.email)) < 1 + plusOnes) {
+    throw new CalError("This event is full.", 409, "EVENT_FULL");
+  }
+  // Taken before Cal is asked, so two tabs can't both change it; given back when Cal refuses, so she can try again.
+  const taken = takeGuestLink(db, link);
+  if (!taken) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
+  const name = mine?.name ?? link.email;
+  try {
+    // plusOnes always: left out, Cal keeps the guests a Going had when she changes to Maybe or Can't go.
+    await call(acc, "community-events", {
+      path: `/${encodeURIComponent(uid)}/rsvps`,
+      body: { name, email: link.email, status, plusOnes, ...(mine?.note ? { note: mine.note } : {}) },
+    });
+  } catch (error) {
+    releaseGuestLink(db, link, taken);
+    throw error;
+  }
+  invalidate(acc);
+  if (status !== "MAYBE") leaveWaitlist(db, uid, link.email);
+  if (status !== "GOING") stopGoing(db, uid, link.email);
+  if (status === "NOT_GOING") withdrawn(db, uid, link.email);
+  await alertOpenSpot(db, acc, uid);
+  const { emailed } = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });
+  // Whoever holds the link reads how to join while she is coming, so her calendar entry keeps it after a change too.
+  return { status, emailed, joinDetails: status === "NOT_GOING" ? null : eventPlace(event, eventPlaces(db).get(uid)).joinDetails };
 }
 
 /**

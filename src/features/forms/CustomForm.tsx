@@ -64,6 +64,12 @@ function carried(was: Question[], now: Question[], answers: Answers): Answers {
   return kept;
 }
 
+/** What she answered to questions no longer on the form, in words, for her to copy. */
+const dropped = (was: Question[], now: Question[], answers: Answers) => was.filter((q) => !now.some((n) => n.key === q.key)).flatMap((q) => {
+  const words = [answers[q.key] ?? []].flat().map((v) => choicesOf(q).find((c) => c.value === v)?.label ?? v.trim()).filter(Boolean).join(", ");
+  return words ? [{ key: q.key, label: q.label, words }] : [];
+});
+
 const CHANGED = "This form has changed since you opened it. What you wrote is still here: check the questions below and send it again.";
 
 export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read = readPublicForm }: {
@@ -71,6 +77,7 @@ export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read 
 }) {
   const [form, setForm] = React.useState(opened);
   const [kept, setKept] = React.useState<Answers>({});
+  const [gone, setGone] = React.useState<{ key: string; label: string; words: string }[]>([]);
   const [failure, setFailure] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const alert = React.useRef<HTMLDivElement>(null);
@@ -94,7 +101,7 @@ export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read 
     if (!shown.report(event.currentTarget, "errors" in checked ? checked.errors : {}) || "errors" in checked) return;
     setBusy(true);
     try {
-      await send(form.slug, { answers: checked.value, honeypot: String(data.get("honeypot") ?? "") });
+      await send(form.slug, { answers: checked.value, honeypot: String(data.get("honeypot") ?? ""), version: form.version });
       onSent();
     } catch (error) {
       // Answers that passed the check here and not on the server: an admin has changed the questions since. They are
@@ -102,6 +109,8 @@ export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read 
       const now = error instanceof Refusal && error.status === 400 ? await read(form.slug).catch(() => null) : null;
       if (now && !now.closed && JSON.stringify(now.questions) !== JSON.stringify(form.questions)) {
         setKept(carried(form.questions, now.questions, answers));
+        const off = dropped(form.questions, now.questions, answers);
+        setGone((before) => [...before, ...off]);
         setForm(now);
         setFailure(CHANGED);
         return setBusy(false);
@@ -121,6 +130,12 @@ export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read 
       {failure && (
         <Notice titleAs="h3" ref={alert} tabIndex={-1} role="alert" tone="danger" title="One more thing" className="outline-none">
           <p>{failure}</p>
+        </Notice>
+      )}
+      {gone.length > 0 && (
+        <Notice titleAs="h3" title="No longer asked">
+          <p>These questions were taken off the form, so what you wrote for them won’t be sent. Copy anything you want to keep.</p>
+          {gone.map((g) => <p key={g.key} className="whitespace-pre-wrap break-words"><strong>{g.label}</strong>{"\n"}{g.words}</p>)}
         </Notice>
       )}
       <div>

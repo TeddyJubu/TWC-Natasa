@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import { postApi } from "@/app/api";
+import { postOnce } from "@/app/api";
 import { Refusal } from "@/app/refusal";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { AVATAR_MAX_BYTES, AVATAR_TYPES } from "@/features/members/mutations";
@@ -50,7 +50,7 @@ export function useCreatePost() {
       form.set("body", body);
       form.set("to", to);
       for (const p of photos) { form.append("photo", p.file); form.append("alt", p.alt); }
-      return postApi<{ id: string }>("/api/feed", form);
+      return postOnce<{ id: string }>("/api/feed", form);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["feed"] }),
     // Refused because her constellation isn't the one named: the feed is read again, so the composer names the new one.

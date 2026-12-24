@@ -11,7 +11,7 @@ import { formatDay } from "./format";
 import { useRefundHeadshot, useSetBookingStatus, type BookingReview } from "./mutations";
 import { adminBookingsQuery, adminMembersQuery, type AdminBooking } from "./queries";
 import { Decisions, Empty, Item, MutationError, NamesError } from "./kit";
-import { meta, paymentText } from "./kit-shared";
+import { meta, partRefunded, paymentText } from "./kit-shared";
 
 const BOOKING_OPTIONS = [{ status: "confirmed" as const, label: "Confirm" }, { status: "declined" as const, label: "Decline" }];
 
@@ -65,7 +65,7 @@ export function BookingRow({ booking, name, email }: { booking: AdminBooking; na
             if (refund.isPending) return;
             const why = reason.trim();
             if (!why) return document.getElementById(reasonId)?.focus();
-            void askConfirm(`Refund ${name}’s ${formatCents(booking.payment_cents ?? 0)} in full and decline her request? Her email gives your reason.`, "Refund session", true)
+            void askConfirm(`Refund ${partRefunded(booking) ? `the ${formatCents((booking.payment_cents ?? 0) - partRefunded(booking))} left of ` : ""}${name}’s ${formatCents(booking.payment_cents ?? 0)}${partRefunded(booking) ? "" : " in full"} and decline her request? Her email gives your reason.`, "Refund session", true)
               .then((yes) => { if (yes && booking.payment_id) refund.mutate({ id: booking.id, payment: booking.payment_id, reason: why }, { onSuccess: () => { setReason(null); onDone(); } }); });
           }}
         >

@@ -3,7 +3,7 @@
 // edits here and puts into the field herself. Nothing is saved until she saves the editor or her profile. Rendered only while the
 // server says the helper is on for her (`helperStateQuery`).
 import * as React from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
 import { Button, Dialog, DialogClose, DialogPresence, Field, FormAlert, Textarea, TextButton } from "@/ui";
 import { errorMessage } from "@/features/account/helpers";
@@ -37,11 +37,15 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
 }) {
   const [notes, setNotes] = React.useState(current.slice(0, NOTES_MAX));
   const [draft, setDraft] = React.useState<string | null>(null);
+  const [last, setLast] = React.useState<number | null>(null);
+  const qc = useQueryClient();
   const write = useMutation({
     mutationFn: () => postApi<Draft>("/api/lexicon/help", { prompt, notes }),
-    onSuccess: (d) => setDraft(d.draft),
+    onSuccess: (d) => { setDraft(d.draft); setLast(d.left); },
+    // A draft that failed may count too: what is left is the server's to say.
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ["lexicon-ai", "helper"] }); },
   });
-  const remaining = write.data ? write.data.left : left;
+  const remaining = last === null || left === null ? left : Math.min(last, left);
   const { max, oneLine } = HELP_FIELDS[prompt];
   return (
     // Rendered outside the editor's form, which its button sits in: a form may not hold another. In the shell's ground, so

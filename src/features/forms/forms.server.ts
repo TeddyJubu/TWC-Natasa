@@ -28,7 +28,7 @@ export const INTRO_MAX = 1200;
 export const THANKS_MAX = 600;
 
 /** What the /f/<slug> and /f/<slug>/thanks pages need. `moved`: the slug asked for is an old name of `slug`. */
-export type PublicForm = { slug: string; name: string; intro: string; thanks: string; closed: string | null; questions: Question[]; moved: boolean };
+export type PublicForm = { slug: string; name: string; intro: string; thanks: string; closed: string | null; questions: Question[]; /** Sent back with the answers, so a question taken off meanwhile is noticed. */ version: number; moved: boolean };
 export type AdminFormResponse = { id: string; created_at: string; entries: AnswerEntry[] };
 /** Whether a form takes answers right now: `open` is the admin's switch; the rest are its schedule and cap (0015). */
 export type FormState = "open" | "closed" | "scheduled" | "ended" | "full";
@@ -85,7 +85,7 @@ export function openForm({ db }: Ctx, input: unknown): PublicForm | null {
   if (!found) return null;
   const { row, moved } = found;
   const closed = availability(row, () => countAnswers(db, row.id)).message;
-  return { slug: row.slug, name: row.name, intro: row.intro, thanks: row.thanks || THANKS, closed, questions: closed ? [] : (JSON.parse(row.questions) as Question[]).map(({ retired: _retired, ...q }) => q), moved };
+  return { slug: row.slug, name: row.name, intro: row.intro, thanks: row.thanks || THANKS, closed, questions: closed ? [] : (JSON.parse(row.questions) as Question[]).map(({ retired: _retired, ...q }) => q), version: row.version, moved };
 }
 
 const isBot = (input: Record<string, unknown>) => input.honeypot !== undefined && input.honeypot !== "" && input.honeypot !== null;
@@ -103,7 +103,15 @@ export function submitResponse({ db }: Ctx, slug: string, input: unknown): Confi
   const { row } = found;
   const closed = availability(row, () => countAnswers(db, row.id)).message;
   if (closed) throw new HttpError(closed, 410);
-  const checked = checkAnswers(JSON.parse(row.questions) as Question[], isObject(input.answers) ? input.answers : {});
+  const answers = isObject(input.answers) ? input.answers : {};
+  const asked = JSON.parse(row.questions) as Question[];
+  // She answered a question an admin has taken off since: her page draws the form again and shows her those words,
+  // rather than thank her for answers it dropped.
+  if (typeof input.version === "number" && input.version !== row.version
+    && Object.entries(answers).some(([key, a]) => (typeof a === "string" ? a.trim() : Array.isArray(a) && a.length) && !asked.some((q) => q.key === key))) {
+    throw new AccessError("This form has changed since you opened it, so your answers weren’t sent. Reload the page to see it as it is now.", 400);
+  }
+  const checked = checkAnswers(asked, answers);
   if ("errors" in checked) throw new AccessError(Object.values(checked.errors)[0]!, 400);
   if (row.one_per_email && checked.email
     && db.prepare("select 1 from custom_form_responses where form_id = ? and email = ?").get(row.id, checked.email)) {

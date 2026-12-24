@@ -59,6 +59,23 @@ describe("the bell", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Notifications" }));
   });
 
+  it("goes back to the section when its link is already the address", async () => {
+    window.history.replaceState(null, "", "/account#events");
+    const section = Object.assign(document.createElement("section"), { id: "events", scrollIntoView: vi.fn() });
+    document.body.append(section);
+    fake.results.push(bell());
+    renderWithQueries(<NotificationBell />);
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    fireEvent.click(await screen.findByRole("link", { name: /has new details/ }));
+    expect(section.scrollIntoView).toHaveBeenCalledTimes(1);
+    // Another section's link is the router's to follow.
+    fireEvent.click(screen.getByRole("button", { name: "Notifications, 1 unread" }));
+    fireEvent.click(await screen.findByRole("link", { name: /new message through your profile/ }));
+    expect(section.scrollIntoView).toHaveBeenCalledTimes(1);
+    section.remove();
+    window.history.replaceState(null, "", "/");
+  });
+
   it("keeps a link's search, such as an event's calendar", async () => {
     fake.results.push(bell({ items: [{ id: 3, text: "An event you said you’d come to was cancelled.", link: "/events/e%201?business=studio", at, read: false }] }));
     renderWithQueries(<NotificationBell />);

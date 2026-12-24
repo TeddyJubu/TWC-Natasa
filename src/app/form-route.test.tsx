@@ -27,7 +27,7 @@ afterEach(() => {
 
 const rsvp: PublicForm = {
   slug: "salon-rsvp", name: "Salon RSVP (demo)", intro: "Made-up form for tests.\n\nTell us if you’re coming.", thanks: "Thank you — we’ve got your RSVP.",
-  closed: null, questions: DEMO_FORMS[0]!.questions as Question[], moved: false,
+  closed: null, questions: DEMO_FORMS[0]!.questions as Question[], version: 1, moved: false,
 };
 type Loader = (ctx: { params: { slug: string } }) => Promise<unknown>;
 const load = (route: { options: { loader?: unknown } }, slug: string) => (route.options.loader as Loader)({ params: { slug } }).catch((e: unknown) => e);
@@ -112,6 +112,19 @@ describe("/f/$slug", () => {
     expect(selectOptions(select()).map((o) => o.textContent)).not.toContain("Sunday");
   });
 
+  it("shows her what she wrote for a question taken off meanwhile, to copy", async () => {
+    const [name, story]: Question[] = [{ key: "name", type: "short", label: "Your name" }, { key: "story", type: "paragraph", label: "Your story" }];
+    show({ ...rsvp, questions: [name, story] });
+    fireEvent.change(screen.getByLabelText(/Your story/), { target: { value: "It began with clay." } });
+    fake.results = [new Refusal("Changed.", 400, "BAD_REQUEST"), { ...rsvp, version: 2, questions: [name] }];
+    fireEvent.submit(screen.getByRole("button", { name: /Send/ }).closest("form")!);
+    await screen.findByText(/This form has changed since you opened it/);
+    expect(screen.queryByLabelText(/Your story/)).toBeNull();
+    expect(screen.getByText(/It began with clay\./).textContent).toContain("Your story");
+    fireEvent.submit(screen.getByRole("button", { name: /Send/ }).closest("form")!);
+    await waitFor(() => expect(fake.calls.at(-1)).toMatchObject(["/api/forms/salon-rsvp", { version: 2 }]));
+  });
+
   it("keeps what she typed when an admin made the question another kind meanwhile", async () => {
     const about = (type: Question["type"]): Question => ({ key: "about", type, label: "About you", required: true });
     show({ ...rsvp, questions: [about("short")] });
@@ -182,7 +195,7 @@ describe("/f/$slug", () => {
     fireEvent.submit(screen.getByRole("button", { name: /Send/ }).closest("form")!);
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/f/$slug/thanks", params: { slug: "salon-rsvp" } }));
     expect(fake.calls).toEqual([["/api/forms/salon-rsvp", {
-      answers: { name: "Rosa Diaz", email: "Rosa@X.test", coming: "maybe", diet: ["vegan", "no-nuts"] }, honeypot: "",
+      answers: { name: "Rosa Diaz", email: "Rosa@X.test", coming: "maybe", diet: ["vegan", "no-nuts"] }, honeypot: "", version: 1,
     }]]);
   });
 

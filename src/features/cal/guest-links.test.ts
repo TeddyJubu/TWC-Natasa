@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { beforeAccountDelete } from "@/server/account-delete";
 import { openDb, type DB } from "@/server/db";
 import { hashToken } from "@/features/member-links/member-links.server";
-import { extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
+import { extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, takeGuestLink } from "./guest-links.server";
 
 const T0 = Date.UTC(2026, 11, 6, 12);
 const HOUR = 3_600_000;
@@ -37,8 +37,8 @@ describe("a guest's RSVP link", () => {
     const other = mintGuestLink(db, "evt2", undefined, "vi@x.test", T0 + HOUR, T0);
     const hers = mintGuestLink(db, "evt1", undefined, "bea@x.test", T0 + HOUR, T0);
     const link = guestLink(db, second, T0)!;
-    expect(useGuestLink(db, link, T0)).toBe(T0);
-    expect(useGuestLink(db, link, T0)).toBeNull();
+    expect(takeGuestLink(db, link, T0)).toBe(T0);
+    expect(takeGuestLink(db, link, T0)).toBeNull();
     expect(guestLink(db, first, T0)).toBeUndefined();
     expect(guestLink(db, second, T0)).toBeUndefined();
     expect(guestLink(db, other, T0)).toBeDefined();
@@ -49,7 +49,7 @@ describe("a guest's RSVP link", () => {
     const db = openDb(":memory:");
     const token = mintGuestLink(db, "evt1", undefined, "vi@x.test", T0 + HOUR, T0);
     const link = guestLink(db, token, T0)!;
-    expect(useGuestLink(db, link, T0 + HOUR)).toBeNull();
+    expect(takeGuestLink(db, link, T0 + HOUR)).toBeNull();
     expect(rows(db)[0].used_at).toBeNull();
   });
 
@@ -58,7 +58,7 @@ describe("a guest's RSVP link", () => {
     const first = mintGuestLink(db, "evt1", undefined, "vi@x.test", T0 + HOUR, T0);
     const second = mintGuestLink(db, "evt1", undefined, "vi@x.test", T0 + HOUR, T0);
     const link = guestLink(db, second, T0)!;
-    const stamp = useGuestLink(db, link, T0 + 1)!;
+    const stamp = takeGuestLink(db, link, T0 + 1)!;
     expect(guestLink(db, first, T0 + 2)).toBeUndefined();
     expect(guestLink(db, second, T0 + 2)).toBeUndefined();
     releaseGuestLink(db, link, stamp);

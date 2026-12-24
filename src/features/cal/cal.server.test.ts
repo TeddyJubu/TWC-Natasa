@@ -939,6 +939,16 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     for (const body of [{ token: `${token}x` }, {}, { token: 7 }]) expect((await manage(body)).status).toBe(404);
   });
 
+  it("answers the same change sent again as the first, when its answer was lost", async () => {
+    const token = await answered();
+    calls = [];
+    const first = await manage({ token, status: "NOT_GOING" });
+    expect(await manage({ token, status: "NOT_GOING" })).toEqual(first);
+    expect(first.status).toBe(200);
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    expect((await manage({ token, status: "MAYBE" })).status).toBe(404);
+  });
+
   it("changes her answer once through Cal's owner endpoint, keeping her name and note, and emails her a fresh link", async () => {
     const token = await answered();
     calls = [];

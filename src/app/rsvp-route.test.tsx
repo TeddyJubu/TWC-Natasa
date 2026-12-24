@@ -90,6 +90,16 @@ describe("/rsvp", () => {
     expect(google()).not.toContain("/events/money-talk");
   });
 
+  it("stops showing her old answer when the link turns out to be used", async () => {
+    answer(200, view());
+    answer(404, { error: "This link has been used or has expired.", code: "NOT_FOUND" });
+    renderWithQueries(<Page />);
+    fireEvent.click(await screen.findByRole("radio", { name: "Can’t go" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    expect(await screen.findByText("This link has been used or has expired.")).toBeTruthy();
+    expect(screen.queryByText("You’re going.")).toBeNull();
+  });
+
   it("a change follows on this device's copy of her answer, and only if it is hers", async () => {
     window.localStorage.setItem("twc-rsvp-last:evt1", JSON.stringify({ email: "vi@x.test", name: "Vi", status: "GOING", plusOnes: 2 }));
     answer(200, view());

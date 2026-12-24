@@ -734,6 +734,32 @@ describe("refunds after the seat (slice T3)", () => {
     expect(ticketStatus(db, ticket)).not.toBe("refunded");
   });
 
+  it("holds no place for a ticket whose dashboard refund was done, and her seat given back, before it failed", async () => {
+    admin();
+    const ticket = await seated();
+    const made = await dashboardRefund(3000);
+    await deliver();
+    await run();
+    await run();
+    expect(released()).toHaveLength(1);
+    refundFailed(made.id, 3000);
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "refund_failed", refund_reason: "dashboard" });
+    expect(ticketStatus(db, ticket)).toBe("refunding");
+    // She can buy again, and that ticket's refund gives its own seat back.
+    const { ticket: second } = await buy(rosa);
+    fake.complete(sessionOf(second));
+    await deliver();
+    await run();
+    expect(tickets()[1]).toMatchObject({ status: "seated" });
+    adminRefundTicket(as("adm"), { ticket: second, why: "host" }, clock);
+    await run();
+    await run();
+    expect(released()).toHaveLength(2);
+    // The first one's money is still owed, so a cancel asks for it.
+    expect(refundEventTickets(db, "panel", null, clock).queued).toEqual({ tickets: 1, cents: 3000 });
+  });
+
   /** Stripe telling of a refund that failed after it was called done. */
   function refundFailed(refund: string, amount: number) {
     fake.objects.get(refund)!.status = "failed";

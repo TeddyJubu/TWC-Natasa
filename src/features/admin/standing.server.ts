@@ -106,11 +106,13 @@ export function refundableUntil(r: Pick<Row, "sub_plan" | "sub_paid_at" | "sub_p
   return until > now ? until : null;
 }
 
+/** The payment she was not given back when her membership ended. Its newest refund job is the word: one still pending at Stripe queues another, which may fail; a `cancel-` failure did give the money back. */
 function endedPayment(db: Ctx["db"], r: Row, now: number): BillingStanding["ended"] {
   if (r.sub_plan) return undefined;
   const last = db.prepare(`select plan, latest_paid_at as paidAt, latest_paid_cents as cents from subscriptions s
-    where user_id = ? and latest_paid_at > ? and latest_paid_cents > 0 and not exists (select 1 from billing_jobs j
-      where j.kind = 'refund' and j.status <> 'failed' and json_extract(j.payload, '$.invoice') = s.latest_invoice_id)
+    where user_id = ? and latest_paid_at > ? and latest_paid_cents > 0
+      and coalesce((select j.status = 'failed' and coalesce(j.last_error, '') not like 'cancel-%' from billing_jobs j
+        where j.kind = 'refund' and json_extract(j.payload, '$.invoice') = s.latest_invoice_id order by j.id desc limit 1), 1)
     order by latest_paid_at desc limit 1`).get(r.id, now - REFUND_DAYS * DAY_MS) as { plan: string; paidAt: number; cents: number } | undefined;
   if (!last || !isPlanKey(last.plan) || PLANS[last.plan].period !== "year") return undefined;
   return { paidAt: last.paidAt, cents: last.cents, until: last.paidAt + REFUND_DAYS * DAY_MS };

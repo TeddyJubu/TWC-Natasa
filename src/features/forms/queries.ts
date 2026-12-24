@@ -85,5 +85,5 @@ export async function downloadFormCsv(id: string): Promise<void> {
 
 export const useDownloadFormCsv = () => useMutation({ mutationFn: downloadFormCsv });
 
-export type FormSubmission = { answers: Answers; honeypot: string };
+export type FormSubmission = { answers: Answers; honeypot: string; version: number };
 export const sendFormAnswers = (slug: string, input: FormSubmission) => postOnce<void>(`/api/forms/${slug}`, input);

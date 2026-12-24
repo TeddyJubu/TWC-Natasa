@@ -54,6 +54,16 @@ describe("BookingsPanel Refund session", () => {
     expect(within(row()).queryByRole("button", { name: "Refund session" })).toBeNull();
   });
 
+  it("says what Stripe's dashboard already gave back, and asks to refund only the rest", async () => {
+    renderBookings([booking({ payment_refunded_cents: 500 })]);
+    expect(within(row()).getByText("$75 · Paid, $5 refunded already")).toBeTruthy();
+    fireEvent.click(within(row()).getByRole("button", { name: "Refund session" }));
+    fireEvent.change(reasonField()!, { target: { value: "Studio closed" } });
+    ask.confirm.mockReturnValue(false);
+    fireEvent.submit(reasonField()!.closest("form")!);
+    await waitFor(() => expect(ask.confirm).toHaveBeenCalledWith("Refund the $70 left of Rosa Diaz’s $75 and decline her request? Her email gives your reason.", "Refund session", true, undefined));
+  });
+
   it("opens the reason form, refuses an empty or blank reason before asking, and Cancel closes it without sending", async () => {
     renderBookings();
     fireEvent.click(within(row()).getByRole("button", { name: "Refund session" }));

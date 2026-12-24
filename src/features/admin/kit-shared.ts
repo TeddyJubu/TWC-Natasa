@@ -39,9 +39,11 @@ export const inboxAbout = (m: InboxMessage): string | null => m.kind === "contac
 const PAYMENT_WORDS: Record<string, string> = {
   seated: "Paid", refunding: "Refund under way", refunded: "Refunded", refund_failed: "Refund failed: press Refund session to try again",
 };
-/** "$75 · Paid"; null for a request with no payment. */
+/** What was already given back in part in Stripe's dashboard, 0 once it is all refunded. */
+export const partRefunded = (b: AdminBooking) => (b.payment_status !== "refunded" && b.payment_refunded_cents ? b.payment_refunded_cents : 0);
+/** "$75 · Paid", "$75 · Paid, $5 refunded already"; null for a request with no payment. */
 export const paymentText = (b: AdminBooking): string | null =>
-  b.payment_status && b.payment_cents !== null ? `${formatCents(b.payment_cents)} · ${PAYMENT_WORDS[b.payment_status] ?? b.payment_status}` : null;
+  b.payment_status && b.payment_cents !== null ? `${formatCents(b.payment_cents)} · ${PAYMENT_WORDS[b.payment_status] ?? b.payment_status}${partRefunded(b) ? `, ${formatCents(partRefunded(b))} refunded already` : ""}` : null;
 
 export const meta = "text-[13px]/[1.5] text-app-muted";
 export const pad = "px-5 sm:px-7";

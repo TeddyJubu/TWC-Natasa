@@ -20,6 +20,12 @@ const target = (link: string) => {
   return { to: url.pathname, ...(Object.keys(search).length ? { search } : {}), hash: url.hash ? url.hash.slice(1) : undefined };
 };
 
+/** A link to the section already in the address moves nothing by itself: she has scrolled away, so the page goes back to it. */
+const again = (link: string) => {
+  const { pathname, search, hash } = window.location;
+  if (hash && link === pathname + search + hash) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView?.({ block: "start" });
+};
+
 export function NotificationBell({ className }: { className?: string }) {
   const [open, setOpen] = React.useState(false);
   const bell = useQuery(bellQuery);
@@ -58,7 +64,7 @@ export function NotificationBell({ className }: { className?: string }) {
                   <Link
                     {...(target(n.link) as { to: "/" })}
                     data-unread={n.read ? undefined : ""}
-                    onClick={() => { if (!n.read) mark.mutate({ ids: [n.id] }); close(); }}
+                    onClick={() => { if (!n.read) mark.mutate({ ids: [n.id] }); close(); again(n.link); }}
                     // Inset, so the list's scroll box doesn't clip it (MEM-2).
                     className={cn(ring, "focus-visible:-outline-offset-2")}
                   >

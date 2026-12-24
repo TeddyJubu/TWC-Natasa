@@ -4,8 +4,11 @@ import { logAudit } from "@/server/audit-log";
 import type { DB } from "@/server/db";
 import { paymentsEnabled, stripeRequest } from "@/server/stripe.server";
 
-/** A ticket that is still hers and still paid for: a refund made in Stripe's dashboard that failed gave nothing back. */
+/** A ticket still paid for, its money with the club: a refund made in Stripe's dashboard that failed gave nothing back. */
 export const TICKET_STANDS = "(status in ('paid', 'seated') or (status = 'refund_failed' and refund_reason = 'dashboard'))";
+
+/** A ticket that also holds her place: not one refunded and released before that refund failed, whose money alone is owed (`refunded_at` stays set). */
+export const TICKET_HOLDS = `(${TICKET_STANDS} and refunded_at is null)`;
 
 /** How many tickets paid online a cancel refunds, and what is left to refund on them all. */
 export type TicketRefunds = { tickets: number; cents: number };

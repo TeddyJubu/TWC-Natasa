@@ -327,6 +327,18 @@ describe("POST /api/feed", () => {
     expect(p.photos[0].url).toMatch(/-1\.jpg$/);
   });
 
+  it("puts a post up once when it is sent again because its answer was lost, and other words as another", async () => {
+    const send = async (body: string) => {
+      const request = await multipart([["kind", "ask"], ["body", body], ["photo", new Blob([TINY.jpg])], ["alt", ""]]);
+      request.headers.set("idempotency-key", "d".repeat(32));
+      return (await (await feedRequest(as(BEA), request)).json()).id as string;
+    };
+    const first = await send("Lost once?");
+    expect(await send("Lost once?")).toBe(first);
+    expect(await send("Something else")).not.toBe(first);
+    expect(feed(as(CARA), {}).posts.filter((p) => p.body === "Lost once?")).toHaveLength(1);
+  });
+
   it("stops a runaway member after ten posts in ten minutes", async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 11; i++) statuses.push((await feedRequest(as(ADMIN), await multipart([["kind", "update"], ["body", `${i}`]]))).status);

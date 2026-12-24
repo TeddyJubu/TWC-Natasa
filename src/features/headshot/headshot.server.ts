@@ -253,7 +253,11 @@ function refundQueuedElsewhere(db: DB, row: OneOffRow, reason: string | null) {
   logAudit(db, { actor: null, kind: "headshot.refund_queued", subject: row.subject ? { type: "member", id: row.subject } : undefined, detail: { payment: row.id, cents: row.cents, reason } });
 }
 
-export const headshotPurpose: Purpose = { paid, unmatched, refunded, refundFailed, refundQueuedElsewhere };
+function partlyRefunded(db: DB, row: OneOffRow, refunded: number) {
+  logAudit(db, { actor: null, kind: "headshot.partly_refunded", subject: row.subject ? { type: "member", id: row.subject } : undefined, detail: { payment: row.id, cents: row.cents, refunded } });
+}
+
+export const headshotPurpose: Purpose = { paid, unmatched, refunded, refundFailed, refundQueuedElsewhere, partlyRefunded };
 
 // ---- The admin's side ----
 
@@ -293,6 +297,6 @@ export function refundHeadshot({ db, actor }: Ctx, input: unknown, env: Env = pr
     db.prepare("update event_tickets set context = json_set(coalesce(context, '{}'), '$.reason', ?, '$.refund_try', ?) where id = ?")
       .run(reason, row.status === "refund_failed" ? refundTry(row) + 1 : refundTry(row), row.id);
     db.prepare("update headshot_bookings set status = 'declined' where id = ?").run(id);
-    logAudit(db, { actor: admin.id, kind: "headshot.refund_asked", subject: { type: "member", id: b.user_id }, detail: { payment: row.id, cents: row.cents } });
+    logAudit(db, { actor: admin.id, kind: "headshot.refund_asked", subject: { type: "member", id: b.user_id }, detail: { payment: row.id, cents: row.cents - row.refunded_cents } });
   });
 }

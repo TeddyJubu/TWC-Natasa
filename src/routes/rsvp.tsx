@@ -79,6 +79,8 @@ function GuestRsvpPage() {
       if (state.view.rsvp) keepChangedRsvp(state.view.event.uid, state.view.rsvp.email, saved.status);
       setState({ at: "changed", view: { ...state.view, joinDetails: saved.joinDetails ?? null }, status: saved.status, emailed: !!saved.emailed });
     } catch (error) {
+      // The link no longer opens anything (an earlier try used it, say): the answer drawn above may not be hers any more.
+      if (error instanceof Refusal && error.status === 404) return setState({ at: "gone", message: error.message });
       setProblem(error instanceof Refusal ? error.message : "Something went wrong. Please try again.");
     } finally {
       setBusy(false);

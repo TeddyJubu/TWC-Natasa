@@ -72,7 +72,7 @@ export type AdminMember = Profile & {
 export type ImportedMember = { id: string; email: string; full_name: string; business: string; neighborhood: string | null; member_since: string | null; avatar_path: string | null };
 export type AdminNeighborhood = NeighborhoodRow & { logoUrl: string | null };
 /** A request with its payment's state (SYE-86): null when it has none. */
-export type AdminBooking = Booking & { payment_status: string | null; payment_cents: number | null };
+export type AdminBooking = Booking & { payment_status: string | null; payment_cents: number | null; /** Already given back, in Stripe’s dashboard. */ payment_refunded_cents: number | null };
 /** Someone who saved a seat: admin-only (the email especially). */
 const STATUSES = ["pending", "approved", "declined"] as const;
 
@@ -180,7 +180,7 @@ export function adminCounts({ db, actor }: Ctx): AdminCounts {
 
 export function adminBookings({ db, actor }: Ctx): AdminBooking[] {
   requireAdmin(db, actor);
-  return db.prepare(`select b.*, t.status as payment_status, t.cents as payment_cents from headshot_bookings b
+  return db.prepare(`select b.*, t.status as payment_status, t.cents as payment_cents, t.refunded_cents as payment_refunded_cents from headshot_bookings b
     left join event_tickets t on t.id = b.payment_id order by b.preferred_date`).all() as AdminBooking[];
 }
 
