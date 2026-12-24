@@ -1,4 +1,3 @@
-import { useRef, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { calEventsQuery, calProgramQuery } from "@/features/cal/queries";
@@ -6,10 +5,6 @@ import { monthName, upcomingSpan } from "@/features/cal/event-state";
 import { pinlessOn } from "@/app/site-preview";
 import { PastEvents } from "@/features/events/PastEvents";
 import { pastEvents } from "@/features/events/past-events";
-import { rosterQuery } from "@/features/roster/queries";
-import { viewerQuery } from "@/features/members/queries";
-import { currentDraw, stripMembers } from "@/app/canvas/strip";
-import { ProfileCard, ProfileSlider } from "@/app/canvas/ProfileCards";
 import { Duo } from "@/app/canvas/Duo";
 import { EventOffers } from "@/app/canvas/EventOffers";
 import { ProgramCards } from "@/app/canvas/ProgramCards";
@@ -100,21 +95,11 @@ function Constellations() {
   );
 }
 
-/** "The women behind the collective", for everyone: whoever the roster shows members to gets eight of their cards, drawn
- *  anew every few hours (strip.ts); anyone else (or while it loads) the prototype's group photo, which names no one. */
+/** "The women behind the collective", the same for everyone: the words and the group photo, which names no one. The
+ *  members' cards are each under her own constellation's band, never in a mixed row here (owner's request, 2026-12-24). */
 function Members() {
-  const { data } = useQuery(rosterQuery);
-  const signedOut = useQuery(viewerQuery).data?.signedIn === false;
-  const [draw] = useState(currentDraw); // kept while she is on the page, so no card changes under her
-  const slider = useRef<HTMLDivElement>(null);
-  const members = stripMembers(data?.members ?? [], draw);
   return (
     <section className="twc-members" aria-labelledby="members-title">
-      {members.length > 0 && (
-        <ProfileSlider ref={slider} label="Members of the collective" arrows={members.length > 1}>
-          {members.map((m, i) => <ProfileCard key={m.photo} m={m} no={i + 1} H="p" signedOut={signedOut} />)}
-        </ProfileSlider>
-      )}
       <div className="twc-members__words">
         <h2 id="members-title" className="twc-members__title">
           <span className="twc-members__stagger">The women behind the</span>
@@ -123,12 +108,10 @@ function Members() {
         <p className="twc-members__aside">A constellation of talent, ambition, and local connections. Meet the women shaping our community.<br />
           <Link to="/directory" className="twc-hit">Open the directory <span aria-hidden>→</span></Link></p>
       </div>
-      {!members.length && (
-        <figure className="twc-members__fig">
-          <Photo src={membersGroup} alt="Members of the Collective together in the garden at Milk & Roses under string lights" loading="lazy" decoding="async" className="twc-members__photo" />
-          <figcaption className="twc-members__cap">Milk &amp; Roses Event, April 26</figcaption>
-        </figure>
-      )}
+      <figure className="twc-members__fig">
+        <Photo src={membersGroup} alt="Members of the Collective together in the garden at Milk & Roses under string lights" loading="lazy" decoding="async" className="twc-members__photo" />
+        <figcaption className="twc-members__cap">Milk &amp; Roses Event, April 26</figcaption>
+      </figure>
     </section>
   );
 }

@@ -80,10 +80,9 @@
   .twc-pf-card__job span { font-size: 12px; }
 }
 
-/* The members (canvas .twc-members): eight of the bands' member cards, then "The women behind the / collective"; with nobody to show, the words, then the prototype's group photo */
+/* The members (canvas .twc-members): "The women behind the / collective", then the prototype's group photo; the member cards are on the bands */
 .twc-members { padding: var(--twc-space-90) var(--twc-gut) 70px; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
-.twc-members .twc-pf-card { background: var(--color-sb-paper); } /* white, as on a band's sheet */
-.twc-members__words { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--twc-space-24); margin-top: var(--twc-space-60); }
+.twc-members__words { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: var(--twc-space-24); }
 .twc-members__title { margin: 0; font: inherit; }
 .twc-members__stagger { display: block; font: 400 30px/1.15 var(--font-serif); }
 .twc-members__giant { display: block; margin: 18px 0 0; font: 900 clamp(4rem, 15.5vw, 15rem)/.78 var(--font-sans); letter-spacing: -.055em; }
@@ -98,8 +97,7 @@
   .twc-members__giant { font-size: 18vw; }
   .twc-members__words { min-width: 0; }
 }
-@media (max-width: 640px) { .twc-members { padding-block: var(--twc-space-40); } .twc-members__words { margin-top: var(--twc-space-40); } }
-.twc-members__words:first-child { margin-top: 0; }
+@media (max-width: 640px) { .twc-members { padding-block: var(--twc-space-40); } }
 .twc-members__fig { margin: var(--twc-space-40) 0 0; }
 .twc-members__photo { width: 100%; aspect-ratio: 1409 / 922; border: var(--twc-border-control) solid var(--color-sb-ink); box-shadow: 8px 8px 0 var(--color-sb-ink); }
 .twc-members__photo > img { object-position: 50% 55%; }

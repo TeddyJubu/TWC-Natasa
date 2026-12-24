@@ -769,6 +769,14 @@ describe("/admin", () => {
       await settle();
       expect(confirm).toHaveBeenLastCalledWith(expect.stringMatching(/^Refund Rosa Diaz’s \$250 and end her subscription now\?/));
       expect(fake.calls[0]).toEqual(["paymentActionFn", { action: "refund", id: "u1", confirm: true, attended: true }]);
+      // What she paid since to upgrade is not refunded (owner, 2026-12-24), and the question says so only when she did.
+      expect(confirm.mock.lastCall![0]).not.toContain("move to Business");
+      cleanup();
+      renderAdmin({ standings: { u1: { ...base, subscription: { ...base.subscription, upgradedSince: true } } } });
+      confirm.mockReturnValueOnce(false);
+      fireEvent.click(within(box()).getByRole("button", { name: "Refund $250 · until Feb 15, 2027" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("What she paid since to move to Business isn’t refunded."));
       // Each action refreshes the standings, so the next one starts from a fresh page.
       const fresh = () => { cleanup(); fake.reset(); renderAdmin({ standings: { u1: base } }); };
       fresh();

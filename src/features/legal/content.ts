@@ -211,6 +211,7 @@ export const terms: LegalDoc = {
         `Every plan renews automatically. We email you a reminder ${RENEWAL_NOTICE_DAYS} days before each renewal.`,
         ["You can cancel on your ", { to: "/account/billing", text: "billing page" }, " or by writing to ", CLUB, ". Your membership then runs to the end of the year you’ve paid for."],
         `A yearly payment is refunded in full within ${REFUND_DAYS} days if you haven’t attended an included event.`,
+        "What you pay to upgrade from Member to Business isn’t refunded.",
         "There is no refund when a membership is ended for breaking the code of conduct.",
       ] },
       lawyer("The automatic-renewal and refund wording, and how consent to renewal is asked for at checkout."),
@@ -226,7 +227,8 @@ export const terms: LegalDoc = {
     { id: "posts", toc: "What you post", title: "What you post", review: "lawyer", blocks: [
       { ul: [
         "You can delete your own posts, replies and messages. Admins can delete any they can read.",
-        "Member headshots are the property of The Women’s Collective and may not be copied or used on any other platform without our written permission.",
+        "You can use your own photo in the member directory.",
+        "Member headshots taken by The Women’s Collective are its property and may not be copied or used on any other platform without our written permission.",
       ] },
       lawyer("Who owns what members post, and what the Collective may do with it."),
       lawyer("The headshot license: what a member may do with her own headshot, and what the Collective may."),

@@ -73,7 +73,7 @@ function BillingPage() {
   const upgrade = async () => {
     if (!b?.upgrade) return;
     // In her trial there is no period to share out: nothing is charged until it ends, then Business's own price.
-    const charges = b.status !== "trialing" ? "The difference for the rest of this period is charged now."
+    const charges = b.status !== "trialing" ? "The difference for the rest of this period is charged now, and isn’t refunded."
       : `Nothing is charged now.${b.nextChargeAt ? ` Your first payment, at the Business price, is on ${day(b.nextChargeAt)}.` : ""}`;
     if (!(await askConfirm(`Move to Business at ${b.upgrade.price}? ${charges}${b.trialUntil ? ` Your free month of Business runs until ${day(b.trialUntil)}, so you can also wait until then.` : ""}`, "Move to Business"))) return;
     landing();

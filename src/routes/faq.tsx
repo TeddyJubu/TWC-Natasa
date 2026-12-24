@@ -17,6 +17,8 @@ const FAQ_GROUPS: Group[] = [
       { q: "Which neighborhoods are included?", a: "All five constellations are live and take applications: North Brooklyn (Greenpoint, Williamsburg and Bushwick), Western Queens (Long Island City, Astoria, Sunnyside, Woodside, Jackson Heights, Elmhurst, East Elmhurst, Forest Hills and Rego Park), Brownstone Brooklyn (DUMBO, Brooklyn Heights, Fort Greene, Clinton Hill, Cobble Hill, Boerum Hill, Prospect Heights, Carroll Gardens, Park Slope and Red Hook), Uptown Manhattan (Lincoln Square, the Upper West Side, Central Park West and the West 80s–90s, Carnegie Hill and the Upper East Side) and Downtown Manhattan (the West Village, Greenwich Village, SoHo, Hudson Square and Tribeca). Surrounding neighborhoods are welcome too." },
       { q: "Is the community inclusive?", a: "Yes. We welcome women from all backgrounds, including moms, married and single women, LGBTQ+ members, non-binary people who feel aligned with the community, immigrants, international members, and people from diverse cultures." },
       { q: "What does membership cost?", a: "Guest is free and needs no application. Member and Business are paid yearly, and your first payment is taken when you’re approved. Women who join in 2026 get founding terms. Prices and what each tier includes are on ", link: { text: "the membership page", to: "/membership", after: "." } },
+      { q: "Can I get a refund?", a: "Yes, in full within 14 days of a yearly payment, if you haven’t attended an included event. What you pay to upgrade from Member to Business isn’t refunded. All the payment rules are on ", link: { text: "the membership page", to: "/membership", after: "." } },
+      { q: "Is there a nonprofit rate?", a: "No. Nonprofits pay the same prices as everyone else." },
       { q: "What happens after I apply?", a: "A real person reads every application. We’ll be in touch by email about next steps." },
       { q: "Can I create an account before I’m approved?", a: "Yes. Create your login now; your profile unlocks once the collective approves your application." },
     ],
@@ -34,7 +36,7 @@ const FAQ_GROUPS: Group[] = [
     id: "headshots",
     title: "Headshots",
     items: [
-      { q: "Do I need an official headshot?", a: "Only if you’re approved for the member directory. Directory portraits come from a session with the collective’s official photographer, so every card feels consistent. Personal or previously taken headshots cannot be used." },
+      { q: "Do I need an official headshot?", a: "No. You can use your own photo in the member directory: add it on your account page. If you’d like a professional portrait, you can ask for a headshot session there too." },
     ],
   },
   {

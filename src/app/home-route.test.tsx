@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { currentDraw, DRAW_MS, drawnMembers, stripMembers } from "@/app/canvas/strip";
+import { currentDraw, DRAW_MS, drawnMembers } from "@/app/canvas/strip";
 import { hoursOf, programCard, programRow } from "@/app/canvas/program";
 import type { CalEvent } from "@/features/cal/types";
 import type { RosterMember } from "@/features/roster/queries";
@@ -176,22 +176,19 @@ describe("/ (home): members come only from the roster", () => {
     expect(turns).toEqual([[1, 1], [1, 1], [0, 0], [0, 0], [0, 0]]);
   });
 
-  // Owner's request, 2026-12-19: the bands' own cards here too.
-  it("the members' section shows the bands' member card for each, in a row with arrows, over the directory link", () => {
+  // Owner's request, 2026-12-24: no mixed row; each card is under her own constellation's ribbon.
+  it("each member's card is once on the page, under her own constellation's band, with its seal", () => {
     const { container } = renderWithQueries(<Page />, [...withRoster(ROSTER), [["viewer"], { signedIn: false, member: false, admin: false }]]);
-    const section = screen.getByRole("heading", { name: "The women behind the collective", level: 2 }).closest("section")!;
-    const row = within(section).getByRole("region", { name: "Members of the collective" });
-    const cards = [...row.querySelectorAll(".twc-pf-card")];
-    expect(cards.map((c) => c.querySelector("img")!.getAttribute("alt")).sort()).toEqual(ROSTER.members.map((m) => m.name));
-    const ada = cards.find((c) => c.textContent!.startsWith("Ada"))!;
+    const cardsIn = (el: Element) => [...el.querySelectorAll<HTMLElement>(".twc-pf-card:not(.is-open)")];
+    const names = (el: Element) => cardsIn(el).map((c) => c.querySelector("img")!.alt).sort();
+    const bands = bandsOf(container);
+    expect(bands.map(names)).toEqual([["Ada Example", "Bea Sample", "Cy Placeholder"], ["Dee Fixture"], [], [], []]);
+    expect(names(container)).toEqual(ROSTER.members.map((m) => m.name));
+    const ada = cardsIn(bands[0]).find((c) => c.textContent!.startsWith("Ada"))!;
     expect(ada.textContent).toMatch(/^AdaExample0\dPotterClay CoNorth BrooklynLog in for more about Ada Example$/);
-    // Owner's request, 2026-12-24: each card carries her own constellation's seal, said once by name.
-    const seals = cards.map((c) => [c.querySelector("img")!.getAttribute("alt"), within(c as HTMLElement).getByRole("img", { name: /constellation$/ }).getAttribute("aria-label")]);
-    const star = { NB: "Pleiades, the North Brooklyn constellation", WQ: "Lyra, the Western Queens constellation" } as Record<string, string>;
-    expect(seals.sort()).toEqual(ROSTER.members.map((m) => [m.name, star[m.constellation]]).sort());
-    expect(row.querySelector("h1, h2, h3, h4")).toBeNull(); // the cards come before the section's heading
-    for (const name of ["Previous profiles", "Next profiles"]) expect(within(section).getByRole("button", { name })).toBeTruthy();
-    expect(within(section).getAllByRole("link", { name: /Open the directory/ }).map((a) => a.getAttribute("href"))).toEqual(["/directory"]);
+    const seals = (el: Element) => new Set(cardsIn(el).map((c) => within(c).getByRole("img", { name: /constellation$/ }).getAttribute("aria-label")));
+    expect([...seals(bands[0])]).toEqual(["Pleiades, the North Brooklyn constellation"]);
+    expect([...seals(bands[1])]).toEqual(["Lyra, the Western Queens constellation"]);
     expect(container.textContent).not.toMatch(/demo/i);
   });
 
@@ -204,18 +201,7 @@ describe("/ (home): members come only from the roster", () => {
     expect(order(now + 1)).not.toEqual(order(now));
   });
 
-  it("draws eight members, both areas in turn, the same for everyone until the next four hours, and everybody in time", () => {
-    const many = [...Array.from({ length: 20 }, (_, i) => person(`Nb ${i}`, "Greenpoint", "NB")), ...Array.from({ length: 12 }, (_, i) => person(`Wq ${i}`, "Astoria", "WQ"))];
-    const names = (draw: number, from = many) => stripMembers(from, draw).map((m) => m.name);
-    const now = Math.floor(Date.UTC(2026, 11, 19, 9) / DRAW_MS);
-    expect(names(now)).toHaveLength(8);
-    expect(stripMembers(many, now).map((m) => m.constellation)).toEqual(["NB", "WQ", "NB", "WQ", "NB", "WQ", "NB", "WQ"]);
-    expect(new Set(names(now)).size).toBe(8);
-    expect(names(now)).toEqual(names(now));
-    const week = Array.from({ length: 42 }, (_, i) => names(now + i));
-    for (let i = 1; i < week.length; i++) expect([...week[i]].sort()).not.toEqual([...week[i - 1]].sort());
-    expect(new Set(week.flat()).size).toBe(many.length);
-
+  it("a draw lasts four hours", () => {
     vi.useFakeTimers({ now: Date.UTC(2026, 11, 19, 8) });
     try {
       const first = currentDraw();
@@ -228,14 +214,13 @@ describe("/ (home): members come only from the roster", () => {
     }
   });
 
-  it("the strip leaves out the founder, who is named as North Brooklyn's lead", () => {
-    renderWithQueries(<Page />, withRoster({ ...ROSTER, members: [person("Fay Founder", "Greenpoint", "NB", { founder: true }), ...ROSTER.members] }));
-    const strip = screen.getByRole("heading", { name: "The women behind the collective", level: 2 }).closest("section")!;
-    expect(strip.textContent).not.toMatch(/Fay Founder/);
+  it("the bands' cards leave out the founder, who is named as North Brooklyn's lead", () => {
+    const { container } = renderWithQueries(<Page />, withRoster({ ...ROSTER, members: [person("Fay Founder", "Greenpoint", "NB", { founder: true }), ...ROSTER.members] }));
+    expect(container.textContent).not.toMatch(/Fay Founder/);
   });
 
-  // Owner's prototype, 2026-12-16: the section is there for everyone; a visitor's roster names no member.
-  it.each([["a visitor's roster", [{ name: "Fay Founder", constellation: "NB", hood: "", photo: "", founder: true }]], ["an empty roster", []], ["no roster yet", null]])(
+  // Owner's prototype, 2026-12-16: the section is there for everyone, and never has a member's card (owner, 2026-12-24).
+  it.each([["a member's roster", ROSTER.members], ["a visitor's roster", [{ name: "Fay Founder", constellation: "NB", hood: "", photo: "", founder: true }]], ["an empty roster", []], ["no roster yet", null]])(
     "%s: the section still shows, with the group photo and no portraits", (_case, members) => {
       renderWithQueries(<Page />, members ? withRoster({ members, leads: {} }) : undefined);
       const section = screen.getByRole("heading", { name: "The women behind the collective", level: 2 }).closest("section")!;
@@ -245,11 +230,6 @@ describe("/ (home): members come only from the roster", () => {
       expect(section.querySelector("figure figcaption")!.textContent).toBe("Milk & Roses Event, April 26");
       expect(within(section).getByRole("link", { name: /Open the directory/ }).getAttribute("href")).toBe("/directory");
     });
-
-  it("members see the portraits in place of the group photo", () => {
-    renderWithQueries(<Page />, withRoster(ROSTER));
-    expect(screen.queryByAltText(/Milk & Roses/)).toBeNull();
-  });
 
   it("no real member's name is in the source: the roster lives only on the server", () => {
     // Checked wherever a roster folder is at hand (a dev data dir); the repository itself must never hold one.

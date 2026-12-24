@@ -185,7 +185,7 @@ function Band({ c, no, lead, members, H, focus, signedOut, count }: { count: num
             <article className="twc-pf-card is-open">
               <H className="twc-pf-card__name">More<br />members<sup aria-hidden>+</sup></H>
               <figure className="twc-pf-card__ph" aria-hidden><span>+</span></figure>
-              <p className="twc-pf-card__line">More {c.name} members are joining. Profiles are added as they finish their headshots.</p>
+              <p className="twc-pf-card__line">More {c.name} members are joining. They are added as they finish their profiles.</p>
               <div className="twc-pf-card__foot"><span className="twc-pf-card__tag">Coming soon</span></div>
             </article>
           ) : Array.from({ length: seats }, (_, i) => i + 1).map((n) => (
