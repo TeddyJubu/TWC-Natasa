@@ -5,7 +5,7 @@
 @layer components {
 /* ---- Page: the head under the bare header, then the body on the canvas gutter ---- */
 .twc-fhead { display: flex; flex-direction: column; gap: var(--twc-space-16); min-width: 0; }
-.twc-fhead h1 { overflow-wrap: break-word; }
+.twc-fhead, .twc-fbody { overflow-wrap: break-word; } /* a long link in an admin's words wraps on a phone */
 .twc-fhead__side { max-width: 30ch; }
 .twc-fbody { display: flex; flex-direction: column; gap: var(--twc-space-30); padding: var(--twc-space-40) var(--twc-gut) var(--twc-space-90); }
 /* Phones: one gap between the head and the form (the head's own), not two stacked; the head's lines keep their own margins */

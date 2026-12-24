@@ -63,7 +63,14 @@ async function undoBatch(c: Ctx, ops: Record<string, EveOperation>, input: unkno
     } catch {
       return null;
     }
-    if (!step) return null;
+    if (!step) {
+      // Nothing changes for this one, so there is nothing to put back; one that can't be undone still ends the batch's Undo.
+      try {
+        const made = await op.describe?.(c, item);
+        if (made && (made.nothing || (made.rows.length > 0 && made.rows.every((r) => r.before !== undefined && r.before === r.after)))) continue;
+      } catch { /* read as one that can't be undone */ }
+      return null;
+    }
     steps.push(step);
   }
   if (!steps.length) return null;

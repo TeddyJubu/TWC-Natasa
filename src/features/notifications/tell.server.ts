@@ -17,25 +17,41 @@ function person(db: DB, id: string): Person | null {
   return row ?? null;
 }
 
+/** Where a post's notices lead: the feed, opened on that post. */
+const postPath = (id: string) => `/feed?post=${encodeURIComponent(id)}` as const;
+/** Whether mail of this topic was queued in the last day: writing, deleting and writing again tells her once. */
+const toldToday = (db: DB, topic: string, now = Date.now()) =>
+  !!db.prepare("select 1 from outbox where topic = ? and created_at > ? union all select 1 from notification_digest where topic = ? limit 1").get(topic, now - 86_400_000, topic);
+
+/** A Guestbook note's mail, by whose book and whose note: retired with the note, and gone with either account (erase-person.ts). */
+export const guestbookTopic = (ownerId: string, writerId: string) => `guestbook:${ownerId}:${writerId}`;
+/** The mail that her note was approved. */
+export const approvedTopic = (ownerId: string, writerId: string) => `${guestbookTopic(ownerId, writerId)}:approved`;
+
+/** A reply's mail, by the post and who replied: retired with the reply or the post, and gone with the replier's account (erase-person.ts). */
+export const replyTopic = (postId: string, replierId: string) => `feed-reply:${postId}:${replierId}`;
+
 /** A reply on a feed post: its author is told (never for her own reply). */
 export function tellReply(db: DB, postId: string, replierId: string, now?: number): void {
   const post = db.prepare("select author_id, looking_for from feed_posts where id = ?").get(postId) as { author_id: string; looking_for: number } | undefined;
   if (!post || post.author_id === replierId) return;
   const [author, replier] = [person(db, post.author_id), person(db, replierId)];
   if (!author || !replier) return;
-  notify(db, { kind: "feed.reply", to: author.email, userId: author.id, person: firstName(replier.name), ...replyMail(appUrl(), firstName(author.name), firstName(replier.name), post.looking_for === 1) }, now);
+  notify(db, { kind: "feed.reply", to: author.email, userId: author.id, person: firstName(replier.name), topic: replyTopic(postId, replierId), link: postPath(postId),
+    ...replyMail(appUrl(), firstName(author.name), firstName(replier.name), post.looking_for === 1, postPath(postId)) }, now);
 }
 
 /** A love on a feed post: on its author's bell only (never for her own). */
 export function tellLove(db: DB, postId: string, loverId: string, now?: number): void {
   const post = db.prepare("select author_id from feed_posts where id = ?").get(postId) as { author_id: string } | undefined;
-  if (post && post.author_id !== loverId) notifyBell(db, { kind: "feed.love", userId: post.author_id, ref: `feed-love:${postId}` }, now);
+  if (post && post.author_id !== loverId) notifyBell(db, { kind: "feed.love", userId: post.author_id, ref: `feed-love:${postId}`, link: postPath(postId) }, now);
 }
 
 /** A Guestbook note left: its owner is told it waits for her yes. */
 export function tellGuestbookWaiting(db: DB, ownerId: string, writerId: string, now?: number): void {
   const [owner, writer] = [person(db, ownerId), person(db, writerId)];
-  if (owner && writer) notify(db, { kind: "guestbook.waiting", to: owner.email, userId: owner.id, person: firstName(writer.name), ...guestbookWaitingMail(appUrl(), firstName(owner.name), firstName(writer.name)) }, now);
+  const topic = guestbookTopic(ownerId, writerId);
+  if (owner && writer) notify(db, { kind: "guestbook.waiting", to: owner.email, userId: owner.id, person: firstName(writer.name), topic, ...(toldToday(db, topic, now) ? { noEmail: true as const } : {}), ...guestbookWaitingMail(appUrl(), firstName(owner.name), firstName(writer.name)) }, now);
 }
 
 /** A Guestbook note approved: its writer is told. */
@@ -43,29 +59,33 @@ export function tellGuestbookApproved(db: DB, noteId: number, now?: number): voi
   const note = db.prepare("select owner_id, writer_id from guestbook_notes where id = ?").get(noteId) as { owner_id: string; writer_id: string } | undefined;
   if (!note) return;
   const [owner, writer] = [person(db, note.owner_id), person(db, note.writer_id)];
-  if (owner && writer) notify(db, { kind: "guestbook.approved", to: writer.email, userId: writer.id, person: firstName(owner.name), ...guestbookApprovedMail(appUrl(), firstName(writer.name), firstName(owner.name)) }, now);
+  // Approved, taken down and approved again tells her once.
+  const topic = approvedTopic(note.owner_id, note.writer_id);
+  if (owner && writer) notify(db, { kind: "guestbook.approved", to: writer.email, userId: writer.id, person: firstName(owner.name), topic, ...(toldToday(db, topic, now) ? { noEmail: true as const } : {}), ...guestbookApprovedMail(appUrl(), firstName(writer.name), firstName(owner.name)) }, now);
 }
 
-/** An admin confirmed or declined a headshot request: the member who asked is told. */
-export function tellHeadshotDecided(db: DB, bookingId: string, status: "confirmed" | "declined", now?: number): void {
+/** An admin confirmed or declined a headshot request: the member who asked is told, and whether her payment stands (`paid`). */
+export function tellHeadshotDecided(db: DB, bookingId: string, status: "confirmed" | "declined", paid = false, now?: number): void {
   const row = db.prepare("select user_id from headshot_bookings where id = ?").get(bookingId) as { user_id: string } | undefined;
   const member = row ? person(db, row.user_id) : null;
-  if (member) notify(db, { kind: "headshot.decided", to: member.email, userId: member.id, ...headshotDecidedMail(appUrl(), firstName(member.name), status === "confirmed") }, now);
+  if (member) notify(db, { kind: "headshot.decided", to: member.email, userId: member.id, ...headshotDecidedMail(appUrl(), firstName(member.name), status === "confirmed", paid) }, now);
 }
 
 /** A headshot request came in: the admins are told. */
 export function tellHeadshotRequest(db: DB, userId: string, now?: number): void {
   const member = person(db, userId);
-  if (member) notifyAdmins(db, { kind: "admin.headshot", ...adminHeadshotMail(appUrl(), oneLine(member.name) || "A member") }, now);
+  if (member) notifyAdmins(db, { kind: "admin.headshot", topic: `headshot-alert:${userId}`, ...adminHeadshotMail(appUrl(), oneLine(member.name) || "A member") }, now);
 }
 
 /** A member's guest accepted (and signed the waiver): the member and the admins are told. */
-export function tellGuestAccepted(db: DB, invited: { member_id: string; guest_name: string }, title: string, now?: number): void {
+export function tellGuestAccepted(db: DB, invited: { id: string; member_id: string; guest_name: string }, title: string, now?: number): void {
   const member = person(db, invited.member_id);
   if (!member) return;
   const event = oneLine(title);
-  notify(db, { kind: "event.guest_accepted", to: member.email, userId: member.id, person: firstName(invited.guest_name), ...guestAcceptedMail(appUrl(), firstName(member.name), firstName(invited.guest_name), event) }, now);
-  notifyAdmins(db, { kind: "admin.guest_accepted", ...adminGuestAcceptedMail(appUrl(), oneLine(member.name) || "a member", event) }, now);
+  // Under the invitation, so both go when the member or her guest is erased.
+  const topic = `guest-accepted:${invited.id}`;
+  notify(db, { kind: "event.guest_accepted", to: member.email, userId: member.id, person: firstName(invited.guest_name), topic, ...guestAcceptedMail(appUrl(), firstName(member.name), firstName(invited.guest_name), event) }, now);
+  notifyAdmins(db, { kind: "admin.guest_accepted", topic, ...adminGuestAcceptedMail(appUrl(), oneLine(member.name) || "a member", event) }, now);
 }
 
 /** Someone answered a custom form: the admins are told. */

@@ -49,7 +49,7 @@ describe("/admin/highlights Take back", () => {
 
     fake.results = [AFTER];
     fireEvent.click(takeBack);
-    await waitFor(() => expect(fake.calls).toContainEqual(["clearHighlightFn", { week: "2026-12-07" }]));
+    await waitFor(() => expect(fake.calls).toContainEqual(["clearHighlightFn", { week: "2026-12-07", member: H.picks[0]!.memberId }]));
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(await screen.findByText("No one picked yet.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Pick Ana Ruiz for December 7" })).toBeTruthy();

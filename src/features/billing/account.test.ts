@@ -158,6 +158,13 @@ describe("choosing a plan (a member let in before plans existed)", () => {
     expect(tier()).toEqual({ tier: "member", tier_source: "admin" });
   });
 
+  it("says a founding member's plans as she would be charged for them", () => {
+    run("update profiles set founding_cohort = 'nb50' where id = ?", ROSA);
+    expect(view().choices).toEqual([
+      { plan: "member", price: `Free until January 1, 2028, then ${M}` }, { plan: "business", price: `Free until January 1, 2028, then ${B}` },
+    ]);
+  });
+
   it("offers the other plan while the chosen one has no card", () => {
     choosePlan(as(ROSA), { plan: "member" }, env);
     expect(view()).toMatchObject({ choices: [{ plan: "business", price: B }] });
@@ -188,7 +195,12 @@ describe("ending and keeping her membership", () => {
     await keepMembership(as(ROSA), env);
     expect(sub().cancel_at).toBeNull();
     expect(view()).toMatchObject({ endsAt: null, nextChargeAt: PAID_FROM, cancelFrom: PAID_FROM });
+    // With a payment that failed, the mail says it is still due, never that nothing more is charged.
+    db.prepare("update subscriptions set status = 'past_due'").run();
     await cancelMembership(as(ROSA), env);
+    const mail = one<{ body: string }>("select body from outbox where topic like 'billing-cancel:%' order by id desc limit 1").body;
+    expect(mail).toContain("Your last payment didn’t go through and is still due");
+    expect(mail).not.toContain("nothing more is charged");
     expect(sub().cancel_at).toBe(PAID_FROM / 1000);
     await keepMembership(as(ROSA), env);
     expect(sub().cancel_at).toBeNull();
@@ -200,6 +212,65 @@ describe("ending and keeping her membership", () => {
     fake.failNext(503);
     await expect(cancelMembership(as(ROSA), env)).rejects.toMatchObject({ status: 503, code: "PAYMENT_UNAVAILABLE" });
     expect(sub().cancel_at).toBeNull();
+  });
+
+  it("a later try is a new request, since Stripe answers a kept 5xx again for a day; a double press is one", async () => {
+    vi.setSystemTime(NOW + 2 * 86_400_000);
+    await member();
+    const real = globalThis.fetch;
+    const kept = new Set<string>();
+    let down = true;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const key = (init?.headers as Record<string, string> | undefined)?.["idempotency-key"];
+      if (init?.method !== "POST" || !key || (!down && !kept.has(key))) return real(input, init);
+      kept.add(key);
+      return new Response(JSON.stringify({ error: { type: "api_error" } }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    await expect(cancelMembership(as(ROSA), env)).rejects.toMatchObject({ code: "PAYMENT_UNAVAILABLE" });
+    await expect(cancelMembership(as(ROSA), env)).rejects.toMatchObject({ code: "PAYMENT_UNAVAILABLE" });
+    expect(kept.size).toBe(1);
+    down = false;
+    vi.setSystemTime(Date.now() + 60_000);
+    await cancelMembership(as(ROSA), env);
+    expect(sub().cancel_at).not.toBeNull();
+  });
+});
+
+describe("why her payment hasn't started (BillingView.why)", () => {
+  it("asks her to confirm a changed price, with the link that does it", async () => {
+    run("update profiles set founding_cohort = 'nb50' where id = ?", ROSA);
+    await saveCard();
+    run("update profiles set founding_cohort = null where id = ?", ROSA);
+    approve();
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    expect(view()).toMatchObject({ status: "none", why: "terms", payLink: expect.stringContaining("/join/pay?t=") });
+  });
+
+  it("says her membership is being set up while its start waits, and gives the link once the start gave up", async () => {
+    await saveCard();
+    expect(view().why).toBeUndefined();
+    approve();
+    expect(view()).toMatchObject({ why: "setup", payLink: null });
+    run("update billing_jobs set status = 'failed' where kind = 'start_subscription'");
+    run("delete from subscriptions");
+    expect(view()).toMatchObject({ why: "failed", payLink: expect.stringContaining("/join/pay?t=") });
+  });
+
+  it("never says payments ended for a membership whose first payment was never taken", async () => {
+    await member();
+    const id = String(sub().id);
+    fake.setStatus(id, "incomplete_expired");
+    await settle();
+    expect(view().why).toBeUndefined();
+  });
+
+  it("says her membership has ended after one that did", async () => {
+    await member();
+    const id = String(sub().id);
+    fake.setStatus(id, "canceled");
+    await settle();
+    expect(view()).toMatchObject({ status: "none", why: "ended", payLink: expect.stringContaining("/join/pay?t=") });
   });
 });
 
@@ -479,6 +550,64 @@ describe("the portal and Business", () => {
     expect(view()).toMatchObject({ price: B, upgrade: null });
   });
 
+  it("gives her Business when she pays for it, though an admin had set her tier", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await member("year");
+    run("update profiles set tier = 'member', tier_source = 'admin' where id = ?", ROSA);
+    run("insert into audit_log (at, actor_id, kind, subject_type, subject_id, detail) values (?, ?, 'member.tier-source', 'member', ?, '{}')", AT, ADMIN, ROSA);
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    expect(tier()).toEqual({ tier: "business", tier_source: "payment" });
+  });
+
+  it("ends a Business trial month when she pays for Business during it, whatever an admin chose before", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await member("year");
+    run("update profiles set tier = 'business', tier_source = 'admin', business_trial_until = '2027-12-01T00:00:00.000Z', business_trial_return = 'member' where id = ?", ROSA);
+    run("insert into audit_log (at, actor_id, kind, subject_type, subject_id, detail) values (?, ?, 'member.tier-source', 'member', ?, '{}')", AT, ADMIN, ROSA);
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    expect(tier()).toEqual({ tier: "business", tier_source: "payment" });
+    expect(one("select business_trial_until as t from profiles where id = ?", ROSA)).toEqual({ t: null });
+  });
+
+  it("an upgrade whose answer was lost is recorded on the next try, and charged once", async () => {
+    vi.setSystemTime(PAID_FROM + 5 * 86_400_000);
+    await member("year");
+    const real = globalThis.fetch;
+    let lost = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const answer = await real(input, init);
+      if (lost || init?.method !== "POST" || !/\/v1\/subscriptions\/sub_/.test(String(input))) return answer;
+      lost = true;
+      return new Response(JSON.stringify({ error: { type: "api_error" } }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ code: "PAYMENT_UNAVAILABLE" });
+    fake.events.splice(0);
+    const invoices = () => [...fake.objects.values()].filter((o) => o.object === "invoice").length;
+    const made = invoices();
+    expect(await upgradeToBusiness(as(ROSA), env)).toEqual({ upgraded: true });
+    expect(invoices()).toBe(made);
+    expect(one("select count(*) as n from audit_log where kind = 'billing.upgraded'")).toEqual({ n: 1 });
+    await settle();
+    expect(tier().tier).toBe("business");
+  });
+
+  it("a move to Business paid later on Stripe's page is logged once, from its event", async () => {
+    vi.setSystemTime(PAID_FROM + 5 * 86_400_000);
+    await member("year");
+    // Stripe changed the plan after the invoice was paid there: nothing on the site was pressed.
+    const business = [...fake.objects.values()].find((o) => o.object === "price" && o.lookup_key === "business_yearly")!;
+    (sub().items as { data: { price: unknown }[] }).data[0]!.price = business;
+    const event = (id: string) => fake.events.push({ id, type: "customer.subscription.updated", created: Math.floor(Date.now() / 1000), data: { object: structuredClone(sub()) } } as never);
+    event("evt_later_1");
+    await settle();
+    event("evt_later_2");
+    await settle();
+    expect(tier().tier).toBe("business");
+    expect(one("select count(*) as n from audit_log where kind = 'billing.upgraded'")).toEqual({ n: 1 });
+  });
+
   it("leaves her on Member when Stripe can't collect the upgrade", async () => {
     vi.setSystemTime(PAID_FROM + 86_400_000);
     await member("year");
@@ -487,6 +616,17 @@ describe("the portal and Business", () => {
     await settle();
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("member_yearly");
     expect(tier().tier).toBe("member");
+    // Her membership is paid: the mail is about the move, and promises no other try.
+    const { subject, body } = one<{ subject: string; body: string }>("select subject, body from outbox where topic like 'payment:%' order by id desc limit 1");
+    expect(subject).toBe("Your move to Business didn’t go through");
+    expect(body).toContain("Your membership goes on as it is.");
+    expect(body).not.toMatch(/try again/);
+  });
+
+  it("says a free month of Business runs, and until when", async () => {
+    await member("year");
+    run("update profiles set tier = 'business', tier_source = 'admin', business_trial_until = '2027-02-01T00:00:00.000Z', business_trial_return = 'payment' where id = ?", ROSA);
+    expect(view()).toMatchObject({ tier: "business", trialUntil: Date.parse("2027-02-01T00:00:00Z") });
   });
 
   it("tries again with a new request once her card is fixed, voiding the failed try's invoice so it's paid once", async () => {

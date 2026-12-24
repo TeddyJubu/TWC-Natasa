@@ -53,8 +53,8 @@ const automation = (over: Partial<Automation> = {}): Automation => ({
 });
 
 const run = (over: Partial<AutomationRun> = {}): AutomationRun => ({
-  id: "r1", member: "Rosa Diaz", memberId: "u1", status: "waiting", node: "email-1", dueAt: Date.UTC(2026, 11, 20, 15), startedAt: Date.UTC(2026, 11, 14, 15),
-  steps: [{ node: "trigger", outcome: "started", at: Date.UTC(2026, 11, 14, 15) }], ...over,
+  id: "r1", member: "Rosa Diaz", memberId: "u1", status: "waiting", node: "email-1", says: "Welcome, (her first name)", dueAt: Date.UTC(2026, 11, 20, 15), startedAt: Date.UTC(2026, 11, 14, 15),
+  steps: [{ node: "trigger", says: "A member is approved", outcome: "started", at: Date.UTC(2026, 11, 14, 15) }], ...over,
 });
 
 const onTab = vi.fn();
@@ -263,7 +263,7 @@ describe("saving", () => {
     fireEvent.click(save);
     expect(await screen.findByText("All changes saved.")).toBeTruthy();
     const graph = savedGraph()!;
-    expect(server.calls.find(([n]) => n === "saveAutomationFn")![1]).toEqual({ id: "a1", name: "Welcome series", graph, version: 1 });
+    expect(server.calls.find(([n]) => n === "saveAutomationFn")![1]).toEqual({ id: "a1", name: "Welcome series", graph, version: 1, was: "draft" });
     expect(graph.edges).toEqual([{ from: "trigger", port: "next", to: "email-1" }]);
     expect(graph.nodes[1]).toMatchObject({ id: "email-1", kind: "email", config: { subject: "Welcome", body: "Glad you’re here.\nYour account: {{account_link}}" } });
     expect(graph.nodes[0]).toEqual({ id: "trigger", kind: "trigger", x: 80, y: 80, config: { trigger: "member.approved" } });
@@ -466,12 +466,23 @@ describe("the People tab", () => {
 
   it("names every step outcome the engine writes, stopped and failed included", async () => {
     const at = Date.UTC(2026, 11, 14, 15);
-    const steps = (["started", "sent", "skipped", "waited", "yes", "no", "stopped", "failed"] as const).map((outcome) => ({ node: "email-1", outcome, at }));
+    const steps = (["started", "sent", "skipped", "waited", "yes", "no", "stopped", "failed"] as const).map((outcome) => ({ node: "email-1", says: "Welcome, (her first name)", outcome, at }));
     renderBuilder(automation({ graph: READY, status: "on" }), { runs: [run({ status: "failed", node: null, dueAt: null, steps })], total: 1 }, "runs");
     const items = within(screen.getByRole("list", { name: "Rosa Diaz’s steps" })).getAllByRole("listitem").map((li) => li.textContent!.replace(/^.*?(AM|PM)/, ""));
     expect(items).toEqual([
       "Started", "Email sent", "Not sent (her emails are off)", "Waited", "Answered yes", "Answered no", "Stopped", "Couldn’t run",
     ].map((w) => `${w}: Welcome, (her first name)`));
+  });
+
+  it("tells a run in the words of the version it started on, not of a new step with the same id", async () => {
+    const old = run({ says: "Welcome to spring", steps: [
+      { node: "email-1", says: "Welcome to spring", outcome: "sent", at: Date.UTC(2026, 11, 14, 15) }, { node: "wait-9", says: null, outcome: "waited", at: Date.UTC(2026, 11, 14, 16) }] });
+    renderBuilder(automation({ graph: READY, status: "on", version: 2 }), { runs: [old], total: 1 }, "runs");
+    const row = within(screen.getByRole("list", { name: "Who’s in it" })).getAllByRole("listitem")[0]!;
+    expect(row.textContent).toContain("At “Welcome to spring”");
+    expect(row.textContent).toContain("Email sent: Welcome to spring");
+    expect(row.textContent).toContain("Waited: a step since changed");
+    expect(row.textContent).not.toContain("her first name");
   });
 
   it("pages through runs 25 at a time", async () => {

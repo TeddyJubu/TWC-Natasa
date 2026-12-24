@@ -17,7 +17,7 @@ export const pickHighlightFn = createServerFn({ method: "POST" })
   });
 
 export const clearHighlightFn = createServerFn({ method: "POST" })
-  .validator(pass<{ week: string }>)
+  .validator(pass<{ week: string; member?: string }>)
   .handler(async ({ data }) => {
     const [{ serve }, h] = await Promise.all([import("@/server/context.server"), import("./highlights.server")]);
     return serve((c) => h.clearHighlight(c, data));

@@ -12,7 +12,7 @@ import { runOneOffWork } from "@/features/one-off/purposes.server";
 import { REFUND_CHECK_MS } from "@/features/one-off/one-off.server";
 import { sweepTicketDetails } from "@/features/tickets/sweep.server";
 import { createRefund } from "@/server/stripe.server";
-import { HEADSHOT_CENTS, bookIfCovered, openHeadshotCheckout, refundHeadshot } from "./headshot.server";
+import { HEADSHOT_CENTS, bookIfCovered, openHeadshotCheckout, paymentKept, refundHeadshot } from "./headshot.server";
 
 const [KEY, HOOK] = [["MEMBERSHIP", "STRIPE", "SECRET", "KEY"], ["MEMBERSHIP", "STRIPE", "WEBHOOK", "SECRET"]].map((p) => p.join("_"));
 const ROSA = "00000000-0000-4000-8000-000000000001";
@@ -27,8 +27,8 @@ let env: Record<string, string>;
 let clock: number;
 
 const as = (id: string): Ctx => ({ db, actor: { id, email: id === ROSA ? "rosa@x.test" : "bea@x.test" } } as unknown as Ctx);
-const booking = (id = ROSA) => db.prepare("select status, preferred_date, notes, payment_id, included_year from headshot_bookings where user_id = ?").get(id) as
-  { status: string; preferred_date: string; notes: string; payment_id: string | null; included_year: string | null } | undefined;
+const booking = (id = ROSA) => db.prepare("select id, status, preferred_date, notes, payment_id, included_year from headshot_bookings where user_id = ?").get(id) as
+  { id: string; status: string; preferred_date: string; notes: string; payment_id: string | null; included_year: string | null } | undefined;
 const payments = () => db.prepare("select id, purpose, subject, context, email, name, cents, status, refund_reason from event_tickets order by rowid").all().map((r) => ({ ...r })) as
   { id: string; purpose: string; subject: string | null; context: string | null; email: string | null; name: string | null; cents: number; status: string; refund_reason: string | null }[];
 const mail = () => db.prepare("select recipient, subject, body from outbox where kind = 'email' order by id").all() as { recipient: string; subject: string; body: string }[];
@@ -178,6 +178,9 @@ describe("the headshot payment", () => {
   it("keeps a paid request's payment when she changes it, and charges again after a confirmed session has passed", async () => {
     const first = await paid();
     db.prepare("update headshot_bookings set status = 'declined'").run();
+    // Her card and her email may say it is kept, only while the payment stands.
+    expect(headshotPayment(as(ROSA))).toEqual({ cents: null, confirming: false, kept: true });
+    expect(paymentKept(db, booking()!.id)).toBe(true);
     expect(bookHeadshot(as(ROSA), { ...ASK, preferred_date: "2026-12-22" })).toMatchObject({ status: "requested", preferred_date: "2026-12-22", payment_id: first });
     db.prepare("update headshot_bookings set status = 'confirmed'").run();
     expect(bookIfCovered(db, ROSA, ASK, clock)).toBe(true);

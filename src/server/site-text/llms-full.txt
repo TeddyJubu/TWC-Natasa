@@ -4,7 +4,7 @@
 
 The collective is for women in Brooklyn, Queens and Manhattan who are building something — a business, a career, a creative practice. Founders, freelancers, makers, and the newly curious are all welcome. Neighborhoods: All five constellations are live and take applications: North Brooklyn (Greenpoint, Williamsburg and Bushwick), Western Queens (Long Island City, Astoria, Sunnyside, Woodside, Jackson Heights, Elmhurst, East Elmhurst, Forest Hills and Rego Park), Brownstone Brooklyn (DUMBO, Brooklyn Heights, Fort Greene, Clinton Hill, Cobble Hill, Boerum Hill, Prospect Heights, Carroll Gardens, Park Slope and Red Hook), Uptown Manhattan (Lincoln Square, the Upper West Side, Central Park West and the West 80s–90s, Carnegie Hill and the Upper East Side) and Downtown Manhattan (the West Village, Greenwich Village, SoHo, Hudson Square and Tribeca). Surrounding neighborhoods are welcome too.
 
-Guest is free: the weekly letter and the public calendar. Member, Business and Nonprofit are paid yearly, with founding terms for women who join in 2026 (prices on the Membership page). Paid membership is by application, and a real person reads every one. Approval brings a catalogue number, the chance to save a seat at member events, and the choice to show a card in the member directory. Events include coffee introductions, supper clubs and headshot days. The collective does not sell access to its members; partners host, teach, supply or support events.
+Guest is free: the weekly letter and the public calendar. Member and Business are paid yearly, with founding terms for women who join in 2026 (prices on the Membership page). Paid membership is by application, and a real person reads every one. Approval brings a catalogue number, the chance to save a seat at member events, and the choice to show a card in the member directory. Events include coffee introductions, supper clubs and headshot days. The collective does not sell access to its members; partners host, teach, supply or support events.
 
 The founder is Nataša Tuohy, a New York–based architectural and interior designer with a studio in Greenpoint.
 
@@ -24,7 +24,7 @@ Yes. We welcome women from all backgrounds, including moms, married and single w
 
 ### What does membership cost?
 
-Guest is free and needs no application. Member, Business and Nonprofit are paid yearly, and your first payment is taken when you’re approved. Women who join in 2026 get founding terms. Prices and what each tier includes are on [the membership page]({{APP_URL}}/membership).
+Guest is free and needs no application. Member and Business are paid yearly, and your first payment is taken when you’re approved. Women who join in 2026 get founding terms. Prices and what each tier includes are on [the membership page]({{APP_URL}}/membership).
 
 ### What happens after I apply?
 
@@ -58,7 +58,7 @@ Only if you’re approved for the member directory. Directory portraits come fro
 
 ### Who can come to events?
 
-Approved members save a seat from their account.
+Approved members save a seat from their account. Public events on the calendar take an RSVP from anyone.
 
 ### Can I host or sponsor one?
 

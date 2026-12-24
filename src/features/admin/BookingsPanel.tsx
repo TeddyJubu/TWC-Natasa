@@ -72,7 +72,7 @@ export function BookingRow({ booking, name, email }: { booking: AdminBooking; na
           <Button variant="outline" size="compact" disabled={refund.isPending} onClick={() => setReason(null)}>Cancel</Button>
         </form>
       ))}
-      <BookingDecisions booking={booking} name={name} pending={setStatus.isPending} onDecide={(status) => setStatus.mutate({ id: booking.id, status })} />
+      <BookingDecisions booking={booking} name={name} pending={setStatus.isPending} onDecide={(status) => setStatus.mutate({ id: booking.id, status, was: booking.status, date: booking.preferred_date, time: booking.preferred_time })} />
     </Item>
   );
 }

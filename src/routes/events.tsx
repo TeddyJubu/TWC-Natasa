@@ -8,7 +8,7 @@ import { Experiences } from "@/app/canvas/Experiences";
 import { ProgramCards } from "@/app/canvas/ProgramCards";
 import { StarDictionary } from "@/app/canvas/StarDictionary";
 import { LoadMore } from "@/features/cal/events-ui";
-import { businessParam, upcomingSpan } from "@/features/cal/event-state";
+import { businessParam, monthName, upcomingSpan } from "@/features/cal/event-state";
 import { calEventsFn } from "@/features/cal/fns";
 import { calEventsQuery, type EventsParams } from "@/features/cal/queries";
 import type { EventList as EventPage } from "@/features/cal/types";
@@ -32,9 +32,6 @@ const pastParams = (business?: string): EventsParams => ({ tab: "past", take: AL
 /** What the server's HTML is built from: the program and Cal's past events. The kept past events need no Cal. */
 export type EventsLoad = { upcoming?: EventPage; past?: EventPage; failed?: true };
 
-const monthName = (month: string, withYear = false) =>
-  new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1, 15))
-    .toLocaleDateString("en-US", { month: "long", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" });
 
 export const Route = createFileRoute("/events")({
   validateSearch: (raw: Record<string, unknown>): EventsSearch => ({ business: businessParam(raw.business) }),

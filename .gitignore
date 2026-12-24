@@ -15,6 +15,7 @@ dist-ssr
 .tanstack/**
 .nitro
 *.local
+*.tsbuildinfo
 
 # Server data (SQLite database and uploads; DATA_DIR defaults to ./data)
 data/

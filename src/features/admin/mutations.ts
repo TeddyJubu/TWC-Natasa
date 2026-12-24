@@ -6,7 +6,7 @@ import { checkLogo, validateNeighborhood } from "./format";
 import { emailApproval } from "./approval-email";
 import type { Decision } from "./decision";
 import { postApi } from "@/app/api";
-import { Refusal } from "@/app/refusal";
+import { canRetry, Refusal } from "@/app/refusal";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
   addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
@@ -26,7 +26,8 @@ export type Review =
   | MemberReview
   /** An application only: "Close as duplicate", or Reopen. Not a decision; nothing is sent. */
   | { id: string; closed: boolean };
-export type BookingReview = { id: string; status: "confirmed" | "declined" };
+/** `was`, `date` and `time`: the request she was looking at, so one changed or answered meanwhile is never decided unseen. */
+export type BookingReview = { id: string; status: "confirmed" | "declined"; was: "requested" | "confirmed" | "declined"; date: string; time: string };
 /** Refreshes `keys`, the sidebar's counts and Home's figures, which any admin write may move. */
 const invalidate = (qc: QueryClient, keys: QueryKey[]) =>
   Promise.all([...keys, adminCountsQuery.queryKey, adminHomeQuery.queryKey].map((queryKey) => qc.invalidateQueries({ queryKey })));
@@ -57,11 +58,13 @@ export const reviewApplication = (review: Review): Promise<Decision> => decide("
 /** Admins set the profile status directly; the server gives her newest application the same decision. */
 export const setMemberStatus = (review: MemberReview): Promise<Decision> => decide("member", review);
 
-export const setBookingStatus = ({ id, status }: BookingReview): Promise<void> => setBookingStatusFn({ data: { id, status } });
+export const setBookingStatus = ({ id, status, was, date, time }: BookingReview): Promise<void> => setBookingStatusFn({ data: { id, status, was, date, time } });
 
 export type NewNeighborhood = { name: string; slug: string; color: string; sort_order: number; logo?: File };
 export type NeighborhoodEdit = {
-  slug: string; name: string; color: string; active: boolean; sort_order: number;
+  slug: string;
+  /** Only what she changed: a field left out stays as it is stored, whatever another admin has made of it meanwhile. */
+  name?: string; color?: string; active?: boolean; sort_order?: number;
   /** The row's current logo_path, so a logo saved under a new extension can clean up the old object. */
   previousLogoPath: string | null;
   logo?: File;
@@ -70,8 +73,8 @@ export type NeighborhoodEdit = {
 export type SaveOutcome = { warning?: string };
 
 /** Validates every field (and the logo) before any network call; throws a message an admin can act on. */
-function assertValid(input: { name: string; color: string; slug?: string; logo?: File }) {
-  const problem = validateNeighborhood(input);
+function assertValid(input: { name?: string; color?: string; slug?: string; logo?: File }) {
+  const problem = validateNeighborhood({ name: "unchanged", color: "#000000", ...input });
   if (problem) throw new Error(problem);
   if (input.logo) checkLogo(input.logo);
 }
@@ -119,7 +122,7 @@ export async function createNeighborhood({ logo: picked, ...input }: NewNeighbor
 export async function updateNeighborhood({ slug, logo: picked, previousLogoPath: _previous, ...patch }: NeighborhoodEdit): Promise<SaveOutcome> {
   const logo = await shrinkLogo(picked);
   assertValid({ ...patch, logo });
-  await updateNeighborhoodFn({ data: { slug, ...patch, name: patch.name.trim() } });
+  if (Object.keys(patch).length) await updateNeighborhoodFn({ data: { slug, ...patch, ...(patch.name === undefined ? {} : { name: patch.name.trim() }) } });
   if (logo) await saveLogoAfter("Changes saved", slug, logo);
   return {};
 }
@@ -132,10 +135,13 @@ const NEIGHBORHOOD_KEYS: QueryKey[] = [
 const DECISION_KEYS: QueryKey[] = [
   ["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"],
 ];
-/** A decision that conflicts with what is on file (409: another admin has decided) was made on an old page, so the page is read again, behind the refusal. */
+/**
+ * The page is read again behind a conflict (409: another admin has decided), which was made on an old page, and after
+ * no answer or a server's failure, since the decision may have landed all the same. Any other refusal changed nothing.
+ */
 const decisionSettled = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, DECISION_KEYS),
-  onError: (error: Error) => { if (error instanceof Refusal && error.status === 409) void invalidate(qc, DECISION_KEYS); },
+  onError: (error: Error) => { if (canRetry(error) || (error as Refusal).status === 409) void invalidate(qc, DECISION_KEYS); },
 });
 
 export const reviewApplicationMutation = (qc: QueryClient) => ({ mutationFn: reviewApplication, ...decisionSettled(qc) });
@@ -165,6 +171,8 @@ export const removeImportedMemberMutation = (qc: QueryClient) => ({
 export const setBookingStatusMutation = (qc: QueryClient) => ({
   mutationFn: setBookingStatus,
   onSuccess: () => invalidate(qc, [["admin", "bookings"]]),
+  // Answered elsewhere since the list was read: the list is read again, so the next press is about what is there now.
+  onError: (error: Error) => { if (error instanceof Refusal && error.status === 409) void invalidate(qc, [["admin", "bookings"]]); },
 });
 
 /** Refund session (SYE-86): her headshot payment refunded in full, with the reason her email gives, and her request declined. */
@@ -283,20 +291,24 @@ export const useRestoreLoggedAction = () => useMutation(restoreLoggedActionMutat
 /** One change to a member's billing standing (B7, SYE-63); handing the tier back can change her tier, so the members list refreshes too, and Activity shows the change. */
 export type StandingChange =
   | { id: string; verified: boolean }
-  | { id: string; cohort: string | null }
+  | { id: string; cohort: string | null; was: string | null }
   | { id: string; source: "admin" | "payment" };
+const STANDING_KEYS: QueryKey[] = [["admin", "standings"], ["admin", "registered-2026"], ["admin", "members"], ["admin", "actions"]];
 export const standingMutation = (qc: QueryClient) => ({
   mutationFn: (change: StandingChange) =>
     "verified" in change ? setNonprofitVerifiedFn({ data: change })
     : "cohort" in change ? setFoundingCohortFn({ data: change })
     : setTierSourceFn({ data: change }),
-  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "registered-2026"], ["admin", "members"], ["admin", "actions"]]),
+  onSuccess: () => invalidate(qc, STANDING_KEYS),
+  // Changed by another admin since the page was read: it is read again, so the next press is about what is there now.
+  onError: (error: Error) => { if (error instanceof Refusal && error.status === 409) void invalidate(qc, STANDING_KEYS); },
 });
 export const useSetStanding = () => useMutation(standingMutation(useQueryClient()));
 
 /** A payment action on her Details (B7b, SYE-75): the same lists as a standing change refresh after it. */
 export const paymentActionMutation = (qc: QueryClient) => ({
   mutationFn: (action: PaymentAction) => paymentActionFn({ data: action }),
-  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "members"], ["admin", "actions"]]),
+  // Refused too: another admin's refund or cancel may be why, and then her panel shows what stands now.
+  onSettled: () => invalidate(qc, [["admin", "standings"], ["admin", "members"], ["admin", "actions"]]),
 });
 export const usePaymentAction = () => useMutation(paymentActionMutation(useQueryClient()));

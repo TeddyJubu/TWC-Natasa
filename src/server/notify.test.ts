@@ -8,6 +8,7 @@ describe("firstName", () => {
     expect(firstName("Rosa Diaz")).toBe("Rosa");
     expect(firstName("  Ana-Maria  Ruiz ")).toBe("Ana-Maria");
     expect(firstName("O'Brien")).toBe("O'Brien");
+    for (const name of ["प्रिया", "น้ำฝน", "Zoé".normalize("NFD")]) expect(firstName(name)).toBe(name);
   });
 
   it("falls back to 'there' for empty, URL-ish or address-ish words", () => {

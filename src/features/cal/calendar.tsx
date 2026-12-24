@@ -16,15 +16,19 @@ const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
 const addDays = (day: string, by: number) => new Date(utc(day) + by * 86_400_000).toISOString().slice(0, 10);
 const monthTitle = (month: string, locale: string) => new Intl.DateTimeFormat(locale, { timeZone: "UTC", month: "long", year: "numeric" }).format(utc(`${month}-15`));
 
+/** What a day says of an event: when it starts, or on a later day of a longer one that it goes on. */
+const timeOn = (e: CalEvent, day: string, locale: string) =>
+  day > dayKey(e.startTime, e.timeZone) ? "Continues" : formatTime({ iso: e.startTime, timeZone: e.timeZone, locale });
+
 /**
  * A day's event on the grid, one solid line in its kind's colour (`kinds`, from `gridKinds`) as the canvas draws it: its
  * title alone, cut with an ellipsis (twc-public.css). Its time is said, not shown: the link's own text has it for a screen
  * reader and the tooltip for a mouse, and the cards under the grid print it. A category that shares stone is named on the chip.
  */
-export function CalendarEventPill({ event, locale, tabbable, business, going, kinds }: {
-  event: CalEvent; locale: string; tabbable: boolean; business?: string; going?: boolean; kinds: ReadonlyMap<string, string>;
+export function CalendarEventPill({ event, day, locale, tabbable, business, going, kinds }: {
+  event: CalEvent; day: string; locale: string; tabbable: boolean; business?: string; going?: boolean; kinds: ReadonlyMap<string, string>;
 }) {
-  const time = formatTime({ iso: event.startTime, timeZone: event.timeZone, locale });
+  const time = timeOn(event, day, locale);
   const cancelled = event.status === "CANCELLED" ? "Cancelled: " : "";
   const mine = going ? "You’re going: " : "";
   const key = eventKind(event);
@@ -64,7 +68,7 @@ export function CalendarDayCell({ day, month, events, locale, today, active, onF
         {Number(day.slice(8))}
       </span>
       <div className="hidden flex-col gap-1 sm:flex">
-        {events.slice(0, MAX_PILLS).map((e) => <CalendarEventPill key={e.uid} event={e} locale={locale} tabbable={active} business={business} going={going?.has(e.uid)} kinds={kinds} />)}
+        {events.slice(0, MAX_PILLS).map((e) => <CalendarEventPill key={e.uid} event={e} day={day} locale={locale} tabbable={active} business={business} going={going?.has(e.uid)} kinds={kinds} />)}
       </div>
       {/* Phones have no room for titles: any day with events opens its list, and the whole cell is the tap target. */}
       {events.length > 0 && (
@@ -246,7 +250,7 @@ export function MonthCalendar({ month, events, onMonthChange, locale: localeProp
                 {eventKind(e) && <span className={cn("twc-e", kindClass(eventKind(e), kinds))}>{eventKind(e)}</span>}
                 <Link to="/events/$slug" params={{ slug: e.slug }} {...(business ? { search: { business } } : {})} className="twc-link">
                   {/* One piece of text, so on a phone (a flex row, 44px tall) the tick stays on its first line. */}
-                  <span>{going?.has(e.uid) && <span aria-hidden>✓ </span>}{formatTime({ iso: e.startTime, timeZone: e.timeZone, locale })} · {e.title}{e.status === "CANCELLED" ? " (cancelled)" : ""}{going?.has(e.uid) ? " (you’re going)" : ""}</span>
+                  <span>{going?.has(e.uid) && <span aria-hidden>✓ </span>}{timeOn(e, openDay, locale)} · {e.title}{e.status === "CANCELLED" ? " (cancelled)" : ""}{going?.has(e.uid) ? " (you’re going)" : ""}</span>
                 </Link>
               </li>
             ))}

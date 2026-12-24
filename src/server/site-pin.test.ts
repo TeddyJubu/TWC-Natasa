@@ -128,6 +128,17 @@ describe("pinGate", () => {
     }
   });
 
+  it("sends her on when she is in already, whatever that form says, without counting a try", async () => {
+    const cookie = await signedCookie();
+    const ip = { "cf-connecting-ip": "203.0.113.44", cookie };
+    for (let i = 0; i < 12; i++) {
+      const res = (await submit("a typo", "/feed", ip))!;
+      expect([res.status, res.headers.get("Location")]).toEqual([303, "/feed"]);
+    }
+    expect((await submit("a typo", "/feed", { "cf-connecting-ip": "203.0.113.44" }))!.status).toBe(401);
+    expect((await submit(PIN, "//evil.test", ip))!.headers.get("Location")).toBe("/");
+  });
+
   it("no longer opens with a cookie from an old PIN", async () => {
     const cookie = await signedCookie();
     expect(await pinGate(new Request("http://club.test/", { headers: { cookie } }), "a-new-pin")).not.toBeNull();

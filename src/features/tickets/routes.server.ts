@@ -11,7 +11,8 @@ const allow = rateLimit(10, 10 * 60 * 1000);
 /**
  * Seats one client IP may hold on one event: each new ticket holds a seat for CHECKOUT_MS, so without this one IP
  * typing new addresses holds 30 seats at once and an event's last seats are never on sale (security pass SYE-93).
- * Counted only when a ticket is made (openTicketCheckout's `mayHold`): a payment page given back again counts nothing.
+ * Counted only when a ticket is made (openTicketCheckout's `mayHold`): a payment page given back again counts nothing,
+ * and one Stripe didn't open is given back, since it holds no seat.
  */
 export const HOLDS_PER_EVENT = 3;
 const holds = rateLimit(30, CHECKOUT_MS, { perResource: HOLDS_PER_EVENT });
@@ -34,7 +35,13 @@ export function checkoutRequest(db: DB, actor: Actor, request: Request, uid: str
     } catch {
       throw bad("ticket request");
     }
-    return openTicketCheckout(db, actor, uid, input, process.env, Date.now(), () => holds(client, uid));
+    let held = false;
+    try {
+      return await openTicketCheckout(db, actor, uid, input, process.env, Date.now(), () => (held = holds(client, uid)));
+    } catch (error) {
+      if (held) holds.giveBack(client, uid);
+      throw error;
+    }
   });
 }
 

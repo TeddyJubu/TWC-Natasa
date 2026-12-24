@@ -138,6 +138,18 @@ describe("the admin's functions", () => {
     expect(() => saveAutomation(admin(), { id: "nope", version: 1, name: "W", graph: welcome() })).toThrow(expect.objectContaining({ status: 404 }));
   });
 
+  it("refuses a save from a page that still shows it off once it is on, and saves it from one that shows it on", () => {
+    const { id: aid } = createAutomation(admin(), { name: "W" });
+    saveAutomation(admin(), { id: aid, version: v(aid), name: "W", graph: welcome(), was: "draft" });
+    setAutomationStatus(admin(), { id: aid, on: true });
+    const save = (was: string) => saveAutomation(admin(), { id: aid, version: v(aid), name: "Live", graph: welcome(), was });
+    expect(() => save("draft")).toThrow(expect.objectContaining({ status: 409, message: expect.stringMatching(/switched on since you opened it/) }));
+    expect(getAutomation(admin(), { id: aid }).name).toBe("W");
+    expect(save("on").name).toBe("Live");
+    setAutomationStatus(admin(), { id: aid, on: false });
+    expect(save("on").status).toBe("off");
+  });
+
   it("switches on only without problems (409), keeps a live one from being saved into problems, and a draft switched off stays a draft", () => {
     const { id: aid } = createAutomation(admin(), { name: "W" });
     expect(() => setAutomationStatus(admin(), { id: aid, on: true })).toThrow(expect.objectContaining({ status: 409, code: "HAS_PROBLEMS" }));
@@ -476,6 +488,21 @@ describe("runs, stopping and deleting", () => {
     expect(() => automationRuns(admin(), { id: aid, page: 0 })).toThrow(expect.objectContaining({ status: 400 }));
   });
 
+  it("tells each run in the words of the version it started on, though a new step now has the old one's id", () => {
+    const aid = make(welcome());
+    approve(ANA);
+    advanceRuns(db, T0);
+    const before = automationRuns(admin(), { id: aid }).runs[0]!;
+    const { graph } = get<{ graph: string }>("select graph from automations where id = ?", aid);
+    const g = JSON.parse(graph) as Graph;
+    const next = { ...g, nodes: g.nodes.map((n) => (n.id === "e1" && n.kind === "email" ? { ...n, config: { ...n.config, subject: "A new first email" } } : n)) };
+    saveAutomation(admin(), { id: aid, version: v(aid), name: "Welcome", graph: next });
+    const after = automationRuns(admin(), { id: aid }).runs[0]!;
+    expect(after.steps.map((s) => s.says)).toEqual(before.steps.map((s) => s.says));
+    expect(after.steps.find((s) => s.node === "e1")!.says).not.toContain("A new first email");
+    expect(after.says).toBe(before.says);
+  });
+
   it("stops a waiting run where it stands, and refuses one that has ended", () => {
     const aid = make(welcome());
     approve(ANA);
@@ -524,8 +551,11 @@ describe("manual enrolment and the member picker", () => {
     expect(memberChoices(admin(), { q: "Cy" })).toEqual([{ id: CY, name: "Cy Park" }]);
     expect(memberChoices(admin(), { q: "Pen" })).toEqual([]);
     expect(memberChoices(admin(), { q: "na 50%_" })).toEqual([{ id: id("f1"), name: "Ana 50%_off" }]);
-    expect(memberChoices(admin(), { q: "na _" })).toEqual([]);
+    expect(memberChoices(admin(), { q: "An_" })).toEqual([]);
     expect(memberChoices(admin(), { q: "x.test" })).toEqual([]);
+    // Accents, apostrophes and word order aside, as in the admin's other searches.
+    user(id("f2"), "Zoë O’Brien");
+    for (const q of ["zoe", "obrien", "O'Brien Zoë"]) expect(memberChoices(admin(), { q }), q).toEqual([{ id: id("f2"), name: "Zoë O’Brien" }]);
   });
 
   it("adds approved members to a manual automation that is on, each once, at most 50 at a time", () => {

@@ -2,6 +2,7 @@
 // (src/features/account/AirShell.tsx).
 import * as React from "react";
 import type { IconName } from "./icons";
+import { cameBack } from "./hash-landing";
 
 /** The admin pages. `/admin/forms/edit` stands for any one form's edit page, `/admin/automations/edit` for any one automation's builder. */
 export type ShellPage = "/admin" | "/admin/forms" | "/admin/forms/edit" | "/admin/automations/edit" | `/admin/${AdminSection}`;
@@ -140,7 +141,7 @@ export function useActiveSection() {
     const hash = canonical(window.location.hash.slice(1));
     const target = ids.includes(hash) ? document.getElementById(hash) : null;
     if (target) {
-      target.scrollIntoView?.();
+      if (!cameBack()) target.scrollIntoView?.();
       const heading = target.querySelector<HTMLElement>("h1, h2, h3");
       if (heading && (document.activeElement === document.body || document.activeElement === null)) {
         heading.setAttribute("tabindex", "-1");

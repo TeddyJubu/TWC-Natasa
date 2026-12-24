@@ -1,7 +1,7 @@
 // The five points of her profile star as "My profile" counts them: what each one asks, how far she is, and what still
 // lights it. The server decides whether a point is lit (`starOf`, lexicon.server.ts); these counts follow the same rules
 // over what is saved, so the star, its panel and the five cards under it never disagree.
-import { PROMPTS, PROMPT_ORDER, type OwnLexicon, type PromptId, type StarPoint, type TabId } from "@/features/lexicon/prompts";
+import { PROMPTS, PROMPT_ORDER, promotionEnded, type OwnLexicon, type PromptId, type StarPoint, type TabId } from "@/features/lexicon/prompts";
 import type { Profile } from "@/features/members/queries";
 import { filled } from "./lexicon-draft";
 
@@ -38,7 +38,7 @@ const ANY = 3;
 
 export function progressOf(point: StarPoint, saved: Pick<OwnLexicon, "answers" | "star">, cover: Cover): PointProgress {
   const lit = saved.star.points[point];
-  const has = (id: PromptId) => filled(saved.answers[id]);
+  const has = (id: PromptId) => filled(saved.answers[id]) && !promotionEnded(saved.answers[id]);
   if (point === "cover") {
     const needs = COVER_PARTS.map((part) => ({ key: part, label: COVER_LABEL[part], done: cover[part], part }));
     return { needs, done: needs.filter((n) => n.done).length, of: needs.length, lit, open: [] };

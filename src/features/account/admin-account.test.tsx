@@ -37,7 +37,7 @@ vi.mock("@/features/lexicon/fns", () => ({
   }),
 }));
 vi.mock("@/features/guestbook/fns", () => {
-  const own = { visibility: "members", open: true, pending: [], approved: [], declined: [] };
+  const own = { visibility: "members", open: true, pending: [], approved: [], declined: [], written: [] };
   return { ownGuestbookFn: async () => { asked.push("guestbook"); return own; }, decideGuestbookNoteFn: async () => own, setGuestbookVisibilityFn: async () => own };
 });
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);

@@ -3,7 +3,7 @@ import { placeName } from "@/app/canvas/program";
 import { gatheringsLd } from "@/features/events/structured-data";
 import { linkIn } from "./link-in";
 import type { CalEvent } from "./types";
-import { CANVAS_KINDS, comesOnline, placeText, isOnline, KIND_COLOURS, KIND_EXTRAS, kindClass, kindClasses, locationKind, mapSearchUrl, openingMonth, publicLocation, sharesNeutral, upcomingSpan, whereOf } from "./event-state";
+import { byEventDay, CANVAS_KINDS, comesOnline, placeText, isOnline, KIND_COLOURS, KIND_EXTRAS, kindClass, kindClasses, locationKind, mapSearchUrl, openingMonth, publicLocation, sharesNeutral, upcomingSpan, whereOf } from "./event-state";
 
 describe("openingMonth", () => {
   const at = (startTime: string, timeZone = "America/New_York") => ({ startTime, timeZone });
@@ -185,6 +185,20 @@ describe("a call's link never leaves for the public", () => {
     expect(isOnline("https://zoom.us/j/1")).toBe(true);
     expect(isOnline("Astoria Park")).toBe(false);
     expect(isOnline(null)).toBe(false);
+  });
+});
+
+describe("byEventDay (the month grid)", () => {
+  const over = (startTime: string, endTime: string) => [...byEventDay([{ startTime, endTime, timeZone: "America/New_York" }]).keys()];
+  it("puts an event of several days under each of them, across a month's end", () => {
+    expect(over("2027-01-30T14:00:00.000Z", "2027-02-01T20:00:00.000Z")).toEqual(["2027-01-30", "2027-01-31", "2027-02-01"]);
+  });
+  it("leaves an evening that runs past midnight on its own day", () => {
+    expect(over("2027-01-30T01:00:00.000Z", "2027-01-30T07:00:00.000Z")).toEqual(["2027-01-29"]);
+  });
+  it("draws an event with a broken end on its first day, and one with a wrong year only so far", () => {
+    expect(over("2027-01-30T14:00:00.000Z", "nonsense")).toEqual(["2027-01-30"]);
+    expect(over("2027-01-30T14:00:00.000Z", "2099-01-30T14:00:00.000Z")).toHaveLength(62);
   });
 });
 

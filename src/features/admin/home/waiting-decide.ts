@@ -7,7 +7,7 @@ import { useDecideZoomHost } from "@/features/zoom/queries";
 import { monthName } from "@/features/zoom/zoom";
 import type { DecisionText } from "../decision";
 import { errorMessage } from "../kit-shared";
-import { useArchiveMessage, useReviewApplication, useSetBookingStatus } from "../mutations";
+import { useArchiveMessage, useReviewApplication, useSetBookingStatus, type BookingReview } from "../mutations";
 import type { Decide } from "../kit";
 import { useDecisions } from "../use-decisions";
 import type { WaitingItem } from "./waiting-items";
@@ -57,8 +57,8 @@ export function useWaitingDecisions({ onSend, onRefuse, fresh }: { onSend: (key:
     handled: { pending: handled.isPending, send: (item: WaitingItem, id: string) => fresh() || run(handled, id, item, `Marked the review from ${item.name} as handled.`) },
     booking: {
       pending: booking.isPending,
-      send: (item: WaitingItem, id: string, status: "confirmed" | "declined") =>
-        run(booking, { id, status }, item, `${status === "confirmed" ? "Confirmed" : "Declined"} ${item.name}’s session.`),
+      send: (item: WaitingItem, seen: Omit<BookingReview, "status">, status: BookingReview["status"]) =>
+        run(booking, { ...seen, status }, item, `${status === "confirmed" ? "Confirmed" : "Declined"} ${item.name}’s session.`),
     },
     /** The mutation as the Zoom hosts page's own buttons take it. */
     zoomFor: (item: WaitingItem, month: string): Pick<typeof zoom, "isPending" | "variables" | "mutate"> => ({

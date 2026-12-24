@@ -190,6 +190,47 @@ describe("email.received runs", () => {
     expect(runsOf(aid)).toHaveLength(1);
   });
 
+  it("counts a reply that came while the run stood at a plain wait, before it reached the wait for one", () => {
+    const g = { nodes: [trigger, reply("r1", "gotcha"), { id: "p", kind: "wait", x: 0, y: 0, config: { amount: 2, unit: "days" } }, waitReply("w", 7), reply("r2", "thanks")],
+      edges: [edge("t", "r1"), edge("r1", "p"), edge("p", "w"), edge("w", "r2")] } as unknown as Graph;
+    const aid = make(g);
+    inboundMail(db, mail("m1", "t1", T0, "teddy@example.test"), true, T0);
+    advanceRuns(db, T0);
+    // An out-of-office answer isn't one; theirs is, though nothing was waiting for it yet.
+    run("update gmail_messages set automated = 1 where id = ?", mail("m2", "t1", T0 + DAY, "teddy@example.test").id);
+    expect(inboundMail(db, mail("m3", "t1", T0 + DAY + 1000, "teddy@example.test"), false, T0 + DAY + 1000)).toEqual({ resumed: 0, started: 0 });
+    advanceRuns(db, T0 + 2 * DAY);
+    expect(stepsOf(runsOf(aid)[0]!.id)).toEqual(["t:started", "r1:sent", "p:waited", "w:replied", "r2:sent"]);
+    expect(runsOf(aid)[0]).toMatchObject({ status: "done", mail_id: "m3" });
+  });
+
+  it("an out-of-office answer during a plain wait is no reply: the run still waits for one", () => {
+    const g = { nodes: [trigger, reply("r1", "gotcha"), { id: "p", kind: "wait", x: 0, y: 0, config: { amount: 2, unit: "days" } }, waitReply("w", 7), reply("r2", "thanks")],
+      edges: [edge("t", "r1"), edge("r1", "p"), edge("p", "w"), edge("w", "r2")] } as unknown as Graph;
+    const aid = make(g);
+    inboundMail(db, mail("m1", "t1", T0, "teddy@example.test"), true, T0);
+    advanceRuns(db, T0);
+    run("update gmail_messages set automated = 1 where id = ?", mail("m2", "t1", T0 + DAY, "teddy@example.test").id);
+    advanceRuns(db, T0 + 2 * DAY);
+    expect(runsOf(aid)[0]).toMatchObject({ status: "waiting", node_id: "w" });
+  });
+
+  it("keeps a reply that came while the automation was off, and answers it once it is on again", () => {
+    const aid = make(THANKS);
+    inboundMail(db, mail("m1", "t1", T0, "teddy@example.test"), true, T0);
+    advanceRuns(db, T0);
+    vi.setSystemTime(T0 + DAY);
+    setAutomationStatus(admin(), { id: aid, on: false });
+    expect(inboundMail(db, mail("m2", "t1", T0 + 2 * DAY, "teddy@example.test"), false, T0 + 2 * DAY)).toEqual({ resumed: 1, started: 0 });
+    advanceRuns(db, T0 + 2 * DAY);
+    expect(mails()).toHaveLength(1);
+    vi.setSystemTime(T0 + 3 * DAY);
+    setAutomationStatus(admin(), { id: aid, on: true });
+    advanceRuns(db, T0 + 3 * DAY);
+    expect(mails().map((m) => m.body)).toEqual(["gotcha\n", "mission accomplished\n"]);
+    expect(runsOf(aid)[0]).toMatchObject({ status: "done" });
+  });
+
   it("never takes a message the sync hands over twice for their reply", () => {
     const two: Graph = { nodes: [trigger, reply("r1", "one"), waitReply("w1", 7), reply("r2", "two"), waitReply("w2", 7), reply("r3", "three")],
       edges: [edge("t", "r1"), edge("r1", "w1"), edge("w1", "r2"), edge("r2", "w2"), edge("w2", "r3")] } as unknown as Graph;

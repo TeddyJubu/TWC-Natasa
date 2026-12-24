@@ -5,7 +5,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { initials } from "@/index";
 import { Button, DialogClose, DialogShell, Flag, FormAlert, Icon, PhotoPicker, TextButton, TextLink, Toggle } from "@/ui";
-import { introsQuery, type Profile } from "@/features/members/queries";
+import { introsQuery, viewerQuery, type Profile } from "@/features/members/queries";
 import { useRemovePortrait, useUploadAvatar } from "@/features/members/mutations";
 import { memberBadgesQuery } from "@/features/badges/queries";
 import { BADGES } from "@/features/badges/rules";
@@ -52,10 +52,12 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
   const picker = React.useRef<HTMLInputElement>(null);
   const approved = profile.status === "approved";
   const declined = profile.status === "declined";
+  // She has applied again since: that application is waiting, whatever became of the last one.
+  const again = declined && !!appliedAt;
   const badges = useQuery({ ...memberBadgesQuery, ...(approved && profile.catalogue_number !== null ? {} : { enabled: false }) }).data;
   const flags = approved
     ? [TIER[profile.tier], ...(badgesOf(badges, `catalogue-${profile.catalogue_number}`) ?? []).map((id) => BADGES[id].label)]
-    : [adminOnly ? "Admin" : declined ? "Application not approved" : applied ? "Application under review" : "No application yet"];
+    : [adminOnly ? "Admin" : again ? "Application under review" : declined ? "Application not approved" : applied ? "Application under review" : "No application yet"];
   const since = approved ? sinceWhen(profile.member_since) : null;
   const number = approved && profile.catalogue_number !== null ? `No. ${profile.catalogue_number}` : null;
   const standing = [number, since && `Since ${since}`].filter(Boolean).join(" · ");
@@ -66,6 +68,8 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
   const place = hood && [[hood, con && conName(con)].filter(Boolean).join(", "), sky].filter(Boolean).join(" · ");
   const waiting = adminOnly
     ? "This account runs the club as an admin. It has no membership, so it isn’t in the directory and has no member card or number."
+    : again
+    ? "We have your new application and will reply by email. Your card stays private until you’re welcomed in."
     : declined
     ? "We weren’t able to offer you a membership, so your card stays private."
     : applied
@@ -168,8 +172,10 @@ function HomePost({ userId, hood, approved, hoodList }: { userId: string; hood: 
   const slug = hoodList.find((h) => h.name === hood)?.slug;
   const place = slug ? PLACES[slug] : undefined;
   // Introductions' own read, shared: at most four, so four means "four or more". Members only, like that card.
-  const intros = useQuery({ ...introsQuery(userId, hood), ...(approved ? {} : { enabled: false }) }).data;
-  const near = intros?.filter((m) => m.neighborhood === hood).length;
+  // Her plan may not read other members (the guest tier): nobody is counted for her then, rather than "just you".
+  const viewer = useQuery({ ...viewerQuery, ...(approved ? {} : { enabled: false }) }).data;
+  const intros = useQuery({ ...introsQuery(userId, hood), ...(approved && viewer && !viewer.locked?.directory ? {} : { enabled: false }) }).data;
+  const near = viewer?.locked?.directory ? undefined : intros?.filter((m) => m.neighborhood === hood).length;
   const neighbors = near === undefined ? null : near === 0 ? "Just you, for now" : near >= 4 ? "4+ neighbors" : `${near} neighbor${near === 1 ? "" : "s"}`;
   return (
     <>

@@ -284,6 +284,25 @@ describe("a change names the version it was loaded at", () => {
       expect(place()).toEqual({ mode: "online", join_details: "https://zoom.us/j/333" });
     });
 
+    it("Cal took a new time but its answer was lost: the guests are told of it", async () => {
+      await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: inPerson });
+      lostReply();
+      const startTime = future(6), endTime = future(6.1);
+      expect(await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { startTime, endTime } })).toMatchObject({ startTime, notified: 1 });
+    });
+
+    it("a save Cal took still answers when Cal can't be read again after it", async () => {
+      const real = globalThis.fetch;
+      let took = false;
+      vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+        if (took && (init?.method ?? "GET") === "GET") return new Response("down", { status: 502 });
+        if (init?.method === "PATCH") took = true;
+        return real(input, init);
+      }));
+      expect(await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Supper club, again" } })).toMatchObject({ title: "Supper club, again" });
+      expect(current.title).toBe("Supper club, again");
+    });
+
     it("Cal took an older event's Online but its answer was lost: the save goes on, and the call's details are kept", async () => {
       current = { ...stored(), location: "https://zoom.us/j/111" };
       lostReply();
@@ -325,8 +344,22 @@ describe("a change names the version it was loaded at", () => {
     }));
     current = { ...stored(), uid: "old" };
     const fresh = { title: "Call", startTime: future(5), endTime: future(5.1), timeZone: "America/New_York", visibility: "public", mode: "online", joinDetails: "Dial in 646-555-0100" };
-    await expect(saveAdminEvent(ctx(), { event: fresh })).rejects.toMatchObject({ status: 503 });
+    expect(await saveAdminEvent(ctx(), { event: fresh })).toMatchObject({ uid: "fresh" });
+    expect(db.prepare("select kind, subject_id from audit_log where kind like 'event.%'").all()).toEqual([{ kind: "event.created", subject_id: "fresh" }]);
     expect(db.prepare("select mode, join_details from event_settings where event_uid = 'fresh'").get()).toEqual({ mode: "online", join_details: "Dial in 646-555-0100" });
+  });
+
+  it("a new event Cal made without answering keeps who it is for and its outside RSVP link", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const response = await real(input, init);
+      return init?.method === "POST" ? new Response("down", { status: 502 }) : response;
+    }));
+    current = { ...stored(), uid: "old" };
+    const fresh = { title: "Call", startTime: future(5), endTime: future(5.1), timeZone: "America/New_York", visibility: "public", access: { kind: "members" }, rsvp: { place: "partiful", url: "https://partiful.com/e/abc" } };
+    expect(await saveAdminEvent(ctx(), { event: fresh })).toMatchObject({ uid: "fresh" });
+    expect(db.prepare("select access, rsvp_url from event_settings where event_uid = 'fresh'").get()).toEqual({ access: "members", rsvp_url: "https://partiful.com/e/abc" });
   });
 
   it("the admin's list and the event's page both carry it", async () => {

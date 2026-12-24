@@ -30,9 +30,11 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
   });
   const who = t.name ?? "A removed account";
   const [label, tone] = STATUS[t.status];
+  // Part of it may have been given back in Stripe's dashboard already.
+  const part = (t.status === "paid" || t.status === "seated") && t.refundedCents > 0;
   const ask = async () => {
     if (!why) return;
-    const sure = await askConfirm(`Refund ${who}’s ${formatCents(t.cents)} ticket? Stripe refunds it in full, her RSVP turns to Can’t go and she is emailed.`, "Refund ticket", true);
+    const sure = await askConfirm(`Refund ${who}’s ${formatCents(t.cents)} ticket? ${part ? `${formatCents(t.refundedCents)} was refunded already, so Stripe refunds the ${formatCents(t.cents - t.refundedCents)} left` : "Stripe refunds it in full"}, her RSVP turns to Can’t go and she is emailed.`, "Refund ticket", true);
     if (sure) refund.mutate(why);
   };
   return (
@@ -41,7 +43,7 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
       <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 max-sm:grid max-sm:w-full max-sm:grid-cols-[minmax(0,1fr)_auto]">
         <span className="font-medium">{who}</span>
         {t.email && <span className="text-sm text-app-muted max-sm:col-start-1 max-sm:row-start-2"><MailTo email={t.email} /></span>}
-        <span className="tabular-nums max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-end">{formatCents(t.cents)}</span>
+        <span className="tabular-nums max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-end">{formatCents(t.cents)}{part && `, ${formatCents(t.refundedCents)} refunded`}</span>
         <Chip tone={tone} className="max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-self-end">{label}</Chip>
       </span>
       {(t.status === "paid" || t.status === "seated") && (

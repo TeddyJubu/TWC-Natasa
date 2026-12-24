@@ -5,6 +5,7 @@
 // everyone (the page's rule), so a member's form appears only once the browser knows who is looking.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useShownAgain } from "@/app/shown-again";
 import { errorMessage } from "@/features/account/helpers";
 import { DONATION } from "@/features/billing/plans";
 import type { Viewer } from "@/features/members/queries";
@@ -42,12 +43,18 @@ function WhoMayGive({ signedIn }: { signedIn: boolean }) {
     : <p className="twc-lede"><TextLink to="/join">Join</TextLink> or <TextLink to="/auth" search={{ next: "/membership" }}>log in</TextLink> to donate.</p>;
 }
 
+/** When the address last said she was back from paying, and how long the page may take to change its frame after it. */
+let thankedAt = 0;
+const SWAP_MS = 10_000;
+
 function Give({ userId }: { userId: string }) {
   const read = useQuery(donationStateQuery(userId));
   // Back from Stripe's page (`#donate-thanks`): said once, and the address becomes the section's own.
-  const [returned] = React.useState(() => typeof window !== "undefined" && window.location.hash === "#donate-thanks");
+  // The page changes to the member frame as it learns who is looking, which draws this section a second time: the thanks go with it.
+  const [returned] = React.useState(() => typeof window !== "undefined" && (window.location.hash === "#donate-thanks" || Date.now() - thankedAt < SWAP_MS));
   React.useEffect(() => {
     if (!returned) return;
+    if (window.location.hash === "#donate-thanks") thankedAt = Date.now();
     window.history.replaceState(window.history.state, "", "#donate");
     document.getElementById("donate")?.scrollIntoView?.({ block: "start" });
   }, [returned]);
@@ -79,6 +86,7 @@ function Amounts() {
   const [typed, setTyped] = React.useState("");
   const [invalid, setInvalid] = React.useState(false);
   const checkout = useDonationCheckout();
+  useShownAgain(() => checkout.reset());
   const amount = choice === OTHER ? parseDollars(typed) : Number(choice);
   const sending = checkout.isPending || checkout.isSuccess;
   function submit(e: React.FormEvent<HTMLFormElement>) {

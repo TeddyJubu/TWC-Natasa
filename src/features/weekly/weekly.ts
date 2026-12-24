@@ -25,7 +25,9 @@ export type WeeklyQuestion = {
 };
 
 /** A week on the admin's list. `answers`: how many members answered; `editable`: no answer yet and not past. */
-export type AdminWeek = { week: string; question: string; tab: WeeklyTab; choices: string[]; answers: number; current: boolean; editable: boolean };
+export type AdminWeek = { week: string; question: string; tab: WeeklyTab; choices: string[]; answers: number; current: boolean; editable: boolean;
+  /** When it was last saved: sent back as `was`, so another admin's wording is never saved over unseen. */
+  saved: string };
 export type AdminWeeks = { current: string; weeks: AdminWeek[] };
 
 /** One past or present answer on her profile (newest first), only those whose tab the reader may see. */
@@ -34,7 +36,9 @@ export type ProfileWeeklyAnswer = { week: string; question: string; answer: stri
 /** Her Monday email: `offered` only while the server sends it and she is an approved member; `on` unless she switched it off. */
 export type WeeklyEmailSetting = { offered: boolean; on: boolean };
 
-export type SetWeeklyInput = { week: string; question: string; tab: WeeklyTab; choices: string[] };
+export type SetWeeklyInput = { week: string; question: string; tab: WeeklyTab; choices: string[];
+  /** The week's question as the form last read it (its `saved`), or null for none. */
+  was?: string | null };
 
 const DAY = 24 * 60 * 60 * 1000;
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);

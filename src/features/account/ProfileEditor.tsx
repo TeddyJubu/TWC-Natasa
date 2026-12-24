@@ -146,7 +146,7 @@ export function ProfileEditor({ userId, email, profile, avatar, logoUrl, coverUr
     return (
       <main id="main" tabIndex={-1} className="air-sec me outline-none">
         {children}
-        <AccountHeader userId={userId} profile={profile} avatar={avatar} applied={applied} />
+        <AccountHeader userId={userId} profile={profile} avatar={avatar} applied={applied} appliedAt={appliedAt} />
         <AccountSettings email={email} />
       </main>
     );

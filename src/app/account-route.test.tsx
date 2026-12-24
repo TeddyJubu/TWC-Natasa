@@ -51,7 +51,7 @@ const helper = vi.hoisted(() => ({ state: null as { left: number | null } | null
 vi.mock("@/features/lexicon-ai/fns", () => ({ helperStateFn: async () => { helper.read++; return helper.state; }, youBothSummaryFn: async () => null }));
 // The Guestbook card loads on its own too (its rules: src/features/guestbook/guestbook.test.ts and policy.test.ts).
 vi.mock("@/features/guestbook/fns", () => {
-  const own = { visibility: "members", open: true, pending: [], approved: [], declined: [] };
+  const own = { visibility: "members", open: true, pending: [], approved: [], declined: [], written: [] };
   return {
     ownGuestbookFn: async () => own, decideGuestbookNoteFn: async () => own, setGuestbookVisibilityFn: async () => own, guestbookFn: async () => null,
     writeGuestbookNoteFn: async () => null, deleteOwnGuestbookNoteFn: async () => ({ ok: true }), adminRemoveGuestbookNoteFn: async () => ({ ok: true }),
@@ -122,6 +122,12 @@ const save = () => saveBar().getByRole("button", { name: /save changes/i }) as H
 const noSave = () => saveBar().queryByRole("button", { name: /save changes/i }) === null;
 /** The save bar's own words (other parts of the page have theirs: a loading line, a field's counter, "Password changed"). */
 const status = () => saveBar().getByRole("status").textContent;
+/** The page's error line, found by its attribute for the same reason. */
+const alertShown = () => waitFor(() => {
+  const line = document.querySelector<HTMLElement>('[role="alert"]');
+  expect(line).not.toBeNull();
+  return line!;
+});
 /** Her directory card's part of the page; its button and fields are read inside it, for the save bar's reason. */
 const directoryCard = () => within(document.getElementById("directory-card")!);
 const editDirectoryCard = () => fireEvent.click(directoryCard().getByRole("button", { name: "Edit directory card" }));
@@ -144,7 +150,7 @@ describe("/account", () => {
       renderAccount();
       const input = screen.getByLabelText(/add business logo/i);
       fireEvent.change(input, { target: { files: [new File(["x"], "a.gif", { type: "image/gif" })] } });
-      expect((await screen.findByRole("alert")).textContent).toMatch(/JPG, PNG or WebP/);
+      expect((await alertShown()).textContent).toMatch(/JPG, PNG or WebP/);
       const big = new File(["x"], "big.png", { type: "image/png" });
       Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 + 1 });
       fireEvent.change(input, { target: { files: [big] } });
@@ -192,6 +198,23 @@ describe("/account", () => {
     expect(screen.queryByText(/being reviewed/i)).toBeNull();
     expect(screen.getByText("Application not approved")).toBeTruthy();
     expect(screen.getByText(/weren’t able to offer you a membership/i)).toBeTruthy();
+  });
+
+  it("says a declined member's new application is under review", () => {
+    const profile = { ...base, status: "declined", catalogue_number: null } as Profile;
+    renderAccount({ status: "declined", catalogue_number: null }, [], [], false, [[["profile", "u1"], { profile, avatarUrl: undefined, hasApplication: true, appliedAt: "2026-12-20T12:00:00Z" }]]);
+    expect(screen.getByText("Application under review")).toBeTruthy();
+    expect(screen.getByText(/We have your new application/)).toBeTruthy();
+    expect(screen.queryByText(/not approved|weren’t able to offer/i)).toBeNull();
+  });
+
+  it("a guest-tier member is told other members are locked, never that nobody lives near her", () => {
+    const locked = { directory: "Members only. Upgrade to Member." };
+    renderAccount({ tier: "guest" }, [], [], false, [[["viewer"], { signedIn: true, member: true, admin: false, locked }]]);
+    const main = screen.getByRole("main");
+    expect(main.textContent).not.toMatch(/Just you, for now|No introductions yet/);
+    expect(document.getElementById("introductions")!.textContent).toContain("Members only.");
+    expect(document.querySelector('.me-counts a[href="#introductions"]')).toBeNull();
   });
 
   it("a declined account sees only the head and Account settings: nothing to fill in, nothing promised", () => {
@@ -781,7 +804,7 @@ describe("/account", () => {
       fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Owner" } });
       fake.results = [new Error("We couldn’t save that.")];
       fireEvent.click(save());
-      expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t save that/);
+      expect((await alertShown()).textContent).toMatch(/couldn’t save that/);
       expect(save().disabled).toBe(false);
     });
 
@@ -1043,6 +1066,21 @@ describe("/account", () => {
       expect((document.getElementById("lexicon-book") as HTMLTextAreaElement).value).toBe("");
       expect(document.activeElement).toBe(await row("currently"));
       expect((await field("currently")).value).toBe("");
+    });
+
+    it("Discard pressed from the row being typed in throws the change away, never saves it on the way", async () => {
+      renderAccount();
+      const currently = await field("currently");
+      currently.focus();
+      fireEvent.change(currently, { target: { value: "a typo" } });
+      const discard = screen.getByRole("button", { name: "Discard lexicon changes" });
+      // A mouse press leaves the focus where it is; Tab moves it to Discard, which is no leaving of the row either.
+      expect(fireEvent.mouseDown(discard)).toBe(false);
+      const before = lexiconSaves.length;
+      act(() => discard.focus());
+      fireEvent.click(discard);
+      expect((await field("currently")).value).toBe("");
+      expect(lexiconSaves).toHaveLength(before);
     });
 
     it("a changed Show on my card lands on its question", async () => {
@@ -1459,7 +1497,7 @@ describe("/account", () => {
       withPlans([ev("full", { full: true })], []);
       fake.results = [new Error("There are still spots open, so you can RSVP instead.")];
       fireEvent.click(button("Full · Join the waitlist for Event full"));
-      expect((await screen.findByRole("alert")).textContent).toMatch(/still spots open/);
+      expect((await alertShown()).textContent).toMatch(/still spots open/);
     });
 
     it("a full event offers its waitlist, not a seat it can't take", () => {
@@ -1482,6 +1520,13 @@ describe("/account", () => {
       expect(row("Panel").queryByRole("button")).toBeNull();
       expect(row("Talk").queryByRole("button", { name: /RSVP|waitlist/i })).toBeNull();
       expect(row("Talk").getByRole("button", { name: /can.t make it/i })).toBeTruthy();
+    });
+
+    it("an event on sale leads to its page for a ticket, and says sold out once it is full", () => {
+      withPlans([ev("s1", { slug: "gala", title: "Gala", ticketed: true, onSale: true }), ev("s2", { title: "Talk", ticketed: true, onSale: true, full: true })], []);
+      expect(within(ticket("Gala")).getByRole("link", { name: "Get tickets to Gala" }).getAttribute("href")).toBe("/events/gala");
+      expect(within(ticket("Talk")).getByText("Sold out")).toBeTruthy();
+      expect(screen.queryByText("Tickets open soon")).toBeNull();
     });
 
     it("an event paid at the door offers a seat and names what it costs (SYE-69)", () => {
@@ -1553,7 +1598,7 @@ describe("/account", () => {
       ["confirmed", /session confirmed/i, /changing it sends it back/i],
       ["declined", /we couldn’t fit this one in/i, /choose another date/i],
     ])("shows a %s headshot request's status", (status, title, body) => {
-      const booking = { id: "b1", user_id: "u1", preferred_date: "2026-12-03", preferred_time: "Morning", notes: "", status, created_at: "" };
+      const booking = { id: "b1", user_id: "u1", preferred_date: "2099-12-03", preferred_time: "Morning", notes: "", status, created_at: "" };
       renderWithQueries(<Page />, [
         viewer(),
         [["profile", "u1"], { profile: base, avatarUrl: undefined }],
@@ -1575,7 +1620,7 @@ describe("/account", () => {
     await act(async () => {
       fireEvent.change(input, { target: { files: [big] } });
     });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/5 MB/);
+    expect((await alertShown()).textContent).toMatch(/5 MB/);
     expect(fake.calls.some((c) => c[0] === "/api/images")).toBe(false);
   });
 

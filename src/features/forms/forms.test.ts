@@ -12,6 +12,7 @@ import { runOutbox } from "@/server/outbox";
 import { adminFormAnswers, adminFormResponses, availability, CLOSED, CLOSED_MESSAGE_MAX, confirmationEmail, FULL, deleteAdminForm, DUPLICATE, formRequest, formResponsesCsv, openForm, responseEntries, saveAdminForm, scheduleTime, setFormOpen } from "./forms.server";
 import { FORM_CHANGED, VERSION_NEEDED } from "./patch";
 import { checkAnswers, checkQuestions, type Question } from "./schema";
+import { choiceValue, newChoice } from "./form-draft";
 import { saveForm } from "./store";
 
 let db: DB;
@@ -70,7 +71,24 @@ describe("checkQuestions", () => {
   ])("refuses %j", (input, problem) => expect(() => checkQuestions(input)).toThrow(problem));
 });
 
+describe("a new choice's value", () => {
+  it("is its own, never the one a removed choice of the same name had, and is a value the form can keep", () => {
+    const [a, b] = [newChoice(), newChoice()];
+    const [first, again] = [choiceValue("Friday night", [], a.seed), choiceValue("Friday night", [], b.seed)];
+    expect(first).toMatch(/^friday-night-[a-z0-9]+$/);
+    expect(again).not.toBe(first);
+    const long = choiceValue("A very long answer that goes on and on well past what a value can hold", [], a.seed);
+    expect(checkQuestions([{ key: "when", type: "dropdown", label: "When", required: true, choices: [{ value: first, label: "Friday night" }, { value: long, label: "Long" }] }])).toHaveLength(1);
+  });
+});
+
 describe("checkAnswers", () => {
+  it("refuses a date with no such month or day as a wrong answer, not a failure", () => {
+    const when: Question[] = [{ key: "when", type: "date", label: "When", required: true }];
+    for (const v of ["2026-13-01", "2026-02-30", "2026-00-10"]) expect(checkAnswers(when, { when: v }), v).toMatchObject({ errors: { when: expect.stringContaining("Please check “When”") } });
+    expect(checkAnswers(when, { when: "2026-02-28" })).toMatchObject({ value: { when: "2026-02-28" } });
+  });
+
   it("trims, keeps only the form's questions, de-duplicates picks and lower-cases the email", () => {
     expect(checkAnswers(questions, { ...good, name: " Rosa Diaz ", diet: ["vegan", "vegan"], note: "", "form-id": "x", honeypot: "", status: "approved" }))
       .toEqual({ value: { name: "Rosa Diaz", email: "Rosa@X.test", coming: "yes", diet: ["vegan"] }, email: "rosa@x.test" });
@@ -221,7 +239,7 @@ describe("adminFormResponses", () => {
   });
 
   it("keeps answers to questions a later version removed, under their key", () => {
-    expect(responseEntries([{ key: "a", type: "short", label: "A" }], { a: "x", gone: "y" })).toEqual([
+    expect(responseEntries([{ key: "a", type: "short", label: "A" }], { a: "x", gone: "y" }, 1)).toEqual([
       { key: "a", label: "A", value: "x" }, { key: "gone", label: "gone", value: "y" },
     ]);
   });
@@ -265,8 +283,18 @@ describe("saveAdminForm", () => {
     expect(adminFormResponses(admin()).find((f) => f.id === id)?.total).toBe(1);
   });
 
+  it("renames away from a slug that is another form's old name, which keeps leading to that form", () => {
+    const first = saveAdminForm(admin(), base);
+    saveAdminForm(admin(), { id: first.id, expected_version: 1, slug: "coffee-rsvp" });
+    const second = saveAdminForm(admin(), { ...base, name: "New coffee" }); // takes the freed name
+    saveAdminForm(admin(), { id: second.id, expected_version: 1, slug: "new-coffee" });
+    expect(openForm(ctx(), { slug: "new-coffee" })).toMatchObject({ name: "New coffee", moved: false });
+    expect(openForm(ctx(), { slug: "coffee-chat" })).toMatchObject({ slug: "coffee-rsvp", moved: true });
+  });
+
   it("refuses a bad slug, a taken slug and questions checkQuestions would refuse", () => {
     expect(() => saveAdminForm(admin(), { ...base, slug: "Bad" })).toThrow(/Slug/);
+    expect(() => saveAdminForm(admin(), { ...base, slug: "events" })).toThrow(/keeps “events” for its own pages/);
     expect(() => saveAdminForm(admin(), { ...base, slug: "salon-rsvp" })).toThrow(/already taken/i);
     expect(() => saveAdminForm(admin(), { ...base, slug: "ok-form", questions: [{ key: "a", type: "file", label: "x" }] as never })).toThrow(/unknown type/);
     expect(() => saveAdminForm(admin(), { ...base, id: "nope0001", slug: "ok-form" })).toThrow(/Invalid form/);
@@ -285,6 +313,16 @@ describe("setFormOpen", () => {
     expect(openForm(ctx(), { slug: "salon-rsvp" })).toMatchObject({ closed: "Salon is full — try next month.", questions: [] });
     expect((await send("salon-rsvp", { answers: good })).status).toBe(410);
     expect(adminFormResponses(admin()).find((f) => f.id === "demo0001")).toMatchObject({ open: false, closed_message: "Salon is full — try next month." });
+  });
+
+  it("saves the closed message alone without moving a switch another admin has moved, and an emptied one is cleared", () => {
+    setFormOpen(admin(), { id: "demo0001", open: false, message: "Closed." });
+    setFormOpen(admin(), { id: "demo0001", message: "Back in May." });
+    expect(openForm(ctx(), { slug: "salon-rsvp" })).toMatchObject({ closed: "Back in May." });
+    setFormOpen(admin(), { id: "demo0001", open: true });
+    setFormOpen(admin(), { id: "demo0001", message: "" });
+    expect(db.prepare("select open, closed_message from custom_forms where id = 'demo0001'").get()).toEqual({ open: 1, closed_message: "" });
+    expect(() => setFormOpen(admin(), { id: "demo0001" })).toThrow(/Invalid open/);
   });
 
   it("re-opens a form and keeps the last closed message when none is sent", () => {
@@ -346,6 +384,8 @@ describe("deleteAdminForm", () => {
   it("deletes the form with its answers and old names, so its link is a 404", async () => {
     expect((await send("salon-rsvp", { answers: good })).status).toBe(204);
     deleteAdminForm(admin(), { id: "demo0001" });
+    expect(db.prepare("select actor_id, subject_id, json_extract(detail, '$.name') as name from audit_log where kind = 'form.deleted'").all())
+      .toEqual([{ actor_id: ADMIN.id, subject_id: "demo0001", name: expect.any(String) }]);
     expect(db.prepare("select id from custom_forms where id = 'demo0001'").get()).toBeUndefined();
     expect([count("custom_form_responses"), count("custom_form_old_slugs")]).toEqual([0, 0]);
     expect(openForm(ctx(), { slug: "salon-rsvp" })).toBeNull();
@@ -376,6 +416,44 @@ describe("formResponsesCsv", () => {
       ["Received (UTC)", "Your name", "Email", "Are you coming?", "Anything we should know?", "Bringing a guest?", "Anything else?"],
       [[at, "Rosa Diaz", "Rosa@X.test", "Yes", "Vegan", "", "=1+1"]],
     ));
+  });
+
+  it("a removed choice's label is never put on an answer given after it went", () => {
+    const save = (version: number, question: object) => saveForm(db, { id: "demo0006", slug: "day", name: "Day", version, questions: [{ key: "day", label: "Day", ...question } as never] });
+    const answer = (version: number) => db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values ('demo0006', ?, '{\"day\":\"fri\"}', null)").run(version);
+    save(1, { type: "radio", choices: [{ value: "fri", label: "Friday" }, { value: "sat", label: "Saturday" }] });
+    answer(1);
+    save(2, { type: "short" });
+    answer(2);
+    save(3, { type: "short" });
+    const { csv } = formResponsesCsv(admin(), { id: "demo0006" });
+    expect(csv.match(/"Friday"/g)).toHaveLength(1);
+    expect(csv.match(/"fri"/g)).toHaveLength(1);
+  });
+
+  it("keeps the label of a choice since removed, in the sheet but not on the public page", () => {
+    const choices = [{ value: "vegan", label: "Vegan" }, { value: "vegetarian-ll264", label: "Vegetarian" }];
+    let version = 0;
+    const save = (list: typeof choices) => saveForm(db, { id: "demo0005", slug: "supper", name: "Supper", version: ++version, questions: [{ key: "diet", type: "radio", label: "Diet", choices: list }] });
+    save(choices);
+    db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values ('demo0005', 1, ?, null)").run(JSON.stringify({ diet: "vegetarian-ll264" }));
+    save(choices.slice(0, 1));
+    save(choices.slice(0, 1)); // a later save keeps it too
+    expect(formResponsesCsv(admin(), { id: "demo0005" }).csv).toContain('"Vegetarian"');
+    expect(openForm(ctx(), { slug: "supper" })!.questions).toEqual([{ key: "diet", type: "radio", label: "Diet", required: false, choices: choices.slice(0, 1) }]);
+    save(choices);
+    expect(db.prepare("select questions from custom_forms where id = 'demo0005'").get()).toEqual({ questions: expect.not.stringContaining("retired") });
+  });
+
+  it("keeps the answers to a question since removed, under its key", async () => {
+    saveForm(db, { id: "demo0004", slug: "trimmed", name: "Trimmed", questions: [{ key: "name", type: "short", label: "Your name" }] });
+    const put = (answers: unknown) => db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values ('demo0004', 1, ?, null)").run(JSON.stringify(answers));
+    put({ name: "Ana", diet: ["vegan", "halal"], note: "=1+1" });
+    put({ name: "Bea" });
+    const lines = formResponsesCsv(admin(), { id: "demo0004" }).csv.replace(/^\uFEFF/, "").split("\r\n");
+    expect(lines[0]).toBe('"Received (UTC)","Your name","Removed question (diet)","Removed question (note)"');
+    expect(lines[1]).toMatch(/"Ana","vegan, halal","'=1\+1"$/);
+    expect(lines[2]).toMatch(/"Bea","",""$/);
   });
 
   it("disambiguates duplicate question labels with (key)", () => {
@@ -549,6 +627,22 @@ describe("schedule, answer limit and confirmation (0015)", () => {
     for (const max_responses of [0, 1.5, "10", 100_001]) expect(() => resave({ max_responses })).toThrow(/whole number/);
     resave({ opens_at: "2027-01-01T05:00:00Z", max_responses: 50 });
     expect(salon()).toMatchObject({ opens_at: "2027-01-01T05:00:00.000Z", max_responses: 50, state: "scheduled" });
+  });
+
+  it("greets her by her own name, never by a business's or a guest's", async () => {
+    const questions = [
+      { key: "biz", type: "short", label: "Business name" }, { key: "you", type: "short", label: "Your full name" },
+      { key: "email", type: "email", label: "Email", required: true },
+    ];
+    const slug = "stall";
+    const { id } = saveAdminForm(admin(), { name: "Stall", slug, questions, confirm: true });
+    await send(slug, { answers: { biz: "Rosa's Bakery", you: "Ana Lima", email: "a@x.test" } });
+    saveAdminForm(admin(), { id, expected_version: 1, questions: questions.filter((q) => q.key !== "you") });
+    await send(slug, { answers: { biz: "Rosa's Bakery", email: "b@x.test" } });
+    const bodies = (db.prepare("select body from outbox order by id").all() as { body: string }[]).map((m) => m.body);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatch(/^Hi Ana,/);
+    expect(bodies[1]).not.toContain("Rosa");
   });
 
   it("emails a confirmation only when the form asks for one, with the form's name and never the answers", async () => {

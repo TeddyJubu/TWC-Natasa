@@ -149,16 +149,37 @@ describe("admin mutations", () => {
   it("a booking status change saves it and refreshes admin bookings", async () => {
     const { qc, spy } = setup();
     fake.results = [null];
-    await new MutationObserver(qc, setBookingStatusMutation(qc)).mutate({ id: "b1", status: "confirmed" });
-    expect(fake.calls).toEqual([["setBookingStatusFn", { id: "b1", status: "confirmed" }]]);
+    await new MutationObserver(qc, setBookingStatusMutation(qc)).mutate({ id: "b1", status: "confirmed", was: "requested", date: "2027-01-05", time: "Morning" });
+    expect(fake.calls).toEqual([["setBookingStatusFn", { id: "b1", status: "confirmed", was: "requested", date: "2027-01-05", time: "Morning" }]]);
     expect(keys(spy)).toEqual([["admin", "bookings"], ["admin", "counts"], ["admin", "home"]]); // and the sidebar's badges (A-44)
+  });
+
+  it("a booking answered by someone else first reads the list again, any other failure doesn't", async () => {
+    const press = { id: "b1", status: "confirmed", was: "requested", date: "2027-01-05", time: "Morning" } as const;
+    const { qc, spy } = setup();
+    fake.results = [new Refusal("That request has already been answered.", 409, "CONFLICT")];
+    await expect(new MutationObserver(qc, setBookingStatusMutation(qc)).mutate(press)).rejects.toThrow("already");
+    expect(keys(spy)).toContainEqual(["admin", "bookings"]);
+    spy.mockClear();
+    fake.results = [denied];
+    await expect(new MutationObserver(qc, setBookingStatusMutation(qc)).mutate(press)).rejects.toBe(denied);
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it("rejects with the server's error and invalidates nothing", async () => {
     const { qc, spy } = setup();
-    fake.results = [denied];
-    await expect(new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", status: "approved", was: "pending" })).rejects.toBe(denied);
+    const refused = new Refusal("Admins only.", 403, "FORBIDDEN");
+    fake.results = [refused];
+    await expect(new MutationObserver(qc, reviewApplicationMutation(qc)).mutate({ id: "a1", status: "approved", was: "pending" })).rejects.toBe(refused);
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("a decision whose answer was lost reads the lists again, since it may have landed", async () => {
+    const { qc, spy } = setup();
+    const lost = new Refusal("Something went wrong. Please try again.", 502, "INTERNAL");
+    fake.results = [lost];
+    await expect(new MutationObserver(qc, setMemberStatusMutation(qc)).mutate({ id: "x1", status: "declined", was: "pending" })).rejects.toBe(lost);
+    expect(keys(spy)).toEqual(expect.arrayContaining([["admin", "applications"], ["admin", "members"]]));
   });
 
   it.each([["application", reviewApplicationMutation], ["member", setMemberStatusMutation]] as const)(
@@ -256,6 +277,12 @@ describe("admin mutations", () => {
     fake.results = [null];
     expect(await updateNeighborhood({ ...edit, previousLogoPath: "astoria.png" })).toEqual({});
     expect(fake.calls).toEqual([["updateNeighborhoodFn", edit]]);
+  });
+
+  it("a new logo alone leaves the row fields out", async () => {
+    fake.results = ["astoria.png"];
+    await updateNeighborhood({ slug: "astoria", previousLogoPath: null, logo: new File(["x"], "l.png", { type: "image/png" }) });
+    expect(fake.calls.map((c) => c[0])).toEqual(["/api/neighborhood-logos"]);
   });
 
   it("rejects an invalid update before any network call", async () => {

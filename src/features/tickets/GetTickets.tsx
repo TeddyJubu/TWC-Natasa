@@ -4,6 +4,7 @@
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Refusal } from "@/app/refusal";
+import { useShownAgain } from "@/app/shown-again";
 import { invalidateCal } from "@/features/cal/queries";
 import { formatCents, isEmail, type CalEvent } from "@/features/cal/types";
 import { openCheckout, readTicket, TICKET_POLL_FOR_MS, TICKET_POLL_MS, type TicketState } from "./client";
@@ -53,6 +54,8 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
       setBusy(false);
     }
   };
+
+  useShownAgain(() => setBusy(false));
 
   if (!signedIn && guestPrice === undefined) {
     return (

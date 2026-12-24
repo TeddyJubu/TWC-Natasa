@@ -94,6 +94,13 @@ describe("a pick", () => {
     expect(names()).toEqual(["Bea", "Ana", "Ella"]);
     expect(db.prepare("select kind, subject_id, detail from audit_log where kind = 'highlight.cleared'").get()).toEqual({ kind: "highlight.cleared", subject_id: BEA, detail: JSON.stringify({ week: "2026-12-07" }) });
   });
+  it("takes back only the pick the page showed", () => {
+    pickHighlight(admin(), { week: "2026-12-07", member: BEA }, NOW);
+    expect(() => clearHighlight(admin(), { week: "2026-12-07", member: ANA }, NOW)).toThrow(/Someone else has been picked/);
+    expect(adminHighlights(admin(), NOW).picks[0]).toMatchObject({ memberId: BEA });
+    clearHighlight(admin(), { week: "2026-12-07", member: BEA }, NOW);
+    expect(adminHighlights(admin(), NOW).picks).toEqual([]);
+  });
   it("goes with her account", () => {
     pickHighlight(admin(), { week: "2026-12-07", member: ANA }, NOW);
     run(`delete from "user" where id = ?`, ANA);

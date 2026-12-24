@@ -1,11 +1,15 @@
 import * as React from "react";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Refusal } from "@/app/refusal";
+import { previewOn } from "@/app/site-preview";
 import { EventDateTime } from "@/features/cal/events-ui";
 import { changeGuestRsvp, keepChangedRsvp, readGuestRsvp } from "@/features/cal/queries";
+import { calendarEntry } from "@/features/cal/event-state";
 import { RsvpStatusSelector, WhereToJoin } from "@/features/cal/rsvp";
 import type { GuestRsvpView, RsvpStatus } from "@/features/cal/types";
+import { AddToCalendar } from "@/features/cal/ui";
 import { Button, Loading, Notice, TextLink } from "@/ui";
 
 // A guest's own link to her RSVP (task E-15b; owner's answer to question 10), emailed with each answer she gives, its
@@ -73,7 +77,7 @@ function GuestRsvpPage() {
     try {
       const saved = await changeGuestRsvp(token, status);
       if (state.view.rsvp) keepChangedRsvp(state.view.event.uid, state.view.rsvp.email, saved.status);
-      setState({ at: "changed", view: state.view, status: saved.status, emailed: !!saved.emailed });
+      setState({ at: "changed", view: { ...state.view, joinDetails: saved.joinDetails ?? null }, status: saved.status, emailed: !!saved.emailed });
     } catch (error) {
       setProblem(error instanceof Refusal ? error.message : "Something went wrong. Please try again.");
     } finally {
@@ -86,13 +90,15 @@ function GuestRsvpPage() {
   React.useEffect(() => { if (state.at === "changed") answer.current?.focus(); }, [state.at]);
 
   const view = state.at === "open" || state.at === "changed" ? state.view : null;
+  const now = state.at === "changed" ? state.status : view?.rsvp?.status;
+  const coming = (now === "GOING" || now === "MAYBE") && view?.event.status !== "CANCELLED";
   return (
     <AppPage trail={false}>
-      <AppNav />
+      <AppNav bare />
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
         <span className="twc-eyebrow">Your RSVP</span>
         <h1 className="twc-h2">{view ? view.event.title : "Your RSVP"}</h1>
-        {state.at === "checking" && <Loading>Opening your link…</Loading>}
+        {state.at === "checking" && <><Loading className="air-wait">Opening your link…</Loading><NeedsScript /></>}
         {state.at === "gone" && <Notice tone="danger">{state.message}</Notice>}
         {view && <EventDateTime event={view.event} />}
         {state.at === "open" && (
@@ -117,13 +123,14 @@ function GuestRsvpPage() {
             <p>{state.emailed ? "We’ve emailed you a confirmation with a new link; this one is used." : "Your answer is saved. This link is used."}</p>
           </div>
         )}
+        {view && coming && <AddToCalendar entry={{ ...calendarEntry(view.event, view.joinDetails ?? undefined), ...(view.membersOnly && { url: undefined }) }} />}
         {view && !view.membersOnly && (
-          <TextLink look="quiet" to="/events/$slug" params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-hit w-fit">
+          <TextLink look="quiet" to="/events/$slug" reloadDocument={previewOn()} params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-hit w-fit">
             See the event
           </TextLink>
         )}
       </main>
-      <AppFooter />
+      <AppFooter bare />
     </AppPage>
   );
 }

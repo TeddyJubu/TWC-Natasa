@@ -1,5 +1,6 @@
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { NOT_FOUND_TITLE } from "@/app/seo";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
 import { BookingFlow } from "@/features/cal/booking-ui";
@@ -27,7 +28,8 @@ export const Route = createFileRoute("/book_/$eventType")({
     });
     return loadFailed(type) ? null : type;
   },
-  head: ({ loaderData }) => ({ meta: [{ title: `${loaderData?.title ?? "Book a time"} — The Women’s Collective` }] }),
+  // Undefined: nothing by that address. Null: the calendar is down.
+  head: ({ loaderData }) => ({ meta: [{ title: loaderData === undefined ? NOT_FOUND_TITLE : `${loaderData?.title ?? "Book a time"} — The Women’s Collective` }] }),
   component: BookTypePage,
 });
 

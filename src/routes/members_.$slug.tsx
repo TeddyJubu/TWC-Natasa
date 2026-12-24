@@ -124,7 +124,8 @@ function MemberPage() {
             <>
               {!profile.own && <FollowButton member={{ ...member, constellation: card.constellation }} />}
               {!profile.own && <BookCoffeeButton member={member} />}
-              <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />
+              {/* Share comes with Member (plans.ts); the locks are the reader's own tier, an admin's never. */}
+              {!viewer?.locked?.directory && <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />}
             </>
           )}
           bothAction={profile.own ? undefined : <BookCoffeeButton member={member} />}

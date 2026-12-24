@@ -255,6 +255,10 @@ export const createRefund = (input: { paymentIntent: string; amount: number }, k
 export const retrieveCharge = (id: string, o?: Options) =>
   stripeRequest<{ id: string; customer: string | null }>("GET", `/v1/charges/${encodeURIComponent(id)}`, {}, undefined, o);
 
+/** A payment's refunds as Stripe has them (read access to Refunds, which writing them already needs). */
+export const listRefunds = (paymentIntent: string, o?: Options) =>
+  stripeRequest<StripeList<StripeRefund>>("GET", "/v1/refunds", { payment_intent: paymentIntent, limit: 100 }, undefined, o);
+
 export const retrieveRefund = (id: string, o?: Options) =>
   stripeRequest<StripeRefund>("GET", `/v1/refunds/${encodeURIComponent(id)}`, {}, undefined, o);
 

@@ -81,6 +81,14 @@ describe("/events/<slug> gaps", () => {
     expect(document.activeElement).toBe(screen.getByRole("complementary", { name: "Are you coming?" }));
   });
 
+  it("the title band offers a member already going to a full event her answer, not the waitlist", async () => {
+    loaderData = { event: detail({ capacity: 1, spotsLeft: 0, goingCount: 1 }), viewer: { ...signedOut, signedIn: true, member: true } };
+    renderWithQueries(<Page />, [[["viewer"], { ...signedOut, signedIn: true, member: true }], [["rsvps", "event", detail().uid], { status: "GOING", plusOnes: 0, waitlisted: false }]]);
+    const band = within(document.querySelector<HTMLElement>(".twc-phd")!);
+    expect(await band.findByRole("button", { name: "Your answer" })).toBeTruthy();
+    expect(band.queryByRole("button", { name: "Join the waitlist" })).toBeNull();
+  });
+
   it("Share copies the event's link and says so", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

@@ -5,7 +5,9 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
 import { Card, MailTo } from "@/app/layout/app-ui";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { useNarrow } from "@/app/layout/narrow";
+import { Refusal } from "@/app/refusal";
 import { cn } from "@/index";
 import { Button, Checkbox, Chip, CopyButton, Disclosure, DoneNote, Field, Input, LoadError, QueryGate, Select, Table, TextLink } from "@/ui";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
@@ -223,7 +225,7 @@ export function MemberRow({ narrow, member, link, spotlight, notes, actions, app
             options={reviewOptions(member.status)}
             subject={name}
             pending={decisions.pending}
-            declineTo={{ name: decideOn?.full_name ?? member.full_name, email: decideOn?.email ?? member.email ?? null }}
+            declineTo={{ name: decideOn?.full_name ?? member.full_name, email: decideOn?.email ?? member.email ?? null, ...(member.status === "approved" && { memberId: member.id }) }}
             welcomeTo={decideOn?.email}
             onDecide={(status, was, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, was, sendDeclineEmail })}
           />
@@ -377,7 +379,11 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
   const [doing, setDoing] = React.useState<"source" | "verified" | "cohort" | null>(null);
   if (!s) return standings.isError ? <LoadError message="We couldn’t load her billing standing right now." onRetry={() => standings.refetch()} /> : null;
   const picked = cohort ?? s.cohort ?? "";
-  const change = (what: typeof doing, c: StandingChange) => { save.reset(); setDoing(what); save.mutate(c, { onSuccess: () => setCohort(null) }); };
+  const change = (what: typeof doing, c: StandingChange) => { save.reset();
+    setDoing(what);
+    // Refused because another admin changed it first (409): her pick goes, so the picker shows what is stored now.
+    save.mutate(c, { onSuccess: () => setCohort(null), onError: (error) => { if (error instanceof Refusal && error.status === 409) setCohort(null); } });
+  };
   const busy = (what: typeof doing) => save.isPending && doing === what;
   if (!s.confirmed) {
     return (
@@ -409,7 +415,7 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
       </div>
       <div className="flex flex-col gap-2">
         <PickAndSave id={cohortId} label={`Founding cohort for ${name}`} value={picked} saved={s.cohort ?? ""} busy={busy("cohort")}
-          onChange={(next) => { save.reset(); setCohort(next); }} onSave={() => change("cohort", { id, cohort: picked || null })} save="Save cohort">
+          onChange={(next) => { save.reset(); setCohort(next); }} onSave={() => change("cohort", { id, cohort: picked || null, was: s.cohort })} save="Save cohort">
           <option value="">No cohort</option>
           {COHORTS.map((c) => <option key={c} value={c}>{COHORT_LABELS[c]}</option>)}
         </PickAndSave>
@@ -440,12 +446,16 @@ const onDay = (ms: number) => formatDate(new Date(ms).toISOString());
  */
 function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingStanding }) {
   const act = usePaymentAction();
+  // A refund or a cancel takes its button with it: focus goes to the line that says where her subscription stands.
+  const land = useFocusLanding();
+  const standingId = `standing-${id}`;
   const [attended, setAttended] = React.useState(false);
   const sub = s.subscription;
   const run = (action: PaymentAction, question: string, label: string, danger = false) => {
     void askConfirm(question, label, danger).then((yes) => {
       if (!yes) return;
       act.reset();
+      land(() => document.getElementById(standingId));
       act.mutate(action, { onSuccess: () => setAttended(false) });
     });
   };
@@ -453,12 +463,15 @@ function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingS
   const back = (to: string) => (to === "payment" ? "her tier follows her payment again" : `she goes back to ${TIER_NAMES[to] ?? to}`);
   return (
     <section aria-label={`Payments for ${name}`} className="flex flex-col gap-3 border-t border-app-rule pt-3 text-sm">
-      <p>
+      <p id={standingId} tabIndex={-1} className="outline-none">
         Subscription: <b>{sub ? `${planLabel(sub.plan)}, ${SUB_STATUS[sub.status] ?? sub.status}` : "none live"}</b>
         {sub?.paidAt != null && sub.paidCents != null && ` · paid ${dollars(sub.paidCents)} on ${onDay(sub.paidAt)}`}
         {sub?.cancelAt != null ? ` · ends ${onDay(sub.cancelAt)}` : sub?.periodEnd != null && ` · renews ${onDay(sub.periodEnd)}`}
       </p>
+      {s.ended && <p className={meta}>Her {dollars(s.ended.cents)}, paid on {onDay(s.ended.paidAt)}, wasn’t refunded here. If she should have it back, refund it in Stripe’s dashboard; the 14 days end {onDay(s.ended.until)}.</p>}
       {sub?.refundPending && <p className={meta}>A refund is under way; her subscription ends once it has gone through.</p>}
+      {sub?.refundFailed && <p className={meta}>The last refund didn’t go through, and her subscription goes on. Look at the payment in Stripe’s dashboard, then try again.</p>}
+      {sub?.refundMade && <p className={meta}>The money has gone back to her, but Stripe didn’t end her subscription. {sub.refundableUntil != null ? "Refund again to end it (nothing is refunded twice), or end it" : "End it"} in Stripe’s dashboard.</p>}
       {sub?.cancelPending && <p className={meta}>Her subscription is being cancelled now.</p>}
       {sub?.refundableUntil != null && sub.paidCents != null && (
         <div className="flex flex-col gap-2">
@@ -467,7 +480,7 @@ function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingS
           <div>
             <Button variant="outline" size="compact" busy={busy("refund")} disabled={act.isPending && !busy("refund")}
               onClick={() => run({ action: "refund", id, confirm: true, attended },
-                `Refund ${name}’s ${dollars(sub.paidCents!)} and end her subscription now? Her yearly payment is refunded in full and she becomes a Guest unless an admin sets her tier.`, "Refund")}>
+                `Refund ${name}’s ${dollars(sub.paidCents!)} and end her subscription now? Her yearly payment is refunded in full and she becomes a Guest unless an admin sets her tier.${sub.upgradedSince ? " What she paid since to move to Business isn’t part of it: refund that in Stripe’s dashboard if she should have it back." : ""}`, "Refund")}>
               Refund {dollars(sub.paidCents)} · until {onDay(sub.refundableUntil)}
             </Button>
           </div>
@@ -516,14 +529,14 @@ function Registered2026Card({ query = "" }: { query?: string }) {
     const mine = save.isPending && save.variables && "cohort" in save.variables && save.variables.id === r.id;
     return !r.cohort && (
       <Button variant="outline" size="compact" busy={!!mine} disabled={save.isPending && !mine}
-        onClick={() => { save.reset(); save.mutate({ id: r.id, cohort: "registered_2026" }); }}>
+        onClick={() => { save.reset(); save.mutate({ id: r.id, cohort: "registered_2026", was: null }); }}>
         Add to registered by 2026<span className="sr-only">: {r.name}</span>
       </Button>
     );
   };
   return (
     <Card id="registered-2026" title="Registered by 31 December 2026"
-      subtitle={list.data ? `${rows.length} approved members with an account or application from before 1 January 2027` : "Approved members who registered in 2026"}>
+      subtitle={list.data ? `${rows.length} approved member${rows.length === 1 ? "" : "s"} with an account or application from before 1 January 2027` : "Approved members who registered in 2026"}>
       <QueryGate query={list} what="the registered-by-2026 list">
         <MutationError mutation={save} />
         {rows.length === 0 ? <Empty>No approved member registered before 1 January 2027.</Empty> : narrow ? (
@@ -557,11 +570,14 @@ function Registered2026Card({ query = "" }: { query?: string }) {
 /** Removing her for good (audit A-28): confirmed, then everything the club keeps about her goes, as when she deletes her own account. */
 function RemoveMember({ id, name }: { id: string; name: string }) {
   const remove = useRemoveMember();
+  const s = useQuery(adminStandingsQuery).data?.[id];
+  const paid = s?.payments && s.subscription
+    ? ` Her paid membership ends now, with no refund${s.subscription.refundableUntil != null ? " (to give her payment back, use Refund first)" : ""}.` : "";
   return (
     <div className={cn(part, "flex flex-col gap-2")}>
       <div>
         <Button variant="danger" size="compact" busy={remove.isPending}
-          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter. This can’t be undone.`, "Remove member", true)
+          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter.${paid} This can’t be undone.`, "Remove member", true)
             .then((yes) => { if (yes) remove.mutate(id); })}>
           Remove member
         </Button>

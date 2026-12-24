@@ -67,7 +67,7 @@ describe("TicketReturn", () => {
 });
 
 const ticket = (id: string, name: string, status: string, over: Record<string, unknown> = {}) => ({
-  id, name, email: `${name.toLowerCase().replace(/\W+/g, ".")}@x.test`, kind: "ticket", cents: 4500, status,
+  id, name, email: `${name.toLowerCase().replace(/\W+/g, ".")}@x.test`, kind: "ticket", cents: 4500, refundedCents: 0, status,
   refundReason: null, paidAt: 1_790_000_000_000, ...over,
 });
 const list = [
@@ -138,6 +138,16 @@ describe("TicketsCard refund flow", () => {
     await waitFor(() => expect(fake.calls).toContainEqual(["adminRefundTicketFn", { ticket: "t1", why: "host" }]));
     expect(await within(rosa()).findByText("Refunding")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("names what was refunded already and asks for only what is left", async () => {
+    ask.confirm.mockReturnValueOnce(false);
+    renderCard([ticket("t1", "Rosa Diaz", "seated", { refundedCents: 1000 })]);
+    expect(row("Rosa Diaz").textContent).toContain("$45, $10 refunded");
+    chooseValue(within(row("Rosa Diaz")).getByRole("combobox", { name: "Why refund Rosa Diaz’s ticket" }), "host");
+    fireEvent.click(within(row("Rosa Diaz")).getByRole("button", { name: /^Refund ticket/ }));
+    await waitFor(() => expect(ask.confirm.mock.calls.at(-1)?.[0]).toBe(
+      "Refund Rosa Diaz’s $45 ticket? $10 was refunded already, so Stripe refunds the $35 left, her RSVP turns to Can’t go and she is emailed."));
   });
 
   it("shows the server's sentence when the refund is refused and keeps the row", async () => {

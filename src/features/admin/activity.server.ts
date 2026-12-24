@@ -5,7 +5,7 @@
 import type { Ctx } from "@/server/context.server";
 import { requireAdmin } from "@/server/guard";
 import { isObject, str } from "@/server/validate";
-import { ACTIVITY_MAX_PAGES, ACTIVITY_PAGE, describeAudit, type ActivityEntry } from "./activity";
+import { ACTIVITY_MAX_PAGES, ACTIVITY_PAGE, describeAudit, REMOVED_ACTOR, type ActivityEntry } from "./activity";
 import { describeAction, matchesSearch, type ActionKind } from "./format";
 
 export { ACTIVITY_MAX_PAGES, ACTIVITY_PAGE };
@@ -54,7 +54,7 @@ export function adminActivity({ db, actor }: Ctx, input: unknown = {}): Activity
     if (!people.has(l.id)) people.set(l.id, l.name);
   }
   const names = (id: unknown) => (typeof id === "string" ? people.get(id) ?? null : null);
-  const actorName = (id: string | null) => (id === null ? SYSTEM_ACTOR : names(id) ?? "A removed admin");
+  const actorName = (id: string | null) => (id === null ? SYSTEM_ACTOR : names(id) ?? REMOVED_ACTOR);
 
   const entry = (r: Row): ActivityEntry => {
     const actor = actorName(r.actor_id);

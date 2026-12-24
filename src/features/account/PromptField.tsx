@@ -1,7 +1,7 @@
 // One Lexicon prompt's field, on /account: in the panel beside her star and in the cards under it.
 import * as React from "react";
 import { Checkbox, Counter, Input, LineField, Radio, Textarea, TextButton } from "@/ui";
-import { CHOICES, LIMITS, PROMPTS, type AnswerValue, type Choice, type Place, type PromptId } from "@/features/lexicon/prompts";
+import { CHOICES, LIMITS, PROMPTS, promotionEnded, type AnswerValue, type Choice, type Place, type PromptId } from "@/features/lexicon/prompts";
 import { filled } from "./lexicon-draft";
 
 const blank = (id: PromptId): AnswerValue => {
@@ -85,6 +85,7 @@ export function PromptField({ id, value, onChange, picked = false, canPick = fal
       body = <div className="grid gap-2 me-pair">
         {input(id, v.text, (s) => onChange({ ...v, text: s }), { max: LIMITS.line })}
         {input(`${id}-ends`, v.ends ?? "", (s) => onChange({ ...v, ends: s || undefined }), { type: "date", label: `${p.label}: ends` })}
+        {promotionEnded(v) && <p className="text-sm">This promotion has ended, so nobody sees it now. Give it a later date, or clear it.</p>}
       </div>;
       break;
     case "link":

@@ -7,7 +7,7 @@
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
-import { bad, isObject, oneOf } from "@/server/validate";
+import { bad, blank, isObject, oneOf } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { firstName } from "@/server/notify";
 import { catalogueFromSlug } from "@/features/members/map";
@@ -115,7 +115,7 @@ export function saveMarketItem(c: Ctx, input: unknown, now = new Date()): OwnMar
   // Selling, swapping and giving are Member's and up; her own offers are Business's (Tiers §2, src/server/entitlements.ts).
   const me = requireFeature(c.db, c.actor, kind === "offer" ? "marketOffers" : "marketSell");
   const title = text(input.title, "title", MARKET_LIMITS.title);
-  if (!title) throw new AccessError("Give it a title.", 400);
+  if (blank(title)) throw new AccessError("Give it a title.", 400);
   const details = text(input.details, "details", MARKET_LIMITS.details, true);
   const price = text(input.price, "price", MARKET_LIMITS.price);
   if (price && kind !== "sell") throw new AccessError("Only something for sale has a price.", 400);

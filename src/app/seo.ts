@@ -20,13 +20,20 @@ export function parseSiteUrl(raw: string | undefined): string | undefined {
   return url.origin;
 }
 
-type HeadMatch = { pathname: string; status?: string; _notFound?: boolean };
+type HeadMatch = { pathname: string; status?: string; _notFound?: boolean; loaderData?: unknown };
 
 /** The not-found page's tab title, wherever it answers (an unknown address, a loader's notFound(), a preview-only page). */
 export const NOT_FOUND_TITLE = "Page not found — The Women’s Collective";
 
 /** Whether the head context's matches end in the not-found page: an address no route answers, or a loader's notFound(). */
 export const isNotFound = (matches: readonly HeadMatch[]) => matches.some((m) => m._notFound || m.status === "notFound");
+
+/** An event page's own cover, for its share card in place of the site's: a head tag can be replaced below the root, never taken away. */
+export function coverImage(matches: readonly HeadMatch[], site: string | undefined): { src: string; alt: string } | undefined {
+  const event = (matches.at(-1)?.loaderData as { event?: { coverSrc?: string | null; title?: string } | null } | undefined)?.event;
+  const src = absoluteHttps(site, event?.coverSrc);
+  return src && event?.title ? { src, alt: event.title } : undefined;
+}
 
 /** The current route's pathname from the head context's matches; undefined on a not-found or error page. */
 export function currentPathname(matches: readonly HeadMatch[]): string | undefined {
@@ -62,6 +69,8 @@ export const OG_IMAGE = {
   alt: "The Women’s Collective logo: three black stars beside the club’s name",
 };
 export type OgImage = typeof OG_IMAGE;
+/** A page's own picture, whose size and kind aren't known. */
+type OwnImage = { src: string; alt: string };
 
 /** Canonical link and og:url for one path; empty when the site URL is missing or invalid. For pages outside INDEXED. */
 export function canonicalTags(rawSiteUrl: string | undefined, path: string) {
@@ -72,7 +81,7 @@ export function canonicalTags(rawSiteUrl: string | undefined, path: string) {
 }
 
 /** Canonical link, og:url and og:image tags; empty when the site URL is missing or invalid. */
-export function siteSeo(rawSiteUrl: string | undefined, pathname: string | undefined, image: OgImage) {
+export function siteSeo(rawSiteUrl: string | undefined, pathname: string | undefined, image: OgImage | OwnImage) {
   const meta: ({ property: string; content: string } | { name: string; content: string })[] = [];
   const links: { rel: string; href: string }[] = [];
   const site = parseSiteUrl(rawSiteUrl);
@@ -88,9 +97,11 @@ export function siteSeo(rawSiteUrl: string | undefined, pathname: string | undef
   if (imageUrl) {
     meta.push(
       { property: "og:image", content: imageUrl },
-      { property: "og:image:width", content: String(image.width) },
-      { property: "og:image:height", content: String(image.height) },
-      { property: "og:image:type", content: image.type },
+      ...("width" in image ? [
+        { property: "og:image:width", content: String(image.width) },
+        { property: "og:image:height", content: String(image.height) },
+        { property: "og:image:type", content: image.type },
+      ] : []),
       { property: "og:image:alt", content: image.alt },
       { name: "twitter:image:alt", content: image.alt },
     );

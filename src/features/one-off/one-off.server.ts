@@ -9,7 +9,7 @@
 import { tx, type DB } from "@/server/db";
 import { HttpError } from "@/server/request";
 import { DEFAULT_DESCRIPTOR } from "@/features/billing/stripe-account";
-import { CLUB_METADATA, createRefund, paymentsEnabled, retrieveRefund, retryable, stripeRequest, type StripeList, type StripeRefund } from "@/server/stripe.server";
+import { CLUB_METADATA, createRefund, listRefunds, paymentsEnabled, retrieveRefund, retryable, stripeRequest } from "@/server/stripe.server";
 
 type Env = Record<string, string | undefined>;
 
@@ -40,9 +40,7 @@ export type OneOffRow = {
   refund_reason: string | null; expires_at: number; refund_id: string | null; refund_asked_at: number | null; last_error: string | null;
 };
 
-/** A payment's refunds as Stripe has them (read access to Refunds, which writing them already needs). */
-export const listRefunds = (paymentIntent: string, o?: { env?: Env }) =>
-  stripeRequest<StripeList<StripeRefund>>("GET", "/v1/refunds", { payment_intent: paymentIntent, limit: 100 }, undefined, o);
+export { listRefunds };
 
 /** What an event's handling needs read from Stripe first, outside the webhook's transaction. */
 export type OneOffFacts = { succeeded?: number };

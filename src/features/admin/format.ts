@@ -154,9 +154,11 @@ export const logoPath = (slug: string, file: File) => `${slug}.${checkLogo(file)
 
 // ---------- Search (CRM-041) and CSV (CRM-186) ----------
 
-/** Case- and accent-insensitive: every word of the query appears in one of the fields (name, email, business). */
+/** Letters that are not an accent on another one, as someone without them on her keyboard types them. */
+const PLAIN: Record<string, string> = { ø: "o", ł: "l", đ: "d", ı: "i", æ: "ae", œ: "oe", ß: "ss" };
+/** Case- and accent-insensitive, and whichever apostrophe she typed or left out: every word of the query appears in one of the fields (name, email, business). */
 export function matchesSearch(query: string, fields: (string | null | undefined)[]): boolean {
-  const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const fold = (s: string) => s.normalize("NFD").replace(/[\p{M}'’‘ʼ`]/gu, "").toLowerCase().replace(/[øłđıæœß]/g, (c) => PLAIN[c]!);
   const words = fold(query).split(/\s+/).filter(Boolean);
   const text = fold(fields.filter(Boolean).join(" "));
   return words.every((w) => text.includes(w));

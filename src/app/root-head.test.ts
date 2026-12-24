@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 
 import { Route } from "@/routes/__root";
+import { coverImage, siteSeo } from "@/app/seo";
 import { rememberSiteUrl } from "@/app/site-url";
 
 afterEach(() => rememberSiteUrl(undefined)); // the origin the router hands a page (APP_URL), set per test
@@ -44,6 +45,15 @@ describe("root head", () => {
     expect(links.find((l) => l.rel === "canonical")).toBeUndefined();
     expect(metaContent(meta, "og:url")).toBeUndefined();
     expect(metaContent(meta, "og:image")).toBeUndefined();
+  });
+
+  it("gives an event with its own cover that picture and its title, and none of the logo's size or kind", () => {
+    const matches = [{ pathname: "/" }, { pathname: "/events/supper", loaderData: { event: { title: "Supper", coverSrc: "/media/supper.webp" } } }];
+    const tags = siteSeo("https://example.com", "/events/supper", coverImage(matches, "https://example.com")!).meta;
+    expect(tags.filter((t) => /image/.test("property" in t ? t.property : t.name))).toEqual([
+      { property: "og:image", content: "https://example.com/media/supper.webp" }, { property: "og:image:alt", content: "Supper" }, { name: "twitter:image:alt", content: "Supper" },
+    ]);
+    expect(coverImage([{ pathname: "/events/plain", loaderData: { event: { title: "Plain", coverSrc: null } } }], "https://example.com")).toBeUndefined();
   });
 
   it("emits absolute canonical, og:url and og:image for the current path when APP_URL is set", () => {

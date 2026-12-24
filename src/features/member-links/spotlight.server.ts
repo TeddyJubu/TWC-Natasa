@@ -74,7 +74,7 @@ export function alertSpotlight(db: DB, spotlightId: string): void {
     if (!r) return;
     const text = [`${oneLine(r.full_name)} has sent a Weekly Spotlight answer.`, "",
       `Read it in the Spotlight answers card: ${appUrl()}/admin/spotlight`].join("\n");
-    if (!notifyAdmins(db, { kind: "admin.spotlight", subject: oneLine(`Spotlight answer: ${r.full_name}`), text })) console.warn("[spotlight] stored, but no admin alert was queued");
+    if (!notifyAdmins(db, { kind: "admin.spotlight", topic: `spotlight-alert:${spotlightId}`, subject: oneLine(`Spotlight answer: ${r.full_name}`), text })) console.warn("[spotlight] stored, but no admin alert was queued");
   } catch {
     console.warn("[spotlight] stored, but the admin alert failed");
   }
@@ -83,10 +83,10 @@ export function alertSpotlight(db: DB, spotlightId: string): void {
 // ponytail: 10 per client IP per 10 minutes, in memory (see rateLimit); a link opens once anyway.
 const limit = rateLimit(10, 10 * 60 * 1000);
 
-/** POST /api/spotlight (JSON, ≤ 32 KB, the old intake's cap): size and the per-IP limit are checked before the body is read. */
+/** POST /api/spotlight (JSON, ≤ 128 KB: every answer at its full length in any script): size and the per-IP limit are checked before the body is read. */
 export function spotlightRequest(c: Ctx, request: Request): Promise<Response> {
   return respond(async () => {
-    checkSize(request, 32 * 1024);
+    checkSize(request, 128 * 1024);
     if (!limit(clientIp(request.headers))) throw new HttpError("Too many tries from here. Please try again later.", 429);
     let input: unknown;
     try {

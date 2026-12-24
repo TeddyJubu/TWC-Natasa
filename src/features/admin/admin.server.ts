@@ -3,10 +3,13 @@ import type { Ctx } from "@/server/context.server";
 import { welcomeEmailPaused } from "@/server/config";
 import { tx, type DB } from "@/server/db";
 import { AccessError, requireAdmin } from "@/server/guard";
+import { logAudit } from "@/server/audit-log";
+import { conName } from "@/features/directory/constellations";
+import { conOf } from "@/features/directory/people";
 import { checkImage, removeMedia, writeMedia } from "@/server/media";
 import { bad, isObject, oneOf, str, type Json } from "@/server/validate";
 import { HttpError, checkSize, fileBytes, readForm, respond } from "@/server/request";
-import { confirmable } from "@/features/headshot/headshot.server";
+import { confirmable, paymentKept } from "@/features/headshot/headshot.server";
 import { toProfile, type MembershipStatus, type Profile } from "@/features/members/members.server";
 import type { InboxKind } from "@/features/contact/inbox-kinds";
 import type { Booking } from "@/features/events/events.server";
@@ -324,7 +327,8 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (appl
     // on her acts on what the admin sees, so the status saved is the one she chose, the decline email goes where its
     // preview said, and an application the admin never looked at is never approved, or copied into her profile, by it.
     const before = db.prepare("select status from profiles where id = ?").get(id) as { status: string } | undefined;
-    if (before) refuseIfDecided(db, me.id, "membership", input.was, before.status, lastDecider(db, id, before.status));
+    if (!before) throw noSuch("member");
+    refuseIfDecided(db, me.id, "membership", input.was, before.status, lastDecider(db, id, before.status));
     const changed = db.prepare("update profiles set status = ? where id = ? and status is not ?").run(status, id, status).changes > 0;
     if (changed) logAction(db, me.id, status, { member_id: id });
     // Her newest application that is not closed as a duplicate: a closed one takes no decision (0028).
@@ -392,17 +396,27 @@ export function decisionMails({ db, actor }: Ctx): Record<string, MailState> {
 }
 
 export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
-  requireAdmin(db, actor);
+  const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("booking");
   const status = oneOf(input.status, ["requested", "confirmed", "declined"] as const, "status");
   const id = str(input.id, "booking", 64);
   // A paid session is confirmed only while its payment stands (SYE-86); free, included and older requests as before.
   if (status === "confirmed" && !confirmable(db, id)) throw new HttpError("This request's payment isn't standing, so it can't be confirmed.", 409, "NOT_PAID");
+  // The day and time she was looking at, when the page sends them: a request changed meanwhile is read again first.
+  const seen = input.date === undefined ? null : { date: str(input.date, "date", 10), time: str(input.time, "time", 100) };
+  // The status it was showing, likewise: another admin's answer is never turned over unseen (and she is told once).
+  const shown = input.was === undefined ? null : oneOf(input.was, ["requested", "confirmed", "declined"] as const, "was");
   tx(db, () => {
-    const was = (db.prepare("select status from headshot_bookings where id = ?").get(id) as { status: string } | undefined)?.status;
+    const booking = db.prepare("select user_id, status, preferred_date as date, preferred_time as time from headshot_bookings where id = ?").get(id) as { user_id: string; status: string; date: string; time: string } | undefined;
+    if (booking && seen && (seen.date !== booking.date || seen.time !== booking.time)) throw new HttpError("This request has changed since you opened it. Reload the page.", 409, "STALE");
+    if (booking && shown && shown !== booking.status) {
+      throw new AccessError(`This request is now ${booking.status}, so this decision wasn’t saved.`, 409, DECIDED_MEANWHILE);
+    }
+    const was = booking?.status;
     if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, id).changes === 0) throw noSuch("headshot request");
     // The member hears of a decision (TWCN-19), once: a status saved again tells her nothing new.
-    if (status !== "requested" && was !== status) tellHeadshotDecided(db, id, status);
+    if (status !== "requested" && was !== status) tellHeadshotDecided(db, id, status, paymentKept(db, id));
+    if (was !== status) logAudit(db, { actor: me.id, kind: "headshot.decided", subject: { type: "member", id: booking!.user_id }, detail: { booking: id, status } });
   });
 }
 
@@ -423,9 +437,17 @@ function neighborhoodFields(input: unknown, withSlug: boolean) {
   return fields;
 }
 
+/** A name that differs from another's only in capitals is the same neighborhood: both would stand in every picker. */
+function refuseSameName(db: Ctx["db"], name: string, slug: string) {
+  if (db.prepare("select 1 from neighborhoods where lower(name) = lower(?) and slug <> ?").get(name, slug)) {
+    throw new AccessError("That already exists.", 400, "DUPLICATE");
+  }
+}
+
 export function createNeighborhood({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   const n = neighborhoodFields(input, true);
+  refuseSameName(db, n.name, n.slug!);
   db.prepare("insert into neighborhoods (slug, name, color, sort_order, active) values (?, ?, ?, ?, ?)").run(n.slug!, n.name, n.color, n.sort_order, n.active ? 1 : 0);
 }
 
@@ -442,6 +464,13 @@ export function updateNeighborhood({ db, actor }: Ctx, input: unknown): void {
   if (!stored) throw noSuch("neighborhood");
   const sent = Object.fromEntries(Object.entries(input).filter(([key, value]) => key !== "slug" && value !== undefined));
   const n = neighborhoodFields({ name: stored.name, color: stored.color, sort_order: stored.sort_order, active: stored.active === 1, ...sent }, false);
+  // The map and the constellations know a neighborhood by its name, so a new one there would take it, its page's members
+  // and what they may read out of theirs.
+  const con = conOf(stored.name);
+  if (con && conOf(n.name) !== con) {
+    throw new AccessError(`“${stored.name}” is on the constellation map under that name. Renamed, it and its members would drop out of ${conName(con)}, so the name wasn’t changed.`, 409, "ON_THE_MAP");
+  }
+  refuseSameName(db, n.name, slug);
   const saved = db.prepare("update neighborhoods set name = ?, color = ?, sort_order = ?, active = ? where slug = ?").run(n.name, n.color, n.sort_order, n.active ? 1 : 0, slug);
   if (saved.changes === 0) throw noSuch("neighborhood");
 }

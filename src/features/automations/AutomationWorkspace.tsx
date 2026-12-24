@@ -241,7 +241,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
   const saveDraft = async (): Promise<Automation | null> => {
     const sent = { name: name.trim(), graph };
     try {
-      const saved = await save.mutateAsync({ id: a.id, ...sent, version: base.version });
+      const saved = await save.mutateAsync({ id: a.id, ...sent, version: base.version, was: a.status });
       const next = saved && typeof saved === "object" && "graph" in saved ? saved : { ...base, ...sent, version: base.version + 1 };
       setBase(next);
       setName((n) => (n.trim() === sent.name ? next.name : n));
@@ -455,7 +455,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
           </div>
         ))}
 
-        {panel("runs", <RunsTab automation={a} neighborhoods={hoods} />)}
+        {panel("runs", <RunsTab automation={a} />)}
 
         {panel("settings", (
           <>

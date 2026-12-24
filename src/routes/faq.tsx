@@ -16,7 +16,7 @@ const FAQ_GROUPS: Group[] = [
       { q: "Who is the collective for?", a: "Women in Brooklyn, Queens and Manhattan who are building something — a business, a career, a creative practice — and want real relationships close to home. Founders, freelancers, makers, and the newly curious are all welcome. No follower count or pitch deck required." },
       { q: "Which neighborhoods are included?", a: "All five constellations are live and take applications: North Brooklyn (Greenpoint, Williamsburg and Bushwick), Western Queens (Long Island City, Astoria, Sunnyside, Woodside, Jackson Heights, Elmhurst, East Elmhurst, Forest Hills and Rego Park), Brownstone Brooklyn (DUMBO, Brooklyn Heights, Fort Greene, Clinton Hill, Cobble Hill, Boerum Hill, Prospect Heights, Carroll Gardens, Park Slope and Red Hook), Uptown Manhattan (Lincoln Square, the Upper West Side, Central Park West and the West 80s–90s, Carnegie Hill and the Upper East Side) and Downtown Manhattan (the West Village, Greenwich Village, SoHo, Hudson Square and Tribeca). Surrounding neighborhoods are welcome too." },
       { q: "Is the community inclusive?", a: "Yes. We welcome women from all backgrounds, including moms, married and single women, LGBTQ+ members, non-binary people who feel aligned with the community, immigrants, international members, and people from diverse cultures." },
-      { q: "What does membership cost?", a: "Guest is free and needs no application. Member, Business and Nonprofit are paid yearly, and your first payment is taken when you’re approved. Women who join in 2026 get founding terms. Prices and what each tier includes are on ", link: { text: "the membership page", to: "/membership", after: "." } },
+      { q: "What does membership cost?", a: "Guest is free and needs no application. Member and Business are paid yearly, and your first payment is taken when you’re approved. Women who join in 2026 get founding terms. Prices and what each tier includes are on ", link: { text: "the membership page", to: "/membership", after: "." } },
       { q: "What happens after I apply?", a: "A real person reads every application. We’ll be in touch by email about next steps." },
       { q: "Can I create an account before I’m approved?", a: "Yes. Create your login now; your profile unlocks once the collective approves your application." },
     ],
@@ -41,7 +41,7 @@ const FAQ_GROUPS: Group[] = [
     id: "events",
     title: "Events",
     items: [
-      { q: "Who can come to events?", a: "Approved members save a seat from their account." },
+      { q: "Who can come to events?", a: "Approved members save a seat from their account. Public events on the calendar take an RSVP from anyone." },
       { q: "Can I host or sponsor one?", a: "We’d love that. Tell us on your application, or ", link: { text: "get in touch", to: "/contact", after: "." } },
     ],
   },

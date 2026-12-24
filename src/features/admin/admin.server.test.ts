@@ -70,8 +70,19 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     const id = (db.prepare("insert into headshot_bookings (user_id, preferred_date, preferred_time) values (?, '2027-01-05', '10:00') returning id").get(ADMIN) as { id: string }).id;
     expect(refusal(() => setBookingStatus(admin(), { id: "no-such-booking", status: "confirmed" }))).toEqual(missing("headshot request"));
     expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "requested" });
+    // Decided on the day and time she had asked for before she changed them: refused, so nobody confirms a day unseen.
+    expect(refusal(() => setBookingStatus(admin(), { id, status: "confirmed", date: "2027-01-05", time: "9:00" })))
+      .toEqual({ message: "This request has changed since you opened it. Reload the page.", status: 409 });
+    expect(refusal(() => setBookingStatus(admin(), { id, status: "confirmed", date: "2027-01-06", time: "10:00" }))).toMatchObject({ status: 409 });
+    expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "requested" });
+    setBookingStatus(admin(), { id, status: "confirmed", date: "2027-01-05", time: "10:00" });
     setBookingStatus(admin(), { id, status: "confirmed" });
-    setBookingStatus(admin(), { id, status: "confirmed" });
+    // Each decision is one row in the admins' log; saving the same one again is none.
+    expect(db.prepare("select actor_id, subject_id, json_extract(detail, '$.status') as status from audit_log where kind = 'headshot.decided'").all())
+      .toEqual([{ actor_id: ADMIN, subject_id: ADMIN, status: "confirmed" }]);
+    // Another admin confirmed it while this page still showed it as waiting.
+    expect(refusal(() => setBookingStatus(admin(), { id, status: "declined", was: "requested", date: "2027-01-05", time: "10:00" })))
+      .toEqual({ message: "This request is now confirmed, so this decision wasn’t saved.", status: 409 });
     expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "confirmed" });
     db.prepare("delete from headshot_bookings where id = ?").run(id);
   });
@@ -89,6 +100,16 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood Renamed" });
     expect(db.prepare("select name, color, sort_order, active from neighborhoods where slug = 'test-hood'").get())
       .toEqual({ name: "Test Hood Renamed", color: "#654321", sort_order: 90, active: 0 });
+    // Another's name in other capitals is that neighborhood; her own in other capitals is a rename.
+    const taken = { message: "That already exists.", status: 400 };
+    expect(refusal(() => createNeighborhood(admin(), { slug: "astoria-3", name: "astoria", color: "#123456", sort_order: 91 }))).toMatchObject(taken);
+    expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", name: "ASTORIA" }))).toMatchObject(taken);
+    updateNeighborhood(admin(), { slug: "test-hood", name: "test hood renamed" });
+    updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood Renamed" });
+    // The map knows a neighborhood by its name: one that would leave its constellation keeps it, and still takes the rest.
+    expect(refusal(() => updateNeighborhood(admin(), { slug: "astoria", name: "Astoria Village" }))).toMatchObject({ status: 409, message: expect.stringContaining("out of Western Queens") });
+    expect(db.prepare("select name from neighborhoods where slug = 'astoria'").get()).toEqual({ name: "Astoria" });
+    updateNeighborhood(admin(), { slug: "astoria", name: "Astoria", active: true });
     // One sent as the wrong type is refused, never read as its default.
     expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", sort_order: "3" }))).toEqual({ message: "Invalid sort_order.", status: 400 });
     expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", active: null }))).toEqual({ message: "Invalid active.", status: 400 });
@@ -186,6 +207,7 @@ describe("admin activity (0007)", () => {
     setMemberNeighborhood(admin(), { id: ADMIN, neighborhood: null });
     setMemberStatus(admin(), { id: ADMIN, status: "declined" });
     setMemberStatus(admin(), { id: ADMIN, status: "approved" });
+    expect(() => setMemberStatus(admin(), { id: "removed-meanwhile", status: "approved" })).toThrow(expect.objectContaining({ status: 404 }));
     const rows = adminActions(admin()).slice(0, adminActions(admin()).length - before);
     expect(rows.map(({ action, detail, subject_name, actor_name }) => ({ action, detail, subject_name, actor_name }))).toEqual([
       { action: "approved", detail: "", subject_name: "Ada Admin", actor_name: "Ada Admin" },

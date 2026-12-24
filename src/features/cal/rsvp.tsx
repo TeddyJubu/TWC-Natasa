@@ -4,13 +4,15 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Refusal } from "@/app/refusal";
+import { useFocusLanding } from "@/app/layout/focus-landing";
+import { errorMessage } from "@/features/account/helpers";
 import { setRsvpFn } from "@/features/events/fns";
-import { isEnded, isFull } from "./event-state";
+import { calendarEntry, isEnded, isFull } from "./event-state";
 import { CapacityBar, EventAccessFacts, EventLocation } from "./events-ui";
 import { setMemberWaitlistFn } from "./fns";
 import {
   eventOf, forgetCount, forgetEndedRsvps, forgetRsvp, invalidateCal, noteForgotten, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, refreshKeep,
-  askForLink, rememberWaitlist, sendRsvp, storedRsvp, storeRsvp, waitlistedHere, type LastRsvp,
+  askForLink, rememberWaitlist, sendRsvp, storedRsvp, storeRsvp, forgetWaitlist, waitlistedHere, type LastRsvp,
 } from "./queries";
 import { GetTickets, TicketReturn } from "@/features/tickets/GetTickets";
 import { checkRsvp, guestsWelcome, ticketsOnSale, ticketsSoon, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
@@ -65,14 +67,6 @@ export function WhereToJoin({ link }: { link: string }) {
     </div>
   );
 }
-
-const calendarEntry = (event: CalEvent, link?: string) => ({
-  // The place and how to join both: a hybrid event's address stays beside the call's link.
-  uid: event.uid, title: event.title, description: event.description,
-  location: [event.location, link ?? event.joinDetails].filter((part, i, all) => part && all.indexOf(part) === i).join(" · ") || null,
-  startTime: event.startTime, endTime: event.endTime,
-  url: typeof window === "undefined" ? undefined : `${window.location.origin}/events/${encodeURIComponent(event.slug)}`,
-});
 
 /**
  * `link`: an online event's call link, shown to a guest who is going or a maybe on her own link's page. `emailed`: her
@@ -158,10 +152,22 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       if (forgetCount(event.uid) !== asked) return;
       // The end first: nothing is kept on a device that can't also keep when to forget it.
       if (keepUntil(event.uid, event.endTime)) storeRsvp(event.uid, rsvp, saved.uid);
+      // Going takes her off the waitlist, on the server and so on this device too.
+      if (saved.status === "GOING") forgetWaitlist(event.uid);
       void invalidateCal(queryClient);
       onSaved(rsvp, CONFIRMED[saved.status], saved.emailed ? { joining: !!saved.joining } : null);
     } catch (error) {
       const failure = error instanceof Refusal ? error : new Refusal("Something went wrong. Please try again.", 0, "UNAVAILABLE");
+      const party = checked.value.plusOnes ?? 0;
+      if (failure.code === "EVENT_FULL" && party > 0) {
+        // Full for all of them may not be full for her: Going stays, at her guests, and only an answer of her own is told to wait.
+        setStatus("GOING");
+        setErrors({ plusOnes: "Bring fewer guests, or come on your own." });
+        setProblem({ code: "PARTY_FULL", message: `There isn’t room left for you and ${party} ${party === 1 ? "guest" : "guests"}.` });
+        setChecks((n) => n + 1);
+        void invalidateCal(queryClient);
+        return;
+      }
       // A seat taken in the meantime closes Going, so the answer moves to Maybe, with the waitlist offered beside it.
       setStatus(failure.code === "EVENT_FULL" ? "MAYBE" : answer);
       setProblem({ code: failure.code, message: failure.message });
@@ -318,9 +324,9 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
       {ticket && !business ? <TicketReturn ticket={ticket} />
         : closed ? <p>{closed}</p>
         // Tickets sold here (SYE-79): buying is the RSVP.
-        : ticketsOnSale(event.access) && !business ? (checking ? <Loading /> : <GetTickets event={event} signedIn={signedIn === true} />)
+        : ticketsOnSale(event.access) && !business ? (checking ? <Loading /> : insider ? <MemberTicket event={event} /> : <TicketSale event={event} signedIn={signedIn === true} />)
         // Ticketed (SYE-54): nobody answers until tickets exist; the facts above say so.
-        : ticketsSoon(event.access) ? (!checking && !insider && signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
+        : ticketsSoon(event.access) ? (checking ? null : insider ? <EarlierAnswer event={event} /> : signedIn === false && !business ? <MembersLogIn slug={event.slug} /> : null)
         : event.rsvp && (insider || guestsWelcome(event.access)) ? <OutsideRsvpPanel key={event.rsvp.url} title={event.title} rsvp={event.rsvp} />
         : checking ? <Loading />
         // A members' event has no way in for a visitor but joining: no guest form, and no outside RSVP link either.
@@ -329,6 +335,73 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
         : insider ? <MemberRsvp event={event} />
         : <GuestRsvp event={event} business={business} memberHint={signedIn === false && !business} />}
     </aside>
+  );
+}
+
+/** Buying a ticket here, until the seats are gone: a full event is refused at the payment page, so it isn't offered. */
+function TicketSale({ event, signedIn }: { event: CalEvent; signedIn: boolean }) {
+  return isFull(event) ? <p>This event is sold out.</p> : <GetTickets event={event} signedIn={signedIn} />;
+}
+
+/** A member's side of a ticketed event: her ticket once she has one (going again after a Can't go costs nothing more), else the sale. */
+function MemberTicket({ event }: { event: CalEvent }) {
+  const queryClient = useQueryClient();
+  const mine = useQuery(memberEventRsvpQuery(event.uid));
+  const again = useMutation({
+    mutationFn: () => setRsvpFn({ data: { eventId: event.uid, status: "GOING" } }),
+    onSettled: () => invalidateCal(queryClient),
+  });
+  return (
+    <QueryGate query={mine} what="your ticket">
+      {(data) => {
+        if (!data) return <Loading>Loading your ticket…</Loading>;
+        if (!data.ticket) return <EarlierAnswer event={event}><TicketSale event={event} signedIn /></EarlierAnswer>;
+        const out = data.status === "NOT_GOING";
+        return (
+          <div className="flex flex-col gap-4">
+            <RsvpOutcome>{out ? "You said you can’t go." : data.status === "GOING" ? CONFIRMED.GOING : "You have a ticket."}</RsvpOutcome>
+            <p className="text-sm">{!out ? "Your ticket is paid for." : isFull(event) ? "Your ticket is paid for, but your seat was taken and this event is full now." : "Your ticket is still paid for, so you can take your seat again."}</p>
+            {out && !isFull(event) && <Button className="w-fit" busy={again.isPending} busyLabel="Saving…" onClick={() => again.mutate()}>I can go after all</Button>}
+            {!out && <AddToCalendar entry={calendarEntry(event)} />}
+            {again.isError && <Notice tone="danger">{(again.error as Error).message || "Something went wrong. Please try again."}</Notice>}
+          </div>
+        );
+      }}
+    </QueryGate>
+  );
+}
+
+/**
+ * A member's answer from before the event was ticketed: it stands, with its way out, and someone Going is offered no
+ * ticket on top (`children`, the sale). Nothing but the sale for a member who gave none, or can't go.
+ */
+function EarlierAnswer({ event, children }: { event: CalEvent; children?: React.ReactNode }) {
+  const queryClient = useQueryClient();
+  const mine = useQuery(memberEventRsvpQuery(event.uid));
+  const box = React.useRef<HTMLDivElement>(null);
+  const land = useFocusLanding();
+  const out = useMutation({
+    mutationFn: () => setRsvpFn({ data: { eventId: event.uid, status: "NOT_GOING" } }),
+    onSuccess: () => land(() => box.current),
+    onSettled: () => invalidateCal(queryClient),
+  });
+  // A ticket she paid for stays hers when online sales are switched off.
+  if (!children && mine.data?.ticket) return <MemberTicket event={event} />;
+  const status = mine.data?.status;
+  const coming = status === "GOING" || status === "MAYBE";
+  return (
+    <div ref={box} tabIndex={-1} className="flex flex-col gap-4 outline-none empty:hidden">
+      {status && <RsvpOutcome>{coming ? CONFIRMED[status] : "You said you can’t go."}</RsvpOutcome>}
+      {coming && (
+        <>
+          <p className="text-sm">You’re on the list without a ticket, and your answer stands.</p>
+          <Button variant="outline" className="w-fit" busy={out.isPending} busyLabel="Saving…" onClick={() => out.mutate()}>I can’t go</Button>
+          <AddToCalendar entry={calendarEntry(event)} />
+        </>
+      )}
+      {out.isError && <Notice tone="danger">{errorMessage(out.error)}</Notice>}
+      {status !== "GOING" && children}
+    </div>
   );
 }
 
@@ -433,7 +506,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
           {full && !saved && <p className="text-sm">This event is full. Join the waitlist, or say maybe.</p>}
           <RsvpForm
             key={`${saved ? `${saved.email}-${saved.status}` : "new"}-${resets}`} event={event} initial={saved} business={business}
-            onSaved={(rsvp, message, sentMail) => { setSaved(rsvp); setEmailed(sentMail); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
+            onSaved={(rsvp, message, sentMail) => { setSaved(rsvp); setWaiting(waitlistedHere(event.uid)); setEmailed(sentMail); setEditing(false); setAnnounce(message); setSent((n) => n + 1); }}
             onWaitlisted={(email) => { setWaiting(email); setEditing(false); setAnnounce(WAITLISTED); setSent((n) => n + 1); }}
           />
         </div>
@@ -499,9 +572,10 @@ function MemberRsvp({ event }: { event: CalEvent }) {
                 </Button>
               ))}
             </div>
-            {full && (waitlisted ? (
+            {/* Her place outlasts the event being full: a freed spot leaves her on the list until she leaves it or goes. */}
+            {status !== "GOING" && (waitlisted ? (
               <Button variant="outline" className="w-fit" busy={wait.isPending} busyLabel="Leaving…" disabled={answer.isPending} onClick={() => wait.mutate(false)}>Leave the waitlist</Button>
-            ) : (
+            ) : full && (
               <Button className="w-fit" busy={wait.isPending} busyLabel="Joining…" disabled={answer.isPending} onClick={() => wait.mutate(true)}>Join the waitlist</Button>
             ))}
             {(status === "GOING" || status === "MAYBE") && <AddToCalendar entry={calendarEntry(event)} />}

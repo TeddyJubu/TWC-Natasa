@@ -90,7 +90,8 @@ export function Composer({ to, nowhere }: { to?: ConId | "everyone" | null; nowh
     create.mutate({ kind, body: body.trim(), photos, to }, {
       onSuccess: () => {
         photos.forEach((p) => URL.revokeObjectURL(p.url));
-        setBody(""); setPhotos([]); setKind("update"); setBlank(false);
+        // Only what was posted goes from the box: she may have written on meanwhile.
+        setBody((now) => (now === body ? "" : now)); setPhotos((now) => now.filter((p) => !photos.includes(p))); setKind("update"); setBlank(false);
         setPosted(true);
         field.current?.focus();
       },

@@ -1,10 +1,10 @@
 // The Guestbook's own rules beyond the access checks in src/server/policy.test.ts: the per-writer limit, the plain-text
 // rules, what a reader is shown, and the order.
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { conOf } from "@/features/directory/people";
-import { decideGuestbookNote, guestbook, ownGuestbook, writeGuestbookNote } from "./guestbook.server";
+import { decideGuestbookNote, deleteOwnGuestbookNote, guestbook, ownGuestbook, writeGuestbookNote } from "./guestbook.server";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 let db: DB;
@@ -32,7 +32,11 @@ describe("guestbook", () => {
     writeGuestbookNote(as(w), { slug: slug(o), body: "  Thank you,\r\nOlive!  " });
     expect(ownGuestbook(as(o)).pending.map((n) => n.body)).toEqual(["Thank you,\nOlive!"]);
     const x = member(3, "Xena");
-    for (const body of ["a\n\n\n\nb", "a\u2028b\u2029c\u2028d\u2028e", "tab\there", "c1\u0085here", "flip\u202Eit", "   ", 42]) {
+    // A tab from a paste is a space.
+    const y = member(4, "Yara");
+    writeGuestbookNote(as(y), { slug: slug(o), body: "tab\there" });
+    expect(ownGuestbook(as(o)).pending.map((n) => n.body)).toContain("tab here");
+    for (const body of ["a\n\n\n\nb", "a\u2028b\u2029c\u2028d\u2028e", "c1\u0085here", "flip\u202Eit", "   ", 42]) {
       expect(() => writeGuestbookNote(as(x), { slug: slug(o), body })).toThrow();
     }
   });
@@ -59,6 +63,20 @@ describe("guestbook", () => {
     expect(guestbook(as(o), slug(o))!.notes.map((n) => n.body)).toEqual(["From Bea"]);
   });
 
+  it("lists the notes she has left herself, wherever either has moved since, and she deletes them there", () => {
+    const [o, w] = [member(1, "Olive"), member(2, "Wren")];
+    writeGuestbookNote(as(w), { slug: slug(o), body: "Thank you" });
+    db.prepare("update profiles set neighborhood = 'Greenpoint' where id = ?").run(w);
+    db.prepare("update profiles set tier = 'guest' where id = ?").run(w);
+    expect(guestbook(as(w), slug(o))).toBeNull();
+    const mine = ownGuestbook(as(w));
+    expect(mine).toMatchObject({ open: false, written: [{ body: "Thank you", to: "Olive", shown: false }] });
+    expect(ownGuestbook(as(o)).written).toEqual([]);
+    deleteOwnGuestbookNote(as(w), { id: mine.written[0]!.id });
+    expect(ownGuestbook(as(w)).written).toEqual([]);
+    expect(ownGuestbook(as(o)).pending).toEqual([]);
+  });
+
   it("reads a constellation-only Guestbook only for members of her constellation", () => {
     const [o, near, far] = [member(1, "Olive"), member(2, "Near"), member(3, "Far")];
     const hoods = (db.prepare("select name from neighborhoods order by sort_order").all() as { name: string }[]).map((h) => h.name);
@@ -69,6 +87,32 @@ describe("guestbook", () => {
     db.prepare("update profiles set guestbook_visibility = 'constellation' where id = ?").run(o);
     expect(guestbook(as(near), slug(o))).not.toBeNull();
     expect(guestbook(as(far), slug(o))).toBeNull();
+  });
+
+  it("leaves out of her own list what a writer who is no longer a member left: it could never show", () => {
+    const [o, a, b] = [member(1, "Olive"), member(2, "Ada"), member(3, "Bea")];
+    for (const w of [a, b]) writeGuestbookNote(as(w), { slug: slug(o), body: `From ${w === a ? "Ada" : "Bea"}` });
+    decideGuestbookNote(as(o), { id: ownGuestbook(as(o)).pending.find((n) => n.body === "From Ada")!.id, decision: "approve" });
+    db.prepare("update profiles set status = 'declined' where id in (?, ?)").run(a, b);
+    expect(ownGuestbook(as(o))).toMatchObject({ open: true, pending: [], approved: [], declined: [] });
+  });
+
+  it("takes no note of invisible characters, and never sends the news of an approved note that is gone or declined again", () => {
+    const [o, w] = [member(1, "Olive"), member(2, "Wren")];
+    expect(() => writeGuestbookNote(as(w), { slug: slug(o), body: "\u200b" })).toThrow(/write a note first/);
+    vi.stubEnv("NOTIFY_NEW", "on");
+    const waiting = () => (db.prepare("select count(*) as n from notification_digest where topic like '%:approved'").get() as { n: number }).n;
+    writeGuestbookNote(as(w), { slug: slug(o), body: "Hello" });
+    const id = ownGuestbook(as(o)).pending[0]!.id;
+    decideGuestbookNote(as(o), { id, decision: "approve" });
+    expect(waiting()).toBe(1);
+    decideGuestbookNote(as(o), { id, decision: "decline" });
+    expect(waiting()).toBe(0);
+    decideGuestbookNote(as(o), { id, decision: "approve" });
+    expect(waiting()).toBe(1);
+    deleteOwnGuestbookNote(as(w), { id });
+    expect(waiting()).toBe(0);
+    vi.unstubAllEnvs();
   });
 
   it("closes a Guestbook whose owner moves to the guest tier: she reads no notes and decides none", () => {

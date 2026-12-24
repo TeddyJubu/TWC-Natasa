@@ -225,7 +225,7 @@ describe("a decision", () => {
     await screen.findByText(last);
     expect(confirm.mock.calls.at(-1)![0]).toMatch(/^Confirm Lu Chen to host in January 2027\? The day is .* Members see her name and topic, and we email her\.$/);
     expect(server.sent).toEqual([
-      ["review", { id: "a1", status: "declined", was: "pending" }], ["archive", { id: "i1" }], ["handled", { id: "r1" }], ["booking", { id: "b1", status: "confirmed" }],
+      ["review", { id: "a1", status: "declined", was: "pending" }], ["archive", { id: "i1" }], ["handled", { id: "r1" }], ["booking", { id: "b1", status: "confirmed", was: "requested", date: "2026-12-18", time: "Morning" }],
       ["zoom", { id: "z1", was: "requested", status: "confirmed", date: "2027-01-14", time: "18:30" }],
     ]);
     expect(sentence()).toBe("Nothing is waiting on you.");

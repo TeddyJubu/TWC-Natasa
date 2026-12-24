@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { calEventsQuery, calProgramQuery } from "@/features/cal/queries";
+import { monthName, upcomingSpan } from "@/features/cal/event-state";
 import { pinlessOn } from "@/app/site-preview";
 import { PastEvents } from "@/features/events/PastEvents";
 import { pastEvents } from "@/features/events/past-events";
@@ -143,12 +144,13 @@ function Program() {
       <p className="twc-sec twc-home-next">New dates are posted as they’re announced. <Link to="/events" className="twc-inlink">See the calendar</Link></p>
     );
   }
-  const month = new Intl.DateTimeFormat("en-US", { month: "long", timeZone: events[0].timeZone }).format(new Date(events[0].startTime));
+  // As the events page's head: the month only when every upcoming event is in it.
+  const month = upcomingSpan(events, data!.total)?.month;
   return (
     <section aria-labelledby="program-title">
       <div className="twc-sec twc-prog__head">
         <div className="twc-shead twc-shead--meta">
-          <h2 id="program-title" className="twc-h2">Program, <i>{month}</i></h2>
+          <h2 id="program-title" className="twc-h2">{month ? <>Program, <i>{monthName(month)}</i></> : <>Upcoming <i>events</i></>}</h2>
           <p className="twc-meta">Season<br />Winter 2026–27</p>
           <p className="twc-meta">Members<br />Zooms, coffees and happy hours included</p>
         </div>

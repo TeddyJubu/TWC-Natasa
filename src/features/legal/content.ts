@@ -163,7 +163,7 @@ export const privacy: LegalDoc = {
     ] },
     { id: "delete", toc: "Deleting your account", title: "Deleting your account", review: "owner", blocks: [
       { p: ["You can delete your account yourself, under Account settings on your ", ACCOUNT, ". An admin’s account can’t be deleted that way."] },
-      { p: "Deleting it removes, for good, what this site keeps about you by your account or your email address: your account and profile, your photos, posts and messages, your applications, any record carried over from the club’s earlier systems, and the messages and form answers sent with your address. A membership payment that is running is cancelled. We also ask Beehiiv to delete you from the newsletter." },
+      { p: "Deleting it removes, for good, what this site keeps about you by your account or your email address: your account and profile, your photos, posts and messages, your applications, any record carried over from the club’s earlier systems, and the messages and form answers sent with your address. If you pay for your membership, it ends then, and nothing you’ve paid, tickets included, is refunded by deleting your account: if you’re owed a refund, write to us first. We also ask Beehiiv to delete you from the newsletter." },
       { p: "Some copies outlast it: backups, for about 30 days; Cal’s record of the events you signed up for; the amounts, dates and Stripe’s reference numbers of your payments, without your name; the admins’ log, which holds an id and never your name or address; and email in the club’s own mailbox." },
       owner("What happens to your record at Stripe when you delete your account."),
       owner("Whether the admin assistant’s own copy of a conversation is deleted when the site ends it (within 30 days). This must be checked on the server before it is promised."),
@@ -242,7 +242,7 @@ export const terms: LegalDoc = {
       lawyer("The event waiver: whether these terms include one, and its wording. The guest waiver is separate; an admin writes it on the site."),
     ] },
     { id: "ending", toc: "Ending membership", title: "Ending membership", review: "lawyer", blocks: [
-      { p: ["You can leave at any time by deleting your account; the ", PRIVACY, " says what that removes."] },
+      { p: ["You can leave at any time by deleting your account; the ", PRIVACY, " says what that removes. Nothing you’ve paid, tickets included, is refunded by deleting it: if you’re owed a refund, write to us first."] },
       owner("What happens to a member’s profile, posts and photos when she cancels but keeps her account, and by when. The membership page says they are removed within 30 days; nothing on the site does that on its own yet."),
       lawyer("When and how the Collective can end a membership, and whether that person can return."),
     ] },

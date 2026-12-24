@@ -77,8 +77,10 @@ export function leadForm({ db, actor }: Ctx, slug: unknown): LeadForm | null {
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 function messageText(v: unknown): string {
-  if (typeof v !== "string" || CONTROL.test(v)) throw bad("message");
-  const t = v.replace(/\r\n?|[\u2028\u2029]/g, "\n").trim();
+  // A tab from a paste is a space.
+  const pasted = typeof v === "string" ? v.replace(/\t/g, " ") : v;
+  if (typeof pasted !== "string" || CONTROL.test(pasted)) throw bad("message");
+  const t = pasted.replace(/\r\n?|[\u2028\u2029]/g, "\n").trim();
   if (!t) throw new AccessError("Please write a message first.", 400);
   if ((t.match(/\n/g) ?? []).length > 10) throw new AccessError("Please keep your message to a few lines.", 400);
   if ([...t].length > LEAD_MAX) throw new AccessError(`Please keep your message to ${LEAD_MAX} characters.`, 400);

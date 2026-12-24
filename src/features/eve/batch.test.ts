@@ -170,6 +170,18 @@ describe("Undo for a batch", () => {
     expect(db.prepare("select neighborhood from profiles where id in (?, ?)").all(ROSA, PIA)).toEqual([{ neighborhood: null }, { neighborhood: null }]);
   });
 
+  it("undoes the rest when one record already had the change", async () => {
+    const [hood] = (db.prepare("select name from neighborhoods order by name limit 1").all() as { name: string }[]).map((row) => row.name);
+    db.prepare("update profiles set neighborhood = ? where id = ?").run(hood!, PIA);
+    const shown = await cardFor(BATCH_OPERATION, { operation: "set_member_neighborhood", items: [{ id: ROSA, neighborhood: hood }, { id: PIA, neighborhood: hood }] });
+    expect(shown.notes).not.toContain("There is no Undo for this batch.");
+    expect(await decideProposal(ctx(), shown.id, "confirm", shown.seen)).toMatchObject({ ok: true, undo: true });
+    const undone = await decideProposal(ctx(), shown.id, "undo");
+    const inverse = (await listProposals(ctx())).find((item) => item.id === undone.proposalId)!;
+    await decideProposal(ctx(), undone.proposalId!, "confirm", inverse.seen);
+    expect(db.prepare("select id, neighborhood from profiles where id in (?, ?) order by id").all(ROSA, PIA)).toEqual([{ id: ROSA, neighborhood: null }, { id: PIA, neighborhood: hood }]);
+  });
+
   it("says when there is no Undo, and offers none", async () => {
     const vera = inbox("Vera Visitor");
     const shown = await cardFor(BATCH_OPERATION, { operation: "archive_message", items: [{ id: vera }] });
