@@ -9,7 +9,7 @@
 
 .twc-field { display: flex; flex-direction: column; gap: var(--field-gap); min-width: 0; }
 /* A field's name is set in capitals; a tick box's label is a sentence, wherever it sits (`:where` adds no weight). */
-.twc-field > label:where(:not(.twc-check)), .twc-label { font: var(--field-label); letter-spacing: var(--field-label-track); text-transform: uppercase; color: var(--field-label-ink); transition: color var(--ui-dur-fast) var(--ui-ease); }
+.twc-field > label:where(:not(.twc-check)), .twc-label { font: var(--field-label); letter-spacing: var(--field-label-track); text-transform: var(--field-label-case, uppercase); color: var(--field-label-ink); transition: color var(--ui-dur-fast) var(--ui-ease); }
 /* The name answers the field: ink while she is in it (it is muted on the signed-in pages), wine while it needs fixing. */
 .twc-field:focus-within > :is(label:not(.twc-check), .ui-field__head) { --field-label-ink: var(--field-ink, var(--color-sb-ink)); color: var(--field-label-ink); }
 .twc-field:has([aria-invalid="true"]) > :is(label:not(.twc-check), .ui-field__head) { --field-label-ink: var(--field-bad, var(--color-sb-danger)); color: var(--field-label-ink); }

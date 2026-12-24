@@ -79,7 +79,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
     if (here) showInRow(nav.current!, here);
   }, [links]);
   return (
-    <div className={cn("app-ground air", waiting && !settled && "air-unsettled")}>
+    <div data-page={page} className={cn("app-ground air", waiting && !settled && "air-unsettled")}>
       <ConfirmHost />
       {/* Scrolled past, the header has stuck under the window's top: it gets its edge (UX audit ACC-17). */}
       <span ref={edge} aria-hidden className="air-top-edge" />

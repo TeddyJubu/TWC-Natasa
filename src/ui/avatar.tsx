@@ -8,9 +8,9 @@ const FIELDS = 9;
 const fieldOf = (name: string) => [...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % FIELDS;
 
 /** Her round portrait over her initials on her name's colour field (an icon, or no name, on lime). Decorative: her name is beside it. `children` draw something else on the
- *  same disc (an icon). `sm` 30px, `md` 36px, `lg` 40px, `xl` 46px, `2xl` 64px. `stone` is the quiet mat of a long list. */
+ *  same disc (an icon). `sm` 30px, `md` 36px, `lg` 40px, `xl` 46px, `post` 52px (a feed post's), `2xl` 64px, `3xl` 72px. `stone` is the quiet mat of a long list. */
 export function Avatar({ name, src, size = "lg", tone, className, children }: {
-  name: string; src?: string | null; size?: "sm" | "md" | "lg" | "xl" | "2xl"; tone?: "stone"; className?: string; children?: React.ReactNode;
+  name: string; src?: string | null; size?: "sm" | "md" | "lg" | "xl" | "post" | "2xl" | "3xl"; tone?: "stone"; className?: string; children?: React.ReactNode;
 }) {
   return (
     <span aria-hidden className={cn("ui-avatar", `ui-avatar--${size}`, tone && `ui-avatar--${tone}`, className)} data-field={!tone && name ? fieldOf(name) : undefined}>

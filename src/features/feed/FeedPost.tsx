@@ -1,13 +1,13 @@
-// One post on the feed (DESIGN.md "Newsfeed"): the canvas's .post under a hairline ink rule — the author's round avatar,
-// her name over when and where, her words and photos, then Like, Comment and Share (the canvas's words; a like and a
-// comment are stored as loves and replies). Anything but a plain update says what it is in a dashed flag.
+// One post on the feed (DESIGN.md "Newsfeed"): a card in the colour of its kind (`data-kind`) — the author's round
+// avatar, her name over when and where, her words large, her photos, then Like, Comment and Share (a like and a comment
+// are stored as loves and replies). Anything but a plain update says what it is in a bold word at the card's corner.
 // Everything shown is something a member wrote: bodies are plain text, and a photo's alt text is the description she gave.
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { askConfirm } from "@/app/layout/confirm";
 import { ShareMenu } from "@/app/share/ShareMenu";
 import { cn } from "@/index";
-import { ActButton, Avatar, Flag, FormAlert, Icon, IconButton, Img, Input, Spinner, TextButton } from "@/ui";
+import { ActButton, Avatar, FormAlert, Icon, IconButton, Img, Input, Spinner, TextButton } from "@/ui";
 import { ring } from "@/app/layout/app-classes";
 import { errorMessage } from "@/features/account/helpers";
 import { KINDS, MAX_REPLY } from "./kinds";
@@ -58,9 +58,9 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
   }
 
   return (
-    <article ref={self} tabIndex={-1} className={cn("air-entry", ring)} aria-label={`${kind.label} from ${post.author.name}`}>
+    <article ref={self} tabIndex={-1} className={cn("air-entry", ring)} data-kind={post.article ? "article" : post.kind} aria-label={`${kind.label} from ${post.author.name}`}>
       <header className="air-entry-h">
-        <Avatar name={post.author.name} src={post.author.image} />
+        <Avatar name={post.author.name} src={post.author.image} size="post" />
         <div className="air-entry-who">
           <Name author={post.author} />
           <p className="air-entry-meta">
@@ -69,7 +69,7 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
             {post.author.line && <span className="air-entry-work"><span className="air-sep"> · </span>{post.author.line}</span>}
           </p>
         </div>
-        {kind.label !== KINDS.update.label && <Flag>{kind.label}</Flag>}
+        {kind.label !== KINDS.update.label && <p className="air-entry-kind">{kind.label}</p>}
         {post.canDelete && (
           <IconButton look="plain" label="Delete this post" onClick={deletePost} disabled={remove.isPending}>
             {remove.isPending ? <Spinner className="size-4" /> : <Icon name="trash" className="size-4" />}
@@ -78,8 +78,8 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
       </header>
       {remove.isError && <FormAlert className="air-entry-alert">{errorMessage(remove.error)}</FormAlert>}
       {post.article ? (
-        <div className="air-entry-b flex flex-col gap-1">
-          <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link twc-hit twc-words font-serif text-2xl leading-tight", ring)}>{post.article.title}</Link>
+        <div className="air-entry-art">
+          <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link twc-words air-entry-title", ring)}>{post.article.title}</Link>
           {post.article.excerpt && <p className="twc-words">{post.article.excerpt}</p>}
         </div>
       ) : post.body && <p className="air-entry-b">{post.body}</p>}
@@ -89,7 +89,7 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
           Like
         </ActButton>
         {canReply && (
-          <ActButton onClick={startReply} count={post.replies.length > 0 ? post.replies.length : undefined} aria-label={post.replies.length > 0 ? `Comment, ${post.replies.length}` : "Comment"}>
+          <ActButton icon="message-circle" onClick={startReply} count={post.replies.length > 0 ? post.replies.length : undefined} aria-label={post.replies.length > 0 ? `Comment, ${post.replies.length}` : "Comment"}>
             Comment
           </ActButton>
         )}
@@ -145,12 +145,12 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
         </TextButton>
       )}
       {shown.length > 0 && (
-        <ul aria-label={`Replies to ${post.author.name}`} className="grid gap-2">
+        <ul aria-label={`Replies to ${post.author.name}`} className="grid gap-4">
           {shown.map((r) => (
             <li key={r.id} className="air-reply">
-              <Avatar name={r.author.name} src={r.author.image} size="sm" />
+              <Avatar name={r.author.name} src={r.author.image} size="md" />
               <div className="min-w-0 flex-1">
-                <p className="text-[13px]"><Name author={r.author} /><span className="air-entry-meta air-reply-meta"><When iso={r.createdAt} />{r.author.area && ` · ${r.author.area}`}</span></p>
+                <p><Name author={r.author} /><span className="air-entry-meta air-reply-meta"><When iso={r.createdAt} />{r.author.area && ` · ${r.author.area}`}</span></p>
                 <p className="air-reply-b">{r.body}</p>
               </div>
               {r.canDelete && (

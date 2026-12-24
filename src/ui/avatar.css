@@ -17,12 +17,15 @@
 :is(.ui-avatar, .ui-portrait):has(> img:is([data-photo="there"], [data-photo="arrived"])) { background: var(--color-sb-stone-shelf); transition: background-color 0s var(--ui-dur-slow); }
 .ui-avatar--stone, .ui-portrait--stone { background: var(--color-sb-cream); color: var(--color-sb-muted); }
 
-.ui-avatar { width: var(--avatar); height: var(--avatar); border-radius: 50%; font: 400 calc(var(--avatar) * 0.4)/1 var(--font-serif); letter-spacing: 0; }
+/* A page may set its initials' face, weight and size (the feed's bold sans). */
+.ui-avatar { width: var(--avatar); height: var(--avatar); border-radius: 50%; font: var(--avatar-weight, 400) calc(var(--avatar) * var(--avatar-initials, 0.4))/1 var(--avatar-font, var(--font-serif)); letter-spacing: 0; }
 .ui-avatar--sm { --avatar: 30px; }
 .ui-avatar--md { --avatar: 36px; }
 .ui-avatar--lg { --avatar: 40px; }
 .ui-avatar--xl { --avatar: 46px; }
+.ui-avatar--post { --avatar: 52px; }
 .ui-avatar--2xl { --avatar: 64px; }
+.ui-avatar--3xl { --avatar: 72px; }
 .ui-avatar svg { width: 50%; height: 50%; }
 
 .ui-portrait { width: 100%; aspect-ratio: 4 / 5; font: 400 56px/1 var(--font-serif); }
