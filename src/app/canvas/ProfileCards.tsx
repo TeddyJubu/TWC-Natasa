@@ -14,7 +14,8 @@ const splitName = (name: string) => {
 
 /** One member, as the roster sends her. `H` is her name's element: a heading, or "p" where the cards come before their
  *  section's own heading. `id` and `hl` tie a band's card to her star. The Star dictionary's seal of her constellation
- *  stands at the foot's right, on every card (owner's request, 2026-12-24). */
+ *  stands at the foot's right, on every card, and its area is the tag: the club has five areas, so never her neighborhood
+ *  (owner's requests, 2026-12-24). */
 export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; no: number; H: "h2" | "h3" | "p"; id?: string; hl?: boolean; signedOut: boolean }) {
   const con = CONSTELLATIONS.find((c) => c.short === m.constellation)!;
   return (
@@ -26,7 +27,7 @@ export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; 
       {m.role && <p className="twc-pf-card__job">{m.role}{m.business && <span>{m.business}</span>}</p>}
       {m.line && <p className="twc-pf-card__desc">{m.line}</p>}
       <div className="twc-pf-card__foot">
-        <span className="twc-pf-card__tag">{m.hood}</span>
+        <span className="twc-pf-card__tag">{con.name}</span>
         {m.industry && <span className="twc-pf-card__ind">{m.industry}</span>}
         {m.profile && <TextLink to="/members/$slug" params={{ slug: m.profile }} className="twc-hit" draggable={false}>View profile<span className="sr-only"> of {m.name}</span> <span aria-hidden>→</span></TextLink>}
         {signedOut && <TextLink to="/auth" className="twc-hit twc-pf-card__login" draggable={false}>Log in for more<span className="sr-only"> about {m.name}</span></TextLink>}

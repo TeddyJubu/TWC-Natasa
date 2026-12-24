@@ -10,16 +10,13 @@ import { mapPins } from "@/showcase/community-fixtures";
 import { lexDirectory } from "@/showcase/lexicon-fixtures";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
-const HOODS = [{ name: "Astoria", count: 2 }, { name: "Long Island City", count: 1 }, { name: "Sunnyside", count: 1 }, { name: "Greenpoint", count: 1 }, { name: "Williamsburg", count: 1 }];
-
 function Bar() {
   const [query, setQuery] = React.useState("");
   const [con, setCon] = React.useState<ConId | "all">("all");
-  const [hood, setHood] = React.useState("");
   const [industry, setIndustry] = React.useState("All");
-  const shown = (hood ? HOODS.find((h) => h.name === hood)!.count : 6) - (query ? 1 : 0);
+  const shown = 6 - (query ? 1 : 0);
   return (
-    <DirectoryFilters query={query} onQuery={setQuery} con={con} onCon={setCon} hood={hood} onHood={setHood} hoods={HOODS}
+    <DirectoryFilters query={query} onQuery={setQuery} con={con} onCon={setCon}
       industry={industry} onIndustry={setIndustry} industries={industriesOf(lexDirectory)} shown={Math.max(0, shown)} total={6} />
   );
 }

@@ -27,7 +27,7 @@ import { RoomChat } from "@/features/rooms/RoomChat";
 
 const message = (id: number, body: string): RoomMessage => ({
   id, body, createdAt: new Date().toISOString(), canDelete: false,
-  author: { name: "Yuna Park", line: "Baker", neighborhood: "Astoria", slug: "yuna-park-12" },
+  author: { name: "Yuna Park", line: "Baker", area: "Western Queens", slug: "yuna-park-12" },
 });
 const room = (messages: RoomMessage[], seen: string): Room => ({
   messages, earlier: false, people: [{ name: "Rosa", online: false, me: true }], more: 0, online: 0, seen,

@@ -9,6 +9,7 @@ import { badgesOf } from "@/features/directory/lexicon-text";
 import { memberBadgesQuery } from "@/features/badges/queries";
 import { LexiconProfile, type MonthState } from "@/features/directory/LexiconProfile";
 import { profileMonthQuery } from "@/features/directory/queries";
+import { conName } from "@/features/directory/constellations";
 import { lexiconProfileFn, meTooFn } from "@/features/lexicon/fns";
 import { AirShell } from "@/features/account/AirShell";
 import { sessionFn } from "@/features/auth/fns";
@@ -49,7 +50,7 @@ export const Route = createFileRoute("/members_/$slug")({
     if (!loaderData || loadFailed(loaderData)) return { meta: [{ name: "robots", content: "noindex" }] };
     const { card } = loaderData;
     const title = `${card.name} — The Women’s Collective`;
-    const description = [card.role && card.business ? `${card.role} at ${card.business}` : card.role || card.business, card.neighborhood]
+    const description = [card.role && card.business ? `${card.role} at ${card.business}` : card.role || card.business, card.constellation && conName(card.constellation)]
       .filter(Boolean).join(", ") || "A member of The Women’s Collective.";
     return {
       meta: [
@@ -105,6 +106,7 @@ function MemberPage() {
   const asked = useQuery({ ...youBothSummaryQuery(card.slug, profile.youBoth ?? []), enabled: profile.youBothAsk === true }).data;
   const bothSummary = profile.youBothSummary ?? (profile.youBothAsk ? asked?.summary : undefined);
   const member = { name: card.name, catalogueNumber: card.catalogueNumber };
+  const moreFrom = card.constellation ? `More neighbors from ${conName(card.constellation)}` : "More neighbors";
   const firstName = card.name.trim().split(/\s+/)[0] || card.name;
 
   return (
@@ -147,12 +149,12 @@ function MemberPage() {
         {neighbors.length > 0 && (
           <section className="twc-sec" aria-labelledby="neighbors">
             <div className="twc-shead">
-              <h2 id="neighbors" className="twc-h2 min-w-0">More neighbors from {card.neighborhood}</h2>
+              <h2 id="neighbors" className="twc-h2 min-w-0">{moreFrom}</h2>
               <Link to="/directory" className="twc-link inline-flex min-h-11 items-center gap-1.5 font-plex text-xs uppercase leading-5 tracking-[0.08em]">
                 See the directory <span aria-hidden>→</span>
               </Link>
             </div>
-            <CardDeck label={`More neighbors from ${card.neighborhood}`}>
+            <CardDeck label={moreFrom}>
               {neighbors.map((m) => <LexiconCard key={m.key} card={m} badges={badgesOf(badges, m.key)} />)}
             </CardDeck>
           </section>
