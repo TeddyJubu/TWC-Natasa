@@ -94,7 +94,7 @@ be replaced, give the new price the same lookup key (Stripe offers to move it ov
 | Business | $145.00 | `business_yearly` | year |
 
 Both plans are yearly only (owner's decision, 2026-12-15): there are no monthly, Nonprofit or founder Business prices;
-a nonprofit pays as Business. The founding members' free 2027 is not a price or a coupon: the site gives it as a trial
+a nonprofit pays the same prices as everyone else (owner, 2026-12-24: there is no nonprofit deal). The founding members' free 2027 is not a price or a coupon: the site gives it as a trial
 ending on 1 January 2028.
 
 ## 3. No coupon

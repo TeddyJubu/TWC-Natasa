@@ -32,7 +32,8 @@ MIN_SHARE = 0.15
 CONSTELLATION_NTAS = {
     "nb": ["Greenpoint", "Williamsburg", "South Williamsburg", "East Williamsburg", "Bushwick (West)", "Bushwick (East)"],
     "wq": ["Astoria (Central)", "Astoria (East)-Woodside (North)", "Old Astoria-Hallets Point", "Astoria (North)-Ditmars-Steinway",
-           "Long Island City-Hunters Point", "Queensbridge-Ravenswood-Dutch Kills", "Sunnyside", "Woodside", "Jackson Heights"],
+           "Long Island City-Hunters Point", "Queensbridge-Ravenswood-Dutch Kills", "Sunnyside", "Woodside", "Jackson Heights",
+           "Elmhurst", "East Elmhurst", "Rego Park", "Forest Hills"],  # owner's answer, 2026-12-24; the map doesn't draw these four
     "sb": ["Carroll Gardens-Cobble Hill-Gowanus-Red Hook", "Downtown Brooklyn-DUMBO-Boerum Hill", "Park Slope", "Brooklyn Heights",
            "Fort Greene", "Clinton Hill", "Prospect Heights"],
     "uptown": ["Upper East Side-Carnegie Hill", "Upper East Side-Lenox Hill-Roosevelt Island", "Upper East Side-Yorkville",

@@ -171,7 +171,7 @@ describe("/account/billing", () => {
     renderWithQueries(<Page />, seed(view({ status: "active" })));
     fireEvent.click(screen.getByRole("button", { name: "Move to Business, $145 a year" }));
     await waitFor(() => expect(ask.confirm.mock.calls.at(-1)?.slice(0, 2)).toEqual([
-      "Move to Business at $145 a year? The difference for the rest of this period is charged now.",
+      "Move to Business at $145 a year? The difference for the rest of this period is charged now, and isn’t refunded.",
       "Move to Business",
     ]));
     expect((await screen.findByRole("alert")).textContent).toBe(sentence);

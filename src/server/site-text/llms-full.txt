@@ -26,6 +26,14 @@ Yes. We welcome women from all backgrounds, including moms, married and single w
 
 Guest is free and needs no application. Member and Business are paid yearly, and your first payment is taken when you’re approved. Women who join in 2026 get founding terms. Prices and what each tier includes are on [the membership page]({{APP_URL}}/membership).
 
+### Can I get a refund?
+
+Yes, in full within 14 days of a yearly payment, if you haven’t attended an included event. What you pay to upgrade from Member to Business isn’t refunded. All the payment rules are on [the membership page]({{APP_URL}}/membership).
+
+### Is there a nonprofit rate?
+
+No. Nonprofits pay the same prices as everyone else.
+
 ### What happens after I apply?
 
 A real person reads every application. We’ll be in touch by email about next steps.
@@ -52,7 +60,7 @@ Any time, from your account page. Short and warm beats long and formal.
 
 ### Do I need an official headshot?
 
-Only if you’re approved for the member directory. Directory portraits come from a session with the collective’s official photographer, so every card feels consistent. Personal or previously taken headshots cannot be used.
+No. You can use your own photo in the member directory: add it on your account page. If you’d like a professional portrait, you can ask for a headshot session there too.
 
 ## Events
 

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { installDomStubs } from "@/test/dom";
 import { contrast } from "@/test/contrast";
-import { AREAS } from "@/features/applications/schema";
+import { AREAS, queensOptions } from "@/features/applications/schema";
 import { CONSTELLATIONS } from "@/features/directory/constellations";
 import { FindConstellation } from "./FindConstellation";
 import { FIND } from "./find-areas";
@@ -41,6 +41,18 @@ describe("FindConstellation", () => {
     expect(within(section()).queryByRole("form", { name: "Newsletter sign-up" })).toBeNull();
   });
 
+  it("Elmhurst, East Elmhurst, Forest Hills and Rego Park are Western Queens, by zip and by name (owner, 2026-12-24)", () => {
+    render(<FindConstellation />);
+    for (const [zip, hood] of [["11373", "Elmhurst"], ["11369", "East Elmhurst"], ["11375", "Forest Hills"], ["11374", "Rego Park"]] as const) {
+      const said = search(zip).textContent!;
+      expect(said).toContain(`${zip} is in Western Queens.`);
+      expect(said.split(/ — |\.|\u00a0/), zip).toContain(hood);
+    }
+    // The join form's own list for the area, so the two never part.
+    const said = search("11375").textContent!;
+    for (const hood of queensOptions) expect(said).toContain(hood);
+  });
+
   it("says plainly when the zip only partly lies in a constellation", () => {
     render(<FindConstellation />);
     const status = search("11221");
@@ -50,8 +62,8 @@ describe("FindConstellation", () => {
 
   it("for a zip none of the five covers, says so and offers the letter instead of a join button", () => {
     render(<FindConstellation />);
-    const status = search("11373");
-    expect(status.textContent).toContain("11373 isn’t in one of our five constellations yet.");
+    const status = search("10451");
+    expect(status.textContent).toContain("10451 isn’t in one of our five constellations yet.");
     const form = within(section()).getByRole("form", { name: "Newsletter sign-up" });
     expect(status.contains(form)).toBe(false); // never a form inside the live region
     expect(within(section()).queryByRole("link", { name: /^Join/ })).toBeNull();
@@ -61,7 +73,7 @@ describe("FindConstellation", () => {
     const sendLetter = vi.fn(async (_input: unknown) => {});
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     render(<FindConstellation sendLetter={sendLetter} />);
-    search("11373");
+    search("10451");
     const form = within(section()).getByRole("form", { name: "Newsletter sign-up" });
     fireEvent.change(within(form).getByLabelText("Email"), { target: { value: "someone@example.com" } });
     fireEvent.click(within(form).getByRole("checkbox", { name: /send me the collective letter/i }));

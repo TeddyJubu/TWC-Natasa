@@ -6,13 +6,14 @@ type Short = "NB" | "WQ" | "SB" | "UP" | "DT";
  *  `star` is its name in the sky, in its band's index ("Nº1 Pleiades") and the Star dictionary, with `sky`, the dictionary's line about the woman it stands for (the owner's design, 2026-12-22). */
 export const CONSTELLATIONS: { short: Short; name: string; full: string; star: string; sky: string; status: string; live: boolean;
   /** All five bands open and take a join (owner, 2026-12-23); a band without this stays shut and says "Coming soon". */ open?: true; field: string; hoods: string;
+  /** Neighborhoods that are its own too, though its star chart and map don't draw them; the zip search names them. */ also?: string;
   /** Who leads it when the roster names nobody; none where only the roster can say. */ led?: string;
   /** The seats still open where it isn't live yet: whose, and how many. */ seat?: { role: "Ambassador" | "Programs Lead"; open: number };
   /** Offer the letter's signup ("Get launch news", `/#letter`) to women who live there before it opens. */ news?: true;
   /** A small headline over the body. */ head?: string; body: string }[] = [
   { short: "NB", name: "North Brooklyn", full: "North Brooklyn Women Collective", star: "Pleiades", sky: "The Connector: she opens doors and brings people together.", status: "Live · Founding 50", live: true, open: true, field: "twc-c-band-lime", hoods: "Greenpoint — Williamsburg — Bushwick",
     head: "The women behind the Collective", body: "A constellation of talent, ambition, and local connections. Meet the women shaping our community." },
-  { short: "WQ", name: "Western Queens", full: "Western Queens Women’s Collective", star: "Lyra", sky: "The Standout: she knows her worth and says it out loud.", status: "Live", live: true, open: true, field: "twc-c-band-purple", hoods: "Astoria — Long Island City — Hunters Point — Sunnyside — Woodside — Jackson Heights",
+  { short: "WQ", name: "Western Queens", full: "Western Queens Women’s Collective", star: "Lyra", sky: "The Standout: she knows her worth and says it out loud.", status: "Live", live: true, open: true, field: "twc-c-band-purple", hoods: "Astoria — Long Island City — Hunters Point — Sunnyside — Woodside — Jackson Heights", also: "Elmhurst — East Elmhurst — Forest Hills — Rego Park",
     body: "Sunday coffees in Astoria, headshot days and a growing table of makers, agents and teachers." },
   { short: "SB", name: "Brownstone Brooklyn", full: "Brownstone Brooklyn Women’s Collective", star: "Cassiopeia", sky: "The Leader: she keeps her word and her standards.", status: "Live", live: true, open: true, field: "twc-c-sky",
     hoods: "DUMBO — Brooklyn Heights — Fort Greene — Clinton Hill — Cobble Hill — Boerum Hill — Prospect Heights — Carroll Gardens — Park Slope — Red Hook",

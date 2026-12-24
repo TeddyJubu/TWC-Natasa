@@ -66,7 +66,7 @@ export function MoreMembersCard() {
     <div className="dcard">
       <div className="dcard-ph dcard-more-ph" aria-hidden><span>+</span></div>
       <h2>More members joining</h2>
-      <p className="dcard-job">Profiles on the way<span>New members are added as they finish their headshots and profiles.</span></p>
+      <p className="dcard-job">Profiles on the way<span>New members are added as they finish their profiles.</span></p>
     </div>
   );
 }

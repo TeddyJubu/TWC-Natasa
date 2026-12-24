@@ -418,7 +418,7 @@ describe("payments", () => {
     run("insert into audit_log (kind, subject_type, subject_id, detail) values ('billing.upgraded', 'member', ?, ?)", ROSA, JSON.stringify({ subscription: sub }));
     const card = await cardFor("refund_membership_payment", { id: ROSA, attended: false });
     expect(card.notes).toContain("The last refund didn’t go through. Look at the payment in Stripe’s dashboard first.");
-    expect(card.notes).toContain("What she paid since to move to Business isn’t part of it: refund that in Stripe’s dashboard if she should have it back.");
+    expect(card.notes).toContain("What she paid since to move to Business isn’t refunded.");
     await confirm(await cardFor("cancel_membership_now", { id: ROSA }));
     expect(get("select count(*) as n from billing_jobs where kind = 'cancel_now' and status = 'queued'")).toEqual({ n: 1 });
   });
