@@ -1,5 +1,5 @@
-// The member card (canvas .pf-card) and the sliding row it sits in (.pslide), one of each for every place that shows
-// members: the constellation bands (Bands.tsx) and the home page's "The women behind the collective".
+// The member card (canvas .pf-card) and the sliding row it sits in (.pslide), which the constellation bands
+// (Bands.tsx) show their members in.
 import type { ReactNode, RefObject } from "react";
 import type { RosterMember } from "@/features/roster/queries";
 import { starPath } from "@/app/star-chart";
@@ -23,10 +23,10 @@ const FoundingBadge = () => (
   </figcaption>
 );
 
-/** One member, as the roster sends her. `H` is her name's element: a heading, or "p" where the cards come before their
- *  section's own heading. `id` and `hl` tie a band's card to her star. The Star dictionary's seal of her constellation
- *  stands at the foot's right, on every card, and its area is the tag: the club has five areas, so never her neighborhood
- *  (owner's requests, 2026-12-24). */
+/** One member, as the roster sends her. `H` is her name's element: a heading, or "p" outside a page's outline.
+ *  `id` and `hl` tie a band's card to her star. The Star dictionary's seal of her constellation stands at the
+ *  foot's right, on every card, and its area is the tag: the club has five areas, so never her neighborhood (owner's
+ *  requests, 2026-12-24). */
 export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; no: number; H: "h2" | "h3" | "p"; id?: string; hl?: boolean; signedOut: boolean }) {
   const con = CONSTELLATIONS.find((c) => c.short === m.constellation)!;
   return (

@@ -92,7 +92,7 @@ describe("home profile slider arrows", () => {
 
   it("Next profiles and Previous profiles scroll the row by 80% of its width", () => {
     renderWithQueries(<HomePage />, [[["roster"], ROSTER]]);
-    const row = screen.getByRole("region", { name: "Members of the collective" });
+    const row = screen.getByRole("region", { name: "North Brooklyn member profiles" });
     const scrollBy = vi.fn();
     Object.assign(row, { scrollBy });
     Object.defineProperty(row, "clientWidth", { value: 500, configurable: true });
