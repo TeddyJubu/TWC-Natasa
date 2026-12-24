@@ -8,6 +8,7 @@ import {
   CONDITION_FIELDS, LIMITS, MERGE_TAGS, TRIGGERS, WAIT_UNITS, isConditionField, isTriggerKind, isWaitUnit,
   type ConditionNode, type EmailNode, type GraphNode, type MergeTag, type ReplyNode, type TriggerKind, type TriggerNode, type WaitConfig, type WaitNode, type WaitReplyNode, type WaitUnit,
 } from "./graph";
+import { ART_KEYS, ART_LABELS, isArtKey } from "./art";
 import type { Choice } from "./edit";
 import { useSendTestEmail } from "./queries";
 
@@ -82,6 +83,12 @@ function EmailFields({ node, onChange }: { node: EmailNode; onChange: Change<Ema
       <Field id={id("body")} label="Words" count={b.length} max={LIMITS.body}>
         <Textarea ref={body} value={b} maxLength={LIMITS.body} rows={9} placeholder="Write it the way you’d say it to her."
           onFocus={() => { last.current = "body"; }} onChange={(e) => onChange({ body: e.currentTarget.value }, "body")} />
+      </Field>
+      <Field id={id("art")} label="Picture under the headline" hint="Optional. The club’s own welcome emails already have theirs.">
+        <Select value={node.config.art ?? ""} onValueChange={(v) => onChange({ art: isArtKey(v) ? v : undefined }, "art")}>
+          <option value="">No picture</option>
+          {ART_KEYS.map((k) => <option key={k} value={k}>{ART_LABELS[k]}</option>)}
+        </Select>
       </Field>
       <div role="group" aria-labelledby={id("tags")} className="flex flex-col gap-2">
         <p id={id("tags")} className={label}>Put in her name</p>

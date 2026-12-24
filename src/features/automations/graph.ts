@@ -2,6 +2,7 @@
 // conditions joined by arrows. This file is the one description of that graph, shared by the builder (the browser) and
 // the engine (the server): the node kinds, their settings, their limits, and what makes a graph fit to switch on.
 // Pure and client-safe: no imports from the server.
+import { isArtKey, type ArtKey } from "./art";
 
 export const NODE_KINDS = ["trigger", "email", "reply", "wait", "wait_reply", "condition"] as const;
 export type NodeKind = (typeof NODE_KINDS)[number];
@@ -59,7 +60,8 @@ export const LIMITS = {
 } as const;
 
 export type TriggerConfig = { trigger: TriggerKind };
-export type EmailConfig = { subject: string; body: string };
+/** `art`: the picture under the email's headline, for one written here (the designed emails' own subjects bring theirs); none when absent. */
+export type EmailConfig = { subject: string; body: string; art?: ArtKey };
 /** A reply to the email that started the run: plain words, sent in the same conversation as "Re: their subject". */
 export type ReplyConfig = { body: string };
 export type WaitConfig = { amount: number; unit: WaitUnit };
@@ -116,7 +118,7 @@ const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, ma
 function readConfig(kind: NodeKind, raw: unknown): GraphNode["config"] | null {
   const c = isObject(raw) ? raw : {};
   if (kind === "trigger") return isTriggerKind(c.trigger) ? { trigger: c.trigger } : null;
-  if (kind === "email") return { subject: text(c.subject, LIMITS.subject), body: text(c.body, LIMITS.body) };
+  if (kind === "email") return { subject: text(c.subject, LIMITS.subject), body: text(c.body, LIMITS.body), ...(isArtKey(c.art) ? { art: c.art } : {}) };
   if (kind === "reply") return { body: text(c.body, LIMITS.body) };
   if (kind === "wait" || kind === "wait_reply") return isWaitUnit(c.unit) && typeof c.amount === "number" && Number.isFinite(c.amount) ? { amount: Math.round(c.amount), unit: c.unit } : null;
   return isConditionField(c.field) ? { field: c.field, value: text(c.value, 80) } : null;

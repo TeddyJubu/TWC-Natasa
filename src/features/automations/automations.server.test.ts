@@ -244,6 +244,8 @@ describe("the engine, on a fake clock", () => {
     expect(mail!.body).toMatch(/https:\/\/club\.test\/unsubscribe#t=/);
     expect(JSON.parse(mail!.headers!)).toMatchObject({ "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
     expect(runsOf(aid)[0]).toMatchObject({ status: "waiting", node_id: "w", due_at: T0 + 2 * DAY });
+    // The designed layout: her own constellation (Astoria is in Western Queens) rides in the mail's look.
+    expect(JSON.parse(get<{ look: string }>("select look from outbox where kind = 'email' order by id").look)).toMatchObject({ kind: "automation.email", automation: true, hood: "wq" });
 
     expect(advanceRuns(db, T0 + DAY)).toBe(0);
     expect(mails()).toHaveLength(1);

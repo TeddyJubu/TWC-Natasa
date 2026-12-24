@@ -12,6 +12,8 @@ import { DEFAULTS, bellOf, bellOnly, defaultEmail, groupOf, isAdminGroup, isNew,
 import type { DB } from "./db";
 import { sendEmail, type Email, type EmailResult } from "./email";
 import { constellationFor, type ReaderSees } from "./email-constellation";
+import type { ArtKey } from "@/features/automations/art";
+import type { ConId } from "@/features/directory/constellations";
 import { may } from "./entitlements";
 import { CONFIRMATION, enqueueEmail } from "./outbox";
 import { pushChoice, pushOn, queuePush } from "./push";
@@ -138,6 +140,9 @@ export type Notice = Email & {
   button?: string;
   /** The constellation the notice is about, offered to the layout's banner: whether this kind wears it, and for whom, is `email-constellation.ts`'s rule. */
   constellation?: Constellation;
+  /** An admin's automation email (`automation.email`): the reader's own constellation, if she has one, and the picture her step chose; they make its designed layout (email-automation-layout.ts). */
+  hood?: ConId;
+  art?: ArtKey;
 };
 
 type Account = { id: string; member: boolean };
@@ -213,10 +218,10 @@ export function reaches(db: DB, { kind, to, userId }: Pick<Notice, "kind" | "to"
  * it announces rolls back with it (a decision and its email land together).
  */
 export function notify(db: DB, notice: Notice, now?: number): boolean {
-  const { kind, userId, link: _link, noEmail, person, button, constellation, look: _look, ...text } = notice;
+  const { kind, userId, link: _link, noEmail, person, button, constellation, hood, art, look: _look, ...text } = notice;
   // The banner of a mail about one constellation, for a reader who sees one (email-constellation.ts); the club's for any other.
   const wears = constellation ? constellationFor(kind, constellation, seesOf(db, notice)) : undefined;
-  const mail: Email & { topic?: string } = { ...text, look: { kind, ...(person?.trim() ? { person: person.trim() } : {}), ...(button ? { button } : {}), ...(wears ? { constellation: wears } : {}) } };
+  const mail: Email & { topic?: string } = { ...text, look: { kind, ...(person?.trim() ? { person: person.trim() } : {}), ...(button ? { button } : {}), ...(wears ? { constellation: wears } : {}), ...(kind === "automation.email" ? { automation: true as const, ...(hood ? { hood } : {}), ...(art ? { art } : {}) } : {}) } };
   if (isNew(kind) && !newNotificationsOn()) return false;
   const at = now ?? Date.now();
   // Her bell, beside her email: an account that may be told this kind (in, or a required kind), whatever her email choice.
