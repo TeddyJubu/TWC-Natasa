@@ -96,7 +96,7 @@ describe("/events", () => {
     renderPage();
     const dict = screen.getByRole("region", { name: "Our star dictionary" });
     expect(screen.getByText("We have our own language too, and every word has its own sign. You will see these words on the website and in our invitations.")).toBeTruthy();
-    // What is read out: the seal in the term is aria-hidden, its lettering with it.
+    // What is read out: the seal in the term is a picture with an empty alt.
     const spoken = (el: Element) => [...el.childNodes].filter((n) => !(n as Element).querySelector?.("svg[aria-hidden='true']")).map((n) => n.textContent).join("");
     const [sky, words] = [...dict.querySelectorAll("dl")].map((dl) =>
       [...dl.querySelectorAll(":scope > div")].map((row) => [spoken(row.querySelector("dt")!), row.querySelector("dd")!.textContent]));
@@ -112,27 +112,19 @@ describe("/events", () => {
     expect(words).toContainEqual(["Morning orbit", "A Coffee Connection"]);
   });
 
-  // The seals and symbols are inline SVG, decorative, and made for one dictionary: a second on the page must not reuse an id
-  // (a gradient would then paint from the first), and nothing in them is a style attribute (the CSP).
-  it("draws five seals and ten symbols, aria-hidden, with ids of their own and no style attribute", async () => {
+  // The seals are the owner's artwork (2026-12-24), one picture each; the symbols are inline SVG. All are decorative, and
+  // nothing in them is a style attribute (the CSP).
+  it("draws each constellation's own seal and ten symbols, silent, with no style attribute", async () => {
     const { render } = await import("@testing-library/react");
     const { StarDictionary } = await import("@/app/canvas/StarDictionary");
-    const { container } = render(<><StarDictionary /><StarDictionary /></>);
-    const dicts = [...container.querySelectorAll(".twc-dict")];
-    expect(dicts).toHaveLength(2);
-    for (const d of dicts) {
-      expect(d.querySelectorAll("svg.twc-dict__seal")).toHaveLength(5);
-      expect(d.querySelectorAll(".twc-dict__list--words svg.twc-dict__symbol")).toHaveLength(10);
-      expect(d.querySelectorAll("img")).toHaveLength(0);
-      for (const svg of d.querySelectorAll("svg")) expect(svg.getAttribute("aria-hidden")).toBe("true");
-    }
-    const ids = [...container.querySelectorAll("[id]")].map((el) => el.id).filter((id) => id !== "dictionary-title");
-    expect(ids.length).toBeGreaterThan(0);
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const el of container.querySelectorAll("textPath, [fill^='url(']")) {
-      const target = /#([\w-]+)/.exec(el.getAttribute("fill") ?? el.getAttribute("href") ?? "")?.[1];
-      expect(container.querySelectorAll(`#${target}`)).toHaveLength(1);
-    }
+    const { container } = render(<StarDictionary />);
+    const seals = [...container.querySelectorAll(".twc-dict__list--sky > div")].map((row) => {
+      const img = row.querySelector("img.twc-dict__seal")!;
+      return [row.querySelector(".twc-dict__star")!.textContent!.toLowerCase(), img.getAttribute("alt"), /(\w+)\.webp/.exec(img.getAttribute("src")!)![1]];
+    });
+    expect(seals).toEqual(["pleiades", "lyra", "cassiopeia", "andromeda", "vega"].map((star) => [star, "", star]));
+    expect(container.querySelectorAll("img")).toHaveLength(5);
+    expect(container.querySelectorAll(".twc-dict__list--words svg.twc-dict__symbol[aria-hidden='true']")).toHaveLength(10);
     expect(container.querySelector("[style]")).toBeNull();
   });
 

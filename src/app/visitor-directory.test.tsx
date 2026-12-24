@@ -43,8 +43,8 @@ describe("the visitor's directory", () => {
     const invite = screen.getByRole("region", { name: "Want to be listed in the Collective Directory?" });
     expect(within(invite).getByRole("link", { name: "Apply for membership" }).getAttribute("href")).toBe("/join");
     // Nobody to show: never an empty grid, a heading with nothing under it, or a gap. (The Star dictionary's
-    // seals and symbols are decorative drawings of the page's own, inline SVG, and are not members.)
-    expect(main().querySelector(".dir-preview, .dir-people, .dcard, img")).toBeNull();
+    // seals and symbols are decorative pictures of the page's own, and are not members.)
+    expect(main().querySelector(".dir-preview, .dir-people, .dcard, img:not(.twc-dict__seal)")).toBeNull();
     expect(screen.queryByRole("heading", { name: /our members/i })).toBeNull();
   });
 
@@ -122,6 +122,6 @@ describe("the visitor's directory", () => {
     await new Promise((resolve) => setTimeout(resolve, 50)); // an absence has nothing to wait on
     expect(preview()).toEqual([]);
     expect(main().textContent).not.toMatch(/Ada Example|Cy Testwell/);
-    expect(main().querySelector(".dir-preview, .dir-people, img:not(.twc-dict__symbol)")).toBeNull();
+    expect(main().querySelector(".dir-preview, .dir-people, img:not(.twc-dict__seal)")).toBeNull();
   });
 });
