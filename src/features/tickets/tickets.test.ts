@@ -140,6 +140,15 @@ describe("Get tickets", () => {
     expect(await buy(rosa)).toEqual(second);
   });
 
+  it("closes a signed-in buyer's old page when a members' price is taken off meanwhile, and sells at the new one", async () => {
+    const first = await buy(rosa);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: null, guestPrice: "$45", guestCents: 4500, online: true });
+    const second = await buy(rosa);
+    expect(second.ticket).not.toBe(first.ticket);
+    expect(tickets().map((t) => [t.cents, t.status])).toEqual([[3000, "expired"], [4500, "open"]]);
+    expect(fake.objects.get(sessionOf(first.ticket))).toMatchObject({ status: "expired" });
+  });
+
   it("counts the tickets still in someone's checkout against Cal's spots, until their 30 minutes are up", async () => {
     fresh.event = event({ spotsLeft: 1 });
     await buy();

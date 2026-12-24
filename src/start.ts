@@ -1,5 +1,6 @@
 import { createCsrfMiddleware, createServerOnlyFn, createStart } from "@tanstack/react-start";
 import { formPostMiddleware } from "@/app/form-post";
+import { functionFetch } from "@/app/function-fetch";
 import { refusalAdapter } from "@/app/refusal";
 import { securityHeadersMiddleware } from "@/app/security-headers";
 import { trustedOrigins } from "@/server/config";
@@ -34,4 +35,6 @@ export const startInstance = createStart(() => ({
   requestMiddleware: [securityHeadersMiddleware, csrfMiddleware, formPostMiddleware],
   // A refusal crosses with its status and code; Start's own plugin would send its message alone.
   serializationAdapters: [refusalAdapter],
+  // An answer that isn't the app's (a proxy's error page) is a refusal in our words, never its HTML.
+  serverFns: { fetch: functionFetch },
 }));

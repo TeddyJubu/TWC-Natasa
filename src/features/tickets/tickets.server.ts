@@ -90,12 +90,13 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
     if (actor && db.prepare("select 1 from event_tickets where event_uid = ? and user_id = ? and status in ('paid', 'seated')").get(event.uid, actor.id)) {
       throw refused("You already have a ticket to this event.", 409, "TICKET_EXISTS");
     }
-    // Her open page is given back only to her: the same account (or none) at the same price, never to whoever types the address.
-    if (held && (held.user_id !== (actor?.id ?? null) || held.kind !== price.kind)) {
+    // Her open page is given back only to her: the same account, or none at the same price, never to whoever types the
+    // address. An account's own page of the other kind (a members' price added or taken off since) is an old price's.
+    if (held && (held.user_id !== (actor?.id ?? null) || (!actor && held.kind !== price.kind))) {
       throw refused("A payment page for this address is already open. Please try again in half an hour.", 409, "IN_CHECKOUT");
     }
     // The admins changed the price since: her old page stops holding a seat and is closed at Stripe, and a new one opens.
-    if (held?.checkout_url && held.checkout_session_id && held.cents !== price.cents) {
+    if (held?.checkout_url && held.checkout_session_id && (held.cents !== price.cents || held.kind !== price.kind)) {
       db.prepare("update event_tickets set status = 'expired' where id = ? and status = 'open'").run(held.id);
       outdated.push(held.checkout_session_id);
       held = undefined;

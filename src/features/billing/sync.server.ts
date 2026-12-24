@@ -32,7 +32,8 @@ export function tierFor(status: string, plan: PlanKey): Tier {
  * that no admin chose, so it becomes payment's here; one an admin did choose stays, unless she has paid for more. A
  * Business trial month ends when it is Business she pays for. Called by
  * `applySubscription` as her subscription starts to count, just before it writes the tier: at the start, or later for a
- * first charge that failed or waited on her bank and was paid afterwards.
+ * first charge that failed or waited on her bank and was paid afterwards; and as a counted one moves to a higher tier
+ * (the Business upgrade), so nobody is charged for a tier an earlier choice of an admin's keeps from her.
  */
 function tierFromPayment(db: DB, userId: string, plan: PlanKey) {
   const rank = { guest: 0, member: 1, business: 2, nonprofit: 2 } as const;
@@ -40,11 +41,12 @@ function tierFromPayment(db: DB, userId: string, plan: PlanKey) {
   if (!p || p.tier_source === "payment") return;
   // A trial month only lends her Business: what she pays for is weighed against the tier she goes back to. Paying for
   // less than Business leaves the month running, and what it gives back is then her payment's.
-  const lent = p.back !== null && p.tier === "business" && rank[PLANS[plan].tier] < rank.business;
+  const trial = p.back !== null && p.tier === "business";
+  const lent = trial && rank[PLANS[plan].tier] < rank.business;
   if (lent && p.back === "payment") return;
   const chosen = db.prepare(`select 1 from audit_log where subject_type = 'member' and subject_id = ? and (kind = 'member.tier-source'
     or (kind = 'member.tier' and json_extract(detail, '$.from_tier') is not json_extract(detail, '$.tier')))`).get(userId);
-  const [paid, held] = [rank[PLANS[plan].tier], rank[lent && p.back! in rank ? (p.back as keyof typeof rank) : p.tier]];
+  const [paid, held] = [rank[PLANS[plan].tier], trial ? rank[p.back as keyof typeof rank] ?? -1 : rank[p.tier]];
   if (paid < held || (chosen && paid === held)) return;
   if (lent) return void db.prepare("update profiles set business_trial_return = 'payment' where id = ?").run(userId);
   db.prepare("update profiles set tier_source = 'payment', business_trial_until = null, business_trial_return = null where id = ?").run(userId);
@@ -116,7 +118,8 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
     const otherLive = db.prepare(`select 1 from subscriptions where user_id = ? and id <> ? and status in ${LIVE_SQL}`).get(row.user_id, row.id);
     // An ended subscription sets her tier only when she has no live one: an old or expired attempt never does.
     if (!live && otherLive) return "applied";
-    if (known && counts(sub.status) && !counts(row.status)) tierFromPayment(db, row.user_id, plan);
+    const higher = tierOf(plan) === "business" && tierOf(row.plan) === "member";
+    if (known && counts(sub.status) && (!counts(row.status) || higher)) tierFromPayment(db, row.user_id, plan);
     const tier = live && known ? tierFor(sub.status, plan) : "guest";
     const before = db.prepare("select tier from profiles where id = ? and tier_source = 'payment'").get(row.user_id) as { tier: Tier } | undefined;
     if (before && before.tier !== tier) {

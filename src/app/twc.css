@@ -208,7 +208,7 @@ html { scroll-padding-top: var(--twc-header-h); }
    punctuation in place; the page around it stays left to right. A new class for a member's words joins this list. */
 textarea, input[type="text"], input:not([type]), .whitespace-pre-line, .whitespace-pre-wrap, .air-entry-b, .air-reply-b, .air-msg-b,
 .book-bio, .book-qa dd, .book-asks dd, .book-favs b, .book-motto dd, .book-offer dd, .book-chips li, .book-guest__line,
-.book-photo figcaption, .lex-answers dd, .twc-measure :is(p, li, h2) { unicode-bidi: plaintext; }
+.book-photo figcaption, .lex-answers dd, .twc-measure, .twc-measure :is(p, li, h2), .twc-words { unicode-bidi: plaintext; }
 
 
 /* The root's pending line (PendingLine.tsx): a still ink rule across the top while a page's loaders run; no motion. */

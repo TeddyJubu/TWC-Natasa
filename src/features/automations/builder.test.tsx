@@ -263,7 +263,7 @@ describe("saving", () => {
     fireEvent.click(save);
     expect(await screen.findByText("All changes saved.")).toBeTruthy();
     const graph = savedGraph()!;
-    expect(server.calls.find(([n]) => n === "saveAutomationFn")![1]).toEqual({ id: "a1", name: "Welcome series", graph, version: 1 });
+    expect(server.calls.find(([n]) => n === "saveAutomationFn")![1]).toEqual({ id: "a1", name: "Welcome series", graph, version: 1, was: "draft" });
     expect(graph.edges).toEqual([{ from: "trigger", port: "next", to: "email-1" }]);
     expect(graph.nodes[1]).toMatchObject({ id: "email-1", kind: "email", config: { subject: "Welcome", body: "Glad you’re here.\nYour account: {{account_link}}" } });
     expect(graph.nodes[0]).toEqual({ id: "trigger", kind: "trigger", x: 80, y: 80, config: { trigger: "member.approved" } });

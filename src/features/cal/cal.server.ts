@@ -21,7 +21,7 @@ import {
   settledUids, type KeptPlace,
 } from "./event-settings.server";
 import { matchCategory } from "./event-copy";
-import { locationKind, publicLocation } from "./event-state";
+import { lastDay, locationKind, publicLocation } from "./event-state";
 import { formatRange, monthKey } from "./time";
 import { recordEventMirror } from "./notion-mirror.server";
 import { passportOf, type EventPassport } from "@/features/events/passport";
@@ -474,7 +474,7 @@ export function filterListed(events: RawEvent[], { tab = "upcoming", category, m
     .filter((e) => tab === "all" || (tab === "past") === isPast(e, now))
     .filter((e) => !category || e.category === category)
     .filter((e) => !q?.trim() || matches(e, q.trim(), insider, places.get(e.uid)))
-    .filter((e) => !month || monthKey(e.startTime, e.timeZone) === month)
+    .filter((e) => !month || (monthKey(e.startTime, e.timeZone) <= month && month <= lastDay(e).slice(0, 7)))
     .filter((e) => after === undefined || (MONTH_KEY.test(String(after)) && e.status !== "CANCELLED" && monthKey(e.startTime, e.timeZone) > after))
     .sort((a, b) => (after === undefined ? 0 : monthKey(a.startTime, a.timeZone).localeCompare(monthKey(b.startTime, b.timeZone)))
       || direction * (Date.parse(a.startTime) - Date.parse(b.startTime)));
@@ -1289,16 +1289,14 @@ async function afterFailure(
 /**
  * Creates an event in Cal. When the answer never comes (Cal may have made it all the same), an event Cal now holds
  * under this title and start that it did not hold just before the create, with nothing kept about it here, is marked
- * draft, members-only, for whom it is and with its outside RSVP link before the error goes on: an event the admin meant to keep closed is never left open to anyone
- * with its link, and no event that was already there changes. Without that first list (Cal down) nothing is marked.
+ * draft, members-only, for whom it is and with its outside RSVP link: an event the admin meant to keep closed is never
+ * left open to anyone with its link, and no event that was already there changes. Exactly one such event is the one just
+ * made, so the save goes on with it, logged as any other, and a second press can't publish it twice; none or several,
+ * or Cal's own refusal, and the error goes on. Without that first list (Cal down) nothing is marked or taken up.
  */
 async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean; place?: KeptPlace; access?: EventInput["access"]; rsvp?: EventInput["rsvp"] }): Promise<RawEvent> {
-  let before: ReadonlySet<string> | null = null;
-  // A call's details live only here, so an event Cal made without answering is found for them too.
-  if (restrict.members || restrict.draft || restrict.place?.joinDetails || restrict.rsvp || (restrict.access && !guestsWelcome(restrict.access))) {
-    invalidate(acc, true);
-    before = await allEvents(acc).then((events) => new Set(events.map((e) => e.uid)), () => null);
-  }
+  invalidate(acc, true);
+  const before: ReadonlySet<string> | null = await allEvents(acc).then((events) => new Set(events.map((e) => e.uid)), () => null);
   try {
     return await call<RawEvent>(acc, "community-events", { body });
   } catch (error) {
@@ -1307,14 +1305,16 @@ async function created(db: DB, acc: Account, body: { title: string; startTime: s
       const start = Date.parse(body.startTime);
       const known = settledUids(db);
       const made = await allEvents(acc).catch(() => [] as RawEvent[]);
-      for (const e of made) {
-        if (before.has(e.uid) || known.has(e.uid) || e.title !== body.title || Date.parse(e.startTime) !== start) continue;
+      const mine = made.filter((e) => !before.has(e.uid) && !known.has(e.uid) && e.title === body.title && Date.parse(e.startTime) === start);
+      for (const e of mine) {
         if (restrict.members) setMembersOnly(db, e.uid, true);
         if (restrict.draft) setDraft(db, e.uid, true);
         if (restrict.place) setPlace(db, e.uid, restrict.place);
         if (restrict.access) setAccess(db, e.uid, restrict.access);
         if (restrict.rsvp) setOutsideRsvp(db, e.uid, restrict.rsvp);
       }
+      const refused = error instanceof CalError && error.status >= 400 && error.status < 500;
+      if (mine.length === 1 && !refused) return mine[0]!;
     }
     throw error;
   }

@@ -159,9 +159,13 @@ export function setNonprofitVerified({ db, actor }: Ctx, input: unknown, now = D
   });
 }
 
+export const COHORT_CHANGED = "Another admin has changed her founding cohort since this page was read, so nothing was saved. The page now shows the one she is in.";
+
 /**
  * Puts her in a founding cohort, or takes her out (null). A founding cohort has its seats (COHORT_SEATS) and refuses a
- * full one; `registered_2026` only for someone who registered before the cutoff.
+ * full one; `registered_2026` only for someone who registered before the cutoff. `was` is the cohort the admin's page
+ * showed (null for none): when another admin has changed it since, nothing is written (409), so a seat is never undone
+ * from an old page.
  */
 export function setFoundingCohort({ db, actor }: Ctx, input: unknown): BillingStanding {
   const me = requireAdmin(db, actor);
@@ -171,6 +175,8 @@ export function setFoundingCohort({ db, actor }: Ctx, input: unknown): BillingSt
   return tx(db, () => {
     const old = toChange(db, id);
     if (old.founding_cohort === cohort) return standing(db, old);
+    const was = (input as Record<string, unknown>).was;
+    if (was !== undefined && was !== old.founding_cohort) throw new AccessError(COHORT_CHANGED, 409, "COHORT_CHANGED");
     if (cohort === "registered_2026" && !old.account_at && !old.applied_at) {
       throw new AccessError("She has no account or application from before 1 January 2027.", 409, "NOT_REGISTERED_2026");
     }

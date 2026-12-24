@@ -392,7 +392,18 @@ export function BookingFlow({ type, business }: { type: PublicEventType; busines
 /** A row of pills that fills a phone's width, so one that wraps is never left alone and short. */
 const PILLS = "flex flex-wrap gap-2 max-sm:*:grow";
 
+/** What came of the booking just made: booked, or asked for where the host confirms each one; nothing once it is refused or over. */
 export function BookingConfirmation({ booking }: { booking: PublicBooking }) {
+  if (Date.parse(booking.end) <= Date.now()) return null;
+  if (booking.status === "pending") {
+    return (
+      <div role="status" className="flex flex-col gap-3 border-t border-sb-ink bg-sb-cream p-5">
+        <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">Your request is in.</p>
+        <p>This time isn’t booked until it’s confirmed. We’ll email you either way. This page is your private link to change or cancel, so keep it to yourself.</p>
+      </div>
+    );
+  }
+  if (booking.status !== "accepted") return null;
   return (
     <div role="status" className="flex flex-col gap-3 border-t border-sb-ink bg-sb-lime p-5">
       <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">You’re booked.</p>

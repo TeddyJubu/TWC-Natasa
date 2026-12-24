@@ -410,7 +410,7 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
       </div>
       <div className="flex flex-col gap-2">
         <PickAndSave id={cohortId} label={`Founding cohort for ${name}`} value={picked} saved={s.cohort ?? ""} busy={busy("cohort")}
-          onChange={(next) => { save.reset(); setCohort(next); }} onSave={() => change("cohort", { id, cohort: picked || null })} save="Save cohort">
+          onChange={(next) => { save.reset(); setCohort(next); }} onSave={() => change("cohort", { id, cohort: picked || null, was: s.cohort })} save="Save cohort">
           <option value="">No cohort</option>
           {COHORTS.map((c) => <option key={c} value={c}>{COHORT_LABELS[c]}</option>)}
         </PickAndSave>
@@ -523,7 +523,7 @@ function Registered2026Card({ query = "" }: { query?: string }) {
     const mine = save.isPending && save.variables && "cohort" in save.variables && save.variables.id === r.id;
     return !r.cohort && (
       <Button variant="outline" size="compact" busy={!!mine} disabled={save.isPending && !mine}
-        onClick={() => { save.reset(); save.mutate({ id: r.id, cohort: "registered_2026" }); }}>
+        onClick={() => { save.reset(); save.mutate({ id: r.id, cohort: "registered_2026", was: null }); }}>
         Add to registered by 2026<span className="sr-only">: {r.name}</span>
       </Button>
     );

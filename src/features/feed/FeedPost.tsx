@@ -79,8 +79,8 @@ export function FeedPost({ post, canReply = true }: { post: Post; canReply?: boo
       {remove.isError && <FormAlert className="air-entry-alert">{errorMessage(remove.error)}</FormAlert>}
       {post.article ? (
         <div className="air-entry-b flex flex-col gap-1">
-          <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link twc-hit font-serif text-2xl leading-tight", ring)}>{post.article.title}</Link>
-          {post.article.excerpt && <p>{post.article.excerpt}</p>}
+          <Link to="/articles/$slug" params={{ slug: post.article.slug }} className={cn("twc-link twc-hit twc-words font-serif text-2xl leading-tight", ring)}>{post.article.title}</Link>
+          {post.article.excerpt && <p className="twc-words">{post.article.excerpt}</p>}
         </div>
       ) : post.body && <p className="air-entry-b">{post.body}</p>}
       {post.photos.length > 0 && <Photos post={post} />}

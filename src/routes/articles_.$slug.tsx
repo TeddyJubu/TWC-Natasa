@@ -71,7 +71,7 @@ function Article({ article: a }: { article: ArticleView }) {
     <article className="twc-sec flex flex-col gap-6">
       <header className="flex flex-col gap-3">
         <p className="twc-eyebrow">{a.status === "draft" ? "Draft: only you can see this" : "Article"}</p>
-        <h1 className="twc-display [overflow-wrap:anywhere] max-sm:text-balance">{a.title}</h1>
+        <h1 className="twc-display twc-words [overflow-wrap:anywhere] max-sm:text-balance">{a.title}</h1>
         <p className="text-sm">
           By {a.author.slug ? <Link to="/members/$slug" params={{ slug: a.author.slug }} className="twc-link">{a.author.name}</Link> : a.author.name}
           {a.publishedAt && <> · <time dateTime={a.publishedAt}>{day(a.publishedAt)}</time></>}

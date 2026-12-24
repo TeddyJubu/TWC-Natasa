@@ -725,7 +725,7 @@ describe("/admin", () => {
       await run((b) => {
         chooseValue(within(b).getByLabelText("Founding cohort for Rosa Diaz"), "nb50");
         fireEvent.click(within(b).getByRole("button", { name: "Save cohort" }));
-      }, ["setFoundingCohortFn", { id: "u1", cohort: "nb50" }]);
+      }, ["setFoundingCohortFn", { id: "u1", cohort: "nb50", was: null }]);
       cleanup();
       renderAdmin({ standings: { u1: standing({ confirmed: false }) } });
       const unconfirmed = within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" });
@@ -735,7 +735,7 @@ describe("/admin", () => {
         const list = card("Registered by 31 December 2026");
         expect(within(list).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.textContent).toContain("Account made");
         fireEvent.click(within(list).getByRole("button", { name: /Add to registered by 2026/ }));
-      }, ["setFoundingCohortFn", { id: "u1", cohort: "registered_2026" }]);
+      }, ["setFoundingCohortFn", { id: "u1", cohort: "registered_2026", was: null }]);
     });
 
     it("a member's Details offer refund, cancel now and the trial month only while payments are on (B7b, SYE-75)", async () => {

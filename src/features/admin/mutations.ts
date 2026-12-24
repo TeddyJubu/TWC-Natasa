@@ -6,7 +6,7 @@ import { checkLogo, validateNeighborhood } from "./format";
 import { emailApproval } from "./approval-email";
 import type { Decision } from "./decision";
 import { postApi } from "@/app/api";
-import { Refusal } from "@/app/refusal";
+import { canRetry, Refusal } from "@/app/refusal";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
   addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
@@ -135,10 +135,13 @@ const NEIGHBORHOOD_KEYS: QueryKey[] = [
 const DECISION_KEYS: QueryKey[] = [
   ["admin", "applications"], ["admin", "members"], ["admin", "actions"], ["admin", "decision-mails"], ["directory"], ["public-profiles"], ["intros"], ["badges"],
 ];
-/** A decision that conflicts with what is on file (409: another admin has decided) was made on an old page, so the page is read again, behind the refusal. */
+/**
+ * The page is read again behind a conflict (409: another admin has decided), which was made on an old page, and after
+ * no answer or a server's failure, since the decision may have landed all the same. Any other refusal changed nothing.
+ */
 const decisionSettled = (qc: QueryClient) => ({
   onSuccess: () => invalidate(qc, DECISION_KEYS),
-  onError: (error: Error) => { if (error instanceof Refusal && error.status === 409) void invalidate(qc, DECISION_KEYS); },
+  onError: (error: Error) => { if (canRetry(error) || (error as Refusal).status === 409) void invalidate(qc, DECISION_KEYS); },
 });
 
 export const reviewApplicationMutation = (qc: QueryClient) => ({ mutationFn: reviewApplication, ...decisionSettled(qc) });
@@ -288,14 +291,17 @@ export const useRestoreLoggedAction = () => useMutation(restoreLoggedActionMutat
 /** One change to a member's billing standing (B7, SYE-63); handing the tier back can change her tier, so the members list refreshes too, and Activity shows the change. */
 export type StandingChange =
   | { id: string; verified: boolean }
-  | { id: string; cohort: string | null }
+  | { id: string; cohort: string | null; was: string | null }
   | { id: string; source: "admin" | "payment" };
+const STANDING_KEYS: QueryKey[] = [["admin", "standings"], ["admin", "registered-2026"], ["admin", "members"], ["admin", "actions"]];
 export const standingMutation = (qc: QueryClient) => ({
   mutationFn: (change: StandingChange) =>
     "verified" in change ? setNonprofitVerifiedFn({ data: change })
     : "cohort" in change ? setFoundingCohortFn({ data: change })
     : setTierSourceFn({ data: change }),
-  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "registered-2026"], ["admin", "members"], ["admin", "actions"]]),
+  onSuccess: () => invalidate(qc, STANDING_KEYS),
+  // Changed by another admin since the page was read: it is read again, so the next press is about what is there now.
+  onError: (error: Error) => { if (error instanceof Refusal && error.status === 409) void invalidate(qc, STANDING_KEYS); },
 });
 export const useSetStanding = () => useMutation(standingMutation(useQueryClient()));
 

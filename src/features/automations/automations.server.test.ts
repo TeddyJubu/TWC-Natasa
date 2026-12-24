@@ -138,6 +138,18 @@ describe("the admin's functions", () => {
     expect(() => saveAutomation(admin(), { id: "nope", version: 1, name: "W", graph: welcome() })).toThrow(expect.objectContaining({ status: 404 }));
   });
 
+  it("refuses a save from a page that still shows it off once it is on, and saves it from one that shows it on", () => {
+    const { id: aid } = createAutomation(admin(), { name: "W" });
+    saveAutomation(admin(), { id: aid, version: v(aid), name: "W", graph: welcome(), was: "draft" });
+    setAutomationStatus(admin(), { id: aid, on: true });
+    const save = (was: string) => saveAutomation(admin(), { id: aid, version: v(aid), name: "Live", graph: welcome(), was });
+    expect(() => save("draft")).toThrow(expect.objectContaining({ status: 409, message: expect.stringMatching(/switched on since you opened it/) }));
+    expect(getAutomation(admin(), { id: aid }).name).toBe("W");
+    expect(save("on").name).toBe("Live");
+    setAutomationStatus(admin(), { id: aid, on: false });
+    expect(save("on").status).toBe("off");
+  });
+
   it("switches on only without problems (409), keeps a live one from being saved into problems, and a draft switched off stays a draft", () => {
     const { id: aid } = createAutomation(admin(), { name: "W" });
     expect(() => setAutomationStatus(admin(), { id: aid, on: true })).toThrow(expect.objectContaining({ status: 409, code: "HAS_PROBLEMS" }));

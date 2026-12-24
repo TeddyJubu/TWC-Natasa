@@ -1,6 +1,7 @@
 // Email automations on the client: the admin's list, one automation, its runs and the builder's pickers, and every
 // write (requireAdmin on the server, automations.server.ts). The answers are typed by types.ts, the contract.
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Refusal } from "@/app/refusal";
 import {
   automationOptionsFn, automationRunsFn, createAutomationFn, deleteAutomationFn, duplicateAutomationFn, enrollMembersFn, getAutomationFn,
   listAutomationsFn, memberChoicesFn, saveAutomationFn, sendTestEmailFn, setAutomationStatusFn, stopRunFn,
@@ -57,11 +58,13 @@ export function useSaveAutomation() {
   const refresh = useRefresh();
   return useMutation({
     // `version`: the saved version the draft was written over; the server refuses (409) when another save came first.
-    mutationFn: (data: { id: string; name: string; graph: Graph; version: number }) => saveAutomationFn({ data }) as Promise<Automation>,
+    mutationFn: (data: { id: string; name: string; graph: Graph; version: number; was: Automation["status"] }) => saveAutomationFn({ data }) as Promise<Automation>,
     onSuccess: (saved, { id }) => {
       if (saved && typeof saved === "object") qc.setQueryData([...LIST, id], saved);
       return refresh();
     },
+    // Changed or switched on elsewhere: read again behind the refusal, so the page says how it stands; the draft stays.
+    onError: (error, { id }) => { if (error instanceof Refusal && error.status === 409) void refresh(id); },
   });
 }
 

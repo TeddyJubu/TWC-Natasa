@@ -28,6 +28,7 @@ const tests = rateLimit(TESTS_PER_10_MIN, 10 * 60_000);
 /** The 409 for a save made on a version another save has since moved on from: nothing is written over it. */
 /** Switching on a version that is no longer the saved one: the admin confirmed something else. */
 export const SWITCHED_CHANGED = "Someone saved this automation since you looked at it, so it wasn’t switched on. Reload the page, check the steps, then switch it on.";
+export const NOW_ON = "This automation has been switched on since you opened it, so your changes weren’t saved: they would have gone live at once. The page now shows it as on. Save again if that is what you want.";
 export const AUTOMATION_CHANGED = "Someone saved this automation since you opened it, so your changes weren’t saved over theirs. Copy anything you want to keep, then reload the page to see the saved version.";
 
 /** The 409 for switching on (or saving a live automation into) a graph with problems. */
@@ -141,7 +142,8 @@ export function createAutomation({ db, actor }: Ctx, input: unknown): { id: stri
  * Saves the name and the graph as drawn, as the next version (a run keeps the version it started on). Problems are
  * allowed while it is a draft or off; a live automation is saved only without any (409), so what members are sent is
  * never a half-drawn graph. `version` is the one the draft was read at: when another save has moved it on since, the
- * answer is 409 AUTOMATION_CHANGED and nothing is written (the forms' rule, saveAdminForm). Answers the automation as saved.
+ * answer is 409 AUTOMATION_CHANGED and nothing is written (the forms' rule, saveAdminForm). `was` is the status the page
+ * showed: one switched on since is refused too, since the save would go live at once. Answers the automation as saved.
  */
 export function saveAutomation({ db, actor }: Ctx, input: unknown): Automation {
   const me = requireAdmin(db, actor);
@@ -157,6 +159,7 @@ export function saveAutomation({ db, actor }: Ctx, input: unknown): Automation {
     if (!row) throw noSuch();
     // Read and compared inside the write's transaction: two tabs saving from one version can't both win.
     if (row.version !== expected) throw new AccessError(AUTOMATION_CHANGED, 409, "AUTOMATION_CHANGED");
+    if (row.status === "on" && input.was !== undefined && input.was !== "on") throw new AccessError(NOW_ON, 409, "AUTOMATION_CHANGED");
     const found = problemsOf(db, graph);
     if (row.status === "on" && found.length) throw new AccessError(HAS_PROBLEMS, 409, "HAS_PROBLEMS");
     const now = Date.now();

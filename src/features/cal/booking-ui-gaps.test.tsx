@@ -5,7 +5,7 @@ import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { chooseValue, renderWithQueries } from "@/test/dom";
-import { BookingFlow, BookingForm, ManageBooking } from "./booking-ui";
+import { BookingConfirmation, BookingFlow, BookingForm, ManageBooking } from "./booking-ui";
 import type { CalSlot, PublicBooking, PublicEventType } from "./types";
 
 const navigate = vi.hoisted(() => vi.fn(() => Promise.resolve()));
@@ -157,6 +157,18 @@ describe("ManageBooking on /booking/<uid>", () => {
     start: new Date(Date.now() + 3 * 86_400_000).toISOString(), end: new Date(Date.now() + 3 * 86_400_000 + 30 * 60_000).toISOString(),
     duration: 30, status: "accepted", location: null, hostName: null, attendeeName: "Rosa", timeZone: "UTC", guestsAllowed: false, ...over,
   });
+
+  it.each([["accepted", /You.re booked/], ["pending", /Your request is in/], ["rejected", null], ["cancelled", null]] as const)("right after booking, a %s one says what it is", (status, words) => {
+    renderWithQueries(<BookingConfirmation booking={booking({ status })} />);
+    if (words) expect(screen.getByRole("status").textContent).toMatch(words);
+    else expect(screen.queryByRole("status")).toBeNull();
+    if (status !== "accepted") expect(screen.queryByText(/You.re booked/)).toBeNull();
+  });
+  it("an old link to a booking that is over says nothing of being booked", () => {
+    renderWithQueries(<BookingConfirmation booking={booking({ status: "accepted", start: "2020-01-01T10:00:00.000Z", end: "2020-01-01T10:30:00.000Z" })} />);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
 
   it("moves the booking to the picked time and says it moved", async () => {
     const day = todayIn("UTC");

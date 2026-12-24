@@ -45,7 +45,7 @@ function Item({ item, admin }: { item: MarketItemView; admin: boolean }) {
         <Flag>{KIND_LABELS[item.kind]}</Flag>
         {item.price && <span className="font-plex text-xs uppercase tracking-[0.08em]">{item.price}</span>}
       </p>
-      <p className="text-[20px] font-semibold leading-[1.3] break-words">{item.title}</p>
+      <p className="twc-words text-[20px] font-semibold leading-[1.3] break-words">{item.title}</p>
       {item.details && <p className="whitespace-pre-line break-words text-[15px] leading-[1.55]">{item.details}</p>}
       {item.endsOn && <p className="font-plex text-xs uppercase tracking-[0.08em] text-sb-muted">{item.expired ? "Ended" : "Until"} {endLabel(item.endsOn)}</p>}
       {admin && <TakeDown item={item} />}

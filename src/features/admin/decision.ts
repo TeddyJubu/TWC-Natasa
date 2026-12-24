@@ -31,7 +31,7 @@ export function decisionText(name: string, decision: Decision): DecisionText {
     switch (decision.email) {
       case "queued": return told(`Declined ${name}. The email is on its way; whether it went shows on the row.`);
       case "not-asked": return told(`Declined ${name}. No email was sent.`);
-      case "already-declined": return told(`${name} was already declined, so no email was sent.`);
+      case "already-declined": return told(`${name} was already declined, so no second email was sent.`);
       case "no-address": return untold(`Declined ${name}, but there’s no email address on file, so this person hasn’t been told.`);
     }
   }

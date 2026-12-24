@@ -207,6 +207,7 @@ describe("admin activity (0007)", () => {
     setMemberNeighborhood(admin(), { id: ADMIN, neighborhood: null });
     setMemberStatus(admin(), { id: ADMIN, status: "declined" });
     setMemberStatus(admin(), { id: ADMIN, status: "approved" });
+    expect(() => setMemberStatus(admin(), { id: "removed-meanwhile", status: "approved" })).toThrow(expect.objectContaining({ status: 404 }));
     const rows = adminActions(admin()).slice(0, adminActions(admin()).length - before);
     expect(rows.map(({ action, detail, subject_name, actor_name }) => ({ action, detail, subject_name, actor_name }))).toEqual([
       { action: "approved", detail: "", subject_name: "Ada Admin", actor_name: "Ada Admin" },

@@ -327,7 +327,8 @@ export function setMemberStatus({ db, actor }: Ctx, input: unknown, then?: (appl
     // on her acts on what the admin sees, so the status saved is the one she chose, the decline email goes where its
     // preview said, and an application the admin never looked at is never approved, or copied into her profile, by it.
     const before = db.prepare("select status from profiles where id = ?").get(id) as { status: string } | undefined;
-    if (before) refuseIfDecided(db, me.id, "membership", input.was, before.status, lastDecider(db, id, before.status));
+    if (!before) throw noSuch("member");
+    refuseIfDecided(db, me.id, "membership", input.was, before.status, lastDecider(db, id, before.status));
     const changed = db.prepare("update profiles set status = ? where id = ? and status is not ?").run(status, id, status).changes > 0;
     if (changed) logAction(db, me.id, status, { member_id: id });
     // Her newest application that is not closed as a duplicate: a closed one takes no decision (0028).

@@ -550,6 +550,27 @@ describe("the portal and Business", () => {
     expect(view()).toMatchObject({ price: B, upgrade: null });
   });
 
+  it("gives her Business when she pays for it, though an admin had set her tier", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await member("year");
+    run("update profiles set tier = 'member', tier_source = 'admin' where id = ?", ROSA);
+    run("insert into audit_log (at, actor_id, kind, subject_type, subject_id, detail) values (?, ?, 'member.tier-source', 'member', ?, '{}')", AT, ADMIN, ROSA);
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    expect(tier()).toEqual({ tier: "business", tier_source: "payment" });
+  });
+
+  it("ends a Business trial month when she pays for Business during it, whatever an admin chose before", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await member("year");
+    run("update profiles set tier = 'business', tier_source = 'admin', business_trial_until = '2027-12-01T00:00:00.000Z', business_trial_return = 'member' where id = ?", ROSA);
+    run("insert into audit_log (at, actor_id, kind, subject_type, subject_id, detail) values (?, ?, 'member.tier-source', 'member', ?, '{}')", AT, ADMIN, ROSA);
+    await upgradeToBusiness(as(ROSA), env);
+    await settle();
+    expect(tier()).toEqual({ tier: "business", tier_source: "payment" });
+    expect(one("select business_trial_until as t from profiles where id = ?", ROSA)).toEqual({ t: null });
+  });
+
   it("an upgrade whose answer was lost is recorded on the next try, and charged once", async () => {
     vi.setSystemTime(PAID_FROM + 5 * 86_400_000);
     await member("year");

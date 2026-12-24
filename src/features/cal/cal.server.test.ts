@@ -368,7 +368,7 @@ describe("draft events (audit A-39, 0034)", () => {
     expect((await getPublicEvent(as(null), "twin")).uid).toBe("twin");
   });
 
-  it("a draft Cal made though its answer never came is marked here before the error goes on", async () => {
+  it("a draft Cal made though its answer never came is taken up as the one just made, and marked as it was asked", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const start = future(4);
     // Cal made it (hidden, as asked) and then the answer was lost. An event already there under the same title and start
@@ -382,7 +382,7 @@ describe("draft events (audit A-39, 0034)", () => {
       return eventsApi(posted ? [shown, link, draft, bare, twin, lost, other] : [shown, link, draft, bare, twin, other])(c);
     };
     const body = { title: "Supper", startTime: start, endTime: future(5), timeZone: "America/New_York", visibility: "draft", showAttendees: false };
-    await expect(saveAdminEvent(as(ADMIN), { event: body })).rejects.toMatchObject({ status: 503 });
+    await expect(saveAdminEvent(as(ADMIN), { event: body })).resolves.toMatchObject({ uid: "lost" });
     for (const [, c] of nonAdmins()) await expect(getPublicEvent(c, "lost")).rejects.toMatchObject({ status: 404 });
     expect((await getPublicEvent(as(null), "twin")).uid).toBe("twin");
     expect((await getPublicEvent(as(null), "other")).uid).toBe("other");
@@ -449,6 +449,12 @@ describe("public events", () => {
     ];
     const after = async (month: string, over: object = {}) => (await listPublicEvents(plain.db, { tab: "all", take: 1, after: month, ...over })).events.map((e) => e.uid);
     beforeEach(() => { answer = eventsApi(events); });
+
+    it("a month lists an event that runs into it from the month before", async () => {
+      const retreat = event("retreat", { startTime: "2027-01-30T15:00:00.000Z", endTime: "2027-02-01T20:00:00.000Z" });
+      const inMonth = (month: string) => filterListed([retreat], { tab: "all", month }, () => true).length;
+      expect([inMonth("2026-12"), inMonth("2027-01"), inMonth("2027-02"), inMonth("2027-03")]).toEqual([0, 1, 1, 0]);
+    });
 
     it("is the first event in a later month, never one in the month itself or before it", async () => {
       expect(await after("2027-01")).toEqual(["feb"]);

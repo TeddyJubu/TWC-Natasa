@@ -344,7 +344,8 @@ describe("a change names the version it was loaded at", () => {
     }));
     current = { ...stored(), uid: "old" };
     const fresh = { title: "Call", startTime: future(5), endTime: future(5.1), timeZone: "America/New_York", visibility: "public", mode: "online", joinDetails: "Dial in 646-555-0100" };
-    await expect(saveAdminEvent(ctx(), { event: fresh })).rejects.toMatchObject({ status: 503 });
+    expect(await saveAdminEvent(ctx(), { event: fresh })).toMatchObject({ uid: "fresh" });
+    expect(db.prepare("select kind, subject_id from audit_log where kind like 'event.%'").all()).toEqual([{ kind: "event.created", subject_id: "fresh" }]);
     expect(db.prepare("select mode, join_details from event_settings where event_uid = 'fresh'").get()).toEqual({ mode: "online", join_details: "Dial in 646-555-0100" });
   });
 
@@ -357,7 +358,7 @@ describe("a change names the version it was loaded at", () => {
     }));
     current = { ...stored(), uid: "old" };
     const fresh = { title: "Call", startTime: future(5), endTime: future(5.1), timeZone: "America/New_York", visibility: "public", access: { kind: "members" }, rsvp: { place: "partiful", url: "https://partiful.com/e/abc" } };
-    await expect(saveAdminEvent(ctx(), { event: fresh })).rejects.toMatchObject({ status: 503 });
+    expect(await saveAdminEvent(ctx(), { event: fresh })).toMatchObject({ uid: "fresh" });
     expect(db.prepare("select access, rsvp_url from event_settings where event_uid = 'fresh'").get()).toEqual({ access: "members", rsvp_url: "https://partiful.com/e/abc" });
   });
 

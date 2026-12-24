@@ -47,7 +47,7 @@ function BookingPage() {
             : !query.data ? <Loading>Loading your booking…</Loading>
             : (
               <>
-                {confirmed && query.data.status !== "cancelled" && <BookingConfirmation booking={query.data} />}
+                {confirmed && <BookingConfirmation booking={query.data} />}
                 <ManageBooking key={`${query.data.uid}:${query.data.seatUid ?? ""}`} booking={query.data} business={business} moved={moved === 1} onChanged={() => void query.refetch()} />
               </>
             )}
