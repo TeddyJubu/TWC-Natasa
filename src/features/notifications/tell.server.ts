@@ -25,6 +25,8 @@ const toldToday = (db: DB, topic: string, now = Date.now()) =>
 
 /** A Guestbook note's mail, by whose book and whose note: retired with the note, and gone with either account (erase-person.ts). */
 export const guestbookTopic = (ownerId: string, writerId: string) => `guestbook:${ownerId}:${writerId}`;
+/** The mail that her note was approved. */
+export const approvedTopic = (ownerId: string, writerId: string) => `${guestbookTopic(ownerId, writerId)}:approved`;
 
 /** A reply's mail, by the post and who replied: retired with the reply or the post, and gone with the replier's account (erase-person.ts). */
 export const replyTopic = (postId: string, replierId: string) => `feed-reply:${postId}:${replierId}`;
@@ -58,7 +60,7 @@ export function tellGuestbookApproved(db: DB, noteId: number, now?: number): voi
   if (!note) return;
   const [owner, writer] = [person(db, note.owner_id), person(db, note.writer_id)];
   // Approved, taken down and approved again tells her once.
-  const topic = `${guestbookTopic(note.owner_id, note.writer_id)}:approved`;
+  const topic = approvedTopic(note.owner_id, note.writer_id);
   if (owner && writer) notify(db, { kind: "guestbook.approved", to: writer.email, userId: writer.id, person: firstName(owner.name), topic, ...(toldToday(db, topic, now) ? { noEmail: true as const } : {}), ...guestbookApprovedMail(appUrl(), firstName(writer.name), firstName(owner.name)) }, now);
 }
 

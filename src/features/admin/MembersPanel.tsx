@@ -225,7 +225,7 @@ export function MemberRow({ narrow, member, link, spotlight, notes, actions, app
             options={reviewOptions(member.status)}
             subject={name}
             pending={decisions.pending}
-            declineTo={{ name: decideOn?.full_name ?? member.full_name, email: decideOn?.email ?? member.email ?? null }}
+            declineTo={{ name: decideOn?.full_name ?? member.full_name, email: decideOn?.email ?? member.email ?? null, ...(member.status === "approved" && { memberId: member.id }) }}
             welcomeTo={decideOn?.email}
             onDecide={(status, was, sendDeclineEmail) => decisions.decide(name, { id: member.id, status, was, sendDeclineEmail })}
           />
@@ -468,6 +468,7 @@ function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingS
         {sub?.paidAt != null && sub.paidCents != null && ` · paid ${dollars(sub.paidCents)} on ${onDay(sub.paidAt)}`}
         {sub?.cancelAt != null ? ` · ends ${onDay(sub.cancelAt)}` : sub?.periodEnd != null && ` · renews ${onDay(sub.periodEnd)}`}
       </p>
+      {s.ended && <p className={meta}>Her {dollars(s.ended.cents)}, paid on {onDay(s.ended.paidAt)}, wasn’t refunded here. If she should have it back, refund it in Stripe’s dashboard; the 14 days end {onDay(s.ended.until)}.</p>}
       {sub?.refundPending && <p className={meta}>A refund is under way; her subscription ends once it has gone through.</p>}
       {sub?.refundFailed && <p className={meta}>The last refund didn’t go through, and her subscription goes on. Look at the payment in Stripe’s dashboard, then try again.</p>}
       {sub?.refundMade && <p className={meta}>The money has gone back to her, but Stripe didn’t end her subscription. {sub.refundableUntil != null ? "Refund again to end it (nothing is refunded twice), or end it" : "End it"} in Stripe’s dashboard.</p>}
@@ -569,11 +570,14 @@ function Registered2026Card({ query = "" }: { query?: string }) {
 /** Removing her for good (audit A-28): confirmed, then everything the club keeps about her goes, as when she deletes her own account. */
 function RemoveMember({ id, name }: { id: string; name: string }) {
   const remove = useRemoveMember();
+  const s = useQuery(adminStandingsQuery).data?.[id];
+  const paid = s?.payments && s.subscription
+    ? ` Her paid membership ends now, with no refund${s.subscription.refundableUntil != null ? " (to give her payment back, use Refund first)" : ""}.` : "";
   return (
     <div className={cn(part, "flex flex-col gap-2")}>
       <div>
         <Button variant="danger" size="compact" busy={remove.isPending}
-          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter. This can’t be undone.`, "Remove member", true)
+          onClick={() => void askConfirm(`Remove ${name} for good? Her account, profile, applications, notes, messages and form answers are deleted, she is signed out, her upcoming RSVPs become “can’t go” and she is taken off the newsletter.${paid} This can’t be undone.`, "Remove member", true)
             .then((yes) => { if (yes) remove.mutate(id); })}>
           Remove member
         </Button>

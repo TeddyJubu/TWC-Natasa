@@ -213,7 +213,7 @@ describe("/admin/zoom", () => {
     expect(time.value).toBe("");
     fake.results = [undefined, [request({ status: "confirmed" })]];
     fireEvent.click(screen.getByRole("button", { name: /^Save the day/ }));
-    await waitFor(() => expect(fake.calls[0]).toEqual(["decideZoomHostFn", { id: "z1", was: "confirmed", status: "confirmed", date: "", time: "" }]));
+    await waitFor(() => expect(fake.calls[0]).toEqual(["decideZoomHostFn", { id: "z1", was: "confirmed", status: "confirmed", date: "", time: "", wasDate: "2027-03-11", wasTime: "18:30" }]));
   });
 
   it("sends what she was looking at, and keeps the refusal on screen when the row moves or goes", async () => {

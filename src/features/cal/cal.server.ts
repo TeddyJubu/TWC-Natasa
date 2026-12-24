@@ -15,10 +15,10 @@ import { extendGuestInvitations, extendGuestLinks, guestLink, invitedGuests, inv
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
-import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients, type Recipient } from "./event-mail.server";
+import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients, type EventFacts, type Recipient } from "./event-mail.server";
 import {
   claimVersion, draftUids, eventAccess, eventPlaces, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setDraft, setMembersOnly, setOutsideRsvp, restorePlace, setAccess, setPlace,
-  settledUids, type KeptPlace,
+  factsTold, keepFactsTold, settledUids, type KeptPlace,
 } from "./event-settings.server";
 import { matchCategory } from "./event-copy";
 import { lastDay, locationKind, publicLocation } from "./event-state";
@@ -1104,9 +1104,9 @@ const factsOf = (e: RawEvent, kept?: KeptPlace) => {
 const keptAfter = (after: Pick<EventInput, "mode" | "joinDetails">, kept?: KeptPlace): KeptPlace | undefined =>
   after.mode ? { mode: after.mode, joinDetails: after.mode === "in_person" ? null : after.joinDetails ?? null } : kept;
 /** Whether a change moves an upcoming, scheduled event (its time, place or call): everyone on it is then emailed. */
-const moves = (before: RawEvent, after: Pick<EventInput, "startTime" | "endTime" | "location" | "mode" | "joinDetails">, kept?: KeptPlace) =>
+const moves = (before: RawEvent, after: Pick<EventInput, "startTime" | "endTime" | "location" | "mode" | "joinDetails">, kept?: KeptPlace, told?: EventFacts) =>
   before.status === "SCHEDULED" && !isPast(before)
-  && changedFacts(factsOf(before, kept), factsOf({ ...before, startTime: after.startTime, endTime: after.endTime, location: after.location }, keptAfter(after, kept)));
+  && changedFacts(told ?? factsOf(before, kept), factsOf({ ...before, startTime: after.startTime, endTime: after.endTime, location: after.location }, keptAfter(after, kept)));
 const OWN_CALENDAR_ONLY = "Members-only events work only on the club’s own calendar.";
 const NOT_FOR_GUESTS = "Guests can’t RSVP to this event here.";
 const TICKETS_SOON = "Tickets for this event open soon.";
@@ -1164,6 +1164,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   const before = uid ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }) : null;
   const stored = before ? toAdminEvent(db, acc.name)(before) : null;
   const keptBefore = uid ? eventPlaces(db).get(uid) : undefined;
+  const draftBefore = uid !== null && draftUids(db).has(uid);
   const change = checked(checkEvent(stored && isObject(input.event) ? laidOver(stored, input.event) : input.event, !uid));
   // How people come and the call's details are kept here, never in Cal (E-9): Cal is sent only the address or "Online".
   const { visibility, rsvp, mode, joinDetails, access, ...fields } = change;
@@ -1174,7 +1175,9 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   const body = { ...fields, hidden: visibility !== "public" };
   // Who a move must tell, read before anything is written: if it can't be read, the change is refused (audit A-06), and
   // it is who is told if the read after the write fails. Eve's Confirm: these are the most the save emails.
-  const toTell = uid && before && moves(before, change, keptBefore) && !draft ? await peopleToTell(db, acc, uid) : nobody;
+  // An event moved while it was a draft told nobody: leaving the draft is measured from what its people were last told.
+  const told = uid ? factsTold(db, uid) : undefined;
+  const toTell = uid && before && moves(before, change, keptBefore, told) && !draft ? await peopleToTell(db, acc, uid) : nobody;
   let counted: Awaited<ReturnType<typeof peopleOn>> | undefined;
   if (agreed && uid && before && stored) {
     // Everyone on it is told (her bell, whatever her email choice); the card counts only those emailed.
@@ -1187,6 +1190,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   // Closing happens here before Cal, opening after it: a failure on the way leaves the event restricted.
   if (uid && members) setMembersOnly(db, uid, true);
   if (uid && draft) setDraft(db, uid, true);
+  if (uid && draft && before && !told && before.status === "SCHEDULED" && !draftBefore) keepFactsTold(db, uid, factsOf(before, keptBefore));
   // So is who it's for, when it shuts guests out; opening it waits for Cal, below.
   if (uid && access && !guestsWelcome(access)) setAccess(db, uid, access);
   // The place is kept before Cal is sent "Online" in place of a call's link, so an answer that never comes (Cal may
@@ -1204,6 +1208,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   tx(db, () => {
     if (!uid || !members) setMembersOnly(db, saved.uid, members);
     if (!uid || !draft) setDraft(db, saved.uid, draft);
+    if (uid && !draft && told) keepFactsTold(db, uid, null);
     if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
     if (access !== undefined) setAccess(db, saved.uid, access);
     if (!uid && place) setPlace(db, saved.uid, place);
@@ -1242,7 +1247,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   };
   let notified = 0;
   // With a confirmed card, the move it was confirmed on decides, so the save emails no one the card left out.
-  const factsBefore = factsOf(before ?? readBack, keptBefore);
+  const factsBefore = told ?? factsOf(before ?? readBack, keptBefore);
   const factsNow = { ...factsOf(readBack, eventPlaces(db).get(saved.uid)), rsvp: current.rsvp };
   const moved = counted ? counted.people.length > 0 : changedFacts(factsBefore, factsNow);
   // A draft is no one's business but the admins': its new time or place, or a call's link, goes to nobody (A-39).
@@ -1256,7 +1261,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
     // A members-only event's page is a 404 to the guests on it.
     const inside = membersOnlyUids(db).has(current.uid) ? insiderEmails(db) : null;
     const reads = (p: Recipient) => ({ noPage: !!inside && !inside.has(p.email.trim().toLowerCase()), stands: stands.get(p.email.trim().toLowerCase()) });
-    const forWaiting = <T extends { joinDetails: string | null }>(facts: T): T => ({ ...facts, joinDetails: null });
+    const forWaiting = <T extends EventFacts>(facts: T): T => ({ ...facts, joinDetails: null });
     notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p, reads(p)) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p, reads(p)))), moveTopic(current.uid), eventPage(acc, current.uid));
   }
   // A guest's link lasts until the event ends, wherever it moved to.
@@ -1400,7 +1405,7 @@ export async function changePreview({ db, actor }: Ctx, input: unknown): Promise
   const before = toAdminEvent(db, acc.name)(raw);
   const after = checked(checkEvent(laidOver(before, (await knownCategory(input)).event as Record<string, unknown>)));
   if (after.visibility === "members" && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
-  const emailed = moves(raw, after, eventPlaces(db).get(uid)) && after.visibility !== "draft" ? toldOfChange(db, (await peopleOn(db, acc, uid)).people).length : 0;
+  const emailed = moves(raw, after, eventPlaces(db).get(uid), factsTold(db, uid)) && after.visibility !== "draft" ? toldOfChange(db, (await peopleOn(db, acc, uid)).people).length : 0;
   return { before, after, current: eventVersion(db, uid) === input.version, emailed };
 }
 
@@ -1990,7 +1995,8 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     if (status === "NOT_GOING") withdrawn(db, uid, link.email);
     await alertOpenSpot(db, acc, uid);
     const { emailed } = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });
-    return { status, emailed };
+    // Whoever holds the link reads how to join while she is coming, so her calendar entry keeps it after a change too.
+    return { status, emailed, joinDetails: status === "NOT_GOING" ? null : eventPlace(event, eventPlaces(db).get(uid)).joinDetails };
   });
 }
 

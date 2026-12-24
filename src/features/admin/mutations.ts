@@ -308,6 +308,7 @@ export const useSetStanding = () => useMutation(standingMutation(useQueryClient(
 /** A payment action on her Details (B7b, SYE-75): the same lists as a standing change refresh after it. */
 export const paymentActionMutation = (qc: QueryClient) => ({
   mutationFn: (action: PaymentAction) => paymentActionFn({ data: action }),
-  onSuccess: () => invalidate(qc, [["admin", "standings"], ["admin", "members"], ["admin", "actions"]]),
+  // Refused too: another admin's refund or cancel may be why, and then her panel shows what stands now.
+  onSettled: () => invalidate(qc, [["admin", "standings"], ["admin", "members"], ["admin", "actions"]]),
 });
 export const usePaymentAction = () => useMutation(paymentActionMutation(useQueryClient()));

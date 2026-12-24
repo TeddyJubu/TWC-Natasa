@@ -790,6 +790,33 @@ describe("/admin", () => {
       expect(fake.calls[0]).toEqual(["paymentActionFn", { action: "end-trial", id: "u1" }]);
     });
 
+    it("declining or removing a paying member says what happens to her payment", async () => {
+      const paid = Date.parse("2027-02-01T12:00:00Z");
+      const base = {
+        tierSource: "payment", tier: "member", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, trial: null,
+        registeredBy2026: { account: null, application: null }, payments: true,
+        subscription: { plan: "member_yearly", status: "active", periodEnd: null, cancelAt: null, paidAt: paid, paidCents: 25000, refundableUntil: paid + 14 * 86_400_000, refundPending: false, cancelPending: false },
+      };
+      const members = () => within(card("All members"));
+      const decline = async () => {
+        fireEvent.click(members().getByRole("button", { name: "Decline Rosa Diaz" }));
+        return (await members().findByRole("alertdialog", { name: "Decline Rosa Diaz?" })).textContent;
+      };
+      renderAdmin({ standings: { u1: base } });
+      expect(await decline()).toMatch(/She has a paid membership\. Declining her ends it now, with no refund\. To give her payment back, choose Keep as is and use Refund/);
+      cleanup();
+      renderAdmin({ standings: { u1: base } });
+      confirm.mockReturnValueOnce(false);
+      const row = members().getByRole("rowheader", { name: "Rosa Diaz" }).closest("tbody")!;
+      fireEvent.click(within(row).getByRole("button", { name: "Remove member" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Her paid membership ends now, with no refund (to give her payment back, use Refund first)."));
+      cleanup();
+      renderAdmin({ standings: { u1: { ...base, subscription: null, ended: { paidAt: paid, cents: 25000, until: paid + 14 * 86_400_000 } } } });
+      expect(members().getByRole("region", { name: "Payments for Rosa Diaz" }).textContent).toContain("Her $250, paid on Feb 1, 2027, wasn’t refunded here.");
+      expect(await decline()).not.toContain("paid membership");
+    });
+
     it("a member's neighborhood picker follows a refetch, so Save can't put an old copy back", async () => {
       const hoods = [{ slug: "astoria", name: "Astoria", color: "#ff9a1f", logoUrl: null, active: true }, { slug: "sunnyside", name: "Sunnyside", color: "#9b64ff", logoUrl: null, active: true }];
       const { queryClient } = renderAdmin({}, [[["neighborhoods"], hoods]]);

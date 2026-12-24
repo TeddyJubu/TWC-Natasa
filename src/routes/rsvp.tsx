@@ -77,7 +77,7 @@ function GuestRsvpPage() {
     try {
       const saved = await changeGuestRsvp(token, status);
       if (state.view.rsvp) keepChangedRsvp(state.view.event.uid, state.view.rsvp.email, saved.status);
-      setState({ at: "changed", view: state.view, status: saved.status, emailed: !!saved.emailed });
+      setState({ at: "changed", view: { ...state.view, joinDetails: saved.joinDetails ?? null }, status: saved.status, emailed: !!saved.emailed });
     } catch (error) {
       setProblem(error instanceof Refusal ? error.message : "Something went wrong. Please try again.");
     } finally {
@@ -123,7 +123,7 @@ function GuestRsvpPage() {
             <p>{state.emailed ? "We’ve emailed you a confirmation with a new link; this one is used." : "Your answer is saved. This link is used."}</p>
           </div>
         )}
-        {view && coming && <AddToCalendar entry={calendarEntry(view.event, view.joinDetails ?? undefined)} />}
+        {view && coming && <AddToCalendar entry={{ ...calendarEntry(view.event, view.joinDetails ?? undefined), ...(view.membersOnly && { url: undefined }) }} />}
         {view && !view.membersOnly && (
           <TextLink look="quiet" to="/events/$slug" reloadDocument={previewOn()} params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-hit w-fit">
             See the event

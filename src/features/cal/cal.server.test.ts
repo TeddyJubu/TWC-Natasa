@@ -943,7 +943,7 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     const token = await answered();
     calls = [];
     const changed = await manage({ token, status: "NOT_GOING" });
-    expect(changed).toEqual({ status: 200, body: { status: "NOT_GOING", emailed: true } });
+    expect(changed).toEqual({ status: 200, body: { status: "NOT_GOING", emailed: true, joinDetails: null } });
     expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ name: "Vi", email: "vi@x.test", status: "NOT_GOING", plusOnes: 0, note: "Gluten free" }]);
     // Used: the old link opens nothing; the new mail replaces the unsent one and carries no call.
     expect((await manage({ token })).status).toBe(404);
@@ -954,7 +954,7 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     owner = [{ email: "vi@x.test", name: "Vi", status: "NOT_GOING", plusOnes: 0, note: null }];
     const fresh = tokenIn(mails()[0].body);
     expect(fresh).not.toBe(token);
-    expect((await manage({ token: fresh, status: "MAYBE" })).body).toEqual({ status: "MAYBE", emailed: true });
+    expect((await manage({ token: fresh, status: "MAYBE" })).body).toEqual({ status: "MAYBE", emailed: true, joinDetails: ZOOM }); // for her calendar entry
     expect(mails()[0].body).toContain(`Join: ${ZOOM}`);
   });
 
@@ -1050,7 +1050,7 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     answer = (c) => (c.method === "POST" && c.url.pathname.endsWith("/rsvps") ? new Response("down", { status: 502 }) : fake(c));
     expect((await manage({ token, status: "NOT_GOING" })).status).toBeGreaterThanOrEqual(500);
     answer = fake;
-    expect((await manage({ token, status: "NOT_GOING" })).body).toEqual({ status: "NOT_GOING", emailed: true });
+    expect((await manage({ token, status: "NOT_GOING" })).body).toEqual({ status: "NOT_GOING", emailed: true, joinDetails: null });
   });
 
   it("a draft's guest is emailed nothing and its link opens nothing; a members-only event's link opens for her", async () => {

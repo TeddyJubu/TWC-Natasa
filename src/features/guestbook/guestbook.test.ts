@@ -1,6 +1,6 @@
 // The Guestbook's own rules beyond the access checks in src/server/policy.test.ts: the per-writer limit, the plain-text
 // rules, what a reader is shown, and the order.
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { conOf } from "@/features/directory/people";
@@ -95,6 +95,24 @@ describe("guestbook", () => {
     decideGuestbookNote(as(o), { id: ownGuestbook(as(o)).pending.find((n) => n.body === "From Ada")!.id, decision: "approve" });
     db.prepare("update profiles set status = 'declined' where id in (?, ?)").run(a, b);
     expect(ownGuestbook(as(o))).toMatchObject({ open: true, pending: [], approved: [], declined: [] });
+  });
+
+  it("takes no note of invisible characters, and never sends the news of an approved note that is gone or declined again", () => {
+    const [o, w] = [member(1, "Olive"), member(2, "Wren")];
+    expect(() => writeGuestbookNote(as(w), { slug: slug(o), body: "\u200b" })).toThrow(/write a note first/);
+    vi.stubEnv("NOTIFY_NEW", "on");
+    const waiting = () => (db.prepare("select count(*) as n from notification_digest where topic like '%:approved'").get() as { n: number }).n;
+    writeGuestbookNote(as(w), { slug: slug(o), body: "Hello" });
+    const id = ownGuestbook(as(o)).pending[0]!.id;
+    decideGuestbookNote(as(o), { id, decision: "approve" });
+    expect(waiting()).toBe(1);
+    decideGuestbookNote(as(o), { id, decision: "decline" });
+    expect(waiting()).toBe(0);
+    decideGuestbookNote(as(o), { id, decision: "approve" });
+    expect(waiting()).toBe(1);
+    deleteOwnGuestbookNote(as(w), { id });
+    expect(waiting()).toBe(0);
+    vi.unstubAllEnvs();
   });
 
   it("closes a Guestbook whose owner moves to the guest tier: she reads no notes and decides none", () => {

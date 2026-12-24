@@ -228,6 +228,17 @@ describe("the admins' answer", () => {
     expect(() => decide({ id: request, was: undefined, status: "confirmed" })).toThrow(/Invalid was/);
   });
 
+  it("refuses a new day set on a page that shows an older one", () => {
+    ask(ANA, { date: "2027-03-11" });
+    const id = requestOf(ANA);
+    decide({ id, status: "confirmed" });
+    const shown = { wasDate: "2027-03-11", wasTime: "" };
+    decide({ id, status: "confirmed", date: "2027-03-18", time: "19:00", ...shown });
+    expect(() => decide({ id, status: "confirmed", date: "2027-03-11", time: "18:00", ...shown })).toThrow(/day of this Zoom was changed since you opened it/);
+    expect(month(BEA).hosts[0]).toMatchObject({ date: "2027-03-18", time: "19:00" });
+    expect(audit().map((a) => a.kind)).toEqual(["zoom.confirmed", "zoom.rescheduled"]);
+  });
+
   it("can confirm more than one host in a month", () => {
     ask(ANA);
     ask(BEA, { topic: "Hiring", date: "2027-03-02" });

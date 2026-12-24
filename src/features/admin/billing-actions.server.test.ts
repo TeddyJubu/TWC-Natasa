@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startFakeStripe, stripeSignature, type FakeStripe } from "../../../e2e/fake-stripe";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
-import { reviewApplication } from "@/features/admin/admin.server";
+import { reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
 import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { runBillingJobs } from "@/features/billing/jobs.server";
@@ -303,6 +303,20 @@ describe("which payment a refund gives back (MEM-1, MEM-2)", () => {
     act({ action: "refund", confirm: true, attended: false });
     await settle();
     expect(stripeOf("refund")).toEqual([expect.objectContaining({ amount: paid.paidCents, payment_intent: first.payment_intent, status: "succeeded" })]);
+  });
+});
+
+describe("declining a paying member", () => {
+  it("ends her subscription with no refund, and says the payment can still be given back in Stripe while its 14 days last", async () => {
+    await paying("year");
+    const paid = standing().subscription!;
+    expect(standing().ended).toBeUndefined();
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "declined", was: "approved" });
+    await settle();
+    expect(stripeOf("refund")).toEqual([]);
+    expect(standing()).toMatchObject({ subscription: null, ended: { cents: paid.paidCents, paidAt: paid.paidAt, until: paid.refundableUntil } });
+    vi.setSystemTime(paid.refundableUntil! + 1);
+    expect(standing().ended).toBeUndefined();
   });
 });
 

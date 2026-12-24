@@ -31,6 +31,11 @@ export type BillingStanding = {
   payments: boolean;
   /** Her live subscription as last synced from Stripe, or null. */
   subscription: SubscriptionView | null;
+  /**
+   * With no live subscription, a yearly payment still inside REFUND_DAYS that no refund here gave back (she was declined,
+   * or cancelled for the Code of Conduct): Refund needs a live subscription, so giving it back is done in Stripe.
+   */
+  ended?: { paidAt: number; cents: number; until: number };
   /** Her Business trial month: when it ends and what she goes back to ('payment' or the tier an admin had set). */
   trial: { until: string; returnTo: string } | null;
   /** Her live (else newest) subscription's plan, status and the price it was made at, as stored from Stripe (SYE-77). */
@@ -95,20 +100,34 @@ export function refundableUntil(r: Pick<Row, "sub_plan" | "sub_paid_at" | "sub_p
   return until > now ? until : null;
 }
 
-export const standing = (db: Ctx["db"], r: Row, now = Date.now()): BillingStanding => ({
-  tierSource: r.tier_source, cohort: r.founding_cohort, nonprofitVerifiedAt: r.nonprofit_verified_at,
-  confirmed: r.verified === 1, syncPending: r.sync_pending === 1,
-  registeredBy2026: { account: r.account_at, application: r.applied_at },
-  tier: r.tier,
-  payments: paymentsEnabled(),
-  subscription: isPlanKey(r.sub_plan) && r.sub_status ? {
-    plan: r.sub_plan, status: r.sub_status, periodEnd: r.sub_period_end, cancelAt: r.sub_cancel_at,
-    paidAt: r.sub_paid_at, paidCents: r.sub_paid_cents, refundableUntil: refundableUntil(r, now),
-    refundPending: r.refund_pending === 1, cancelPending: r.cancel_pending === 1, ...(r.upgraded ? { upgradedSince: true as const } : {}), ...(r.refund_failed ? r.refund_failed.startsWith("cancel-") ? { refundMade: true as const } : { refundFailed: true as const } : {}),
-  } : null,
-  price: subscriptionPrice(db, r.id),
-  trial: r.business_trial_until && r.business_trial_return ? { until: r.business_trial_until, returnTo: r.business_trial_return } : null,
-});
+function endedPayment(db: Ctx["db"], r: Row, now: number): BillingStanding["ended"] {
+  if (r.sub_plan) return undefined;
+  const last = db.prepare(`select plan, latest_paid_at as paidAt, latest_paid_cents as cents from subscriptions s
+    where user_id = ? and latest_paid_at > ? and latest_paid_cents > 0 and not exists (select 1 from billing_jobs j
+      where j.kind = 'refund' and j.status <> 'failed' and json_extract(j.payload, '$.invoice') = s.latest_invoice_id)
+    order by latest_paid_at desc limit 1`).get(r.id, now - REFUND_DAYS * DAY_MS) as { plan: string; paidAt: number; cents: number } | undefined;
+  if (!last || !isPlanKey(last.plan) || PLANS[last.plan].period !== "year") return undefined;
+  return { paidAt: last.paidAt, cents: last.cents, until: last.paidAt + REFUND_DAYS * DAY_MS };
+}
+
+export const standing = (db: Ctx["db"], r: Row, now = Date.now()): BillingStanding => {
+  const ended = endedPayment(db, r, now);
+  return {
+    tierSource: r.tier_source, cohort: r.founding_cohort, nonprofitVerifiedAt: r.nonprofit_verified_at,
+    confirmed: r.verified === 1, syncPending: r.sync_pending === 1,
+    registeredBy2026: { account: r.account_at, application: r.applied_at },
+    tier: r.tier,
+    payments: paymentsEnabled(),
+    subscription: isPlanKey(r.sub_plan) && r.sub_status ? {
+      plan: r.sub_plan, status: r.sub_status, periodEnd: r.sub_period_end, cancelAt: r.sub_cancel_at,
+      paidAt: r.sub_paid_at, paidCents: r.sub_paid_cents, refundableUntil: refundableUntil(r, now),
+      refundPending: r.refund_pending === 1, cancelPending: r.cancel_pending === 1, ...(r.upgraded ? { upgradedSince: true as const } : {}), ...(r.refund_failed ? r.refund_failed.startsWith("cancel-") ? { refundMade: true as const } : { refundFailed: true as const } : {}),
+    } : null,
+    ...(ended && { ended }),
+    price: subscriptionPrice(db, r.id),
+    trial: r.business_trial_until && r.business_trial_return ? { until: r.business_trial_until, returnTo: r.business_trial_return } : null,
+  };
+};
 
 /** Every member's standing, by id, for the People card. */
 export function adminStandings({ db, actor }: Ctx): Record<string, BillingStanding> {

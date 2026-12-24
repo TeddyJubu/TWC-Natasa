@@ -147,6 +147,21 @@ describe("moving an event", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("tells everyone what moved while the event was a draft once it is published again, and once only", async () => {
+    const save = async (version: number, event: object) => { const r = await saveAdminEvent(ctx(), { uid: "e1", version, event }); await settled(); return r.notified; };
+    expect(await save(0, { visibility: "draft" })).toBe(0);
+    expect(await save(1, { startTime: future(3), endTime: future(3.1), location: "The garden" })).toBe(0);
+    expect((await changePreview(ctx(), { uid: "e1", version: 2, event: { visibility: "public" } })).emailed).toBe(3);
+    expect(await save(2, { visibility: "public" })).toBe(3);
+    expect(send.mock.calls[0][0].text).toContain("Where: The garden");
+    expect(await save(3, { description: "Bring a dish" })).toBe(0);
+  });
+
+  it("tells nobody when a draft comes back as it was", async () => {
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { visibility: "draft" } });
+    expect((await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { visibility: "public" } })).notified).toBe(0);
+  });
+
   it("Eve's card for a draft's move counts nobody, as the save emails nobody (A-39)", async () => {
     const move = { startTime: future(3), endTime: future(3.1) };
     expect((await changePreview(ctx(), { uid: "e1", version: 0, event: { ...move, visibility: "draft" } })).emailed).toBe(0);

@@ -7,7 +7,7 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, isMember, requireAdmin, requireSession, type SignedIn } from "@/server/guard";
 import { HttpError, rateLimit } from "@/server/request";
-import { bad, isObject } from "@/server/validate";
+import { bad, blank, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { retireEmails } from "@/server/outbox";
 import { may, readsDirectory } from "@/server/entitlements";
@@ -17,7 +17,7 @@ import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookView, type OwnGuestbook, type WrittenNote } from "./types";
-import { guestbookTopic, tellGuestbookApproved, tellGuestbookWaiting } from "@/features/notifications/tell.server";
+import { approvedTopic, guestbookTopic, tellGuestbookApproved, tellGuestbookWaiting } from "@/features/notifications/tell.server";
 
 type Owner = { id: string; neighborhood: string | null; tier: Tier; guestbook_visibility: Visibility };
 type NoteRow = { id: number; body: string; created_at: string; status: string; writer_id: string; full_name: string | null; catalogue_number: number | null; listed: number };
@@ -118,7 +118,7 @@ function noteText(v: unknown): string {
   const pasted = typeof v === "string" ? v.replace(/\t/g, " ") : v;
   if (typeof pasted !== "string" || CONTROL.test(pasted)) throw bad("note");
   const t = pasted.replace(/\r\n?|[\u2028\u2029]/g, "\n").trim();
-  if (!t) throw new AccessError("Please write a note first.", 400);
+  if (blank(t)) throw new AccessError("Please write a note first.", 400);
   if ((t.match(/\n/g) ?? []).length > 3) throw new AccessError("Please keep your note to a few lines.", 400);
   if ([...t].length > NOTE_MAX) throw new AccessError(`Please keep your note to ${NOTE_MAX} characters.`, 400);
   return t;
@@ -146,6 +146,12 @@ export function writeGuestbookNote({ db, actor }: Ctx, input: unknown): Guestboo
   return guestbook({ db, actor }, input.slug)!;
 }
 
+/** A note is gone: the mail that it waits for her yes, and the one that it was approved, are never sent. */
+const retireNoteMails = (db: DB, owner: string, writer: string) => {
+  retireEmails(db, guestbookTopic(owner, writer));
+  retireEmails(db, approvedTopic(owner, writer));
+};
+
 const noteId = (input: unknown): number => {
   const id = isObject(input) ? input.id : undefined;
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) throw bad("note");
@@ -159,7 +165,7 @@ export function deleteOwnGuestbookNote({ db, actor }: Ctx, input: unknown): { ok
   return tx(db, () => {
     const note = db.prepare("delete from guestbook_notes where id = ? and writer_id = ? returning owner_id").get(id, me.id) as { owner_id: string } | undefined;
     if (!note) throw new AccessError("We couldn’t find that note.", 404);
-    retireEmails(db, guestbookTopic(note.owner_id, me.id)); // nothing waits for her yes any more
+    retireNoteMails(db, note.owner_id, me.id);
     return { ok: true as const };
   });
 }
@@ -173,10 +179,12 @@ export function decideGuestbookNote({ db, actor }: Ctx, input: unknown): OwnGues
   if (decision !== "approve" && decision !== "decline") throw bad("decision");
   const status = (decision as GuestbookDecision) === "approve" ? "approved" : "declined";
   tx(db, () => {
-    const was = db.prepare("select status from guestbook_notes where id = ? and owner_id = ?").get(id, me.id) as { status: string } | undefined;
+    const was = db.prepare("select status, writer_id from guestbook_notes where id = ? and owner_id = ?").get(id, me.id) as { status: string; writer_id: string } | undefined;
     const done = db.prepare("update guestbook_notes set status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ? and owner_id = ?").run(status, id, me.id);
     if (!done.changes) throw new AccessError("We couldn’t find that note.", 404);
     if (status === "approved" && was?.status !== "approved") tellGuestbookApproved(db, id);
+    // Taken off her page again before its news was sent: nothing says it shows.
+    if (status === "declined" && was) retireEmails(db, approvedTopic(me.id, was.writer_id));
   });
   return ownGuestbook({ db, actor });
 }
@@ -217,7 +225,7 @@ export function adminRemoveGuestbookNote({ db, actor }: Ctx, input: unknown): { 
     const row = db.prepare("select owner_id, writer_id, status from guestbook_notes where id = ?").get(id) as { owner_id: string; writer_id: string; status: string } | undefined;
     if (!row) throw new AccessError("We couldn’t find that note.", 404);
     db.prepare("delete from guestbook_notes where id = ?").run(id);
-    retireEmails(db, guestbookTopic(row.owner_id, row.writer_id));
+    retireNoteMails(db, row.owner_id, row.writer_id);
     logAudit(db, { actor: admin.id, kind: "guestbook.remove", subject: { type: "guestbook_note", id: String(id) }, detail: { owner: row.owner_id, writer: row.writer_id, status: row.status } });
     return { ok: true as const };
   });

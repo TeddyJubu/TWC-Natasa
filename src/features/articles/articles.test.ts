@@ -46,6 +46,7 @@ describe("writing", () => {
   it("only approved members and admins write; a new article is a draft only she reads", () => {
     expect(() => write(PIA)).toThrow(/members only/i);
     expect(() => saveArticle(as(null), { title: "x", body: "y" })).toThrow(/sign in/i);
+    for (const [title, body] of [["\u200b", "y"], ["x", "\u200b\u2060"]]) expect(() => saveArticle(as(BEA), { title, body })).toThrow(/Please (add a title|write your article)/);
     const a = write(BEA);
     expect(a.status).toBe("draft");
     expect(readArticle(as(BEA), a.slug)).toMatchObject({ article: { title: "On bread", mine: true } });

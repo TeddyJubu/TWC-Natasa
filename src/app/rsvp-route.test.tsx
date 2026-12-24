@@ -78,6 +78,18 @@ describe("/rsvp", () => {
     expect(screen.queryByText("Where to join")).toBeNull();
   });
 
+  it("her calendar entry has the call after a change too, and no page she can't open for a members-only event", async () => {
+    const google = () => decodeURIComponent(screen.getByRole("link", { name: /^Google Calendar/ }).getAttribute("href")!.replaceAll("+", " "));
+    answer(200, view({ membersOnly: true, rsvp: { name: "Vi", email: "vi@x.test", status: "NOT_GOING", plusOnes: 0 }, joinDetails: null }));
+    answer(200, { status: "GOING", emailed: true, joinDetails: ZOOM });
+    renderWithQueries(<Page />);
+    fireEvent.click(await screen.findByRole("radio", { name: /^Going/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    await screen.findByText(/this one is used/);
+    expect(google()).toContain(ZOOM);
+    expect(google()).not.toContain("/events/money-talk");
+  });
+
   it("a change follows on this device's copy of her answer, and only if it is hers", async () => {
     window.localStorage.setItem("twc-rsvp-last:evt1", JSON.stringify({ email: "vi@x.test", name: "Vi", status: "GOING", plusOnes: 2 }));
     answer(200, view());

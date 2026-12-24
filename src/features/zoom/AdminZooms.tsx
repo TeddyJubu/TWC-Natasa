@@ -87,7 +87,7 @@ export function ZoomAnswer({ z, decide }: { z: AdminZoomHost; decide: Pick<Retur
       : confirmed ? `Change the day of ${z.name}’s ${month} Zoom? It will be ${when ?? "open again"}, and we email her.`
       : `Confirm ${z.name} to host in ${month}? ${when ? `The day is ${when}.` : "No day is set yet."} Members see her name and topic, and we email her.`;
     const label = status === "declined" ? (confirmed ? "Take back" : "Decline") : confirmed ? "Change the day" : "Confirm";
-    if (await askConfirm(question, label, status === "declined")) decide.mutate({ id: z.id, was: z.status, status, ...(status === "confirmed" && { date, time }) }, { onSuccess: () => setDay(null) });
+    if (await askConfirm(question, label, status === "declined")) decide.mutate({ id: z.id, was: z.status, status, ...(status === "confirmed" && { date, time, ...(confirmed && { wasDate: held.date, wasTime: held.time }) }) }, { onSuccess: () => setDay(null) });
   };
   return (
     <>
