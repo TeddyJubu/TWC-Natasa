@@ -20,6 +20,14 @@ textarea.twc-input--soft.twc-input:not(.air-grow) { min-height: 104px; }
 @media (max-width: 640px) { :is(input, textarea).twc-input.twc-input--soft { min-height: var(--ui-control-h); font-size: 16px; } }
 @media (max-width: 640px) { .twc-input { font-size: 16px; } .twc-input--sm { min-height: var(--ui-control-h); } } /* iOS Safari zooms into a focused field under 16px */
 
+/* Stepper: the number between its two buttons, without the browser's own arrows. */
+.ui-stepper { display: inline-flex; align-items: center; gap: 4px; }
+.ui-stepper > input { box-sizing: border-box; width: 48px; min-height: var(--ui-control-h); padding: 0; border: 0; border-radius: var(--ui-radius-control); background: transparent; color: var(--color-sb-ink); font: 600 17px/1.4 var(--font-sans); font-variant-numeric: tabular-nums; text-align: center; appearance: textfield; }
+.ui-stepper > input::-webkit-inner-spin-button, .ui-stepper > input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.ui-stepper > input[aria-invalid="true"] { color: var(--color-sb-danger); box-shadow: inset 0 0 0 var(--ui-border) var(--color-sb-danger); }
+.ui-stepper > input:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.ui-stepper > input:disabled { opacity: var(--ui-disabled); }
+
 /* The ring lands on the field: it starts on its edge and steps 2px out. */
 .twc-input:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
 @media (hover: hover) { .twc-input:hover:not(:disabled, :focus-visible, [readonly], [data-locked]) { background: color-mix(in srgb, var(--color-sb-ink) 3%, var(--color-sb-paper)); } }

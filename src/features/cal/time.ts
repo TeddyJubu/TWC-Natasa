@@ -89,6 +89,14 @@ export function formatRange(start: string, end: string, timeZone: string, locale
   return zone === endZone ? `${from} – ${to} ${zone}` : `${from} ${zone} – ${to} ${endZone}`;
 }
 
+/** The same in two parts, for the event page's cover: "Monday, January 25, 2027", then "6:00 PM – 7:30 PM EST". */
+export function longRange(start: string, end: string, timeZone: string, locale?: string): { day: string; hours: string } {
+  const ms = instant(start);
+  if (ms === null) return { day: "", hours: "" };
+  const day = formatter(locale, { timeZone, weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(ms);
+  return { day, hours: formatRange(start, end, timeZone, locale).split(" · ").slice(1).join(" · ") };
+}
+
 /** 0 = Sunday … 6 = Saturday: the first day of the week in this locale (Sunday where the browser can't say). */
 export function firstWeekday(locale?: string): number {
   try {

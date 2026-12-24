@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { renderWithQueries } from "@/test/dom";
 import { gatheringsLd } from "@/features/events/structured-data";
 import { EventEditorForm } from "./admin-ui";
-import { CoverImage, EventHero } from "./events-ui";
+import { CoverImage, EventCover } from "./events-ui";
 import type { AdminCalEvent } from "./types";
 
 const { save } = vi.hoisted(() => ({ save: vi.fn() }));
@@ -32,7 +32,7 @@ describe("CoverImage", () => {
   });
 
   it("shows a whole poster on the event page, never a cropped one", () => {
-    const { container } = renderWithQueries(<EventHero event={event} />);
+    const { container } = render(<EventCover event={event} />);
     expect(image(container)?.className).toContain("object-contain");
     expect(image(container)?.className).not.toContain("object-cover");
   });

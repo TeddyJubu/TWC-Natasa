@@ -5,8 +5,9 @@ import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
 import { NotFound } from "@/app/layout/StatusPages";
 import { NOT_FOUND_TITLE, absoluteHttps, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
 import {
-  AttendanceSummary, AttendeeList, EventDescription, EventHero, EventsSkeleton, HostCard, ShareButton,
+  AttendeeList, EventCover, EventFacts, EventHero, EventsSkeleton, EventStoryBlocks,
 } from "@/features/cal/events-ui";
+import { eventStory } from "@/features/cal/event-story";
 import { businessParam, isEnded, isFull, placeText, publicLocation, spotsLeft } from "@/features/cal/event-state";
 import { calEventQuery, isEventNotFound, memberEventRsvpQuery } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
@@ -110,6 +111,7 @@ function GatheringPage() {
   const event = latest && !member
     ? { ...latest, joinDetails: undefined, location: latest.mode === undefined ? publicLocation(latest.location) : latest.location }
     : latest;
+  const story = eventStory(event?.description);
   // The server has the last word, whatever an old copy of this page was loaded with.
   if (isEventNotFound(query.error)) return <NotFound />;
   return (
@@ -126,24 +128,23 @@ function GatheringPage() {
         ) : (
           <>
             <EventHero event={event} membersOnly={first?.membersOnly}><EarlyRsvp event={event} business={business} visitor={!(!who && viewer.isPending) && !(member && !business)} insider={member && !business} /></EventHero>
-            <div className="twc-sec grid grid-cols-1 gap-10 max-sm:gap-8 max-sm:py-10 lg:grid-cols-[minmax(0,1fr)_420px]">
-              <div className="flex min-w-0 flex-col gap-6">
-                <EventDescription text={event.description} />
-                <HostCard host={event.host} />
-                {/* Below lg the count and Share are one line over the names, so the RSVP panel comes sooner; from lg Share closes the column. */}
-                <div className="flex items-center justify-between gap-4 lg:contents">
-                  {!event.rsvp && event.status !== "CANCELLED" && <AttendanceSummary event={event} />}
-                  <div className="lg:order-last"><ShareButton title={event.title} path={`/events/${encodeURIComponent(event.slug)}`} /></div>
+            <div className="twc-evgrid">
+              <EventCover event={event} caption={story.caption} />
+              {(story.lead || story.body.length > 0) && (
+                <div className="twc-evstory">
+                  {story.lead && <p className="twc-evstory__lead">{story.lead}</p>}
+                  <EventStoryBlocks blocks={story.body} />
                 </div>
-                <AttendeeList names={event.attendees} />
-              </div>
+              )}
+              <div className="twc-evgrid__facts"><EventFacts event={event} /><AttendeeList names={event.attendees} /></div>
               {/* Bring a guest (SYE-70) sits under the answer it goes with and sticks with it, so the panel never slides over it;
                   it draws nothing unless the server offers it, so a visitor never asks. */}
-              <div className="flex min-w-0 flex-col gap-6 self-start lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
+              <div className="twc-evgrid__rsvp flex min-w-0 flex-col gap-6 self-start lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
                 <RsvpPanel event={event} business={business} member={member} checking={!who && viewer.isPending} signedIn={who?.signedIn} ticket={ticket} />
                 {who?.signedIn && <BringAGuest eventUid={event.uid} />}
               </div>
             </div>
+            {story.more.length > 0 && <div className="twc-evmore"><EventStoryBlocks blocks={story.more} /></div>}
           </>
         )}
       </main>

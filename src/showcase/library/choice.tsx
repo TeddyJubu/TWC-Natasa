@@ -40,6 +40,10 @@ const entry: Entry = {
         <State name="error" className="max-w-md"><Choices name="areas" legend="Where do you live?" options={["North Brooklyn", "Queens", "Uptown"]} error="Choose at least one option." announce={false} /></State>
         <State name="a filter"><Filters /></State>
       </Stage>
+      <Stage title="Choices as a switch">
+        <State name='look="switch"' className="w-96 max-w-full"><Choices look="switch" type="radio" name="switch" legend="Your answer" className="w-full" options={["Going", "Maybe", "Can’t go"]} defaultValue="Going" /></State>
+        <State name="one closed" className="w-96 max-w-full"><Choices look="switch" type="radio" name="switch-closed" legend="Your answer" className="w-full" options={[{ value: "Going", label: "Going", disabled: true }, "Maybe", "Can’t go"]} defaultValue="Maybe" /></State>
+      </Stage>
       <Stage title="Choices as rows" on="app">
         <State name='look="rows"' className="w-96 max-w-full"><Choices look="rows" type="radio" name="rsvp" legend="Are you coming?" className="w-full" defaultValue="yes" options={[{ value: "yes", label: "I’ll be there", description: "We’ll keep you a seat." }, { value: "maybe", label: "Maybe" }, { value: "no", label: "I can’t make it" }]} /></State>
       </Stage>
