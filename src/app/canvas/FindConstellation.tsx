@@ -57,7 +57,7 @@ function Words({ answer }: { answer: ZipAnswer }) {
       {answer.kind === "in"
         ? <p><b>{answer.zip}</b> is in <strong>{c.name}</strong>.</p>
         : <p>Part of <b>{answer.zip}</b> is in <strong>{c.name}</strong>. If you live in one of its neighborhoods, it’s your constellation.</p>}
-      <p className="twc-meta">{c.hoods}&nbsp;· <span className="whitespace-nowrap">{c.status}</span></p>
+      <p className="twc-meta">{c.also ? `${c.hoods} — ${c.also}` : c.hoods}&nbsp;· <span className="whitespace-nowrap">{c.status}</span></p>
     </>
   );
 }

@@ -44,9 +44,10 @@ export const FOUNDING = [
 /** The club's contact address, as the footer gives it. */
 const CONTACT_EMAIL = "info@thewomenscollective.club";
 
-/** §5: payment rules, as plain facts. The cancel address is the club's own contact address. */
+/** §5: payment rules, as plain facts, with the owner's answer of 2026-12-24 on upgrades. The cancel address is the club's own contact address. */
 export const PAYMENT = [
   "Yearly plans only. Full refund within 14 days if she hasn’t attended an included event.",
+  "Upgrading to Business: the difference she pays isn’t refunded.",
   "Auto-renewal: every plan renews automatically, with a reminder email 14 days before each renewal.",
   `Cancelling: in her account settings, or by email to ${CONTACT_EMAIL}.`,
   "When she leaves: her profile, posts and photos are removed within 30 days.",

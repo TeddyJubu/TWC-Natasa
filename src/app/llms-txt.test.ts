@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { INDEXED } from "./seo";
+import { REFUND_DAYS } from "@/features/billing/plans";
 import { siteText } from "@/server/site-text";
 
 const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
@@ -43,5 +44,9 @@ describe("llms-full.txt's questions", () => {
       expect(full).toContain(`### ${q}\n\n${answer}\n`);
     }
     expect(full.match(/^### /gm)).toHaveLength(faq.length);
+  });
+
+  it("gives the refund rule with the site's own number of days", () => {
+    expect(faq.find(([, q]) => q === "Can I get a refund?")![2]).toContain(`within ${REFUND_DAYS} days`);
   });
 });

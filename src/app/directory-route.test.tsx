@@ -382,7 +382,7 @@ describe("/directory", () => {
     const more = () => screen.queryByRole("heading", { level: 2, name: "More members joining" });
     expect(more()).toBeNull();
     fireEvent.click(viewAll()!);
-    expect(sheet().lastElementChild!.textContent).toBe("+More members joiningProfiles on the wayNew members are added as they finish their headshots and profiles.");
+    expect(sheet().lastElementChild!.textContent).toBe("+More members joiningProfiles on the wayNew members are added as they finish their profiles.");
     expect(more()).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "lucia" } });
     expect(within(sheet()).getAllByRole("article")).toHaveLength(1);

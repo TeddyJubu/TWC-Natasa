@@ -28,7 +28,7 @@ describe("constellationOfZip", () => {
   });
 
   it("answers a zip none of the five covers, and one that isn't a zip", () => {
-    expect(constellationOfZip("11373")).toEqual({ kind: "outside", zip: "11373" });
+    expect(constellationOfZip("10451")).toEqual({ kind: "outside", zip: "10451" });
     expect(constellationOfZip("90210")).toEqual({ kind: "outside", zip: "90210" });
     expect(constellationOfZip("not a zip")).toEqual({ kind: "invalid" });
     expect(constellationOfZip("toString")).toEqual({ kind: "invalid" });
@@ -40,10 +40,9 @@ describe("constellationOfZip", () => {
     expect(constellationOfZip("10162")).toEqual({ ...constellationOfZip("10075"), zip: "10162" });
   });
 
-  it("agrees with the main zips the Queens neighborhoods already name (places.ts)", () => {
-    const wq = new Set(["long-island-city", "astoria", "sunnyside", "jackson-heights"]);
-    for (const [slug, p] of Object.entries(PLACES))
-      expect(constellationOfZip(p.zip).kind === "in" && (constellationOfZip(p.zip) as { con: ConId }).con === "wq", slug).toBe(wq.has(slug));
+  it("puts every Queens neighborhood's main zip (places.ts) in Western Queens, Elmhurst, Forest Hills and Rego Park too (owner, 2026-12-24)", () => {
+    for (const [slug, p] of Object.entries(PLACES)) expect(constellationOfZip(p.zip), slug).toMatchObject({ kind: "in", con: "wq" });
+    for (const zip of ["11369", "11370"]) expect(constellationOfZip(zip), zip).toMatchObject({ kind: "in", con: "wq" }); // East Elmhurst
   });
 });
 
