@@ -26,11 +26,11 @@ export const Flag = ({ className, look = "dashed", ...rest }: { look?: "dashed" 
   <span {...rest} className={cn("twc-flag", look === "solid" && "twc-flag--solid", className)} />
 );
 
-/** How many wait or are new; nothing at 0, "99+" past 99. Decorative: say the number in words beside it. */
-export function Count({ value, tone = "ok", size = "md", className }: { value: number; tone?: "ok" | "pending"; size?: "sm" | "md"; className?: string }) {
+/** How many wait or are new; nothing at 0, "99+" past 99. `quiet` is the bare number, for a list where only one count asks for her. Decorative: say the number in words beside it. */
+export function Count({ value, tone = "ok", size = "md", className }: { value: number; tone?: "ok" | "pending" | "quiet"; size?: "sm" | "md"; className?: string }) {
   if (!(value > 0)) return null;
   return (
-    <span aria-hidden className={cn("ui-count", tone === "pending" && "ui-count--pending", size === "sm" && "ui-count--sm", className)}>
+    <span aria-hidden className={cn("ui-count", tone !== "ok" && `ui-count--${tone}`, size === "sm" && "ui-count--sm", className)}>
       <Changing value={value} roll>{value > 99 ? "99+" : value}</Changing>
     </span>
   );

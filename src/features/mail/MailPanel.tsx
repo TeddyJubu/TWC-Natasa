@@ -10,6 +10,7 @@ import {
   Avatar, BackButton, Button, Count, DialogPresence, Drawer, Empty, FormAlert, Icon, IconButton, Menu, MenuChoice, MenuPanel, MenuRadioGroup, MenuTrigger,
   Notice, QueryGate, SearchField, Select, Tab, TabList, TabPanel, Tabs, TextButton, Changing, type IconName,
 } from "@/ui";
+import { useSlide } from "@/ui/slide";
 import { ring } from "@/app/layout/app-classes";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
@@ -99,7 +100,7 @@ export function MailPanel({ message }: { message?: string } = {}) {
     clearDraft: (sent) => setDrafts((all) => (all[key] === sent ? { ...all, [key]: "" } : all)),
   });
   const state: MailState = {
-    view, show, typed, q, order, address, openId, searching: typed.trim() !== q || (!!q && overview.isFetching),
+    view, show, typed, q, order, address, openId, searching: typed.trim() !== q || (!!q && overview.isFetching), waiting: overview.isPlaceholderData,
     pickView: (next) => { setView(next); setOpenId(null); },
     pickAddress: (next) => { setAddress(next); setOpenId(null); },
     setShow, setTyped, search: () => setQ(typed.trim()), setOrder, open: setOpenId,
@@ -145,6 +146,8 @@ type MailState = {
   view: MailView; show: Show; typed: string; q: string; order: MailOrder; address: string; openId: string | null;
   /** A search typed and not yet answered. */
   searching: boolean;
+  /** Another mailbox, tab or order was chosen and the list on show is still the last one's. */
+  waiting: boolean;
   pickView: (view: MailView) => void; pickAddress: (address: string) => void; setShow: (show: Show) => void; setTyped: (typed: string) => void; search: () => void;
   setOrder: (order: MailOrder) => void; open: (id: string | null) => void; compose: () => void;
   forward: (subject: string, messages: Source[]) => void; draftFor: (key: string) => Draft;
@@ -196,12 +199,9 @@ function Disconnect() {
   );
 }
 
-const handle = cn(
-  "relative w-px shrink-0 bg-air-line transition-colors duration-150 motion-reduce:transition-none",
-  "data-[hovering]:bg-ink data-[dragging]:bg-ink focus-visible:bg-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-app-accent",
-);
+const handle = "mail-handle";
 
-const fitted = "h-[calc(100dvh_-_var(--mail-top,8rem)_-_1rem)] min-h-[34rem] border-y border-ink bg-air-paper";
+const fitted = "h-[calc(100dvh_-_var(--mail-top,8rem)_-_1rem)] min-h-[34rem] border border-ink bg-air-paper";
 
 function MailApp({ overview, state }: { overview: MailOverview; state: MailState }) {
   const narrow = useNarrow();
@@ -248,7 +248,7 @@ function BackRow({ label, onBack }: { label: string; onBack: () => void }) {
   const ref = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => { ref.current?.focus(); }, []);
   return (
-    <div className="border-b border-air-rule px-1 py-1 max-lg:px-0">
+    <div className="px-1 pt-1 max-lg:px-0">
       <BackButton ref={ref} onClick={onBack} className="px-3 max-lg:px-0"><span><span className="sr-only">Back to </span>{label}</span></BackButton>
     </div>
   );
@@ -264,22 +264,25 @@ function Nothing({ icon, title, line }: { icon: IconName; title: string; line: s
 }
 
 function MailboxNav({ overview, state, onPicked }: { overview: MailOverview; state: MailState; onPicked?: () => void }) {
+  const boxes = React.useRef<HTMLElement>(null);
+  useSlide(boxes);
   return (
     <div className="flex flex-col">
-      <div className="p-3 group-data-[collapsed]/nav:px-2">
+      <div className="flex items-center border-b border-air-rule p-3 group-data-[collapsed]/nav:px-2 lg:h-14 lg:py-0">
         <Button size="compact" onClick={() => { onPicked?.(); state.compose(); }} title="Compose" className="w-full group-data-[collapsed]/nav:px-0">
           <Icon name="square-pen" className="size-4" /><span className="group-data-[collapsed]/nav:sr-only">Compose</span>
         </Button>
       </div>
-      <p aria-hidden className="air-lbl border-t border-air-rule px-4 pt-3 group-data-[collapsed]/nav:invisible">Mailboxes</p>
-      <nav aria-label="Mailboxes">
-        <ul className="flex flex-col pb-3">
+      <p aria-hidden className="air-lbl px-5 pt-4 pb-2 group-data-[collapsed]/nav:invisible">Mailboxes</p>
+      <nav ref={boxes} aria-label="Mailboxes" className="mail-boxes ui-slides">
+        <ul className="flex flex-col gap-0.5 px-2 pb-3">
           {BOXES.map((b) => (
             <li key={b.view}>
               <BoxButton box={b} count={overview.counts[b.view]} here={state.view === b.view} onPick={() => { state.pickView(b.view); onPicked?.(); }} />
             </li>
           ))}
         </ul>
+        <span aria-hidden className="ui-slide" />
       </nav>
     </div>
   );
@@ -291,16 +294,15 @@ function BoxButton({ box, count, here, onPick }: { box: (typeof BOXES)[number]; 
     // eslint-disable-next-line no-restricted-syntax -- a mailbox in the mail's folder list
     <button type="button" onClick={onPick} aria-current={here ? "true" : undefined} title={box.label}
       className={cn(
-        "relative flex min-h-11 w-full items-center gap-3 pr-3 pl-4 text-left text-sm/[1.3] transition-colors duration-150 motion-reduce:transition-none lg:min-h-9",
-        "before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:bg-ink before:opacity-0 group-data-[collapsed]/nav:justify-center group-data-[collapsed]/nav:px-0",
-        here ? "bg-air-tint font-semibold text-ink before:opacity-100" : "font-medium text-app-muted hover:bg-air-sky hover:text-ink", ring,
+        "mail-box flex min-h-11 w-full items-center gap-3 px-3 text-left text-sm/[1.3] lg:min-h-9 group-data-[collapsed]/nav:justify-center group-data-[collapsed]/nav:px-0",
+        here ? "font-semibold text-ink" : "font-medium text-app-muted", ring,
         "focus-visible:-outline-offset-2",
       )}>
       <Icon name={box.icon} className="size-4" />
       <span className="flex-1 truncate group-data-[collapsed]/nav:sr-only">{box.label}</span>
       {unread > 0 && (
         <span className="group-data-[collapsed]/nav:sr-only">
-          <Count value={unread} size="sm" /><span className="sr-only">, {unread} unread</span>
+          <Count value={unread} size="sm" tone={box.view === "inbox" ? "ok" : "quiet"} /><span className="sr-only">, {unread} unread</span>
         </span>
       )}
     </button>
@@ -333,23 +335,21 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
   const list = <MailList overview={overview} state={state} focusRow={focusRow} />;
   return (
     <Tabs value={state.show} onChange={state.setShow} className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-air-rule px-4 py-3 max-lg:gap-x-1.5 max-lg:px-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-air-rule px-4 py-2 max-lg:gap-x-1.5 max-lg:px-0 lg:h-14 lg:flex-nowrap">
         {lead}
-        <h2 className="min-w-0 flex-1 truncate font-display text-[26px]/[1.1] text-ink">{title}</h2>
+        <h2 className="min-w-0 flex-1 truncate font-display text-[24px]/[1.2] text-ink">{title}</h2>
         <TabList label="Show" size="compact">
           <Tab value="all">All</Tab>
           <Tab value="unread" label={unread > 0 ? `Unread (${unread})` : undefined}>Unread{unread > 0 && <>{" ("}<Changing value={unread} roll>{unread}</Changing>)</>}</Tab>
         </TabList>
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-b border-air-rule px-4 py-3 max-lg:px-0">
-        <form role="search" className="min-w-28 flex-1 max-lg:min-w-36 max-sm:grow-[99]" onSubmit={(e) => { e.preventDefault(); state.search(); }}>
-          <SearchField id="mail-search" aria-label="Search the club’s mail" compact value={state.typed} onValue={state.setTyped} busy={state.searching}
+      <div className="flex flex-wrap items-center gap-2 px-3 pt-3 pb-2 max-lg:px-0">
+        <form role="search" className="min-w-40 flex-1 grow-[99]" onSubmit={(e) => { e.preventDefault(); state.search(); }}>
+          <SearchField id="mail-search" aria-label="Search the club’s mail" soft value={state.typed} onValue={state.setTyped} busy={state.searching}
             maxLength={200} placeholder="Search mail" />
         </form>
-        <div className="ml-auto flex min-w-0 items-center gap-2 max-sm:grow">
-          {overview.club.length > 1 && <AddressPicker club={overview.club} address={state.address} onPick={state.pickAddress} />}
-          <SortMenu order={state.order} onOrder={state.setOrder} />
-        </div>
+        <SortMenu order={state.order} onOrder={state.setOrder} />
+        {overview.club.length > 1 && <AddressPicker club={overview.club} address={state.address} onPick={state.pickAddress} />}
       </div>
       <TabPanel value="all" className="flex min-h-0 flex-1 flex-col">{state.show === "all" && list}</TabPanel>
       <TabPanel value="unread" className="flex min-h-0 flex-1 flex-col">{state.show === "unread" && list}</TabPanel>
@@ -360,9 +360,9 @@ function ListPane({ overview, state, focusRow, lead }: { overview: MailOverview;
 /** Narrows the list to one of the club's addresses (its mail: that address in From, To or Cc), or shows them all. */
 function AddressPicker({ club, address, onPick }: { club: readonly string[]; address: string; onPick: (address: string) => void }) {
   return (
-    <Select compact aria-label="Club address" value={address || ALL_ADDRESSES} onValueChange={(next) => onPick(next === ALL_ADDRESSES ? "" : next)}
+    <Select soft aria-label="Club address" value={address || ALL_ADDRESSES} onValueChange={(next) => onPick(next === ALL_ADDRESSES ? "" : next)}
       icon={(a) => (a === ALL_ADDRESSES ? null : <ClubMark address={a} />)}
-      className="w-auto max-w-48 min-w-0 shrink-0 max-sm:max-w-none max-sm:shrink max-sm:grow">
+      className="w-auto min-w-40 grow">
       <option value={ALL_ADDRESSES}>All addresses</option>
       {club.map((a) => <option key={a} value={a}>{shortAddress(a, club)}</option>)}
     </Select>
@@ -374,7 +374,7 @@ function SortMenu({ order, onOrder }: { order: MailOrder; onOrder: (order: MailO
   const label = ORDERS.find((o) => o.value === order)!.label;
   return (
     <Menu>
-      <MenuTrigger render={<IconButton label={`Sort: ${label}`} title="Sort"><Icon name="arrow-up-down" className="size-4" /></IconButton>} />
+      <MenuTrigger render={<IconButton label={`Sort: ${label}`} title="Sort" look="plain"><Icon name="arrow-up-down" className="size-4" /></IconButton>} />
       <MenuPanel>
         <MenuRadioGroup value={order} onValueChange={(next) => onOrder(next as MailOrder)}>
           {ORDERS.map((o) => <MenuChoice key={o.value} value={o.value}>{o.label}</MenuChoice>)}
@@ -389,6 +389,11 @@ function MailList({ overview, state, focusRow }: { overview: MailOverview; state
   const [focused, setFocused] = React.useState<string | null>(null);
   const star = useChangeMail();
   const rows = overview.messages;
+  // The list is drawn anew, and its rows arrive, once another mailbox, tab, order or address has answered; the minute's
+  // own refresh keeps the rows (and the focus) as they are.
+  const chosen = [state.view, state.show, state.order, state.address].join("|");
+  const [landed, setLanded] = React.useState(chosen);
+  if (!state.waiting && landed !== chosen) setLanded(chosen);
   const has = (id: string | null) => !!id && rows.some((m) => m.id === id);
   const stop = has(focused) ? focused : has(state.openId) ? state.openId : rows[0]?.id;
   React.useEffect(() => {
@@ -410,8 +415,8 @@ function MailList({ overview, state, focusRow }: { overview: MailOverview; state
     buttons[Math.max(0, Math.min(buttons.length - 1, to))]?.focus();
   };
   return (
-    <div className="min-h-0 flex-1 lg:overflow-y-auto">
-      <ul ref={list} aria-label={`Conversations in ${boxLabel(state.view)}`} onKeyDown={move}>
+    <div className="mail-list min-h-0 flex-1 lg:overflow-y-auto" data-waiting={state.waiting || undefined}>
+      <ul key={landed} ref={list} className="flex flex-col gap-0.5 px-2 pt-1 pb-2 max-lg:-mx-2 max-lg:px-0" aria-label={`Conversations in ${boxLabel(state.view)}`} onKeyDown={move}>
         {rows.map((m) => (
           <MailRow key={m.id} message={m} view={state.view} selected={state.openId === m.id} tabbable={stop === m.id}
             onFocus={() => setFocused(m.id)} onOpen={() => state.open(m.id)}
@@ -420,7 +425,7 @@ function MailList({ overview, state, focusRow }: { overview: MailOverview; state
       </ul>
       {star.isError && <FormAlert className="px-4 py-3 max-lg:px-0">{errorWords(star.error)}</FormAlert>}
       {overview.more && (
-        <p className="border-t border-air-rule px-4 py-4 text-[13px] text-app-muted">
+        <p className="px-5 pt-2 pb-5 text-[13px] text-app-muted max-lg:px-0">
           {state.order === "oldest" ? `Showing the oldest ${rows.length}. Search to find newer mail.` : `Showing the newest ${rows.length}. Search to find older mail.`}
         </p>
       )}
@@ -435,13 +440,10 @@ function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar
   const who = toThem ? namesLine(m.to) : person(m.from).name;
   const face = toThem ? person(m.to).name : who;
   return (
-    <li className={cn(
-      "relative border-b border-air-rule before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-ink",
-      selected ? "bg-air-tint before:opacity-100" : "before:opacity-0 hover:bg-air-sky",
-    )}>
+    <li className="mail-row relative" data-here={selected || undefined}>
       {/* eslint-disable-next-line no-restricted-syntax -- a message's row in the mail list, moved through with the arrow keys */}
       <button type="button" data-row={m.id} tabIndex={tabbable ? 0 : -1} aria-current={selected ? "true" : undefined} onFocus={onFocus} onClick={onOpen}
-        className={cn("flex w-full items-start gap-3 py-3 pr-12 pl-4 text-left max-lg:pr-9 max-lg:pl-0", ring, "focus-visible:-outline-offset-2")}>
+        className={cn("flex w-full items-start gap-3 rounded-[inherit] py-3 pr-3 pl-3 text-left max-lg:px-2", ring, "focus-visible:-outline-offset-2")}>
         <Avatar size="md" name={face} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">
@@ -450,7 +452,7 @@ function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar
             </span>
             <time dateTime={m.at} title={when(m.at)} className="shrink-0 text-xs text-app-muted tabular-nums">{m.at ? postedAgo(m.at) : ""}</time>
           </span>
-          <span className={cn("flex min-w-0 items-center gap-1.5 text-[13px]", m.unread ? "font-semibold text-ink" : "text-app-muted")}>
+          <span className={cn("flex min-w-0 items-center gap-1.5 pr-8 text-[13px]", m.unread ? "font-semibold text-ink" : "text-app-muted")}>
             <span className="truncate">{m.subject}</span>
             {m.threadCount > 1 && <span className="shrink-0 font-normal text-app-muted">({m.threadCount})<span className="sr-only"> messages</span></span>}
             {m.attachments && <><Icon name="paperclip" className="size-3.5 text-app-muted" /><span className="sr-only">, with attachments</span></>}
@@ -459,8 +461,8 @@ function MailRow({ message: m, view, selected, tabbable, onFocus, onOpen, onStar
       </button>
       {onStar && (
         <IconButton label="Star" look="plain" tabIndex={-1} aria-pressed={m.starred} onClick={onStar} title={m.starred ? "Unstar" : "Star"}
-          className="absolute top-1.5 right-1.5 max-lg:-right-3.5">
-          <Icon name="star" className={cn("size-4", m.starred && "fill-current")} />
+          className="mail-star absolute right-1 bottom-1 max-sm:-bottom-1">
+          <Icon name="star" className="size-4" />
         </IconButton>
       )}
     </li>
