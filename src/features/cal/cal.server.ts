@@ -9,7 +9,7 @@ import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/se
 import { decide, notify, notifyAdmins, oneLine, type Notice } from "@/server/notify";
 import { logAudit } from "@/server/audit-log";
 import { retireEmails } from "@/server/outbox";
-import { expireTicketCheckouts, refundEventTickets, ticketsToRefund, type TicketRefunds } from "@/features/tickets/queue.server";
+import { TICKET_STANDS, expireTicketCheckouts, refundEventTickets, ticketsToRefund, type TicketRefunds } from "@/features/tickets/queue.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { extendGuestInvitations, extendGuestLinks, guestLink, invitedGuests, inviters, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
@@ -263,6 +263,24 @@ function oneAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
   guestQueues.set(key, next);
   void next.catch(() => undefined).then(() => { if (guestQueues.get(key) === next) guestQueues.delete(key); });
   return next;
+}
+/**
+ * Bookings and moves already made, by the page's own mark for each (`attempt`) and what it asked for: a press sent again
+ * because the answer was lost on its way back gets that answer, never a second booking or "That time was just taken".
+ * The mark is random and known to her page alone, so an email and a time open nothing. In memory: a restart forgets them.
+ */
+const attempts = new Map<string, Promise<{ uid: string; seatUid: string | null }>>();
+const MAX_ATTEMPTS = 1000;
+function once(attempt: unknown, asked: (string | number)[], run: () => Promise<{ uid: string; seatUid: string | null }>) {
+  if (typeof attempt !== "string" || !/^[0-9a-f]{32}$/.test(attempt)) return run();
+  const key = JSON.stringify([attempt, ...asked]);
+  const made = attempts.get(key);
+  if (made) return made;
+  const now = run();
+  attempts.set(key, now);
+  if (attempts.size > MAX_ATTEMPTS) attempts.delete(attempts.keys().next().value!);
+  now.catch(() => attempts.delete(key)); // refused: the next press asks Cal afresh
+  return now;
 }
 /** One guest however Cal reads her address: case and a +tag in the local part don't make a second guest. */
 const guestKey = (email: string) => email.trim().toLowerCase().replace(/\+[^@]*@/, "@");
@@ -751,7 +769,7 @@ export async function memberEventRsvp({ db, actor }: Ctx, input: unknown): Promi
 /** Whether she has paid for a ticket to it on the site and still holds it (SYE-79): a refunded one is no longer hers. */
 /** One bought signed out is hers too, by her account's own confirmed address. */
 const holdsTicket = (db: DB, uid: string, userId: string) =>
-  !!db.prepare(`select 1 from event_tickets where event_uid = ? and status in ('paid', 'seated')
+  !!db.prepare(`select 1 from event_tickets where event_uid = ? and ${TICKET_STANDS}
     and (user_id = ? or (user_id is null and email = (select lower(trim(email)) from "user" where id = ? and emailVerified = 1)))`).get(uid, userId, userId);
 
 /** Seats Cal still counts as free that other people are paying for, or have paid for and wait for: not hers to take. */
@@ -2061,15 +2079,17 @@ export async function createBooking(input: unknown, business?: string): Promise<
   }
   const allNotes = [notes, ...numbers].filter(Boolean).join("\n");
   const useGuests = guests.length > 0 && toPublicEventType(type).guestsAllowed;
-  const booking = await slotTaken(acc, call<RawBooking>(acc, "bookings", {
-    body: {
-      eventTypeId, start, attendee: { name, email, timeZone },
-      ...(useGuests ? { guests } : {}),
-      bookingFieldsResponses: { ...answers, ...(allNotes ? { notes: allNotes } : {}) },
-    },
-  }));
-  invalidate(acc, true);
-  return { uid: booking.uid, seatUid: booking.seatUid ?? null };
+  return once(isObject(input) ? input.attempt : undefined, [acc.name ?? "", eventTypeId, start, email], async () => {
+    const booking = await slotTaken(acc, call<RawBooking>(acc, "bookings", {
+      body: {
+        eventTypeId, start, attendee: { name, email, timeZone },
+        ...(useGuests ? { guests } : {}),
+        bookingFieldsResponses: { ...answers, ...(allNotes ? { notes: allNotes } : {}) },
+      },
+    }));
+    invalidate(acc, true);
+    return { uid: booking.uid, seatUid: booking.seatUid ?? null };
+  });
 }
 
 export function bookRequest(request: Request): Promise<Response> {
@@ -2085,6 +2105,11 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
   if (!isObject(input)) throw bad("request");
   const acc = account(business);
   const seat = typeof input.seatUid === "string" ? input.seatUid : null;
+  // Before her booking is read: a move already made has closed the one she holds the link to.
+  if (input.action === "reschedule" && input.attempt !== undefined) {
+    const { attempt, ...rest } = input;
+    return once(attempt, [acc.name ?? "", uid, seat ?? "", String(input.start)], () => manageBooking(uid, rest, business));
+  }
   const { booking, seatUid } = await ownBooking(acc, uid, seat);
   const path = `/${encodeURIComponent(booking.uid)}`;
   const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, 500) : "";

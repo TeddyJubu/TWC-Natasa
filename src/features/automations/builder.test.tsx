@@ -444,6 +444,13 @@ describe("switching on", () => {
 });
 
 describe("the People tab", () => {
+  it("says a switched off automation's people are paused, not when they move on", () => {
+    renderBuilder(automation({ graph: READY, status: "off", active: 1 }), { runs: [run()], total: 1 }, "runs");
+    const rosa = within(screen.getByRole("list", { name: "Who’s in it" })).getAllByRole("listitem")[0]!;
+    expect(rosa.textContent).toContain("Paused until this is switched on");
+    expect(rosa.textContent).not.toContain("Moves on");
+  });
+
   it("lists each run with where she is, when she moves on and her steps, and stops a waiting one after asking", async () => {
     const page: RunsPage = { runs: [run(), run({ id: "r2", member: "Lu Smith", status: "done", node: null, dueAt: null, steps: [] })], total: 2 };
     let stopped = false;
@@ -585,6 +592,24 @@ describe("settings", () => {
     renderBuilder(automation(), undefined, "settings");
     fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/admin/automations/$automationId", params: { automationId: "a2" } }));
+  });
+
+  it("Duplicate with unsaved changes saves them first, and copies nothing when she backs out", async () => {
+    server.answer.duplicateAutomationFn = () => ({ id: "a2" });
+    server.answer.listAutomationsFn = () => [];
+    server.answer.saveAutomationFn = () => automation({ name: "Changed", version: 2 });
+    renderBuilder(automation(), undefined, "settings");
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Changed" } });
+    confirm.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith("Duplicate “Changed”? Your changes are saved first.", "Save and duplicate"));
+    expect(server.calls.some(([n]) => n === "duplicateAutomationFn")).toBe(false);
+    confirm.mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/admin/automations/$automationId", params: { automationId: "a2" } }));
+    const names = server.calls.map(([n]) => n);
+    expect(names.indexOf("saveAutomationFn")).toBeGreaterThan(-1);
+    expect(names.indexOf("saveAutomationFn")).toBeLessThan(names.indexOf("duplicateAutomationFn"));
   });
 
   it("a deleted or unknown automation is “not found”", async () => {

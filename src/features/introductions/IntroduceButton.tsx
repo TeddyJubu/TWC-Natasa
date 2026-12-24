@@ -5,6 +5,7 @@ import * as React from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Button, Dialog, DialogClose, DialogPresence, Select, Textarea } from "@/ui";
+import { errorMessage } from "@/features/account/helpers";
 import { introduceFn, introductionChoicesFn } from "./fns";
 
 const NOTE_MAX = 280;
@@ -57,7 +58,7 @@ function IntroduceDialog({ member, onClose }: { member: { name: string; catalogu
         description: "We’ll email them both links to each other’s profiles, with your note if you add one. Neither sees the other’s email address.",
         onSubmit: (e) => { e.preventDefault(); if (to && !send.isPending) send.mutate(undefined, { onSuccess: () => land(() => done.current) }); },
       })}
-      error={send.isError && ((send.error as Error).message || "We couldn’t send it. Please try again.")}
+      error={send.isError && (errorMessage(send.error))}
       footer={send.isSuccess ? <DialogClose ref={done} variant="primary">Done</DialogClose> : (
         <>
           <DialogClose>Cancel</DialogClose>

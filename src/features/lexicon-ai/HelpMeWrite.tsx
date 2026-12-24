@@ -6,6 +6,7 @@ import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
 import { Button, Dialog, DialogClose, DialogPresence, Field, FormAlert, Textarea, TextButton } from "@/ui";
+import { errorMessage } from "@/features/account/helpers";
 import { asSentence, HELP_FIELDS, NOTES_MAX, type Draft, type HelpPrompt } from "./help";
 const leftLine = (left: number | null) => (left === null ? "" : left === 1 ? "1 draft left today." : `${left} drafts left today.`);
 
@@ -59,7 +60,7 @@ function HelpDialog({ prompt, current, left, onUse, onClose }: {
         <Field label="Your notes" count={[...notes].length} max={NOTES_MAX}>
           <Textarea value={notes} maxLength={NOTES_MAX} rows={3} disabled={write.isPending} onChange={(e) => setNotes(e.currentTarget.value)} />
         </Field>
-        {write.isError && <FormAlert>{(write.error as Error).message || "We couldn’t write a draft. Please try again."}</FormAlert>}
+        {write.isError && <FormAlert>{errorMessage(write.error)}</FormAlert>}
         <div className="flex flex-wrap items-center justify-end gap-2.5">
           {remaining !== null && <p role="status" className="mr-auto text-xs text-app-muted">{leftLine(remaining)}</p>}
           <Button type="submit" size="compact" variant={draft === null ? "primary" : "outline"} busy={write.isPending} busyLabel="Writing…" disabled={!notes.trim() || remaining === 0}>

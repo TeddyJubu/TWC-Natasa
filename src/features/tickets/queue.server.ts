@@ -4,16 +4,19 @@ import { logAudit } from "@/server/audit-log";
 import type { DB } from "@/server/db";
 import { paymentsEnabled, stripeRequest } from "@/server/stripe.server";
 
+/** A ticket that is still hers and still paid for: a refund made in Stripe's dashboard that failed gave nothing back. */
+export const TICKET_STANDS = "(status in ('paid', 'seated') or (status = 'refund_failed' and refund_reason = 'dashboard'))";
+
 /** How many tickets paid online a cancel refunds, and what is left to refund on them all. */
 export type TicketRefunds = { tickets: number; cents: number };
 
 /** What refundEventTickets would queue for an event, read only: for the confirm card of a cancel. */
 export function ticketsToRefund(db: DB, eventUid: string): TicketRefunds {
-  return db.prepare("select count(*) as tickets, coalesce(sum(max(0, cents - refunded_cents)), 0) as cents from event_tickets where event_uid = ? and status in ('paid', 'seated')").get(eventUid) as TicketRefunds;
+  return db.prepare(`select count(*) as tickets, coalesce(sum(max(0, cents - refunded_cents)), 0) as cents from event_tickets where event_uid = ? and ${TICKET_STANDS}`).get(eventUid) as TicketRefunds;
 }
 
 /**
- * An event is cancelled: each paid or seated ticket is queued for a full refund (`event_cancelled`, of what Stripe
+ * An event is cancelled: each ticket that stands (a failed dashboard refund included, asked for afresh) is queued for a full refund (`event_cancelled`, of what Stripe
  * hasn't refunded already), and each open payment page stops holding a seat, marked so that a payment still made on it
  * is refunded at once. Returns each refunded address with her name and amount, for the cancel mail to say so (the cancel
  * mails every one of them, so the worker's own refund mail isn't sent for these), the open pages to close at Stripe, and
@@ -22,9 +25,9 @@ export function ticketsToRefund(db: DB, eventUid: string): TicketRefunds {
 export function refundEventTickets(db: DB, eventUid: string, actor: string | null, now: number): { told: Map<string, { name: string; cents: number }>; sessions: string[]; queued: TicketRefunds } {
   const open = db.prepare("update event_tickets set status = 'expired', last_error = 'event_cancelled' where event_uid = ? and status in ('open', 'expired') and payment_intent_id is null returning status, checkout_session_id, expires_at")
     .all(eventUid) as { checkout_session_id: string | null; expires_at: number }[];
-  const due = db.prepare("select id, name, email, cents, refunded_cents from event_tickets where event_uid = ? and status in ('paid', 'seated')").all(eventUid) as
+  const due = db.prepare(`select id, name, email, cents, refunded_cents from event_tickets where event_uid = ? and ${TICKET_STANDS}`).all(eventUid) as
     { id: string; name: string | null; email: string | null; cents: number; refunded_cents: number }[];
-  const queue = db.prepare("update event_tickets set status = 'refunding', refund_reason = 'event_cancelled', tries = 0, next_at = ?, lease_until = null, last_error = null where id = ? and status in ('paid', 'seated')");
+  const queue = db.prepare(`update event_tickets set status = 'refunding', refund_reason = 'event_cancelled', refund_id = null, refund_asked_at = null, tries = 0, next_at = ?, lease_until = null, last_error = null where id = ? and ${TICKET_STANDS}`);
   const told = new Map<string, { name: string; cents: number }>();
   const queued: TicketRefunds = { tickets: 0, cents: 0 };
   for (const t of due) {

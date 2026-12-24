@@ -34,7 +34,7 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
   const part = (t.status === "paid" || t.status === "seated") && t.refundedCents > 0;
   const ask = async () => {
     if (!why) return;
-    const sure = await askConfirm(`Refund ${who}’s ${formatCents(t.cents)} ticket? ${part ? `${formatCents(t.refundedCents)} was refunded already, so Stripe refunds the ${formatCents(t.cents - t.refundedCents)} left` : "Stripe refunds it in full"}, her RSVP turns to Can’t go and she is emailed.`, "Refund ticket", true);
+    const sure = await askConfirm(`Refund ${who}’s ${formatCents(t.cents)} ticket? ${part ? `${formatCents(t.refundedCents)} was refunded already, so Stripe refunds the ${formatCents(t.cents - t.refundedCents)} left` : "Stripe refunds it in full"}, ${t.email ? "her RSVP turns to Can’t go and she is emailed." : "and nobody is emailed: her account and address are gone."}`, "Refund ticket", true);
     if (sure) refund.mutate(why);
   };
   return (

@@ -5,6 +5,7 @@ import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Button, Dialog, DialogClose, DialogPresence, Textarea } from "@/ui";
+import { errorMessage } from "@/features/account/helpers";
 import { bookCoffeeFn } from "./fns";
 
 const NOTE_MAX = 280;
@@ -39,7 +40,7 @@ function CoffeeDialog({ member, onClose }: { member: { name: string; catalogueNu
         description: `We’ll email ${name} your name and your email address, so she can reply to you directly, with a link to your profile when she can open it. Her address stays private.`,
         onSubmit: (e) => { e.preventDefault(); if (!send.isPending) send.mutate(undefined, { onSuccess: () => land(() => done.current) }); },
       })}
-      error={send.isError && ((send.error as Error).message || "We couldn’t send it. Please try again.")}
+      error={send.isError && (errorMessage(send.error))}
       footer={send.isSuccess ? <DialogClose ref={done} variant="primary">Done</DialogClose> : (
         <>
           <DialogClose>Cancel</DialogClose>

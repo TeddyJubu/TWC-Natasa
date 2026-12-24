@@ -112,6 +112,17 @@ describe("/rsvp", () => {
     expect(JSON.parse(window.localStorage.getItem("twc-rsvp-last:evt1")!)).toEqual(theirs);
   });
 
+  it("stops saying she waits once she can't go, on the device she joined the waitlist from only", async () => {
+    window.localStorage.setItem("twc-waitlist:evt1", "vi@x.test");
+    answer(200, view());
+    answer(200, { status: "NOT_GOING", emailed: true });
+    renderWithQueries(<Page />);
+    fireEvent.click(await screen.findByRole("radio", { name: "Can’t go" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    await screen.findByText(/this one is used/);
+    expect(window.localStorage.getItem("twc-waitlist:evt1")).toBeNull();
+  });
+
   it("doesn't link a members-only event's page, which a guest can't open", async () => {
     answer(200, view({ membersOnly: true }));
     renderWithQueries(<Page />);

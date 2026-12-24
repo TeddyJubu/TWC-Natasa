@@ -238,12 +238,13 @@ function refundFailed(db: DB, row: OneOffRow, code: string) {
   logAudit(db, { actor: null, kind: "headshot.refund_failed", subject: row.subject ? { type: "member", id: row.subject } : undefined, detail: { payment: row.id, cents: row.cents, code } });
   // Paid for again since: Refund session on her request would now give back the newer payment, so this one is Stripe's to finish.
   const asked = db.prepare("select 1 from headshot_bookings where payment_id = ?").get(row.id) !== undefined;
+  const newer = !asked && db.prepare("select 1 from headshot_bookings where user_id = ? and payment_id is not null").get(row.subject) !== undefined;
   notifyAdmins(db, {
     kind: "admin.money",
     subject: "A headshot refund didn't go through",
     text: `A ${formatCents(row.cents)} headshot payment couldn't be refunded (${code}). ${asked
       ? "Press Refund session on the request to try again, or refund it in Stripe's dashboard."
-      : `She has asked for another session since, so refund this one in Stripe's dashboard${row.payment_intent_id ? ` (payment ${row.payment_intent_id})` : ""}. Refund session on her request is for the newer payment.`}`,
+      : `${newer ? "She has asked for another session since, so refund" : "Refund"} this one in Stripe's dashboard${row.payment_intent_id ? ` (payment ${row.payment_intent_id})` : ""}.${newer ? " Refund session on her request is for the newer payment." : ""}`}`,
   });
 }
 

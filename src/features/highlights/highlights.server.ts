@@ -56,11 +56,12 @@ function candidates(db: DB, today: string): HighlightCandidate[] {
 export function adminHighlights({ db, actor }: Ctx, now = new Date()): AdminHighlights {
   requireAdmin(db, actor);
   const current = mondayOf(now);
+  const marked = new Set(listedLexicons(db).filter((m) => tierHas(m.tier, "mondayHighlights")).map((m) => m.id)); // as lexiconDirectory marks her card
   const picks = (db.prepare(
     `select h.week, h.member_id, p.full_name, h.picked_by, h.picked_at from monday_highlights h join profiles p on p.id = h.member_id
      where h.week >= ? order by h.week desc`,
   ).all(addWeeks(current, -PAST_WEEKS)) as { week: string; member_id: string; full_name: string; picked_by: string | null; picked_at: string }[])
-    .map((r) => ({ week: r.week, memberId: r.member_id, name: r.full_name, pickedBy: r.picked_by, pickedAt: r.picked_at }));
+    .map((r) => ({ week: r.week, memberId: r.member_id, name: r.full_name, pickedBy: r.picked_by, pickedAt: r.picked_at, ...(r.week >= current && !marked.has(r.member_id) && { unlisted: true as const }) }));
   return { current, picks, candidates: candidates(db, now.toISOString().slice(0, 10)) };
 }
 
@@ -71,19 +72,26 @@ const weekOf = (v: unknown, now: Date) => {
   return week;
 };
 
-/** Records (or changes) the member picked for a Monday, this week or later: an eligible one only. One audit_log row. */
+/**
+ * Records (or changes) the member picked for a Monday, this week or later: an eligible one only. One audit_log row.
+ * `was` is who the admin's page showed as picked (null: nobody): a pick another admin has made since stands (409).
+ */
 export function pickHighlight({ db, actor }: Ctx, input: unknown, now = new Date()): AdminHighlights {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("highlight");
   const week = weekOf(input.week, now);
   if (typeof input.member !== "string") throw bad("member");
   const member = input.member;
+  if (input.was !== undefined && input.was !== null && typeof input.was !== "string") throw bad("member");
   tx(db, () => {
     if (!candidates(db, now.toISOString().slice(0, 10)).some((c) => c.id === member)) {
       throw new AccessError("She can’t be picked: a listed Member or Business member with a full star can.", 409, "NOT_ELIGIBLE");
     }
     const before = db.prepare("select member_id from monday_highlights where week = ?").get(week) as { member_id: string } | undefined;
     if (before?.member_id === member) return;
+    if (input.was !== undefined && (before?.member_id ?? null) !== input.was) {
+      throw new AccessError("Another admin has changed that Monday’s pick since you opened this page, so yours wasn’t made. Look at who is picked now, then pick again.", 409, "PICK_CHANGED");
+    }
     db.prepare(
       `insert into monday_highlights (week, member_id, picked_by, picked_at) values (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
        on conflict (week) do update set member_id = excluded.member_id, picked_by = excluded.picked_by, picked_at = excluded.picked_at`,

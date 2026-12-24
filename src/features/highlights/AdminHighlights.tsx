@@ -50,6 +50,7 @@ export function HighlightsPanel() {
               </p>
               {pick && <TextButton onClick={() => { void takeBack(); }} disabled={clear.isPending} className="inline-flex min-h-11 items-center">Take back</TextButton>}
             </div>
+            {pick?.unlisted && <p role="status" className="mx-3.5 text-sm text-danger">{pick.name} is no longer listed in the directory on a plan that can be picked, so no card says “Featured this week”. Pick someone else, or take it back.</p>}
             {clear.isError && <FormAlert className="mx-3.5">{errorMessage(clear.error)}</FormAlert>}
             {/* One child of the card, so its rule comes after the words, not between them. */}
             <div className="px-3.5 pt-3.5 pb-3">
@@ -58,7 +59,7 @@ export function HighlightsPanel() {
             </div>
             {h.candidates.length === 0
               ? <p className={cn(meta, "px-3.5 py-3")}>No one has a full star yet.</p>
-              : h.candidates.map((c) => <CandidateRow key={c.id} c={c} current={h.current} week={chosen} picked={pick?.memberId === c.id} />)}
+              : h.candidates.map((c) => <CandidateRow key={c.id} c={c} current={h.current} week={chosen} was={pick?.memberId ?? null} />)}
             {h.picks.length > 0 && (
               <div className="px-3.5 py-3.5">
                 <h3 className="font-medium">Picks</h3>
@@ -73,7 +74,8 @@ export function HighlightsPanel() {
   );
 }
 
-function CandidateRow({ c, current, week, picked }: { c: HighlightCandidate; current: string; week: string; picked: boolean }) {
+function CandidateRow({ c, current, week, was }: { c: HighlightCandidate; current: string; week: string; was: string | null }) {
+  const picked = was === c.id;
   const pick = usePickHighlight();
   const text = factsText(c.facts);
   return (
@@ -100,7 +102,7 @@ function CandidateRow({ c, current, week, picked }: { c: HighlightCandidate; cur
         </Disclosure>
         {!picked && (
           <p>
-            <TextButton onClick={() => pick.mutate({ week, member: c.id })} disabled={pick.isPending} aria-label={`Pick ${c.name} for ${on(week)}`}
+            <TextButton onClick={() => pick.mutate({ week, member: c.id, was })} disabled={pick.isPending} aria-label={`Pick ${c.name} for ${on(week)}`}
               className="inline-flex min-h-11 items-center">Pick for {on(week)}</TextButton>
           </p>
         )}

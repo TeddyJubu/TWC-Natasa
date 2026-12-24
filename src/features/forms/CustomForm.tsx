@@ -40,8 +40,11 @@ function QuestionField({ q, kept }: { q: Question; /** What she had written befo
   return <Field id={id} label={q.label} optional={optional} hint={q.help}><Input name={q.key} required={q.required} maxLength={MAX_VALUE} defaultValue={words} {...INPUT[q.type]} /></Field>;
 }
 
-/** A dropdown is drawn afresh when its choices change, so it never goes on showing one that has been taken away. */
-const fieldKey = (q: Question) => (q.type === "dropdown" ? JSON.stringify([q.key, choicesOf(q).map((c) => c.value)]) : q.key);
+/**
+ * A dropdown is drawn afresh when its choices change, so it never goes on showing one that has been taken away; and
+ * ticks and pick-ones are never each other's boxes, so a question turned from one into the other starts from `carried`.
+ */
+const fieldKey = (q: Question) => (q.type === "dropdown" ? JSON.stringify([q.key, choicesOf(q).map((c) => c.value)]) : q.type === "checkboxes" ? `${q.key}:many` : q.key);
 
 const WORDS = new Set<Question["type"]>(["short", "paragraph"]);
 /** Her answers for the questions as they are now: one she picked, asked in words since, keeps the choice's words, never its stored value. */
@@ -49,8 +52,13 @@ function carried(was: Question[], now: Question[], answers: Answers): Answers {
   const kept = { ...answers };
   for (const q of was) {
     const next = now.find((n) => n.key === q.key);
-    if (!next || !choicesOf(q).length || choicesOf(next).length) continue;
+    if (!next || !choicesOf(q).length) continue;
     const picked = [kept[q.key] ?? []].flat();
+    if (choicesOf(next).length) {
+      // Several could be ticked and now one is asked for: a lone tick stays hers, of more she picks again.
+      if (q.type === "checkboxes" && next.type !== "checkboxes") kept[q.key] = picked.length === 1 ? picked[0]! : "";
+      continue;
+    }
     kept[q.key] = WORDS.has(next.type) ? choicesOf(q).filter((c) => picked.includes(c.value)).map((c) => c.label).join(", ") : "";
   }
   return kept;

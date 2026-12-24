@@ -133,6 +133,24 @@ describe("/f/$slug", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Which day?").value).toBe("Friday night");
   });
 
+  it("keeps a lone tick when the question now takes one answer, and asks again when she had ticked more", async () => {
+    const day = (type: Question["type"]): Question => ({ key: "day", type, label: "Which day?", required: false, choices: [{ value: "c1", label: "Friday" }, { value: "c2", label: "Sunday" }] });
+    const change = async (from: Question["type"], to: Question["type"], ticks: string[]) => {
+      show({ ...rsvp, questions: [day(from)] });
+      for (const t of ticks) fireEvent.click(screen.getByLabelText(t));
+      fake.results = [new Refusal("Refused.", 400, "INVALID"), { ...rsvp, questions: [day(to)] }];
+      fireEvent.submit(screen.getByRole("button", { name: /Send/ }).closest("form")!);
+      await screen.findByText(/This form has changed since you opened it/);
+      const on = to === "dropdown" ? screen.getByRole("combobox").textContent : [...document.querySelectorAll<HTMLInputElement>("input[name=day]:checked")].map((i) => `${i.type} ${i.value}`).join();
+      cleanup();
+      return on;
+    };
+    expect(await change("checkboxes", "radio", ["Friday"])).toBe("radio c1");
+    expect(await change("checkboxes", "radio", ["Friday", "Sunday"])).toBe("");
+    expect(await change("checkboxes", "dropdown", ["Sunday"])).toContain("Sunday");
+    expect(await change("radio", "checkboxes", ["Sunday"])).toBe("checkbox c2");
+  });
+
   it("draws a question an admin added meanwhile, keeping what she typed, when the answers are refused", async () => {
     show(rsvp);
     fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Rosa Diaz" } });

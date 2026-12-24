@@ -29,7 +29,14 @@ export function ZoomHostsPanel() {
     ...decided,
     mutate: ((answer, options) => decided.mutate(answer, {
       ...options,
-      onSettled: (...args) => { options?.onSettled?.(...args); land(() => document.getElementById(`zoom-${answer.id}`) ?? document.getElementById("main")); },
+      onSettled: (...args) => {
+        options?.onSettled?.(...args);
+        // Drawn where it was until the list comes back with the answer: only the name in its new place keeps the focus.
+        land(() => {
+          const name = document.getElementById(`zoom-${answer.id}`);
+          return name ? (args[1] || name.dataset.status === answer.status ? name : null) : document.getElementById("main");
+        });
+      },
     })) as typeof decided.mutate,
   };
   const refused = decide.isError ? { id: decide.variables.id, message: errorMessage(decide.error) } : null;
@@ -65,7 +72,7 @@ function Request({ z, rivals, decide, refused }: { z: AdminZoomHost; rivals: num
       {/* On phones the chip is always under the words, as on Headshot bookings, never beside only the short ones. */}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 max-sm:flex-col max-sm:justify-start">
         <div className="flex min-w-0 flex-col gap-0.5 wrap-anywhere">
-          <h4 id={`zoom-${z.id}`} tabIndex={-1} className="outline-none text-base font-medium text-ink">{z.name}, {month}</h4>
+          <h4 id={`zoom-${z.id}`} data-status={z.status} tabIndex={-1} className="outline-none text-base font-medium text-ink">{z.name}, {month}</h4>
           <p className="text-[15px]/[1.45] text-ink">{z.topic}</p>
           <p className={meta}><MailTo email={z.email} />{z.tier && ` · ${ZOOM_TIER[z.tier] ?? z.tier}`}</p>
           <p className={meta}>{confirmed ? dayName(z.date, z.time) ?? "Day to be set" : wishOf(z)}</p>

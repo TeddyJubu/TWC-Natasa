@@ -14,6 +14,8 @@ import { buttonClass, type ButtonLook } from "./button-class";
 import { Icon } from "./icon";
 
 const Alert = React.createContext(false);
+/** Its work is running, so nothing in it closes it. */
+const Busy = React.createContext(false);
 const Presence = React.createContext<{ open: boolean; gone: () => void } | null>(null);
 
 /**
@@ -95,7 +97,7 @@ export type DialogFrameProps = {
   footer?: React.ReactNode;
   /** The name of the cross in its corner; `false` leaves the cross out. A question (`alert`) has none. */
   closeLabel?: string | false;
-  /** Nothing closes it while its work runs: the cross is off. */
+  /** Nothing closes it while its work runs: the cross and every `DialogClose` are off. */
   busy?: boolean;
   /** Makes the body and the footer one form, so the footer's submit button sends it. */
   onSubmit?: (e: React.FormEvent<HTMLFormElement>) => void;
@@ -126,12 +128,12 @@ export function DialogFrame({ title, label, description, error, footer, closeLab
     </>
   );
   return (
-    <>
+    <Busy.Provider value={!!busy}>
       <Title aria-label={label} className={cn("ui-dialog__title", cross && "ui-dialog__title--x")}>{title}</Title>
       {onSubmit ? <form className="ui-dialog__form" noValidate={noValidate} onSubmit={onSubmit}>{inner}</form> : inner}
       {/* Last in the page, so focus starts on the first field and not on the way out. */}
       {cross && <PlainClose render={<IconButton label={closeLabel} lean="turn" disabled={busy} className="ui-dialog__x"><Icon name="x" className="size-5" /></IconButton>} />}
-    </>
+    </Busy.Provider>
   );
 }
 
@@ -151,7 +153,8 @@ export function Dialog({ title, label, description, error, footer, closeLabel, b
 /** Any button that closes the dialog it sits in: Cancel, Done. `bare` takes none of the pill's look. */
 export function DialogClose({ variant = "outline", size = "compact", bare, className, ...rest }: ButtonLook & { bare?: boolean } & Omit<React.ComponentProps<typeof PlainClose>, "className"> & { className?: string }) {
   const Close = React.useContext(Alert) ? AlertClose : PlainClose;
-  return <Close {...rest} className={bare ? className : buttonClass({ variant, size }, className)} />;
+  const busy = React.useContext(Busy);
+  return <Close {...rest} disabled={busy || rest.disabled} className={bare ? className : buttonClass({ variant, size }, className)} />;
 }
 
 /**

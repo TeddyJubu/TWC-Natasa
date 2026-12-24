@@ -32,7 +32,7 @@ it("lists who can be picked, flags the overdue Business member and picks for the
   expect(within(bea).getByText("Overdue")).toBeTruthy();
   expect(screen.getByText(/Member · last picked October 5/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Pick Bea Gomez for December 7" }));
-  await waitFor(() => expect(pickHighlightFn).toHaveBeenCalledWith({ data: { week: "2026-12-07", member: "b" } }));
+  await waitFor(() => expect(pickHighlightFn).toHaveBeenCalledWith({ data: { week: "2026-12-07", member: "b", was: null } }));
   await screen.findByText("Picked:");
   expect(screen.queryByRole("button", { name: "Pick Bea Gomez for December 7" })).toBeNull();
 });

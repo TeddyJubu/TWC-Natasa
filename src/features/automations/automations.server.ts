@@ -214,7 +214,7 @@ export function duplicateAutomation({ db, actor }: Ctx, input: unknown): { id: s
   return tx(db, () => {
     const row = rowOf(db, from);
     if (!row) throw noSuch();
-    const name = [...`${row.name} (copy)`].slice(0, LIMITS.name).join("").trim();
+    const name = `${[...row.name].slice(0, LIMITS.name - " (copy)".length).join("").trim()} (copy)`;
     const id = insert(db, name, readGraph(row.graph), me.id, Date.now());
     logAudit(db, { actor: me.id, kind: "automation.duplicated", subject: { type: "automation", id }, detail: { name, from } });
     return { id };

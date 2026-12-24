@@ -363,7 +363,7 @@ function MemberTicket({ event }: { event: CalEvent }) {
             <p className="text-sm">{!out ? "Your ticket is paid for." : isFull(event) ? "Your ticket is paid for, but your seat was taken and this event is full now." : "Your ticket is still paid for, so you can take your seat again."}</p>
             {out && !isFull(event) && <Button className="w-fit" busy={again.isPending} busyLabel="Saving…" onClick={() => again.mutate()}>I can go after all</Button>}
             {!out && <AddToCalendar entry={calendarEntry(event)} />}
-            {again.isError && <Notice tone="danger">{(again.error as Error).message || "Something went wrong. Please try again."}</Notice>}
+            {again.isError && <Notice tone="danger">{errorMessage(again.error)}</Notice>}
           </div>
         );
       }}

@@ -265,6 +265,18 @@ describe("the headshot payment", () => {
     expect(alert.body).not.toContain("Press Refund session");
   });
 
+  it("a failed refund of a request since removed claims no newer one", async () => {
+    const a = admin();
+    const first = await paid();
+    refundHeadshot(a, { id: bookingId(), payment: first, reason: "Studio closed", confirm: true }, env, clock);
+    db.prepare("delete from headshot_bookings").run();
+    fake.failNext(400, "invalid_request_error");
+    await work();
+    const alert = mail().find((m) => m.subject === "A headshot refund didn't go through")!;
+    expect(alert.body).toContain("Refund this one in Stripe's dashboard");
+    expect(alert.body).not.toMatch(/another session|newer payment|Press Refund session/);
+  });
+
   it("refunds only the session the admin was looking at, never one she has since paid for in its place", async () => {
     const a = admin();
     const first = await paid();

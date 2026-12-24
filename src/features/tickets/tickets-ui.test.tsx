@@ -119,6 +119,15 @@ describe("TicketsCard refund flow", () => {
     expect(button.disabled).toBe(false);
   });
 
+  it("promises no RSVP change or email for a ticket whose account is gone", async () => {
+    ask.confirm.mockReturnValueOnce(false);
+    renderCard([{ ...list[0]!, name: null, email: null }]);
+    chooseValue(screen.getByRole("combobox"), "host");
+    fireEvent.click(screen.getByRole("button", { name: /^Refund ticket/ }));
+    await waitFor(() => expect(ask.confirm).toHaveBeenCalledTimes(1));
+    expect(ask.confirm.mock.calls[0]![0]).toMatch(/nobody is emailed: her account and address are gone/);
+  });
+
   it("asks before refunding, sends nothing when she backs out, and sends the reason once she confirms", async () => {
     ask.confirm.mockReturnValueOnce(false);
     renderCard();

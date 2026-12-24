@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { Refusal } from "@/app/refusal";
-import { calSlotsQuery, invalidateCal, manageBooking, sendBooking } from "./queries";
+import { calSlotsQuery, invalidateCal, manageBooking, newAttempt, sendBooking } from "./queries";
 import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
 import { useVisitorLocale } from "./locale";
@@ -261,7 +261,8 @@ function useBookingState() {
   const latch = React.useRef<Phase>("idle");
   // Kept with the flow, so a send that fails after another time was picked still says so on the form now open.
   const [problem, setProblem] = React.useState("");
-  return { details, setDetails, phase, setPhase, latch, problem, setProblem };
+  const [attempt] = React.useState(newAttempt);
+  return { details, setDetails, phase, setPhase, latch, problem, setProblem, attempt };
 }
 export type BookingState = ReturnType<typeof useBookingState>;
 
@@ -271,7 +272,7 @@ export function BookingForm({ type, start, timeZone, business, state, onBooked, 
 }) {
   const queryClient = useQueryClient();
   const own = useBookingState();
-  const { details, setDetails: set, phase, setPhase, latch, problem, setProblem } = state ?? own;
+  const { details, setDetails: set, phase, setPhase, latch, problem, setProblem, attempt } = state ?? own;
   const { name, email, notes, guests, answers, drafts } = details;
   const setName = (value: string) => set((d) => ({ ...d, name: value }));
   const setEmail = (value: string) => set((d) => ({ ...d, email: value }));
@@ -311,7 +312,7 @@ export function BookingForm({ type, start, timeZone, business, state, onBooked, 
     setPhase("sending");
     let result: Awaited<ReturnType<typeof sendBooking>>;
     try {
-      result = await sendBooking({ ...checked.value, ...(business ? { business } : {}) });
+      result = await sendBooking({ ...checked.value, attempt, ...(business ? { business } : {}) });
     } catch (error) {
       latch.current = "idle";
       setPhase("idle");
@@ -429,6 +430,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
   const [problem, setProblem] = React.useState("");
   const [done, setDone] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  const [attempt] = React.useState(newAttempt);
   // A move opens a new uid, so this component starts afresh: the address carries the news, and this announces it.
   React.useEffect(() => { if (moved && booking.status !== "cancelled") setDone("Your booking has moved."); }, [moved, booking.status]);
   const base = { ...(booking.seatUid ? { seatUid: booking.seatUid } : {}), ...(business ? { business } : {}) };
@@ -491,7 +493,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
               <SlotChooser eventTypeId={booking.eventTypeId} timeZone={timeZone} onTimeZone={setTimeZone} slot={slot} onSlot={setSlot} bookingUid={booking.uid} business={business} />
               <Button
                 ref={move} className="w-fit scroll-mb-5" busy={busy} busyLabel="Moving…" disabled={!slot && !busy}
-                onClick={() => void run({ action: "reschedule", start: slot }, ({ uid, seatUid }) => void navigate({
+                onClick={() => void run({ action: "reschedule", start: slot, attempt }, ({ uid, seatUid }) => void navigate({
                   to: "/booking/$uid", params: { uid }, search: { ...(seatUid ? { seat: seatUid } : {}), moved: 1, ...(business ? { business } : {}) }, replace: true,
                 }).then(() => { setPanel("none"); setSlot(null); setDone("Your booking has moved."); }))}
               >Move my booking</Button>

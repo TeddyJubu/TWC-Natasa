@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Button, ConfirmDialog, CopyButton, Dialog, DialogPresence, DialogShell, SaveBar, useToast, type SaveState } from "@/ui";
+import { Button, ConfirmDialog, CopyButton, Dialog, DialogClose, DialogPresence, DialogShell, SaveBar, useToast, type SaveState } from "@/ui";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -97,6 +97,15 @@ describe("Toast", () => {
     fireEvent.click(screen.getByText("short"));
     expect(screen.getByText("Link copied")).not.toBe(first);
   });
+});
+
+it("nothing in a dialog closes it while its work runs, its own Cancel included", () => {
+  const dialog = (busy: boolean) => <Dialog open busy={busy} title="Add a photo" footer={<DialogClose>Cancel</DialogClose>}>words</Dialog>;
+  const view = render(dialog(true));
+  const cancel = () => screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement;
+  expect(cancel().disabled).toBe(true);
+  view.rerender(dialog(false));
+  expect(cancel().disabled).toBe(false);
 });
 
 describe("CopyButton", () => {

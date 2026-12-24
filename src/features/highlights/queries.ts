@@ -24,5 +24,5 @@ function useHighlightsChange<I>(fn: (input: I) => Promise<AdminHighlights>) {
   });
 }
 
-export const usePickHighlight = () => useHighlightsChange((input: { week: string; member: string }) => pickHighlightFn({ data: input }));
+export const usePickHighlight = () => useHighlightsChange((input: { week: string; member: string; was?: string | null }) => pickHighlightFn({ data: input }));
 export const useClearHighlight = () => useHighlightsChange((input: { week: string; member: string }) => clearHighlightFn({ data: input }));

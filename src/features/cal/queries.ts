@@ -142,6 +142,11 @@ export const askForLink = (eventUid: string, input: { email: string; business?: 
   postCal<{ sent: true }>(`/api/gatherings/${encodeURIComponent(eventUid)}/rsvp-link`, input);
 export const joinWaitlist = (eventUid: string, input: { name: string; email: string; business?: string }) =>
   postCal<{ waitlisted: true }>(`/api/gatherings/${encodeURIComponent(eventUid)}/waitlist`, input);
+/**
+ * One booking's (or one move's) own mark, sent with every press of it: when an answer is lost on the way back and she
+ * presses again, the server answers what the first press did instead of "That time was just taken".
+ */
+export const newAttempt = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 export const sendBooking = (input: object) => postCal<{ uid: string; seatUid: string | null }>("/api/book", input);
 export const manageBooking = (uid: string, input: object) =>
   postCal<{ uid: string; seatUid: string | null }>(`/api/booking/${encodeURIComponent(uid)}`, input);
@@ -178,6 +183,8 @@ export function lastRsvp(eventUid: string): LastRsvp | undefined {
 
 /** Her answer changed through her emailed link: what this device shows for it follows, if it is hers. */
 export function keepChangedRsvp(eventUid: string, email: string, status: RsvpStatus) {
+  // As on the event's own page: Going and Can't go have taken her off the waitlist, so this device stops saying she waits.
+  if (status !== "MAYBE" && waitlistedHere(eventUid) === email.trim().toLowerCase()) forgetWaitlist(eventUid);
   const kept = lastRsvp(eventUid);
   if (!kept || kept.email !== email.trim().toLowerCase()) return;
   try {

@@ -132,6 +132,34 @@ describe("/my-articles controls", () => {
     expect([picked.get("id"), (picked.get("cover") as File).name, picked.get("removeCover")]).toEqual(["a2", "cover.png", null]);
   });
 
+  it("holds Save until the photo she picked is ready, and the last one picked counts", async () => {
+    search.mockReturnValue({ edit: "a2" } as never);
+    renderWithQueries(<Page />, seed([article({ id: "a2", status: "draft", publishedAt: null })]));
+    const input = screen.getByLabelText("Cover photo") as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [new File(["x"], "one.png", { type: "image/png" })] } });
+    const save = () => screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement;
+    expect(save().disabled).toBe(true);
+    fireEvent.submit(screen.getByRole("form", { name: "Edit article" })); // Enter in the title
+    expect(fake.calls).toEqual([]);
+    expect(await screen.findByText("New cover: one.png")).toBeTruthy();
+    expect(save().disabled).toBe(false);
+  });
+
+  it("leaving while a save is on its way waits for it, and asks only if it fails", async () => {
+    search.mockReturnValue({ edit: "a1" } as never);
+    renderWithQueries(<Page />, seed([article()]));
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Changed title" } });
+    let done!: (v: unknown) => void;
+    fake.results = [new Promise((r) => { done = r; })];
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fake.calls).toHaveLength(1));
+    const leave = blocker.opts!.shouldBlockFn({ current: { pathname: "/my-articles", search: { edit: "a1" } }, next: { pathname: "/feed", search: {} } });
+    expect(confirmMock).not.toHaveBeenCalled();
+    done({ ...article(), title: "Changed title" });
+    expect(await leave).toBe(false);
+    expect(confirmMock).not.toHaveBeenCalled();
+  });
+
   it("Back, the page's own or the browser's, asks before dropping unsaved changes, stays on no, and leaves on yes", async () => {
     search.mockReturnValue({ edit: "a1" } as never);
     renderWithQueries(<Page />, seed([article()]));

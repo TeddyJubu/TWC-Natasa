@@ -41,6 +41,7 @@ const action = (over: Record<string, unknown> = {}) => ({
   id: "la1", application_id: "a1", member_id: null, kind: "call", action_date: "2026-11-01", note: "Intro",
   removed_at: null, author_name: "Natasa", created_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:00:00Z", ...over,
 });
+const STANDING = { tierSource: "admin", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, registeredBy2026: { account: null, application: null }, tier: "member", payments: true, subscription: null, trial: null, price: null };
 const counts = { inbox: 0, applications: 1, reviews: 0, bookings: 0, zoom: 0, mail: false };
 
 function seed(over: Record<string, unknown> = {}): [readonly unknown[], unknown][] {
@@ -78,6 +79,14 @@ describe("destructive admin confirms", () => {
     fireEvent.click(remove);
     await waitFor(() => expect(fake.calls).toContainEqual(["removeApplicationFn", { id: "a1", confirm: true }]));
     expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it("Remove member names what she has paid for besides her membership, which isn't refunded", async () => {
+    renderPanel(<MembersPanel />, { standings: { u1: { ...STANDING, bought: { tickets: 2, ticketCents: 6000, headshotCents: 2000 } } } });
+    const details = within(memberRow(/Rosa Diaz/)).getByText("Details").closest("details")!;
+    confirm.mockResolvedValueOnce(false);
+    fireEvent.click(within(details).getByRole("button", { name: "Remove member" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/also paid for 2 event tickets \(\$60\) and a headshot session \(\$20\)\. Removing her refunds nothing/), "Remove member", true));
   });
 
   it("Remove member asks first and sends confirm: true only after confirming", async () => {

@@ -274,7 +274,11 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
     if (shown === undefined) return;
     setStatus.mutate(on ? { id: a.id, on, version: shown } : { id: a.id, on });
   };
-  const copy = () => duplicate.mutate(a.id, { onSuccess: (id) => void navigate({ to: "/admin/automations/$automationId", params: { automationId: id } }) });
+  const copy = async () => {
+    // A copy is of what was saved, and opening it leaves this page: her changes are saved first, or nothing is copied.
+    if (dirty && (!(await askConfirm(`Duplicate “${name.trim() || base.name}”? Your changes are saved first.`, "Save and duplicate")) || !(await saveDraft()))) return;
+    duplicate.mutate(a.id, { onSuccess: (id) => void navigate({ to: "/admin/automations/$automationId", params: { automationId: id } }) });
+  };
   const confirmDelete = async () => {
     if (!(await askConfirm(`Delete “${base.name}” for good?${stopsFor(a.active)} Its history goes with it.`, "Delete automation", true))) return;
     remove.mutate(a.id, { onSuccess: () => setGone(true) });
@@ -467,7 +471,7 @@ function Editor({ automation: a, neighborhoods, tab, onTab }: { automation: Auto
             <Card title="Copy or delete">
               <div className={cn(pad, "flex flex-col gap-3 py-5")}>
                 <div className="flex flex-wrap gap-2.5">
-                  <Button variant="outline" size="compact" busy={duplicate.isPending} busyLabel="Duplicating…" onClick={copy}>
+                  <Button variant="outline" size="compact" busy={duplicate.isPending} busyLabel="Duplicating…" onClick={() => void copy()}>
                     <Icon name="copy" className="size-4" />Duplicate
                   </Button>
                   <Button variant="danger" size="compact" busy={remove.isPending} busyLabel="Deleting…" onClick={() => void confirmDelete()}>

@@ -106,7 +106,7 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   end_business_trial: PAYMENT.filter((field) => field !== "attended"),
   set_awarded_badge: fields<Sent<typeof badges.setAwardedBadgeFn>>({ id: true, badge: true, awarded: true }),
   set_star_of_the_month: fields<Sent<typeof badges.setStarOfTheMonthFn>>({ month: true, id: true }),
-  pick_monday_highlight: fields<Sent<typeof highlights.pickHighlightFn>>({ week: true, member: true }),
+  pick_monday_highlight: fields<Sent<typeof highlights.pickHighlightFn>>({ week: true, member: true, was: true }),
   clear_monday_highlight: fields<Sent<typeof highlights.clearHighlightFn>>({ week: true, member: true }),
   remove_market_item: fields<Sent<typeof market.removeMarketItemFn>>({ id: true, confirm: true }),
   set_weekly_question: fields<SetWeeklyInput>({ week: true, question: true, tab: true, choices: true, was: true }),

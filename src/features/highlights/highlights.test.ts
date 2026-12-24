@@ -101,6 +101,22 @@ describe("a pick", () => {
     clearHighlight(admin(), { week: "2026-12-07", member: BEA }, NOW);
     expect(adminHighlights(admin(), NOW).picks).toEqual([]);
   });
+  it("picks only over the pick the page showed", () => {
+    pickHighlight(admin(), { week: "2026-12-07", member: BEA, was: null }, NOW);
+    for (const was of [null, ELLA]) expect(() => pickHighlight(admin(), { week: "2026-12-07", member: ANA, was }, NOW)).toThrow(/Another admin has changed/);
+    expect(adminHighlights(admin(), NOW).picks[0]).toMatchObject({ memberId: BEA });
+    pickHighlight(admin(), { week: "2026-12-07", member: BEA, was: null }, NOW); // the same one twice is no quarrel
+    expect(pickHighlight(admin(), { week: "2026-12-07", member: ANA, was: BEA }, NOW).picks[0]).toMatchObject({ memberId: ANA });
+  });
+  it("says when a pick still to run is on someone whose card can't be marked", () => {
+    pickHighlight(admin(), { week: "2026-12-07", member: ANA }, NOW);
+    expect(adminHighlights(admin(), NOW).picks[0]).not.toHaveProperty("unlisted");
+    run("update profiles set directory_visible = 0 where id = ?", ANA);
+    expect(adminHighlights(admin(), NOW).picks[0]).toMatchObject({ memberId: ANA, unlisted: true });
+    run("update profiles set directory_visible = 1, tier = 'guest' where id = ?", ANA);
+    expect(adminHighlights(admin(), NOW).picks[0]).toMatchObject({ unlisted: true });
+    expect(adminHighlights(admin(), new Date("2026-12-16T15:00:00Z")).picks[0]).not.toHaveProperty("unlisted"); // her Monday has passed
+  });
   it("goes with her account", () => {
     pickHighlight(admin(), { week: "2026-12-07", member: ANA }, NOW);
     run(`delete from "user" where id = ?`, ANA);

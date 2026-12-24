@@ -852,6 +852,23 @@ describe("refunds after the seat (slice T3)", () => {
     expect(release).not.toHaveBeenCalled();
   });
 
+  it("asks for the money again when a dashboard refund had failed: she still held her ticket", async () => {
+    await seated();
+    fake.refundsPending(true);
+    const made = await dashboardRefund(3000);
+    await deliver();
+    await run();
+    fake.objects.get(made.id)!.status = "failed";
+    clock += REFUND_CHECK_MS;
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refund_failed", refund_reason: "dashboard" });
+    const { told, queued } = refundEventTickets(db, "panel", null, clock);
+    expect(told.get("rosa@x.test")).toEqual({ name: "Rosa Diaz", cents: 3000 });
+    expect(queued).toEqual({ tickets: 1, cents: 3000 });
+    // Asked for afresh, not read off the dashboard's old refund.
+    expect(one("select status, refund_reason, refund_id, refund_asked_at from event_tickets")).toEqual({ status: "refunding", refund_reason: "event_cancelled", refund_id: null, refund_asked_at: null });
+  });
+
   it("refunds only what Stripe's dashboard left, after a partial refund, and says that amount in the cancel", async () => {
     await seated();
     await dashboardRefund(1000);

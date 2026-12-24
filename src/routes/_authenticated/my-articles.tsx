@@ -120,6 +120,8 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
   const [body, setBody] = React.useState(article?.body ?? "");
   const [cover, setCover] = React.useState<File | null>(null);
   const [removeCover, setRemoveCover] = React.useState(false);
+  // Holds Save back until the photo she picked is in the draft, as Post is on the newsfeed.
+  const [preparing, setPreparing] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
   // Opening the editor replaces the button that opened it: focus starts in its first field.
   const titleField = React.useRef<HTMLInputElement>(null);
@@ -129,19 +131,30 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
   const coverField = React.useRef<HTMLDivElement>(null);
   const dirty = title !== (article?.title ?? "") || body !== (article?.body ?? "") || !!cover || removeCover;
   // The address opens the editor (`edit`), so the browser's Back closes it with the page kept: that asks too, and so
-  // does this page's own way back. A save on its way can still fail, so it asks until
-  // it is in; once saved nothing is lost, whether or not this has been drawn again by then. The words hold still meanwhile.
+  // does this page's own way back. A save on its way is waited for, since it can still fail: only then does it ask. Once
+  // saved nothing is lost, whether or not this has been drawn again by then. The words hold still meanwhile.
   const saved = React.useRef(false);
-  useUnsavedGuard(dirty && !save.isSuccess, "this article", (current, next) => !saved.current && current.edit !== next.edit);
+  const saving = React.useRef<Promise<void> | undefined>(undefined);
+  useUnsavedGuard((dirty || preparing) && !save.isSuccess, "this article", (current, next) => !saved.current && current.edit !== next.edit, () => saving.current);
+  // The last photo she picked counts, however long an earlier one takes to be made ready.
+  const picks = React.useRef(0);
   const pick = async (file: File) => {
+    const turn = ++picks.current;
+    setPreparing(true);
     const ready = await prepareCover(file);
+    if (turn !== picks.current) return;
+    setPreparing(false);
     setProblem(ready.problem ?? null);
     if (ready.file) { setCover(ready.file); setRemoveCover(false); }
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (preparing || save.isPending) return;
     setProblem(null);
-    save.mutate({ id: article?.id, title, body, cover, removeCover }, { onSuccess: (done) => { saved.current = true; onDone(done.id); } });
+    saving.current = new Promise((settled) => save.mutate({ id: article?.id, title, body, cover, removeCover }, {
+      onSuccess: (done) => { saved.current = true; onDone(done.id); },
+      onSettled: () => { saving.current = undefined; settled(); },
+    }));
   };
   return (
     <form onSubmit={submit} className="flex max-w-[760px] flex-col gap-5" aria-label={article ? "Edit article" : "New article"}>
@@ -156,7 +169,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
         <span className="font-medium">Cover photo (optional)</span>
         <FileButton
           size="md" label={cover || (article?.cover && !removeCover) ? "Choose another photo" : "Choose a photo"} aria-label="Cover photo"
-          disabled={save.isPending} accept="image/jpeg,image/png,image/webp" onFiles={([file]) => void pick(file)}
+          disabled={save.isPending} busy={preparing} busyLabel="Preparing…" accept="image/jpeg,image/png,image/webp" onFiles={([file]) => void pick(file)}
         />
         {cover ? <span className="text-sm">New cover: {cover.name}</span>
           : article?.cover && !removeCover ? (
@@ -168,7 +181,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
       </div>
       {(problem || save.error) && <FormAlert>{problem ?? errorMessage(save.error)}</FormAlert>}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" busy={save.isPending} busyLabel="Saving…">{article ? "Save changes" : "Save as draft"}</Button>
+        <Button type="submit" disabled={preparing} busy={save.isPending} busyLabel="Saving…">{article ? "Save changes" : "Save as draft"}</Button>
         <Button variant="outline" onClick={onClose}>Back to my articles</Button>
       </div>
       {!article && <p className="text-sm">It stays a draft, seen only by you, until you publish it.</p>}

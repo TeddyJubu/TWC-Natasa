@@ -145,6 +145,16 @@ describe("/zoom", () => {
     expect(screen.queryByRole("heading", { name: "Your Zooms" })).toBeNull();
   });
 
+  it("says why, and puts her there, when her plan changed while she was asking", async () => {
+    open();
+    fireEvent.click(cell(/January/).getByRole("button", { name: /Ask to host/ }));
+    fireEvent.change(await screen.findByLabelText("What’s it about?"), { target: { value: "Saying no" } });
+    fake.results = [locked(), locked(), []];
+    fireEvent.click(screen.getByRole("button", { name: "Send my request" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Speak, host or pitch an idea comes with Member/));
+  });
+
   it("lets a confirmed host whose plan no longer has the calendar step down, without showing her the calendar", async () => {
     fake.results = [locked(), [{ month: "2027-03", ...mine, date: "2027-03-11", status: "confirmed" }]];
     open({ months: null });

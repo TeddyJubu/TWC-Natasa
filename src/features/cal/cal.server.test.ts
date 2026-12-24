@@ -1287,6 +1287,14 @@ describe("the seat-id rule", () => {
     expect(await manageBooking("shared", { action: "reschedule", seatUid: "seat-a", start })).toEqual({ uid: "moved", seatUid: "seat-new" });
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ start, seatUid: "seat-a" });
   });
+  it("answers a move sent again with where the first one went, though the old booking is over", async () => {
+    let moves = 0;
+    answer = (c) => (c.method === "POST" ? (moves++, ok({ uid: "moved", seatUid: "seat-new" })) : api(moves ? { ...seated, attendees: [] } : seated)(c));
+    const move = { action: "reschedule", seatUid: "seat-a", start: future(5), attempt: "d".repeat(32) };
+    expect(await manageBooking("shared", move)).toEqual({ uid: "moved", seatUid: "seat-new" });
+    expect(await manageBooking("shared", move)).toEqual({ uid: "moved", seatUid: "seat-new" });
+    expect(moves).toBe(1);
+  });
   it("reads the booking from Cal again after a move that got no answer, since it may have gone through", async () => {
     let moved = false;
     answer = (c) => {
@@ -1379,6 +1387,31 @@ describe("slots and booking", () => {
     expect((calls.find((c) => c.method === "POST")!.body as { bookingFieldsResponses: object }).bookingFieldsResponses).toEqual({ topic: "Hi", notes: "Hello\nCount: 7" });
     await expect(createBooking({ ...form, responses: { topic: "Hi", count: "seven" } })).rejects.toThrow(/number for “Count”/);
     types[0].bookingFields!.splice(2);
+  });
+  it("answers a press sent again with the booking the first one made, only for the page that made it", async () => {
+    let booked = false;
+    answer = (c) => {
+      if (c.method !== "POST") return api(c);
+      if (booked) return Response.json({ status: "error", error: { message: "no_available_users_found_error" } }, { status: 400 });
+      booked = true;
+      return api(c);
+    };
+    const sent = { ...form, responses: { topic: "Hi" }, attempt: "a".repeat(32) };
+    expect(await createBooking(sent)).toEqual({ uid: "b1", seatUid: "s1" });
+    expect(await createBooking(sent)).toEqual({ uid: "b1", seatUid: "s1" });
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    // Another page's mark, another address, or no mark at all: the time is simply taken.
+    for (const other of [{ attempt: "b".repeat(32) }, { email: "bea@x.test" }, { attempt: undefined }]) {
+      await expect(createBooking({ ...sent, ...other })).rejects.toMatchObject({ code: "SLOT_TAKEN" });
+    }
+  });
+  it("asks Cal again for a press that was refused before", async () => {
+    let taken = true;
+    answer = (c) => (c.method === "POST" && taken ? Response.json({ status: "error", error: { message: "no_available_users_found_error" } }, { status: 400 }) : api(c));
+    const sent = { ...form, responses: { topic: "Hi" }, attempt: "c".repeat(32) };
+    await expect(createBooking(sent)).rejects.toMatchObject({ code: "SLOT_TAKEN" });
+    taken = false;
+    expect(await createBooking(sent)).toMatchObject({ uid: "b1" });
   });
   it("won't book a hidden type", async () => {
     answer = api;
