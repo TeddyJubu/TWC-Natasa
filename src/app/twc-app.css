@@ -513,7 +513,6 @@ a.air-entry-name:hover { text-decoration: underline; }
 .dir-search { flex: 1 1 290px; min-width: 220px; max-width: 340px; }
 /* Set widths, so a longer name chosen never moves the row. */
 .dir-con { flex: none; width: 200px; }
-.dir-hood { flex: none; width: 176px; }
 .dir-people, .dir-skel { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: var(--twc-space-30) var(--twc-space-24); }
 .dir-pills-wait { flex: 1 0 100%; height: 32px; } /* the industry pills' row, while the members load */
 .dir-people { margin: 0; padding: 0; list-style: none; }
@@ -714,7 +713,7 @@ a.air-entry-name:hover { text-decoration: underline; }
   .dir-bar { gap: 12px 10px; }
   .dir-search { flex-basis: 100%; min-width: 0; max-width: none; }
   .dir-pills-wait { height: 52px; }
-  .dir-con, .dir-hood { flex: 1 1 200px; width: auto; min-width: 0; } /* side by side where both names fit on one line */
+  .dir-con { flex: 1 1 200px; width: auto; min-width: 0; }
   .dmap-wrap figcaption p { font-size: 13px; }
 }
 }

@@ -324,7 +324,6 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
       expect(rule, rule).toMatch(/color: var\(--color-sb-ink\)/);
     }
     expect(lex).toMatch(/\.lex-tab \{[^}]*background: var\(--con\); color: var\(--color-sb-ink\);/);
-    expect(lex).toMatch(/\.lex-pill \{[^}]*background: var\(--con\); color: var\(--color-sb-ink\);/);
     expect(lex).toMatch(/\.lex-both \{[^}]*background: var\(--con\); color: var\(--color-sb-ink\);/);
     expect(lex).toMatch(/\.lex-washi \{[^}]*color: var\(--color-sb-ink\);/);
     expect(lex).toMatch(/\.lex-ribbon \{[^}]*background: var\(--color-sb-gold\); color: var\(--color-sb-ink\);/);

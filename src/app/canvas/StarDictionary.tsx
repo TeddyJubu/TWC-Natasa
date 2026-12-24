@@ -1,7 +1,7 @@
 // The Star dictionary, as the owner's design of 2026-12-22 draws it: a headline beside two ruled definition lists. The left one
 // gives each constellation its round seal, its neighbourhood, its star's name and the line about the woman it stands for
-// (constellations.ts); the right one the club's ten words, each with its small line symbol. The drawings are inline SVG
-// (dictionary-art.tsx), decorative: the words say the same. Styles in twc-public.css (.twc-dict).
+// (constellations.ts); the right one the club's ten words, each with its small line symbol. The seals are the
+// owner's artwork and the symbols inline SVG (dictionary-art.tsx), decorative: the words say the same. Styles in twc-public.css (.twc-dict).
 import { CONSTELLATIONS } from "./constellations";
 import { Seal, WordSymbol } from "./dictionary-art";
 

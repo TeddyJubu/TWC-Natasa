@@ -9,7 +9,7 @@ import { postApi } from "@/app/api";
 import { canRetry, Refusal } from "@/app/refusal";
 import { LOGO_RESIZE, resizeImage } from "@/app/resize-image";
 import {
-  addLoggedActionFn, addNoteFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
+  addLoggedActionFn, addNoteFn, approveAllPendingFn, adminCsvFn, approveAndWelcomeFn, archiveMessageFn, removeMessageFn, closeAsDuplicateFn, declineAndEmailFn, deleteNoteFn, createNeighborhoodFn,
   editLoggedActionFn, removeApplicationFn, removeLoggedActionFn, refundHeadshotFn, removeMemberFn, restoreLoggedActionFn, reviewApplicationFn, setBookingStatusFn,
   setMemberNeighborhoodFn, setMemberStatusFn, updateNeighborhoodFn, setFoundingCohortFn, setNonprofitVerifiedFn, setTierSourceFn, paymentActionFn,
 } from "./fns";
@@ -233,6 +233,11 @@ export const removeApplicationMutation = (qc: QueryClient) => ({
 });
 
 export const useReviewApplication = () => useMutation(reviewApplicationMutation(useQueryClient()));
+/** "Approve all waiting": every pending application at once, with no welcome email. */
+export const useApproveAllPending = () => {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: () => approveAllPendingFn(), onSettled: () => invalidate(qc, DECISION_KEYS) });
+};
 export const useRemoveApplication = () => useMutation(removeApplicationMutation(useQueryClient()));
 export const useSetMemberStatus = () => useMutation(setMemberStatusMutation(useQueryClient()));
 /** "Send it again" for a welcome that did not go: the welcome on its own, to an approved application. */

@@ -84,7 +84,7 @@ describe("posting", () => {
     post(BEA, "  Wholesale is open again.  ", { kind: "offer" });
     const [p] = feed(as(CARA), {}).posts;
     expect(p).toMatchObject({ kind: "offer", body: "Wholesale is open again.", canDelete: false });
-    expect(p.author).toMatchObject({ name: "Bea", line: "Baker, Little Loaf", neighborhood: "Astoria", slug: expect.stringMatching(/^bea-\d+$/) });
+    expect(p.author).toMatchObject({ name: "Bea", line: "Baker, Little Loaf", area: "Western Queens", slug: expect.stringMatching(/^bea-\d+$/) });
     expect(feed(as(BEA), {}).posts[0].canDelete).toBe(true);
   });
 

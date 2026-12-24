@@ -161,10 +161,10 @@ describe("/feed", () => {
   });
 
   it("names each neighbor to meet by what her row shows, as a 44px button that opens her card (WCAG 2.5.3)", () => {
-    const lena = { id: "m9", name: "Lena Ortiz", role: "Florist", neighborhood: "Astoria" };
+    const lena = { id: "m9", name: "Lena Ortiz", role: "Florist", neighborhood: "Astoria", area: "Western Queens" };
     renderWithQueries(<Page />, seed().map(([k, v]) => (k[0] === "intros" ? [k, [lena]] : [k, v])) as [unknown[], unknown][]);
     const row = within(screen.getByRole("complementary")).getByRole("button", { name: /^Lena Ortiz/ });
-    expect(row.textContent).toContain("Florist · Astoria");
+    expect(row.textContent).toContain("Florist · Western Queens");
     expect(row.getAttribute("aria-label")).toBeNull();
     expect(row.getAttribute("aria-haspopup")).toBe("dialog");
     expect(row.className).toMatch(/\bui-open\b/);

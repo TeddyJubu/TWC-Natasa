@@ -45,9 +45,9 @@ const WQ = { id: "wq", name: "Western Queens" } as const;
 const NB = { id: "nb", name: "North Brooklyn" } as const;
 const channels = (joined: string[] = []) => CHANNELS.map((c) => ({ ...c, ...("private" in c && { joined: joined.includes(c.id) }) }));
 const rooms = (extra: Partial<Rooms> = {}): Rooms => ({ con: WQ, neighborhood: "Astoria", cons: [WQ], channels: channels(), online: false, ...extra });
-const message = (id: number, body: string, extra: Partial<RoomMessage> = {}): RoomMessage => ({ id, body, createdAt: new Date().toISOString(), canDelete: false, author: { name: "Yuna Park", line: "Baker", neighborhood: "Astoria", slug: "yuna-park-12" }, ...extra });
+const message = (id: number, body: string, extra: Partial<RoomMessage> = {}): RoomMessage => ({ id, body, createdAt: new Date().toISOString(), canDelete: false, author: { name: "Yuna Park", line: "Baker", area: "Western Queens", slug: "yuna-park-12" }, ...extra });
 const room = (extra: Partial<Room> = {}): Room => ({
-  messages: [message(1, "Anyone up for a walk?"), message(2, "<b>Me!</b>", { canDelete: true, author: { name: "Rosa", line: "", neighborhood: "Astoria" } })],
+  messages: [message(1, "Anyone up for a walk?"), message(2, "<b>Me!</b>", { canDelete: true, author: { name: "Rosa", line: "", area: "Western Queens" } })],
   earlier: false, people: [{ name: "Rosa", online: true, me: true }, { name: "Yuna Park", slug: "yuna-park-12", online: true }, { name: "Cara Diaz", online: false }], more: 0, online: 2, seen: "s1", ...extra,
 });
 const seed = (viewer: object = { signedIn: true, member: true, admin: false }, own: object = {}): [unknown[], unknown][] => [

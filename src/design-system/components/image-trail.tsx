@@ -11,6 +11,10 @@ const starImages = ["#63d873", "#a685e2", "#4fa6de", "#f8de6e", "#ec4a43"].flatM
 
 /** Intrinsic pixel size of the bundled stars (2x the `small` 3rem display size). */
 const TRAIL_IMAGE_SIZE = 96;
+/** A star every few pixels of the pointer's path, at most this many a frame; a longer hop (the pointer left and came back) is no path. */
+const STEP = 5;
+const MAX_PER_FRAME = 3;
+const MAX_HOP = 240;
 const FINE_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -43,7 +47,7 @@ export interface ImageTrailProps extends React.HTMLAttributes<HTMLDivElement> {
  * Renders nothing on the server, for touch and for reduced motion, so those never download the images.
  */
 export const ImageTrail = React.forwardRef<HTMLDivElement, ImageTrailProps>(
-  ({ images = starImages, size = "tiny", count = 24, className, ...props }, forwardedRef) => {
+  ({ images = starImages, size = "tiny", count = 72, className, ...props }, forwardedRef) => {
     const localRef = React.useRef<HTMLDivElement | null>(null);
     const itemRefs = React.useRef<Array<HTMLImageElement | null>>([]);
     const enabled = React.useSyncExternalStore(subscribeToPointerTraits, canShowTrail, serverSnapshot);
@@ -58,8 +62,8 @@ export const ImageTrail = React.forwardRef<HTMLDivElement, ImageTrailProps>(
       if (!enabled || images.length === 0) return;
 
       let itemIndex = 0;
-      let previousX = -100;
-      let previousY = -100;
+      let previousX = -9999;
+      let previousY = -9999;
       let latestEvent: PointerEvent | null = null;
       let frame = 0;
 
@@ -68,32 +72,44 @@ export const ImageTrail = React.forwardRef<HTMLDivElement, ImageTrailProps>(
         const event = latestEvent;
         if (!event || event.pointerType === "touch") return;
 
-        const distance = Math.hypot(event.clientX - previousX, event.clientY - previousY);
-        if (distance < 11) return;
+        const { clientX, clientY } = event;
+        const distance = Math.hypot(clientX - previousX, clientY - previousY);
+        if (distance < STEP) return;
 
+        // Many small stars, spread along the way the pointer came (owner's request, 2026-12-24).
+        const stars = distance > MAX_HOP ? 1 : Math.min(MAX_PER_FRAME, Math.floor(distance / STEP));
+        for (let star = stars - 1; star >= 0; star -= 1) {
+          const back = star / stars;
+          drop(clientX - (clientX - previousX) * back, clientY - (clientY - previousY) * back);
+        }
+        previousX = clientX;
+        previousY = clientY;
+      };
+
+      const drop = (pointerX: number, pointerY: number) => {
         const item = itemRefs.current[itemIndex % count];
         itemIndex += 1;
         if (!item) return;
 
-        previousX = event.clientX;
-        previousY = event.clientY;
-        // Glitter: each star lands a little off the pointer at its own size, then flickers out as it turns.
-        // The spread is derived from the index, not random, so the trail looks the same on every run.
+        // Glitter: each star lands a little off the pointer at its own size, then twinkles by size alone as it turns:
+        // solid from first to last, never see-through, so its edges stay sharp (owner's request, 2026-12-24).
+        // The spread is derived from the index, not random, so the trail looks the same on every run; the two
+        // fractions (the R2 sequence) fill the square evenly, so neighbours never line up in a clump.
         const rotation = (itemIndex * 47) % 90;
         const scale = 0.5 + ((itemIndex * 37) % 70) / 100;
-        const x = event.clientX + ((itemIndex * 29) % 32) - 16;
-        const y = event.clientY + ((itemIndex * 17) % 32) - 16;
+        const x = pointerX + ((itemIndex * 0.7549) % 1) * 40 - 20;
+        const y = pointerY + ((itemIndex * 0.5698) % 1) * 40 - 20;
         const at = (size: number, turn: number) =>
           `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%) scale(${size}) rotate(${rotation + turn}deg)`;
 
         item.getAnimations().forEach((animation) => animation.cancel());
         item.animate([
-          { opacity: 0, transform: at(0, -45) },
-          { opacity: 1, transform: at(scale, 0), offset: 0.18 },
-          { opacity: 0.3, transform: at(scale * 0.65, 20), offset: 0.42 },
-          { opacity: 1, transform: at(scale * 0.95, 40), offset: 0.62 },
-          { opacity: 0.25, transform: at(scale * 0.5, 60), offset: 0.82 },
-          { opacity: 0, transform: at(0, 90) },
+          { opacity: 1, transform: at(0, -45) },
+          { transform: at(scale, 0), offset: 0.18 },
+          { transform: at(scale * 0.65, 20), offset: 0.42 },
+          { transform: at(scale * 0.95, 40), offset: 0.62 },
+          { transform: at(scale * 0.5, 60), offset: 0.82 },
+          { opacity: 1, transform: at(0, 90) },
         ], {
           duration: 900,
           easing: "ease-out",

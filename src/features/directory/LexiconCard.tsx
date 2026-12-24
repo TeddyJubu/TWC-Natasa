@@ -162,12 +162,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
           <H className="lex-name"><FoundingName name={card.name} founding={card.founding} /></H>
           {card.founding && badges && !badges.includes("founding") && <FoundingSaid />}
           {(work || card.logo) && <p className="lex-work"><BusinessLogo card={card} />{work}</p>}
-          {(card.neighborhood || card.starFull) && (
-            <p className="lex-meta">
-              {card.neighborhood && <span className="lex-pill">{card.neighborhood}</span>}
-              {card.starFull && <FullStar />}
-            </p>
-          )}
+          {card.starFull && <p className="lex-meta"><FullStar /></p>}
           {card.currently && <p className="lex-currently"><span>Currently:</span> {card.currently}</p>}
           {noBack ? (
             <div className="lex-acts lex-basic-acts">
@@ -223,12 +218,7 @@ export function LexiconCard({ card, version = "member", lead = false, headingLev
                 {lookingFor && <p className="lex-looking"><span>Looking for</span> <span className="lex-looking-t">{lookingFor}</span></p>}
                 {answers.length === 0 && <p className="lex-back-note">More of {name}’s lexicon is on her page.</p>}
               </div>
-              {(card.neighborhood || card.starFull) && (
-                <p className="lex-meta lex-back-meta">
-                  {card.neighborhood && <span className="lex-pill">{card.neighborhood}</span>}
-                  {card.starFull && <FullStar />}
-                </p>
-              )}
+              {card.starFull && <p className="lex-meta lex-back-meta"><FullStar /></p>}
               <div className="lex-acts">
                 <ButtonLink to="/members/$slug" params={{ slug: card.slug }} size="caps">
                   Learn more<span className="sr-only"> about {card.name}</span>

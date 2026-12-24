@@ -88,7 +88,7 @@ const base: Profile = {
 };
 
 const card = (name: string, n: number): MemberProfile => ({
-  id: `u-${n}`, name, role: "Maker", business: `${name} Co`, neighborhood: "Astoria", specialty: "",
+  id: `u-${n}`, name, role: "Maker", business: `${name} Co`, neighborhood: "Astoria", area: "Western Queens", specialty: "",
   bio: "", lookingFor: "", image: "x.jpg", imageAlt: `Portrait of ${name}`, catalogueNumber: n,
 });
 
@@ -297,7 +297,7 @@ describe("/account", () => {
     const cover = screen.getByRole("region", { name: "Rosa Diaz" });
     // What she does, then where, under her name; the surname set in italic; her number and since when beside her portrait.
     expect(within(cover).getByText("Founder · Diaz Bakery")).toBeTruthy();
-    expect(within(cover).getByText("Astoria, Western Queens · Lyra")).toBeTruthy();
+    expect(within(cover).getByText("Western Queens · Lyra")).toBeTruthy();
     expect(within(cover).getByText(/^No\. 27 · Since Jan/)).toBeTruthy();
     expect((await within(cover).findByText("Founding Member")).classList.contains("twc-flag")).toBe(true);
     expect(within(cover).getByText("Member").classList.contains("twc-flag")).toBe(true);
@@ -686,8 +686,8 @@ describe("/account", () => {
       const list = within(document.getElementById("introductions")!);
       // Never an aria-label over the words (axe label-content-name-mismatch).
       expect(list.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([null, null]);
-      expect(list.getByRole("button", { name: /^Lena Ortiz\s*Maker · Astoria$/ })).toBeTruthy();
-      expect(list.getByRole("button", { name: /^Mei Chen\s*Maker · Astoria$/ })).toBeTruthy();
+      expect(list.getByRole("button", { name: /^Lena Ortiz\s*Maker · Western Queens$/ })).toBeTruthy();
+      expect(list.getByRole("button", { name: /^Mei Chen\s*Maker · Western Queens$/ })).toBeTruthy();
     });
 
     it("open a card into a dialog with that member's bio", () => {
@@ -875,7 +875,7 @@ describe("/account", () => {
     const pending = { status: "pending" as const, catalogue_number: null };
     const draftDialog = () => screen.getByRole("dialog", { name: "Your draft directory card" });
 
-    it("Preview draws her draft card from her unsaved facts: name, role · business, neighborhood, initials, Star #— and the Draft stamp", () => {
+    it("Preview draws her draft card from her unsaved facts: name, role · business, constellation, initials, Star #— and the Draft stamp", () => {
       renderAccount(pending);
       editDirectoryCard();
       fireEvent.change(screen.getByLabelText(/^full name/i), { target: { value: "Rosa M. Diaz" } });
@@ -884,7 +884,8 @@ describe("/account", () => {
       const card = within(draftDialog()).getByRole("article", { name: "Rosa M. Diaz, draft card" });
       expect(within(card).getByRole("heading", { level: 2, name: "Rosa M. Diaz" })).toBeTruthy();
       expect(within(card).getByText("Head Baker · Diaz Bakery")).toBeTruthy();
-      expect(card.querySelector(".lex-pill")!.textContent).toBe("Astoria");
+      expect(card.querySelector(".lex-tab")!.textContent).toContain("Western Queens");
+      expect(card.textContent).not.toContain("Astoria");
       expect(card.querySelector(".lex-mat")!.textContent).toBe("RM");
       expect(card.querySelector(".lex-tab")!.textContent).toContain("Star #—");
       expect(card.querySelector(".lex-tab")!.textContent).not.toMatch(/Star #\d/);
@@ -903,7 +904,6 @@ describe("/account", () => {
       const card = within(draftDialog()).getByRole("article", { name: "Your draft card" });
       expect(within(card).queryByRole("heading")).toBeNull();
       expect(card.querySelector(".lex-work")!.textContent).toBe("Founder");
-      expect(card.querySelector(".lex-pill")).toBeNull();
       expect(card.querySelector(".lex-tab")!.textContent).toBe("Star #—No star number yet");
       expect(card.textContent).not.toMatch(/Your name|Diaz|Astoria/);
       expect(within(card).getByText("Draft")).toBeTruthy();

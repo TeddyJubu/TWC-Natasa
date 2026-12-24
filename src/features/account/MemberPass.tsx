@@ -38,7 +38,7 @@ export function PassDialog({ open, onClose, facts, finalFocus }: {
     role: facts.role_title,
     business: facts.business,
     neighborhood: facts.neighborhood ?? "",
-    constellation: facts.neighborhood ? conOf(facts.neighborhood) : undefined,
+    constellation: facts.neighborhood ? conOf(facts.neighborhood) : base.constellation,
     image: facts.avatar,
     imageAlt: facts.avatar ? `${name}’s portrait` : undefined,
   };
@@ -80,7 +80,6 @@ export function DraftCard({ facts }: { facts: PassFacts }) {
           />
           {name && <h2 className="lex-name">{name}</h2>}
           {work && <p className="lex-work">{work}</p>}
-          {hood && <p className="lex-meta"><span className="lex-pill">{hood}</span></p>}
           <p className="lex-draft"><b>Draft</b> <span>— drawn for real once you’re welcomed in</span></p>
         </div>
       </div>

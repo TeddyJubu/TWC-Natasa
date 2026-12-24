@@ -7,7 +7,7 @@ import { storeUploadedCover } from "@/server/covers";
 import { AccessError, applicationWaiting, requireAdmin, requireSession } from "@/server/guard";
 import { readsDirectory } from "@/server/entitlements";
 import { tierHas } from "@/features/membership/plans";
-import { reachOf, readsMember } from "@/server/reach";
+import { areaNames, reachOf, readsMember } from "@/server/reach";
 import { checkImage, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { bad, isObject, str } from "@/server/validate";
 import { checkSize, fileBytes, readForm, respond } from "@/server/request";
@@ -51,8 +51,10 @@ export const toProfile = (row: ProfileRow): Profile => {
 };
 
 const avatar = (path: string | null) => mediaUrl("avatars", path);
-const card = (row: ProfileRow, withLogo = false): MemberProfile =>
-  toMemberProfile(row, { image: avatar(row.avatar_path), logo: withLogo ? avatar(row.business_logo_url) : undefined });
+const card = (row: ProfileRow, area: string, withLogo = false): MemberProfile => ({
+  ...toMemberProfile(row, { image: avatar(row.avatar_path), logo: withLogo ? avatar(row.business_logo_url) : undefined }),
+  ...(area && { area }),
+});
 
 const LISTED = "status = 'approved' and directory_visible = 1";
 
@@ -72,7 +74,8 @@ export function directory({ db, actor }: Ctx): MemberProfile[] {
   if (!readsDirectory(db, me)) return [];
   const reach = reachOf(db, me);
   const rows = (db.prepare(`select * from profiles where ${LISTED} order by catalogue_number`).all() as ProfileRow[]).filter((r) => reach(r.id));
-  return asSeen({ db, actor }, rows).map((row) => card(row, true));
+  const area = areaNames(db);
+  return asSeen({ db, actor }, rows).map((row) => card(row, area(row.id), true));
 }
 
 /** A member page: always members-only (owner decision, 2026-11-24), so there is no audience left to tell apart. */
@@ -88,7 +91,8 @@ export function memberPage({ db, actor }: Ctx, catalogueNumber: number): MemberP
   if (!actor || !readsDirectory(db, actor)) return null;
   const row = db.prepare(`select * from profiles where ${LISTED} and catalogue_number = ?`).get(catalogueNumber) as ProfileRow | undefined;
   if (!row || !readsMember(db, actor, row.id)) return null;
-  const show = (r: ProfileRow) => ({ ...card(r, true), id: `catalogue-${r.catalogue_number}` });
+  const area = areaNames(db);
+  const show = (r: ProfileRow) => ({ ...card(r, area(r.id), true), id: `catalogue-${r.catalogue_number}` });
   const neighbors = row.neighborhood
     ? db.prepare(`select * from profiles where ${LISTED} and neighborhood = ? and id <> ? order by catalogue_number limit ${NEIGHBORS}`)
       .all(row.neighborhood, row.id) as ProfileRow[]
@@ -132,7 +136,8 @@ export function intros({ db, actor }: Ctx, neighborhood: string | null): MemberP
     `select * from profiles where id <> ? and ${LISTED}
      order by (case when ? is not null and neighborhood = ? then 0 else 1 end), catalogue_number`,
   ).all(me.id, neighborhood, neighborhood) as ProfileRow[]).filter((r) => reach(r.id)).slice(0, INTROS);
-  return asSeen({ db, actor: me }, rows).map((row) => card(row));
+  const area = areaNames(db);
+  return asSeen({ db, actor: me }, rows).map((row) => card(row, area(row.id)));
 }
 
 // What a member may change on her own card. status, catalogue_number, member_since (and roles) are admin-only

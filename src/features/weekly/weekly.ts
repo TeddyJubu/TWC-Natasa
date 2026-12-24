@@ -11,7 +11,7 @@ export const FEED_ANSWERS = 60;
 export const PROFILE_ANSWERS = 12;
 
 /** One member's answer as a reader may see it. `slug` opens her page; `removable` only for an admin. */
-export type WeeklyAnswerView = { slug: string; name: string; neighborhood: string; image?: string; answer: string; answeredAt: string; removable: boolean };
+export type WeeklyAnswerView = { slug: string; name: string; /** Her constellation's name, "" without one. */ area: string; image?: string; answer: string; answeredAt: string; removable: boolean };
 
 /** This week's question as she sees it: her own answer (`mine`) and the answers of listed members she may see. */
 export type WeeklyQuestion = {

@@ -71,7 +71,7 @@ export function FeedPost({ post, canReply = true, onGone }: { post: Post; canRep
           <Name author={post.author} />
           <p className="air-entry-meta">
             {/* One line on a wide page; on phones her work takes its own line, and the separator before it goes. */}
-            <When iso={post.createdAt} />{post.author.neighborhood && ` · ${post.author.neighborhood}`}
+            <When iso={post.createdAt} />{post.author.area && ` · ${post.author.area}`}
             {post.author.line && <span className="air-entry-work"><span className="air-sep"> · </span>{post.author.line}</span>}
           </p>
         </div>
@@ -159,7 +159,7 @@ function Thread({ post, replying, field, onGone }: { post: Post; replying: boole
             <li key={r.id} tabIndex={-1} className={cn("air-reply", ring)}>
               <Avatar name={r.author.name} src={r.author.image} size="sm" />
               <div className="min-w-0 flex-1">
-                <p className="text-[13px]"><Name author={r.author} /><span className="air-entry-meta air-reply-meta"><When iso={r.createdAt} />{r.author.neighborhood && ` · ${r.author.neighborhood}`}</span></p>
+                <p className="text-[13px]"><Name author={r.author} /><span className="air-entry-meta air-reply-meta"><When iso={r.createdAt} />{r.author.area && ` · ${r.author.area}`}</span></p>
                 <p className="air-reply-b">{r.body}</p>
               </div>
               {r.canDelete && (

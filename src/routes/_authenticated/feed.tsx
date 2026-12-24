@@ -18,7 +18,7 @@ import { eventWhen } from "@/features/events/format";
 import { OutsideRsvpLink } from "@/features/cal/ui";
 import { introsQuery, profileQuery, viewerQuery, type ProfileData } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
-import { CONSTELLATIONS } from "@/features/directory/constellations";
+import { CONSTELLATIONS, conName } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
 import { Composer } from "@/features/feed/Composer";
 import { FeedPost } from "@/features/feed/FeedPost";
@@ -286,7 +286,8 @@ function Upgrade() {
 function FeedPass({ own, name, mine }: { own: ProfileData | null | undefined; name: string; mine?: { posts: number; loves: number } }) {
   const p = own?.profile;
   const n = p?.status === "approved" ? p.catalogue_number : null;
-  const caption = [p?.specialty || p?.role_title, p?.neighborhood].filter(Boolean).join(" · ");
+  const con = p?.neighborhood ? conOf(p.neighborhood) : undefined;
+  const caption = [p?.specialty || p?.role_title, con && conName(con)].filter(Boolean).join(" · ");
   return (
     <section aria-label="Your member pass" className={cn("air-feed-pass", `pass--${p?.card_color ?? "mustard"}`)}>
       <p className="air-feed-pass-top"><b>Member card</b>{n != null && <span>No. {no4(n)}</span>}</p>
@@ -315,7 +316,7 @@ function Neighbors({ userId, hood, onOpen }: { userId: string; hood: string | nu
       <ul>
         {list.map((m) => (
           <li key={m.id}>
-            <OpenRow media={<Avatar name={m.name} src={m.image} size="sm" />} title={m.name} note={[m.role, m.neighborhood].filter(Boolean).join(" · ")}
+            <OpenRow media={<Avatar name={m.name} src={m.image} size="sm" />} title={m.name} note={[m.role, m.area].filter(Boolean).join(" · ")}
               aria-haspopup="dialog" onClick={() => onOpen(m)} />
           </li>
         ))}
