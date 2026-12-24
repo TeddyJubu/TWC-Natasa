@@ -27,12 +27,14 @@ export const guestbookApprovedMail = (base: string, first: string, owner: string
   text: body(hi(first), "", `${owner} approved the note you left in her Guestbook. It shows on her page now.`, "", `The directory: ${base}/directory`),
 });
 
-/** event.reminder: the day before an event she said she's going to. */
-export const reminderMail = (base: string, first: string, e: { title: string; when: string; where: string | null; slug: string }): Mail => ({
+/** event.reminder: the day before an event she said she's going to. `elsewhere`: its RSVPs moved there since, so that is where her answer changes. */
+export const reminderMail = (base: string, first: string, e: { title: string; when: string; where: string | null; slug: string; elsewhere?: { name: string; url: string } }): Mail => ({
   subject: `Tomorrow: ${e.title}`,
   text: body(
     hi(first), "", `A reminder that you're going to ${e.title} tomorrow.`, "", `When: ${e.when}`, ...(e.where ? [`Where: ${e.where}`] : []), "",
-    `The event: ${base}/events/${e.slug}`, "", "If you can't come after all, change your answer on the event's page, so someone waiting can have your place.",
+    `The event: ${base}/events/${e.slug}`, "", 
+    e.elsewhere ? `RSVPs for it are on ${e.elsewhere.name} now. If you haven't answered there yet, or can't come after all, say so there: ${e.elsewhere.url}`
+      : "If you can't come after all, change your answer on the event's page, so someone waiting can have your place.",
   ),
 });
 

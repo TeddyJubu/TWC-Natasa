@@ -53,7 +53,8 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const decisions = useDecisions(useReviewApplication());
   const approveAll = useApproveAllPending();
   const waiting = all.filter((a) => isWaiting(a)).length;
-  const cards = all.filter((a) => isWaiting(a) && a.card === "saved" && !a.card_offer).length;
+  // People, not applications: someone who applied twice pays once.
+  const cards = new Set(all.filter((a) => isWaiting(a) && a.card === "saved" && !a.card_offer).map((a) => a.user_id ?? a.email.trim().toLowerCase())).size;
   return (
     <RowGone value={gone}><Card id="applications" title="Applications" action={<div className="flex flex-wrap items-start justify-end gap-2">
       {(waiting > 0 || approveAll.data) && (

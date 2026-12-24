@@ -89,9 +89,14 @@ export function slugFrom(name: string): string {
   return whole.length > 40 && whole.endsWith("-copy") ? `${cut(35)}-copy` : cut(40);
 }
 
-/** The first address nobody has: the one asked for, else with -2, -3 … after it, held to 40 characters. */
+/** The names a form can't take, as the table's own CHECK lists them (0005). */
+export const RESERVED_SLUGS: ReadonlySet<string> = new Set(["about", "admin", "api", "apply", "assets", "contact", "crm", "directory", "editing", "events", "fellowship", "forms", "f",
+  "index", "join", "login", "members", "message-sent", "new", "partnerships", "partnership", "privacy", "review", "robots", "sitemap",
+  "subscribed", "terms", "thanks", "thank-you", "newsletter", "spotlight", "membership", "internal", "static", "404", "media", "beacon", "places"]);
+
+/** The first address nobody has and the site doesn't keep: the one asked for, else with -2, -3 … after it, held to 40 characters. */
 export function freeSlug(slug: string, taken: Iterable<string>): string {
-  const held = new Set(taken);
+  const held = new Set([...taken, ...RESERVED_SLUGS]);
   if (!slug || !held.has(slug)) return slug;
   for (let n = 2; ; n++) {
     const next = `${slug.slice(0, 39 - String(n).length).replace(/-+$/, "")}-${n}`;

@@ -426,7 +426,7 @@ function MembersLogIn({ slug }: { slug: string }) {
 }
 
 /** RSVPs are on Partiful or Luma: one way there. Luma's own form can open here, but nothing of it loads before the tap. */
-function OutsideRsvpPanel({ title, rsvp }: { title: string; rsvp: OutsideRsvp }) {
+export function OutsideRsvpPanel({ title, rsvp }: { title: string; rsvp: OutsideRsvp }) {
   const [open, setOpen] = React.useState(false);
   const frame = React.useRef<HTMLIFrameElement>(null);
   React.useEffect(() => { if (open) frame.current?.focus(); }, [open]);
@@ -574,7 +574,7 @@ function MemberRsvp({ event }: { event: CalEvent }) {
             <RsvpOutcome>
               {status && status !== "NOT_GOING" ? CONFIRMED[status] : waitlisted ? WAITLISTED : status ? CONFIRMED[status] : full ? "This event is full." : "Tap your answer."}
             </RsvpOutcome>
-            {status === "GOING" && plusOnes > 0 && <p className="text-sm">Bringing {plusOnes}</p>}
+            {status === "GOING" && plusOnes > 0 && <p className="text-sm">Bringing {plusOnes}. If you change your answer, the {plusOnes === 1 ? "place for your guest goes" : `places for your ${plusOnes} guests go`} with it.</p>}
             {waitlisted && status !== "GOING" && <p className="text-sm">{WAITLIST_NEXT}</p>}
             <div role="group" aria-label="Your answer" className={ANSWERS}>
               {RSVP_STATUSES.map((s) => (

@@ -8,7 +8,7 @@
 // itself (never before PAID_FROM), the founding cohorts' never before 1 January 2028.
 import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/config";
-import { tx, type DB } from "@/server/db";
+import { afterCommit, tx, type DB } from "@/server/db";
 import { hasAdminRole } from "@/server/guard";
 import { notifyAdmins } from "@/server/notify";
 import {
@@ -16,6 +16,7 @@ import {
   type StripeErrorCode, type StripeSubscription,
 } from "@/server/stripe.server";
 import { isAppliedPlan } from "@/features/membership/plans";
+import { closeMemberPages, expireTicketCheckouts } from "@/features/tickets/queue.server";
 import { claimBilling } from "./claim-billing";
 import { holdForTerms } from "./reconfirm.server";
 import { MAX_TRIES, enqueueJob, type Job, type JobResult } from "./jobs.server";
@@ -116,7 +117,8 @@ export function startIfOwed(db: DB, userId: string, reason: string, env: Env = p
  * After a decision on her (an application's review or her own status), inside its transaction. Approved: a member who
  * chose a paid plan holds tier guest from payment until her subscription is active (an admin's tier stays hers), and
  * her start is queued when she has a card. Anything else: her waiting starts are voided and a live subscription is
- * cancelled now (`cancel_now`), which the sync turns into guest. Nothing while payments are off.
+ * cancelled now (`cancel_now`), which the sync turns into guest, and her open ticket pages for members-only events
+ * close. Nothing while payments are off.
  */
 export function billingDecision(db: DB, userId: string, env: Env = process.env, now = Date.now()): void {
   if (!paymentsEnabled(env)) return;
@@ -138,6 +140,8 @@ export function billingDecision(db: DB, userId: string, env: Env = process.env, 
       return;
     }
     db.prepare("update billing_jobs set status = 'void', claimed_at = null, updated_at = ? where user_id = ? and kind = 'start_subscription' and status = 'queued'").run(now, userId);
+    const pages = closeMemberPages(db, userId, now);
+    if (pages.length) afterCommit(db, () => void expireTicketCheckouts(pages, env));
     for (const sub of db.prepare(`select id, stripe_subscription_id, stripe_customer_id from subscriptions where user_id = ? and status in ${LIVE_SQL}`).all(userId) as { id: number; stripe_subscription_id: string | null; stripe_customer_id: string }[]) {
       enqueueJob(db, { kind: "cancel_now", userId, payload: { subscription: sub.stripe_subscription_id, customer: sub.stripe_customer_id, claim: sub.id }, key: `cancel:${sub.id}:${now}` }, now);
     }

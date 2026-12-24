@@ -7,7 +7,7 @@ import { previewOn } from "@/app/site-preview";
 import { EventDateTime } from "@/features/cal/events-ui";
 import { changeGuestRsvp, keepChangedRsvp, readGuestRsvp } from "@/features/cal/queries";
 import { calendarEntry } from "@/features/cal/event-state";
-import { RsvpStatusSelector, WhereToJoin } from "@/features/cal/rsvp";
+import { OutsideRsvpPanel, RsvpStatusSelector, WhereToJoin } from "@/features/cal/rsvp";
 import { MAX_PLUS_ONES, ticketsSoon, type GuestRsvpView, type RsvpStatus } from "@/features/cal/types";
 import { AddToCalendar } from "@/features/cal/ui";
 import { Button, Field, Input, Loading, Notice, TextLink } from "@/ui";
@@ -122,7 +122,9 @@ function GuestRsvpPage() {
               {state.view.rsvp ? answered(state.view.rsvp.status, had) : "We don’t have an answer from you for this event."}
             </p>
             {state.view.joinDetails && <WhereToJoin link={state.view.joinDetails} />}
-            {state.view.event.status === "CANCELLED" ? <p>This event has been cancelled.</p> : (
+            {state.view.event.status === "CANCELLED" ? <p>This event has been cancelled.</p> : state.view.event.rsvp ? (
+              <OutsideRsvpPanel title={state.view.event.title} rsvp={state.view.event.rsvp} />
+            ) : (
               <form method="post" noValidate className="flex flex-col gap-4" aria-label="Change your RSVP" onSubmit={(e) => void change(e)}>
                 <RsvpStatusSelector value={status} onChange={(s) => { setStatus(s); setProblem(null); }} disabled={busy} />
                 {status === "GOING" && counted && (

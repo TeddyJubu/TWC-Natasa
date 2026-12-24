@@ -15,6 +15,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
   Link: (await import("@/test/dom")).routerStubs.Link,
 }));
 
+import { Refusal } from "@/app/refusal";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
 import { UNREACHABLE } from "@/app/api";
 import { AddRsvpDialog, RsvpTable, WaitlistCard } from "./admin-ui";
@@ -113,6 +114,19 @@ describe("Waitlist", () => {
     await waitFor(() => expect(add).toHaveBeenCalledWith({
       data: { uid: "evt1", rsvp: { name: "Rosa Diaz", email: "rosa@x.test", status: "GOING" }, waitlisted: true },
     }));
+  });
+
+  it("asks the same when it filled up since the page was drawn, then adds her on a yes", async () => {
+    waitlist.mockResolvedValue([{ id: 1, name: "Rosa Diaz", email: "rosa@x.test", member: false, createdAt: "2026-12-01T00:00:00Z" }]);
+    add.mockReset().mockRejectedValueOnce(new Refusal("This event is full.", 409, "EVENT_FULL")).mockResolvedValue({ uid: "r9" });
+    renderWithQueries(<><ConfirmHost /><WaitlistCard event={{ ...event, capacity: 2, spotsLeft: 1, waiting: 1 }} /></>);
+    fireEvent.click(await screen.findByRole("button", { name: /Add as going/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("This event is full. Add Rosa Diaz anyway, over its 2 spots?");
+    expect(add).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add as going" }));
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(2));
+    expect(add.mock.lastCall![0]).toMatchObject({ data: { waitlisted: true, over: true } });
   });
 
   it("on a full event asks before adding someone over its spots, and reads the list again when she has left it", async () => {

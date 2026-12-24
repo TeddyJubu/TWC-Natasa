@@ -997,6 +997,14 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     expect((await manage({ token, status: "MAYBE" })).status).toBe(200);
   });
 
+  it("opens once its RSVPs have moved elsewhere, with that place's link, and refuses only a change", async () => {
+    const token = await answered();
+    setOutsideRsvp(db, "call", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
+    expect(await manage({ token })).toMatchObject({ status: 200, body: { event: { rsvp: { place: "partiful" } }, rsvp: { status: "GOING" } } });
+    expect(await manage({ token, status: "NOT_GOING" })).toMatchObject({ status: 409, body: { code: "RSVP_ELSEWHERE" } });
+    expect((await manage({ token })).status).toBe(200);
+  });
+
   it("a guest's own ticket takes her seat back only while nobody else is paying for it", async () => {
     const token = await answered("NOT_GOING");
     events = [event("call", { title: "Money talk", location: ZOOM, capacity: 10, spotsLeft: 1 })];
@@ -1120,12 +1128,6 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     setDraft(db, "call", false);
     setMembersOnly(db, "call", true);
     expect((await manage({ token })).body).toMatchObject({ membersOnly: true, rsvp: { status: "GOING" }, joinDetails: ZOOM });
-  });
-
-  it("opens nothing once the event's RSVPs have moved to Partiful or Luma, as every other RSVP path refuses", async () => {
-    const token = await answered();
-    setOutsideRsvp(db, "call", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
-    expect(await manage({ token })).toMatchObject({ status: 409, body: { code: "RSVP_ELSEWHERE" } });
   });
 
   it("emails her link again to an address that has answered, and says the same to one that hasn't", async () => {
@@ -1656,6 +1658,23 @@ describe("members on the event page, and waitlists (0021)", () => {
     expect(calls.filter((c) => c.body)).toHaveLength(1);
   });
 
+  it("the last seat goes to one of two asking at the same moment: a member's Going and a paid ticket", async () => {
+    let going = 1;
+    answer = (c) => {
+      if (c.url.pathname.endsWith("/rsvps")) {
+        if (c.method !== "POST") return ok([]);
+        if ((c.body as { status: string }).status === "GOING") going++;
+        return ok({ uid: "r1", status: "GOING" });
+      }
+      return eventsApi([event("last", { capacity: 2, spotsLeft: 2 - going, goingCount: going })])(c);
+    };
+    clearCalCache();
+    const both = await Promise.allSettled([setMemberRsvp(as(BEA), { eventId: "last", status: "GOING" }), seatTicket(db, "last", { name: "New", email: "new@x.test" }, true)]);
+    expect(both.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+    expect((both[1] as PromiseRejectedResult).reason).toMatchObject({ code: "EVENT_FULL" });
+    expect(going).toBe(2);
+  });
+
   it("takes Going on a full event only from someone who has her seat already", async () => {
     owner = [];
     clearCalCache();
@@ -1722,7 +1741,12 @@ describe("members on the event page, and waitlists (0021)", () => {
     await expect(addAdminRsvp(as(ADMIN), { uid: "full", rsvp, waitlisted: true })).rejects.toMatchObject({ status: 409, code: "NOT_WAITING" });
     expect(calls.filter((c) => c.method === "POST")).toEqual([]);
     await waitlistRequest(db, post({ name: "Rosa", email: "rosa@x.test" }), "full");
-    await addAdminRsvp(as(ADMIN), { uid: "full", rsvp, waitlisted: true });
+    // Full, and the admin's page didn't know: she is asked first, and nothing is written until she says so.
+    calls = [];
+    await expect(addAdminRsvp(as(ADMIN), { uid: "full", rsvp, waitlisted: true })).rejects.toMatchObject({ status: 409, code: "EVENT_FULL" });
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    expect(waiting()).toHaveLength(1);
+    await addAdminRsvp(as(ADMIN), { uid: "full", rsvp, waitlisted: true, over: true });
     expect(waiting()).toEqual([]);
   });
 

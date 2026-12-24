@@ -9,7 +9,7 @@ import { setAccess } from "@/features/cal/event-settings.server";
 import { replayHeldEvents, stripeWebhook } from "@/features/billing/webhook.server";
 import { createRefund } from "@/server/stripe.server";
 import { CHECKOUT_MS, EXPIRY_MARGIN_MS, REFUND_CHECK_FOR_MS, REFUND_CHECK_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, adminRefundTicket, adminTickets, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
-import { closeTicketPages, expireTicketCheckouts, refundEventTickets } from "./queue.server";
+import { closeMemberPages, closeTicketPages, expireTicketCheckouts, refundEventTickets } from "./queue.server";
 import { HOLDS_PER_EVENT, checkoutRequest } from "./routes.server";
 
 const fresh = vi.hoisted(() => ({ event: null as unknown, answer: null as string | null, read: () => {} }));
@@ -994,6 +994,21 @@ describe("refunds after the seat (slice T3)", () => {
     expect(seat).not.toHaveBeenCalled();
     expect(tickets()[0]).toMatchObject({ status: "refunded" });
     expect(outbox().map((m) => (m as { subject: string }).subject).filter((s) => /ticket/i.test(s))).toEqual(["Your ticket was refunded"]);
+  });
+
+  it("closes a declined member's open page for a members-only event, and leaves her others", async () => {
+    await buy(rosa);
+    const page = tickets()[0]!.id as string;
+    db.prepare("update event_tickets set user_id = ? where id = ?").run(ROSA, page);
+    expect(closeMemberPages(db, ROSA, clock)).toEqual([]); // open to guests: she may still come
+    db.prepare("insert into event_settings (event_uid, members_only) values ('panel', 1) on conflict (event_uid) do update set members_only = 1").run();
+    expect(closeMemberPages(db, GUESTY, clock)).toEqual([]);
+    expect(closeMemberPages(db, ROSA, clock)).toEqual([sessionOf(page)]);
+    fake.complete(sessionOf(page));
+    await deliver();
+    await run();
+    expect(seat).not.toHaveBeenCalled();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
   });
 
   it("closes a cancelled event's open payment pages at Stripe, and refunds one paid before it closed, telling her", async () => {

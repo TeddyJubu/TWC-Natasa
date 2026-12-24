@@ -4,6 +4,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { Button, FormAlert, LoadError, Select } from "@/ui";
 import { Card, Chip, MailTo, type ChipTone } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage as messageOf } from "@/features/account/helpers";
 import { formatCents } from "@/features/cal/types";
 import { adminRefundTicketFn, adminTicketsFn } from "./fns";
@@ -30,6 +31,9 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
     onSettled: () => queryClient.invalidateQueries({ queryKey: adminTicketsQuery(uid).queryKey }),
   });
   const who = t.name ?? "A removed account";
+  // Refunding takes the button away: focus goes to her name on the row.
+  const land = useFocusLanding();
+  const name = React.useRef<HTMLSpanElement>(null);
   const [label, tone] = STATUS[t.status];
   // Part of it may have been given back in Stripe's dashboard already.
   // A refund made there that failed gave nothing back: the ticket stands, and can be refunded from here.
@@ -38,13 +42,13 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
   const ask = async () => {
     if (!why) return;
     const sure = await askConfirm(`Refund ${who}’s ${formatCents(t.cents)} ticket? ${part ? `${formatCents(t.refundedCents)} was refunded already, so Stripe refunds the ${formatCents(t.cents - t.refundedCents)} left` : "Stripe refunds it in full"}, ${t.email ? "her RSVP turns to Can’t go and she is emailed." : "and nobody is emailed: her account and address are gone."}`, "Refund ticket", true);
-    if (sure) refund.mutate(why);
+    if (sure) refund.mutate(why, { onSettled: () => land(() => name.current) });
   };
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 border-b border-app-rule px-4 py-2.5 wrap-anywhere last:border-0 max-lg:flex-col max-lg:items-start">
       {/* On phones: her name and the chip on one line, her email and the price on the next. */}
       <span className="flex max-w-full min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 max-sm:grid max-sm:w-full max-sm:grid-cols-[minmax(0,1fr)_auto]">
-        <span className="font-medium">{who}</span>
+        <span ref={name} tabIndex={-1} className="font-medium outline-none">{who}</span>
         {t.email && <span className="text-sm text-app-muted max-sm:col-start-1 max-sm:row-start-2"><MailTo email={t.email} /></span>}
         <span className="tabular-nums max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-end">{formatCents(t.cents)}{part && `, ${formatCents(t.refundedCents)} refunded`}</span>
         <Chip tone={tone} className="max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-self-end">{label}</Chip>

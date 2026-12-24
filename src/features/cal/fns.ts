@@ -103,7 +103,7 @@ export const adminCalRsvpsFn = createServerFn()
   });
 
 export const addCalRsvpFn = createServerFn({ method: "POST" })
-  .validator(pass<{ uid: string; rsvp: unknown; /** From the waitlist: refused once she has left it. */ waitlisted?: true } & Business>)
+  .validator(pass<{ uid: string; rsvp: unknown; /** From the waitlist: refused once she has left it. */ waitlisted?: true; /** From the waitlist: the admin said yes to going over a full event's capacity. */ over?: true } & Business>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     return serve((c) => m.addAdminRsvp(c, data));

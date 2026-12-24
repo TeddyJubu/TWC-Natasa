@@ -565,7 +565,7 @@ describe("a signed-in member", () => {
   it("sees her answer from the server, not a form, and changes it in one tap as herself", async () => {
     renderWithQueries(<RsvpPanel event={event} member />, [mine("GOING", false, 2)]);
     expect(screen.getByText("You’re going. See you there!", { selector: "p.font-display" })).toBeTruthy();
-    expect(screen.getByText("Bringing 2")).toBeTruthy();
+    expect(screen.getByText("Bringing 2. If you change your answer, the places for your 2 guests go with it.")).toBeTruthy();
     expect(screen.queryByLabelText(/Email/)).toBeNull();
     expect(screen.getByRole("button", { name: "Going" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Maybe" }));

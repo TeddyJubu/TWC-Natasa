@@ -258,7 +258,7 @@ async function slotTaken<T>(acc: Account, run: Promise<T>): Promise<T> {
     throw error;
   }
 }
-/** Guest additions to one booking, one at a time, so two at once can't both fit under the cap. */
+/** Guest additions to one booking, and seats at one event, one at a time, so two at once can't both fit under the cap. */
 const guestQueues = new Map<string, Promise<unknown>>();
 function oneAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
   const next = (guestQueues.get(key) ?? Promise.resolve()).catch(() => undefined).then(run);
@@ -266,6 +266,11 @@ function oneAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
   void next.catch(() => undefined).then(() => { if (guestQueues.get(key) === next) guestQueues.delete(key); });
   return next;
 }
+/**
+ * One seat at an event at a time: Cal's owner endpoint takes an answer past the capacity, so what is left is read and the
+ * answer written with no other of ours between them. Never one inside another: the second would wait for the first.
+ */
+const seatAtATime = <T,>(uid: string, run: () => Promise<T>): Promise<T> => oneAtATime(`seat:${uid}`, run);
 /**
  * Bookings and moves already made, by the page's own mark for each (`attempt`) and what it asked for: a press sent again
  * because the answer was lost on its way back gets that answer, never a second booking or "That time was just taken".
@@ -416,15 +421,16 @@ const noticeEvent = (e: RawEvent, business: string | null | undefined, kept?: Ke
  * The club calendar's scheduled events, drafts left out, that start tomorrow in New York, each with the addresses of
  * everyone Going (TWCN-19's day-before reminder). Cal is read fresh for each one's RSVPs; a failed read throws.
  */
-export async function eventsTomorrow(db: DB, now = Date.now()): Promise<(NoticeEvent & { going: string[] })[]> {
+export async function eventsTomorrow(db: DB, now = Date.now()): Promise<(NoticeEvent & { going: string[]; elsewhere?: { name: string; url: string } })[]> {
   const acc = account();
-  const [drafts, places] = [draftUids(db), eventPlaces(db)];
+  const [drafts, places, outside] = [draftUids(db), eventPlaces(db), outsideRsvps(db)];
   const tomorrow = nyTomorrow(now);
   const due = (await allEvents(acc)).filter((e) => e.status === "SCHEDULED" && !drafts.has(e.uid) && nyDay(Date.parse(e.startTime)) === tomorrow);
-  const out: (NoticeEvent & { going: string[] })[] = [];
+  const out: Awaited<ReturnType<typeof eventsTomorrow>> = [];
   for (const e of due) {
     const rsvps = await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(e.uid)}/rsvps` });
-    out.push({ ...noticeEvent(e, acc.name, places.get(e.uid)), going: rsvps.filter((r) => r.status === "GOING").map((r) => r.email.trim().toLowerCase()) });
+    const rsvp = outside.get(e.uid);
+    out.push({ ...noticeEvent(e, acc.name, places.get(e.uid)), ...(rsvp && { elsewhere: { name: RSVP_PLACE_NAME[rsvp.place], url: rsvp.url } }), going: rsvps.filter((r) => r.status === "GOING").map((r) => r.email.trim().toLowerCase()) });
   }
   return out;
 }
@@ -806,6 +812,10 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   const status = typeof input.going === "boolean" ? (input.going ? "GOING" : "NOT_GOING") : input.status;
   if (!RSVP_STATUSES.includes(status as RsvpStatus)) throw bad("RSVP");
   const uid = uidOf(input.eventId);
+  return seatAtATime(uid, () => answerAsMember(db, who, uid, status as RsvpStatus));
+}
+
+async function answerAsMember(db: DB, who: { id: string; email: string }, uid: string, status: RsvpStatus): Promise<void> {
   notDraft(db, uid, who);
   takenHere(db, uid);
   // Can't go stays open, so an answer given before tickets were set can always be withdrawn.
@@ -1225,8 +1235,14 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   const version = uid ? claimVersion(db, uid, Number.isInteger(input.version) ? (input.version as number) : -1) : 0;
   if (version === null) throw new CalError(EVENT_CHANGED, 409, "EVENT_CHANGED");
   // Closing happens here before Cal, opening after it: a failure on the way leaves the event restricted.
-  if (uid && members) setMembersOnly(db, uid, true);
-  if (uid && draft) setDraft(db, uid, true);
+  // Its open payment pages close with it, whatever Cal then answers: a payment on one would be for an event she can't open.
+  if (uid && (members || draft)) {
+    await expireTicketCheckouts(tx(db, () => {
+      if (members) setMembersOnly(db, uid, true);
+      if (draft) setDraft(db, uid, true);
+      return closeTicketPages(db, uid, draft ? undefined : "guest");
+    }));
+  }
   if (uid && draft && before && !told && before.status === "SCHEDULED" && !isPast(before) && !draftBefore) keepFactsTold(db, uid, factsOf(before, keptBefore));
   // So is who it's for, when it shuts guests out; opening it waits for Cal, below.
   if (uid && access && !guestsWelcome(access)) setAccess(db, uid, access);
@@ -1479,6 +1495,10 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("RSVP");
   const uid = uidOf(input.uid);
+  return seatAtATime(uid, () => addRsvp(db, me, uid, input));
+}
+
+async function addRsvp(db: DB, me: { id: string }, uid: string, input: Record<string, unknown>): Promise<void> {
   const { rsvpUid: _ignored, ...body } = checked(checkRsvp(input.rsvp));
   takenHere(db, uid);
   // The waitlist's own "Add as going": someone who has left it since the page was drawn is no longer asking for a place.
@@ -1486,8 +1506,14 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
     throw new CalError("She’s no longer on the waitlist, so she wasn’t added.", 409, "NOT_WAITING");
   }
   const acc = account(businessOf(input));
-  if (body.status !== "NOT_GOING" && (await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` })).status === "CANCELLED") {
-    throw new CalError("This event has been cancelled, so nobody can be added to it.", 400, "BAD_REQUEST");
+  if (body.status !== "NOT_GOING") {
+    const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+    if (event.status === "CANCELLED") throw new CalError("This event has been cancelled, so nobody can be added to it.", 400, "BAD_REQUEST");
+    // Going over the capacity is the admin's to choose, so a page drawn before the event filled up has to ask first.
+    if (input.waitlisted === true && input.over !== true && event.capacity != null && event.spotsLeft != null && event.spotsLeft < 1) {
+      invalidate(acc);
+      throw new CalError("This event is full.", 409, "EVENT_FULL");
+    }
   }
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body });
   invalidate(acc);
@@ -1542,6 +1568,10 @@ async function rsvpOf(uid: string, email: string): Promise<OwnerRsvp | undefined
  */
 export async function seatTicket(db: DB, eventId: string, who: { name: string; email: string }, guest: boolean, typed = guest): Promise<RawEvent> {
   const uid = uidOf(eventId);
+  return seatAtATime(uid, () => seat(db, uid, who, guest, typed));
+}
+
+async function seat(db: DB, uid: string, who: { name: string; email: string }, guest: boolean, typed: boolean): Promise<RawEvent> {
   const acc = account();
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch((error: unknown) => {
     throw toCalError(error);
@@ -1995,7 +2025,10 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     if (!guestLinkLimit(clientIp(request.headers))) throw limited();
     const input = await readJson(request);
     const change = isObject(input) && typeof input.token === "string" && input.status !== undefined;
-    return changedByLink(change ? hashToken(input.token as string) : null, [], change && [input.status, input.plusOnes ?? null], () => guestRsvp(db, input));
+    return changedByLink(change ? hashToken(input.token as string) : null, [], change && [input.status, input.plusOnes ?? null], () => {
+      const uid = change ? guestLink(db, input.token)?.event_uid : undefined;
+      return uid ? seatAtATime(uid, () => guestRsvp(db, input)) : guestRsvp(db, input);
+    });
   });
 }
 const changedByLink = replays<Promise<object>>();
@@ -2006,8 +2039,8 @@ async function guestRsvp(db: DB, input: unknown): Promise<object> {
   const uid = link.event_uid;
   const business = link.business ?? undefined;
   // The link is her standing: a members-only event an admin added her to opens too, a draft never does.
+  // One whose RSVPs have moved elsewhere still opens, with that place's link; only a change is refused, below.
   if (draftUids(db).has(uid)) throw new CalError(GUEST_LINK_GONE, 404, "NOT_FOUND");
-  takenHere(db, uid);
   const acc = account(business);
   const [event, rsvps] = await Promise.all([
     call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }),

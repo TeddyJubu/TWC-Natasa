@@ -3,6 +3,7 @@
 // name, profile and address to reply to (the dialog says so first). Who may ask whom is the server's to decide.
 import * as React from "react";
 import { useMutation } from "@tanstack/react-query";
+import { sendOnce } from "@/app/api";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Button, Dialog, DialogClose, DialogPresence, Textarea } from "@/ui";
 import { errorMessage } from "@/features/account/helpers";
@@ -27,7 +28,7 @@ export function BookCoffeeButton({ member, className }: {
 
 function CoffeeDialog({ member, onClose }: { member: { name: string; catalogueNumber: number }; onClose: () => void }) {
   const [note, setNote] = React.useState("");
-  const send = useMutation({ mutationFn: () => bookCoffeeFn({ data: { member: member.catalogueNumber, note } }) });
+  const send = useMutation({ mutationFn: () => sendOnce(`coffee:${member.catalogueNumber}`, (attempt) => bookCoffeeFn({ data: { member: member.catalogueNumber, note, attempt } })) });
   const ids = { note: React.useId(), count: React.useId() };
   const name = first(member.name);
   // Sending swaps the form for "Sent.": focus goes to its Done (MEM-1).

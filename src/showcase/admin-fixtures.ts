@@ -142,7 +142,7 @@ export const formsState: AdminFormState[] = [
   { kind: "review", open: false, message: "Reviews open again in January.", updated_at: "2026-11-10T00:00:00Z", updated_by: null },
 ];
 const form = (id: string, over: Partial<AdminForm>): AdminForm => ({
-  id, name: "Salon RSVP", slug: "salon-rsvp", open: true, closed_message: "", state: "open", opens_at: null, closes_at: null, max_responses: null, confirm: false,
+  id, name: "Salon RSVP", slug: "salon-rsvp", old_slugs: [], open: true, closed_message: "", state: "open", opens_at: null, closes_at: null, max_responses: null, confirm: false,
   intro: "Tell us you’re coming to the winter salon.", thanks: "", one_per_email: true, version: 3,
   questions: [
     { key: "name", type: "short", label: "Your name", required: true },

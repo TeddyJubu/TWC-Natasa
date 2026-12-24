@@ -153,6 +153,8 @@ describe("TicketsCard refund flow", () => {
     await waitFor(() => expect(fake.calls).toContainEqual(["adminRefundTicketFn", { ticket: "t1", why: "host" }]));
     expect(await within(rosa()).findByText("Refunding")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+    // The button went with the refund: focus is on her row, never the page's body (MEM-1).
+    await waitFor(() => expect(document.activeElement).toBe(within(rosa()).getByText("Rosa Diaz")));
   });
 
   it("names what was refunded already and asks for only what is left", async () => {

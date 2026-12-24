@@ -397,6 +397,11 @@ describe("the wording the owner approves (texts.ts)", () => {
       texts.adminGuestAcceptedMail(base, "Ana Lima", "Supper"), texts.adminFormAnswerMail(base, "Survey", "abcd1234"),
       texts.adminSummaryMail(base, { applications: 1, reviews: 2, inbox: 0, bookings: 0, zoom: 1, failedMail: 1, failedJobs: 0 }),
     ];
+    // Its RSVPs moved: she is sent there to change her answer, never to the event's page, which no longer takes one.
+    const moved = texts.reminderMail(base, "Ana", { title: "Supper", when: "Tue", where: null, slug: "supper", elsewhere: { name: "Partiful", url: "https://partiful.com/e/x" } }).text;
+    expect(moved).toContain("RSVPs for it are on Partiful now.");
+    expect(moved).toContain("https://partiful.com/e/x");
+    expect(moved).not.toContain("on the event's page");
     for (const m of all) {
       expect(m.subject, m.subject).not.toMatch(/undefined|null|\$\{|\n/);
       expect(m.text, m.subject).not.toMatch(/undefined|null|\$\{/);

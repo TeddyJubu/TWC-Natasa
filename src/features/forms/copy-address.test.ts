@@ -18,6 +18,7 @@ describe("a copy's name and address", () => {
     expect(freeSlug("supper-copy", ["supper"])).toBe("supper-copy");
     expect(freeSlug("supper-copy", ["supper-copy", "supper-copy-2"])).toBe("supper-copy-3");
     expect(freeSlug("", [""])).toBe("");
+    expect(freeSlug("contact", [])).toBe("contact-2"); // the site's own page: the server would refuse it
     const long = `${"x".repeat(35)}-copy`;
     expect(freeSlug(long, [long])).toBe(`${"x".repeat(35)}-co-2`);
   });

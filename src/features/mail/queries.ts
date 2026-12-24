@@ -1,5 +1,5 @@
 // Admin Mail's queries and mutations (design TWCN-17 §6). Every change asks the list again, since Gmail now holds it.
-import { useIsMutating, keepPreviousData, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, keepPreviousData, queryOptions, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import {
   changeMailFn, composeMailFn, connectGmailFn, disconnectGmailFn, forwardMailFn, mailOverviewFn, openMailFn, openThreadFn, replyMailFn, replyToInboxFn,
 } from "./fns";
@@ -86,13 +86,14 @@ export const useForwardMail = () => {
 
 /**
  * A reply from the Inbox shows on its row (Replied … by …), and in Gmail's Sent. `sending` is by message, not by box: a
- * row taken away by a search and brought back while its reply goes still says so, so the reply can't be sent twice.
+ * row taken away by a search and brought back while its reply goes still says so, so the reply can't be sent twice; one
+ * that failed meanwhile says why (`problem`) when its row is back.
  */
 export const useReplyToInbox = (id: string, onSent: () => void) => {
   const qc = useQueryClient();
   const mutationKey = ["inbox-reply", id];
   const reply = useMutation({
-    mutationKey,
+    mutationKey, gcTime: Infinity, // kept as long as her unsent words are (InboxReply's drafts)
     mutationFn: (data: { id: string; text: string }) => replyToInboxFn({ data }),
     onSuccess: () => {
       onSent();
@@ -103,7 +104,8 @@ export const useReplyToInbox = (id: string, onSent: () => void) => {
       ]);
     },
   });
-  return { reply, sending: useIsMutating({ mutationKey }) > 0 };
+  const last = useMutationState({ filters: { mutationKey }, select: (m) => m.state }).at(-1);
+  return { reply, sending: useIsMutating({ mutationKey }) > 0, problem: last?.status === "error" ? last.error : null };
 };
 
 /** Connect Gmail: the page goes to Google's consent and comes back to /admin/mail. */

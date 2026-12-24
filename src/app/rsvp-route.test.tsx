@@ -111,6 +111,15 @@ describe("/rsvp", () => {
     expect(sent(1).body).toEqual({ token: "tok-123", status: "GOING", plusOnes: 1 });
   });
 
+  it("sends her to where the RSVPs moved, with no form that can't work", async () => {
+    answer(200, view({ event: { ...event, rsvp: { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null } } }));
+    renderWithQueries(<Page />);
+    expect(await screen.findByText("RSVPs for this event are on Partiful.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Partiful/ }).getAttribute("href")).toBe("https://partiful.com/e/abc");
+    expect(screen.getByText("You’re going.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change my RSVP" })).toBeNull();
+  });
+
   it("stops showing her old answer when the link turns out to be used", async () => {
     answer(200, view());
     answer(404, { error: "This link has been used or has expired.", code: "NOT_FOUND" });

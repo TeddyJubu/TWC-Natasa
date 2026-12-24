@@ -143,7 +143,7 @@ export function NewFormPanel({ id, from, onClose }: { /** For the button that op
   const [name, setName] = React.useState(from ? copyName(from) : "");
   const [slug, setSlug] = React.useState<string | null>(null);
   const forms = useQuery(adminFormResponsesQuery);
-  const address = slug ?? freeSlug(slugFrom(name), (forms.data ?? []).map((f) => f.slug));
+  const address = slug ?? freeSlug(slugFrom(name), (forms.data ?? []).flatMap((f) => [f.slug, ...f.old_slugs]));
   const first = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => { first.current?.focus(); }, []);
   const submit = (e: React.FormEvent) => {

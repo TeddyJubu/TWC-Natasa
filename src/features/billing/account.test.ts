@@ -567,6 +567,8 @@ describe("the portal and Business", () => {
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
     expect(tier().tier).toBe("business");
     expect(view()).toMatchObject({ price: B, upgrade: null });
+    // What a membership that ends later starts again as.
+    expect(one("select json_extract(answers, '$.plan') as plan from applications where id = ?", application)).toEqual({ plan: "business" });
   });
 
   it("gives her Business when she pays for it, though an admin had set her tier", async () => {
@@ -625,6 +627,7 @@ describe("the portal and Business", () => {
     await settle();
     expect(tier().tier).toBe("business");
     expect(one("select count(*) as n from audit_log where kind = 'billing.upgraded'")).toEqual({ n: 1 });
+    expect(one("select json_extract(answers, '$.plan') as plan from applications where id = ?", application)).toEqual({ plan: "business" });
   });
 
   it("leaves her on Member when Stripe can't collect the upgrade", async () => {

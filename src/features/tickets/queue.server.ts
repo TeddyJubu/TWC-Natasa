@@ -59,6 +59,16 @@ export function closeTicketPages(db: DB, eventUid: string, kind?: "guest", now =
   return open.filter((o) => o.checkout_session_id && o.expires_at > now).map((o) => o.checkout_session_id!);
 }
 
+/**
+ * Her own payment pages for events only members can open, closed the same way when the club's decision ends her
+ * membership (`billingDecision`): paid afterwards, one is refunded instead of seating her there.
+ */
+export function closeMemberPages(db: DB, userId: string, now = Date.now()): string[] {
+  const open = db.prepare(`update event_tickets set status = 'expired', last_error = 'event_closed' where user_id = ? and status = 'open' and payment_intent_id is null
+    and event_uid in (select event_uid from event_settings where members_only = 1) returning checkout_session_id, expires_at`).all(userId) as { checkout_session_id: string | null; expires_at: number }[];
+  return open.filter((o) => o.checkout_session_id && o.expires_at > now).map((o) => o.checkout_session_id!);
+}
+
 /** Who holds a ticket paid for here, by address, and as what: a member changes her answer on her account, a guest by the link in her email. */
 export function ticketHolders(db: DB, eventUid: string): Map<string, "member" | "guest"> {
   const rows = db.prepare(`select lower(trim(email)) as email, kind from event_tickets where event_uid = ? and email is not null and ${TICKET_HOLDS}`).all(eventUid) as { email: string; kind: "member" | "guest" }[];

@@ -12,6 +12,7 @@ import { toCsv, type AnswerEntry } from "@/features/admin/format";
 import { wallToIso } from "@/features/cal/time";
 import { confirmFooter, confirmSubmitter, firstName, oneLine } from "@/server/notify";
 import { checkAnswers, choicesOf, type Answers, type Question } from "./schema";
+import { RESERVED_SLUGS } from "./form-draft";
 import { FORM_CHANGED, VERSION_NEEDED } from "./patch";
 import { saveForm } from "./store";
 import { tellFormAnswer } from "@/features/notifications/tell.server";
@@ -33,7 +34,7 @@ export type AdminFormResponse = { id: string; created_at: string; entries: Answe
 /** Whether a form takes answers right now: `open` is the admin's switch; the rest are its schedule and cap (0015). */
 export type FormState = "open" | "closed" | "scheduled" | "ended" | "full";
 export type AdminForm = {
-  id: string; name: string; slug: string; open: boolean; closed_message: string; state: FormState;
+  id: string; name: string; slug: string; /** Its earlier addresses, which still lead to it. */ old_slugs: string[]; open: boolean; closed_message: string; state: FormState;
   opens_at: string | null; closes_at: string | null; max_responses: number | null; confirm: boolean;
   intro: string; thanks: string; one_per_email: boolean; version: number; questions: Question[];
   total: number; newest_at: string | null; responses: AdminFormResponse[];
@@ -249,6 +250,7 @@ export function adminFormResponses({ db, actor }: Ctx): AdminForm[] {
       (select count(*) from custom_form_responses r where r.form_id = f.id) as total,
       (select max(r.created_at) from custom_form_responses r where r.form_id = f.id) as newest_at
     from custom_forms f order by f.name collate nocase`).all() as (Row & { total: number; newest_at: string | null })[];
+  const old = db.prepare("select form_id, slug from custom_form_old_slugs order by slug").all() as { form_id: string; slug: string }[];
   const recent = db.prepare(`select id, form_version, answers, created_at from custom_form_responses where form_id = ? order by created_at desc, rowid desc limit ${SHOWN}`);
   return forms.map((f) => {
     const questions = JSON.parse(f.questions) as Question[];
@@ -256,7 +258,7 @@ export function adminFormResponses({ db, actor }: Ctx): AdminForm[] {
     const responses = (recent.all(f.id) as { id: string; form_version: number; answers: string; created_at: string }[])
       .map((r) => ({ id: r.id, created_at: r.created_at, entries: responseEntries(questions, JSON.parse(r.answers) as Answers, r.form_version, gone) }));
     return {
-      id: f.id, name: f.name, slug: f.slug, open: f.open === 1, closed_message: f.closed_message,
+      id: f.id, name: f.name, slug: f.slug, old_slugs: old.filter((o) => o.form_id === f.id).map((o) => o.slug), open: f.open === 1, closed_message: f.closed_message,
       state: availability(f, () => Number(f.total)).state,
       opens_at: f.opens_at, closes_at: f.closes_at, max_responses: f.max_responses, confirm: f.confirm === 1,
       intro: f.intro, thanks: f.thanks, one_per_email: f.one_per_email === 1, version: f.version, questions,
@@ -313,11 +315,6 @@ const NEW_FORM = { intro: "", thanks: "", closed_message: "", open: 1, one_per_e
  * a slug change keeps the previous name as an old slug (301).
  * No drafts or restore — publish is this write. Hold/delete-for-good stay out (no columns).
  */
-/** The names a form can't take, as the table's own CHECK lists them (0005). */
-const RESERVED_SLUGS = new Set(["about", "admin", "api", "apply", "assets", "contact", "crm", "directory", "editing", "events", "fellowship", "forms", "f",
-  "index", "join", "login", "members", "message-sent", "new", "partnerships", "partnership", "privacy", "review", "robots", "sitemap",
-  "subscribed", "terms", "thanks", "thank-you", "newsletter", "spotlight", "membership", "internal", "static", "404", "media", "beacon", "places"]);
-
 export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("form");

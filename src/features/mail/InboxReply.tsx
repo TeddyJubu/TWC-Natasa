@@ -13,7 +13,7 @@ export function InboxReply({ id, name, email }: { id: string; name: string; emai
   const start = greeting(name);
   const [text, setText] = React.useState(() => drafts.get(id) ?? start);
   const write = (value: string) => { setText(value); if (value.trim() === start.trim()) drafts.delete(id); else drafts.set(id, value); };
-  const { reply, sending } = useReplyToInbox(id, () => drafts.delete(id));
+  const { reply, sending, problem } = useReplyToInbox(id, () => drafts.delete(id));
   // Sent from an earlier drawing of this row (a search took it away and brought it back): this box empties with it.
   const was = React.useRef(sending);
   React.useEffect(() => {
@@ -33,7 +33,7 @@ export function InboxReply({ id, name, email }: { id: string; name: string; emai
         hint="Her message is quoted under your reply. It goes out as the club and lands in Gmail’s Sent; her answer arrives in Mail.">
         <Textarea value={text} readOnly={sending} rows={6} maxLength={10_000} onChange={(e) => write(e.currentTarget.value)} className="min-h-32" />
       </Field>
-      {reply.isError && <FormAlert>{errorWords(reply.error)}</FormAlert>}
+      {problem && <FormAlert>{errorWords(problem)}</FormAlert>}
       {sent && <p role="status" className="text-sm text-app-muted">{sentWords(reply.data)}</p>}
       <div>
         <Button type="submit" size="compact" busy={sending} busyLabel="Sending…" done={sent} disabled={!dirty}>{sent ? "Sent" : "Send reply"}</Button>

@@ -68,7 +68,7 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   update_event: SAVE_EVENT,
   cancel_event: fields<Sent<typeof cal.cancelCalEventFn>>({ uid: true, note: true, business: true }),
   add_event_rsvp: [
-    ...fields<Sent<typeof cal.addCalRsvpFn>>({ uid: true, rsvp: true, waitlisted: true, business: true }),
+    ...fields<Sent<typeof cal.addCalRsvpFn>>({ uid: true, rsvp: true, waitlisted: true, over: true, business: true }),
     ...under("rsvp", fields<RsvpInput>({ name: true, email: true, status: true, plusOnes: true, note: true, rsvpUid: true })),
   ],
   save_appointment_type: [
@@ -151,6 +151,7 @@ export const FIELD_REASONS: Record<string, string> = {
   "create_event.uid": "A new event has no uid; update_event takes it.",
   "create_event.version": "A new event has no version; update_event takes it.",
   "add_event_rsvp.rsvp.rsvpUid": "Cal's own id for an answer; the admin's RSVP is found by its email, and this is ignored.",
+  "add_event_rsvp.over": "The waitlist card's own answer to “this event is full”; it goes only with waitlisted.",
   "add_event_rsvp.waitlisted": "The waitlist card's own check that she still waits; Eve adds whoever the admin names.",
   "update_form.open": "Opening and closing a form is set_form_open, with its own card.",
   "update_automation_step.name": "One step's settings change here; the name is update_automation's, with the whole graph.",

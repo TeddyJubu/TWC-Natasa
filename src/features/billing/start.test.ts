@@ -340,6 +340,20 @@ describe("which card, and when not", () => {
     expect(() => reviewApplication(as(ADMIN), { id: again, status: "approved" })).toThrow(/already an approved member/);
   });
 
+  it("a decline closes her open ticket page for a members-only event, and leaves one any guest may buy", async () => {
+    await saveCard();
+    approve();
+    run("insert into event_settings (event_uid, members_only) values ('supper', 1)");
+    for (const uid of ["supper", "open-day"]) {
+      run(`insert into event_tickets (id, purpose, subject, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at)
+        values (?, 'ticket', ?, ?, ?, 'rosa@x.test', 'Rosa', 'member', 1500, 'open', 1, ?)`, `ticket-${uid}-0001`, uid, uid, ROSA, Date.now() + 600_000);
+    }
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "declined" });
+    expect(db.prepare("select event_uid, status, last_error from event_tickets order by event_uid").all().map((r) => Object.values(r))).toEqual([
+      ["open-day", "open", null], ["supper", "expired", "event_closed"],
+    ]);
+  });
+
   it("resumes a start waiting for a retry when she is declined and approved again", async () => {
     await saveCard();
     approve();

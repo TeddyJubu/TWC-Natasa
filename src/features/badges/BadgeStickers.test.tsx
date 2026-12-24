@@ -18,6 +18,10 @@ describe("BadgeStickers", () => {
     render(<BadgeStickers badges={["star_of_the_month", "founding"]} />);
     expect(within(screen.getByRole("list", { name: "Badges" })).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Star of the Month", "Founding Member"]);
   });
+  it("never leaves out Ambassador for want of room", () => {
+    render(<BadgeStickers badges={["founding", "connector", "storyteller", "ambassador", "star_of_the_month"]} max={3} />);
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Founding Member", "Connector", "Ambassador"]);
+  });
   it("shows at most `max`, and nothing at all for none", () => {
     render(<BadgeStickers badges={["founding", "ambassador", "star_of_the_month"]} max={2} className="absolute" />);
     const list = screen.getByRole("list", { name: "Badges" });

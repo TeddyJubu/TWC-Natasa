@@ -25,7 +25,10 @@ export interface BadgeStickersProps {
  * @example <BadgeStickers badges={badges[card.key] ?? []} max={3} className="absolute top-2.5 -right-2" />
  */
 export function BadgeStickers({ badges, max = 3, className }: BadgeStickersProps) {
-  const shown = badges.filter((b) => b in BADGES).slice(0, Math.max(0, max));
+  // Past `max`, Ambassador (who to write to in a constellation) is never the one left out.
+  const known = badges.filter((b) => b in BADGES);
+  const kept = new Set([...known].sort((a, b) => Number(b === "ambassador") - Number(a === "ambassador")).slice(0, Math.max(0, max)));
+  const shown = known.filter((b) => kept.has(b));
   if (!shown.length) return null;
   return (
     <ul aria-label="Badges" className={cn("m-0 flex list-none flex-col items-end gap-1.5 p-0", className)}>
