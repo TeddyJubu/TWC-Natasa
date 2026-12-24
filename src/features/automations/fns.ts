@@ -105,7 +105,7 @@ export const enrollMembersFn = createServerFn({ method: "POST" })
 
 /** Sends one email as drawn (saved or not) to the admin herself, its tags filled with her own details. */
 export const sendTestEmailFn = createServerFn({ method: "POST" })
-  .validator(pass<{ subject: string; body: string }>)
+  .validator(pass<{ subject: string; body: string; art?: string }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     return serve((c) => m.sendTestEmail(c, data));

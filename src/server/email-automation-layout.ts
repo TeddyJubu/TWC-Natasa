@@ -36,11 +36,15 @@ const P = `${WRAP}margin:0;font-family:${SANS};font-size:17px;line-height:1.6;co
 const button = (url: string, label: string) =>
   `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="${INK}" style="background:${INK};border:1.5px solid ${INK};border-radius:999px;mso-padding-alt:12px 22px"><a href="${esc(url)}" style="display:inline-block;padding:12px 22px;font-family:${SANS};font-size:14px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none">${esc(label)}</a></td></tr></table>`;
 
-/** The words' blocks, without a closing sign-off paragraph. */
+const isSignOff = (line: string) => line.trim().replace(/[’']/g, "’").replace(/[.!]$/, "") === SIGN_OFF;
+/** The words' blocks, without a closing sign-off line (either apostrophe), alone or ending a paragraph; a paragraph left empty goes. */
 function withoutSignOff(blocks: Block[]): Block[] {
   const last = blocks.at(-1);
-  if (last?.kind === "para" && last.lines.length === 1 && last.lines[0]!.kind === "text" && last.lines[0]!.text.trim() === SIGN_OFF) return blocks.slice(0, -1);
-  return blocks;
+  if (last?.kind !== "para") return blocks;
+  const end = last.lines.at(-1);
+  if (end?.kind !== "text" || !isSignOff(end.text)) return blocks;
+  const rest = last.lines.slice(0, -1);
+  return rest.length ? [...blocks.slice(0, -1), { kind: "para", lines: rest }] : blocks.slice(0, -1);
 }
 
 function bodyRows(blocks: Block[], look: Look): string {

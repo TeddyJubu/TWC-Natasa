@@ -69,6 +69,18 @@ describe("the automation emails' designed layout", () => {
     expect(out).not.toContain("<b>x</b>");
     expect(out).toContain("&lt;b&gt;x&lt;/b&gt;");
   });
+  it("drops the sign-off whichever apostrophe it has, alone or ending the last paragraph", () => {
+    for (const end of ["The Women's Collective", "See you soon,\nThe Women’s Collective"]) {
+      const out = emailHtml({ to: "a@b.test", subject: "Hello", text: `Hi Ana,\n\n${end}\n`, look: look() });
+      expect(out.match(/Collective/g)?.length).toBe(2); // the title tag's subject is not it: the layout's own sign-off, and its alt text
+      expect(out).not.toMatch(/<br>The Women/);
+    }
+  });
+  it("draws a custom subject that only starts like a designed one plainly", () => {
+    const out = html("Welcome, here’s what’s on this week");
+    expect(out).not.toContain("art-map-three.png");
+    expect(out).not.toContain("<i>Welcome,</i>");
+  });
   it("sends no inline logo attachment", () => {
     expect(wearsLogo(look())).toBe(false);
   });

@@ -48,8 +48,8 @@ const RULES: { test: RegExp; make: (m: RegExpExecArray) => Headline }[] = [
   { test: /^Come and meet the other members$/, make: () => ({ html: () => "Come and <i>meet</i> the other members", art: "come-along" }) },
   { test: /^Your profile is missing a photo$/, make: () => ({ html: () => "Your profile is missing a <i>photo</i>", art: "your-photo" }) },
   { test: /^Your profile could say a little more$/, make: () => ({ html: () => "Your profile could say a little <i>more</i>", art: "a-little-more" }) },
-  { test: /^Welcome, (.+)$/, make: (m) => ({ html: () => `<i>Welcome,</i> ${m[1]}`, art: "map-three" }) },
-  { test: /^See you there, (.+)$/, make: (m) => ({ html: () => `See you <i>there,</i> ${m[1]}`, art: "you-and-her" }) },
+  { test: /^Welcome, ([\p{L}'’.-]+)$/u, make: (m) => ({ html: () => `<i>Welcome,</i> ${m[1]}`, art: "map-three" }) },
+  { test: /^See you there, ([\p{L}'’.-]+)$/u, make: (m) => ({ html: () => `See you <i>there,</i> ${m[1]}`, art: "you-and-her" }) },
 ];
 /** The designed headline for a (filled-in, plain) subject, or undefined. The name part comes back escaped by the caller. */
 export function headlineOf(subject: string, esc: (s: string) => string): Headline | undefined {

@@ -115,7 +115,7 @@ function EmailFields({ node, onChange }: { node: EmailNode; onChange: Change<Ema
       <div className="flex flex-col gap-1.5">
         <div>
           <Button variant="outline" size="compact" busy={test.isPending} busyLabel="Sending…" done={test.isSuccess} disabled={!test.isPending && !ready}
-            onClick={() => test.mutate({ subject: s, body: b })}>
+            onClick={() => test.mutate({ subject: s, body: b, art: node.config.art })}>
             {!test.isSuccess && <Icon name="send" className="size-4" />}Send me a test
           </Button>
         </div>
