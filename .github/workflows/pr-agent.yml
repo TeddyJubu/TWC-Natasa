@@ -34,4 +34,5 @@ jobs:
           GITHUB_COPILOT_TOKEN_DIR: /github/workspace/.copilot-token
           CONFIG.MODEL: github_copilot/gpt-4.1
           CONFIG.FALLBACK_MODELS: '["github_copilot/gpt-4o"]'
-          CONFIG.CUSTOM_MODEL_MAX_TOKENS: '128000'
+          # Copilot refuses a prompt over 64,000 tokens; under it, a large diff is shortened to fit instead of failing.
+          CONFIG.CUSTOM_MODEL_MAX_TOKENS: '60000'
