@@ -356,6 +356,20 @@ describe("erasePerson", () => {
     expect(db.prepare("select topic from outbox").all().map((r) => ({ ...r }))).toEqual([{ topic: `coffee:${kept}` }]);
   });
 
+  it("erasing an address with no account leaves other members' replies and Guestbook news alone", () => {
+    for (const id of [LENA, "mia-id"]) {
+      run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id, `${id}@x.test`, AT, AT);
+    }
+    const topics = [`feed-reply:7:${LENA}`, `guestbook:${LENA}:mia-id`];
+    for (const topic of topics) {
+      run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', 'mia-id@x.test', 's', 'b', ?, 0, 0, 0)`, topic);
+    }
+    erasePerson(db, { userId: null, email: "rosa@x.test" });
+    expect(db.prepare("select topic from outbox order by topic").all().map((r) => r.topic)).toEqual(topics);
+    erasePerson(db, { userId: LENA, email: `${LENA}@x.test` });
+    expect(db.prepare("select topic from outbox").all()).toEqual([]);
+  });
+
   it("leaves another respondent's form answer that mentions her address", () => {
     seedAddress("rosa@x.test", "old-rosa");
     run(`insert into custom_form_responses (form_id, form_version, answers, email) values ('form0001', 1, json_object('referral', 'rosa@x.test'), 'lena@x.test')`);

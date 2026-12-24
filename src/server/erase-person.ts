@@ -118,8 +118,8 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
       // invitation by the guest's address; her inviter's go with her account (`on delete cascade`).
       mine(`delete from ${mail} where ${topic} in (select t || id from guest_invitations, (select 'guest-invite:' as t union all select 'guest-accepted:')
         where member_id = :id or guest_email = :address)`);
-      // A reply's and a Guestbook note's mail name the other member, and their topics carry her id.
-      mine(`delete from ${mail} where (${topic} like 'feed-reply:%' or ${topic} like 'guestbook:%') and instr(${topic}, ':' || :id) > 0`);
+      // A reply's and a Guestbook note's mail name the other member, and their topics carry her id (with no account, none is hers).
+      mine(`delete from ${mail} where :id <> '' and (${topic} like 'feed-reply:%' or ${topic} like 'guestbook:%') and instr(${topic}, ':' || :id) > 0`);
       // "Fay joined your constellation" names her to its other members.
       mine(`delete from ${mail} where ${topic} = 'new-member:' || :id`);
       // A request to host a Zoom tells the admins her name (the Zoom calendar), so its mail goes with her account.
