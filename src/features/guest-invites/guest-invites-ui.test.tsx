@@ -118,7 +118,7 @@ describe("the guest's page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Accept and RSVP" }));
     const going = await screen.findByRole("heading", { name: "You’re going." });
     await waitFor(() => expect(document.activeElement).toBe(going));
-    expect(calls).toEqual([{ fn: "accept", data: { token: "abc", waiver: view0.waiver } }]);
+    expect(calls).toEqual([{ fn: "accept", data: { token: "abc", attempt: expect.any(String), waiver: view0.waiver } }]);
   });
 
   it("says a refusal beside the button and keeps the form; without an email it says she's on the list", async () => {
