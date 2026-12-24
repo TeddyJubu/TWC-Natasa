@@ -14,7 +14,7 @@ import type * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
-import { PRICE, usd, type Benefits } from "@/features/membership/plans";
+import { PRICE, usd, type AppliedPlan, type Benefits } from "@/features/membership/plans";
 import { ButtonAnchor, ButtonLink, Disclosure } from "@/ui";
 
 /** A benefit's line, and the sentence it opens onto. */
@@ -63,25 +63,26 @@ const TIERS: Tier[] = [
 ];
 
 /**
- * The signed-in member's own plan, for her cards (MemberMembership.tsx). `online`: her billing page offers the move to
- * Business now; undefined until that is known. `billing`: membership payments are open, so her plan is on that page.
- * `admin`: nothing here sells her a plan (owner's request, 2026-12-19); one with no membership has no `plan` either.
+ * The signed-in member's own plan, for her cards (MemberMembership.tsx). `online`: the plans her billing page offers her
+ * now; undefined until that is known. `billing`: membership payments are open, so her plan is on that page. An admin who
+ * is a member has a member's buttons (owner's request, 2026-12-24, over 2026-12-19's none); one with no membership has no
+ * `plan`, and nothing to upgrade.
  */
-export type Mine = { plan?: Benefits; online?: boolean; billing: boolean; admin: boolean };
+export type Mine = { plan?: Benefits; online?: readonly AppliedPlan[]; billing: boolean };
 
 const ORDER: readonly Benefits[] = ["guest", "member", "business"];
 
 /** The foot of a member's card: hers leads to it, a smaller one is hers already, a bigger one to how she gets it today. */
 function MineFoot({ tier, mine }: { tier: Tier; mine: Mine }) {
   if (tier.id === mine.plan) {
-    if (mine.billing) return <ButtonLink to="/account/billing" variant="outline">See your membership</ButtonLink>;
-    return <ButtonLink to="/account" hash="membership" variant="outline">See your membership</ButtonLink>;
+    if (mine.billing) return <ButtonLink to="/account/billing" variant="outline">Manage your membership</ButtonLink>;
+    return <ButtonLink to="/account" hash="membership" variant="outline">Manage your membership</ButtonLink>;
   }
-  if (tier.id === "guest") return <ButtonAnchor href="#letter" variant="outline">Get the letter</ButtonAnchor>;
-  if (mine.plan && ORDER.indexOf(tier.id) < ORDER.indexOf(mine.plan)) return <p className="twc-arch__has">Included in your plan</p>;
-  if (mine.admin) return null;
-  const online = tier.id === "business" && mine.online === true;
-  const known = tier.id !== "business" || mine.online !== undefined;
+  if (tier.id === "guest") return <ButtonAnchor href="#letter" variant="outline">Get the free newsletter</ButtonAnchor>;
+  if (!mine.plan) return null;
+  if (ORDER.indexOf(tier.id) < ORDER.indexOf(mine.plan)) return <p className="twc-arch__has">Included in your plan</p>;
+  const online = mine.online?.includes(tier.id) === true;
+  const known = mine.online !== undefined;
   const id = `arch-${tier.id}-how`;
   return (
     <>
