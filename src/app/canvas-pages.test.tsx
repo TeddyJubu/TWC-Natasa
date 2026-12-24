@@ -75,7 +75,7 @@ describe("/constellations", () => {
     // The chart: one spark per roster member with a card (not the founder), counted in her neighborhood.
     const chart = bands[0].querySelector("svg.twc-starchart")!;
     expect(chart.querySelectorAll("path.sc-mem")).toHaveLength(1);
-    expect(chart.querySelector("g.sc-pick title")!.textContent).toBe("Cleo Sample · Potter · Kiln, Williamsburg");
+    expect(chart.querySelector("g.sc-pick title")!.textContent).toBe("Cleo Sample · Potter · Kiln, North Brooklyn");
     expect(chart.textContent).toContain("1 member");
     expect(chart.querySelectorAll(".sc-open")).toHaveLength(0);
   });

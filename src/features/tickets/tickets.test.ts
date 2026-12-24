@@ -919,7 +919,7 @@ describe("refunds after the seat (slice T3)", () => {
     expect(ticketStatus(db, tickets()[0]!.id)).toBe("confirmed");
     await expect(buy(rosa)).rejects.toMatchObject({ code: "TICKET_EXISTS" });
     const { told, queued } = refundEventTickets(db, "panel", null, clock);
-    expect(told.get("rosa@x.test")).toEqual({ name: "Rosa Diaz", cents: 3000 });
+    expect(told.get("rosa@x.test")).toEqual({ name: "Rosa Diaz", cents: 3000, price: 3000, tickets: 1 });
     expect(queued).toEqual({ tickets: 1, cents: 3000 });
     // Asked for afresh, not read off the dashboard's old refund.
     expect(one("select status, refund_reason, refund_id, refund_asked_at from event_tickets")).toEqual({ status: "refunding", refund_reason: "event_cancelled", refund_id: null, refund_asked_at: null });
@@ -930,7 +930,7 @@ describe("refunds after the seat (slice T3)", () => {
     await dashboardRefund(1000);
     await deliver();
     const { told } = refundEventTickets(db, "panel", null, clock);
-    expect(told.get("rosa@x.test")).toEqual({ name: "Rosa Diaz", cents: 2000 });
+    expect(told.get("rosa@x.test")).toEqual({ name: "Rosa Diaz", cents: 2000, price: 3000, tickets: 1 });
     await run();
     expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "event_cancelled" });
     // The worker asked Stripe only for the $20 the dashboard left: $30 in all.
