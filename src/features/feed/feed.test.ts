@@ -8,6 +8,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { mediaFile, serveMedia, writeMedia } from "@/server/media";
 import { TINY } from "@/test/images";
+import { MAX_POST } from "./kinds";
 import { createPost, deletePost, deleteReply, feed, feedPost, feedRequest, love, reply, type NewPost } from "./feed.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -185,6 +186,12 @@ describe("loves and replies", () => {
     const replies = reply(as(BEA), { postId: p, body: "Wonderful" });
     expect(replies.map((r) => [r.body, r.canDelete])).toEqual([["I do!", false], ["Wonderful", true]]);
     expect(() => reply(as(CARA), { postId: p, body: "   " })).toThrow(/Write a reply/);
+    expect(() => reply(as(CARA), { postId: p, body: "\u200b\u2060 " })).toThrow(/Write a reply/);
+    expect(() => post(BEA, "\u200b")).toThrow(/Write something/);
+    // A form post turns each line break into two characters: the box's own count is what is held to.
+    const long = `${"a".repeat(MAX_POST - 100)}${"\r\n".repeat(99)}b`;
+    expect(db.prepare("select length(body) as n from feed_posts where id = ?").get(post(BEA, long))).toEqual({ n: MAX_POST });
+    expect(() => post(BEA, "a".repeat(MAX_POST + 1))).toThrow(/keep your post to 5,000 characters/);
     denied(() => deleteReply(as(BEA), { id: replies[0].id }));
     expect(deleteReply(as(ADMIN), { id: replies[0].id }).map((r) => r.body)).toEqual(["Wonderful"]);
     expect(deleteReply(as(BEA), { id: replies[1].id })).toEqual([]);

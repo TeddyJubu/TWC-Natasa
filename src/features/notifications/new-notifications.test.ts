@@ -17,6 +17,7 @@ import { setBookingStatus } from "@/features/admin/admin.server";
 import { nyTomorrow } from "@/features/cal/cal.server";
 import { erasePerson } from "@/server/erase-person";
 import { retireEmails } from "@/server/outbox";
+import { deleteOwnGuestbookNote } from "@/features/guestbook/guestbook.server";
 
 const cal = vi.hoisted(() => ({ tomorrow: [] as unknown[], listed: [] as unknown[] }));
 vi.mock("@/features/cal/cal.server", async (orig) => ({
@@ -110,7 +111,8 @@ describe("once NOTIFY_NEW is on", () => {
     setNotificationPref(as(ANA), { group: "replies", email: "now" });
     tellReply(db, "p1", BEA);
     expect(outbox()).toMatchObject([{ recipient: `${ANA}@x.test`, subject: "Bea replied to your Looking for" }]);
-    expect(outbox()[0]!.body).toContain("https://club.test/feed");
+    expect(outbox()[0]!.body).toContain("https://club.test/feed?post=p1");
+    expect(db.prepare("select distinct link from notifications where kind = 'feed.reply'").all()).toEqual([{ link: "/feed?post=p1" }]);
     expect(outbox()[0]!.body).toMatch(/unsubscribe#t=/);
   });
 
@@ -131,6 +133,19 @@ describe("once NOTIFY_NEW is on", () => {
     expect(outbox()[0]!.body).not.toContain("secret");
     tellGuestbookApproved(db, 1);
     expect(digest(BEA)).toEqual([{ kind: "guestbook.approved", mode: "daily", grp: "replies" }]);
+  });
+
+  it("writing, deleting and writing a note again emails its owner once a day, and a deleted note's waiting mail goes", () => {
+    tellGuestbookWaiting(db, ANA, BEA);
+    tellGuestbookWaiting(db, ANA, BEA);
+    expect(outbox()).toHaveLength(1);
+    run("insert into guestbook_notes (id, owner_id, writer_id, body) values (1, ?, ?, 'Hello')", ANA, BEA);
+    deleteOwnGuestbookNote(as(BEA), { id: 1 });
+    expect(outbox()).toEqual([]);
+    run("insert into guestbook_notes (id, owner_id, writer_id, body) values (2, ?, ?, 'Hello')", ANA, BEA);
+    tellGuestbookApproved(db, 2);
+    tellGuestbookApproved(db, 2);
+    expect(digest(BEA)).toHaveLength(1);
   });
 
   it("a headshot decision reaches her once, through the admins' Bookings", () => {

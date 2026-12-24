@@ -59,7 +59,8 @@ function Chat({ place, channel, room }: { place: RoomRef; channel: Channel; room
     e.preventDefault();
     if (!text.trim() || send.isPending) return;
     foot.current = true; // her own message comes into view
-    send.mutate(text, { onSuccess: () => { setText(""); setUnseen(false); } });
+    // Only what was sent goes from the box: she may have begun the next message meanwhile.
+    send.mutate(text, { onSuccess: () => { setText((now) => (now === text ? "" : now)); setUnseen(false); } });
   }
 
   return (

@@ -16,6 +16,7 @@ import { createRefund, paymentsEnabled, retrieveRefund, stripeConfig } from "@/s
 import { CHECKOUT_MS, LEASE_MS, MAX_TRIES, RETRY_MS, listRefunds, markPaid, openCheckout, queueRefund, retryOrGiveUp, runWork, type OneOffRow, type Purpose, type WorkDeps } from "@/features/one-off/one-off.server";
 import { POLICY } from "@/features/billing/plans";
 import { CalError, eventsByUid, releaseTicketSeat, rsvpAnswer, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
+import { expireTicketCheckouts } from "./queue.server";
 import { eventAccess } from "@/features/cal/event-settings.server";
 import { formatCents, isEmail } from "@/features/cal/types";
 import { benefitsOf } from "@/features/membership/plans";
@@ -73,10 +74,11 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
     throw refused("This address has already answered for this event. Use the link in your RSVP email to change it.", 409, "RSVP_EXISTS");
   }
 
+  const outdated: string[] = [];
   const ticket = tx(db, () => {
     db.prepare("update event_tickets set status = 'expired' where event_uid = ? and status = 'open' and expires_at <= ?").run(event.uid, now);
-    const held = db.prepare("select id, status, checkout_url, user_id, kind from event_tickets where event_uid = ? and email = ? and status in ('open', 'paid', 'seated')")
-      .get(event.uid, email) as Pick<Row, "id" | "status" | "checkout_url" | "user_id" | "kind"> | undefined;
+    let held = db.prepare("select id, status, checkout_url, checkout_session_id, user_id, kind, cents from event_tickets where event_uid = ? and email = ? and status in ('open', 'paid', 'seated')")
+      .get(event.uid, email) as Pick<Row, "id" | "status" | "checkout_url" | "checkout_session_id" | "user_id" | "kind" | "cents"> | undefined;
     if (held && held.status !== "open") throw refused("You already have a ticket to this event.", 409, "TICKET_EXISTS");
     // A signed-in buyer's ticket whose address the 30-day sweep has cleared (an event moved after it) is still hers.
     if (actor && db.prepare("select 1 from event_tickets where event_uid = ? and user_id = ? and status in ('paid', 'seated')").get(event.uid, actor.id)) {
@@ -85,6 +87,12 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
     // Her open page is given back only to her: the same account (or none) at the same price, never to whoever types the address.
     if (held && (held.user_id !== (actor?.id ?? null) || held.kind !== price.kind)) {
       throw refused("A payment page for this address is already open. Please try again in half an hour.", 409, "IN_CHECKOUT");
+    }
+    // The admins changed the price since: her old page stops holding a seat and is closed at Stripe, and a new one opens.
+    if (held?.checkout_url && held.checkout_session_id && held.cents !== price.cents) {
+      db.prepare("update event_tickets set status = 'expired' where id = ? and status = 'open'").run(held.id);
+      outdated.push(held.checkout_session_id);
+      held = undefined;
     }
     if (held?.checkout_url) return { id: held.id, url: held.checkout_url };
     if (held) throw refused("Your payment page is opening in another tab. Please try again in a minute.", 409, "IN_CHECKOUT");
@@ -102,6 +110,7 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
     return { id, url: null as string | null };
   });
   if (ticket.url) return { url: ticket.url, ticket: ticket.id };
+  await expireTicketCheckouts(outdated, env);
 
   const back = (query: string) => `${appUrl(env)}/events/${encodeURIComponent(event.slug || event.uid)}${query}`;
   const url = await openCheckout(db, {

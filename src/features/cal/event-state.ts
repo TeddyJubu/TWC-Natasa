@@ -56,6 +56,10 @@ export function upcomingSpan(events: readonly Pick<CalEvent, "startTime" | "time
   return { ...(complete && from === to ? { month: from } : {}), from, to, complete };
 }
 
+export const monthName = (month: string, withYear = false) =>
+  new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1, 15))
+    .toLocaleDateString("en-US", { month: "long", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" });
+
 /**
  * What an event's location is: a physical `place` (worth a map search), a `url` (a link of its own), or `online` (a
  * video call or Cal's internal `integrations:*` value), which has no map and no address to open.

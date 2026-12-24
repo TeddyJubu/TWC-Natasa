@@ -10,9 +10,9 @@ const hi = (first: string) => `Hi ${first},`;
 const body = (...lines: string[]) => [...lines, "", SIGN, ""].join("\n");
 
 /** feed.reply: a member replied to her post or her Looking for. */
-export const replyMail = (base: string, first: string, replier: string, lookingFor: boolean): Mail => ({
+export const replyMail = (base: string, first: string, replier: string, lookingFor: boolean, path = "/feed"): Mail => ({
   subject: lookingFor ? `${replier} replied to your Looking for` : `${replier} replied to your post`,
-  text: body(hi(first), "", `${replier} replied to your ${lookingFor ? "Looking for" : "post"} on the feed.`, "", `Read it on the feed: ${base}/feed`),
+  text: body(hi(first), "", `${replier} replied to your ${lookingFor ? "Looking for" : "post"} on the feed.`, "", `Read it on the feed: ${base}${path}`),
 });
 
 /** guestbook.waiting: a note waits for her yes before it shows on her page. */

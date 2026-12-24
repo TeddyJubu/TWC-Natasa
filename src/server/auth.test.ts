@@ -228,7 +228,10 @@ describe("email + password", () => {
     await auth.api.requestPasswordReset({ body: { email: "rosa@x.test", redirectTo: "/reset-password" } });
     const link = linkIn(sent[1].text);
     expect(link.startsWith(`${APP}/api/auth/reset-password/`)).toBe(true);
+    await auth.api.requestPasswordReset({ body: { email: "rosa@x.test", redirectTo: "/reset-password" } });
     await auth.api.resetPassword({ body: { newPassword: "a new password", token: tokenIn(link) } });
+    // The other link she was sent is dead with it: an older mail can't change the password again.
+    await expect(auth.api.resetPassword({ body: { newPassword: "a third password", token: tokenIn(linkIn(sent[2].text)) } })).rejects.toMatchObject({ statusCode: 400 });
     expect((await signIn("rosa@x.test", "a new password")).status).toBe(200);
     expect((await signIn("rosa@x.test", "correct horse")).status).toBe(401);
   });
@@ -728,7 +731,13 @@ describe("account settings: password, and no self-serve email change", () => {
     expect(sessions()).toBeGreaterThan(1); // verifying signs in too
     const change = (currentPassword: string) => post("/change-password", here, { currentPassword, newPassword: "a brand new one", revokeOtherSessions: true });
     expect(await change("wrong password")).toMatchObject({ status: 400, body: { code: "INVALID_PASSWORD" } });
+    // A reset link still in her mailbox dies with the old password, and a refused change leaves it be.
+    const links = () => (db.prepare("select count(*) as n from verification where identifier like 'reset-password:%'").get() as { n: number }).n;
+    await auth.api.requestPasswordReset({ body: { email: "rosa@x.test", redirectTo: "/reset-password" } });
+    expect(await change("wrong password")).toMatchObject({ status: 400 });
+    expect(links()).toBe(1);
     expect((await change("correct horse")).status).toBe(200);
+    expect(links()).toBe(0);
     expect(sessions()).toBe(1);
     expect((await signIn("rosa@x.test", "correct horse")).status).toBe(401);
     expect((await signIn("rosa@x.test", "a brand new one")).status).toBe(200);

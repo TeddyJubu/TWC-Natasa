@@ -24,6 +24,7 @@ import {
   type AnswerValue, type AnswerView, type Choice, type ConId, type LexiconCard, type LexiconPatch, type LexiconProfile,
   type OwnLexicon, type Place, type ProfileStar, type ProfileTab, type PromptId, type StarPoint, type TabId, type Tier,
   type SeenPart, type SocialLink, type Visibility, type YouBoth,
+  promotionDay, promotionEnded,
 } from "./prompts";
 
 type Row = {
@@ -67,18 +68,17 @@ export function canSee(reader: Reader | null, owner: { id: string; con?: ConId }
 }
 
 const parse = (s: string): unknown => { try { return JSON.parse(s); } catch { return undefined; } };
-/** Today in New York, as YYYY-MM-DD: a promotion is shown through its end date. */
-const today = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now);
 
 /** Everything read about a set of members, loaded once. */
 type Person = { row: Row; con?: ConId; answers: Partial<Record<PromptId, AnswerValue>>; tabs: Record<TabId, Visibility>; keys: Map<PromptId, MatchKey[]> };
 
-function load(db: DB, rows: Row[]): Map<string, Person> {
+/** `own`: her own editor, which keeps a promotion past its end date (every other reader never gets it). */
+function load(db: DB, rows: Row[], own = false): Map<string, Person> {
   const out = new Map<string, Person>();
   if (!rows.length) return out;
   const ids = rows.map((r) => r.id);
   const marks = ids.map(() => "?").join(", ");
-  const day = today();
+  const day = promotionDay();
   for (const row of rows) {
     const tabs = Object.fromEntries(TABS.map((t) => [t.id, t.defaultVisibility])) as Record<TabId, Visibility>;
     const answers: Person["answers"] = {};
@@ -92,7 +92,7 @@ function load(db: DB, rows: Row[]): Map<string, Person> {
     if (!isPromptId(a.prompt) || a.prompt === "looking_for") continue;
     const value = parse(a.value) as AnswerValue | undefined;
     if (!value || value.kind !== PROMPTS[a.prompt].kind) continue;
-    if (value.kind === "promotion" && value.ends && value.ends < day) continue;
+    if (!own && promotionEnded(value, day)) continue;
     out.get(a.user_id)!.answers[a.prompt] = value;
   }
   for (const k of db.prepare(`select user_id, prompt, key, shown from lexicon_keys where user_id in (${marks}) order by rowid`).all(...ids) as { user_id: string; prompt: string; key: string; shown: string }[]) {
@@ -137,7 +137,7 @@ export function starOf(p: Pick<Person, "row" | "answers">): ProfileStar {
   const points: Record<StarPoint, boolean> = {
     cover: !!p.row.avatar_path && !!p.row.role_title.trim() && !!p.row.neighborhood,
     story: count("story") >= 3,
-    business: !!a.what_i_do && (!!a.project || !!a.promotion),
+    business: !!a.what_i_do && (!!a.project || (!!a.promotion && !promotionEnded(a.promotion))),
     favorites: count("favorites") >= 3,
     looking: !!a.looking_for,
   };
@@ -399,7 +399,7 @@ export function lookingForReadable(c: Ctx, owners: { id: string; neighborhood: s
 function ownOf(db: DB, id: string): OwnLexicon {
   const row = db.prepare("select * from profiles where id = ?").get(id) as Row | undefined;
   if (!row) throw new AccessError("We couldn’t find your profile.", 404);
-  const p = load(db, [row]).get(id)!;
+  const p = load(db, [row], true).get(id)!;
   return {
     answers: p.answers, visibility: p.tabs, cardPrompts: cardPrompts(row).filter((id) => p.answers[id]), currently: row.currently,
     tier: row.tier, founding: row.founding === 1, ambassador: row.ambassador === 1, star: starOf(p),

@@ -13,7 +13,7 @@ import { feedWriters, postReach, postsTo, reachOf, type Reach } from "@/server/r
 import type { ConId } from "@/features/directory/constellations";
 import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
-import { bad, isObject, oneOf, str } from "@/server/validate";
+import { bad, blank, isObject, oneOf, str } from "@/server/validate";
 import { matchesSearch } from "@/features/admin/format";
 import { memberSlug } from "@/features/members/map";
 import { excerptOf } from "@/features/articles/format";
@@ -297,6 +297,17 @@ export type NewPost = { kind: unknown; body: unknown; photos: { bytes: Uint8Arra
  * Posts as her. Every photo is checked before any is written; if a write or the insert fails, the files already
  * written are removed, so a failed post leaves nothing behind.
  */
+/**
+ * What she wrote, trimmed. A form post sends each line break as two characters, so they are one again before the length
+ * the box counted is checked. Only invisible characters is nothing written.
+ */
+function written(v: unknown, what: string, max: number): string {
+  if (typeof v !== "string") throw bad(what);
+  const body = v.replace(/\r\n?/g, "\n").trim();
+  if (body.length > max) throw new AccessError(`Please keep your ${what} to ${max.toLocaleString("en-US")} characters.`, 400);
+  return blank(body) ? "" : body;
+}
+
 export function createPost(c: Ctx, input: NewPost): { id: string } {
   const me = requireFeature(c.db, c.actor, "feedPosts");
   const to = postsTo(c.db, me);
@@ -304,7 +315,7 @@ export function createPost(c: Ctx, input: NewPost): { id: string } {
   // Her neighborhood changed after the composer named whom she writes to: she reads the new name before anything is posted.
   if (input.to !== undefined && input.to !== to) throw new AccessError("Your constellation has changed, so nothing was posted. Check who your post goes to, then post again.", 409, "AUDIENCE_CHANGED");
   const kind = oneOf(input.kind, FEED_KINDS, "post type");
-  const body = str(input.body ?? "", "post", MAX_POST).trim();
+  const body = written(input.body ?? "", "post", MAX_POST);
   if (input.photos.length > MAX_PHOTOS) throw new AccessError(`Up to ${MAX_PHOTOS} photos a post.`, 400);
   if (!body && input.photos.length === 0) throw new AccessError("Write something or add a photo.", 400);
   const id = randomUUID();
@@ -340,7 +351,7 @@ export function reply(c: Ctx, input: unknown): FeedReply[] {
   const me = requireFeature(c.db, c.actor, "feedPosts");
   if (!isObject(input)) throw bad("reply");
   const postId = livePost(c, input.postId);
-  const body = str(input.body, "reply", MAX_REPLY).trim();
+  const body = written(input.body, "reply", MAX_REPLY);
   if (!body) throw new AccessError("Write a reply first.", 400);
   tx(c.db, () => {
     c.db.prepare("insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, ?)").run(randomUUID(), postId, me.id, body);

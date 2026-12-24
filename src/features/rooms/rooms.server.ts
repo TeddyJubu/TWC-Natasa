@@ -11,7 +11,7 @@ import { may, requireFeature } from "@/server/entitlements";
 import { constellationOf, reachOf } from "@/server/reach";
 import { AccessError, isAdmin, requireMember, type SignedIn } from "@/server/guard";
 import { HttpError, rateLimit } from "@/server/request";
-import { bad, isObject, oneOf, str } from "@/server/validate";
+import { bad, blank, isObject, oneOf, str } from "@/server/validate";
 import { conName, type ConId } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
 import { ACTIVE, AUTHOR, author, avatarRule, type AuthorRow, type FeedAuthor } from "@/features/feed/feed.server";
@@ -190,7 +190,7 @@ const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u20
 function messageText(v: unknown): string {
   if (typeof v !== "string" || CONTROL.test(v)) throw bad("message");
   const text = v.replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(/\n\s*\n\s*\n/g, "\n\n").trim();
-  if (!text) throw new AccessError("Write a message first.", 400);
+  if (blank(text)) throw new AccessError("Write a message first.", 400);
   if ([...text].length > MAX_MESSAGE) throw new AccessError(`Please keep a message to ${MAX_MESSAGE.toLocaleString("en-US")} characters.`, 400);
   return text;
 }

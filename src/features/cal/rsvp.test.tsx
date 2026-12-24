@@ -722,7 +722,60 @@ describe("who it's for, on the panel and the list (SYE-54)", () => {
   });
 });
 
+describe("a place on the waitlist that has run its course", () => {
+  it("lets a member leave the waitlist after a spot opened, with Going open to her too", async () => {
+    const data = { status: null, plusOnes: 0, waitlisted: true };
+    fake.results = Array.from({ length: 6 }, () => data);
+    renderWithQueries(<RsvpPanel event={event} member />, [[["rsvps", "event", "evt1"], data]]);
+    expect((screen.getByRole("button", { name: "Going" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Leave the waitlist" }));
+    await waitFor(() => expect(fake.calls).toContainEqual(["setMemberWaitlistFn", { eventId: "evt1", on: false }]));
+  });
+
+  it("forgets a guest's place on this device once she is going, so a later Can't go doesn't bring it back", async () => {
+    window.localStorage.setItem("twc-waitlist:evt1", "rosa@x.test");
+    renderWithQueries(<RsvpPanel event={event} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change my RSVP" }));
+    fireEvent.change(screen.getByLabelText(/Your name/), { target: { value: "Rosa" } });
+    fireEvent.change(screen.getByLabelText(/Email/), { target: { value: "rosa@x.test" } });
+    replies = [Response.json({ uid: "r1", status: "GOING", plusOnes: 0 }), Response.json({ uid: "r1", status: "NOT_GOING", plusOnes: 0 })];
+    fireEvent.click(screen.getByRole("button", { name: "Send my RSVP" }));
+    expect(await screen.findByText("You’re going. See you there!", { selector: "p.font-display" })).toBeTruthy();
+    expect(window.localStorage.getItem("twc-waitlist:evt1")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    fireEvent.click(screen.getByLabelText("Can’t go"));
+    fireEvent.click(screen.getByRole("button", { name: "Update my RSVP" }));
+    expect(await screen.findByText("Thanks for letting us know.", { selector: "p.font-display" })).toBeTruthy();
+  });
+});
+
 describe("tickets sold here (SYE-79)", () => {
+  /** What her answer reads as, for the panel and every later read. */
+  const holding = (data: object) => {
+    const seeded = { status: null, plusOnes: 0, waitlisted: false, ...data };
+    fake.results = Array.from({ length: 4 }, () => seeded);
+    return [["rsvps", "event", "evt1"], seeded] as [unknown[], unknown];
+  };
+
+  it("shows a member the ticket she holds instead of selling her another, and takes her back after a Can't go", async () => {
+    const { unmount } = renderWithQueries(<RsvpPanel event={onSale} member signedIn />, [holding({ status: "GOING", ticket: true })]);
+    expect(screen.getByText("You’re going. See you there!", { selector: "p.font-display" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Get tickets" })).toBeNull();
+    unmount();
+    const out = renderWithQueries(<RsvpPanel event={onSale} member signedIn />, [holding({ status: "NOT_GOING", ticket: true })]);
+    fireEvent.click(screen.getByRole("button", { name: "I can go after all" }));
+    await waitFor(() => expect(fake.calls).toContainEqual(["setRsvpFn", { eventId: "evt1", status: "GOING" }]));
+    out.unmount();
+    renderWithQueries(<RsvpPanel event={onSale} member signedIn />, [holding({})]);
+    expect(screen.getByRole("button", { name: "Get tickets" })).toBeTruthy();
+  });
+
+  it("says a full event is sold out instead of offering a payment page that would refuse", () => {
+    renderWithQueries(<RsvpPanel event={{ ...onSale, spotsLeft: 0 }} signedIn={false} />);
+    expect(screen.getByText("This event is sold out.")).toBeTruthy();
+    expect(screen.queryByRole("form", { name: /Get tickets/ })).toBeNull();
+  });
+
   const onSale = { ...event, access: { kind: "ticketed" as const, memberPrice: "$30", guestPrice: "$45", memberCents: 3000, guestCents: 4500, online: true as const } };
   const opened = () => Response.json({ url: "https://checkout.stripe.test/c/cs_1", ticket: "t-0000000000000001" });
 

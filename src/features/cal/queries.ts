@@ -265,6 +265,14 @@ export function waitlistedHere(eventUid: string): string | undefined {
     return undefined;
   }
 }
+/** She is going now, so the place she waited in is gone. */
+export function forgetWaitlist(eventUid: string) {
+  try {
+    window.localStorage.removeItem(`twc-waitlist:${eventUid}`);
+  } catch {
+    // Blocked storage kept nothing.
+  }
+}
 export function rememberWaitlist(eventUid: string, email: string) {
   try {
     window.localStorage.setItem(`twc-waitlist:${eventUid}`, email.trim().toLowerCase());

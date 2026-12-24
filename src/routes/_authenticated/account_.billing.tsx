@@ -27,7 +27,8 @@ function standing(b: BillingView): string {
   switch (b.status) {
     case "trialing": return b.endsAt ? `Your membership ends on ${day(b.endsAt)}.` : `Your membership is active. Your first payment is on ${day(b.nextChargeAt!)}.`;
     case "active": return b.endsAt ? `Your membership ends on ${day(b.endsAt)}.` : "Your membership is active.";
-    case "past_due": return "Your last payment didn’t go through. Stripe will try again; update your card to keep your membership.";
+    case "past_due": return b.endsAt ? `Your membership ends on ${day(b.endsAt)}. Your last payment didn’t go through and is still due; Stripe will try it again.`
+      : "Your last payment didn’t go through. Stripe will try again; update your card to keep your membership.";
     case "incomplete": return "Your first payment isn’t finished. Use the link we emailed you, or update your card below.";
     case "starting": return "Your membership payment is being set up.";
     case "paused": return "Your membership payments are paused.";
@@ -47,15 +48,22 @@ function BillingPage() {
   const busy = act.cancel.isPending || act.keep.isPending || act.upgrade.isPending || act.portal.isPending || act.choose.isPending;
   const failed = [act.cancel, act.keep, act.upgrade, act.portal, act.choose].find((m) => m.isError)?.error;
 
+  /** The payment that failed stays owed when she ends her membership: Stripe goes on trying it. */
+  const overdue = b?.status === "past_due";
+
   const cancel = async () => {
     if (!b?.cancelFrom) return;
-    const charges = b.chargesUntilEnd ? "Your plan has a minimum term, so your monthly payments continue until then; nothing is charged after." : "Nothing more is charged.";
+    const charges = b.chargesUntilEnd ? "Your plan has a minimum term, so your monthly payments continue until then; nothing is charged after."
+      : overdue ? "Your last payment is still due, and Stripe will try it again; nothing is charged after that." : "Nothing more is charged.";
     if (!(await askConfirm(`End your membership on ${day(b.cancelFrom)}? You keep everything until then. ${charges}`, "End membership", true, "Keep it"))) return;
     act.cancel.mutate();
   };
   const upgrade = async () => {
     if (!b?.upgrade) return;
-    if (!(await askConfirm(`Move to Business at ${b.upgrade.price}? The difference for the rest of this period is charged now.`, "Move to Business"))) return;
+    // In her trial there is no period to share out: nothing is charged until it ends, then Business's own price.
+    const charges = b.status !== "trialing" ? "The difference for the rest of this period is charged now."
+      : `Nothing is charged now.${b.nextChargeAt ? ` Your first payment, at the Business price, is on ${day(b.nextChargeAt)}.` : ""}`;
+    if (!(await askConfirm(`Move to Business at ${b.upgrade.price}? ${charges}`, "Move to Business"))) return;
     act.upgrade.mutate();
   };
 
@@ -97,7 +105,7 @@ function BillingPage() {
                       {b.endsAt && <Button variant="outline" disabled={busy && !act.keep.isPending} busy={act.keep.isPending} onClick={() => act.keep.mutate()}>Keep my membership</Button>}
                       {b.cancelFrom && <Button variant="outline" disabled={busy && !act.cancel.isPending} busy={act.cancel.isPending} onClick={() => void cancel()}>Cancel membership</Button>}
                     </div>
-                    {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : ", the end of what you’ve paid for"}.</p>}
+                    {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : overdue ? ", the end of this billing period; your last payment is still due" : ", the end of what you’ve paid for"}.</p>}
                   </>
                 )}
               </QueryGate>

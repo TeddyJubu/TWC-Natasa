@@ -9,6 +9,7 @@ import { AccessError, isAdmin, isMember, requireAdmin, requireSession, type Sign
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
+import { retireEmails } from "@/server/outbox";
 import { may, readsDirectory } from "@/server/entitlements";
 import { constellationOf, reachOf, type Reach } from "@/server/reach";
 import { tierHas } from "@/features/membership/plans";
@@ -16,7 +17,7 @@ import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookView, type OwnGuestbook } from "./types";
-import { tellGuestbookApproved, tellGuestbookWaiting } from "@/features/notifications/tell.server";
+import { guestbookTopic, tellGuestbookApproved, tellGuestbookWaiting } from "@/features/notifications/tell.server";
 
 type Owner = { id: string; neighborhood: string | null; tier: Tier; guestbook_visibility: Visibility };
 type NoteRow = { id: number; body: string; created_at: string; status: string; writer_id: string; full_name: string | null; catalogue_number: number | null; listed: number };
@@ -145,9 +146,12 @@ const noteId = (input: unknown): number => {
 export function deleteOwnGuestbookNote({ db, actor }: Ctx, input: unknown): { ok: true } {
   const me = requireSession(actor);
   const id = noteId(input);
-  const done = db.prepare("delete from guestbook_notes where id = ? and writer_id = ?").run(id, me.id);
-  if (!done.changes) throw new AccessError("We couldn’t find that note.", 404);
-  return { ok: true };
+  return tx(db, () => {
+    const note = db.prepare("delete from guestbook_notes where id = ? and writer_id = ? returning owner_id").get(id, me.id) as { owner_id: string } | undefined;
+    if (!note) throw new AccessError("We couldn’t find that note.", 404);
+    retireEmails(db, guestbookTopic(note.owner_id, me.id)); // nothing waits for her yes any more
+    return { ok: true as const };
+  });
 }
 
 /** The profile's owner approves or declines a note left for her; declining an approved one removes it from her page. */
@@ -203,6 +207,7 @@ export function adminRemoveGuestbookNote({ db, actor }: Ctx, input: unknown): { 
     const row = db.prepare("select owner_id, writer_id, status from guestbook_notes where id = ?").get(id) as { owner_id: string; writer_id: string; status: string } | undefined;
     if (!row) throw new AccessError("We couldn’t find that note.", 404);
     db.prepare("delete from guestbook_notes where id = ?").run(id);
+    retireEmails(db, guestbookTopic(row.owner_id, row.writer_id));
     logAudit(db, { actor: admin.id, kind: "guestbook.remove", subject: { type: "guestbook_note", id: String(id) }, detail: { owner: row.owner_id, writer: row.writer_id, status: row.status } });
     return { ok: true as const };
   });

@@ -113,7 +113,8 @@ export function submitResponse({ db }: Ctx, slug: string, input: unknown): Confi
   tellFormAnswer(db, row.id);
   if (!row.confirm || !checked.email) return null;
   const questions = JSON.parse(row.questions) as Question[];
-  const nameKey = questions.find((q) => q.type === "short" && /\bname\b/i.test(q.label))?.key;
+  // Her own name only: "Business name" or "Name of your guest" is somebody else's.
+  const nameKey = questions.find((q) => q.type === "short" && /^(what(’|')?s |what is )?(your |my )?(full |first |first and last |first & last )?name\s*(\(.*\))?\s*[?:*]*$/i.test(q.label.trim()))?.key;
   const name = nameKey && typeof checked.value[nameKey] === "string" ? checked.value[nameKey] as string : "";
   return { to: checked.email, name, form: row.name };
 }
@@ -287,6 +288,11 @@ const NEW_FORM = { intro: "", thanks: "", closed_message: "", open: 1, one_per_e
  * a slug change keeps the previous name as an old slug (301).
  * No drafts or restore — publish is this write. Hold/delete-for-good stay out (no columns).
  */
+/** The names a form can't take, as the table's own CHECK lists them (0005). */
+const RESERVED_SLUGS = new Set(["about", "admin", "api", "apply", "assets", "contact", "crm", "directory", "editing", "events", "fellowship", "forms", "f",
+  "index", "join", "login", "members", "message-sent", "new", "partnerships", "partnership", "privacy", "review", "robots", "sitemap",
+  "subscribed", "terms", "thanks", "thank-you", "newsletter", "spotlight", "membership", "internal", "static", "404", "media", "beacon", "places"]);
+
 export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("form");
@@ -316,6 +322,7 @@ export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
     if ((!stored || sent("slug")) && (!SLUG_SHAPE.test(slug) || slug.includes("--"))) {
       throw new AccessError("Slug: use lowercase letters, numbers and single hyphens (1–40 characters).", 400);
     }
+    if (slug !== stored?.slug && RESERVED_SLUGS.has(slug)) throw new AccessError(`The site keeps “${slug}” for its own pages. Choose another slug.`, 400);
     const intro = text("intro", "intro", INTRO_MAX);
     const thanks = text("thanks", "thanks", THANKS_MAX);
     const closed_message = text("closed_message", "closed message", CLOSED_MESSAGE_MAX);
@@ -334,7 +341,9 @@ export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
     if (stored) {
       const previous = (db.prepare("select slug from custom_form_old_slugs where form_id = ?").all(id) as { slug: string }[]).map((r) => r.slug);
       old_slugs = previous.filter((s) => s !== slug);
-      if (stored.slug !== slug) old_slugs.push(stored.slug);
+      // Her old name keeps redirecting here, unless it is already another form's old name: one owner per name (OPS-419).
+      const owned = db.prepare("select 1 from custom_form_old_slugs where slug = ? and form_id <> ?").get(stored.slug, id);
+      if (stored.slug !== slug && !owned) old_slugs.push(stored.slug);
     }
 
     try {
@@ -388,13 +397,15 @@ export function setFormOpen({ db, actor }: Ctx, input: unknown): void {
  * (no cascade), so they go first, by name, in the same transaction. Its old names go with it (cascade).
  */
 export function deleteAdminForm({ db, actor }: Ctx, input: unknown): void {
-  requireAdmin(db, actor);
+  const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("form");
   const id = str(input.id, "form", 8);
   if (id.length !== 8) throw bad("form");
   tx(db, () => {
-    db.prepare("delete from custom_form_responses where form_id = ?").run(id);
-    if (db.prepare("delete from custom_forms where id = ?").run(id).changes === 0) throw bad("form");
+    const answers = Number(db.prepare("delete from custom_form_responses where form_id = ?").run(id).changes);
+    const gone = db.prepare("delete from custom_forms where id = ? returning name").get(id) as { name: string } | undefined;
+    if (!gone) throw bad("form");
+    logAudit(db, { actor: me.id, kind: "form.deleted", subject: { type: "form", id }, detail: { name: gone.name, answers } });
   });
 }
 

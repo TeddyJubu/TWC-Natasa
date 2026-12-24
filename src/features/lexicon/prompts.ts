@@ -209,6 +209,11 @@ export type LexiconProfile = {
   neighbors: LexiconCard[];
 };
 
+/** Today in New York, as YYYY-MM-DD: a promotion is shown through its end date. */
+export const promotionDay = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now);
+/** A promotion past its end date: shown to nobody and lights nothing, but kept in her own editor to renew or clear. */
+export const promotionEnded = (v: AnswerValue | undefined, day = promotionDay()) => v?.kind === "promotion" && !!v.ends && v.ends < day;
+
 export type OwnLexicon = {
   answers: Partial<Record<PromptId, AnswerValue>>;
   visibility: Record<TabId, Visibility>;

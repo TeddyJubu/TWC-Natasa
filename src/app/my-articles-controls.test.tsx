@@ -8,6 +8,8 @@ import { fake } from "@/test/fake-fns";
 
 const navigate = vi.hoisted(() => vi.fn());
 const confirmMock = vi.hoisted(() => vi.fn());
+type At = { pathname: string; search: Record<string, unknown> };
+const blocker = vi.hoisted(() => ({ opts: undefined as { shouldBlockFn: (move: { current: At; next: At }) => Promise<boolean>; disabled?: boolean } | undefined }));
 const store = vi.hoisted(() => ({
   mine: { articles: [] as Record<string, unknown>[], allowance: { month: "2026-12", used: 0, limit: 2 } },
   calls: [] as unknown[],
@@ -37,7 +39,7 @@ vi.mock("@/app/layout/confirm", async (orig) => ({
 vi.mock("@tanstack/react-router", async (orig) => ({
   ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs,
   useNavigate: () => navigate,
-  useBlocker: () => ({ status: "idle" }),
+  useBlocker: (opts: typeof blocker.opts) => { blocker.opts = opts; return { status: "idle" }; },
 }));
 
 import { Route } from "@/routes/_authenticated/my-articles";
@@ -127,20 +129,20 @@ describe("/my-articles controls", () => {
     expect([picked.get("id"), (picked.get("cover") as File).name, picked.get("removeCover")]).toEqual(["a2", "cover.png", null]);
   });
 
-  it("Back asks before dropping unsaved changes, stays on no, and leaves on yes", async () => {
+  it("Back, the page's own or the browser's, asks before dropping unsaved changes, stays on no, and leaves on yes", async () => {
     search.mockReturnValue({ edit: "a1" } as never);
     renderWithQueries(<Page />, seed([article()]));
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Changed title" } });
-    confirmMock.mockReturnValueOnce(false);
-    fireEvent.click(screen.getByRole("button", { name: "Back to my articles" }));
-    await waitFor(() => expect(confirmMock).toHaveBeenCalledWith("Leave this article? Your unsaved changes to this article will be lost.", "Leave", true, "Stay"));
-    await new Promise((r) => setTimeout(r, 0));
-    expect(navigate).not.toHaveBeenCalled();
-    expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe("Changed title");
-
-    confirmMock.mockReturnValueOnce(true);
     fireEvent.click(screen.getByRole("button", { name: "Back to my articles" }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/my-articles", search: {} }));
+    // Both are a move of the address that closes the editor, which the page's one guard asks about.
+    const closing = { current: { pathname: "/my-articles", search: { edit: "a1" } }, next: { pathname: "/my-articles", search: {} } };
+    expect(blocker.opts!.disabled).toBe(false);
+    confirmMock.mockReturnValueOnce(false);
+    await expect(blocker.opts!.shouldBlockFn(closing)).resolves.toBe(true);
+    expect(confirmMock).toHaveBeenCalledWith("Leave this page? Your unsaved changes to this article will be lost.", "Leave", true, "Stay");
+    confirmMock.mockReturnValueOnce(true);
+    await expect(blocker.opts!.shouldBlockFn(closing)).resolves.toBe(false);
   });
 
   it("Unpublish sends the unpublish call and shows the article as taken down", async () => {

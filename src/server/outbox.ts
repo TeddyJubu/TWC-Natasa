@@ -16,7 +16,9 @@
 // has the topic CONFIRMATION: it counts towards her day's cap, but other mail to her never counts it, so a stranger's
 // form posts can't use up what her event mails are allowed. An introduction (topic `introduction:<id>`, SYE-59) is the same:
 // other members' introductions count towards her day's cap, never towards her other mail's, and so does a member's
-// guest invitation (topic `guest-invite:<id>`, SYE-70), and a coffee request (topic `coffee:<id>`, SYE-84).
+// guest invitation (topic `guest-invite:<id>`, SYE-70), a coffee request (topic `coffee:<id>`, SYE-84), a reply to her
+// post (`feed-reply:<post>:<replier>`) and a Guestbook note (`guestbook:<owner>:<writer>`). An admin alert has a larger cap
+// of its own, and one about money or the site itself has none: a busy day never drops a payment that needs an admin.
 import { logAudit } from "./audit-log";
 import { sendSubscription, sendUnsubscribe, type SubscriptionRequest } from "./beehiiv";
 import { tx, type DB } from "./db";
@@ -59,9 +61,16 @@ const normalized = (address: string) => address.trim().toLowerCase();
 
 /** The topic of a submitter's confirmation (notify.ts): outside the day's cap for her other mail. */
 export const CONFIRMATION = "confirmation";
-/** Mail sent at someone else's word (a confirmation, an introduction, a guest invitation, a coffee request, a lead, SYE-78): capped, but never counted against her other mail. */
-const SET_ASIDE = `(topic = '${CONFIRMATION}' or topic like 'introduction:%' or topic like 'guest-invite:%' or topic like 'coffee:%' or topic like 'lead:%')`;
-const setAside = (topic: string | null) => topic === CONFIRMATION || ["introduction:", "guest-invite:", "coffee:", "lead:"].some((p) => !!topic?.startsWith(p));
+/** Mail sent at someone else's word (a confirmation, an introduction, a guest invitation, a coffee request, a lead, a reply, a Guestbook note): capped, but never counted against her other mail. */
+const SET_ASIDE = `(topic = '${CONFIRMATION}' or topic like 'introduction:%' or topic like 'guest-invite:%' or topic like 'coffee:%' or topic like 'lead:%'
+  or topic like 'feed-reply:%' or topic like 'guestbook:%')`;
+const setAside = (topic: string | null) => topic === CONFIRMATION || ["introduction:", "guest-invite:", "coffee:", "lead:", "feed-reply:", "guestbook:"].some((p) => !!topic?.startsWith(p));
+/** An admin alert (notifyAdmins), by the kind its look carries. */
+const ADMIN_ALERT = "coalesce(json_extract(look, '$.kind'), '') like 'admin.%'";
+/** Admin alerts to one address in a day, as many times the recipient's cap: the inbox hears of every application on a busy day. */
+const ADMIN_TIMES = 5;
+/** Never dropped: a payment, or the site itself, needs an admin. The hour's total still paces them. */
+const UNCAPPED: readonly string[] = ["admin.money", "admin.system"];
 /** A row's waiting and in-flight status, by kind. */
 const WAITING = "case kind when 'email' then 'pending' when 'newsletter' then 'queued' else 'erase_queued' end";
 const IN_FLIGHT = "case kind when 'email' then 'sending' when 'newsletter' then 'posting' else 'erasing' end";
@@ -189,11 +198,15 @@ function claim(db: DB, id: number, at: number, caps: OutboxCaps): Row | "wait" |
       db.prepare("update outbox set next_at = ?, updated_at = ? where id = ?").run(at + 60_000, at, id);
       return "wait";
     }
-    const others = setAside(row.topic) ? "" : `and (topic is null or not ${SET_ASIDE})`;
+    const alert = readLook(row.look)?.kind;
+    const admin = !!alert?.startsWith("admin.");
+    // Admin alerts count only each other, and never against an admin's own mail.
+    const others = admin ? `and ${ADMIN_ALERT}` : `and not ${ADMIN_ALERT} ${setAside(row.topic) ? "" : `and (topic is null or not ${SET_ASIDE})`}`;
+    const limit = admin ? caps.perRecipientDay * ADMIN_TIMES : caps.perRecipientDay;
     const toHer = db.prepare(`select count(*) as n from outbox where kind = 'email' and recipient = ? ${others} and ((status = 'sent' and updated_at > ?) or status = 'sending')`).get(row.recipient, at - DAY_MS) as { n: number };
-    if (mail && toHer.n >= caps.perRecipientDay) {
+    if (mail && !(alert && UNCAPPED.includes(alert)) && toHer.n >= limit) {
       db.prepare("update outbox set status = 'capped', last_error = 'recipient-cap', updated_at = ? where id = ?").run(at, id);
-      logAudit(db, { actor: null, kind: "outbox.capped", subject: { type: "outbox", id: String(id) }, detail: { cap: caps.perRecipientDay } });
+      logAudit(db, { actor: null, kind: "outbox.capped", subject: { type: "outbox", id: String(id) }, detail: { cap: limit } });
       return null;
     }
     const taken = db.prepare(`update outbox set status = ${IN_FLIGHT}, claimed_at = ?, attempts = attempts + 1, updated_at = ? where id = ? and status in ${ANY_WAITING}`).run(at, at, id);

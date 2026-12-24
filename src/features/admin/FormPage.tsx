@@ -45,8 +45,8 @@ export function LinkRow({ href }: { href: string }) {
  * The one open/closed control for a form, and its closed message. Closing asks first. Each form has exactly one of
  * these, so nothing else on the page can reopen a form behind it.
  */
-function OpenSwitch({ idPrefix, name, open, savedMessage, hint, busy, error, onSet }: {
-  idPrefix: string; name: string; open: boolean; savedMessage: string; hint: string; busy: boolean; error: React.ReactNode;
+function OpenSwitch({ idPrefix, name, open, state = "open", savedMessage, hint, busy, error, onSet }: {
+  idPrefix: string; name: string; open: boolean; /** What visitors meet while it is on: its schedule or its limit may still hold it. */ state?: string; savedMessage: string; hint: string; busy: boolean; error: React.ReactNode;
   onSet: (open: boolean, message: string) => void;
 }) {
   const [message, setMessage] = React.useState(savedMessage);
@@ -58,7 +58,7 @@ function OpenSwitch({ idPrefix, name, open, savedMessage, hint, busy, error, onS
   return (
     <>
       <Toggle label="Open for answers" checked={open} busy={busy} onCheckedChange={(on) => { void toggle(on); }}
-        description={open ? "Visitors can fill it in now. Switch off to close it." : "Closed. Visitors see the closed message below."} />
+        description={open ? `${STATUS_LINE[state] ?? STATUS_LINE.open} Switch off to close it.` : "Closed. Visitors see the closed message below."} />
       <div className={cn(pad, "flex flex-col gap-3 py-5")}>
         <Field id={`${idPrefix}-closed`} label="Closed message" hint={hint}>
           <LineField value={message} maxLength={1000} disabled={busy} onValue={setMessage} />
@@ -406,7 +406,7 @@ export function SettingsCards({ form: f }: { form: AdminForm }) {
   return (
     <>
       <Card id="status" title="Open or closed" subtitle="When it’s closed, visitors see your closed message instead of the questions.">
-        <OpenSwitch idPrefix={`form-${f.id}`} name={f.name} open={f.open} savedMessage={f.closed_message} busy={setOpen.isPending}
+        <OpenSwitch idPrefix={`form-${f.id}`} name={f.name} open={f.open} state={f.state} savedMessage={f.closed_message} busy={setOpen.isPending}
           hint="Shown at the form’s link while it’s closed (up to 1,000 characters). Blank uses the default."
           error={<MutationError mutation={setOpen} />} onSet={(open, message) => setOpen.mutate({ id: f.id, open, message })} />
       </Card>

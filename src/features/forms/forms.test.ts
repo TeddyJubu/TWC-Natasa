@@ -265,8 +265,18 @@ describe("saveAdminForm", () => {
     expect(adminFormResponses(admin()).find((f) => f.id === id)?.total).toBe(1);
   });
 
+  it("renames away from a slug that is another form's old name, which keeps leading to that form", () => {
+    const first = saveAdminForm(admin(), base);
+    saveAdminForm(admin(), { id: first.id, expected_version: 1, slug: "coffee-rsvp" });
+    const second = saveAdminForm(admin(), { ...base, name: "New coffee" }); // takes the freed name
+    saveAdminForm(admin(), { id: second.id, expected_version: 1, slug: "new-coffee" });
+    expect(openForm(ctx(), { slug: "new-coffee" })).toMatchObject({ name: "New coffee", moved: false });
+    expect(openForm(ctx(), { slug: "coffee-chat" })).toMatchObject({ slug: "coffee-rsvp", moved: true });
+  });
+
   it("refuses a bad slug, a taken slug and questions checkQuestions would refuse", () => {
     expect(() => saveAdminForm(admin(), { ...base, slug: "Bad" })).toThrow(/Slug/);
+    expect(() => saveAdminForm(admin(), { ...base, slug: "events" })).toThrow(/keeps “events” for its own pages/);
     expect(() => saveAdminForm(admin(), { ...base, slug: "salon-rsvp" })).toThrow(/already taken/i);
     expect(() => saveAdminForm(admin(), { ...base, slug: "ok-form", questions: [{ key: "a", type: "file", label: "x" }] as never })).toThrow(/unknown type/);
     expect(() => saveAdminForm(admin(), { ...base, id: "nope0001", slug: "ok-form" })).toThrow(/Invalid form/);
@@ -346,6 +356,8 @@ describe("deleteAdminForm", () => {
   it("deletes the form with its answers and old names, so its link is a 404", async () => {
     expect((await send("salon-rsvp", { answers: good })).status).toBe(204);
     deleteAdminForm(admin(), { id: "demo0001" });
+    expect(db.prepare("select actor_id, subject_id, json_extract(detail, '$.name') as name from audit_log where kind = 'form.deleted'").all())
+      .toEqual([{ actor_id: ADMIN.id, subject_id: "demo0001", name: expect.any(String) }]);
     expect(db.prepare("select id from custom_forms where id = 'demo0001'").get()).toBeUndefined();
     expect([count("custom_form_responses"), count("custom_form_old_slugs")]).toEqual([0, 0]);
     expect(openForm(ctx(), { slug: "salon-rsvp" })).toBeNull();
@@ -549,6 +561,22 @@ describe("schedule, answer limit and confirmation (0015)", () => {
     for (const max_responses of [0, 1.5, "10", 100_001]) expect(() => resave({ max_responses })).toThrow(/whole number/);
     resave({ opens_at: "2027-01-01T05:00:00Z", max_responses: 50 });
     expect(salon()).toMatchObject({ opens_at: "2027-01-01T05:00:00.000Z", max_responses: 50, state: "scheduled" });
+  });
+
+  it("greets her by her own name, never by a business's or a guest's", async () => {
+    const questions = [
+      { key: "biz", type: "short", label: "Business name" }, { key: "you", type: "short", label: "Your full name" },
+      { key: "email", type: "email", label: "Email", required: true },
+    ];
+    const slug = "stall";
+    const { id } = saveAdminForm(admin(), { name: "Stall", slug, questions, confirm: true });
+    await send(slug, { answers: { biz: "Rosa's Bakery", you: "Ana Lima", email: "a@x.test" } });
+    saveAdminForm(admin(), { id, expected_version: 1, questions: questions.filter((q) => q.key !== "you") });
+    await send(slug, { answers: { biz: "Rosa's Bakery", email: "b@x.test" } });
+    const bodies = (db.prepare("select body from outbox order by id").all() as { body: string }[]).map((m) => m.body);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toMatch(/^Hi Ana,/);
+    expect(bodies[1]).not.toContain("Rosa");
   });
 
   it("emails a confirmation only when the form asks for one, with the form's name and never the answers", async () => {

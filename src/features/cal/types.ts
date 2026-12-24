@@ -153,7 +153,9 @@ export type GuestRsvpView = {
 export type RsvpResult = { uid: string; status: RsvpStatus; plusOnes: number; emailed?: boolean; joining?: boolean };
 export type RsvpCode = "EVENT_FULL" | "SPOTS_OPEN" | "RSVP_EXISTS" | "RSVP_ELSEWHERE" | "RATE_LIMITED" | "NOT_FOUND" | "BAD_REQUEST" | "UNAVAILABLE" | "ENDED" | "NOT_FOR_GUESTS" | "TICKETS_SOON";
 /** A signed-in member's own answer for one event, and whether she is waiting for a place (event_waitlist, 0021). */
-export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean };
+export type MemberEventRsvp = { status: RsvpStatus | null; plusOnes: number; waitlisted: boolean;
+  /** She holds a ticket paid for on the site (SYE-79): hers whatever she answers, so going again never asks her to pay twice. */
+  ticket?: boolean };
 /** One person waiting for a place at a full event, for the admin only. */
 export type WaitlistEntry = { id: number; name: string; email: string; member: boolean; createdAt: string };
 

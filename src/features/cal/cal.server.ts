@@ -28,7 +28,7 @@ import { passportOf, type EventPassport } from "@/features/events/passport";
 import { constellationName } from "@/app/canvas/program";
 import { startRuns, stopEventRuns } from "@/features/automations/engine.server";
 import {
-  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
+  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsOnSale, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
   type CalEventDetail, type CalSlot, type EventAccess, type EventInput, type EventMode, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventTypeInput, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
   type EventVisibility, type GuestRsvpView, type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
@@ -592,6 +592,8 @@ export async function sitemapEvents(db: DB): Promise<{ slug: string; updated: st
 // ---- The gatherings cards on /account, /feed and the neighborhood pages ----
 
 export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; ends_at?: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean; ticketed?: boolean;
+  /** Its tickets are sold on its page now. */
+  onSale?: boolean;
   /** Paid at the door (SYE-69): the member price as typed (null when none), so a seat is never taken without knowing it costs money. */
   atDoor?: { memberPrice: string | null } };
 
@@ -608,6 +610,8 @@ const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: Readonly
     // Nobody answers a ticketed event until tickets exist (SYE-54): the card says so instead of offering a seat. One
     // paid at the door (SYE-69) takes answers like any other.
     ...(ticketsSoon(access?.get(e.uid)) ? { ticketed: true } : {}),
+    // Sold on the site (SYE-79): the card leads to its page, where the ticket is bought.
+    ...(ticketsOnSale(onSaleHere(access?.get(e.uid), rsvp)) ? { onSale: true } : {}),
     ...(access?.get(e.uid)?.atDoor ? { atDoor: { memberPrice: access.get(e.uid)!.memberPrice } } : {}),
   };
 };
@@ -734,8 +738,12 @@ export async function memberEventRsvp({ db, actor }: Ctx, input: unknown): Promi
   const uid = uidOf(isObject(input) ? input.eventId : undefined);
   notDraft(db, uid, who);
   const mine = await ownRsvp(account(), uid, who.email);
-  return { status: mine?.status ?? null, plusOnes: mine?.plusOnes ?? 0, waitlisted: onWaitlist(db, uid, who.email) };
+  return { status: mine?.status ?? null, plusOnes: mine?.plusOnes ?? 0, waitlisted: onWaitlist(db, uid, who.email), ...(holdsTicket(db, uid, who.id) ? { ticket: true } : {}) };
 }
+
+/** Whether she has paid for a ticket to it on the site and still holds it (SYE-79): a refunded one is no longer hers. */
+const holdsTicket = (db: DB, uid: string, userId: string) =>
+  !!db.prepare("select 1 from event_tickets where event_uid = ? and user_id = ? and status in ('paid', 'seated')").get(uid, userId);
 
 /**
  * A signed-in member answers for herself: always her own email, so she can't change anyone else's RSVP. `going` is
@@ -751,7 +759,8 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   notDraft(db, uid, who);
   takenHere(db, uid);
   // Can't go stays open, so an answer given before tickets were set can always be withdrawn.
-  if (status !== "NOT_GOING") notTicketed(db, uid);
+  // Her own ticket stays hers after a Can't go (no refund), so Going again is only her answer, never a second payment.
+  if (status !== "NOT_GOING" && !(status === "GOING" && holdsTicket(db, uid, who.id))) notTicketed(db, uid);
   const acc = account();
   const mine = await ownRsvp(acc, uid, who.email);
   await call(acc, "community-events", {

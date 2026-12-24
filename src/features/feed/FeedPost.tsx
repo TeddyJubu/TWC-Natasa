@@ -129,7 +129,7 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (body.trim() && !send.isPending) send.mutate(body, { onSuccess: () => setBody("") });
+    if (body.trim() && !send.isPending) send.mutate(body, { onSuccess: () => setBody((now) => (now === body ? "" : now)) });
   }
   async function deleteReply(r: FeedReply, button: HTMLElement) {
     if (!(await askConfirm("Delete this reply?", "Delete reply", true))) return;

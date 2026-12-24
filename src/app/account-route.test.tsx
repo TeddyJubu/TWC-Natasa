@@ -1484,6 +1484,13 @@ describe("/account", () => {
       expect(row("Talk").getByRole("button", { name: /can.t make it/i })).toBeTruthy();
     });
 
+    it("an event on sale leads to its page for a ticket, and says sold out once it is full", () => {
+      withPlans([ev("s1", { slug: "gala", title: "Gala", ticketed: true, onSale: true }), ev("s2", { title: "Talk", ticketed: true, onSale: true, full: true })], []);
+      expect(within(ticket("Gala")).getByRole("link", { name: "Get tickets to Gala" }).getAttribute("href")).toBe("/events/gala");
+      expect(within(ticket("Talk")).getByText("Sold out")).toBeTruthy();
+      expect(screen.queryByText("Tickets open soon")).toBeNull();
+    });
+
     it("an event paid at the door offers a seat and names what it costs (SYE-69)", () => {
       withPlans([ev("d1", { title: "Christmas", atDoor: { memberPrice: "$15" } }), ev("d2", { title: "Swap", atDoor: { memberPrice: null } })], []);
       const row = (name: string) => within(ticket(name));

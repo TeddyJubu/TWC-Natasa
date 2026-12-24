@@ -1870,7 +1870,9 @@ describe("/admin", () => {
 
     it("your own form: a scheduled or full form says so on its ticket, and Link saves the confirmation switch", async () => {
       renderFormPage("demo0001", { "form-responses": [rsvp({ state: "full", max_responses: 2, total: 2 })] }, undefined, "settings");
-      expect(screen.getByText(/all the answers its limit allows/)).toBeTruthy();
+      // The switch says the same: it is on, yet visitors can't fill the form in.
+      expect(screen.getAllByText(/all the answers its limit allows/)).toHaveLength(2);
+      expect(screen.queryByText(/Visitors can fill it in now/)).toBeNull();
       const details = within(screen.getByRole("form", { name: "Link" }));
       expect(details.getByText(/Add an email question on the Questions tab first/)).toBeTruthy();
       fireEvent.click(details.getByRole("switch", { name: /Email a confirmation/ }));

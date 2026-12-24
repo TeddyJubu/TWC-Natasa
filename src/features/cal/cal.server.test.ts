@@ -2017,6 +2017,33 @@ describe("who an event is for (SYE-54)", () => {
     vi.unstubAllEnvs();
   });
 
+  it("a member who holds a ticket goes again after a Can't go without paying twice, and the cards say it is on sale", async () => {
+    const DEE = "00000000-0000-4000-8000-0000000005de";
+    const now = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Dee', ?, 1, ?, ?)`).run(DEE, `${DEE}@x.test`, now, now);
+    db.prepare("update profiles set status = 'approved' where id = ?").run(DEE);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$15", guestPrice: null, memberCents: 1500, online: true });
+    vi.stubEnv("PAYMENTS_ENABLED", "true");
+    const row = async () => (await memberGatherings(as(DEE))).find((g) => g.id === "panel");
+    expect(await row()).toMatchObject({ ticketed: true, onSale: true });
+    vi.stubEnv("PAYMENTS_ENABLED", "");
+    expect(await row()).not.toHaveProperty("onSale");
+    vi.stubEnv("PAYMENTS_ENABLED", "true");
+    const list = answer;
+    answer = (c) => (c.url.pathname.endsWith("/rsvps") ? (c.method === "POST" ? ok({}) : ok([])) : list(c));
+    await expect(setMemberRsvp(as(DEE), { eventId: "panel", status: "GOING" })).rejects.toMatchObject({ code: "TICKETS_SOON" });
+    db.prepare("insert into event_tickets (id, purpose, subject, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values ('ticket-of-dee-0001', 'ticket', 'panel', 'panel', ?, ?, 'Dee', 'member', 1500, 'seated', 1, 2)").run(DEE, `${DEE}@x.test`);
+    expect(await memberEventRsvp(as(DEE), { eventId: "panel" })).toMatchObject({ ticket: true });
+    calls = [];
+    await setMemberRsvp(as(DEE), { eventId: "panel", status: "GOING" });
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
+    await expect(setMemberRsvp(as(DEE), { eventId: "panel", status: "MAYBE" })).rejects.toMatchObject({ code: "TICKETS_SOON" });
+    db.prepare("update event_tickets set status = 'refunded' where id = 'ticket-of-dee-0001'").run();
+    expect(await memberEventRsvp(as(DEE), { eventId: "panel" })).not.toHaveProperty("ticket");
+    await expect(setMemberRsvp(as(DEE), { eventId: "panel", status: "GOING" })).rejects.toMatchObject({ code: "TICKETS_SOON" });
+    vi.unstubAllEnvs();
+  });
+
   it("paid at the door (SYE-69): ticketed, but members and guests answer, and the cards offer a seat", async () => {
     // The admin's check keeps it only on a ticketed event, as a plain flag.
     const base = { title: "Christmas", startTime: future(2), endTime: future(3), timeZone: "America/New_York", visibility: "public", showAttendees: true };

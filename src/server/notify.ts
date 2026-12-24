@@ -251,10 +251,10 @@ export function notifySummary(db: DB, mail: Email & { topic: string }, unsubscri
  * Puts a bell-only notice (`email: false` in KINDS: a love, a payment job that gave up) on one member's bell, as
  * `notify` would: only while it may be sent, to an account that is in, and as her bell choice says. True when it rang.
  */
-export function notifyBell(db: DB, notice: { kind: Kind; userId: string; ref?: string }, now = Date.now()): boolean {
+export function notifyBell(db: DB, notice: { kind: Kind; userId: string; ref?: string; link?: `/${string}` }, now = Date.now()): boolean {
   if (!bellOnly(notice.kind) || (isNew(notice.kind) && !newNotificationsOn())) return false;
   const account = accountOf(db, { to: "", userId: notice.userId });
-  return !!account?.member && ring(db, account.id, notice.kind, now, undefined, { ref: notice.ref });
+  return !!account?.member && ring(db, account.id, notice.kind, now, undefined, { ref: notice.ref, link: notice.link });
 }
 
 /** A bell-only admin notice on every admin's bell, as her choice says; `ref` as for `ring`. Never throws. */

@@ -192,7 +192,9 @@ export async function cancelMembership(c: Ctx, env: Env = process.env): Promise<
     text: [
       chargesBefore(sub, at)
         ? `You asked to end your membership. Your plan has a minimum term, so your monthly payments continue until it ends on ${day(at)}, and nothing is charged after that.`
-        : `You asked to end your membership. It stays active until ${day(at)}, and nothing more is charged.`,
+        : sub.status === "past_due"
+          ? `You asked to end your membership. It ends on ${day(at)}. Your last payment didn’t go through and is still due: Stripe will try it again, and nothing is charged after that.`
+          : `You asked to end your membership. It stays active until ${day(at)}, and nothing more is charged.`,
       "", `Changed your mind? Choose "Keep my membership" before then: ${appUrl(env)}/account/billing`,
       "", `Questions? Write to ${POLICY.cancelAddress}.`,
     ].join("\n"),

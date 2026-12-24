@@ -5,7 +5,6 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { Button, Field, FileButton, FormAlert, Img, Input, Loading, LoadError, Textarea, TextButton, TextLink } from "@/ui";
-import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { AirShell } from "@/features/account/AirShell";
 import { errorMessage } from "@/features/account/helpers";
@@ -118,12 +117,10 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
   const titleField = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => { titleField.current?.focus(); }, []);
   const dirty = title !== (article?.title ?? "") || body !== (article?.body ?? "") || !!cover || removeCover;
-  useUnsavedGuard(dirty && !save.isPending && !save.isSuccess, "this article");
-  // Back keeps the page (only the search changes), which the guard lets through: it asks here instead.
-  const close = async () => {
-    if (dirty && !(await askConfirm("Leave this article? Your unsaved changes to this article will be lost.", "Leave", true, "Stay"))) return;
-    onClose();
-  };
+  // The address opens the editor (`edit`), so the browser's Back closes it with the page kept: that asks too, and so
+  // does this page's own way back. Once saved nothing is lost, whether or not this has been drawn again by then.
+  const saved = React.useRef(false);
+  useUnsavedGuard(dirty && !save.isPending && !save.isSuccess, "this article", (current, next) => !saved.current && current.edit !== next.edit);
   const pick = async (file: File) => {
     const ready = await prepareCover(file);
     setProblem(ready.problem ?? null);
@@ -132,7 +129,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setProblem(null);
-    save.mutate({ id: article?.id, title, body, cover, removeCover }, { onSuccess: (saved) => onDone(saved.id) });
+    save.mutate({ id: article?.id, title, body, cover, removeCover }, { onSuccess: (done) => { saved.current = true; onDone(done.id); } });
   };
   return (
     <form onSubmit={submit} className="flex max-w-[760px] flex-col gap-5" aria-label={article ? "Edit article" : "New article"}>
@@ -160,7 +157,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
       {(problem || save.error) && <FormAlert>{problem ?? errorMessage(save.error)}</FormAlert>}
       <div className="flex flex-wrap gap-3">
         <Button type="submit" busy={save.isPending} busyLabel="Saving…">{article ? "Save changes" : "Save as draft"}</Button>
-        <Button variant="outline" onClick={() => void close()}>Back to my articles</Button>
+        <Button variant="outline" onClick={onClose}>Back to my articles</Button>
       </div>
       {!article && <p className="text-sm">It stays a draft, seen only by you, until you publish it.</p>}
     </form>

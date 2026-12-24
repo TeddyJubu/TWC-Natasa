@@ -219,6 +219,7 @@ test("5. a failed renewal: the overdue state and its email, then the retry that 
   stripe().bill(sub);
   await billing(page, "Standing", "Your last payment didn’t go through. Stripe will try again; update your card to keep your membership.");
   await expect(page.locator(".air-mrow").filter({ hasText: "Tier" }).locator("dd")).toHaveText("Business");
+  await expect(page.getByText(/^If you cancel, your membership ends on .+, the end of this billing period; your last payment is still due\.$/)).toBeVisible();
   await expect.poll(() => world.sql("select subject from outbox where topic like 'payment:%' and recipient = ?", who.email), { timeout: 30_000 })
     .toEqual([{ subject: "Your membership payment didn’t go through" }]);
   card(sub).declined = false;
@@ -295,6 +296,10 @@ test("7. a member and a visitor buy tickets, come back seated, and both are refu
   await buyer.getByRole("button", { name: "Pay" }).click();
   await buyer.waitForURL((u) => u.pathname === "/events/ticketed-supper" && u.searchParams.has("ticket"));
   await expect(buyer.getByRole("status").filter({ hasText: "You’re going. Your ticket is in your email." })).toBeVisible({ timeout: 60_000 });
+  // Back on the event later: her ticket, never the sale again.
+  await go(buyer, "/events/ticketed-supper");
+  await expect(buyer.getByText("Your ticket is paid for.")).toBeVisible();
+  await expect(buyer.getByRole("button", { name: "Get tickets" })).toHaveCount(0);
 
   const context = await world.newContext(browser);
   const visitor = await context.newPage();

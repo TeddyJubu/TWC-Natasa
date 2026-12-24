@@ -181,6 +181,14 @@ describe("who reads an answer", () => {
     run("update profiles set tier = 'member' where id = ?", BEA);
     expect(profileWeekly(as(ANA), slug(ANA)).map((a) => a.answer)).toEqual(["Ana's"]);
   });
+  it("a Guest's answer, from when she was a member, is on nobody's page or list but her own", () => {
+    run("update profiles set tier = 'guest' where id = ?", ANA);
+    expect(seen(BEA)).not.toContain("Ana");
+    expect(profileWeekly(as(BEA), slug(ANA))).toEqual([]);
+    expect(profileWeekly(as(ANA), slug(ANA)).map((a) => a.answer)).toEqual(["Ana's"]);
+    run("update profiles set tier = 'member' where id = ?", ANA);
+    expect(seen(BEA)).toContain("Ana");
+  });
   it("a question on another tab follows that tab", () => {
     saveLexicon(as(ANA), { visibility: { fun: "hidden" } });
     removeWeeklyQuestion(as(ADMIN), { week: WEEK, confirm: true });

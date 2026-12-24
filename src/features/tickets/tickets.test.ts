@@ -129,6 +129,17 @@ describe("Get tickets", () => {
     await expect(buy()).rejects.toMatchObject({ status: 409, code: "TICKET_EXISTS" });
   });
 
+  it("opens a new page at the new price when the price changed while hers was open, and closes the old one", async () => {
+    const first = await buy(rosa);
+    const old = sessionOf(first.ticket);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$20", guestPrice: "$45", memberCents: 2000, guestCents: 4500, online: true });
+    const second = await buy(rosa);
+    expect(second.ticket).not.toBe(first.ticket);
+    expect(tickets().map((t) => [t.cents, t.status])).toEqual([[3000, "expired"], [2000, "open"]]);
+    expect(fake.objects.get(old)).toMatchObject({ status: "expired" });
+    expect(await buy(rosa)).toEqual(second);
+  });
+
   it("counts the tickets still in someone's checkout against Cal's spots, until their 30 minutes are up", async () => {
     fresh.event = event({ spotsLeft: 1 });
     await buy();

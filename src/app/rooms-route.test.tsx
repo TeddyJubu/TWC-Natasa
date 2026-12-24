@@ -197,6 +197,20 @@ describe("the chat", () => {
     expect(box.value).toBe("Again");
   });
 
+  it("keeps what she writes while the last message is on its way", async () => {
+    let arrive = (_: Room) => {};
+    server.on.sendMessageFn = () => new Promise<Room>((r) => { arrive = r; });
+    renderWithQueries(<Page />, seed());
+    const box = await screen.findByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Count me in" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(called("sendMessageFn")).toHaveLength(1));
+    fireEvent.change(box, { target: { value: "And bring" } });
+    arrive(room({ messages: [...room().messages, message(3, "Count me in")], seen: "s2" }));
+    expect(await within(screen.getByRole("log")).findByText("Count me in")).toBeTruthy();
+    expect(box.value).toBe("And bring");
+  });
+
   it("sends nothing for an empty box", async () => {
     renderWithQueries(<Page />, seed());
     await log();

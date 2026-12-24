@@ -28,7 +28,7 @@ These rules bind every change in this area exactly as AGENTS.md's do; AGENTS.md 
   `isLive`, `modesOf` and `aboutOf` read `liveWithNew`, `newModes` and `aboutWithNew` beside each `DEFAULTS` row, so the switch changes the page in one place. All their wording is in `texts.ts`, the one file the owner approves. Each line names only facts the reader may already see: a first name, an event's title, a form's name. None carries a message's or a note's words, or an address.
   - **Senders.** `tell.server.ts` has one function per thing that happened, called where it happens, in its transaction:
     - a reply on her post (`feed.reply`; a Looking for says so) and a love (`feed.love`, bell only);
-    - a Guestbook note left (`guestbook.waiting`) and approved (`guestbook.approved`, only on the change to approved);
+    - a Guestbook note left (`guestbook.waiting`) and approved (`guestbook.approved`, only on the change to approved); each emails once a day per writer and owner however often a note is deleted and written again (topic `guestbook:<owner>:<writer>`), and deleting the note takes back its unsent mail;
     - an admin's headshot decision (`headshot.decided`, once per change);
     - a headshot request (`admin.headshot`, from `writeBooking` and the payments-off path);
     - a guest accepting (`event.guest_accepted` to her member, `admin.guest_accepted`);

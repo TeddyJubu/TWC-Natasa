@@ -3,7 +3,8 @@
 // read public state; only admins toggle (requireAdmin). Closed GET = 200 with closed words; closed POST stores
 // nothing (HttpError 410, like custom forms).
 import type { Ctx } from "@/server/context.server";
-import { now, type DB } from "@/server/db";
+import { logAudit } from "@/server/audit-log";
+import { now, tx, type DB } from "@/server/db";
 import { requireAdmin } from "@/server/guard";
 import { HttpError } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
@@ -74,6 +75,10 @@ export function setMembershipFormOpen({ db, actor }: Ctx, input: unknown): void 
     const next = str(input.message, "message", CLOSED_MESSAGE_MAX).trim();
     if (next || !open) message = next;
   }
-  db.prepare(`update forms_state set open = ?, message = ?, updated_by = ?, updated_at = ? where kind = ?`)
-    .run(open ? 1 : 0, message, me.id, now(), kind);
+  // Activity records the switch, in the same transaction, only when it moved.
+  tx(db, () => {
+    db.prepare(`update forms_state set open = ?, message = ?, updated_by = ?, updated_at = ? where kind = ?`)
+      .run(open ? 1 : 0, message, me.id, now(), kind);
+    if (!!found.open !== open) logAudit(db, { actor: me.id, kind: open ? "membership_form.opened" : "membership_form.closed", subject: { type: "membership_form", id: kind }, detail: {} });
+  });
 }

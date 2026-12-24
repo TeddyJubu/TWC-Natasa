@@ -4,6 +4,7 @@ import { Link, createFileRoute, notFound, useNavigate } from "@tanstack/react-ro
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { NotFound } from "@/app/layout/StatusPages";
+import { NOT_FOUND_TITLE } from "@/app/seo";
 import { ShareMenu } from "@/app/share/ShareMenu";
 import { askConfirm } from "@/app/layout/confirm";
 import { ConfirmHost } from "@/app/layout/ConfirmHost";
@@ -24,6 +25,7 @@ export const Route = createFileRoute("/articles_/$slug")({
   // A member's article, or a note that depends on who is signed in: no browser keeps it for Back or a reopened tab.
   headers: () => ({ "Cache-Control": "private, no-store" }),
   head: ({ loaderData }) => {
+    if (!loaderData) return { meta: [{ title: NOT_FOUND_TITLE }, { name: "robots", content: "noindex" }] };
     const a = loaderData && "article" in loaderData ? loaderData.article : null;
     return {
       meta: [

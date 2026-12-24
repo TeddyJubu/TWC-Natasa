@@ -188,7 +188,12 @@ describe("ending and keeping her membership", () => {
     await keepMembership(as(ROSA), env);
     expect(sub().cancel_at).toBeNull();
     expect(view()).toMatchObject({ endsAt: null, nextChargeAt: PAID_FROM, cancelFrom: PAID_FROM });
+    // With a payment that failed, the mail says it is still due, never that nothing more is charged.
+    db.prepare("update subscriptions set status = 'past_due'").run();
     await cancelMembership(as(ROSA), env);
+    const mail = one<{ body: string }>("select body from outbox where topic like 'billing-cancel:%' order by id desc limit 1").body;
+    expect(mail).toContain("Your last payment didn’t go through and is still due");
+    expect(mail).not.toContain("nothing more is charged");
     expect(sub().cancel_at).toBe(PAID_FROM / 1000);
     await keepMembership(as(ROSA), env);
     expect(sub().cancel_at).toBeNull();

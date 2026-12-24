@@ -309,8 +309,12 @@ describe("the profile star (§6)", () => {
     const row = { avatar_path: null, role_title: "", neighborhood: null } as never;
     expect(starOf({ row, answers: { what_i_do: { kind: "line", text: "x" }, promotion: { kind: "promotion", text: "y" } } }).points.business).toBe(true);
     save(BEA, { answers: { promotion: { kind: "promotion", text: "10% off", ends: "2020-01-01" } } });
-    expect(ownLexicon(as(BEA)).answers.promotion).toBeUndefined();
+    // Hers to renew or clear in her own editor, though it lights nothing and nobody else is sent it.
+    save(BEA, { answers: { what_i_do: { kind: "line", text: "I roast coffee" } } });
+    expect(ownLexicon(as(BEA)).answers.promotion).toEqual({ kind: "promotion", text: "10% off", ends: "2020-01-01" });
+    expect(ownLexicon(as(BEA)).star.points.business).toBe(false);
     run("update profiles set tier = 'business' where id = ?", BEA);
+    expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.promotion).toBeUndefined();
     save(BEA, { answers: { promotion: { kind: "promotion", text: "10% off", ends: "2999-01-01" } } });
     expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.promotion).toBe("10% off");
     expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Ana")!.back.promotion).toBeUndefined();
