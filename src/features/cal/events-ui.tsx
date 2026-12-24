@@ -2,13 +2,16 @@
 import * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
-import { BackLink, Button, Changing, Chip, Empty, Field, FilterPills, Img, SearchField, ShowMore, Skeleton, useToast } from "@/ui";
+import { BackLink, Changing, Chip, Empty, Field, FilterPills, Icon as UiIcon, Img, SearchField, ShowMore, Skeleton, TextButton, useToast } from "@/ui";
 import { constellationName, eventField, placeName } from "@/app/canvas/program";
 import { Icon, JoinButton } from "@/app/layout/twc";
 import { eventKind, isEnded, isFull, kindClass, LEGEND_KINDS, locationKind, mapSearchUrl, spotsLeft, type GatheringsView } from "./event-state";
 import { ACCESS_TAG, RSVP_PLACE_NAME, type CalEvent, type EventMode } from "./types";
 import { CancelledBadge, CategoryChip, DateTimeText, EndedBadge, StatusBadge } from "./ui";
+import { eventHeadline, fitsOneLine, placeLines, type StoryBlock } from "./event-story";
 import { linkIn } from "./link-in";
+import { useVisitorLocale } from "./locale";
+import { longRange } from "./time";
 
 export function EventStatus({ event }: { event: CalEvent }) {
   if (event.status === "CANCELLED") return <CancelledBadge />;
@@ -186,37 +189,77 @@ export function EventsWidget({ events }: { events: CalEvent[] }) {
 export const LONG_TITLE = 40;
 
 /**
- * The event page's head: the title band in the event's constellation field (the colour of its row everywhere), with
- * the date and the place under the title so both are in the first screen, then the whole poster, never taller than
- * 40vh. `children` sit under the place: the page's early RSVP button on small screens.
+ * The event page's cover, in the event's constellation field (the colour of its row everywhere): the way back, whose it
+ * is and Share, then the title across the page, with the day on the left under it and the place on the right, so the
+ * poster (EventCover) can stand between them. `children` sit under the place: the page's early RSVP button on small screens.
  */
 export function EventHero({ event, membersOnly, children }: { event: CalEvent; membersOnly?: boolean; children?: React.ReactNode }) {
+  const locale = useVisitorLocale();
+  const field = eventField(event), title = eventHeadline(event);
+  const when = longRange(event.startTime, event.endTime, event.timeZone, locale);
+  const whose = [constellationName(event), event.category?.trim()].filter(Boolean).join(" · ");
   return (
     <header>
-      <div className="px-(--twc-gut) py-2">
-        <BackLink to="/events" look="caps">All events</BackLink>
+      <div className={cn("twc-evtop", field)}>
+        <BackLink to="/events" className="font-medium text-sb-ink">All events</BackLink>
+        {whose && <p className="twc-eyebrow text-sb-ink">{whose}</p>}
+        <div className="twc-evtop__share"><ShareButton title={event.title} path={`/events/${encodeURIComponent(event.slug)}`} /></div>
       </div>
-      <div className={cn("twc-phd", eventField(event))}>
-        <div className="min-w-0">
-          <div className="mb-4 flex flex-wrap items-center gap-2 max-sm:empty:hidden">
-            {event.category && <CategoryChip category={event.category} />}
-            <EventStatus event={event} />
-            {membersOnly && <Chip look="tag">Members only</Chip>}
-          </div>
-          <h1 className={cn(event.title.length > LONG_TITLE ? "twc-h2" : "twc-display", "break-words")}>{event.title}</h1>
-          <div className="mt-5 flex flex-col gap-2 text-[17px]">
-            <EventDateTime event={event} className="text-base" />
-            {event.location && <EventLocation location={event.location} mode={event.mode} map />}
-            {event.mode === "hybrid" && !event.joinDetails && <span className="text-sm">Also online</span>}
+      <div className={cn("twc-phd twc-evband", field)}>
+        <div className="mb-3 flex flex-wrap items-center justify-center gap-2 empty:hidden">
+          <EventStatus event={event} />
+          {membersOnly && <Chip look="tag">Members only</Chip>}
+        </div>
+        <h1 className={cn(title.length > LONG_TITLE ? "twc-h2" : "twc-display", "twc-evtitle", fitsOneLine(title) && "twc-evtitle--line")}>{title}</h1>
+        <div className="twc-evlines">
+          <time dateTime={event.startTime}>
+            <span className="twc-evlines__big">{when.day}</span> <span className="twc-evlines__small">{when.hours}</span>
+          </time>
+          <div className="twc-evlines__where">
+            {event.location && <EventLocation location={event.location} mode={event.mode} map cover />}
+            {event.mode === "hybrid" && !event.joinDetails && <span className="twc-evlines__small">Also online</span>}
             {/* 24px apart, so the two links' 44px hit areas (.twc-hit) meet without overlapping */}
             {event.joinDetails && <span className={event.location ? "mt-4" : undefined}><EventLocation location={event.joinDetails} join map /></span>}
           </div>
-          {children}
         </div>
+        {children}
       </div>
-      <CoverImage event={event} className="block max-h-[40vh] w-full border-t border-sb-ink bg-sb-cream object-contain" />
     </header>
   );
+}
+
+/** The whole poster, never cropped, its caption the description's own first line. On a wide screen it rises into the cover. */
+export function EventCover({ event, caption }: { event: Pick<CalEvent, "coverSrc">; caption?: string }) {
+  if (!event.coverSrc && !caption) return null;
+  return (
+    <figure className="twc-evposter">
+      <CoverImage event={event} className="max-h-[40vh] object-contain lg:max-h-[550px]" />
+      {caption && <figcaption>{caption}</figcaption>}
+    </figure>
+  );
+}
+
+/** The description's paragraphs: plain text, always. Line breaks are kept and nothing is parsed as markup. */
+export function EventStoryBlocks({ blocks }: { blocks: StoryBlock[] }) {
+  return blocks.map((b, i) => (
+    <section key={i}>
+      {b.title && <h2 className="twc-s3">{b.title}</h2>}
+      <p>{b.text}</p>
+    </section>
+  ));
+}
+
+/** What an event has left and who runs it, ruled under its poster; a number it doesn't have is left out. */
+export function EventFacts({ event }: { event: CalEvent }) {
+  const over = event.status === "CANCELLED" || isEnded(event);
+  const counted = !event.rsvp && event.status !== "CANCELLED";
+  const rows: [string, string][] = [];
+  if (!over && event.capacity !== null && event.spotsLeft !== null) rows.push(["Spots left", event.spotsLeft > 0 ? `${event.spotsLeft} of ${event.capacity}` : "None"]);
+  if (counted && event.goingCount > 0) rows.push(["Going", String(event.goingCount)]);
+  if (counted && event.maybeCount > 0) rows.push(["Maybe", String(event.maybeCount)]);
+  if (event.host.name) rows.push(["Host", event.host.name]);
+  if (!rows.length) return null;
+  return <dl className="twc-evfacts">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 }
 
 export function EventDateTime({ event, className }: { event: Pick<CalEvent, "startTime" | "endTime" | "timeZone">; className?: string }) {
@@ -235,11 +278,21 @@ export function EventDateTime({ event, className }: { event: Pick<CalEvent, "sta
  * a member or an admin (`join`, shown as how to join) or to a guest who answered. The programme rows leave it plain:
  * their one link is the title.
  */
-export function EventLocation({ location, map = false, mode, join = false }: { location: string; map?: boolean; mode?: EventMode | null; join?: boolean }) {
+export function EventLocation({ location, map = false, mode, join = false, cover = false }: { location: string; map?: boolean; mode?: EventMode | null; join?: boolean; /** The event page's cover: the place's name large over its address, no pin. A link is never set large. */ cover?: boolean }) {
   const callUrl = join ? linkIn(location) : null;
   const kind = !map ? "online" : join ? (callUrl ? "url" : "online")
     : mode === undefined || mode === null ? locationKind(location) : mode === "online" ? "online" : "place";
   const href = kind === "place" ? mapSearchUrl(location) : kind === "url" ? callUrl ?? location.trim() : null;
+  if (cover && kind !== "url") {
+    const [name, rest] = placeLines(location);
+    // Two lines are one place to a screen reader, so it hears the address as it was written.
+    const words = rest
+      ? <><span className="sr-only">{location}</span><span aria-hidden className="twc-evlines__big">{name}</span><span aria-hidden className="twc-evlines__small">{rest}</span></>
+      : <span className="twc-evlines__big">{name}</span>;
+    return href
+      ? <a href={href} target="_blank" rel="noopener noreferrer" className="twc-link twc-hit block break-words">{words}<span className="sr-only"> (opens map)</span></a>
+      : <span className="block break-words">{words}</span>;
+  }
   return (
     <span className="inline-flex items-start gap-1.5 text-sm break-words">
       <Icon name="pin" className="mt-0.5 size-3.5 flex-none max-sm:mt-[calc((1lh-14px)/2)]" />
@@ -285,43 +338,6 @@ export function EventAccessFacts({ event, visitor }: { event: Pick<CalEvent, "ac
   );
 }
 
-/** Plain text, always: line breaks are kept and nothing is parsed as markup. */
-export function EventDescription({ text }: { text: string | null }) {
-  if (!text) return null;
-  return <p className="twc-measure text-[17px]/[1.6] break-words whitespace-pre-line">{text}</p>;
-}
-
-export function HostCard({ host }: { host: CalEvent["host"] }) {
-  if (!host.name) return null;
-  return (
-    <div className="flex flex-col gap-1 border-t border-sb-ink pt-3">
-      <span className="twc-eyebrow text-sb-ink">Hosted by</span>
-      <span className="font-display text-[26px] font-extrabold leading-none [font-stretch:75%]">{host.name}</span>
-    </div>
-  );
-}
-
-export function CapacityBar({ event }: { event: Pick<CalEvent, "capacity" | "spotsLeft"> }) {
-  if (event.capacity === null) return null;
-  const left = Math.max(event.spotsLeft ?? 0, 0);
-  const taken = Math.min(event.capacity - left, event.capacity);
-  return (
-    <div className="flex flex-col gap-1.5">
-      <progress className="h-2.5 w-full appearance-none overflow-hidden rounded-full border border-sb-ink bg-sb-paper [&::-moz-progress-bar]:bg-sb-ink [&::-webkit-progress-bar]:bg-sb-paper [&::-webkit-progress-value]:bg-sb-ink" max={event.capacity} value={taken} aria-label="Spots taken">{taken} of {event.capacity}</progress>
-      <span className="text-sm">{left === 0 ? "No spots left" : `${left} of ${event.capacity} spots left`}</span>
-    </div>
-  );
-}
-
-export function AttendanceSummary({ event }: { event: CalEvent }) {
-  return (
-    <p className="text-sm">
-      <strong className="font-medium">{event.goingCount}</strong> going
-      {event.maybeCount > 0 && <> · <strong className="font-medium">{event.maybeCount}</strong> maybe</>}
-    </p>
-  );
-}
-
 export function AttendeeList({ names }: { names: string[] }) {
   if (!names.length) return null;
   return (
@@ -347,7 +363,7 @@ export function ShareButton({ title, path }: { title: string; path: string }) {
   };
   return (
     <>
-      <Button variant="outline" size="caps" onClick={() => void share()}>Share</Button>
+      <TextButton look="quiet" className="twc-evshare" onClick={() => void share()}><UiIcon name="share" weight="light" /> Share</TextButton>
       {toastNode}
     </>
   );

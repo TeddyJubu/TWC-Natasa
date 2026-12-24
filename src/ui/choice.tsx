@@ -50,8 +50,9 @@ export interface ChoicesProps {
   legend: React.ReactNode;
   options: Option[];
   type?: "checkbox" | "radio";
-  /** `pills` for a word or two each; `rows`, one to a line, for sentences or answers with a description. */
-  look?: "pills" | "rows";
+  /** `pills` for a word or two each; `rows`, one to a line, for sentences or answers with a description; `switch`, two or
+   *  three short answers in equal parts of one track, under a heading that already asks (the legend is read out, not shown). */
+  look?: "pills" | "rows" | "switch";
   /** Pills only: on a phone they share the line in equal parts, so none drops to a line of its own ("Going · Maybe · Can’t go"). */
   fills?: boolean;
   hint?: React.ReactNode;
@@ -93,8 +94,8 @@ export function Choices({ name, legend, options, type = "checkbox", look = "pill
   const message = error || (invalid && required ? emptyMessage(type) : undefined);
   return (
     <fieldset ref={group} {...rest} disabled={disabled} data-required={required || undefined} aria-describedby={message ? errorId : undefined} className={cn("ui-choices min-w-0", className)}>
-      <legend className="twc-label">{legend}{optional && <Optional />}{hint && <Aside>{hint}</Aside>}</legend>
-      <div className={look === "rows" ? "ui-choices__rows" : cn("ui-choices__pills", fills && "ui-choices__pills--fills")}>
+      <legend className={look === "switch" ? "sr-only" : "twc-label"}>{legend}{optional && <Optional />}{hint && <Aside>{hint}</Aside>}</legend>
+      <div className={look === "rows" ? "ui-choices__rows" : cn("ui-choices__pills", fills && "ui-choices__pills--fills", look === "switch" && "ui-choices__pills--switch")}>
         {options.map((option, i) => {
           const { value, label, description, disabled: off } = typeof option === "string" ? { value: option, label: option, description: undefined, disabled: undefined } : option;
           return (
