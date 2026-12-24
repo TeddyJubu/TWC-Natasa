@@ -11,6 +11,7 @@ import type { SendAnswer } from "./mutations";
 import { FieldErrors, applyDraft, canStoreDrafts, clearDrafts, collectDraft, collectErrors, readDraft, saveDraft, type DraftValues, type FieldError } from "./form-state";
 import { Check, Choices, Field, Input, LongAnswer, Notice, Section, Select } from "./twc-fields";
 import { Button, FormSent, Honeypot, TextButton } from "@/ui";
+import { LegalNote } from "@/features/legal/LegalNote";
 
 const yesNo = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }];
 
@@ -359,6 +360,7 @@ function ApplicationFields({ area, plan, initial, busy, failure, errors, attempt
           <Notice titleAs="h3" title="Privacy and membership">
             <p>We use submitted information to review applications, communicate with applicants, and manage community programs and events.</p>
             <p>Private information is not intentionally published. Information you choose to share in member groups or at events may be visible to other participants. The collective may moderate spaces and decline or remove participation when needed to protect the community.</p>
+            <p><LegalNote pages={["/privacy", "/terms", "/code-of-conduct"]} /></p>
           </Notice>
         </Section>
 

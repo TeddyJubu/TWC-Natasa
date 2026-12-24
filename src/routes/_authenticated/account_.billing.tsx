@@ -11,6 +11,7 @@ import { errorMessage } from "@/features/account/helpers";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
 import { billingQuery } from "@/features/billing/queries";
 import { useBillingAction } from "@/features/billing/mutations";
+import { LegalNote } from "@/features/legal/LegalNote";
 import type { BillingView } from "@/features/billing/billing-view";
 import { BackLink, Button, ButtonAnchor, FormAlert, QueryGate } from "@/ui";
 
@@ -97,6 +98,7 @@ function BillingPage() {
                       {b.endsAt && <Button variant="outline" disabled={busy && !act.keep.isPending} busy={act.keep.isPending} onClick={() => act.keep.mutate()}>Keep my membership</Button>}
                       {b.cancelFrom && <Button variant="outline" disabled={busy && !act.cancel.isPending} busy={act.cancel.isPending} onClick={() => void cancel()}>Cancel membership</Button>}
                     </div>
+                    <p className="text-[15px]"><LegalNote pages={["/terms", "/privacy"]} /></p>
                     {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : ", the end of what you’ve paid for"}.</p>}
                   </>
                 )}

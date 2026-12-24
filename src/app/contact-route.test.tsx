@@ -58,6 +58,11 @@ describe("/contact", () => {
     expect(sendContact).not.toHaveBeenCalled();
   });
 
+  it("points a report at the code of conduct's reporting section", () => {
+    renderWithQueries(<Page />);
+    expect(screen.getByRole("link", { name: /^Reporting something/ }).getAttribute("href")).toBe("/code-of-conduct#report");
+  });
+
   it("needs the consent box, and offers the three newer topics", () => {
     renderWithQueries(<Page />);
     for (const t of ["Nominating someone for Member Monday", "Accessibility", "Reporting conduct"]) expect(screen.getByLabelText(t)).toBeTruthy();

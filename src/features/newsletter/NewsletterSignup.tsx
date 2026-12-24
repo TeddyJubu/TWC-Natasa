@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/app/layout/twc";
 import { Button, Checkbox, Field, Honeypot, Input, Notice } from "@/ui";
+import { LegalNote } from "@/features/legal/LegalNote";
 import { sendSignup } from "./mutations";
 import { checkSignup, EMAIL_MAX, type SignupErrors, type SignupRequest } from "./schema";
 
@@ -67,7 +68,7 @@ export function NewsletterSignup({ id, className, send = sendSignup }: Newslette
           <Field id={field("email")} label="Email" error={errors.email} announce={false}>
             <Input name="email" type="email" autoComplete="email" required maxLength={EMAIL_MAX} />
           </Field>
-          <Checkbox name="consent" required error={errors.consent} announce={false} label="Send me the Collective letter. One email a week; unsubscribe any time." />
+          <Checkbox name="consent" required error={errors.consent} announce={false} label={<>Send me the Collective letter. One email a week; unsubscribe any time. <LegalNote pages={["/privacy"]} /></>} />
           <Honeypot />
           {/* Always mounted; while empty on a phone it gives back the form's gap, so the button isn't pushed down. */}
           <div aria-live="assertive" className="max-sm:empty:-mt-4">

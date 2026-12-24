@@ -60,8 +60,8 @@
 	}
 	redir @old_editing https://new.thewomenscollective.club/account 301
 
-	# /privacy, /terms and /code-of-conduct (and .html) stay on the apex until the app has them again
-	# (docs/LEGAL-PAGES-REQUIRED.md): the app 404s them, so a redirect there would lose the old pages.
+	# /privacy, /terms and /code-of-conduct (and .html) had no redirect at the cutover: the app had no such pages
+	# then. It has them again, on the apex itself (src/server/old-host.ts answers the .html addresses).
 
 	# Apex `/` stays the coming-soon page (BRIEF 1); /index.html is the same page, one canonical form.
 	@old_index {

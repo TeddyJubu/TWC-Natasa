@@ -9,6 +9,7 @@ import { formatCents, isEmail, type CalEvent } from "@/features/cal/types";
 import { openCheckout, readTicket, TICKET_POLL_FOR_MS, TICKET_POLL_MS, type TicketState } from "./client";
 import { Button, Changing, Field, Input, Notice, TextAnchor, TextLink } from "@/ui";
 import { POLICY } from "@/features/billing/plans";
+import { LegalNote } from "@/features/legal/LegalNote";
 
 /**
  * The panel's buying part. `signedIn` buys as herself with one button; a visitor fills in her name and address. An event
@@ -72,7 +73,7 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
   // Her own Can't go frees her seat with no refund (the owner's default 4); the admins can refund one in their list.
   const noRefund = (
     <p className="text-sm">
-      Tickets aren’t refunded when you can’t go; write to <TextAnchor href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</TextAnchor> if something came up.
+      Tickets aren’t refunded when you can’t go; write to <TextAnchor href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</TextAnchor> if something came up. <LegalNote pages={["/terms", "/privacy"]} />
     </p>
   );
   const status = <p role="status" aria-live="polite" className="sr-only">{busy ? "Opening the payment page" : ""}</p>;

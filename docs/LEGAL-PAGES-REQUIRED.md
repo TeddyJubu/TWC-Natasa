@@ -1,9 +1,13 @@
-# Legal pages: removed for now, required before launch
+# Legal pages: drafted, waiting for the owner and a lawyer
 
-**Decision (user, 2026-11-11):** `/privacy`, `/terms` and `/code-of-conduct` are removed until they are written for
-real. The routes are gone (all three 404), and nothing on the site links them: not the footer, the nav, the FAQ, the
-contact and partnership consent sentences, `/fellowship`, `/contact`, `llms.txt`, `llms-full.txt`, `INDEXED` or the
-sitemap.
+**Status:** `/privacy`, `/terms` and `/code-of-conduct` exist again, linked and in the sitemap, as **drafts**. They were
+removed on 2026-11-11 (user decision) until written for real. They say only what the code, the site's own published
+pages or the owner has settled; every other passage is marked on the page.
+
+**How the marks work** (`src/features/legal/content.ts`): a `needs: "owner"` or `needs: "lawyer"` block stands where a
+passage is missing and says what it must cover; `review` on a section means its words are a draft that person must
+approve. `openItems(doc)` lists both, and the page says "Draft, not in effect" while there are any. To finish one:
+replace the `needs` block with the approved words, or delete the `review` line once approved, never before.
 
 **One narrow page is live (owner's decision, 2026-12-08, SYE-102):** `/google-data` states what admin Mail does with
 the club's Gmail data, for the Google consent screen's privacy-policy URL. It says it is not the site's privacy
@@ -11,8 +15,8 @@ policy, and it does not replace one: the privacy policy below must still cover a
 the replies sent through Cloudflare Email Sending) and may then link or absorb `/google-data`. Its facts are held to
 the code by `src/features/google-data/facts.test.ts`.
 
-**They are required before the public launch** (`docs/LAUNCH.md`, "Before step 1"). The PIN does not come off
-without them.
+**They are required, with no mark left, before the public launch** (`docs/LAUNCH.md`, "Before step 1"). The PIN does not
+come off without them.
 
 ## Why they are required
 
@@ -118,39 +122,17 @@ Do not republish them as they were. They had:
   the FAQ leaves the question out for that reason), "We aim to answer within two weeks", and "in the Facebook group"
   (no such group is part of this site).
 
-## Recovering the drafts
+## Where the pages are linked
 
-The drafts, the `LegalPage` layout (document tabs, "On this page" list, numbered sections) and their tests are in
-commit `3f84d4aac9e6f864f24b8b99ccd5f0fa39201749` (`3f84d4a`, the parent of the removal commit):
+- `src/app/seo.ts` `INDEXED` (so `/sitemap.xml`), and `src/server/site-text/llms.txt` ("Policies").
+- `AppFooter` (`src/app/layout/AppLayout.tsx`): the `Legal` nav in the Small print.
+- Through `LegalNote`: the consent of the contact, partnership and event-request forms (the consent statement itself is
+  locked and unchanged; the sentence with the link follows it), the newsletter sign-up, `/join`'s "Privacy and
+  membership" notice, `/join/pay`, the ticket checkout and `/account/billing`.
+- `/faq` ("What do you do with my information?", mirrored in `llms-full.txt`), `/contact` ("Reporting something",
+  `/code-of-conduct#report`), `/fellowship` ("Read the code of conduct") and `/google-data`.
+- Not touched: custom forms imported from the CRM (`/f/<slug>`, `scripts/import-forms.ts`) whose consent label says "See
+  the privacy policy." as plain text: they are form rows, editable in `/admin/forms`; check them at launch.
 
-```sh
-git show 3f84d4a:src/features/legal/content.ts     # the three documents' text
-git show 3f84d4a:src/features/legal/LegalPage.tsx  # the page layout
-git show 3f84d4a:src/features/legal/heads.ts       # titles and descriptions (kept out of the entry chunk)
-git show 3f84d4a:src/routes/privacy.tsx            # and terms.tsx, code-of-conduct.tsx
-git show 3f84d4a:src/app/legal-route.test.tsx      # their tests
-```
-
-## Where to re-add the links
-
-When the pages come back, restore each of these (all removed in the same commit):
-
-- `src/app/seo.ts` `INDEXED` (that also puts them in `/sitemap.xml`), and `public/llms.txt` ("Policies" section).
-- `AppFooter` in `src/app/layout/AppLayout.tsx`: the `Legal` nav in `.twc-footer__legal`, and the footer tests in
-  `src/app/app-layout.test.tsx` (now they assert the opposite) and `src/app/status-pages.test.tsx`.
-- Consent sentences in `src/features/contact/ContactForm.tsx` and `PartnershipForm.tsx`: the sentence "See the
-  privacy policy." (with the link) was dropped from the end; the consent statement itself is unchanged. Consent
-  wording is locked (AGENTS.md form-copy rule), so re-adding the sentence is a code change, not an admin edit.
-- `/faq` (`src/routes/faq.tsx`): "What do you do with my information?" lost its closing "The full story is in our
-  privacy policy." (restore the `link` and the `/privacy` target type); `public/llms-full.txt` mirrors it word for
-  word (`src/app/llms-txt.test.ts`).
-- `/contact` (`src/routes/contact.tsx`): the reporting box's "See Reporting something in our code of conduct."
-  (`/code-of-conduct#report`), and its test in `src/app/contact-route.test.tsx`.
-- `/fellowship` (`src/routes/fellowship.tsx`): the "Read the code of conduct" button under "Community principles",
-  and its test in `src/app/fellowship-partnerships-route.test.tsx`.
-- `/join`: consider linking the privacy policy and code of conduct from the "Privacy and membership" notice and the
-  community guidelines (it never linked them).
-- Not touched: custom forms imported from the CRM (`/f/<slug>`, `scripts/import-forms.ts`) whose consent label says
-  "See the privacy policy." as plain text (form rows, editable in `/admin/forms`; check them when the policy returns), and the apex: its old legal pages stay served there (the three
-  redirects were taken out of `migration/caddy-twc-redirects.caddy`, the rows in `migration/redirects.md` say "stays on
-  apex", and the pages are in `KEEP_ON_APEX` in `scripts/migration-check.ts`). When the pages return, put all three back.
+Nothing records that a member accepted the terms: no form or checkout asks. Whether it should, and in what words, is
+marked for the lawyer on `/terms`.

@@ -3,9 +3,9 @@
 // other page, API, upload and server function still needs the PIN. No imports: vite.config.ts reads PUBLIC_FNS too.
 
 // `/google-data` is the Google consent screen's privacy-policy URL for admin Mail: Google and the account's owner read it
-// without the PIN.
+// without the PIN. The legal pages are what the open forms and /join/pay link to, so they are read without it too.
 /** Form pages and sign-in, matched exactly; `/f/<slug>` and `/f/<slug>/thanks` by prefix. */
-export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/join/pay", "/review", "/contact", "/partnerships", "/events/propose", "/events/host", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email", "/guest", "/rsvp", "/google-data", "/unsubscribe"]);
+export const OPEN_PAGES = new Set(["/join", "/join/thanks", "/join/pay", "/review", "/contact", "/partnerships", "/events/propose", "/events/host", "/spotlight", "/auth", "/reset-password", "/verified", "/confirm-email", "/guest", "/rsvp", "/google-data", "/unsubscribe", "/privacy", "/terms", "/code-of-conduct"]);
 /** The pages a visitor without the PIN reads when PIN_COMING_SOON is `home` (config.ts, `pinOpenHome`): the app's own. */
 export const PIN_FRONT_PAGES = new Set(["/", "/constellations"]);
 /** The body-taking routes those pages post to; `/api/forms/<slug>` and Better Auth's `/api/auth/*` by prefix. */

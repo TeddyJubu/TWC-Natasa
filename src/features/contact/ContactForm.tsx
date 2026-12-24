@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Icon } from "@/app/layout/twc";
 import { Button, Checkbox, Choices, Field, FormSent, Honeypot, Input, Notice, Textarea } from "@/ui";
+import { LegalNote } from "@/features/legal/LegalNote";
 import { useCopy } from "@/features/form-copy/use-copy";
 import { sendContact, type ContactMessage } from "./mutations";
 import { checkContact, LIMITS, opening, TOPICS, type ContactErrors, type ContactField } from "./schema";
@@ -76,7 +77,7 @@ export function ContactForm({ send = sendContact, seat, meet, report }: { send?:
         <Textarea name="message" rows={6} required maxLength={LIMITS.message} defaultValue={start?.message} />
       </Field>
       <Checkbox name="consent" required error={errors.consent} announce={false}
-        label="I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list." />
+        label={<>I’m happy for The Women’s Collective to hold these details in order to reply. Nothing is added to any mailing list. <LegalNote pages={["/privacy"]} /></>} />
       <Honeypot />
       {failure && <Notice tone="danger" title="Your message didn’t send."><p className="text-[15px]">{failure}</p></Notice>}
       <Button type="submit" busy={sending} busyLabel="Sending…" className="self-start">

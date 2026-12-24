@@ -48,6 +48,8 @@ describe("pinGate", () => {
       "/reset-password", "/verified", "/assets/app-abc.js", "/_serverFn/open-openFormFn", "/_serverFn/open-applicantFn?payload=x", "/guest", "/rsvp", "/_serverFn/open-openGuestInviteFn", "/_serverFn/open-acceptGuestInviteFn"]) expect(await get(path)).toBeNull();
     // The Google consent screen's privacy-policy URL for admin Mail: Google reads it without the PIN.
     expect(await get("/google-data")).toBeNull();
+    // The open forms and /join/pay link the legal pages, so they are read without it too.
+    for (const path of ["/privacy", "/terms", "/code-of-conduct"]) expect(await get(path)).toBeNull();
     // /api/newsletter too: /join's Guest plan is the letter's sign-up (Tiers spec §7), on a page open past the PIN.
     for (const path of ["/api/applications", "/api/contact", "/api/newsletter", "/api/partnerships", "/api/event-requests", "/api/review", "/api/spotlight", "/api/forms/salon", "/api/auth/sign-up/email", "/_serverFn/open-openReviewFn", "/api/gatherings/manage"]) {
       expect(await pinGate(new Request(`http://club.test${path}`, { method: "POST", body: "{}" }), PIN)).toBeNull();

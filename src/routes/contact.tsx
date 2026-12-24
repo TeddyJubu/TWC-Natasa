@@ -3,6 +3,7 @@ import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { ContactForm } from "@/features/contact/ContactForm";
 import { FormCopyProvider } from "@/features/form-copy/FormCopy";
 import { loadFormCopy } from "@/features/form-copy/queries";
+import { TextAnchor } from "@/ui";
 
 const words = (v: unknown) => (typeof v === "string" && v.trim() && v.length <= 160 ? v.trim() : undefined);
 
@@ -48,7 +49,8 @@ function ContactPage() {
             <aside aria-labelledby="conduct-title" className="twc-fieldc twc-c-blush">
               <h2 id="conduct-title">Something happened that shouldn’t have?</h2>
               <p>
-                Reports about a member or an event go straight to the people who handle them, confidentially. Choose “Reporting conduct” as the topic of your message.
+                Reports about a member or an event go straight to the people who handle them, confidentially. Choose “Reporting conduct” as the topic of your message. See{" "}
+                <TextAnchor href="/code-of-conduct#report" newTab>Reporting something</TextAnchor> in our code of conduct.
               </p>
             </aside>
           </div>

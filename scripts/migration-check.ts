@@ -28,8 +28,8 @@ const MANIFEST_PATH = join(ROOT, "migration/manifest.json");
 const LEGACY_SITE = join(ROOT, ".migration/legacy/site");
 const ROUTES_DIR = join(ROOT, "src/routes");
 
-/** Old pages that stay on the apex: coming soon, and the legal pages until docs/LEGAL-PAGES-REQUIRED.md is done. */
-export const KEEP_ON_APEX = new Set(["index.html", "privacy.html", "terms.html", "code-of-conduct.html"]);
+/** The old page that stays on the apex: coming soon. */
+export const KEEP_ON_APEX = new Set(["index.html"]);
 
 /** Old slug → new path (or null when the page is only archived with a generic landing). */
 export const OLD_TO_NEW: Record<string, string> = {
@@ -39,6 +39,9 @@ export const OLD_TO_NEW: Record<string, string> = {
   "events.html": "/events",
   "fellowship.html": "/fellowship",
   "partnerships.html": "/partnerships",
+  "privacy.html": "/privacy",
+  "terms.html": "/terms",
+  "code-of-conduct.html": "/code-of-conduct",
   "editing.html": "/account",
   "message-sent.html": "/contact",
   "subscribed.html": "/contact",
