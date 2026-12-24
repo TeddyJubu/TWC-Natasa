@@ -2205,9 +2205,9 @@ describe("/admin", () => {
       );
       await waitFor(() => expect(screen.getByRole("form", { name: "Edit Astoria" }).textContent).toMatch(/Inactive/));
       // The form is drawn again from what was saved: it says so, and she is still on Save.
-      const drawn = within(screen.getByRole("form", { name: "Edit Astoria" }));
-      await waitFor(() => expect(drawn.getByText("Saved.")).toBeTruthy());
-      await waitFor(() => expect(document.activeElement).toBe(drawn.getByRole("button", { name: /save astoria/i })));
+      const drawn = () => within(screen.getByRole("form", { name: "Edit Astoria" }));
+      await waitFor(() => expect(drawn().getByText("Saved.")).toBeTruthy());
+      await waitFor(() => expect(document.activeElement).toBe(drawn().getByRole("button", { name: /save astoria/i })));
     });
 
     it("rejects a JPG logo with a clear message before any upload", async () => {

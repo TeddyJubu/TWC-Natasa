@@ -1995,7 +1995,7 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     }
     invalidate(acc);
     if (status !== "MAYBE") leaveWaitlist(db, uid, link.email);
-    else stopGoing(db, uid, link.email);
+    if (status !== "GOING") stopGoing(db, uid, link.email);
     if (status === "NOT_GOING") withdrawn(db, uid, link.email);
     await alertOpenSpot(db, acc, uid);
     const { emailed } = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });
