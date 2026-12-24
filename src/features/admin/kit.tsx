@@ -192,7 +192,7 @@ function decisionConfirm(label: string, status: string, subject: string, welcome
 export function Decisions<S extends string, C extends string>({ current, options, subject, pending, onDecide, declineTo, welcomeTo, children }: {
   current: C; options: { status: S; label: string }[]; subject: string; pending: boolean;
   /** `was` is `current` as it stood when she pressed, however long the question stayed open: what she decided on. */
-  onDecide: (status: S, was: C, sendDeclineEmail?: boolean) => void; declineTo?: { name: string; email: string | null };
+  onDecide: (status: S, was: C, sendDeclineEmail?: boolean) => void; declineTo?: { name: string; email: string | null; memberId?: string };
   /** Where Approve's welcome is written: the application it is decided on. */
   welcomeTo?: string | null;
   /** More buttons for the same row, after the decisions. */
@@ -225,7 +225,7 @@ export function Decisions<S extends string, C extends string>({ current, options
         <DialogPresence when={declining}>
           {({ status, was }) => (
             <DeclineDialog
-              subject={subject} name={declineTo.name} email={declineTo.email} onClose={() => setDeclining(null)}
+              subject={subject} name={declineTo.name} email={declineTo.email} memberId={declineTo.memberId} onClose={() => setDeclining(null)}
               onDecline={(sendEmail) => { setDeclining(null); setPressed(status); onDecide(status, was, sendEmail); }}
             />
           )}

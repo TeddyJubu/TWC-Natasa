@@ -76,7 +76,7 @@ function RoomsPage() {
           </section>
 
           <section className="air-sec">
-            {viewer.isError ? (
+            {viewer.isError && !viewer.data ? (
               <LoadError message="We couldn’t load the rooms right now." onRetry={() => viewer.refetch()} />
             ) : viewer.isPending ? (
               <Loading>Loading the rooms…</Loading>

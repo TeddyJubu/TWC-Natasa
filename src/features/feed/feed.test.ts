@@ -8,6 +8,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { mediaFile, serveMedia, writeMedia } from "@/server/media";
 import { TINY } from "@/test/images";
+import { MAX_POST } from "./kinds";
 import { createPost, deletePost, deleteReply, feed, feedPost, feedRequest, love, reply, type NewPost } from "./feed.server";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -185,9 +186,31 @@ describe("loves and replies", () => {
     const replies = reply(as(BEA), { postId: p, body: "Wonderful" });
     expect(replies.map((r) => [r.body, r.canDelete])).toEqual([["I do!", false], ["Wonderful", true]]);
     expect(() => reply(as(CARA), { postId: p, body: "   " })).toThrow(/Write a reply/);
+    expect(() => reply(as(CARA), { postId: p, body: "\u200b\u2060 " })).toThrow(/Write a reply/);
+    expect(() => post(BEA, "\u200b")).toThrow(/Write something/);
+    // A form post turns each line break into two characters: the box's own count is what is held to.
+    const long = `${"a".repeat(MAX_POST - 100)}${"\r\n".repeat(99)}b`;
+    expect(db.prepare("select length(body) as n from feed_posts where id = ?").get(post(BEA, long))).toEqual({ n: MAX_POST });
+    expect(() => post(BEA, "a".repeat(MAX_POST + 1))).toThrow(/keep your post to 5,000 characters/);
     denied(() => deleteReply(as(BEA), { id: replies[0].id }));
     expect(deleteReply(as(ADMIN), { id: replies[0].id }).map((r) => r.body)).toEqual(["Wonderful"]);
     expect(deleteReply(as(BEA), { id: replies[1].id })).toEqual([]);
+  });
+
+  it("a reply's notice still waiting goes with the last reply of hers, and with the post", () => {
+    const p = post(BEA, "Hello");
+    const waiting = () => (db.prepare("select count(*) as n from notification_digest where topic = ?").get(`feed-reply:${p}:${CARA}`) as { n: number }).n;
+    const queue = () => db.prepare("insert into notification_digest (user_id, grp, kind, mode, subject, body, topic, created_at) values (?, 'replies', 'feed.reply', 'daily', 's', 'b', ?, 1)").run(BEA, `feed-reply:${p}:${CARA}`);
+    const ids = ["One", "Two"].map((body) => reply(as(CARA), { postId: p, body }).at(-1)!.id);
+    queue();
+    deleteReply(as(CARA), { id: ids[0] });
+    expect(waiting()).toBe(1);
+    deleteReply(as(CARA), { id: ids[1] });
+    expect(waiting()).toBe(0);
+    reply(as(CARA), { postId: p, body: "Three" });
+    queue();
+    deletePost(as(BEA), { id: p });
+    expect(waiting()).toBe(0);
   });
 
   it("deletes a post with its loves and replies: her own, or any as an admin", () => {

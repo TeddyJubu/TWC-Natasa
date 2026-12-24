@@ -78,6 +78,16 @@ describe("/verified", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("a signed-in member whose address is confirmed already is told so, with the way to her account", async () => {
+    search.mockReturnValue({ error: "TOKEN_EXPIRED" });
+    auth.sendVerificationEmail.mockResolvedValue({ data: null, error: { message: "Email is already verified", code: "EMAIL_ALREADY_VERIFIED", status: 400 } });
+    renderWithQueries(<Page />);
+    await resend();
+    expect((await screen.findByText(/already confirmed\./)).textContent).toContain("Your email is already confirmed.");
+    expect(screen.getByRole("link", { name: "Open my account" }).getAttribute("href")).toBe("/account");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("any other resend failure reads generic, never the server's words", async () => {
     search.mockReturnValue({ error: "INVALID_TOKEN" });
     auth.sendVerificationEmail.mockResolvedValue({ data: null, error: { message: "Email mismatch", code: "EMAIL_MISMATCH", status: 400 } });

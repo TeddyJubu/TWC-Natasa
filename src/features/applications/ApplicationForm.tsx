@@ -8,7 +8,7 @@ import { ApplicationProgress } from "./ApplicationProgress";
 import { ErrorSummary } from "./error-summary";
 import type { AppliedPlan } from "@/features/membership/plans";
 import type { SendAnswer } from "./mutations";
-import { FieldErrors, applyDraft, canStoreDrafts, clearDrafts, collectDraft, collectErrors, readDraft, saveDraft, type DraftValues, type FieldError } from "./form-state";
+import { FieldErrors, applyDraft, canStoreDrafts, clearDrafts, collectDraft, collectErrors, readDraft, saveDraft, saveSends, savedSends, type DraftValues, type FieldError } from "./form-state";
 import { Check, Choices, Field, Input, LongAnswer, Notice, Section, Select } from "./twc-fields";
 import { Button, FormSent, Honeypot, TextButton } from "@/ui";
 
@@ -78,14 +78,17 @@ export function ApplicationForm({ submit, initial, resettable, onSent, area, pla
   // under it, forgotten with the draft. A replay keeps the first send's answers, so a retry under another address is
   // another application, the address handed to /join/thanks is always the one stored, and going back to an earlier
   // address goes back to its key. The plan and area she chose are part of it too: a retry after switching either is
-  // another send, never answered as the first one.
+  // another send, never answered as the first one. They are kept beside the draft, so a reload after a lost answer
+  // sends again under the same key (never the showcase's).
   const keys = React.useRef(new Map<string, string>());
   const keyFor = (application: ApplicationInput) => {
     const address = [application.email.trim().toLowerCase(), application.answers.plan ?? "", application.answers.area ?? ""].join("\n");
+    if (!resettable && !keys.current.size) keys.current = savedSends();
     const known = keys.current.get(address);
     if (known) return known;
     const minted = newKey();
     keys.current.set(address, minted);
+    if (!resettable) saveSends(keys.current);
     return minted;
   };
   const sent = (email: string, answer?: SendAnswer, name?: string) => (onSent ? onSent(email, answer, name) : setStatus("sent"));

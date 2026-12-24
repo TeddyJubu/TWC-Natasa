@@ -32,11 +32,11 @@ const lexicon = (full = false): OwnLexicon => ({
 });
 const ev = (id: string, starts_at: string, more: Partial<EventRow> = {}): EventRow =>
   ({ id, slug: id, full: false, title: `Event ${id}`, description: "", location: "The Hall, 1 Main St", mode: null, neighborhood: "Astoria", starts_at, kind: "gathering", ...more });
-const book = (pending: number) => ({ visibility: "members", open: true, pending: Array.from({ length: pending }, (_, i) => ({ id: i })), approved: [], declined: [] });
+const book = (pending: number) => ({ visibility: "members", open: true, pending: Array.from({ length: pending }, (_, i) => ({ id: i })), approved: [], declined: [], written: [] });
 
-function week(events: EventRow[], { going = [], pending = 0, full, now = "2026-12-19T03:00:00Z" }: { going?: string[]; pending?: number; full?: boolean; now?: string } = {}) {
+function week(events: EventRow[], { going = [], waiting = [], pending = 0, full, now = "2026-12-19T03:00:00Z" }: { going?: string[]; waiting?: string[]; pending?: number; full?: boolean; now?: string } = {}) {
   return renderWithQueries(<WeekStrip userId="u1" profile={profile} lexicon={lexicon(full)} now={new Date(now)} />, [
-    [["events"], events], [["rsvps", "u1", "plans"], going.map((eventId) => ({ eventId, status: "GOING", waitlisted: false }))],
+    [["events"], events], [["rsvps", "u1", "plans"], [...going.map((eventId) => ({ eventId, status: "GOING", waitlisted: false })), ...waiting.map((eventId) => ({ eventId, status: null, waitlisted: true }))]],
     [["viewer"], { signedIn: true, member: true, admin: false }],
     [["guestbook", "own", "u1"], book(pending)], [["market", "own", "u1"], { items: [{}, {}], visibility: "members", limit: 6, offers: false }],
     [["intros", "u1", "Astoria"], [{ id: "a", neighborhood: "Astoria" }, { id: "b", neighborhood: "Sunnyside" }]],
@@ -46,6 +46,17 @@ const day = (n: string) => within([...document.querySelectorAll<HTMLElement>(".m
 const todo = () => document.querySelector(".me-todo p:nth-of-type(2)")?.textContent;
 
 describe("This week", () => {
+  it("says she is on a waitlist instead of asking for an RSVP, and a full day keeps hers and counts the rest", () => {
+    week([ev("a", "2026-12-19T15:00:00Z"), ev("b", "2026-12-19T17:00:00Z"), ev("c", "2026-12-19T23:00:00Z"), ...["d", "e", "f", "g"].map((id, i) => ev(id, `2026-12-22T1${i + 4}:00:00Z`))], { waiting: ["c", "g"] });
+    expect(day("19").getAllByRole("heading").map((h) => h.textContent)).toEqual(["Event a", "Event c"]);
+    expect(day("19").getByText("On the waitlist")).toBeTruthy();
+    expect(day("19").getAllByText("RSVP →")).toHaveLength(1);
+    expect(day("19").getByRole("link", { name: /^\+1 more/ }).getAttribute("href")).toBe("#events");
+    const after = within(document.querySelector<HTMLElement>(".me-after")!);
+    expect(after.getAllByRole("listitem").at(-1)!.textContent).toContain("You’re on the waitlist");
+    expect(after.getByRole("link", { name: /^\+1 more/ })).toBeTruthy();
+  });
+
   // 10 PM on Friday the 18th in New York is already Saturday in UTC.
   it("goes by New York's day: today is marked, an event sits on its own day there, and later ones come after", () => {
     week([ev("a", "2026-12-20T01:30:00Z"), ev("b", "2026-12-23T23:00:00Z"), ev("c", "2026-12-24T02:00:00Z"), ev("d", "2026-12-26T18:00:00Z")], { going: ["a", "c"] });

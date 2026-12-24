@@ -129,6 +129,26 @@ describe("Get tickets", () => {
     await expect(buy()).rejects.toMatchObject({ status: 409, code: "TICKET_EXISTS" });
   });
 
+  it("opens a new page at the new price when the price changed while hers was open, and closes the old one", async () => {
+    const first = await buy(rosa);
+    const old = sessionOf(first.ticket);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: "$20", guestPrice: "$45", memberCents: 2000, guestCents: 4500, online: true });
+    const second = await buy(rosa);
+    expect(second.ticket).not.toBe(first.ticket);
+    expect(tickets().map((t) => [t.cents, t.status])).toEqual([[3000, "expired"], [2000, "open"]]);
+    expect(fake.objects.get(old)).toMatchObject({ status: "expired" });
+    expect(await buy(rosa)).toEqual(second);
+  });
+
+  it("closes a signed-in buyer's old page when a members' price is taken off meanwhile, and sells at the new one", async () => {
+    const first = await buy(rosa);
+    setAccess(db, "panel", { kind: "ticketed", memberPrice: null, guestPrice: "$45", guestCents: 4500, online: true });
+    const second = await buy(rosa);
+    expect(second.ticket).not.toBe(first.ticket);
+    expect(tickets().map((t) => [t.cents, t.status])).toEqual([[3000, "expired"], [4500, "open"]]);
+    expect(fake.objects.get(sessionOf(first.ticket))).toMatchObject({ status: "expired" });
+  });
+
   it("counts the tickets still in someone's checkout against Cal's spots, until their 30 minutes are up", async () => {
     fresh.event = event({ spotsLeft: 1 });
     await buy();
@@ -184,6 +204,21 @@ describe("Get tickets", () => {
     expect(tickets()).toHaveLength(1);
   });
 
+  it("sells a visitor a ticket again after hers was refunded, whose seat the site turned to Can't go", async () => {
+    const { ticket } = await buy();
+    db.prepare("update event_tickets set status = 'refunded' where id = ?").run(ticket);
+    fresh.answer = "MAYBE";
+    await expect(buy()).rejects.toMatchObject({ code: "RSVP_EXISTS" });
+    fresh.answer = "NOT_GOING";
+    const again = await buy();
+    expect(again.ticket).not.toBe(ticket);
+    fake.complete(sessionOf(again.ticket));
+    await deliver();
+    await work();
+    // Her Can't go may be written over this once: `typed` is off.
+    expect(seat).toHaveBeenCalledWith(db, "panel", { name: "Vera Visitor", email: "vera@x.test" }, true, false);
+  });
+
   it("leaves no ticket holding a seat when Stripe can't open the page", async () => {
     fake.failNext(500);
     await expect(buy()).rejects.toMatchObject({ status: 503 });
@@ -212,6 +247,32 @@ describe("Get tickets", () => {
     expect((await post("203.0.113.8", "another@x.test")).status).toBe(200);
     expect((await post("203.0.113.9", "x@x.test", "../panel")).status).toBe(404);
     vi.useRealTimers();
+  });
+});
+
+describe("a page that opens nothing", () => {
+  it("gives a client's hold back when Stripe can't open the page, so failures never use up her tries", async () => {
+    const post = (email: string) => {
+      const body = JSON.stringify({ name: "Vera Visitor", email });
+      return checkoutRequest(db, null, new Request("https://club.test/api/tickets/panel/checkout", {
+        method: "POST", body, headers: { "content-type": "application/json", "content-length": String(body.length), "cf-connecting-ip": "203.0.113.77" },
+      }), "panel");
+    };
+    for (let i = 0; i < HOLDS_PER_EVENT + 1; i++) {
+      fake.failNext(500);
+      expect((await post(`v${i}@x.test`)).status).toBe(503);
+    }
+    expect((await post("vera@x.test")).status).toBe(200);
+  });
+
+  it("sells under the name she gives the second time, on the page she already has", async () => {
+    await buy(null, { name: "Wnada", email: "wanda@x.test" }).catch(() => undefined);
+    const held = one<{ name: string }>("select name from event_tickets where email = 'wanda@x.test'");
+    expect(held.name).toBe("Wnada");
+    await buy(rosa);
+    db.prepare("update event_tickets set name = 'Old Name' where user_id = ?").run(ROSA);
+    await buy(rosa);
+    expect(one<{ name: string }>("select name from event_tickets where user_id = ?", ROSA).name).toBe("Rosa Diaz");
   });
 });
 

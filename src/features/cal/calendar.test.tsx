@@ -34,6 +34,14 @@ describe("MonthCalendar", () => {
     expect(within(cell("2026-12-01")).queryByRole("link", { name: /ny/ })).toBeNull();
   });
 
+  it("shows an event of several days on each of them, and says on the later ones that it goes on", () => {
+    renderWithQueries(<Harness start="2027-02" next={null} events={[{ ...event("retreat", "2027-01-30T15:00:00.000Z", "America/New_York"), endTime: "2027-02-01T20:00:00.000Z" }]} />);
+    expect(within(cell("2027-01-31")).getByRole("link", { name: /Continues.*retreat/ })).toBeTruthy();
+    expect(within(cell("2027-02-01")).getByRole("link", { name: /Continues.*retreat/ })).toBeTruthy();
+    expect(within(cell("2027-02-02")).queryByRole("link")).toBeNull();
+    expect(screen.queryByText(/No events in February/)).toBeNull();
+  });
+
   it("ticks the events she is going to, in words for screen readers too", () => {
     const at = "2026-12-05T23:00:00.000Z";
     renderWithQueries(<MonthCalendar month="2026-12" events={[event("mine", at, "UTC"), event("other", at, "UTC")]} onMonthChange={() => {}} locale="en-US" going={new Set(["mine"])} />);

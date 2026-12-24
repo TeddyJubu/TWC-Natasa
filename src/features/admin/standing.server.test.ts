@@ -61,6 +61,15 @@ describe("billing standing (B7, admin parts)", () => {
     ]);
   });
 
+  it("refuses a change made on a page that shows a cohort she is no longer in", () => {
+    setFoundingCohort(as(ADMIN), { id: ROSA, cohort: "nb50", was: null });
+    refused(() => setFoundingCohort(as(ADMIN), { id: ROSA, cohort: "registered_2026", was: null }), 409);
+    refused(() => setFoundingCohort(as(ADMIN), { id: ROSA, cohort: null, was: "wq12" }), 409);
+    expect(adminStandings(as(ADMIN))[ROSA]!.cohort).toBe("nb50");
+    expect(audit()).toHaveLength(1);
+    expect(setFoundingCohort(as(ADMIN), { id: ROSA, cohort: "wq12", was: "nb50" }).cohort).toBe("wq12");
+  });
+
   it.each(["nb50", "wq12"] as const)("refuses %s once every seat is taken", (cohort) => {
     for (let i = 0; i < COHORT_SEATS[cohort]; i++) {
       const id = `00000000-0000-4000-8000-1000000000${String(i).padStart(2, "0")}`;

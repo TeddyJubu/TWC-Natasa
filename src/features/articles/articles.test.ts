@@ -46,6 +46,7 @@ describe("writing", () => {
   it("only approved members and admins write; a new article is a draft only she reads", () => {
     expect(() => write(PIA)).toThrow(/members only/i);
     expect(() => saveArticle(as(null), { title: "x", body: "y" })).toThrow(/sign in/i);
+    for (const [title, body] of [["\u200b", "y"], ["x", "\u200b\u2060"]]) expect(() => saveArticle(as(BEA), { title, body })).toThrow(/Please (add a title|write your article)/);
     const a = write(BEA);
     expect(a.status).toBe("draft");
     expect(readArticle(as(BEA), a.slug)).toMatchObject({ article: { title: "On bread", mine: true } });
@@ -251,6 +252,8 @@ describe("POST /api/articles", () => {
 
 describe("the formatting subset", () => {
   it("draws paragraphs, subheadings, lists, bold, italic and https links, and nothing as HTML", () => {
+    // A subheading or a list needs no blank line around it.
+    expect(blocks("Before\n## Why\nOne\ntwo\n- a\n- b\nafter").map((b) => b.kind)).toEqual(["p", "h", "p", "ul", "p"]);
     expect(blocks("## Why\n\nOne *two* **three**\nfour\n\n- a\n- b")).toEqual([
       { kind: "h", text: [{ text: "Why" }] },
       { kind: "p", lines: [[{ text: "One " }, { text: "two", italic: true }, { text: " " }, { text: "three", bold: true }], [{ text: "four" }]] },

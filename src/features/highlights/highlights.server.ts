@@ -93,12 +93,20 @@ export function pickHighlight({ db, actor }: Ctx, input: unknown, now = new Date
   return adminHighlights({ db, actor }, now);
 }
 
-/** Takes a Monday's pick back, this week or later. One audit_log row. */
+/**
+ * Takes a Monday's pick back, this week or later. One audit_log row. `member` is who the admin's page showed as picked:
+ * when another admin has picked someone else since, nothing is taken back (409).
+ */
 export function clearHighlight({ db, actor }: Ctx, input: unknown, now = new Date()): AdminHighlights {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("highlight");
   const week = weekOf(input.week, now);
+  if (input.member !== undefined && typeof input.member !== "string") throw bad("member");
   tx(db, () => {
+    const picked = db.prepare("select member_id from monday_highlights where week = ?").get(week) as { member_id: string } | undefined;
+    if (picked && input.member !== undefined && picked.member_id !== input.member) {
+      throw new AccessError("Someone else has been picked for that Monday since you opened this page, so nothing was taken back.", 409, "PICK_CHANGED");
+    }
     const row = db.prepare("delete from monday_highlights where week = ? returning member_id").get(week) as { member_id: string } | undefined;
     if (row) logAudit(db, { actor: me.id, kind: "highlight.cleared", subject: { type: "member", id: row.member_id }, detail: { week } });
   });

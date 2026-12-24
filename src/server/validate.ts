@@ -7,6 +7,8 @@ export function str(v: unknown, what: string, max = 4096): string {
   if (typeof v !== "string" || v.length > max) throw bad(what);
   return v;
 }
+/** Nothing a reader could see: only spaces and invisible characters (a zero-width space, a joiner). */
+export const blank = (s: string) => /^[\s\p{Cf}]*$/u.test(s);
 export function oneOf<T extends string>(v: unknown, values: readonly T[], what: string): T {
   if (!values.includes(v as T)) throw bad(what);
   return v as T;

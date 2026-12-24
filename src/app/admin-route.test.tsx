@@ -725,7 +725,20 @@ describe("/admin", () => {
       await run((b) => {
         chooseValue(within(b).getByLabelText("Founding cohort for Rosa Diaz"), "nb50");
         fireEvent.click(within(b).getByRole("button", { name: "Save cohort" }));
-      }, ["setFoundingCohortFn", { id: "u1", cohort: "nb50" }]);
+      }, ["setFoundingCohortFn", { id: "u1", cohort: "nb50", was: null }]);
+      // Another admin set it first (409): the picker shows what is stored now, so a second Save can't overwrite it.
+      cleanup();
+      fake.reset();
+      renderAdmin({ standings: { u1: standing() } });
+      const cohortBox = () => within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" });
+      const cohort = () => within(cohortBox()).getByLabelText("Founding cohort for Rosa Diaz");
+      // The refusal, then what is read again behind it, in STANDING_KEYS' order.
+      fake.results = [new Refusal("Someone changed it.", 409, "COHORT_CHANGED"), { u1: standing({ cohort: "wq12" }) }, [], members, []];
+      chooseValue(cohort(), "nb50");
+      fireEvent.click(within(cohortBox()).getByRole("button", { name: "Save cohort" }));
+      await waitFor(() => expect(cohortBox().textContent).toContain("Someone changed it."));
+      await waitFor(() => expect(cohort().textContent).toContain("First 12 Western Queens"));
+      expect((within(cohortBox()).getByRole("button", { name: "Save cohort" }) as HTMLButtonElement).disabled).toBe(true);
       cleanup();
       renderAdmin({ standings: { u1: standing({ confirmed: false }) } });
       const unconfirmed = within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" });
@@ -735,7 +748,7 @@ describe("/admin", () => {
         const list = card("Registered by 31 December 2026");
         expect(within(list).getByRole("rowheader", { name: "Rosa Diaz" }).closest("tr")!.textContent).toContain("Account made");
         fireEvent.click(within(list).getByRole("button", { name: /Add to registered by 2026/ }));
-      }, ["setFoundingCohortFn", { id: "u1", cohort: "registered_2026" }]);
+      }, ["setFoundingCohortFn", { id: "u1", cohort: "registered_2026", was: null }]);
     });
 
     it("a member's Details offer refund, cancel now and the trial month only while payments are on (B7b, SYE-75)", async () => {
@@ -775,6 +788,33 @@ describe("/admin", () => {
       fireEvent.click(within(box()).getByRole("button", { name: "End trial now" }));
       await settle();
       expect(fake.calls[0]).toEqual(["paymentActionFn", { action: "end-trial", id: "u1" }]);
+    });
+
+    it("declining or removing a paying member says what happens to her payment", async () => {
+      const paid = Date.parse("2027-02-01T12:00:00Z");
+      const base = {
+        tierSource: "payment", tier: "member", cohort: null, nonprofitVerifiedAt: null, confirmed: true, syncPending: false, trial: null,
+        registeredBy2026: { account: null, application: null }, payments: true,
+        subscription: { plan: "member_yearly", status: "active", periodEnd: null, cancelAt: null, paidAt: paid, paidCents: 25000, refundableUntil: paid + 14 * 86_400_000, refundPending: false, cancelPending: false },
+      };
+      const members = () => within(card("All members"));
+      const decline = async () => {
+        fireEvent.click(members().getByRole("button", { name: "Decline Rosa Diaz" }));
+        return (await members().findByRole("alertdialog", { name: "Decline Rosa Diaz?" })).textContent;
+      };
+      renderAdmin({ standings: { u1: base } });
+      expect(await decline()).toMatch(/She has a paid membership\. Declining her ends it now, with no refund\. To give her payment back, choose Keep as is and use Refund/);
+      cleanup();
+      renderAdmin({ standings: { u1: base } });
+      confirm.mockReturnValueOnce(false);
+      const row = members().getByRole("rowheader", { name: "Rosa Diaz" }).closest("tbody")!;
+      fireEvent.click(within(row).getByRole("button", { name: "Remove member" }));
+      await settle();
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining("Her paid membership ends now, with no refund (to give her payment back, use Refund first)."));
+      cleanup();
+      renderAdmin({ standings: { u1: { ...base, subscription: null, ended: { paidAt: paid, cents: 25000, until: paid + 14 * 86_400_000 } } } });
+      expect(members().getByRole("region", { name: "Payments for Rosa Diaz" }).textContent).toContain("Her $250, paid on Feb 1, 2027, wasn’t refunded here.");
+      expect(await decline()).not.toContain("paid membership");
     });
 
     it("a member's neighborhood picker follows a refetch, so Save can't put an old copy back", async () => {
@@ -1362,7 +1402,7 @@ describe("/admin", () => {
     expect(row.textContent).toMatch(/Morning/);
     fake.results = [null, [{ ...booking, status: "confirmed" }]];
     fireEvent.click(within(row).getByRole("button", { name: /confirm/i }));
-    await waitFor(() => expect(fake.calls).toContainEqual(["setBookingStatusFn", { id: "b1", status: "confirmed" }]));
+    await waitFor(() => expect(fake.calls).toContainEqual(["setBookingStatusFn", { id: "b1", status: "confirmed", was: "requested", date: "2026-12-03", time: "Morning" }]));
     await waitFor(() => expect(within(card("Headshot bookings")).getByRole("article").textContent).toMatch(/Confirmed/));
   });
 
@@ -1814,7 +1854,7 @@ describe("/admin", () => {
       expect(sent).toMatchObject({ id: "demo0001", expected_version: 2, name: "Salon RSVP", intro: "Hi", thanks: "Bye" });
       expect(Object.keys(sent).sort()).toEqual(["expected_version", "id", "intro", "name", "questions", "thanks"]);
       expect(sent.questions.map((q) => q.key).slice(0, 2)).toEqual(["coming", "name"]);
-      expect(sent.questions[0].choices).toEqual([{ value: "yes", label: "Yes, see you there" }, { value: "no", label: "No" }, { value: "maybe", label: "Maybe" }]);
+      expect(sent.questions[0].choices).toEqual([{ value: "yes", label: "Yes, see you there" }, { value: "no", label: "No" }, { value: expect.stringMatching(/^maybe-[a-z0-9]+$/), label: "Maybe" }]);
       expect(sent.questions[2]).toMatchObject({ label: "Anything else?", type: "short" });
       expect(sent.questions[2].key).toMatch(/^q_[a-z0-9]{6}$/);
     });
@@ -1870,9 +1910,12 @@ describe("/admin", () => {
 
     it("your own form: a scheduled or full form says so on its ticket, and Link saves the confirmation switch", async () => {
       renderFormPage("demo0001", { "form-responses": [rsvp({ state: "full", max_responses: 2, total: 2 })] }, undefined, "settings");
-      expect(screen.getByText(/all the answers its limit allows/)).toBeTruthy();
+      // The switch says the same: it is on, yet visitors can't fill the form in.
+      expect(screen.getAllByText(/all the answers its limit allows/)).toHaveLength(2);
+      expect(screen.queryByText(/Visitors can fill it in now/)).toBeNull();
       const details = within(screen.getByRole("form", { name: "Link" }));
-      expect(details.getByText(/Add an email question on the Questions tab first/)).toBeTruthy();
+      expect(details.getByText("Add an email question on the Questions tab first: without one, nobody is turned away.")).toBeTruthy();
+      expect(details.getAllByText(/Add an email question on the Questions tab first/)).toHaveLength(2);
       fireEvent.click(details.getByRole("switch", { name: /Email a confirmation/ }));
       fake.results = [{ id: "demo0001" }, []];
       fireEvent.click(details.getByRole("button", { name: "Save link" }));
@@ -2138,7 +2181,7 @@ describe("/admin", () => {
       fake.results = [null, [{ ...hood, active: false }]];
       fireEvent.click(within(form).getByRole("button", { name: /save astoria/i }));
       await waitFor(() =>
-        expect(fake.calls).toContainEqual(["updateNeighborhoodFn", { slug: "astoria", name: "Astoria", color: "#ff9a1f", active: false, sort_order: 1 }]),
+        expect(fake.calls).toContainEqual(["updateNeighborhoodFn", { slug: "astoria", active: false }]),
       );
       await waitFor(() => expect(screen.getByRole("form", { name: "Edit Astoria" }).textContent).toMatch(/Inactive/));
     });

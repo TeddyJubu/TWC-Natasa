@@ -74,9 +74,28 @@ export function readDraft(now = Date.now()): DraftValues | null {
   }
 }
 
+/** The idempotency keys her sends went out under, by address, plan and area: kept with the draft, so a send whose answer was lost is still the same send after a reload. */
+const SENDS_KEY = "twc-join-sends";
+export function savedSends(now = Date.now()): Map<string, string> {
+  try {
+    const { savedAt, keys } = JSON.parse(localStorage.getItem(SENDS_KEY) ?? "null") as { savedAt: number; keys: [string, string][] };
+    return now - savedAt > DRAFT_MAX_AGE_MS ? new Map() : new Map(keys);
+  } catch {
+    return new Map();
+  }
+}
+export function saveSends(sends: ReadonlyMap<string, string>, now = Date.now()) {
+  try {
+    localStorage.setItem(SENDS_KEY, JSON.stringify({ savedAt: now, keys: [...sends] }));
+  } catch {
+    // No storage: the keys last as long as the page.
+  }
+}
+
 export function clearDrafts() {
   try {
     localStorage.removeItem(DRAFT_KEY);
+    localStorage.removeItem(SENDS_KEY);
   } catch {
     // No storage means no draft to clear.
   }

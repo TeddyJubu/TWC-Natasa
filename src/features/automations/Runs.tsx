@@ -7,8 +7,6 @@ import { cn } from "@/index";
 import { askConfirm } from "@/app/layout/confirm";
 import { Card } from "@/app/layout/app-ui";
 import { errorMessage } from "@/features/account/helpers";
-import { nodeById, type Choice } from "./edit";
-import { says } from "./story";
 import { automationRunsQuery, memberChoicesQuery, useEnrollMembers, useStopRun } from "./queries";
 import type { Automation, AutomationRun, RunStatus } from "./types";
 import { Button, Changing, Checkbox, Chip, Empty, Field, FormAlert, LoadError, Loading, Pager, QueryGate, SearchField, type ChipTone } from "@/ui";
@@ -31,14 +29,9 @@ const OUTCOME: Record<string, string> = {
 const when = (ms: number) => new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
 
 /** `stopping`: this run's Stop is on its way; `waiting`: another one's is. */
-function RunRow({ run, automation, neighborhoods, onStop, stopping, waiting }: {
-  run: AutomationRun; automation: Automation; neighborhoods: readonly Choice[]; onStop: () => void; stopping: boolean; waiting: boolean;
-}) {
-  // A run's node ids are those of the version it started on; a step since removed is said so.
-  const stepName = (id: string | null) => {
-    const node = nodeById(automation.graph, id);
-    return node ? says(node, neighborhoods) : "a step since changed";
-  };
+function RunRow({ run, onStop, stopping, waiting }: { run: AutomationRun; onStop: () => void; stopping: boolean; waiting: boolean }) {
+  // The server's words, from the version the run started on: this page's own steps may have changed since.
+  const stepName = (says: string | null) => says ?? "a step since changed";
   return (
     <li className={cn(pad, "flex flex-col gap-3 py-4")}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -50,7 +43,7 @@ function RunRow({ run, automation, neighborhoods, onStop, stopping, waiting }: {
       </div>
       <p className={meta}>
         Started {when(run.startedAt)}
-        {run.node && <> · At “{stepName(run.node)}”</>}
+        {run.node && <> · At “{stepName(run.says)}”</>}
         {run.status === "waiting" && run.dueAt !== null && <> · Moves on {when(run.dueAt)}</>}
       </p>
       {run.steps.length > 0 && (
@@ -58,7 +51,7 @@ function RunRow({ run, automation, neighborhoods, onStop, stopping, waiting }: {
           {run.steps.map((s, i) => (
             <li key={`${s.node}-${s.at}-${i}`}>
               <span className="twc-index">{when(s.at)}</span>
-              <span className="text-[13px] text-ink">{OUTCOME[s.outcome] ?? s.outcome}: {stepName(s.node)}</span>
+              <span className="text-[13px] text-ink">{OUTCOME[s.outcome] ?? s.outcome}: {stepName(s.says)}</span>
             </li>
           ))}
         </ol>
@@ -124,13 +117,13 @@ function AddMembers({ automation }: { automation: Automation }) {
         {chosen.size > 0 && <p className={meta}>{[...chosen.values()].join(", ")}</p>}
         {full && <p id={`${id}-full`} className="w-full text-sm text-ink">You can add at most {ADD_MAX} members at a time. Add these, then search for more.</p>}
         {enroll.isError ? <FormAlert>{errorMessage(enroll.error)}</FormAlert>
-          : started !== null && <p role="status" className="text-sm text-app-muted">{started === 1 ? "Started 1 member." : `Started ${started} members.`}</p>}
+          : started !== null && <p role="status" className="text-sm text-app-muted">{started === 0 ? "Nobody was started: everyone you chose has been through this automation already, or is on her way." : started === 1 ? "Started 1 member." : `Started ${started} members.`}</p>}
       </div>
     </Card>
   );
 }
 
-export function RunsTab({ automation, neighborhoods }: { automation: Automation; neighborhoods: readonly Choice[] }) {
+export function RunsTab({ automation }: { automation: Automation }) {
   const [page, setPage] = React.useState(1);
   const runs = useQuery(automationRunsQuery(automation.id, page));
   const stop = useStopRun(automation.id);
@@ -158,7 +151,7 @@ export function RunsTab({ automation, neighborhoods }: { automation: Automation;
               <ul aria-label="Who’s in it" className="divide-y divide-app-rule">
                 {data.runs.map((run) => {
                   const mine = stop.isPending && stop.variables === run.id;
-                  return <RunRow key={run.id} run={run} automation={automation} neighborhoods={neighborhoods} stopping={mine} waiting={stop.isPending && !mine} onStop={() => void confirmStop(run)} />;
+                  return <RunRow key={run.id} run={run} stopping={mine} waiting={stop.isPending && !mine} onStop={() => void confirmStop(run)} />;
                 })}
               </ul>
             )}

@@ -16,6 +16,7 @@ import { createRefund, paymentsEnabled, retrieveRefund, stripeConfig } from "@/s
 import { CHECKOUT_MS, LEASE_MS, MAX_TRIES, RETRY_MS, listRefunds, markPaid, openCheckout, queueRefund, retryOrGiveUp, runWork, type OneOffRow, type Purpose, type WorkDeps } from "@/features/one-off/one-off.server";
 import { POLICY } from "@/features/billing/plans";
 import { CalError, eventsByUid, releaseTicketSeat, rsvpAnswer, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
+import { expireTicketCheckouts } from "./queue.server";
 import { eventAccess } from "@/features/cal/event-settings.server";
 import { formatCents, isEmail } from "@/features/cal/types";
 import { benefitsOf } from "@/features/membership/plans";
@@ -47,6 +48,10 @@ export function ticketPrice(db: DB, uid: string, actor: Actor): { kind: TicketKi
 
 const cleanName = (value: unknown) => (typeof value === "string" ? oneLine(value).slice(0, 200) : "");
 
+/** Whether this address held a ticket to the event that was refunded: its seat was given back, so she may buy again. */
+const refundedHere = (db: DB, eventUid: string, email: string) =>
+  db.prepare("select 1 from event_tickets where event_uid = ? and email = ? and status = 'refunded'").get(eventUid, email) !== undefined;
+
 /**
  * Opens Stripe's Checkout for one ticket: the event read fresh, a seat not already hers or in her checkout, the tickets
  * still in someone's checkout counted against Cal's spots, then the ticket row, then Stripe (keyed by the ticket, so a
@@ -68,25 +73,39 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
   const name = cleanName(me?.name ?? body.name);
   if (!name) throw refused("Please give your name.", 400, "BAD_REQUEST");
   if (!isEmail(email)) throw refused("Please give an email address we can send your ticket to.", 400, "BAD_REQUEST");
-  // A visitor's address is only typed: an answer already on the event for it is never bought over.
-  if (!actor && await rsvpAnswer(event.uid, email)) {
+  // A visitor's address is only typed: an answer already on the event for it is never bought over, but for the Can't go
+  // her own refund wrote there.
+  const answered = actor ? null : await rsvpAnswer(event.uid, email);
+  if (answered && !(answered === "NOT_GOING" && refundedHere(db, event.uid, email))) {
     throw refused("This address has already answered for this event. Use the link in your RSVP email to change it.", 409, "RSVP_EXISTS");
   }
 
+  const outdated: string[] = [];
   const ticket = tx(db, () => {
     db.prepare("update event_tickets set status = 'expired' where event_uid = ? and status = 'open' and expires_at <= ?").run(event.uid, now);
-    const held = db.prepare("select id, status, checkout_url, user_id, kind from event_tickets where event_uid = ? and email = ? and status in ('open', 'paid', 'seated')")
-      .get(event.uid, email) as Pick<Row, "id" | "status" | "checkout_url" | "user_id" | "kind"> | undefined;
+    let held = db.prepare("select id, status, checkout_url, checkout_session_id, user_id, kind, cents from event_tickets where event_uid = ? and email = ? and status in ('open', 'paid', 'seated')")
+      .get(event.uid, email) as Pick<Row, "id" | "status" | "checkout_url" | "checkout_session_id" | "user_id" | "kind" | "cents"> | undefined;
     if (held && held.status !== "open") throw refused("You already have a ticket to this event.", 409, "TICKET_EXISTS");
     // A signed-in buyer's ticket whose address the 30-day sweep has cleared (an event moved after it) is still hers.
     if (actor && db.prepare("select 1 from event_tickets where event_uid = ? and user_id = ? and status in ('paid', 'seated')").get(event.uid, actor.id)) {
       throw refused("You already have a ticket to this event.", 409, "TICKET_EXISTS");
     }
-    // Her open page is given back only to her: the same account (or none) at the same price, never to whoever types the address.
-    if (held && (held.user_id !== (actor?.id ?? null) || held.kind !== price.kind)) {
+    // Her open page is given back only to her: the same account, or none at the same price, never to whoever types the
+    // address. An account's own page of the other kind (a members' price added or taken off since) is an old price's.
+    if (held && (held.user_id !== (actor?.id ?? null) || (!actor && held.kind !== price.kind))) {
       throw refused("A payment page for this address is already open. Please try again in half an hour.", 409, "IN_CHECKOUT");
     }
-    if (held?.checkout_url) return { id: held.id, url: held.checkout_url };
+    // The admins changed the price since: her old page stops holding a seat and is closed at Stripe, and a new one opens.
+    if (held?.checkout_url && held.checkout_session_id && (held.cents !== price.cents || held.kind !== price.kind)) {
+      db.prepare("update event_tickets set status = 'expired' where id = ? and status = 'open'").run(held.id);
+      outdated.push(held.checkout_session_id);
+      held = undefined;
+    }
+    if (held?.checkout_url) {
+      // The name she sent now is the one her seat is written under, whatever she typed the first time.
+      db.prepare("update event_tickets set name = ? where id = ?").run(name, held.id);
+      return { id: held.id, url: held.checkout_url };
+    }
     if (held) throw refused("Your payment page is opening in another tab. Please try again in a minute.", 409, "IN_CHECKOUT");
     // A paid ticket isn't in Cal's count until its seat is written, which can wait out a Cal outage: it holds a seat too.
     const open = (db.prepare("select count(*) as n from event_tickets where event_uid = ? and status in ('open', 'paid')").get(event.uid) as { n: number }).n;
@@ -102,6 +121,7 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
     return { id, url: null as string | null };
   });
   if (ticket.url) return { url: ticket.url, ticket: ticket.id };
+  await expireTicketCheckouts(outdated, env);
 
   const back = (query: string) => `${appUrl(env)}/events/${encodeURIComponent(event.slug || event.uid)}${query}`;
   const url = await openCheckout(db, {
@@ -197,8 +217,9 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
   if (!row.email || !row.name) return tx(db, () => toRefund(db, row, "seat_failed", "erased", now));
   let event: RawEvent;
   try {
-    // Only a visitor's address was typed; a signed-in buyer's is her account's own, whatever price she paid.
-    event = await deps.seat(db, row.event_uid, { name: row.name, email: row.email }, row.kind === "guest", !row.user_id);
+    // Only a visitor's address was typed; a signed-in buyer's is her account's own, whatever price she paid. One refunded
+    // here before may be bought for again (openTicketCheckout let it through).
+    event = await deps.seat(db, row.event_uid, { name: row.name, email: row.email }, row.kind === "guest", !row.user_id && !refundedHere(db, row.event_uid, row.email));
   } catch (error) {
     const failure = error instanceof CalError ? error : new CalError("The calendar is unavailable.", 503, "UNAVAILABLE");
     const code = failure.code ?? "refused";
@@ -321,7 +342,7 @@ export function runTicketWork(db: DB, { seat: seatFn, release: releaseFn, ...dep
 
 // ---- The admin's view and Refund ticket (slice T3) ----
 
-export type AdminTicket = { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; status: TicketStatus; refundReason: string | null; paidAt: number | null };
+export type AdminTicket = { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; /** Already given back, in Stripe's dashboard. */ refundedCents: number; status: TicketStatus; refundReason: string | null; paidAt: number | null };
 /** Why an admin refunds a ticket: a short code for the log, never her words. */
 export const ADMIN_REFUND_WHY = ["cant_come", "host", "error", "other"] as const;
 export type AdminRefundWhy = (typeof ADMIN_REFUND_WHY)[number];
@@ -331,9 +352,9 @@ export function adminTickets({ db, actor }: Ctx, input: unknown): AdminTicket[] 
   requireAdmin(db, actor);
   const uid = typeof (input as { uid?: unknown } | null)?.uid === "string" ? (input as { uid: string }).uid : "";
   if (!uid) throw refused("Which event?", 400, "BAD_REQUEST");
-  return (db.prepare("select id, name, email, kind, cents, status, refund_reason, paid_at from event_tickets where event_uid = ? and paid_at is not null order by paid_at desc").all(uid) as
-    { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; status: TicketStatus; refund_reason: string | null; paid_at: number | null }[])
-    .map((r) => ({ id: r.id, name: r.name, email: r.email, kind: r.kind, cents: r.cents, status: r.status, refundReason: r.refund_reason, paidAt: r.paid_at }));
+  return (db.prepare("select id, name, email, kind, cents, refunded_cents, status, refund_reason, paid_at from event_tickets where event_uid = ? and paid_at is not null order by paid_at desc").all(uid) as
+    { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; refunded_cents: number; status: TicketStatus; refund_reason: string | null; paid_at: number | null }[])
+    .map((r) => ({ id: r.id, name: r.name, email: r.email, kind: r.kind, cents: r.cents, refundedCents: r.refunded_cents, status: r.status, refundReason: r.refund_reason, paidAt: r.paid_at }));
 }
 
 export type FoundTicket = AdminTicket & { eventUid: string; eventTitle: string | null; eventStart: string | null };

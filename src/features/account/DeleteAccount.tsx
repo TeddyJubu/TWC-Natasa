@@ -113,6 +113,10 @@ export function DeleteAccountForm({ heading, hasPassword, busy, error, onSubmit,
         be undone. We also ask our newsletter service to delete you from its list; an issue sent before that lands
         still has its unsubscribe link.
       </p>
+      <p className="max-w-[58ch] text-[14px]/[1.5] text-ink">
+        If you pay for your membership, it ends now. Nothing you’ve paid, tickets included, is refunded by deleting your
+        account: if you’re owed a refund, write to us first.
+      </p>
       <p className="max-w-[58ch] text-[13px]/[1.5] text-app-muted">
         Some copies outlast it: our backups keep them for up to 30 days, chats with our admin assistant end within 30 days,
         our event booking system keeps its record of the events you signed up for (your upcoming ones changed to “can’t

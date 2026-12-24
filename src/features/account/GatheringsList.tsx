@@ -136,6 +136,10 @@ function Ticket({ ev, plan, ready, busy, sending, onChange }: {
                 <Chip>Maybe</Chip>
                 {ev.ticketed ? null : ev.full ? joinWaitlist("Join the waitlist") : seat()}
               </>
+            ) : ev.onSale ? (
+              // Bought on the event's own page (SYE-79); a full one is sold out, and has no waitlist.
+              ev.full ? <span className="me-quiet">Sold out</span>
+                : <TextLink look="tool" to="/events/$slug" params={{ slug: ev.slug || ev.id }}>{named("Get tickets", "to")}</TextLink>
             ) : ev.ticketed ? (
               // No seat and no waitlist until tickets exist (SYE-54); an answer from before keeps its way out above.
               <span className="me-quiet">Tickets open soon</span>

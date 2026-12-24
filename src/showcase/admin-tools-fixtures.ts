@@ -3,6 +3,7 @@
 import type { MailDetail, MailOverview, MailSummary, MailThread, MailView } from "@/features/mail/mail.server";
 import { mailOverviewQuery, mailThreadQuery } from "@/features/mail/queries";
 import type { Graph } from "@/features/automations/graph";
+import { says } from "@/features/automations/story";
 import type { Automation, AutomationRun, AutomationSummary, RunsPage } from "@/features/automations/types";
 import { automationOptionsQuery, automationQuery, automationRunsQuery, automationsQuery } from "@/features/automations/queries";
 import type { Proposal } from "@/features/eve/ProposalCard";
@@ -98,10 +99,13 @@ export const UNFINISHED = automation({
   graph: { ...WELCOME_GRAPH, nodes: WELCOME_GRAPH.nodes.map((n) => (n.id === "email-2" && n.kind === "email" ? { ...n, config: { ...n.config, subject: "" } } : n)) },
 });
 
-const run = (id: string, over: Partial<AutomationRun>): AutomationRun => ({
-  id, member: "Lena Marsh", memberId: `u-${id}`, status: "waiting", node: "wait-1", dueAt: NOW + 2 * DAY, startedAt: NOW - DAY,
-  steps: [{ node: "trigger", outcome: "started", at: NOW - DAY }, { node: "email-1", outcome: "sent", at: NOW - DAY + 60_000 }], ...over,
-});
+const words = (id: string | null) => { const node = WELCOME_GRAPH.nodes.find((n) => n.id === id); return node ? says(node) : null; };
+type Step = Omit<AutomationRun["steps"][number], "says">;
+const run = (id: string, { steps, ...over }: Partial<Omit<AutomationRun, "steps">> & { steps?: Step[] }): AutomationRun => {
+  const at: Step[] = steps ?? [{ node: "trigger", outcome: "started", at: NOW - DAY }, { node: "email-1", outcome: "sent", at: NOW - DAY + 60_000 }];
+  const made = { id, member: "Lena Marsh", memberId: `u-${id}`, status: "waiting" as const, node: "wait-1", dueAt: NOW + 2 * DAY, startedAt: NOW - DAY, ...over };
+  return { ...made, says: words(made.node), steps: at.map((s) => ({ ...s, says: words(s.node) })) };
+};
 export const RUNS: RunsPage = {
   total: 4,
   runs: [

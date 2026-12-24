@@ -3,6 +3,12 @@
 import { describe, expect, it } from "vitest";
 import { buildCalendar, buildIcs, dayKey, formatDay, formatRange, formatTime, googleCalendarUrl, isoToWall, monthCells, monthKey, shiftMonth, wallToIso, zoneLabel } from "./time";
 
+it("a range names one zone, or each end's own when the clocks change between them", () => {
+  const range = (start: string, end: string) => formatRange(start, end, "America/New_York", "en-US");
+  expect(range("2027-01-08T23:00:00Z", "2027-01-09T01:00:00Z")).toBe("Fri, Jan 8, 2027 · 6:00 PM – 8:00 PM EST");
+  expect(range("2030-03-10T04:30:00Z", "2030-03-10T07:30:00Z")).toBe("Sat, Mar 9, 2030 · 11:30 PM EST – Sun, Mar 10, 2030 · 3:30 AM EDT");
+});
+
 describe("the date helpers, given values that aren't dates", () => {
   it("a month that isn't one gives an empty grid and comes back unshifted", () => {
     for (const month of ["abc", "2027-13", "", "2027-1"]) {

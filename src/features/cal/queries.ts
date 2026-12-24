@@ -136,7 +136,7 @@ export const sendRsvp = (eventUid: string, input: RsvpInput & { business?: strin
 /** A guest's own link: `readGuestRsvp` shows her answer, `changeGuestRsvp` changes it once (task E-15b). */
 export const readGuestRsvp = (token: string) => postCal<GuestRsvpView>("/api/gatherings/manage", { token });
 export const changeGuestRsvp = (token: string, status: RsvpStatus) =>
-  postCal<{ status: RsvpStatus; emailed: boolean }>("/api/gatherings/manage", { token, status });
+  postCal<{ status: RsvpStatus; emailed: boolean; joinDetails?: string | null }>("/api/gatherings/manage", { token, status });
 /** "Email me my link": her link to change an answer this address already gave (task E-15b). */
 export const askForLink = (eventUid: string, input: { email: string; business?: string }) =>
   postCal<{ sent: true }>(`/api/gatherings/${encodeURIComponent(eventUid)}/rsvp-link`, input);
@@ -263,6 +263,14 @@ export function waitlistedHere(eventUid: string): string | undefined {
     return window.localStorage.getItem(`twc-waitlist:${eventUid}`) ?? undefined;
   } catch {
     return undefined;
+  }
+}
+/** She is going now, so the place she waited in is gone. */
+export function forgetWaitlist(eventUid: string) {
+  try {
+    window.localStorage.removeItem(`twc-waitlist:${eventUid}`);
+  } catch {
+    // Blocked storage kept nothing.
   }
 }
 export function rememberWaitlist(eventUid: string, email: string) {

@@ -60,6 +60,18 @@ export const isInboundMail = (row: Pick<InboundMail, "id"> & { inbox: number; se
 /** Where a reply to an incoming message goes: her Reply-To, else her address. */
 const replyAddressOf = (row: Pick<InboundMail, "reply_to" | "from_addr">) => firstAddress(row.reply_to || row.from_addr) || firstAddress(row.from_addr);
 
+/**
+ * Whether a person outside the club wrote it: not one of the club's own addresses, nor a machine, whose mail neither
+ * starts a run nor counts as a reply (an out-of-office answer, a receipt, a newsletter).
+ */
+function fromThem(message: Pick<InboundMail, "reply_to" | "from_addr" | "automated">): boolean {
+  const address = replyAddressOf(message);
+  const from = firstAddress(message.from_addr);
+  const config = gmailConfig();
+  const isOwn = (a: string) => a === config?.account.toLowerCase() || !!config?.club.includes(a);
+  return !!address && !isOwn(address) && !isOwn(from) && message.automated !== 1 && !isMachineAddress(address) && !isMachineAddress(from);
+}
+
 /** "Re: <their subject>", on one line, at most 300 characters. */
 const replySubject = (subject: string) => {
   const s = oneLine(subject) || "(no subject)";
@@ -184,7 +196,8 @@ export function startRuns(db: DB, trigger: Exclude<TriggerKind, "manual" | "emai
  * this is a new conversation (`newConversation`), starts a run in every on automation with the email.received trigger.
  * A reply never starts another run, nor does one whose conversation isn't held here (an out-of-office answer under its
  * own subject, an answer to older mail): its References say it answers something. Never replies to mail from the club's
- * own addresses, whatever its Reply-To (no mail loop). The sync may hand over a message twice (a run stopped partway
+ * own addresses, whatever its Reply-To (no mail loop). While its automation is off a reply is still recorded, and the
+ * run stands ready to go on when it is switched back on. The sync may hand over a message twice (a run stopped partway
  * reads Gmail's history again): one a run already stands on, or an older one, never counts as their reply. Returns how
  * many runs resumed and started; wakes the worker once the transaction commits.
  */
@@ -193,31 +206,29 @@ export function inboundMail(db: DB, message: InboundMail, newConversation: boole
     let resumed = 0;
     let started = 0;
     const address = replyAddressOf(message);
-    const config = gmailConfig();
-    const isOwn = (a: string) => a === config?.account.toLowerCase() || !!config?.club.includes(a);
-    const own = !address || isOwn(address) || isOwn(firstAddress(message.from_addr));
-    // A machine's mail neither starts a run nor counts as their reply (an out-of-office answer, a receipt, a newsletter).
-    if (own || message.automated === 1 || isMachineAddress(address) || isMachineAddress(firstAddress(message.from_addr))) return { resumed, started };
+    if (!fromThem(message)) return { resumed, started };
     const waiting = db.prepare(
-      `select r.id, r.automation_id, r.version, r.node_id, r.due_at from automation_runs r join automations a on a.id = r.automation_id
+      `select r.id, r.automation_id, r.version, r.node_id, r.due_at, case when a.status = 'on' then null else a.switched_off_at end as off_at from automation_runs r join automations a on a.id = r.automation_id
        left join gmail_messages m on m.id = r.mail_id
-       where r.trigger_kind = 'email.received' and r.thread_id = ? and r.status = 'waiting' and a.status = 'on'
+       where r.trigger_kind = 'email.received' and r.thread_id = ? and r.status = 'waiting'
          and r.mail_id <> ? and (m.internal_date is null or m.internal_date <= ?)`,
-    ).all(message.thread_id, message.id, message.internal_date) as { id: string; automation_id: string; version: number; node_id: string; due_at: number }[];
+    ).all(message.thread_id, message.id, message.internal_date) as { id: string; automation_id: string; version: number; node_id: string; due_at: number; off_at: number | null }[];
     const graphs: Graphs = new Map();
     for (const run of waiting) {
       const graph = graphOf(db, { automation_id: run.automation_id, version: run.version }, graphs);
       const node = graph?.nodes.find((n) => n.id === run.node_id);
       if (!graph || !node || node.kind !== "wait_reply") continue;
-      // A reply that arrived after the wait ran out loses to the timeout; the worker ends that run.
-      if (message.internal_date && message.internal_date > run.due_at) continue;
+      // A reply that arrived after the wait ran out loses to the timeout; the worker ends that run. Off, the wait stands
+      // still: it had run out only if it had by the time the automation was switched off.
+      if (message.internal_date && Math.min(message.internal_date, run.off_at ?? Infinity) > run.due_at) continue;
       const next = nextOf(graph, node.id, "next");
       step(db, run.id, node.id, "replied", now);
       if (next === null) {
         end(db, run.id, "done", now);
       } else {
         db.prepare("update automation_runs set node_id = ?, due_at = ?, mail_id = ?, arrived = 1, updated_at = ? where id = ?")
-          .run(next, now, message.id, now, run.id);
+          // Switching back on moves every due time on by the time it was off (setAutomationStatus): due then, not later.
+          .run(next, Math.min(now, run.off_at ?? now), message.id, now, run.id);
       }
       resumed += 1;
     }
@@ -363,6 +374,20 @@ function sendReply(db: DB, run: Run, config: ReplyConfig, now: number): boolean 
   return true;
 }
 
+/**
+ * Their answer to this run's last email when it came before the run reached its "wait for their reply" (a wait stood in
+ * between): the newest message of theirs since that email, or since the run's own when it sent none. Null for none.
+ */
+function earlyReply(db: DB, run: Run): string | null {
+  if (!run.thread_id || !run.mail_id) return null;
+  const sent = (db.prepare("select max(at) as at from automation_steps where run_id = ? and outcome in ('sent', 'replied')").get(run.id) as { at: number | null }).at;
+  const rows = db.prepare(
+    `select id, from_addr, reply_to, automated from gmail_messages where thread_id = ? and id <> ? and sent = 0 and spam = 0 and trash = 0
+       and internal_date > max(?, coalesce((select internal_date from gmail_messages where id = ?), 0)) order by internal_date desc, id desc`,
+  ).all(run.thread_id, run.mail_id, sent ?? 0, run.mail_id) as Pick<InboundMail, "id" | "from_addr" | "reply_to" | "automated">[];
+  return rows.find(fromThem)?.id ?? null;
+}
+
 /** The engine's own reasons a run fails: the only error messages it logs (a database's could name a value). */
 const OWN_CODES = new Set(["GraphUnreadable", "TooManySteps", "NoSuchNode", "NoAccount", "BadEmail", "NoMessage"]);
 
@@ -426,6 +451,19 @@ function advance(db: DB, runId: string, now: number, graphs: Graphs): void {
           step(db, run.id, id, "waited", now);
           next = nextOf(graph, id, "next");
         } else if (node.kind === "wait_reply") {
+          const early = arrived ? earlyReply(db, run) : null;
+          if (early) {
+            step(db, run.id, id, "replied", now);
+            db.prepare("update automation_runs set mail_id = ?, updated_at = ? where id = ?").run(early, now, run.id);
+            run.mail_id = early;
+            const after = nextOf(graph, id, "next");
+            if (after === null) {
+              end(db, run.id, "done", now);
+              return;
+            }
+            id = after;
+            continue;
+          }
           if (arrived) {
             const ms = Math.min(LIMITS.waitMaxMs, Math.max(LIMITS.waitMinMs, waitMs(node.config)));
             db.prepare("update automation_runs set node_id = ?, due_at = ?, arrived = 0, updated_at = ? where id = ?").run(id, now + ms, now, run.id);

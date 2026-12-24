@@ -94,6 +94,12 @@ export function toStory(graph: Graph): Story | null {
       const no = nextOf(graph, node.id, "no");
       const together = meet(yes, no);
       const end = together ?? stop;
+      // Neither side goes on to what follows out here: it is this whole lane that stops, and the question's own sides
+      // stay open, so a step added after it is joined to both.
+      if (stop && !together && ![yes, no].some((s) => s && reach.get(s)!.has(stop))) {
+        blocks.push({ node, sides: { yes: read(yes, null), no: read(no, null) } });
+        return { blocks, stops: true };
+      }
       blocks.push({ node, sides: { yes: read(yes, end), no: read(no, end) } });
       if (!together || together === stop) return { blocks, stops: false };
       at = together;

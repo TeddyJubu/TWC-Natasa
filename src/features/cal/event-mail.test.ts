@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { runOutbox } from "@/server/outbox";
-import { addAdminRsvp, adminEvents, cancelAdminEvent, cancelPreview, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
+import { addAdminRsvp, adminEvent, adminEvents, cancelAdminEvent, cancelPreview, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
 import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients } from "./event-mail.server";
 import { setOutsideRsvp, setPlace } from "./event-settings.server";
 import { formatRange } from "./time";
@@ -57,7 +57,26 @@ const input = (over: Partial<RawEvent>) => {
   return checked.value;
 };
 
+/** Mia, a member not on the event, has invited Fran, who hasn't accepted. */
+const invited = () => {
+  const [mia, at] = ["00000000-0000-4000-8000-0000000000a1", new Date().toISOString()];
+  db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Mia', 'mia@x.test', 1, ?, ?)`).run(mia, at, at);
+  db.prepare("update profiles set status = 'approved', full_name = 'Mia May' where id = ?").run(mia);
+  db.prepare("insert into guest_invitations (member_id, event_uid, guest_name, guest_email, created_at) values (?, 'e1', 'Fran Friend', 'fran@x.test', ?)").run(mia, at);
+};
+
 describe("moving an event", () => {
+  it("tells the waitlist it is still waiting, and an invited friend that her invitation stands, never that an answer does", async () => {
+    invited();
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
+    await settled();
+    const text = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(text("ana@x.test")).toContain("Your answer still stands.");
+    expect(text("dee@x.test")).toContain("You’re still on the waitlist, not on the list of who’s going");
+    expect(text("fran@x.test")).toContain("Your invitation still stands: accept it with the link in the email that invited you.");
+    for (const to of ["dee@x.test", "fran@x.test"]) expect(text(to)).not.toContain("Your answer still stands");
+  });
+
   it("emails Going, Maybe and the waitlist once each, never Can't go", async () => {
     const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
     await settled();
@@ -70,6 +89,18 @@ describe("moving an event", () => {
     await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ location: "The garden" }) });
     await settled();
     expect(send.mock.calls[0][0].text).toContain("Where: The garden");
+  });
+
+  it("sends no link to a members-only event's page to a guest on it, whose own link changes her answer", async () => {
+    const at = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('bea', 'Bea', 'bea@x.test', 1, ?, ?)`).run(at, at);
+    db.prepare("update profiles set status = 'approved' where id = 'bea'").run();
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { ...input({ startTime: future(3), endTime: future(3.1) }), visibility: "members" } });
+    await settled();
+    const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(textTo("bea@x.test")).toContain("https://club.test/events/supper");
+    expect(textTo("ana@x.test")).not.toContain("/events/supper");
+    expect(textTo("ana@x.test")).toContain("change it with the link in the email that confirmed your answer");
   });
 
   it("sends a call's link only to Going and Maybe; someone only on the waitlist reads Online", async () => {
@@ -114,6 +145,21 @@ describe("moving an event", () => {
     await settled();
     expect(result.notified).toBe(0);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("tells everyone what moved while the event was a draft once it is published again, and once only", async () => {
+    const save = async (version: number, event: object) => { const r = await saveAdminEvent(ctx(), { uid: "e1", version, event }); await settled(); return r.notified; };
+    expect(await save(0, { visibility: "draft" })).toBe(0);
+    expect(await save(1, { startTime: future(3), endTime: future(3.1), location: "The garden" })).toBe(0);
+    expect((await changePreview(ctx(), { uid: "e1", version: 2, event: { visibility: "public" } })).emailed).toBe(3);
+    expect(await save(2, { visibility: "public" })).toBe(3);
+    expect(send.mock.calls[0][0].text).toContain("Where: The garden");
+    expect(await save(3, { description: "Bring a dish" })).toBe(0);
+  });
+
+  it("tells nobody when a draft comes back as it was", async () => {
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { visibility: "draft" } });
+    expect((await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { visibility: "public" } })).notified).toBe(0);
   });
 
   it("Eve's card for a draft's move counts nobody, as the save emails nobody (A-39)", async () => {
@@ -376,11 +422,63 @@ describe("cancelling an event", () => {
     expect(db.prepare("select count(*) n from event_waitlist where event_uid = 'e1'").get()).toEqual({ n: 0 });
   });
 
+  it("tells a friend whose invitation still waits, and the member who invited her, and counts them", async () => {
+    invited();
+    expect((await cancelPreview(ctx(), { uid: "e1" })).emailed).toBe(5);
+    expect((await cancelAdminEvent(ctx(), { uid: "e1" })).notified).toBe(5);
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test", "fran@x.test", "mia@x.test"]);
+  });
+
   it("emails nobody when the event had already ended", async () => {
     current = stored({ startTime: future(-2), endTime: future(-1.9) });
     expect((await cancelAdminEvent(ctx(), { uid: "e1" })).notified).toBe(0);
     await settled();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("a cancel Cal took but never answered goes on: everyone is told and the waitlist cleared; one it didn't take is refused", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fake = vi.mocked(fetch).getMockImplementation()!;
+    let took = false;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (!new URL(String(input)).pathname.endsWith("/cancel")) return fake(input, init);
+      if (took) await fake(input, init);
+      return new Response("down", { status: 502 });
+    });
+    await expect(cancelAdminEvent(ctx(), { uid: "e1" })).rejects.toMatchObject({ status: 503 });
+    await settled();
+    expect(send).not.toHaveBeenCalled();
+    took = true;
+    expect(await cancelAdminEvent(ctx(), { uid: "e1" })).toEqual({ notified: 3 });
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+    expect(db.prepare("select count(*) n from event_waitlist where event_uid = 'e1'").get()).toEqual({ n: 0 });
+  });
+
+  it("a cancel the site stopped in the middle of can be finished: everyone is told, once, and Cal isn't asked to cancel again", async () => {
+    invited();
+    current = stored({ status: "CANCELLED" });
+    expect(await adminEvent(ctx(), { uid: "e1" })).toMatchObject({ cancelUnfinished: true });
+    expect((await cancelPreview(ctx(), { uid: "e1" })).emailed).toBe(5);
+    expect((await cancelAdminEvent(ctx(), { uid: "e1" })).notified).toBe(5);
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test", "fran@x.test", "mia@x.test"]);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/cancel"))).toBe(false);
+    expect(await adminEvent(ctx(), { uid: "e1" })).not.toHaveProperty("cancelUnfinished");
+    expect((await cancelAdminEvent(ctx(), { uid: "e1" })).notified).toBe(0);
+  });
+
+  it("nobody is added to a cancelled event, though an answer can still be turned to Can't go", async () => {
+    current = stored({ status: "CANCELLED" });
+    await expect(addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "GOING" } })).rejects.toMatchObject({ status: 400, message: "This event has been cancelled, so nobody can be added to it." });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Ana", email: "ana@x.test", status: "NOT_GOING" } });
+  });
+
+  it("tells nobody of an invitation whose member is no longer in the club", async () => {
+    invited();
+    db.prepare("update profiles set status = 'declined' where full_name = 'Mia May'").run();
+    expect((await cancelAdminEvent(ctx(), { uid: "e1" })).notified).toBe(3);
   });
 
   it("a failed send never undoes the cancel, and is kept to retry", async () => {
@@ -455,14 +553,25 @@ describe("a spot opening on a full event", () => {
     expect(alerts()).toHaveLength(2);
   });
 
+  it("tells them when the limit on spots is taken off with people waiting", async () => {
+    current = stored({ capacity: null, spotsLeft: null });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Bea", email: "bea@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(1);
+    expect(alerts()[0][0].text).toContain("has no limit on spots now and 2 people on the waitlist");
+  });
+
   it("sends one alert when a spot opens while an earlier check's read, which saw the event full, is still on its way", async () => {
     const fake = vi.mocked(fetch).getMockImplementation()!;
     let release!: () => void;
     const slow = new Promise<void>((r) => { release = r; });
     const reads: string[] = [];
+    let asked = 0;
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
       const seen = current;
       if ((init?.method ?? "GET") !== "GET" || !new URL(String(input)).pathname.endsWith("/e1")) return fake(input, init);
+      // The first is the add's own look at whether the event is cancelled, before the seat is taken.
+      if ((asked += 1) === 1) return fake(input, init);
       reads.push(`read ${seen.spotsLeft}`);
       if (reads.length === 1) await slow;
       reads.push(`answer ${seen.spotsLeft}`);

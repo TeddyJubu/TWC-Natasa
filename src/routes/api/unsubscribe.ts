@@ -5,6 +5,10 @@ import { createFileRoute } from "@tanstack/react-router";
 export const Route = createFileRoute("/api/unsubscribe")({
   server: {
     handlers: {
+      // Opened in a browser (a mail app that shows the header's link): the page, which asks before anything changes.
+      GET: ({ request }: { request: Request }) => new Response(null, {
+        status: 303, headers: { location: `/unsubscribe#t=${encodeURIComponent(new URL(request.url).searchParams.get("t") ?? "")}`, "cache-control": "no-store" },
+      }),
       POST: async ({ request }: { request: Request }) => {
         const [{ getDb }, { unsubscribeRequest }] = await Promise.all([import("@/server/db"), import("@/features/notifications/prefs.server")]);
         return unsubscribeRequest(getDb(), request);

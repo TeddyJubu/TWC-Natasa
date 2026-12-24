@@ -75,7 +75,7 @@ export async function bringGuestView({ db, actor }: Ctx, input: unknown): Promis
   if (!event) return OFF;
   const invited = mine(db, actor.id, uid);
   if (invited) {
-    return { state: "invited", title: event.title, guest: { name: invited.guest_name, email: invited.guest_email }, acceptedAt: invited.accepted_at };
+    return { state: "invited", title: event.title, guest: { name: invited.guest_name, email: invited.guest_email }, acceptedAt: invited.accepted_at, ...(event.status === "CANCELLED" ? { cancelled: true as const } : {}) };
   }
   // A Guest-tier account sees what a Member gets where a Member could bring one; elsewhere nothing.
   if (benefits === "guest") {
@@ -90,7 +90,9 @@ const NOT_INVITABLE = "We can’t send an invitation to that address for this ev
 /** The refusals the database can answer, checked before Cal is asked and again inside the transaction. */
 function refuseFromRows(db: DB, me: SignedIn, uid: string, email: string) {
   if (mine(db, me.id, uid)) throw new AccessError("You’ve already invited a guest to this event.", 409, "ALREADY_INVITED");
-  const taken = db.prepare("select 1 from guest_invitations where event_uid = ? and guest_email = ?").get(uid, email)
+  // One still waiting from a member no longer approved doesn't count: its link opens nothing.
+  const taken = db.prepare(`select 1 from guest_invitations g join profiles p on p.id = g.member_id
+      where g.event_uid = ? and g.guest_email = ? and (g.accepted_at is not null or p.status = 'approved')`).get(uid, email)
     || db.prepare("select 1 from guest_invitations where guest_email = ? and accepted_at is not null").get(email)
     || db.prepare(`select 1 from "user" u join profiles p on p.id = u.id where lower(trim(u.email)) = ? and p.status = 'approved'`).get(email);
   if (taken) throw new AccessError(NOT_INVITABLE, 409, "NOT_INVITABLE");
@@ -141,6 +143,11 @@ export async function inviteGuest({ db, actor }: Ctx, input: unknown): Promise<B
     // Again inside the transaction: another request may have landed while Cal was read.
     if (sentToday(db, me.id) >= INVITES_PER_DAY) throw new AccessError("You’ve sent today’s invitations. Please try again tomorrow.", 409, "RATE_LIMITED");
     refuseFromRows(db, me, uid, email);
+    // What refuseFromRows let by: a dead invitation, which would hold the one place this guest has (the unique index).
+    for (const dead of db.prepare("select id from guest_invitations where event_uid = ? and guest_email = ? and accepted_at is null").all(uid, email) as { id: string }[]) {
+      db.prepare("delete from outbox where topic = ?").run(topic(dead.id));
+      db.prepare("delete from guest_invitations where id = ?").run(dead.id);
+    }
     const at = now();
     const link = db.prepare(`insert into member_links (member_id, purpose, token_hash, created_by, created_at, expires_at)
       values (?, 'guest', ?, ?, ?, ?) returning id`).get(me.id, hashToken(token), me.id, at, new Date(Date.parse(event.startTime)).toISOString()) as { id: string };
@@ -185,13 +192,19 @@ const limited = (client: string) => {
   if (!linkLimit(client)) throw new HttpError("Too many tries from here. Please try again later.", 429);
 };
 
+/** The event, or null when Cal has none by that uid. A Cal that isn't answering says so: the invitation is still good. */
+const eventOf = (db: DB, uid: string) => invitedEvent(db, uid).catch((error: unknown) => {
+  if (error instanceof HttpError && error.status === 404) return null;
+  throw error;
+});
+
 /** What a guest's link opens (no session; the link is the credential): null for anything that doesn't open. */
 export async function openGuestInvite({ db }: Ctx, input: unknown, client: string): Promise<GuestInviteView | null> {
   limited(client);
   const invited = waiting(db, isObject(input) ? input.token : undefined);
   const waiver = guestWaiver(db);
   if (!invited || !waiver) return null;
-  const event = await invitedEvent(db, invited.event_uid).catch(() => null);
+  const event = await eventOf(db, invited.event_uid);
   // An event that has since moved its RSVPs elsewhere, or turned ticketed, takes no invited guest here either.
   if (!event || !welcomes(event, "business")) return null;
   const member = (db.prepare("select full_name from profiles where id = ?").get(invited.member_id) as { full_name: string }).full_name;
@@ -212,7 +225,7 @@ export async function acceptGuestInvite({ db }: Ctx, input: unknown, client: str
   if (typeof input.waiver !== "string" || input.waiver.trim() !== waiver) {
     throw new HttpError("The waiver has changed since you opened it. Read it again, then accept.", 409, "WAIVER_CHANGED");
   }
-  const event = await invitedEvent(db, invited.event_uid).catch(() => null);
+  const event = await eventOf(db, invited.event_uid);
   if (!event || !welcomes(event, "business")) throw invalid();
   if (full(event)) throw new HttpError("This event is full now. Ask the member who invited you about the next one.", 409, "EVENT_FULL");
   const at = now();
@@ -264,13 +277,19 @@ export function adminGuestWaiver({ db, actor }: Ctx): AdminGuestWaiver {
   return { body: row?.body ?? "", updatedAt: row?.updated_at ?? null, invited: counts.invited, accepted: counts.accepted };
 }
 
-/** Saves the waiver (`{ body }`, plain text). Emptying it turns Bring a guest off everywhere until it is written again. */
+/**
+ * Saves the waiver (`{ body, was? }`, plain text). `was` is the words her edit started from: refused when another admin
+ * has saved others since, so neither's are lost unseen.
+ * Emptying it turns Bring a guest off everywhere until it is written again.
+ */
 export function setGuestWaiver({ db, actor }: Ctx, input: unknown): AdminGuestWaiver {
   const me = requireAdmin(db, actor);
   if (!isObject(input) || typeof input.body !== "string") throw bad("waiver");
   const body = input.body.replace(/\r\n?/g, "\n").trim();
   if ([...body].length > WAIVER_MAX) throw new AccessError(`Please keep the waiver under ${WAIVER_MAX.toLocaleString("en-US")} characters.`, 400);
+  const was = input.was === undefined ? null : String(input.was).replace(/\r\n?/g, "\n").trim();
   tx(db, () => {
+    if (was !== null && was !== guestWaiver(db)) throw new AccessError("Another admin has saved the waiver since you opened it, so yours wasn’t saved.", 409, "STALE");
     db.prepare(`insert into guest_waiver (id, body, updated_by, updated_at) values (1, ?, ?, ?)
       on conflict (id) do update set body = excluded.body, updated_by = excluded.updated_by, updated_at = excluded.updated_at`).run(body, me.id, now());
     logAudit(db, { actor: me.id, kind: "guest-waiver.saved", detail: { on: body !== "" } });

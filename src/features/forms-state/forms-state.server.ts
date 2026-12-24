@@ -3,7 +3,8 @@
 // read public state; only admins toggle (requireAdmin). Closed GET = 200 with closed words; closed POST stores
 // nothing (HttpError 410, like custom forms).
 import type { Ctx } from "@/server/context.server";
-import { now, type DB } from "@/server/db";
+import { logAudit } from "@/server/audit-log";
+import { now, tx, type DB } from "@/server/db";
 import { requireAdmin } from "@/server/guard";
 import { HttpError } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
@@ -60,20 +61,26 @@ export function adminFormsState({ db, actor }: Ctx): AdminFormState[] {
 /**
  * Open or close application / review (CRM-100 shape for the two membership kinds). Opening with no message keeps
  * the last one; a provided message (≤ 1,000 chars) is stored either way. Empty on close clears to the public default.
+ * A message with no `open` saves the words alone, as sent: the switch stays where it is, whoever moved it last.
  */
 export function setMembershipFormOpen({ db, actor }: Ctx, input: unknown): void {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("form");
   const kind = kindOf(input);
-  if (input.open !== true && input.open !== false) throw bad("open");
-  const open = input.open;
+  const wordsOnly = input.open === undefined && input.message !== undefined;
+  if (!wordsOnly && input.open !== true && input.open !== false) throw bad("open");
   const found = row(db, kind);
   if (!found) throw bad("form");
+  const open = wordsOnly ? !!found.open : input.open === true;
   let message = found.message;
   if (input.message !== undefined) {
     const next = str(input.message, "message", CLOSED_MESSAGE_MAX).trim();
-    if (next || !open) message = next;
+    if (next || !open || wordsOnly) message = next;
   }
-  db.prepare(`update forms_state set open = ?, message = ?, updated_by = ?, updated_at = ? where kind = ?`)
-    .run(open ? 1 : 0, message, me.id, now(), kind);
+  // Activity records the switch, in the same transaction, only when it moved.
+  tx(db, () => {
+    db.prepare(`update forms_state set open = ?, message = ?, updated_by = ?, updated_at = ? where kind = ?`)
+      .run(open ? 1 : 0, message, me.id, now(), kind);
+    if (!!found.open !== open) logAudit(db, { actor: me.id, kind: open ? "membership_form.opened" : "membership_form.closed", subject: { type: "membership_form", id: kind }, detail: {} });
+  });
 }

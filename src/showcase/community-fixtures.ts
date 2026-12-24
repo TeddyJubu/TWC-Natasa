@@ -101,15 +101,16 @@ export const ownMarkets = {
 } satisfies Record<string, OwnMarket>;
 
 const note = (id: number, body: string, name: string, slug?: string) => ({ id, body, at: hoursAgo(24 * id), writer: { name, ...(slug ? { slug } : {}) } });
-/** Her Guestbook on /account: notes waiting, shown and declined; and before anyone has written. */
+/** Her Guestbook on /account: notes waiting, shown and declined, and one she left; and before anyone has written. */
 export const ownGuestbooks = {
   full: {
     visibility: "members", open: true,
     pending: [note(1, "Thank you for the introduction to the florist! The arrangement for my opening was perfect.", "Marisol Vega", "marisol-vega-14")],
     approved: [note(3, "Her studio is the warmest room in Astoria.", "Priya Shah", "priya-shah-22")],
     declined: [note(6, "Buy my course!", "Odette Lane")],
+    written: [{ id: 9, body: "Your bread got me through the move.", at: hoursAgo(240), to: "Priya Shah", shown: true }],
   },
-  empty: { visibility: "members", open: true, pending: [], approved: [], declined: [] },
+  empty: { visibility: "members", open: true, pending: [], approved: [], declined: [], written: [] },
 } satisfies Record<string, OwnGuestbook>;
 
 /** Stars for the map: placed at neighborhood spots from the drawing, never an address. */

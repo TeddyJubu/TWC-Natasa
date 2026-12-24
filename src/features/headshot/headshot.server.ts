@@ -80,14 +80,14 @@ function includedLeft(db: DB, userId: string, b: BookingRow | undefined, now: nu
 /**
  * What her next request costs: `cents` to pay, or null when it needs no payment (payments off, covered or included);
  * and `confirming`, whether a payment page of hers is still open, which the card waits on only when Stripe sent her
- * back paid.
+ * back paid. `kept`: her request was declined and what she paid for it stands.
  */
-export function headshotTerms({ db, actor }: Ctx, env: Env = process.env, now = Date.now()): { cents: number | null; confirming: boolean } {
+export function headshotTerms({ db, actor }: Ctx, env: Env = process.env, now = Date.now()): { cents: number | null; confirming: boolean; kept?: true } {
   const me = requireMember(db, actor);
   if (!paymentsEnabled(env)) return { cents: null, confirming: false };
   const b = bookingOf(db, me.id);
   const confirming = db.prepare("select 1 from event_tickets where purpose = 'headshot' and subject = ? and (status = 'paid' or (status = 'open' and checkout_session_id is not null and expires_at > ?))").get(me.id, now) !== undefined;
-  return { cents: covered(db, b, now) || includedLeft(db, me.id, b, now) ? null : HEADSHOT_CENTS, confirming };
+  return { cents: covered(db, b, now) || includedLeft(db, me.id, b, now) ? null : HEADSHOT_CENTS, confirming, ...(b?.status === "declined" && paymentKept(db, b.id) ? { kept: true as const } : {}) };
 }
 
 function writeBooking(db: DB, userId: string, f: HeadshotFields, set: { payment_id?: string | null; included_year?: string }) {
@@ -251,6 +251,10 @@ function refundQueuedElsewhere(db: DB, row: OneOffRow, reason: string | null) {
 export const headshotPurpose: Purpose = { paid, unmatched, refunded, refundFailed, refundQueuedElsewhere };
 
 // ---- The admin's side ----
+
+/** Whether this request was paid for and the payment stands: another day costs nothing more. */
+export const paymentKept = (db: DB, bookingId: string): boolean =>
+  db.prepare(`select 1 from event_tickets where id = (select payment_id from headshot_bookings where id = ?) and ${STANDING}`).get(bookingId) !== undefined;
 
 /** Whether an admin may confirm this request: never one whose payment isn't standing, while payments are on. */
 export function confirmable(db: DB, bookingId: string, env: Env = process.env): boolean {

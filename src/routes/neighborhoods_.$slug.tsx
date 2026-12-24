@@ -19,7 +19,7 @@ import { hasColor, textOn } from "@/features/neighborhoods/tone";
 import { neighborhoodPhoto } from "@/features/neighborhoods/photos";
 import { HoodLogo } from "@/features/neighborhoods/HoodLogo";
 import { areaOfPlace } from "@/features/applications/schema";
-import { breadcrumbLd, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
+import { NOT_FOUND_TITLE, breadcrumbLd, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
 import { siteUrl } from "@/app/site-url";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { tierHas } from "@/features/membership/plans";
@@ -33,6 +33,8 @@ export const Route = createFileRoute("/neighborhoods_/$slug")({
     return { hood };
   },
   head: ({ loaderData }) => {
+    // No such neighborhood: the page is the not-found one, and so is its title.
+    if (!loaderData) return { meta: [{ title: NOT_FOUND_TITLE }, { name: "robots", content: "noindex" }] };
     const name = loaderData?.hood.name;
     const title = `${name ?? "Neighborhood"} — The Women’s Collective`;
     const description = `The Women’s Collective in ${name ?? "your neighborhood"}: one corner of our constellation, with events close to home.`;

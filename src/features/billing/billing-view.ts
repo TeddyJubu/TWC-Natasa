@@ -11,6 +11,8 @@ export type BillingView = {
   /** Her subscription's status, ours (`starting`) or Stripe's; `none` without one that is live. */
   status: BillingStatus;
   tier: Tier;
+  /** A free month of Business an admin gave her runs until then (epoch milliseconds); nothing of it is charged. */
+  trialUntil?: number;
   /** "$85 a year", the price her subscription was made at; null before the first sync stores it. */
   price: string | null;
   /** Her next charge (a trial's end, else the period's end), as epoch milliseconds; null once she has asked to end. */
@@ -27,6 +29,11 @@ export type BillingView = {
   choices: { plan: AppliedPlan; price: string }[];
   /** A card is saved and nothing has started yet: it is charged on approval. */
   cardSaved: boolean;
+  /**
+   * Why nothing is running when that isn't simply waiting for approval: her price changed since she saved her card
+   * (`terms`), her start is on its way (`setup`) or gave up (`failed`), or an earlier subscription has ended (`ended`).
+   */
+  why?: "terms" | "setup" | "failed" | "ended";
   /** Business, with the price a new Business subscription of hers gets ("$145 a year"), when she can move up. */
   upgrade: { price: string } | null;
   /** Stripe's portal (card and invoices) is open to her. */

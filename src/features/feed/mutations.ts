@@ -20,6 +20,13 @@ function patchPost(qc: QueryClient, id: string, patch: (post: FeedPost) => FeedP
   qc.setQueryData<FeedPost>(["feed-post", id], (p) => (p && (patch(p) ?? p)));
 }
 
+/** Removed since the feed was read (404): it is read again behind the refusal, so what is gone leaves the page. */
+const goneToo = (qc: QueryClient, postId: string) => (error: Error) => {
+  if (!(error instanceof Refusal && error.status === 404)) return;
+  void qc.invalidateQueries({ queryKey: ["feed"] });
+  void qc.invalidateQueries({ queryKey: ["feed-post", postId] });
+};
+
 export type DraftPhoto = { file: File; alt: string };
 /** `to`: whom the composer says it goes to; the server refuses the post when that has changed. */
 export type Draft = { kind: FeedKind; body: string; photos: DraftPhoto[]; to: NonNullable<FeedPage["to"]> };
@@ -56,6 +63,7 @@ export function useLove(postId: string) {
   return useMutation({
     mutationFn: (on: boolean) => loveFn({ data: { postId, on } }),
     onSuccess: (loves) => patchPost(qc, postId, (p) => ({ ...p, ...loves })),
+    onError: goneToo(qc, postId),
   });
 }
 
@@ -64,6 +72,7 @@ export function useReply(postId: string) {
   return useMutation({
     mutationFn: (body: string) => replyFn({ data: { postId, body } }),
     onSuccess: (replies) => patchPost(qc, postId, (p) => ({ ...p, replies })),
+    onError: goneToo(qc, postId),
   });
 }
 
@@ -72,6 +81,7 @@ export function useDeleteReply(postId: string) {
   return useMutation({
     mutationFn: (id: string) => deleteReplyFn({ data: { id } }),
     onSuccess: (replies) => patchPost(qc, postId, (p) => ({ ...p, replies })),
+    onError: goneToo(qc, postId),
   });
 }
 
@@ -85,5 +95,6 @@ export function useDeletePost(postId: string) {
       void qc.resetQueries({ queryKey: ["feed-post", postId] });
       return qc.invalidateQueries({ queryKey: ["feed"] });
     },
+    onError: goneToo(qc, postId),
   });
 }

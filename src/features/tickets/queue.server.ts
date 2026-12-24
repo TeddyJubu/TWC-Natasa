@@ -38,11 +38,11 @@ export function refundEventTickets(db: DB, eventUid: string, actor: string | nul
   return { told, queued, sessions: open.filter((o) => o.checkout_session_id && o.expires_at > now).map((o) => o.checkout_session_id!) };
 }
 
-/** Closes a cancelled event's open payment pages at Stripe, so no one pays on one; a page Stripe won't close is left to its own expiry. */
-export async function expireTicketCheckouts(sessions: string[], env = process.env): Promise<void> {
+/** Closes open payment pages at Stripe (a cancelled event's, or one at a price since changed), so no one pays on one; a page Stripe won't close is left to its own expiry. */
+export async function expireTicketCheckouts(sessions: string[], env: Record<string, string | undefined> = process.env): Promise<void> {
   if (!paymentsEnabled(env)) return;
   for (const id of sessions) {
     const answer = await stripeRequest("POST", `/v1/checkout/sessions/${encodeURIComponent(id)}/expire`, {}, `ticket-expire:${id}`, { env }).catch(() => null);
-    if (!answer?.ok) console.warn("[tickets] couldn't close a cancelled event's payment page:", answer?.code ?? "error");
+    if (!answer?.ok) console.warn("[tickets] couldn't close a payment page:", answer?.code ?? "error");
   }
 }

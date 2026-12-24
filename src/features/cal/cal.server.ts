@@ -11,24 +11,24 @@ import { logAudit } from "@/server/audit-log";
 import { retireEmails } from "@/server/outbox";
 import { expireTicketCheckouts, refundEventTickets, ticketsToRefund, type TicketRefunds } from "@/features/tickets/queue.server";
 import { paymentsEnabled } from "@/server/stripe.server";
-import { extendGuestInvitations, extendGuestLinks, guestLink, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
+import { extendGuestInvitations, extendGuestLinks, guestLink, invitedGuests, inviters, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
-import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients, type Recipient } from "./event-mail.server";
+import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients, type EventFacts, type Recipient } from "./event-mail.server";
 import {
   claimVersion, draftUids, eventAccess, eventPlaces, eventVersion, eventVersions, membersOnlyUids, outsideRsvps, setDraft, setMembersOnly, setOutsideRsvp, restorePlace, setAccess, setPlace,
-  settledUids, type KeptPlace,
+  factsTold, keepFactsTold, settledUids, type KeptPlace,
 } from "./event-settings.server";
 import { matchCategory } from "./event-copy";
-import { locationKind, publicLocation } from "./event-state";
+import { lastDay, locationKind, publicLocation } from "./event-state";
 import { formatRange, monthKey } from "./time";
 import { recordEventMirror } from "./notion-mirror.server";
 import { passportOf, type EventPassport } from "@/features/events/passport";
 import { constellationName } from "@/app/canvas/program";
 import { startRuns, stopEventRuns } from "@/features/automations/engine.server";
 import {
-  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
+  checkBooking, checkEvent, checkEventType, checkRsvp, EVENT_CHANGED, guestsWelcome, ticketsOnSale, ticketsSoon, isEmail, notAnAddress, isTimeZone, MAX_GUESTS, RSVP_PLACE_NAME, RSVP_STATUSES,
   type AdminBooking, type AdminCalEvent, type AdminEventList, type BookingField, type BookingStatusFilter, type CalEvent,
   type CalEventDetail, type CalSlot, type EventAccess, type EventInput, type EventMode, type MemberEventRsvp, type WaitlistEntry, type CheckResult, type EditableEventType, type EventTypeInput, type EventList, type EventTab, type OutsideRsvp, type OwnerRsvp,
   type EventVisibility, type GuestRsvpView, type PublicBooking, type PublicEventType, type RsvpCode, type RsvpResult, type RsvpStatus, type SlotsByDay,
@@ -249,7 +249,10 @@ async function slotTaken<T>(acc: Account, run: Promise<T>): Promise<T> {
   try {
     return await run;
   } catch (error) {
-    if (toCalError(error).code === "SLOT_TAKEN") dropSlots(acc);
+    const { code, status } = toCalError(error);
+    if (code === "SLOT_TAKEN") dropSlots(acc);
+    // No answer, or Cal's own failure: the booking may have been made or moved all the same, so the next look asks Cal.
+    else if (status >= 500) invalidate(acc, true);
     throw error;
   }
 }
@@ -460,6 +463,9 @@ const forMembers: Listed = (db) => {
   return (e) => (e.hidden !== true || inner.has(e.uid)) && !drafts.has(e.uid);
 };
 const isInsider = ({ db, actor }: Ctx) => isMember(db, actor?.id) || isAdmin(db, actor);
+/** The addresses `isInsider` lets in: approved members' and admins', lower case. */
+const insiderEmails = (db: DB) => new Set((db.prepare(`select lower(u.email) as email from "user" u left join profiles p on p.id = u.id
+  where p.status = 'approved' or exists (select 1 from user_roles r where r.user_id = u.id and r.role = 'admin')`).all() as { email: string }[]).map((r) => r.email));
 
 export function filterListed(events: RawEvent[], { tab = "upcoming", category, month, after, q, now = Date.now() }: EventFilter, show: (e: RawEvent) => boolean, insider = false, places: ReadonlyMap<string, KeptPlace> = new Map()): RawEvent[] {
   const direction = tab === "past" ? -1 : 1;
@@ -468,7 +474,7 @@ export function filterListed(events: RawEvent[], { tab = "upcoming", category, m
     .filter((e) => tab === "all" || (tab === "past") === isPast(e, now))
     .filter((e) => !category || e.category === category)
     .filter((e) => !q?.trim() || matches(e, q.trim(), insider, places.get(e.uid)))
-    .filter((e) => !month || monthKey(e.startTime, e.timeZone) === month)
+    .filter((e) => !month || (monthKey(e.startTime, e.timeZone) <= month && month <= lastDay(e).slice(0, 7)))
     .filter((e) => after === undefined || (MONTH_KEY.test(String(after)) && e.status !== "CANCELLED" && monthKey(e.startTime, e.timeZone) > after))
     .sort((a, b) => (after === undefined ? 0 : monthKey(a.startTime, a.timeZone).localeCompare(monthKey(b.startTime, b.timeZone)))
       || direction * (Date.parse(a.startTime) - Date.parse(b.startTime)));
@@ -592,6 +598,8 @@ export async function sitemapEvents(db: DB): Promise<{ slug: string; updated: st
 // ---- The gatherings cards on /account, /feed and the neighborhood pages ----
 
 export type GatheringRow = { id: string; slug: string; full: boolean; title: string; description: string; location: string; mode: EventMode | null; neighborhood: string; starts_at: string; ends_at?: string; kind: string; rsvp?: OutsideRsvp | null; membersOnly?: boolean; ticketed?: boolean;
+  /** Its tickets are sold on its page now. */
+  onSale?: boolean;
   /** Paid at the door (SYE-69): the member price as typed (null when none), so a seat is never taken without knowing it costs money. */
   atDoor?: { memberPrice: string | null } };
 
@@ -608,6 +616,8 @@ const toGathering = (outside: ReadonlyMap<string, OutsideRsvp>, places: Readonly
     // Nobody answers a ticketed event until tickets exist (SYE-54): the card says so instead of offering a seat. One
     // paid at the door (SYE-69) takes answers like any other.
     ...(ticketsSoon(access?.get(e.uid)) ? { ticketed: true } : {}),
+    // Sold on the site (SYE-79): the card leads to its page, where the ticket is bought.
+    ...(ticketsOnSale(onSaleHere(access?.get(e.uid), rsvp)) ? { onSale: true } : {}),
     ...(access?.get(e.uid)?.atDoor ? { atDoor: { memberPrice: access.get(e.uid)!.memberPrice } } : {}),
   };
 };
@@ -734,8 +744,19 @@ export async function memberEventRsvp({ db, actor }: Ctx, input: unknown): Promi
   const uid = uidOf(isObject(input) ? input.eventId : undefined);
   notDraft(db, uid, who);
   const mine = await ownRsvp(account(), uid, who.email);
-  return { status: mine?.status ?? null, plusOnes: mine?.plusOnes ?? 0, waitlisted: onWaitlist(db, uid, who.email) };
+  return { status: mine?.status ?? null, plusOnes: mine?.plusOnes ?? 0, waitlisted: onWaitlist(db, uid, who.email), ...(holdsTicket(db, uid, who.id) ? { ticket: true } : {}) };
 }
+
+/** Whether she has paid for a ticket to it on the site and still holds it (SYE-79): a refunded one is no longer hers. */
+/** One bought signed out is hers too, by her account's own confirmed address. */
+const holdsTicket = (db: DB, uid: string, userId: string) =>
+  !!db.prepare(`select 1 from event_tickets where event_uid = ? and status in ('paid', 'seated')
+    and (user_id = ? or (user_id is null and email = (select lower(trim(email)) from "user" where id = ? and emailVerified = 1)))`).get(uid, userId, userId);
+
+/** Seats Cal still counts as free that other people are paying for, or have paid for and wait for: not hers to take. */
+const heldByBuyers = (db: DB, uid: string, email: string) =>
+  (db.prepare("select count(*) as n from event_tickets where event_uid = ? and coalesce(email, '') <> ? and (status = 'paid' or (status = 'open' and expires_at > ?))")
+    .get(uid, email.trim().toLowerCase(), Date.now()) as { n: number }).n;
 
 /**
  * A signed-in member answers for herself: always her own email, so she can't change anyone else's RSVP. `going` is
@@ -751,9 +772,19 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   notDraft(db, uid, who);
   takenHere(db, uid);
   // Can't go stays open, so an answer given before tickets were set can always be withdrawn.
-  if (status !== "NOT_GOING") notTicketed(db, uid);
+  // Her own ticket stays hers after a Can't go (no refund), so Going again is only her answer, never a second payment.
+  if (status !== "NOT_GOING" && !(status === "GOING" && holdsTicket(db, uid, who.id))) notTicketed(db, uid);
   const acc = account();
   const mine = await ownRsvp(acc, uid, who.email);
+  // Cal's owner endpoint, which this writes through, takes an answer past the capacity: a seat is hers only while there
+  // is one, however old the page she pressed on. An answer already Going keeps its seat.
+  if (status === "GOING" && mine?.status !== "GOING") {
+    const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+    if (event.capacity != null && event.spotsLeft != null && event.spotsLeft - heldByBuyers(db, uid, who.email) < 1 + (mine?.plusOnes ?? 0)) {
+      invalidate(acc);
+      throw new CalError("This event is full.", 409, "EVENT_FULL");
+    }
+  }
   await call(acc, "community-events", {
     path: `/${encodeURIComponent(uid)}/rsvps`,
     body: {
@@ -840,17 +871,19 @@ async function openSpotNews(db: DB, acc: Account, uid: string): Promise<{ subjec
     const waiting = waitingCount(db, uid);
     if (!waiting || outsideRsvps(db).has(uid)) return null;
     const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-    if (event.status !== "SCHEDULED" || isPast(event) || event.capacity == null || event.spotsLeft == null) return null;
+    if (event.status !== "SCHEDULED" || isPast(event)) return null;
+    // No limit any more is room for everyone waiting, news like a spot.
+    const limited = event.capacity != null && event.spotsLeft != null;
     // Seen full again (the open spot was taken): the next spot that opens is news again (audit A-31).
-    if (event.spotsLeft <= 0) {
+    if (limited && event.spotsLeft! <= 0) {
       db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
       return null;
     }
     if (!db.prepare("insert into event_spot_alerts (event_uid) values (?) on conflict do nothing").run(uid).changes) return null;
-    const spots = event.spotsLeft === 1 ? "1 spot" : `${event.spotsLeft} spots`;
+    const spots = !limited ? "no limit on spots now" : event.spotsLeft === 1 ? "1 spot open" : `${event.spotsLeft} spots open`;
     return {
       subject: oneLine(`A spot opened: ${event.title}`),
-      text: `${oneLine(event.title)} has ${spots} open and ${waiting} ${waiting === 1 ? "person" : "people"} on the waitlist.
+      text: `${oneLine(event.title)} has ${spots} and ${waiting} ${waiting === 1 ? "person" : "people"} on the waitlist.
 
 `
         + `Add the first in line from the event's page: ${appUrl()}/admin/events/${encodeURIComponent(uid)}
@@ -966,19 +999,28 @@ export async function adminEvent({ db, actor }: Ctx, input: unknown): Promise<Ad
   await landing.get(landingKey(acc, uid));
   const view = toAdminEvent(db, acc.name);
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-  return { ...view(event), waiting: waitingCount(db, uid) };
+  return { ...view(event), waiting: waitingCount(db, uid), ...(cancelUnfinished(db, event) ? { cancelUnfinished: true as const } : {}) };
 }
 
+type Stands = ReadonlyMap<string, "waiting" | "invited">;
 /**
- * Everyone with a stake in an event: Going and Maybe from Cal (read fresh), then the waitlist. `answered` is the
+ * Everyone with a stake in an event: Going and Maybe from Cal (read fresh), then the waitlist, then the friends whose
+ * invitation still waits. `stands` says which of the last two someone with no answer is. `answered` is the
  * addresses that are Going or Maybe: only they may be sent a call's link, someone only waiting reads "Online".
  */
-async function peopleOn(db: DB, acc: Account, uid: string): Promise<{ people: Recipient[]; answered: ReadonlySet<string> }> {
+async function peopleOn(db: DB, acc: Account, uid: string): Promise<{ people: Recipient[]; answered: ReadonlySet<string>; stands: Stands }> {
   const rsvps = (await call<OwnerRsvp[]>(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps` })).filter((r) => r.status !== "NOT_GOING");
   const waiting = db.prepare("select name, email from event_waitlist where event_uid = ? order by created_at, id").all(uid) as Recipient[];
-  return { people: uniqueRecipients([...rsvps, ...waiting]), answered: new Set(rsvps.map((r) => r.email.trim().toLowerCase())) };
+  const invited = invitedGuests(db, uid);
+  const answered = new Set(rsvps.map((r) => r.email.trim().toLowerCase()));
+  const stands: Stands = new Map([
+    ...invited.map((g) => [g.email.trim().toLowerCase(), "invited"] as const), ...waiting.map((w) => [w.email.trim().toLowerCase(), "waiting"] as const),
+  ].filter(([email]) => !answered.has(email)));
+  return { people: uniqueRecipients([...rsvps, ...waiting, ...invited]), answered, stands };
 }
-const nobody = { people: [] as Recipient[], answered: new Set<string>() };
+const nobody = { people: [] as Recipient[], answered: new Set<string>(), stands: new Map() as Stands };
+/** Everyone a cancel tells: those on it, and the member of each invitation still waiting. */
+const toldOfIt = (db: DB, uid: string, people: Recipient[]) => (people.length ? uniqueRecipients([...people, ...inviters(db, uid)]) : people);
 
 /** Who of these a change's mail reaches, as notify() will decide it: a guest always, a member unless her Events email is off. */
 const toldOfChange = (db: DB, people: Recipient[]) => people.filter((p) => decide(db, { kind: "event.changed", to: p.email }).send);
@@ -1039,6 +1081,12 @@ function enqueueAll(db: DB, mails: (Omit<Notice, "topic">)[], topic?: string, li
   });
 }
 
+/** Not Going any more, by whichever way she said so: a member's event emails stop, as they do from her own account. */
+function stopGoing(db: DB, uid: string, email: string) {
+  const her = db.prepare(`select id from "user" where lower(email) = ?`).get(email.trim().toLowerCase()) as { id: string } | undefined;
+  if (her) stopEventRuns(db, uid, her.id);
+}
+
 /** She said she can't go: an event mail still waiting for her (which may hold the call's link) is never sent. */
 function withdrawn(db: DB, uid: string, email: string) {
   retireEmails(db, moveTopic(uid), email);
@@ -1056,9 +1104,9 @@ const factsOf = (e: RawEvent, kept?: KeptPlace) => {
 const keptAfter = (after: Pick<EventInput, "mode" | "joinDetails">, kept?: KeptPlace): KeptPlace | undefined =>
   after.mode ? { mode: after.mode, joinDetails: after.mode === "in_person" ? null : after.joinDetails ?? null } : kept;
 /** Whether a change moves an upcoming, scheduled event (its time, place or call): everyone on it is then emailed. */
-const moves = (before: RawEvent, after: Pick<EventInput, "startTime" | "endTime" | "location" | "mode" | "joinDetails">, kept?: KeptPlace) =>
+const moves = (before: RawEvent, after: Pick<EventInput, "startTime" | "endTime" | "location" | "mode" | "joinDetails">, kept?: KeptPlace, told?: EventFacts) =>
   before.status === "SCHEDULED" && !isPast(before)
-  && changedFacts(factsOf(before, kept), factsOf({ ...before, startTime: after.startTime, endTime: after.endTime, location: after.location }, keptAfter(after, kept)));
+  && changedFacts(told ?? factsOf(before, kept), factsOf({ ...before, startTime: after.startTime, endTime: after.endTime, location: after.location }, keptAfter(after, kept)));
 const OWN_CALENDAR_ONLY = "Members-only events work only on the club’s own calendar.";
 const NOT_FOR_GUESTS = "Guests can’t RSVP to this event here.";
 const TICKETS_SOON = "Tickets for this event open soon.";
@@ -1116,6 +1164,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   const before = uid ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }) : null;
   const stored = before ? toAdminEvent(db, acc.name)(before) : null;
   const keptBefore = uid ? eventPlaces(db).get(uid) : undefined;
+  const draftBefore = uid !== null && draftUids(db).has(uid);
   const change = checked(checkEvent(stored && isObject(input.event) ? laidOver(stored, input.event) : input.event, !uid));
   // How people come and the call's details are kept here, never in Cal (E-9): Cal is sent only the address or "Online".
   const { visibility, rsvp, mode, joinDetails, access, ...fields } = change;
@@ -1126,7 +1175,9 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   const body = { ...fields, hidden: visibility !== "public" };
   // Who a move must tell, read before anything is written: if it can't be read, the change is refused (audit A-06), and
   // it is who is told if the read after the write fails. Eve's Confirm: these are the most the save emails.
-  const toTell = uid && before && moves(before, change, keptBefore) && !draft ? await peopleToTell(db, acc, uid) : nobody;
+  // An event moved while it was a draft told nobody: leaving the draft is measured from what its people were last told.
+  const told = uid ? factsTold(db, uid) : undefined;
+  const toTell = uid && before && moves(before, change, keptBefore, told) && !draft ? await peopleToTell(db, acc, uid) : nobody;
   let counted: Awaited<ReturnType<typeof peopleOn>> | undefined;
   if (agreed && uid && before && stored) {
     // Everyone on it is told (her bell, whatever her email choice); the card counts only those emailed.
@@ -1139,6 +1190,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   // Closing happens here before Cal, opening after it: a failure on the way leaves the event restricted.
   if (uid && members) setMembersOnly(db, uid, true);
   if (uid && draft) setDraft(db, uid, true);
+  if (uid && draft && before && !told && before.status === "SCHEDULED" && !draftBefore) keepFactsTold(db, uid, factsOf(before, keptBefore));
   // So is who it's for, when it shuts guests out; opening it waits for Cal, below.
   if (uid && access && !guestsWelcome(access)) setAccess(db, uid, access);
   // The place is kept before Cal is sent "Online" in place of a call's link, so an answer that never comes (Cal may
@@ -1147,15 +1199,16 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   if (uid && place) setPlace(db, uid, place);
   const saved = uid
     ? await underWay(acc, uid, call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body })).catch(async (error: unknown) => {
-      const landed = place && before ? await placeAfterFailure(db, acc, uid, version, error, body.location, before, keptBefore) : undefined;
+      const landed = before ? await afterFailure(db, acc, uid, version, error, body, before, keptBefore, !!place) : undefined;
       if (landed) return landed;
       throw error;
     })
-    : await created(db, acc, body, { members, draft, place });
+    : await created(db, acc, body, { members, draft, place, access, rsvp });
   // What is kept here after Cal's answer lands with the admins' log row of the save, in one transaction (SYE-71).
   tx(db, () => {
     if (!uid || !members) setMembersOnly(db, saved.uid, members);
     if (!uid || !draft) setDraft(db, saved.uid, draft);
+    if (uid && !draft && told) keepFactsTold(db, uid, null);
     if (rsvp !== undefined) setOutsideRsvp(db, saved.uid, rsvp);
     if (access !== undefined) setAccess(db, saved.uid, access);
     if (!uid && place) setPlace(db, saved.uid, place);
@@ -1174,7 +1227,10 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   });
   invalidate(acc);
   // Create and update answer without counts, so read the full owner view back.
-  const readBack = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` });
+  // The write stands whatever that read does: without it, what was there and what Cal answered say enough to go on, so
+  // the save is never reported as failed, nor its guests left untold.
+  const readBack = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` })
+    .catch(() => ({ ...before, ...saved, ...body, uid: saved.uid, slug: saved.slug || before?.slug } as RawEvent));
   // If someone saved after this one (the version has moved on again), what was read back may already be theirs: this
   // save then answers with what it wrote, so its editor meets their change as a change instead of taking it for its own.
   const overtaken = uid !== null && eventVersion(db, uid) !== version;
@@ -1191,19 +1247,22 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   };
   let notified = 0;
   // With a confirmed card, the move it was confirmed on decides, so the save emails no one the card left out.
-  const factsBefore = factsOf(before ?? readBack, keptBefore);
+  const factsBefore = told ?? factsOf(before ?? readBack, keptBefore);
   const factsNow = { ...factsOf(readBack, eventPlaces(db).get(saved.uid)), rsvp: current.rsvp };
   const moved = counted ? counted.people.length > 0 : changedFacts(factsBefore, factsNow);
   // A draft is no one's business but the admins': its new time or place, or a call's link, goes to nobody (A-39).
   if (before && !draft && before.status === "SCHEDULED" && current.status === "SCHEDULED" && !isPast(before) && moved) {
     // Read again after the write, so nobody who withdrew meanwhile gets the call link; never anyone the card didn't count.
     // If that read fails, the people read before are told without the link: whether each still comes isn't known.
-    const fresh = await peopleOn(db, acc, current.uid).catch(() => ({ people: toTell.people, answered: new Set<string>() }));
+    const fresh = await peopleOn(db, acc, current.uid).catch(() => ({ people: toTell.people, answered: new Set<string>(), stands: toTell.stands }));
     const agreedTo = counted && new Set(counted.people.map((p) => p.email.trim().toLowerCase()));
     const people = agreedTo ? fresh.people.filter((p) => agreedTo.has(p.email.trim().toLowerCase())) : fresh.people;
-    const { answered } = fresh;
-    const forWaiting = <T extends { joinDetails: string | null }>(facts: T): T => ({ ...facts, joinDetails: null });
-    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p))), moveTopic(current.uid), eventPage(acc, current.uid));
+    const { answered, stands } = fresh;
+    // A members-only event's page is a 404 to the guests on it.
+    const inside = membersOnlyUids(db).has(current.uid) ? insiderEmails(db) : null;
+    const reads = (p: Recipient) => ({ noPage: !!inside && !inside.has(p.email.trim().toLowerCase()), stands: stands.get(p.email.trim().toLowerCase()) });
+    const forWaiting = <T extends EventFacts>(facts: T): T => ({ ...facts, joinDetails: null });
+    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p, reads(p)) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p, reads(p)))), moveTopic(current.uid), eventPage(acc, current.uid));
   }
   // A guest's link lasts until the event ends, wherever it moved to.
   if (uid) extendGuestLinks(db, uid, Date.parse(readBack.endTime));
@@ -1213,25 +1272,29 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
 }
 
 /**
- * Settles the place a failed save kept before writing to Cal (E-9). Cal is read again: when it holds the new location
- * this save sent, the write landed and only its answer was lost (a PATCH lands whole), so the save goes on as saved,
- * guests told. Otherwise, unless a later save has taken the event on, the place goes back, so a retry is still a change
+ * Settles a save that failed (E-9). Cal is read again: when it holds the new time, place or title this save sent, the
+ * write landed and only its answer was lost (a PATCH lands whole), so the save goes on as saved, guests told.
+ * Otherwise, unless a later save has taken the event on, a place kept before writing to Cal (`placed`) goes back, so a retry is still a change
  * that tells the guests: a place kept before as it was (its call's details were only ever here); for an event saved
  * before E-9, whose link was in Cal's text, Cal's own refusal clears it, and anything else (a write that timed out may
  * still land and replace the text with "Online") keeps the reading it had, so its link is never left nowhere.
  */
-async function placeAfterFailure(
-  db: DB, acc: Account, uid: string, version: number, error: unknown, sent: string | null, before: RawEvent, kept: KeptPlace | undefined,
+async function afterFailure(
+  db: DB, acc: Account, uid: string, version: number, error: unknown, sent: Pick<RawEvent, "title" | "startTime" | "endTime" | "location">,
+  before: RawEvent, kept: KeptPlace | undefined, placed: boolean,
 ): Promise<RawEvent | undefined> {
   const now = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
   if (eventVersion(db, uid) !== version) return undefined;
-  const location = (value: string | null | undefined) => value?.trim() || null;
-  if (now && location(sent) !== location(before.location) && location(now.location) === location(sent)) return now;
+  const facts = (e: Pick<RawEvent, "title" | "startTime" | "endTime" | "location">) => [e.title?.trim(), Date.parse(e.startTime), Date.parse(e.endTime), e.location?.trim() || null];
+  const wanted = facts(sent);
+  const was = facts(before);
+  if (now && wanted.some((v, i) => v !== was[i]) && facts(now).every((v, i) => v === wanted[i])) return now;
+  if (!placed) return undefined;
   if (kept) restorePlace(db, uid, kept);
   else if (error instanceof CalError && error.status >= 400 && error.status < 500) restorePlace(db, uid, undefined);
   else {
-    const was = eventPlace(before);
-    if (was.mode) setPlace(db, uid, { mode: was.mode, joinDetails: was.joinDetails });
+    const had = eventPlace(before);
+    if (had.mode) setPlace(db, uid, { mode: had.mode, joinDetails: had.joinDetails });
     else restorePlace(db, uid, undefined);
   }
   return undefined;
@@ -1240,16 +1303,14 @@ async function placeAfterFailure(
 /**
  * Creates an event in Cal. When the answer never comes (Cal may have made it all the same), an event Cal now holds
  * under this title and start that it did not hold just before the create, with nothing kept about it here, is marked
- * draft or members-only before the error goes on: an event the admin meant to keep closed is never left open to anyone
- * with its link, and no event that was already there changes. Without that first list (Cal down) nothing is marked.
+ * draft, members-only, for whom it is and with its outside RSVP link: an event the admin meant to keep closed is never
+ * left open to anyone with its link, and no event that was already there changes. Exactly one such event is the one just
+ * made, so the save goes on with it, logged as any other, and a second press can't publish it twice; none or several,
+ * or Cal's own refusal, and the error goes on. Without that first list (Cal down) nothing is marked or taken up.
  */
-async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean; place?: KeptPlace }): Promise<RawEvent> {
-  let before: ReadonlySet<string> | null = null;
-  // A call's details live only here, so an event Cal made without answering is found for them too.
-  if (restrict.members || restrict.draft || restrict.place?.joinDetails) {
-    invalidate(acc, true);
-    before = await allEvents(acc).then((events) => new Set(events.map((e) => e.uid)), () => null);
-  }
+async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean; place?: KeptPlace; access?: EventInput["access"]; rsvp?: EventInput["rsvp"] }): Promise<RawEvent> {
+  invalidate(acc, true);
+  const before: ReadonlySet<string> | null = await allEvents(acc).then((events) => new Set(events.map((e) => e.uid)), () => null);
   try {
     return await call<RawEvent>(acc, "community-events", { body });
   } catch (error) {
@@ -1258,16 +1319,28 @@ async function created(db: DB, acc: Account, body: { title: string; startTime: s
       const start = Date.parse(body.startTime);
       const known = settledUids(db);
       const made = await allEvents(acc).catch(() => [] as RawEvent[]);
-      for (const e of made) {
-        if (before.has(e.uid) || known.has(e.uid) || e.title !== body.title || Date.parse(e.startTime) !== start) continue;
+      const mine = made.filter((e) => !before.has(e.uid) && !known.has(e.uid) && e.title === body.title && Date.parse(e.startTime) === start);
+      for (const e of mine) {
         if (restrict.members) setMembersOnly(db, e.uid, true);
         if (restrict.draft) setDraft(db, e.uid, true);
         if (restrict.place) setPlace(db, e.uid, restrict.place);
+        if (restrict.access) setAccess(db, e.uid, restrict.access);
+        if (restrict.rsvp) setOutsideRsvp(db, e.uid, restrict.rsvp);
       }
+      const refused = error instanceof CalError && error.status >= 400 && error.status < 500;
+      if (mine.length === 1 && !refused) return mine[0]!;
     }
     throw error;
   }
 }
+
+/**
+ * An event Cal has cancelled with no cancel of it in the log: the site stopped between Cal's yes and its own part, or it
+ * was cancelled in Cal itself. Cancelling it again does that part. A past one matters only for its paid tickets.
+ */
+const cancelUnfinished = (db: DB, event: RawEvent): boolean => event.status === "CANCELLED"
+  && !db.prepare("select 1 from audit_log where kind = 'event.cancelled' and subject_id = ?").get(event.uid)
+  && (!isPast(event) || ticketsToRefund(db, event.uid).tickets > 0);
 
 /** `refunds`: the tickets paid online that the cancel refunds. */
 export type CancelPreview = { event: AdminCalEvent; emailed: number; past: boolean; refunds: TicketRefunds };
@@ -1284,9 +1357,16 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   const acc = account(businessOf(input));
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   // Who to tell is read first: a cancel that couldn't tell anyone is refused, never sent to nobody (audit A-06).
-  const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody;
-  agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) });
-  await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} });
+  const finishing = cancelUnfinished(db, event);
+  const people = toldOfIt(db, uid, ((event.status === "SCHEDULED" || finishing) && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody).people);
+  agreed?.({ event: { ...toAdminEvent(db, acc.name)(event), ...(finishing ? { cancelUnfinished: true as const } : {}) }, emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) });
+  if (!finishing) await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} }).catch(async (error: unknown) => {
+    // An answer that never came may still be a cancel: Cal says which. A cancel that landed goes on, so its people are
+    // told, its waitlist cleared and its tickets refunded; a second press would find it cancelled and tell nobody.
+    const lost = toCalError(error).status >= 500 && event.status === "SCHEDULED";
+    const now = lost ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined) : undefined;
+    if (now?.status !== "CANCELLED") throw error;
+  });
   invalidate(acc);
   // The waitlist goes with the cancel, and the mails to everyone on it are stored in the same transaction, in place of
   // any move mail not yet sent (a move's details must never follow its cancel). The cancel's own mails carry no topic,
@@ -1295,6 +1375,7 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     db.prepare("delete from event_waitlist where event_uid = ?").run(uid);
     db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
     retireEmails(db, moveTopic(uid));
+    for (const { id } of invitedGuests(db, uid)) retireEmails(db, `guest-invite:${id}`); // an invitation not yet sent
     // Every email automation run this event started stops with it: nobody is reminded of an event that won't happen.
     stopEventRuns(db, uid);
     // Tickets sold online (SYE-79): every paid one is refunded in full, and her cancel mail says so; one paid but not
@@ -1324,7 +1405,7 @@ export async function changePreview({ db, actor }: Ctx, input: unknown): Promise
   const before = toAdminEvent(db, acc.name)(raw);
   const after = checked(checkEvent(laidOver(before, (await knownCategory(input)).event as Record<string, unknown>)));
   if (after.visibility === "members" && acc.name !== account().name) throw new CalError(OWN_CALENDAR_ONLY, 400, "BAD_REQUEST");
-  const emailed = moves(raw, after, eventPlaces(db).get(uid)) && after.visibility !== "draft" ? toldOfChange(db, (await peopleOn(db, acc, uid)).people).length : 0;
+  const emailed = moves(raw, after, eventPlaces(db).get(uid), factsTold(db, uid)) && after.visibility !== "draft" ? toldOfChange(db, (await peopleOn(db, acc, uid)).people).length : 0;
   return { before, after, current: eventVersion(db, uid) === input.version, emailed };
 }
 
@@ -1334,8 +1415,8 @@ export async function cancelPreview({ db, actor }: Ctx, input: unknown): Promise
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const acc = account(businessOf(input));
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-  const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleOn(db, acc, uid) : nobody;
-  return { event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) };
+  const people = toldOfIt(db, uid, ((event.status === "SCHEDULED" || cancelUnfinished(db, event)) && !isPast(event) ? await peopleOn(db, acc, uid) : nobody).people);
+  return { event: { ...toAdminEvent(db, acc.name)(event), ...(cancelUnfinished(db, event) ? { cancelUnfinished: true as const } : {}) }, emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) };
 }
 
 export async function adminRsvps({ db, actor }: Ctx, input: unknown): Promise<OwnerRsvp[]> {
@@ -1352,12 +1433,16 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   const { rsvpUid: _ignored, ...body } = checked(checkRsvp(input.rsvp));
   takenHere(db, uid);
   const acc = account(businessOf(input));
+  if (body.status !== "NOT_GOING" && (await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` })).status === "CANCELLED") {
+    throw new CalError("This event has been cancelled, so nobody can be added to it.", 400, "BAD_REQUEST");
+  }
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body });
   invalidate(acc);
   // No local write says what Cal now holds, so the log row follows Cal's answer: the answer given, never who.
   tx(db, () => {
     logAudit(db, { actor: me.id, kind: "event.rsvp_set", subject: { type: "event", id: uid }, detail: { calendar: acc.name, status: body.status } });
     if (body.status === "GOING") leaveWaitlist(db, uid, body.email);
+    else stopGoing(db, uid, body.email);
     if (body.status === "NOT_GOING") withdrawn(db, uid, body.email);
   });
   await alertOpenSpot(db, acc, uid);
@@ -1411,6 +1496,8 @@ export async function seatTicket(db: DB, eventId: string, who: { name: string; e
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
   const mine = await rsvpOf(uid, who.email);
   if (mine && mine.status !== "GOING" && typed) throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
+  // Cal's owner endpoint takes an answer past the capacity: a last seat someone took back while she paid is refunded here.
+  if (mine?.status !== "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft < 1) throw new CalError("This event is full.", 409, "EVENT_FULL");
   if (mine?.status !== "GOING") {
     await call(acc, "community-events", {
       path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING", ...(mine?.note ? { note: mine.note } : {}) },
@@ -1431,14 +1518,16 @@ export async function seatTicket(db: DB, eventId: string, who: { name: string; e
 
 /**
  * A refunded ticket's seat goes back (an admin's refund, or one made in Stripe's dashboard): her Cal answer turns to
- * Can't go, its name and note kept, and a move mail not yet sent (the call's details) never goes, as for any Can't go.
+ * Can't go, its name and note kept, a move mail not yet sent (the call's details) never goes and a member's event emails
+ * stop, as for any Can't go.
  * No answer, one already Can't go, or a cancelled or ended event leave nothing to give back.
  */
 export async function releaseTicketSeat(db: DB, eventId: string, email: string): Promise<void> {
   const uid = uidOf(eventId);
   const acc = account();
+  const release = () => tx(db, () => { withdrawn(db, uid, email); stopGoing(db, uid, email); });
   const mine = await rsvpOf(uid, email);
-  if (!mine || mine.status === "NOT_GOING") return tx(db, () => withdrawn(db, uid, email));
+  if (!mine || mine.status === "NOT_GOING") return release();
   await call(acc, "community-events", {
     path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: mine.name, email: mine.email, status: "NOT_GOING", ...(mine.note ? { note: mine.note } : {}) },
   }).catch((error: unknown) => {
@@ -1446,7 +1535,7 @@ export async function releaseTicketSeat(db: DB, eventId: string, email: string):
     if (failure.code !== "BAD_REQUEST" && failure.code !== "NOT_FOUND") throw failure;
   });
   invalidate(acc);
-  tx(db, () => withdrawn(db, uid, email));
+  release();
 }
 
 // ---- Bring a guest (task SYE-70, src/features/guest-invites/) ----
@@ -1782,7 +1871,10 @@ function openToVisitors(db: DB, uid: string, answering = false) {
 
 /** A ticketed event takes no answer from anyone until tickets exist (SYE-54), unless it is paid at the door (SYE-69): an admin can still add someone. */
 function notTicketed(db: DB, uid: string) {
-  if (ticketsSoon(eventAccess(db).get(uid))) throw new CalError(TICKETS_SOON, 409, "TICKETS_SOON");
+  const access = eventAccess(db).get(uid);
+  if (!ticketsSoon(access)) return;
+  if (access?.online && paymentsEnabled()) throw new CalError("This event has tickets now. Get yours on the event’s page.", 409, "TICKETS_SOON");
+  throw new CalError(TICKETS_SOON, 409, "TICKETS_SOON");
 }
 
 export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Response> {
@@ -1795,6 +1887,7 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     const result = await sendRsvp(uid, input, ip, businessOf(input));
     // A seat after all: her waiting place is no longer needed.
     if (result.status === "GOING" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
+    if (result.status !== "GOING") stopGoing(db, uidOf(uid), who.email);
     // Can't go: an event mail still waiting for her, with the call's link in it, is never sent.
     if (result.status === "NOT_GOING" && isObject(input) && typeof input.email === "string") withdrawn(db, uidOf(uid), input.email);
     await alertOpenSpot(db, account(businessOf(input)), uidOf(uid));
@@ -1873,9 +1966,13 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     if (!RSVP_STATUSES.includes(status as RsvpStatus)) throw bad("RSVP");
     if (event.status !== "SCHEDULED") throw new CalError("This event was cancelled, so its answers can’t change.", 400, "BAD_REQUEST");
     if (outsideRsvps(db).has(uid)) throw new CalError("RSVPs for this event are taken elsewhere now.", 409, "RSVP_ELSEWHERE");
+    // Ticketed since she answered: the seat she has (or her paid ticket's) stays hers, but no link takes a new free one.
+    const hers = mine?.status === "GOING"
+      || !!db.prepare("select 1 from event_tickets where event_uid = ? and email = ? and status in ('paid', 'seated')").get(uid, link.email);
+    if (status !== "NOT_GOING" && !(status === "GOING" && hers)) notTicketed(db, uid);
     const plusOnes = status === "GOING" ? mine?.plusOnes ?? 0 : 0;
     const seats = (mine?.status === "GOING" ? 1 + (mine.plusOnes ?? 0) : 0);
-    if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats < 1 + plusOnes) {
+    if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats - (seats ? 0 : heldByBuyers(db, uid, link.email)) < 1 + plusOnes) {
       throw new CalError("This event is full.", 409, "EVENT_FULL");
     }
     // Taken before Cal is asked, so two tabs can't both change it; given back when Cal refuses, so she can try again.
@@ -1894,10 +1991,12 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     }
     invalidate(acc);
     if (status === "GOING") leaveWaitlist(db, uid, link.email);
+    else stopGoing(db, uid, link.email);
     if (status === "NOT_GOING") withdrawn(db, uid, link.email);
     await alertOpenSpot(db, acc, uid);
     const { emailed } = await confirmGuest(db, acc, uid, business, { name, email: link.email, status: status as RsvpStatus });
-    return { status, emailed };
+    // Whoever holds the link reads how to join while she is coming, so her calendar entry keeps it after a change too.
+    return { status, emailed, joinDetails: status === "NOT_GOING" ? null : eventPlace(event, eventPlaces(db).get(uid)).joinDetails };
   });
 }
 
@@ -1987,7 +2086,7 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
   const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, 500) : "";
   const unchanged = { uid: booking.uid, seatUid };
   if (input.action === "cancel") {
-    await call(acc, "bookings", { path: `${path}/cancel`, body: { cancellationReason: reason || "Cancelled by the attendee", ...(seatUid ? { seatUid } : {}) } });
+    await slotTaken(acc, call(acc, "bookings", { path: `${path}/cancel`, body: { cancellationReason: reason || "Cancelled by the attendee", ...(seatUid ? { seatUid } : {}) } }));
     invalidate(acc, true);
     return unchanged;
   }

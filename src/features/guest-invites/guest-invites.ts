@@ -36,7 +36,7 @@ export type BringGuestView =
   | { state: "off" }
   | { state: "locked"; locked: string }
   | { state: "open"; title: string }
-  | { state: "invited"; title: string; guest: { name: string; email: string }; acceptedAt: string | null };
+  | { state: "invited"; title: string; guest: { name: string; email: string }; acceptedAt: string | null; cancelled?: true };
 
 /** What the guest's link opens: whom from, the event as a visitor sees it, and the waiver to accept. */
 export type GuestInviteView = {

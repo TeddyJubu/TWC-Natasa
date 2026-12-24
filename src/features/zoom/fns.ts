@@ -36,7 +36,7 @@ export const adminZoomHostsFn = createServerFn().handler(async () => {
 });
 
 /** `was`: the status the admin was looking at, so an answer to a page left behind is refused. */
-export type ZoomDecision = { id: string; was: "requested" | "confirmed" | "declined"; status: "confirmed" | "declined"; date?: string; time?: string };
+export type ZoomDecision = { id: string; was: "requested" | "confirmed" | "declined"; status: "confirmed" | "declined"; date?: string; time?: string; wasDate?: string; wasTime?: string };
 export const decideZoomHostFn = createServerFn({ method: "POST" })
   .validator(pass<ZoomDecision>)
   .handler(async ({ data }) => {

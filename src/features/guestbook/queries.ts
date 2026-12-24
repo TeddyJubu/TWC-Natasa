@@ -42,6 +42,8 @@ export function useDecideGuestbookNote(userId: string) {
   return useMutation({
     mutationFn: (input: { id: number; decision: GuestbookDecision }): Promise<OwnGuestbook> => decideGuestbookNoteFn({ data: input }),
     onSuccess: (own) => { qc.setQueryData(ownGuestbookQuery(userId).queryKey, own); return stale(qc); },
+    // Refused: the note may be gone (its writer deleted it), so the list is read again.
+    onError: () => stale(qc),
   });
 }
 

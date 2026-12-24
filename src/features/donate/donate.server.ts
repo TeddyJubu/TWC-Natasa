@@ -63,7 +63,8 @@ export async function donationCheckout({ db, actor }: Ctx, input: unknown, env: 
     const held = db.prepare("select checkout_url from event_tickets where purpose = 'donation' and subject = ? and status = 'open' and cents = ? and checkout_url is not null and expires_at > ?")
       .get(me.id, cents, now + REUSE_MARGIN_MS) as { checkout_url: string } | undefined;
     if (held) return { url: held.checkout_url, id: "", email: "" };
-    const recent = (db.prepare("select count(*) as n from event_tickets where purpose = 'donation' and subject = ? and created_at > ?").get(me.id, now - CHECKOUT_MS) as { n: number }).n;
+    // A page Stripe didn't open is no page: a bad minute there never locks her out.
+    const recent = (db.prepare("select count(*) as n from event_tickets where purpose = 'donation' and subject = ? and created_at > ? and (checkout_url is not null or status = 'open')").get(me.id, now - CHECKOUT_MS) as { n: number }).n;
     if (recent >= PAGES_PER_WINDOW) throw refused("Too many payment pages are open. Please finish one, or try again in half an hour.", 429, "RATE_LIMITED");
     const who = db.prepare(`select u.email, coalesce(nullif(p.full_name, ''), u.name) as name from "user" u left join profiles p on p.id = u.id where u.id = ?`).get(me.id) as { email: string; name: string };
     const id = randomUUID();

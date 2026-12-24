@@ -1,4 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { Refusal } from "@/app/refusal";
 import type { Visibility } from "@/features/lexicon/prompts";
 import { deleteMarketItemFn, marketTabFn, ownMarketFn, removeMarketItemFn, saveMarketItemFn, setMarketVisibilityFn } from "./fns";
 import type { MarketItemInput, MarketTab, OwnMarket } from "./market";
@@ -26,6 +27,8 @@ function useOwnChange<T>(userId: string, fn: (input: T) => Promise<OwnMarket>) {
       qc.setQueryData(ownMarketQuery(userId).queryKey, own);
       return qc.invalidateQueries({ queryKey: ["market", "tab"] });
     },
+    // A listing removed elsewhere since (404): her list is read again behind the refusal, so it leaves the page.
+    onError: (error) => { if (error instanceof Refusal && error.status === 404) void qc.invalidateQueries({ queryKey: ["market"] }); },
   });
 }
 

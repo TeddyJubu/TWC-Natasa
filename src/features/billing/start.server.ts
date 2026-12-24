@@ -58,9 +58,6 @@ export function usableSetup(db: DB, userId: string): Setup | undefined {
     order by s.saved_at desc, s.id desc limit 1`).get(userId, userId, plan, userId, userId) as Setup | undefined;
 }
 
-/** Whether she has a card her start would charge (the billing page's "card saved"). */
-export const hasUsableCard = (db: DB, userId: string) => !!usableSetup(db, userId);
-
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
 const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(userId);
 
@@ -119,9 +116,9 @@ export function billingDecision(db: DB, userId: string, env: Env = process.env, 
   });
 }
 
-/** The first charge's date: the founding cohorts' trial to 2028, else at once (PAID_FROM only while that is still ahead). */
+/** The first charge's date: the founding cohorts' trial to 2028 while that is still ahead (Stripe refuses a trial that has ended), else at once (PAID_FROM only while that is still ahead). */
 export function firstChargeAt(cohort: Cohort | null, now: number): number | undefined {
-  if (cohort && FOUNDING_COHORTS.includes(cohort)) return FOUNDING_TRIAL_END;
+  if (cohort && FOUNDING_COHORTS.includes(cohort) && now < FOUNDING_TRIAL_END) return FOUNDING_TRIAL_END;
   return now < PAID_FROM ? PAID_FROM : undefined;
 }
 
@@ -158,28 +155,9 @@ function claimStart(db: DB, job: Job, now: number): Claimed | "nothing" {
   });
 }
 
-/**
- * A subscription she pays for sets her tier. A member let in before payments holds the default tier with source `admin`
- * that no admin chose, so it becomes payment's here; one an admin did choose stays, unless she has paid for more. A
- * Business trial month ends with it. Called just before `applySubscription`, which then writes the tier.
- */
-function tierFromPayment(db: DB, userId: string, plan: PlanKey) {
-  const rank = { guest: 0, member: 1, business: 2, nonprofit: 2 } as const;
-  const p = db.prepare("select tier, tier_source from profiles where id = ?").get(userId) as { tier: keyof typeof rank; tier_source: string } | undefined;
-  if (!p || p.tier_source === "payment") return;
-  const chosen = db.prepare(`select 1 from audit_log where subject_type = 'member' and subject_id = ? and (kind = 'member.tier-source'
-    or (kind = 'member.tier' and json_extract(detail, '$.from_tier') is not json_extract(detail, '$.tier')))`).get(userId);
-  const [paid, held] = [rank[PLANS[plan].tier], rank[p.tier]];
-  if (paid < held || (chosen && paid === held)) return;
-  db.prepare("update profiles set tier_source = 'payment', business_trial_until = null, business_trial_return = null where id = ?").run(userId);
-  logAudit(db, { actor: null, kind: "billing.tier_source", subject: { type: "member", id: userId }, detail: { from: "admin", to: "payment" } });
-}
-
 /** Records Stripe's answer on the claimed row and any minimum term, in one transaction. */
 function recordStart(db: DB, claimed: Claimed, sub: StripeSubscription, now: number) {
   tx(db, () => {
-    const bought = db.prepare("select plan from subscriptions where id = ?").get(claimed.row) as { plan: PlanKey };
-    if ((LIVE as readonly string[]).includes(sub.status) && sub.status !== "incomplete") tierFromPayment(db, claimed.userId, bought.plan);
     applySubscription(db, sub, now);
     const startAt = (sub.trial_end ?? sub.current_period_start) * 1000;
     const { plan } = db.prepare("select plan from subscriptions where id = ?").get(claimed.row) as { plan: PlanKey };

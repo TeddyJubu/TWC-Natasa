@@ -31,7 +31,7 @@ export function HighlightsPanel() {
   const clear = useClearHighlight();
   async function takeBack() {
     if (!pick || !(await askConfirm(`Take back ${pick.name}’s pick for ${on(chosen)}?`, "Take back", true))) return;
-    clear.mutate({ week: chosen });
+    clear.mutate({ week: chosen, member: pick.memberId });
   }
   return (
     <Card id="highlights" title="Monday Highlights" subtitle="Pick who is highlighted each Monday. That week her card in the members’ directory says “Featured this week”. Nothing is sent.">

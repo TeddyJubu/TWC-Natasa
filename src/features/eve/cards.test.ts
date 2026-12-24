@@ -367,7 +367,9 @@ describe("neighborhoods", () => {
     expect((await cardFor("create_neighborhood", { slug: "red-hook", name: "Red Hook", color: "#aa3311", sort_order: 9 })).rows).toEqual([
       { label: "Name", after: "Red Hook" }, { label: "Web address", after: "/neighborhoods/red-hook" }, { label: "Colour", after: "#aa3311" }, { label: "Order", after: "9" },
     ]);
-    const hood = db.prepare("select slug, name, color, sort_order from neighborhoods where sort_order > 0 order by sort_order limit 1").get() as { slug: string; name: string; color: string; sort_order: number };
+    // One the constellation map doesn't know: those keep their names.
+    const hood = { slug: "testville", name: "Testville", color: "#aa3311", sort_order: 9 };
+    db.prepare("insert into neighborhoods (slug, name, color, sort_order) values (?, ?, ?, ?)").run(hood.slug, hood.name, hood.color, hood.sort_order);
     db.prepare("update profiles set neighborhood = ? where id = ?").run(hood.name, ROSA);
     db.prepare("update neighborhoods set active = 0 where slug = ?").run(hood.slug);
     // A rename that left out the colour, the order and "active": each stays as stored.
@@ -446,6 +448,10 @@ describe("events and appointments", () => {
     event = { ...event, status: "CANCELLED" };
     // Its page has no Cancel button then.
     await expect(propose(ctx(), "cancel_event", { uid: "e1" })).rejects.toThrow("This event is already cancelled.");
+    await expect(propose(ctx(), "add_event_rsvp", { uid: "e1", rsvp: { name: "Ana", email: "ana@x.test", status: "GOING" } })).rejects.toThrow("nobody can be added");
+    // One whose people were never told can be finished, as its page's Finish cancelling does.
+    event = { ...event, startTime: future(2), endTime: future(2.1) };
+    expect((await cardFor("cancel_event", { uid: "e1" })).rows).toContainEqual({ label: "Status", before: "Cancelled, its people not told", after: "Cancelled" });
     await expect(propose(ctx(), "cancel_event", { uid: "nope" })).rejects.toMatchObject({ status: 404 });
   });
 
@@ -788,7 +794,7 @@ describe("events and appointments", () => {
     ]);
     // Keeping the key but dropping a value names the choice.
     const values = await cardFor("update_form", { id, expected_version: 1, questions: [{ key: "day", type: "radio", label: "Which day?", choices: [{ value: "mon", label: "Monday" }] }] });
-    expect(values.notes).toContain("No choice keeps “Friday” [fri] of “Which day?”: answers that picked it show the stored value, not a label.");
+    expect(values.notes).toContain("No choice keeps “Friday” [fri] of “Which day?”: answers that picked it still show its label.");
   });
 
   it("get_form gives update_form the form's version and questions without its answers", async () => {

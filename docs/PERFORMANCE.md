@@ -117,6 +117,8 @@ Without the memory budget, the old build's peak RSS reached 434 MB under the sam
    and without the rule match to within 2 px on 11 pages at 1366 and 390 wide. The rule is not used on blocks that can
    start in the first screen. The `/membership` price arches were first laid out at the 640 px stand-in and then at
    their real height, which gave CLS 0.09 on a phone, so they were taken out of the rule.
+   Since 2026-12-24 it holds for the first paint only: when the browser is idle the root marks `<html data-drawn>` and
+   the rule lets go, because the 640 px stand-ins sent Back and links to a section to the wrong place.
 
 ## Findings left as they are
 

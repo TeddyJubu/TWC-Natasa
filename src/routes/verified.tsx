@@ -72,16 +72,19 @@ function Confirmed() {
 function Resend() {
   const [busy, setBusy] = React.useState(false);
   const [sent, setSent] = React.useState(false);
+  const [confirmed, setConfirmed] = React.useState(false);
   const [failed, setFailed] = React.useState<string | null>(null);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const email = String(new FormData(e.currentTarget).get("email") ?? "");
-    setBusy(true); setSent(false); setFailed(null);
+    setBusy(true); setSent(false); setConfirmed(false); setFailed(null);
     const { error } = await authCall((auth) => auth.sendVerificationEmail({ email, callbackURL: "/verified" }));
     setBusy(false);
     // Rate limits are per address, so reporting one would confirm the account exists.
     if (!error || error.status === 429) setSent(true);
+    // Answered only to someone signed in, about her own address, so it tells a stranger nothing.
+    else if (error.code === "EMAIL_ALREADY_VERIFIED") setConfirmed(true);
     else setFailed(unreachable(error) ? UNREACHABLE_TEXT : "We couldn’t send a link right now. Please try again in a minute.");
   }
 
@@ -95,6 +98,7 @@ function Resend() {
         </Field>
         {failed && <FormAlert id="resend-error">{failed}</FormAlert>}
         {sent && <Notice tone="ok" className="text-[15px]">{RESENT}</Notice>}
+        {confirmed && <Notice tone="ok" className="text-[15px]"><p>Your email is already confirmed. <TextLink to="/account">Open my account</TextLink></p></Notice>}
         <Button type="submit" busy={busy} busyLabel="Sending…" className="mt-1 w-full">
           Send a new link <Icon name="arrow" className="twc-arrow" />
         </Button>

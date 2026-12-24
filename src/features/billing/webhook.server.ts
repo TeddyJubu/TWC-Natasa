@@ -84,15 +84,19 @@ function paymentNeeded(db: DB, event: string, type: string, subscription: string
   const stripePage = typeof invoice.hosted_invoice_url === "string" && HOSTED_INVOICE.test(invoice.hosted_invoice_url) ? invoice.hosted_invoice_url : null;
   const first = her.status === "incomplete" || her.status === "starting";
   const confirm = type === "invoice.payment_action_required";
+  // The difference for a move to Business: her membership is paid and goes on, and Stripe doesn't try this one again.
+  const upgrade = !first && invoice.billing_reason === "subscription_update";
   notify(db, {
     kind: "payment.failed",
     to: her.email,
     topic,
     ...(stripePage ? {} : { button: "Update your card" }),
-    subject: first ? "Finish your first membership payment" : "Your membership payment didn’t go through",
+    subject: first ? "Finish your first membership payment" : upgrade ? "Your move to Business didn’t go through" : "Your membership payment didn’t go through",
     text: [
       first
         ? (confirm ? "Your membership is approved, and your bank asked you to confirm your first payment." : "Your membership is approved, but your card couldn’t be charged for your first payment.")
+        : upgrade ? (confirm ? "Your bank asked you to confirm the payment for your move to Business. Your membership goes on as it is until then."
+          : "We couldn’t take the payment for your move to Business. Your membership goes on as it is.")
         : (confirm ? "Your bank asked you to confirm your membership payment. You keep your membership meanwhile."
           : "We couldn’t take your membership payment. Stripe will try again over the next days; you keep your membership meanwhile."),
       "", ...(stripePage ? ["Confirm or pay it, or update your card, on Stripe's secure page:", stripePage]

@@ -71,6 +71,15 @@ describe("/account/billing", () => {
     expect(screen.queryByRole("button", { name: "Card and invoices" })).toBeNull();
   });
 
+  const none = { status: "none", price: null, nextChargeAt: null, cancelFrom: null, upgrade: null, portal: false } as const;
+  it.each([
+    ["terms", "Confirm your new price"], ["failed", "Save your card again"], ["ended", "Start again"],
+  ] as const)("says why nothing is being paid (%s), with the link that mends it", (why, label) => {
+    renderWithQueries(<Page />, seed(view({ ...none, why, cardSaved: why !== "ended", payLink: "/join/pay?t=abc" })));
+    expect(screen.getByRole("link", { name: label }).getAttribute("href")).toBe("/join/pay?t=abc");
+    expect(screen.queryByText(/first payment is taken when you’re approved/)).toBeNull();
+  });
+
   it("lets a member with no plan choose one, and leaves for step 5's page", async () => {
     fake.results = [{ url: "/join/pay?t=abc" }];
     renderWithQueries(<Page />, seed(view({ status: "none", price: null, nextChargeAt: null, cancelFrom: null, upgrade: null, portal: false,
@@ -159,7 +168,7 @@ describe("/account/billing", () => {
   it("moves to Business after asking, and shows a failure beside the page", async () => {
     const sentence = "We couldn’t reach our payment provider just now. Please try again in a few minutes.";
     fake.results = [Object.assign(new Error(sentence), { status: 503, code: "PAYMENT_UNAVAILABLE" })];
-    renderWithQueries(<Page />, seed());
+    renderWithQueries(<Page />, seed(view({ status: "active" })));
     fireEvent.click(screen.getByRole("button", { name: "Move to Business, $145 a year" }));
     await waitFor(() => expect(ask.confirm.mock.calls.at(-1)?.slice(0, 2)).toEqual([
       "Move to Business at $145 a year? The difference for the rest of this period is charged now.",
@@ -167,6 +176,28 @@ describe("/account/billing", () => {
     ]));
     expect((await screen.findByRole("alert")).textContent).toBe(sentence);
     expect(fake.calls).toEqual([["upgradeToBusinessFn"]]);
+  });
+
+  it("promises no charge now for Business while she is in her trial", async () => {
+    ask.confirm.mockReturnValueOnce(false);
+    renderWithQueries(<Page />, seed());
+    fireEvent.click(screen.getByRole("button", { name: "Move to Business, $145 a year" }));
+    await waitFor(() => expect(ask.confirm.mock.calls.at(-1)?.[0]).toBe(
+      "Move to Business at $145 a year? Nothing is charged now. Your first payment, at the Business price, is on January 1, 2027.",
+    ));
+  });
+
+  it("says a failed payment is still due when she ends her membership, and afterwards", async () => {
+    ask.confirm.mockReturnValueOnce(false);
+    const { unmount } = renderWithQueries(<Page />, seed(view({ status: "past_due" })));
+    expect(screen.getByText("If you cancel, your membership ends on January 1, 2027, the end of this billing period; your last payment is still due.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel membership" }));
+    await waitFor(() => expect(ask.confirm.mock.calls.at(-1)?.[0]).toBe(
+      "End your membership on January 1, 2027? You keep everything until then. Your last payment is still due, and Stripe will try it again; nothing is charged after that.",
+    ));
+    unmount();
+    renderWithQueries(<Page />, seed(view({ status: "past_due", endsAt: JAN1, cancelFrom: null, nextChargeAt: null, upgrade: null })));
+    expect(screen.getByText("Your membership ends on January 1, 2027. Your last payment didn’t go through and is still due; Stripe will try it again.")).toBeTruthy();
   });
 
   it("shows a load error with the server's sentence and Try again, which reloads the page", async () => {

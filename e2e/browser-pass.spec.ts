@@ -315,3 +315,37 @@ test("the watch itself catches an inline script the policy blocks and an uncaugh
   await expect.poll(() => problems.join("\n")).toMatch(/csp: script-src[\s\S]*uncaught: browser-pass self-check|uncaught: browser-pass self-check[\s\S]*csp: script-src/);
   expect(await page.evaluate(() => (window as unknown as { __ran?: boolean }).__ran)).toBeUndefined();
 });
+
+// The lower sections stand at a made-up height until the page is idle (twc-sections.css): a link to one, and Back, must
+// still land where they should.
+test("on a phone /#letter opens on the sign-up card, and Back returns to the link that was tapped", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "/#letter");
+  await expect.poll(() => page.locator("#letter").evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBeGreaterThanOrEqual(0);
+  await expect.poll(() => page.locator("#letter").evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBeLessThan(200);
+
+  // She scrolls away from it: a reload, and Back to it from another page, keep her place.
+  await expect(page.locator("html[data-drawn]")).toHaveCount(1);
+  await page.mouse.wheel(0, 1);
+  await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
+  const off = () => page.evaluate(() => Math.abs(window.scrollY - 900));
+  await page.reload();
+  await expect(page.locator("html[data-drawn]")).toHaveCount(1);
+  await expect.poll(off).toBeLessThan(5);
+  await open(page, "/about");
+  await page.goBack();
+  await expect(page).toHaveURL(/#letter$/);
+  await expect.poll(off).toBeLessThan(5);
+
+  await open(page, "/about");
+  await expect(page.locator("html[data-drawn]")).toHaveCount(1);
+  const link = page.locator(".twc-footer").getByRole("link", { name: "Fellowship" });
+  await link.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  const before = await link.evaluate((el) => el.getBoundingClientRect().top);
+  await link.click();
+  await expect(page).toHaveURL(/\/fellowship$/);
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/about$/);
+  await expect.poll(async () => Math.abs((await link.evaluate((el) => el.getBoundingClientRect().top)) - before)).toBeLessThan(5);
+});

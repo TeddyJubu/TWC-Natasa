@@ -221,6 +221,14 @@ describe("the Checkout and its page", () => {
     expect(last()).toMatchObject({ status: "expired" });
     expect(audit()).toEqual([]);
   });
+
+  it("counts no page that never opened against her tries", async () => {
+    for (let i = 0; i < PAGES_PER_WINDOW + 1; i++) {
+      fake.failNext(500, "api_error");
+      await expect(give(20 + i)).rejects.toMatchObject({ status: 503 });
+    }
+    expect((await give(50)).url).toBeTruthy();
+  });
 });
 
 describe("the signed webhook records the gift once", () => {

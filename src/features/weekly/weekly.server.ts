@@ -8,21 +8,21 @@ import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, requireAdmin, requireMember, type SignedIn } from "@/server/guard";
 import { may, readsDirectory } from "@/server/entitlements";
 import { constellationOf, reachOf } from "@/server/reach";
-import { lockedWording } from "@/features/membership/plans";
+import { lockedWording, tierHas } from "@/features/membership/plans";
 import { bad, isObject, oneOf } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
 import { logAudit } from "@/server/audit-log";
 import { retireHerWeeklyEmail, retireWeeklyEmail } from "./weekly-email.server";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
-import { TABS, type Visibility } from "@/features/lexicon/prompts";
+import { TABS, type Tier, type Visibility } from "@/features/lexicon/prompts";
 import {
   FEED_ANSWERS, PROFILE_ANSWERS, WEEKLY_LIMITS, WEEKLY_TABS, addWeeks, isMonday, mondayOf,
   type AdminWeeks, type ProfileWeeklyAnswer, type WeeklyAnswerView, type WeeklyQuestion, type WeeklyTab,
 } from "./weekly";
 
 type QuestionRow = { week: string; question: string; tab: WeeklyTab; choices: string; updated_at: string };
-type OwnerRow = { id: string; full_name: string; neighborhood: string | null; avatar_path: string | null; catalogue_number: number };
+type OwnerRow = { id: string; full_name: string; neighborhood: string | null; avatar_path: string | null; catalogue_number: number; tier: Tier };
 
 const LISTED = "p.status = 'approved' and p.directory_visible = 1 and p.catalogue_number is not null";
 /** How many weeks back the admin's list reaches. */
@@ -75,14 +75,15 @@ function line(v: unknown, what: string, max: number): string {
  */
 function answersSeen(db: DB, me: SignedIn, admin: boolean, q: QuestionRow, own = false): WeeklyAnswerView[] {
   const rows = db.prepare(
-    `select w.user_id as id, w.answer, w.answered_at, p.full_name, p.neighborhood, p.avatar_path, p.catalogue_number
+    `select w.user_id as id, w.answer, w.answered_at, p.full_name, p.neighborhood, p.avatar_path, p.catalogue_number, p.tier
      from weekly_answers w join profiles p on p.id = w.user_id
      where w.week = ? and (w.user_id <> ? or ?) and ${LISTED} order by w.answered_at desc, w.user_id`,
   ).all(q.week, me.id, own ? 1 : 0) as (OwnerRow & { answer: string; answered_at: string })[];
   const reader = readerOf(db, me, admin);
   const seen = tabVisibility(db, rows.map((r) => r.id), q.tab);
   return rows
-    .filter((r) => seen.get(r.id) !== "hidden" && canSee(reader, { id: r.id, con: constellationOf(db, r.id) }, seen.get(r.id)!))
+    // A Guest's page is its cover to everyone but herself, so an answer from when she was a member isn't shown either.
+    .filter((r) => (own || r.id === me.id || tierHas(r.tier, "fullProfile")) && seen.get(r.id) !== "hidden" && canSee(reader, { id: r.id, con: constellationOf(db, r.id) }, seen.get(r.id)!))
     .map((r) => ({
       slug: memberSlug({ name: r.full_name, catalogueNumber: r.catalogue_number })!,
       name: r.full_name || "A member",
@@ -152,9 +153,9 @@ export function profileWeekly({ db, actor }: Ctx, slug: string): ProfileWeeklyAn
   if (!admin && !db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(actor.id)) return [];
   const n = catalogueFromSlug(slug);
   if (n === null) return [];
-  const owner = db.prepare(`select id from profiles p where p.catalogue_number = ? and p.status = 'approved' and (p.directory_visible = 1 or p.id = ?)`)
-    .get(n, actor.id) as { id: string } | undefined;
-  if (!owner || (owner.id !== actor.id && !readsDirectory(db, actor))) return [];
+  const owner = db.prepare(`select id, tier from profiles p where p.catalogue_number = ? and p.status = 'approved' and (p.directory_visible = 1 or p.id = ?)`)
+    .get(n, actor.id) as { id: string; tier: Tier } | undefined;
+  if (!owner || (owner.id !== actor.id && (!readsDirectory(db, actor) || !tierHas(owner.tier, "fullProfile")))) return [];
   const rows = db.prepare(
     `select q.week, q.question, q.tab, w.answer from weekly_answers w join weekly_questions q on q.week = w.week
      where w.user_id = ? and q.week <= ? order by q.week desc`,
@@ -175,14 +176,14 @@ export function adminWeeks({ db, actor }: Ctx): AdminWeeks {
   requireAdmin(db, actor);
   const current = mondayOf();
   const rows = db.prepare(
-    `select q.week, q.question, q.tab, q.choices, (select count(*) from weekly_answers w where w.week = q.week) as answers
+    `select q.week, q.question, q.tab, q.choices, q.updated_at as saved, (select count(*) from weekly_answers w where w.week = q.week) as answers
      from weekly_questions q where q.week >= ? order by q.week desc`,
-  ).all(addWeeks(current, -PAST_WEEKS)) as (QuestionRow & { answers: number })[];
+  ).all(addWeeks(current, -PAST_WEEKS)) as (QuestionRow & { answers: number; saved: string })[];
   return {
     current,
     weeks: rows.map((r) => ({
       week: r.week, question: r.question, tab: r.tab, choices: choicesOf(r.choices), answers: r.answers,
-      current: r.week === current, editable: r.week >= current && r.answers === 0,
+      current: r.week === current, editable: r.week >= current && r.answers === 0, saved: r.saved,
     })),
   };
 }
@@ -207,7 +208,7 @@ export function adminWeeklyAnswers({ db, actor }: Ctx, input: unknown): { week: 
 export function setWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminWeeks {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("question");
-  for (const key of Object.keys(input)) if (!["week", "question", "tab", "choices"].includes(key)) throw bad(key);
+  for (const key of Object.keys(input)) if (!["week", "question", "tab", "choices", "was"].includes(key)) throw bad(key);
   const week = typeof input.week === "string" && isMonday(input.week) ? input.week : null;
   if (!week) throw new AccessError("Pick a Monday for the question’s week.", 400);
   if (week < mondayOf()) throw new AccessError("That week has passed. Pick this week or a later one.", 400);
@@ -219,11 +220,18 @@ export function setWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminWeek
   if (choices.length > WEEKLY_LIMITS.choices) throw new AccessError(`Up to ${WEEKLY_LIMITS.choices} choices.`, 400);
   if (choices.length === 1) throw new AccessError("Give at least two choices, or none for a short written answer.", 400);
   if (new Set(choices.map((x) => x.toLowerCase())).size !== choices.length) throw new AccessError("Each choice must be different.", 400);
+  if (input.was !== undefined && input.was !== null && typeof input.was !== "string") throw bad("was");
   tx(db, () => {
     const existing = questionOf(db, week);
+    const saved = (db.prepare("select updated_at as at from weekly_questions where week = ?").get(week) as { at: string } | undefined)?.at ?? null;
+    if (input.was !== undefined && input.was !== saved) {
+      throw new AccessError(existing ? `This week’s question has changed since you opened it. It is now “${existing.question}”, so yours wasn’t saved. Press Edit on it below to change it.` : "This week’s question has been removed since you opened it, so yours wasn’t saved. Press Clear to write a new one.", 409, "STALE");
+    }
     if (existing && answerCount(db, week) > 0) {
       throw new AccessError("Members have answered this week’s question already, so it can’t change.", 409, "ANSWERED");
     }
+    // Saved again as it stands: nothing changed, so nothing is logged and the waiting Monday email stays.
+    if (existing && existing.question === question && existing.tab === tab && existing.choices === JSON.stringify(choices)) return;
     db.prepare(
       `insert into weekly_questions (week, question, tab, choices, set_by) values (?, ?, ?, ?, ?)
        on conflict (week) do update set question = excluded.question, tab = excluded.tab, choices = excluded.choices,

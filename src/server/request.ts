@@ -16,9 +16,9 @@ export function clientIp(headers: Headers): string {
 /**
  * A limit's counts: `allow(client, resource?)` counts one request (or `count`, atomically, when no resource is named);
  * `size` is how many keys it is holding; `opensIn(client)` is how many milliseconds until that client's own limit takes
- * another, 0 when it would now.
+ * another, 0 when it would now; `giveBack(client, resource?)` uncounts the last one, for a request that came to nothing.
  */
-export type Limiter = ((client: string, resource?: string, now?: number, count?: number) => boolean) & { readonly size: number; readonly opensIn: (client: string, now?: number) => number };
+export type Limiter = ((client: string, resource?: string, now?: number, count?: number) => boolean) & { readonly size: number; readonly opensIn: (client: string, now?: number) => number; readonly giveBack: (client: string, resource?: string) => void };
 
 export type LimitOptions = {
   /** Requests one client may make to any one resource in the window (`allow(client, resource)`); `limit` if unset. */
@@ -86,7 +86,15 @@ export function rateLimit(limit: number, windowMs: number, options: LimitOptions
     const kept = (recent.get(client.slice(0, MAX_KEY)) ?? []).filter((t) => now - t < windowMs);
     return kept.length < limit ? 0 : kept[kept.length - limit]! + windowMs - now;
   };
-  return Object.defineProperties(allow, { size: { get: () => recent.size }, opensIn: { value: opensIn } }) as Limiter;
+  const giveBack = (client: string, resource?: string) => {
+    const who = client.slice(0, MAX_KEY);
+    for (const key of resource === undefined ? [who] : [who, `${who}\n${resource.slice(0, MAX_KEY)}`]) {
+      const times = recent.get(key);
+      if (times && times.length > 1) recent.set(key, times.slice(0, -1));
+      else recent.delete(key);
+    }
+  };
+  return Object.defineProperties(allow, { size: { get: () => recent.size }, opensIn: { value: opensIn }, giveBack: { value: giveBack } }) as Limiter;
 }
 
 /** Refuses a body over `max` bytes, or of unknown size, from its Content-Length alone (nothing is read). */

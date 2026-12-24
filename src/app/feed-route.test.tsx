@@ -227,6 +227,28 @@ describe("/feed", () => {
     expect((fake.calls.find(([path]) => path === "/api/feed")![1] as FormData).get("kind")).toBe("update");
   });
 
+  it("keeps what she writes while a post or a reply is on its way", async () => {
+    renderWithQueries(<Page />, seed());
+    const ask = post(/^Ask from Rosa/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Comment, 1" }));
+    let done = (_: unknown) => {};
+    const later = () => new Promise((r) => { done = r; });
+    for (const [box, send, sent, answer] of [
+      [screen.getByRole("textbox", { name: "Post to Western Queens" }), screen.getByRole("button", { name: "Post" }), "/api/feed", { id: "p3" }],
+      [within(ask).getByRole("textbox", { name: "Reply to Rosa" }), within(ask).getByRole("button", { name: "Send reply" }), "replyFn", []],
+    ] as [HTMLTextAreaElement, HTMLElement, string, unknown][]) {
+      fireEvent.change(box, { target: { value: "First" } });
+      fake.results = [later(), page];
+      fireEvent.click(send);
+      await waitFor(() => expect(fake.calls.some(([path]) => path === sent)).toBe(true));
+      fireEvent.change(box, { target: { value: "Second" } });
+      expect(send.getAttribute("aria-disabled")).toBe("true");
+      done(answer);
+      await waitFor(() => expect(send.getAttribute("aria-disabled")).toBeNull());
+      expect(box.value).toBe("Second");
+    }
+  });
+
   it("posts her words as the kind she picked", async () => {
     renderWithQueries(<Page />, seed());
     const send = screen.getByRole("button", { name: "Post" });

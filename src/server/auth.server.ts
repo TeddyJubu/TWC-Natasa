@@ -26,6 +26,11 @@ const env = (name: string) => process.env[name] || undefined;
 // fragment, which no request, log or Referer carries.
 const confirmPage = (token: string) => `${appUrl()}/confirm-email#token=${encodeURIComponent(token)}`;
 
+/** Every other password-reset link sent to her, unusable at once: Better Auth deletes only the one pressed. */
+const forgetResetLinks = (db: DB, userId: string) => {
+  db.prepare("delete from verification where identifier like 'reset-password:%' and value = ?").run(userId);
+};
+
 /** Better Auth's own context, for the hooks that need its adapter or password check after it is built. */
 type Late = { internalAdapter: { updateUser(id: string, data: { emailVerified: boolean }): Promise<unknown> }; password: { verify(input: { hash: string; password: string }): Promise<boolean> } };
 
@@ -115,6 +120,7 @@ export function createAuth(db: DB) {
       // Such a reset also signs her in (the after-hook), so "I don't know it" needs no third email.
       onPasswordReset: async ({ user }, request) => {
         clearFailures(db, "sign-in", user.email);
+        forgetResetLinks(db, user.id);
         if (user.emailVerified) return;
         await (await context()).internalAdapter.updateUser(user.id, { emailVerified: true });
         if (request) confirmedByReset.set(request, user.id);
@@ -213,6 +219,11 @@ export function createAuth(db: DB) {
       after: createAuthMiddleware(async (ctx) => {
         const returned = ctx.context.returned;
         if (ctx.path === "/sign-in/email" && !(returned instanceof APIError && returned.statusCode === 401)) release(db, "sign-in", signInEmail(ctx.body));
+        // A changed password ends any reset link still out, as a reset does: an old mail can't undo it.
+        if (ctx.path === "/change-password" && !(returned instanceof APIError)) {
+          const session = await getSessionFromCtx(ctx);
+          if (session) forgetResetLinks(db, session.user.id);
+        }
         const confirmedId = ctx.path === "/reset-password" && ctx.request ? confirmedByReset.get(ctx.request) : undefined;
         if (confirmedId && !(returned instanceof APIError)) {
           const session = await ctx.context.internalAdapter.createSession(confirmedId);

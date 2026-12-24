@@ -116,6 +116,7 @@ describe("approval starts her subscription", () => {
     expect(stripeSubs()[0]).toMatchObject({ trial_end: FOUNDING_TRIAL_END / 1000 });
     expect(firstChargeAt(null, PAID_FROM + 1)).toBeUndefined();
     expect(firstChargeAt("nb50", PAID_FROM + 1)).toBe(FOUNDING_TRIAL_END);
+    expect(firstChargeAt("nb50", FOUNDING_TRIAL_END)).toBeUndefined(); // the free year is over: Stripe refuses a trial that ended
   });
 
   it("applies no coupon to someone registered in 2026: she pays the list price", async () => {
@@ -444,6 +445,26 @@ describe("failures", () => {
     const mail = one<{ recipient: string; subject: string; body: string }>("select recipient, subject, body from outbox where topic like 'payment:%'");
     expect(mail).toMatchObject({ recipient: "rosa@x.test", subject: "Finish your first membership payment" });
     expect(mail.body).toContain("https://invoice.stripe.com/i/");
+  });
+
+  it("a first charge paid later sets her tier, though the start found it unpaid", async () => {
+    vi.setSystemTime(PAID_FROM + 86_400_000);
+    await saveCard("year", true);
+    approve();
+    // Let in before plans existed: Member, with a source no admin chose.
+    run("update profiles set tier = 'guest', tier_source = 'admin' where id = ?", ROSA);
+    await settle();
+    expect(one("select status from subscriptions")).toEqual({ status: "incomplete" });
+    expect(tier()).toEqual({ tier: "guest", tier_source: "admin" });
+    const sub = stripeSubs()[0].id as string;
+    fake.setStatus(sub, "active");
+    await settle();
+    expect(tier()).toEqual({ tier: "member", tier_source: "payment" });
+    // A tier an admin gives her afterwards is not taken back by the next read.
+    run("update profiles set tier = 'guest', tier_source = 'admin' where id = ?", ROSA);
+    fake.setStatus(sub, "active");
+    await settle();
+    expect(tier()).toEqual({ tier: "guest", tier_source: "admin" });
   });
 
   it("tells the admins once, without her address, when her first payment expires", async () => {

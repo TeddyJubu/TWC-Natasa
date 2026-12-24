@@ -150,7 +150,7 @@ function Answer({ item, decide }: { item: WaitingItem; decide: WaitingDecisions 
     case "applications": return <ApplicationDecisions app={item.row} decisions={decide.applications} />;
     case "inbox": return <Button size="compact" aria-label={`Archive the message from ${item.name}`} busy={decide.archive.pending} onClick={() => decide.archive.send(item, item.row.id)}>Archive</Button>;
     case "reviews": return <Button size="compact" aria-label={`Mark the review from ${item.name} as handled`} busy={decide.handled.pending} onClick={() => decide.handled.send(item, item.row.id)}>Mark handled</Button>;
-    case "bookings": return <BookingDecisions booking={item.row} name={item.name} pending={decide.booking.pending} onDecide={(status) => decide.booking.send(item, item.row.id, status)} />;
+    case "bookings": return <BookingDecisions booking={item.row} name={item.name} pending={decide.booking.pending} onDecide={(status) => decide.booking.send(item, { id: item.row.id, was: item.row.status, date: item.row.preferred_date, time: item.row.preferred_time }, status)} />;
     case "zoom": return <ZoomAnswer z={item.row} decide={decide.zoomFor(item, item.row.month)} />;
   }
 }

@@ -190,6 +190,18 @@ describe("the worker", () => {
     expect([row(db, held)!.status, row(db, sub)!.status]).toEqual(["pending", "sent"]);
   });
 
+  it("drops no money or system alert to the admins, gives the others a larger cap, and leaves an admin's own mail alone", async () => {
+    const db = openDb(":memory:");
+    const caps = { ...CAPS, perRecipientDay: 1 };
+    const alert = (kind: string) => enqueueEmail(db, { ...mail("inbox@x.test"), look: { kind } as Email["look"] }, T0);
+    const applications = [1, 2, 3, 4, 5, 6].map(() => alert("admin.application"));
+    const money = [alert("admin.money"), alert("admin.system")];
+    const own = enqueueEmail(db, { ...mail("inbox@x.test", "Moved"), topic: "event:e1" }, T0);
+    await run(db, provider().send, T0, caps);
+    expect(applications.map((id) => row(db, id)!.status)).toEqual(["sent", "sent", "sent", "sent", "sent", "capped"]);
+    expect([...money, own].map((id) => row(db, id)!.status)).toEqual(["sent", "sent", "sent"]);
+  });
+
   it("a stranger's form confirmations to an address never use up her day's cap for other mail, and are capped themselves", async () => {
     const db = openDb(":memory:");
     const caps = { ...CAPS, perRecipientDay: 2 };

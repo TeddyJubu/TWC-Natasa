@@ -815,6 +815,9 @@ describe("membership form switches", () => {
     setMembershipFormOpen(as(A), { kind: "application", open: false, message: "Closed by admin." });
     expect(publicFormState(anon(), { kind: "application" }).closed).toBe("Closed by admin.");
     expect(() => submitApplication(anon(), sampleApplication("closed@x.test"))).toThrow(/Closed by admin/);
+    // The words alone leave the switch as it is stored.
+    setMembershipFormOpen(as(A), { kind: "application", message: "Back in May." });
+    expect(publicFormState(anon(), { kind: "application" }).closed).toBe("Back in May.");
     setMembershipFormOpen(as(A), { kind: "application", open: true });
   });
 });

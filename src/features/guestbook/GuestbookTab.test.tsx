@@ -14,10 +14,11 @@ vi.mock("./fns", () => ({
     view = { ...view!, canWrite: false, mine: { id: 9, body: (data as { body: string }).body, shown: false } };
     return view;
   },
-  deleteOwnGuestbookNoteFn: async ({ data }: { data: unknown }) => { calls.push({ fn: "delete", data }); return { ok: true }; },
-  adminRemoveGuestbookNoteFn: async ({ data }: { data: unknown }) => { calls.push({ fn: "remove", data }); return { ok: true }; },
+  deleteOwnGuestbookNoteFn: async ({ data }: { data: unknown }) => { calls.push({ fn: "delete", data }); const { mine: _mine, ...rest } = view!; view = rest; return { ok: true }; },
+  adminRemoveGuestbookNoteFn: async ({ data }: { data: unknown }) => { calls.push({ fn: "remove", data }); view = { ...view!, notes: [] }; return { ok: true }; },
   ownGuestbookFn: async () => null, decideGuestbookNoteFn: async () => null, setGuestbookVisibilityFn: async () => null,
 }));
+vi.mock("@/app/layout/confirm", () => ({ askConfirm: async () => true }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 afterEach(() => { cleanup(); calls.length = 0; });
 
@@ -63,6 +64,23 @@ describe("GuestbookTab", () => {
     renderWithQueries(<GuestbookTab slug="olive-3" name="Olive" />);
     expect(await screen.findByRole("button", { name: "Remove" })).toBeTruthy();
     expect(screen.queryByLabelText("Leave Olive a note")).toBeNull();
+  });
+
+  it("puts focus on its heading once a note is removed or deleted: the button pressed is gone", async () => {
+    const heading = () => screen.getByRole("heading", { level: 2, name: "Guestbook" });
+    view = { notes: [note], canWrite: false, canRemove: true, own: false };
+    renderWithQueries(<GuestbookTab slug="olive-3" name="Olive" />);
+    const removing = await screen.findByRole("button", { name: "Remove" });
+    removing.focus();
+    fireEvent.click(removing);
+    await waitFor(() => expect(document.activeElement).toBe(heading()));
+    cleanup();
+    view = { notes: [note], mine: { id: note.id, body: note.body, shown: true }, canWrite: false, canRemove: false, own: false };
+    renderWithQueries(<GuestbookTab slug="olive-3" name="Olive" />);
+    const deleting = await screen.findByRole("button", { name: "Delete my note" });
+    deleting.focus();
+    fireEvent.click(deleting);
+    await waitFor(() => expect(document.activeElement).toBe(heading()));
   });
 
   it("shows the reader's own approved note once, as hers", async () => {

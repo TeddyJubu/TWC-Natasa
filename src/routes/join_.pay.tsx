@@ -1,11 +1,13 @@
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { useShownAgain } from "@/app/shown-again";
 import { StatusPage } from "@/app/layout/StatusPages";
 import { Icon } from "@/app/layout/twc";
 import { postApi } from "@/app/api";
 import { Refusal } from "@/app/refusal";
 import { useQuery } from "@tanstack/react-query";
 import { payQuoteFn } from "@/features/billing/fns";
+import { viewerQuery } from "@/features/members/queries";
 import { Notice } from "@/features/applications/twc-fields";
 import { Button } from "@/ui";
 import { PRICE, isAppliedPlan, planName, usd, type AppliedPlan } from "@/features/membership/plans";
@@ -35,6 +37,8 @@ function JoinPay() {
   const plan = planOf(t);
   const [sending, setSending] = React.useState(false);
   const [failure, setFailure] = React.useState<string>();
+  useShownAgain(() => setSending(false));
+  const member = useQuery(viewerQuery).data?.member === true;
   // Where her price differs from the list (the founding free year), the price line says both.
   const quote = useQuery({ queryKey: ["pay-quote", t], queryFn: () => payQuoteFn({ data: { t: t! } }), enabled: !!t && !!plan, staleTime: Infinity, retry: false }).data;
   if (!t || !plan) {
@@ -56,7 +60,7 @@ function JoinPay() {
     }
   };
   return (
-    <StatusPage bare script="step 5 of 5" title="Save your card." intro={`Your plan: ${planName(plan) ?? plan}. Nothing is charged until you’re approved: your first payment is taken then, or as soon as you save your card if you’re already a member.`}>
+    <StatusPage bare script="step 5 of 5" title="Save your card." intro={`Your plan: ${planName(plan) ?? plan}. Nothing is charged until you’re approved. If you’re already a member, your plan starts when you save your card.`}>
       <form method="post" noValidate onSubmit={(e) => void onSubmit(e)} className="flex w-full max-w-[62ch] flex-col gap-6">
         {quote?.changed && (
           <Notice titleAs="h3" title="Please confirm your new price.">
@@ -70,7 +74,10 @@ function JoinPay() {
         <Button type="submit" busy={sending} busyLabel="Opening Stripe…" className="self-start">
           Save my card on Stripe <Icon name="arrow" className="twc-arrow" />
         </Button>
-        <Link to="/join/thanks" state={(prev) => ({ ...prev })} className="twc-inlink twc-hit self-start text-pretty">Do this later: the link is in your thank-you email</Link>
+        {/* A member came from her billing page, not from an application's email. */}
+        {member
+          ? <Link to="/account/billing" className="twc-inlink twc-hit self-start text-pretty">Do this later: back to your billing page</Link>
+          : <Link to="/join/thanks" state={(prev) => ({ ...prev })} className="twc-inlink twc-hit self-start text-pretty">Do this later: the link is in your thank-you email</Link>}
       </form>
     </StatusPage>
   );

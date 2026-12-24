@@ -449,6 +449,13 @@ describe("LexiconProfile", () => {
     expect(within(bar).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
       "Hidden from everyone: Just for fun.", "Only your constellation sees: My story.", "Not on your page until you add to them: My story, Looking for, Favorites.",
     ]);
+    cleanup();
+    // Her links are drawn on that page, so it isn't one she still has to write.
+    page({ ...lexOwnProfile, website: "https://studio.test", seen: { listed: true, hidden: [], constellation: [] }, tabs: [...lexOwnProfile.tabs, { ...fun, answers: [] }] }, { month: { status: "ok", events: [] } });
+    expect(screen.getByRole("region", { name: "Just for fun" })).toBeTruthy();
+    expect(screen.getByText(/^Not on your page until you add to them:/).textContent).not.toContain("Just for fun");
+    cleanup();
+    page({ ...lexOwnProfile, tabs: [...lexOwnProfile.tabs, fun] }, { month: { status: "ok", events: [] } });
     expect(screen.queryByRole("region", { name: "Just for fun" })).toBeNull();
     expect(screen.queryByRole("link", { name: /Ask for an introduction|Report this profile/ })).toBeNull();
     cleanup();
