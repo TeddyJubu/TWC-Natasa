@@ -82,7 +82,7 @@ const CHOICES: Record<AppliedPlan, PlanKey> = { member: "member_yearly", busines
 /** What her page says beside "none" (`BillingView.why`). */
 function whyNot(db: DB, userId: string, status: string, live: boolean, setup: ReturnType<typeof usableSetup>, now: number): BillingView["why"] {
   if (live) return undefined;
-  if (!setup) return db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null").get(userId) ? "ended" : undefined;
+  if (!setup) return db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null and status <> 'incomplete_expired'").get(userId) ? "ended" : undefined;
   if (status !== "approved") return undefined;
   if (changedTerms(db, userId, setup, now)) return "terms";
   return db.prepare("select 1 from billing_jobs where user_id = ? and kind = 'start_subscription' and status in ('queued', 'running')").get(userId) ? "setup" : "failed";

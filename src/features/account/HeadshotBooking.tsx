@@ -78,7 +78,7 @@ function Booking({ userId }: { userId: string }) {
   if (booking) {
     // A confirmed session whose day has gone is over: what comes next is another one, never a change to it.
     const over = booking.status === "confirmed" && booking.preferred_date < localDateISO();
-    const copy = over ? { title: "Your last session", body: "Book another whenever you need a new portrait.", tone: "grey" as const } : bookingCopy(booking.status);
+    const copy = over ? { title: "Your last session", body: "Book another whenever you need a new portrait.", tone: "grey" as const } : { ...bookingCopy(booking.status), ...(booking.status === "declined" && terms.data?.kept ? { body: "Your payment is kept: choose another date at no charge." } : {}) };
     return (
       <div className="me-sitting">
         <DateBlock when={dayParts(booking.preferred_date)} tone={copy.tone} />

@@ -2141,7 +2141,7 @@ describe("/admin", () => {
       fake.results = [null, [{ ...hood, active: false }]];
       fireEvent.click(within(form).getByRole("button", { name: /save astoria/i }));
       await waitFor(() =>
-        expect(fake.calls).toContainEqual(["updateNeighborhoodFn", { slug: "astoria", name: "Astoria", color: "#ff9a1f", active: false, sort_order: 1 }]),
+        expect(fake.calls).toContainEqual(["updateNeighborhoodFn", { slug: "astoria", active: false }]),
       );
       await waitFor(() => expect(screen.getByRole("form", { name: "Edit Astoria" }).textContent).toMatch(/Inactive/));
     });

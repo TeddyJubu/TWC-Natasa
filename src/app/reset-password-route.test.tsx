@@ -85,11 +85,22 @@ describe("/reset-password", () => {
   it("a reset that confirmed her address signed her in: other tabs hear it, and she lands on the open /verified (\"I don't know it\", A-09)", async () => {
     withToken();
     auth.resetPassword.mockResolvedValue({ data: { status: true }, error: null });
-    auth.getSession.mockResolvedValue({ data: { user: { id: "u1" }, session: {} }, error: null });
+    auth.getSession.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValue({ data: { user: { id: "u1" }, session: {} }, error: null });
     renderWithQueries(<Page />);
     await save();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/verified" }));
     expect(emitted).toEqual(["SIGNED_IN"]);
+  });
+
+  it("a reset in a browser signed in to another account says the password is saved, never that an address was confirmed", async () => {
+    withToken();
+    auth.resetPassword.mockResolvedValue({ data: { status: true }, error: null });
+    auth.getSession.mockResolvedValue({ data: { user: { id: "u2" }, session: {} }, error: null });
+    renderWithQueries(<Page />);
+    await save();
+    expect(await screen.findByText(/new password is saved.*signed in to a different account/i)).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(emitted).toEqual([]);
   });
 
   it("treats an invalid token on save as an expired link", async () => {

@@ -35,7 +35,7 @@ export function saveForm(db: DB, def: FormDefinition): void {
     for (const q of questions) {
       const old = was.get(q.key);
       const now = new Set(choicesOf(q).map((c) => c.value));
-      const gone = old ? [...choicesOf(old), ...(old.retired ?? []).filter((r) => !choicesOf(old).some((c) => c.value === r.value))].filter((c) => !now.has(c.value)) : [];
+      const gone = old ? [...choicesOf(old).map((c) => ({ ...c, until: def.version ?? 1 })), ...(old.retired ?? []).filter((r) => !choicesOf(old).some((c) => c.value === r.value))].filter((c) => !now.has(c.value)) : [];
       if (gone.length) q.retired = gone;
     }
     db.prepare(`insert into custom_forms (id, slug, name, intro, thanks, closed_message, questions, version, open, one_per_email,

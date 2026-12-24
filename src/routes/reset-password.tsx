@@ -6,7 +6,7 @@ import { emitAuthEvent } from "@/app/auth-events";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { AuthFrame, authCard, authEyebrow, authForm, authH } from "@/app/auth-ui";
 import { Icon } from "@/app/layout/twc";
-import { Button, ButtonLink, Field, FormAlert, PasswordField } from "@/ui";
+import { Button, ButtonLink, Field, FormAlert, Notice, PasswordField } from "@/ui";
 
 export const Route = createFileRoute("/reset-password")({
   head: () => ({
@@ -24,7 +24,7 @@ export const Route = createFileRoute("/reset-password")({
   component: ResetPassword,
 });
 
-type Status = "checking" | "ready" | "invalid" | "expired";
+type Status = "checking" | "ready" | "invalid" | "expired" | /** Saved, in a browser signed in to another account. */ "other";
 const SAVE_FAILED = "We couldn’t save your password. Please try again.";
 
 function ResetPassword() {
@@ -49,14 +49,18 @@ function ResetPassword() {
     e.preventDefault();
     setBusy(true); setError(null);
     const password = String(new FormData(e.currentTarget).get("password") ?? "");
+    const before = (await authCall((auth) => auth.getSession())).data?.user.id;
     const { error } = await authCall((auth) => auth.resetPassword({ newPassword: password, token: token ?? "" }));
     // Sessions are revoked on reset, so she signs in with the new password; /auth says it worked. A reset that
     // confirmed her address ("I don't know it" on /confirm-email) signed her in on its answer: other tabs hear it, and
     // she lands on /verified, which the preview PIN leaves open, as a confirmation by password does.
-    const signedIn = !error && !!(await authCall((auth) => auth.getSession())).data;
+    // Someone else's session that was here before is neither: the reset wasn't for it.
+    const after = error ? undefined : (await authCall((auth) => auth.getSession())).data?.user.id;
+    const signedIn = !!after && after !== before;
     setBusy(false);
     if (signedIn) emitAuthEvent("SIGNED_IN");
-    if (!error) void navigate(signedIn ? { to: "/verified" } : { to: "/auth", search: { reset: "done" } });
+    if (!error && after && !signedIn) { land(() => news.current); setStatus("other"); }
+    else if (!error) void navigate(signedIn ? { to: "/verified" } : { to: "/auth", search: { reset: "done" } });
     else if (unreachable(error)) setError(UNREACHABLE_TEXT);
     else if (error.code === "INVALID_TOKEN") { land(() => news.current); setStatus("expired"); }
     else setError(error.code?.startsWith("PASSWORD_TOO") && error.message ? error.message : SAVE_FAILED); // the rule, or one safe line
@@ -78,6 +82,16 @@ function ResetPassword() {
             </FormAlert>
             <ButtonLink to="/auth" search={{ mode: "forgot" }} variant="outline" className="w-full">
               Request a new link <Icon name="arrow" className="twc-arrow" />
+            </ButtonLink>
+          </>
+        )}
+        {status === "other" && (
+          <>
+            <div ref={news} tabIndex={-1} className="outline-none">
+              <Notice role="status">Your new password is saved. This browser is still signed in to a different account: sign out of it first, then sign in with your new password.</Notice>
+            </div>
+            <ButtonLink to="/account" variant="outline" className="w-full">
+              Go to that account <Icon name="arrow" className="twc-arrow" />
             </ButtonLink>
           </>
         )}

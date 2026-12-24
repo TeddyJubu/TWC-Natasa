@@ -4,7 +4,7 @@
 export const QUESTION_TYPES = ["short", "email", "phone", "url", "number", "date", "paragraph", "dropdown", "radio", "checkboxes", "yesno"] as const;
 export type QuestionType = (typeof QUESTION_TYPES)[number];
 export type Choice = { value: string; label: string };
-export type Question = { key: string; type: QuestionType; label: string; required?: boolean; help?: string; choices?: Choice[]; /** Choices since taken off, for the answers that picked them (store.ts); never on the public page. */ retired?: Choice[] };
+export type Question = { key: string; type: QuestionType; label: string; required?: boolean; help?: string; choices?: Choice[]; /** Choices since taken off, for the answers that picked them (store.ts); never on the public page. */ retired?: (Choice & { /** The form's version that took it off: a later answer that reads the same is only text. */ until?: number })[] };
 /** Stored answers, by question key: one string, or the picked values of a checkboxes question. */
 export type Answers = Record<string, string | string[]>;
 

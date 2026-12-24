@@ -22,10 +22,18 @@ export function WeekStrip({ userId, profile, avatar, lexicon, now = new Date() }
   const today = dayOf(now.toISOString());
   const days = weekOf(today);
   const going = (e: EventRow) => plans?.some((p) => p.eventId === e.id && p.status === "GOING") ?? false;
+  const waiting = (e: EventRow) => plans?.some((p) => p.eventId === e.id && p.waitlisted && p.status !== "GOING") ?? false;
   const on = (day: string) => events.filter((e) => dayOf(e.starts_at) === day);
+  /** The first `n` of them in time order, the ones she goes to or waits for before any other: a full day never hides hers. */
+  const shown = (list: EventRow[], n: number) => {
+    const mine = list.filter((e) => going(e) || waiting(e));
+    const kept = new Set([...mine, ...list.filter((e) => !mine.includes(e))].slice(0, n));
+    return list.filter((e) => kept.has(e));
+  };
   const later = events.filter((e) => dayOf(e.starts_at) > days[6]!);
   const nextDay = later[0] && dayOf(later[0].starts_at);
-  const next = later.filter((e) => dayOf(e.starts_at) === nextDay).slice(0, 3);
+  const nextAll = later.filter((e) => dayOf(e.starts_at) === nextDay);
+  const next = shown(nextAll, 3);
   return (
     <section aria-labelledby="week-title" className="me-week">
       <div className="me-week__head">
@@ -47,13 +55,14 @@ export function WeekStrip({ userId, profile, avatar, lexicon, now = new Date() }
                 {isToday ? <span className="me-mono me-day__now">Today</span> : here[0] && <span className="me-mono me-day__time">{eventWhen(here[0].starts_at).time}</span>}
               </p>
               {isToday && <ToDo userId={userId} profile={profile} avatar={avatar} lexicon={lexicon} />}
-              {here.slice(0, 2).map((e) => (
+              {shown(here, 2).map((e) => (
                 <div key={e.id} className="me-day__ev">
                   <h3><TextLink look="quiet" to="/events/$slug" params={{ slug: e.slug || e.id }}>{e.title}</TextLink></h3>
                   <p><span>{[(isToday || here.length > 1) && eventWhen(e.starts_at).time, placeName(e), e.neighborhood].filter(Boolean).join(" · ")}</span>
-                    {going(e) ? <b>✓ Going</b> : <TextAnchor look="quiet" href="#events"><b>RSVP →</b><span className="sr-only"> to {e.title}, under Events</span></TextAnchor>}</p>
+                    {going(e) ? <b>✓ Going</b> : waiting(e) ? <b>On the waitlist</b> : <TextAnchor look="quiet" href="#events"><b>RSVP →</b><span className="sr-only"> to {e.title}, under Events</span></TextAnchor>}</p>
                 </div>
               ))}
+              {here.length > 2 && <More n={here.length - 2} />}
             </li>
           );
         })}
@@ -65,16 +74,20 @@ export function WeekStrip({ userId, profile, avatar, lexicon, now = new Date() }
             {next.map((e) => (
               <li key={e.id}>
                 <span className="me-mono">{eventWhen(e.starts_at).time.replace(":00", "")}</span>
-                <div><TextLink look="quiet" to="/events/$slug" params={{ slug: e.slug || e.id }}>{e.title}</TextLink>{going(e) && <small>✓ You’re going</small>}</div>
+                <div><TextLink look="quiet" to="/events/$slug" params={{ slug: e.slug || e.id }}>{e.title}</TextLink>{going(e) ? <small>✓ You’re going</small> : waiting(e) && <small>You’re on the waitlist</small>}</div>
               </li>
             ))}
           </ul>
+          {nextAll.length > 3 && <More n={nextAll.length - 3} />}
         </div>
       )}
       <Counts userId={userId} hood={profile.neighborhood || null} />
     </section>
   );
 }
+
+/** A day's events beyond the ones there is room for, under Events with the rest. */
+const More = ({ n }: { n: number }) => <TextAnchor look="tool" href="#events">+{n} more<span className="sr-only"> that day, under Events</span></TextAnchor>;
 
 /** The one thing worth doing today: a note waiting for her, or her star. Nothing left, nothing shown. */
 function ToDo({ userId, profile, avatar, lexicon }: { userId: string; profile: Profile; avatar?: string; lexicon?: OwnLexicon }) {

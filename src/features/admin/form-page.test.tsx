@@ -46,7 +46,7 @@ describe("/admin/forms/<formId> controls", () => {
     fireEvent.change(message, { target: { value: "Back soon." } });
     fake.results = [null, [demoForm({ closed_message: "Back soon." })]];
     fireEvent.click(status.getByRole("button", { name: "Save closed message" }));
-    await waitFor(() => expect(fake.calls[0]).toEqual(["setFormOpenFn", { id: "demo0001", open: true, message: "Back soon." }]));
+    await waitFor(() => expect(fake.calls[0]).toEqual(["setFormOpenFn", { id: "demo0001", message: "Back soon." }]));
     await waitFor(() => expect(within(card("Open or closed")).queryByRole("button", { name: "Save closed message" })).toBeNull());
     expect((within(card("Open or closed")).getByLabelText("Closed message") as HTMLTextAreaElement).value).toBe("Back soon.");
   });

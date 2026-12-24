@@ -42,12 +42,12 @@ export const guestAcceptedMail = (base: string, first: string, guest: string, ti
   text: body(hi(first), "", `${guest} accepted your invitation to ${title}. We've sent her the details.`, "", `Your events: ${base}/account#events`),
 });
 
-/** headshot.decided: an admin confirmed or declined her headshot request. */
-export const headshotDecidedMail = (base: string, first: string, confirmed: boolean): Mail => ({
+/** headshot.decided: an admin confirmed or declined her headshot request. `paid`: declined with her payment still standing. */
+export const headshotDecidedMail = (base: string, first: string, confirmed: boolean, paid = false): Mail => ({
   subject: confirmed ? "Your headshot session is confirmed" : "About your headshot request",
   text: body(
     hi(first), "",
-    confirmed ? "Your headshot request is confirmed. We'll be in touch about the day and the place." : "We can't take your headshot request this time. If you have a question about it, write to us through the contact page.",
+    confirmed ? "Your headshot request is confirmed. We'll be in touch about the day and the place." : paid ? "We can't take your headshot request for that day. Your payment is kept: choose another day at no charge, or write to us through the contact page." : "We can't take your headshot request this time. If you have a question about it, write to us through the contact page.",
     "", `Your request: ${base}/account#headshot`,
   ),
 });

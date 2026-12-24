@@ -195,6 +195,21 @@ describe("Get tickets", () => {
     expect(tickets()).toHaveLength(1);
   });
 
+  it("sells a visitor a ticket again after hers was refunded, whose seat the site turned to Can't go", async () => {
+    const { ticket } = await buy();
+    db.prepare("update event_tickets set status = 'refunded' where id = ?").run(ticket);
+    fresh.answer = "MAYBE";
+    await expect(buy()).rejects.toMatchObject({ code: "RSVP_EXISTS" });
+    fresh.answer = "NOT_GOING";
+    const again = await buy();
+    expect(again.ticket).not.toBe(ticket);
+    fake.complete(sessionOf(again.ticket));
+    await deliver();
+    await work();
+    // Her Can't go may be written over this once: `typed` is off.
+    expect(seat).toHaveBeenCalledWith(db, "panel", { name: "Vera Visitor", email: "vera@x.test" }, true, false);
+  });
+
   it("leaves no ticket holding a seat when Stripe can't open the page", async () => {
     fake.failNext(500);
     await expect(buy()).rejects.toMatchObject({ status: 503 });

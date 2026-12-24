@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect, useRef, type ReactNode } from "react";
 import { handleAuthEvent, onAuthEvent } from "@/app/auth-events";
-import { NOT_FOUND_TITLE, OG_IMAGE, currentPathname, isNotFound, siteSeo } from "@/app/seo";
+import { NOT_FOUND_TITLE, OG_IMAGE, coverImage, currentPathname, isNotFound, parseSiteUrl, siteSeo } from "@/app/seo";
 import { useRouteFocus } from "@/app/layout/route-focus";
 import { useHashLanding } from "@/app/layout/hash-landing";
 import { pinGateNavigation } from "@/app/site-preview";
@@ -25,7 +25,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   beforeLoad: ({ location, preload }) => pinGateNavigation({ location, preload }),
   head: ({ matches }) => {
     // Read per call so tests can stub it; unset or invalid means no absolute-URL tags at all.
-    const seo = siteSeo(siteUrl(), currentPathname(matches), OG_IMAGE);
+    const seo = siteSeo(siteUrl(), currentPathname(matches), coverImage(matches, parseSiteUrl(siteUrl())) ?? OG_IMAGE);
     // The not-found page has its own title, never the home page's.
     const missing = isNotFound(matches);
     return {

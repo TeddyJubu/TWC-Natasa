@@ -9,7 +9,7 @@ import { conOf } from "@/features/directory/people";
 import { checkImage, removeMedia, writeMedia } from "@/server/media";
 import { bad, isObject, oneOf, str, type Json } from "@/server/validate";
 import { HttpError, checkSize, fileBytes, readForm, respond } from "@/server/request";
-import { confirmable } from "@/features/headshot/headshot.server";
+import { confirmable, paymentKept } from "@/features/headshot/headshot.server";
 import { toProfile, type MembershipStatus, type Profile } from "@/features/members/members.server";
 import type { InboxKind } from "@/features/contact/inbox-kinds";
 import type { Booking } from "@/features/events/events.server";
@@ -414,7 +414,7 @@ export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
     const was = booking?.status;
     if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, id).changes === 0) throw noSuch("headshot request");
     // The member hears of a decision (TWCN-19), once: a status saved again tells her nothing new.
-    if (status !== "requested" && was !== status) tellHeadshotDecided(db, id, status);
+    if (status !== "requested" && was !== status) tellHeadshotDecided(db, id, status, paymentKept(db, id));
     if (was !== status) logAudit(db, { actor: me.id, kind: "headshot.decided", subject: { type: "member", id: booking!.user_id }, detail: { booking: id, status } });
   });
 }

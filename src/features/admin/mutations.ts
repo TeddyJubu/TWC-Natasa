@@ -62,7 +62,9 @@ export const setBookingStatus = ({ id, status, was, date, time }: BookingReview)
 
 export type NewNeighborhood = { name: string; slug: string; color: string; sort_order: number; logo?: File };
 export type NeighborhoodEdit = {
-  slug: string; name: string; color: string; active: boolean; sort_order: number;
+  slug: string;
+  /** Only what she changed: a field left out stays as it is stored, whatever another admin has made of it meanwhile. */
+  name?: string; color?: string; active?: boolean; sort_order?: number;
   /** The row's current logo_path, so a logo saved under a new extension can clean up the old object. */
   previousLogoPath: string | null;
   logo?: File;
@@ -71,8 +73,8 @@ export type NeighborhoodEdit = {
 export type SaveOutcome = { warning?: string };
 
 /** Validates every field (and the logo) before any network call; throws a message an admin can act on. */
-function assertValid(input: { name: string; color: string; slug?: string; logo?: File }) {
-  const problem = validateNeighborhood(input);
+function assertValid(input: { name?: string; color?: string; slug?: string; logo?: File }) {
+  const problem = validateNeighborhood({ name: "unchanged", color: "#000000", ...input });
   if (problem) throw new Error(problem);
   if (input.logo) checkLogo(input.logo);
 }
@@ -120,7 +122,7 @@ export async function createNeighborhood({ logo: picked, ...input }: NewNeighbor
 export async function updateNeighborhood({ slug, logo: picked, previousLogoPath: _previous, ...patch }: NeighborhoodEdit): Promise<SaveOutcome> {
   const logo = await shrinkLogo(picked);
   assertValid({ ...patch, logo });
-  await updateNeighborhoodFn({ data: { slug, ...patch, name: patch.name.trim() } });
+  if (Object.keys(patch).length) await updateNeighborhoodFn({ data: { slug, ...patch, ...(patch.name === undefined ? {} : { name: patch.name.trim() }) } });
   if (logo) await saveLogoAfter("Changes saved", slug, logo);
   return {};
 }

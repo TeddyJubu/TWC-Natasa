@@ -19,7 +19,7 @@ export const adminFormResponsesQuery = queryOptions({ queryKey: ["admin", "form-
 /** After a write: the list, and the admin's Home, which counts the forms and who answered them. */
 const refreshForms = (qc: QueryClient) => Promise.all([["admin", "form-responses"], ["admin", "home"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
 
-export type FormOpenInput = { id: string; open: boolean; message?: string };
+export type FormOpenInput = { id: string; /** Left out: only the message is saved. */ open?: boolean; message?: string };
 
 export function useSetFormOpen() {
   const qc = useQueryClient();

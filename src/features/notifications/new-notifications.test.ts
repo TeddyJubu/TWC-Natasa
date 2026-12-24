@@ -391,7 +391,7 @@ describe("the wording the owner approves (texts.ts)", () => {
     const all = [
       texts.replyMail(base, "Ana", "Bea", false), texts.guestbookWaitingMail(base, "Ana", "Bea"), texts.guestbookApprovedMail(base, "Bea", "Ana"),
       texts.reminderMail(base, "Ana", { title: "Supper", when: "Tue", where: null, slug: "supper" }), texts.guestAcceptedMail(base, "Ana", "Gia", "Supper"),
-      texts.headshotDecidedMail(base, "Ana", true), texts.headshotDecidedMail(base, "Ana", false), texts.newMemberMail(base, "Ana", "Fay New", "Western Queens"),
+      texts.headshotDecidedMail(base, "Ana", true), texts.headshotDecidedMail(base, "Ana", false), texts.headshotDecidedMail(base, "Ana", false, true), texts.newMemberMail(base, "Ana", "Fay New", "Western Queens"),
       texts.newEventMail(base, "Ana", { title: "Supper", when: "Tue", slug: "supper" }, "Western Queens"),
       texts.summaryMail(base, "Ana", "weekly", [{ subject: "S", text: "T" }], ["line"]), texts.adminHeadshotMail(base, "Ana Lima"),
       texts.adminGuestAcceptedMail(base, "Ana Lima", "Supper"), texts.adminFormAnswerMail(base, "Survey", "abcd1234"),

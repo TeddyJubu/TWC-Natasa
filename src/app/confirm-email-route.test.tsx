@@ -38,6 +38,17 @@ async function confirmWith(password: string) {
 }
 
 describe("/confirm-email", () => {
+  it("reads a newer link opened in the same tab, which changes only the fragment", async () => {
+    window.history.replaceState(null, "", "/confirm-email");
+    renderWithQueries(<Page />);
+    expect(screen.queryByLabelText(/^password$/i)).toBeNull();
+    window.history.replaceState(null, "", "/confirm-email#token=tok-new");
+    fireEvent(window, new HashChangeEvent("hashchange"));
+    answer(200, { status: "confirmed" });
+    await confirmWith("a-password");
+    await waitFor(() => expect(sentBody()).toMatchObject({ token: "tok-new" }));
+  });
+
   it("renders one main#main landmark (route focus target, T28)", async () => {
     renderWithQueries(<Page />);
     await screen.findByLabelText(/^password$/i);

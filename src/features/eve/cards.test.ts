@@ -794,7 +794,7 @@ describe("events and appointments", () => {
     ]);
     // Keeping the key but dropping a value names the choice.
     const values = await cardFor("update_form", { id, expected_version: 1, questions: [{ key: "day", type: "radio", label: "Which day?", choices: [{ value: "mon", label: "Monday" }] }] });
-    expect(values.notes).toContain("No choice keeps “Friday” [fri] of “Which day?”: answers that picked it show the stored value, not a label.");
+    expect(values.notes).toContain("No choice keeps “Friday” [fri] of “Which day?”: answers that picked it still show its label.");
   });
 
   it("get_form gives update_form the form's version and questions without its answers", async () => {

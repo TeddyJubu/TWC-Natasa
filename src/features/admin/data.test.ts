@@ -270,6 +270,12 @@ describe("admin mutations", () => {
     expect(fake.calls).toEqual([["updateNeighborhoodFn", edit]]);
   });
 
+  it("a new logo alone leaves the row fields out", async () => {
+    fake.results = ["astoria.png"];
+    await updateNeighborhood({ slug: "astoria", previousLogoPath: null, logo: new File(["x"], "l.png", { type: "image/png" }) });
+    expect(fake.calls.map((c) => c[0])).toEqual(["/api/neighborhood-logos"]);
+  });
+
   it("rejects an invalid update before any network call", async () => {
     await expect(updateNeighborhood({ ...edit, color: "#ff9a1", previousLogoPath: null })).rejects.toThrow(/color/i);
     const logo = new File(["x"], "l.gif", { type: "image/gif" });

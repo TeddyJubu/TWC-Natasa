@@ -162,10 +162,13 @@ export function formRequest(c: Ctx, request: Request, slug: string): Promise<Res
   });
 }
 
-/** Stored answers as label/value rows in question order (choice values shown by their labels), then any keys from older versions. */
-export function responseEntries(questions: Question[], answers: Answers): AnswerEntry[] {
+/**
+ * Stored answers as label/value rows in question order (choice values shown by their labels), then any keys from older
+ * versions. `version` is the form's when it was answered: a choice since removed names only the answers given before it went.
+ */
+export function responseEntries(questions: Question[], answers: Answers, version: number): AnswerEntry[] {
   const known = new Set(questions.map((q) => q.key));
-  const label = (q: Question, v: string) => [...choicesOf(q), ...(q.retired ?? [])].find((c) => c.value === v)?.label ?? v;
+  const label = (q: Question, v: string) => [...choicesOf(q), ...(q.retired ?? []).filter((r) => r.until === undefined || version < r.until)].find((c) => c.value === v)?.label ?? v;
   return [
     ...questions.filter((q) => answers[q.key] !== undefined).map((q) => {
       const v = answers[q.key]!;
@@ -195,9 +198,9 @@ export function adminFormAnswers({ db, actor }: Ctx, input: unknown): FormAnswer
   const terms = input.query === undefined || input.query === null ? [] : str(input.query, "query", 120).toLowerCase().split(/\s+/).filter(Boolean);
   const offset = Number.isInteger(input.offset) ? Math.max(input.offset as number, 0) : 0;
   const limit = Number.isInteger(input.limit) ? Math.min(Math.max(input.limit as number, 1), 50) : 25;
-  const all = (db.prepare("select id, answers, created_at from custom_form_responses where form_id = ? order by created_at desc, rowid desc")
-    .all(input.id as string) as { id: string; answers: string; created_at: string }[])
-    .map((r): AdminFormResponse => ({ id: r.id, created_at: r.created_at, entries: responseEntries(questions, JSON.parse(r.answers) as Answers) }));
+  const all = (db.prepare("select id, form_version, answers, created_at from custom_form_responses where form_id = ? order by created_at desc, rowid desc")
+    .all(input.id as string) as { id: string; form_version: number; answers: string; created_at: string }[])
+    .map((r): AdminFormResponse => ({ id: r.id, created_at: r.created_at, entries: responseEntries(questions, JSON.parse(r.answers) as Answers, r.form_version) }));
   const found = terms.length === 0 ? all : all.filter((r) => {
     const said = r.entries.flatMap((e) => e.value).join("\n").toLowerCase();
     return terms.every((t) => said.includes(t));
@@ -225,11 +228,11 @@ export function adminFormResponses({ db, actor }: Ctx): AdminForm[] {
       (select count(*) from custom_form_responses r where r.form_id = f.id) as total,
       (select max(r.created_at) from custom_form_responses r where r.form_id = f.id) as newest_at
     from custom_forms f order by f.name collate nocase`).all() as (Row & { total: number; newest_at: string | null })[];
-  const recent = db.prepare(`select id, answers, created_at from custom_form_responses where form_id = ? order by created_at desc, rowid desc limit ${SHOWN}`);
+  const recent = db.prepare(`select id, form_version, answers, created_at from custom_form_responses where form_id = ? order by created_at desc, rowid desc limit ${SHOWN}`);
   return forms.map((f) => {
     const questions = JSON.parse(f.questions) as Question[];
-    const responses = (recent.all(f.id) as { id: string; answers: string; created_at: string }[])
-      .map((r) => ({ id: r.id, created_at: r.created_at, entries: responseEntries(questions, JSON.parse(r.answers) as Answers) }));
+    const responses = (recent.all(f.id) as { id: string; form_version: number; answers: string; created_at: string }[])
+      .map((r) => ({ id: r.id, created_at: r.created_at, entries: responseEntries(questions, JSON.parse(r.answers) as Answers, r.form_version) }));
     return {
       id: f.id, name: f.name, slug: f.slug, open: f.open === 1, closed_message: f.closed_message,
       state: availability(f, () => Number(f.total)).state,
@@ -366,6 +369,7 @@ export function saveAdminForm({ db, actor }: Ctx, input: unknown): SavedForm {
 /**
  * Open or close a custom form (CRM-100). Closing keeps /f/<slug> reachable with closed_message (openForm).
  * Opening with no message keeps the last closed_message; a provided message (≤ 1,000 chars) is stored either way.
+ * A message with no `open` saves the words alone, as sent: the switch stays where it is, whoever moved it last.
  * It bumps the version like every other write to the form, so a change made on the form as it was before the switch
  * is told so (saveAdminForm's 409) instead of flipping it back.
  */
@@ -374,15 +378,16 @@ export function setFormOpen({ db, actor }: Ctx, input: unknown): void {
   if (!isObject(input)) throw bad("form");
   const id = str(input.id, "form", 8);
   if (id.length !== 8) throw bad("form");
-  if (input.open !== true && input.open !== false) throw bad("open");
-  const open = input.open;
+  const wordsOnly = input.open === undefined && input.message !== undefined;
+  if (!wordsOnly && input.open !== true && input.open !== false) throw bad("open");
   const row = db.prepare("select name, open, closed_message from custom_forms where id = ?").get(id) as { name: string; open: number; closed_message: string } | undefined;
   if (!row) throw bad("form");
+  const open = wordsOnly ? row.open === 1 : input.open === true;
   let message = row.closed_message;
   if (input.message !== undefined) {
     const next = str(input.message, "message", CLOSED_MESSAGE_MAX).trim();
     // Empty on open keeps the last message (CRM-100); empty on close clears to the public default.
-    if (next || !open) message = next;
+    if (next || !open || wordsOnly) message = next;
   }
   // Activity records the switch, in the same transaction, only when it moved.
   tx(db, () => {
@@ -435,17 +440,17 @@ export function formResponsesCsv({ db, actor }: Ctx, input: unknown): CsvExport 
     used.set(q.label, i);
     return `${q.label} (${q.key})`;
   })];
-  const responses = (db.prepare("select answers, created_at from custom_form_responses where form_id = ? order by created_at asc, rowid asc")
-    .all(id) as { answers: string; created_at: string }[]).map((r) => ({ created_at: r.created_at, answers: JSON.parse(r.answers) as Answers }));
+  const responses = (db.prepare("select form_version, answers, created_at from custom_form_responses where form_id = ? order by created_at asc, rowid asc")
+    .all(id) as { form_version: number; answers: string; created_at: string }[]).map((r) => ({ created_at: r.created_at, version: r.form_version, answers: JSON.parse(r.answers) as Answers }));
   const removed = [...new Set(responses.flatMap((r) => Object.keys(r.answers)))].filter((key) => !questions.some((q) => q.key === key));
   headers.push(...removed.map((key) => `Removed question (${key})`));
   const rows = responses
-    .map(({ created_at, answers }) => {
+    .map(({ created_at, version, answers }) => {
       return [created_at, ...questions.map((q) => {
         const v = answers[q.key];
         if (v === undefined) return "";
         // Choice values → labels (same as the card), so the sheet matches what an admin sees.
-        const entries = responseEntries([q], { [q.key]: v });
+        const entries = responseEntries([q], { [q.key]: v }, version);
         return csvCell(entries[0]!.value);
       }), ...removed.map((key) => csvCell(answers[key] ?? ""))];
     });

@@ -50,9 +50,16 @@ function ConfirmEmail() {
   const news = React.useRef<HTMLParagraphElement>(null);
 
   React.useEffect(() => {
-    const found = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
-    setToken(found);
-    setStatus(found ? "ready" : "bad");
+    const read = () => {
+      const found = new URLSearchParams(window.location.hash.slice(1)).get("token") ?? "";
+      setToken(found);
+      setStatus(found ? "ready" : "bad");
+      setError(null);
+    };
+    read();
+    // A newer link opened in this same tab changes only the fragment.
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
   }, []);
 
   function answered(answer: Answer) {

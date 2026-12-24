@@ -239,7 +239,7 @@ describe("adminFormResponses", () => {
   });
 
   it("keeps answers to questions a later version removed, under their key", () => {
-    expect(responseEntries([{ key: "a", type: "short", label: "A" }], { a: "x", gone: "y" })).toEqual([
+    expect(responseEntries([{ key: "a", type: "short", label: "A" }], { a: "x", gone: "y" }, 1)).toEqual([
       { key: "a", label: "A", value: "x" }, { key: "gone", label: "gone", value: "y" },
     ]);
   });
@@ -313,6 +313,16 @@ describe("setFormOpen", () => {
     expect(openForm(ctx(), { slug: "salon-rsvp" })).toMatchObject({ closed: "Salon is full — try next month.", questions: [] });
     expect((await send("salon-rsvp", { answers: good })).status).toBe(410);
     expect(adminFormResponses(admin()).find((f) => f.id === "demo0001")).toMatchObject({ open: false, closed_message: "Salon is full — try next month." });
+  });
+
+  it("saves the closed message alone without moving a switch another admin has moved, and an emptied one is cleared", () => {
+    setFormOpen(admin(), { id: "demo0001", open: false, message: "Closed." });
+    setFormOpen(admin(), { id: "demo0001", message: "Back in May." });
+    expect(openForm(ctx(), { slug: "salon-rsvp" })).toMatchObject({ closed: "Back in May." });
+    setFormOpen(admin(), { id: "demo0001", open: true });
+    setFormOpen(admin(), { id: "demo0001", message: "" });
+    expect(db.prepare("select open, closed_message from custom_forms where id = 'demo0001'").get()).toEqual({ open: 1, closed_message: "" });
+    expect(() => setFormOpen(admin(), { id: "demo0001" })).toThrow(/Invalid open/);
   });
 
   it("re-opens a form and keeps the last closed message when none is sent", () => {
@@ -408,9 +418,23 @@ describe("formResponsesCsv", () => {
     ));
   });
 
+  it("a removed choice's label is never put on an answer given after it went", () => {
+    const save = (version: number, question: object) => saveForm(db, { id: "demo0006", slug: "day", name: "Day", version, questions: [{ key: "day", label: "Day", ...question } as never] });
+    const answer = (version: number) => db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values ('demo0006', ?, '{\"day\":\"fri\"}', null)").run(version);
+    save(1, { type: "radio", choices: [{ value: "fri", label: "Friday" }, { value: "sat", label: "Saturday" }] });
+    answer(1);
+    save(2, { type: "short" });
+    answer(2);
+    save(3, { type: "short" });
+    const { csv } = formResponsesCsv(admin(), { id: "demo0006" });
+    expect(csv.match(/"Friday"/g)).toHaveLength(1);
+    expect(csv.match(/"fri"/g)).toHaveLength(1);
+  });
+
   it("keeps the label of a choice since removed, in the sheet but not on the public page", () => {
     const choices = [{ value: "vegan", label: "Vegan" }, { value: "vegetarian-ll264", label: "Vegetarian" }];
-    const save = (list: typeof choices) => saveForm(db, { id: "demo0005", slug: "supper", name: "Supper", questions: [{ key: "diet", type: "radio", label: "Diet", choices: list }] });
+    let version = 0;
+    const save = (list: typeof choices) => saveForm(db, { id: "demo0005", slug: "supper", name: "Supper", version: ++version, questions: [{ key: "diet", type: "radio", label: "Diet", choices: list }] });
     save(choices);
     db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values ('demo0005', 1, ?, null)").run(JSON.stringify({ diet: "vegetarian-ll264" }));
     save(choices.slice(0, 1));

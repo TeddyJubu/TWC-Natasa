@@ -62,11 +62,11 @@ export function tellGuestbookApproved(db: DB, noteId: number, now?: number): voi
   if (owner && writer) notify(db, { kind: "guestbook.approved", to: writer.email, userId: writer.id, person: firstName(owner.name), topic, ...(toldToday(db, topic, now) ? { noEmail: true as const } : {}), ...guestbookApprovedMail(appUrl(), firstName(writer.name), firstName(owner.name)) }, now);
 }
 
-/** An admin confirmed or declined a headshot request: the member who asked is told. */
-export function tellHeadshotDecided(db: DB, bookingId: string, status: "confirmed" | "declined", now?: number): void {
+/** An admin confirmed or declined a headshot request: the member who asked is told, and whether her payment stands (`paid`). */
+export function tellHeadshotDecided(db: DB, bookingId: string, status: "confirmed" | "declined", paid = false, now?: number): void {
   const row = db.prepare("select user_id from headshot_bookings where id = ?").get(bookingId) as { user_id: string } | undefined;
   const member = row ? person(db, row.user_id) : null;
-  if (member) notify(db, { kind: "headshot.decided", to: member.email, userId: member.id, ...headshotDecidedMail(appUrl(), firstName(member.name), status === "confirmed") }, now);
+  if (member) notify(db, { kind: "headshot.decided", to: member.email, userId: member.id, ...headshotDecidedMail(appUrl(), firstName(member.name), status === "confirmed", paid) }, now);
 }
 
 /** A headshot request came in: the admins are told. */

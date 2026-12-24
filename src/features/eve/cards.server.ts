@@ -867,14 +867,14 @@ export const CARDS = {
           after.slug !== before.slug && `Its old web address, /f/${before.slug}, forwards to the new one.`,
           removed.length > 0 && `Removes ${plural(removed.length, "question")}: ${removed.map((q) => `“${q.label}”`).join(", ")}.`,
           ...(i.questions === undefined || before.answers === 0 ? [] : (() => {
-            // Answers are stored by question key and choice value: one that no longer exists leaves its answers unlabelled.
+            // Answers are stored by question key and choice value: a key that no longer exists leaves its answers unlabelled, a removed choice keeps its label for them (store.ts).
             const gone = removed.map((q) => `“${q.label}” (key ${q.key})`);
             const values = new Map(now.map((q) => [q.key, new Set(choicesOf(q).map((choice) => choice.value))]));
             const lost = was.flatMap((q) => (values.has(q.key) ? choicesOf(q).filter((choice) => !values.get(q.key)!.has(choice.value)).map((choice) => `“${choice.label}” [${choice.value}] of “${q.label}”`) : []));
             return [
               `The ${plural(before.answers, "answer")} already given ${before.answers === 1 ? "is" : "are"} kept as stored.`,
               gone.length > 0 && `No question keeps ${gone.join(", ")}: answers to ${gone.length === 1 ? "it" : "them"} show only under the old key, outside the form’s columns.`,
-              lost.length > 0 && `No choice keeps ${lost.join(", ")}: answers that picked ${lost.length === 1 ? "it" : "them"} show the stored value, not a label.`,
+              lost.length > 0 && `No choice keeps ${lost.join(", ")}: answers that picked ${lost.length === 1 ? "it" : "them"} still show its label.`,
             ];
           })()),
           confirm?.note,

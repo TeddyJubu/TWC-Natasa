@@ -257,6 +257,14 @@ describe("why her payment hasn't started (BillingView.why)", () => {
     expect(view()).toMatchObject({ why: "failed", payLink: expect.stringContaining("/join/pay?t=") });
   });
 
+  it("never says payments ended for a membership whose first payment was never taken", async () => {
+    await member();
+    const id = String(sub().id);
+    fake.setStatus(id, "incomplete_expired");
+    await settle();
+    expect(view().why).toBeUndefined();
+  });
+
   it("says her membership has ended after one that did", async () => {
     await member();
     const id = String(sub().id);

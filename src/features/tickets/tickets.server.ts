@@ -48,6 +48,10 @@ export function ticketPrice(db: DB, uid: string, actor: Actor): { kind: TicketKi
 
 const cleanName = (value: unknown) => (typeof value === "string" ? oneLine(value).slice(0, 200) : "");
 
+/** Whether this address held a ticket to the event that was refunded: its seat was given back, so she may buy again. */
+const refundedHere = (db: DB, eventUid: string, email: string) =>
+  db.prepare("select 1 from event_tickets where event_uid = ? and email = ? and status = 'refunded'").get(eventUid, email) !== undefined;
+
 /**
  * Opens Stripe's Checkout for one ticket: the event read fresh, a seat not already hers or in her checkout, the tickets
  * still in someone's checkout counted against Cal's spots, then the ticket row, then Stripe (keyed by the ticket, so a
@@ -69,8 +73,10 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
   const name = cleanName(me?.name ?? body.name);
   if (!name) throw refused("Please give your name.", 400, "BAD_REQUEST");
   if (!isEmail(email)) throw refused("Please give an email address we can send your ticket to.", 400, "BAD_REQUEST");
-  // A visitor's address is only typed: an answer already on the event for it is never bought over.
-  if (!actor && await rsvpAnswer(event.uid, email)) {
+  // A visitor's address is only typed: an answer already on the event for it is never bought over, but for the Can't go
+  // her own refund wrote there.
+  const answered = actor ? null : await rsvpAnswer(event.uid, email);
+  if (answered && !(answered === "NOT_GOING" && refundedHere(db, event.uid, email))) {
     throw refused("This address has already answered for this event. Use the link in your RSVP email to change it.", 409, "RSVP_EXISTS");
   }
 
@@ -210,8 +216,9 @@ async function seat(db: DB, row: Row, deps: Deps, now: number) {
   if (!row.email || !row.name) return tx(db, () => toRefund(db, row, "seat_failed", "erased", now));
   let event: RawEvent;
   try {
-    // Only a visitor's address was typed; a signed-in buyer's is her account's own, whatever price she paid.
-    event = await deps.seat(db, row.event_uid, { name: row.name, email: row.email }, row.kind === "guest", !row.user_id);
+    // Only a visitor's address was typed; a signed-in buyer's is her account's own, whatever price she paid. One refunded
+    // here before may be bought for again (openTicketCheckout let it through).
+    event = await deps.seat(db, row.event_uid, { name: row.name, email: row.email }, row.kind === "guest", !row.user_id && !refundedHere(db, row.event_uid, row.email));
   } catch (error) {
     const failure = error instanceof CalError ? error : new CalError("The calendar is unavailable.", 503, "UNAVAILABLE");
     const code = failure.code ?? "refused";
