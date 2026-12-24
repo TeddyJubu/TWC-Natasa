@@ -79,8 +79,8 @@ function FoundingMembers() {
 }
 
 /** The page itself, the same for everyone but the cards' feet (`mine`) and the donation section's body (`who`, `userId`): the
- *  arches, the founding members, Donate (#donate), the fuller facts folded, then the letter (#letter, where Guest's "Start
- *  free" leads). */
+ *  arches, the founding members, Donate (#donate), the fuller facts folded, then the letter (#letter, where Guest's
+ *  "Get the free newsletter" leads). */
 function Plans({ mine, who, userId }: { mine?: Mine; who?: Viewer; userId?: string }) {
   useFoldInAddress();
   return (
