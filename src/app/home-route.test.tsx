@@ -488,8 +488,8 @@ describe("/ (home) structure", () => {
     const letter = container.querySelector("section#letter")!;
     expect(within(letter as HTMLElement).getByRole("heading", { name: "The Collective letter", level: 2 })).toBeTruthy();
     expect(within(letter as HTMLElement).getByRole("textbox", { name: /email/i })).toBeTruthy();
-    // The Guest arch's "Start free" (Tiers spec §6) stays on this page, at this letter.
-    expect(screen.getByRole("link", { name: "Start free" }).getAttribute("href")).toBe("#letter");
+    // The Guest arch's "Get the free newsletter" stays on this page, at this letter.
+    expect(screen.getByRole("link", { name: "Get the free newsletter" }).getAttribute("href")).toBe("#letter");
     expect(container.querySelectorAll("#letter")).toHaveLength(1);
   });
 

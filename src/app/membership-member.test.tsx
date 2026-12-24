@@ -156,7 +156,7 @@ describe("outside it", () => {
     expect(screen.queryByRole("navigation", { name: "Members" })).toBeNull();
     expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
     expect(screen.getAllByRole("heading", { name: "Our star dictionary" })).toHaveLength(1);
-    expect([foot("Guest"), foot("Member"), foot("Business")]).toEqual([["Start free", "#letter"], ["Become a Member", "/join?plan=member"], ["Go Business", "/join?plan=business"]]);
+    expect([foot("Guest"), foot("Member"), foot("Business")]).toEqual([["Get the free newsletter", "#letter"], ["Become a Member", "/join?plan=member"], ["Go Business", "/join?plan=business"]]);
     expect(badge()).toEqual([["Most promotion", "Business"]]);
   });
 

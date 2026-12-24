@@ -139,6 +139,27 @@ describe("MailPanel", () => {
     expect(within(nav).getByRole("button", { name: /^Archived/ }).getAttribute("aria-current")).toBe("true");
   });
 
+  it("draws the list anew when another mailbox has answered, and keeps its rows and the focus through a refresh", async () => {
+    const { queryClient } = renderWithQueries(<MailPanel />, seed());
+    const list = () => screen.getByRole("list", { name: /^Conversations in/ });
+    const first = list(), row = within(first).getByRole("button", { name: /Rosa Diaz/ });
+    row.focus();
+    queryClient.setQueryData(key(), overview([summary("new"), ...ROWS()]));
+    await within(list()).findByRole("button", { name: /About new/ });
+    expect(list()).toBe(first);
+    expect(document.activeElement).toBe(row);
+    // Until Archived answers, the Inbox's rows stay, stepped back.
+    let answer!: (value: unknown) => void;
+    fake.results = [new Promise((resolve) => { answer = resolve; })];
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Mailboxes" })).getByRole("button", { name: /^Archived/ }));
+    await waitFor(() => expect(first.closest("[data-waiting]")).toBeTruthy());
+    expect(list()).toBe(first);
+    answer(overview([summary("d", { inbox: false })]));
+    await screen.findByRole("button", { name: /About d/ });
+    expect(list()).not.toBe(first);
+    expect(list().closest("[data-waiting]")).toBeNull();
+  });
+
   it("draws a row per conversation: who, when, the subject with its size, unread in bold, attachments; no preview line", () => {
     renderWithQueries(<MailPanel />, seed(overview([...ROWS(), summary("s", { sent: true, inbox: false, to: "Lena Ortiz <lena@x.test>, Kim <kim@x.test>" })])));
     const list = screen.getByRole("list", { name: "Conversations in Inbox" });
@@ -613,7 +634,8 @@ describe("MailPanel", () => {
 
   it("says a message the club sent went out from its club address", async () => {
     renderWithQueries(<MailPanel />, seed());
-    const article = await openB(thread([detail("b", { sent: true, inbox: false, club: "hello@thewomenscollective.club" })]));
+    const article = await openB(thread([detail("b", { sent: true, inbox: false, club: "hello@thewomenscollective.club", to: "Lena Ortiz <lena@x.test>, Kim <kim@x.test>" })]));
+    expect(within(article).getByText("Lena Ortiz and 1 other").closest("p")!.textContent).toBe("To: Lena Ortiz and 1 other");
     expect(within(article).getByText("hello@thewomenscollective.club").closest("p")!.textContent).toBe("Sent fromhello@thewomenscollective.club");
   });
 
