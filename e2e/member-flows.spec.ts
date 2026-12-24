@@ -12,7 +12,7 @@ test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
 test.beforeAll(async () => {
   world = await startWorld();
-  // A Member reads the members and the posts of her own constellation: the owner, the reader, the Guest and the one who
+  // A Guest reads the members, and everyone the posts, of her own constellation: the owner, the reader, the Guest and the one who
   // signs in from the owner's page all live in North Brooklyn.
   for (const i of [1, 2, 4, 5]) world.sql("update profiles set neighborhood = 'Greenpoint' where id = ?", world.member(i).id);
 });
@@ -276,12 +276,26 @@ test("Bring a guest, as the live check reads it: nothing while the waiver is unw
   }
 });
 
-test("the guest tier: the directory and the feed's composer are locked, in the words the tiers give", async ({ browser }) => {
+test("the guest tier: the directory of her own constellation and nobody elsewhere, and the feed's composer locked in the words the tiers give", async ({ browser }) => {
   world.sql("update profiles set tier = 'guest' where id = ?", world.member(4).id);
+  const elsewhere = world.member(6);
+  world.sql("update profiles set neighborhood = 'Astoria' where id = ?", elsewhere.id);
   const page = await as(browser, "guest");
   await go(page, "/directory");
-  await expect(page.getByText("Directory and chat rooms come with Member. Become a Member.")).toBeVisible();
-  await expect(page.getByRole("article", { name: world.member(1).name })).toHaveCount(0);
+  await expect(page.getByText("North Brooklyn only")).toBeVisible();
+  const search = page.getByRole("searchbox");
+  await search.fill(world.member(1).name.replace(" (Demo)", ""));
+  await expect(page.getByRole("article", { name: world.member(1).name, exact: true })).toBeVisible();
+  await search.fill(elsewhere.name.replace(" (Demo)", ""));
+  await expect(page.getByText("No members match yet.")).toBeVisible();
+  await search.fill("");
+  await page.getByRole("combobox", { name: "Constellation" }).click();
+  await page.getByRole("option", { name: "Western Queens" }).click();
+  await expect(page.getByText("Western Queens members see each other")).toBeVisible();
+  expect((await page.goto(`/members/${elsewhere.slug}`))?.status()).toBe(404);
+  await profileOf(page);
+  await expect(page.getByRole("heading", { level: 1, name: world.member(1).name })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Book a coffee" })).toHaveCount(0);
   await go(page, "/feed");
   await expect(page.getByText("News feed posts come with Member. Become a Member.")).toBeVisible();
   await expect(page.getByRole("article").first()).toBeVisible();
@@ -319,20 +333,17 @@ test("two members talk in a chat room: a message arrives by itself, online is op
   await expect(bea.getByText("Only for this room")).toHaveCount(0);
 });
 
-test("a Member of another constellation finds neither the owner nor her posts, and the directory says whose members she sees", async ({ browser }) => {
+test("a Member of another constellation finds the owner in the directory and opens her page, and never sees her posts", async ({ browser }) => {
   const [owner, far] = [world.member(1), world.member(6)];
   world.sql("update profiles set tier = 'member', neighborhood = 'Astoria' where id = ?", far.id);
   world.sql("insert into feed_posts (id, author_id, kind, body, created_at) values ('reach-post', ?, 'update', 'Only for North Brooklyn', ?)", owner.id, new Date().toISOString());
   const page = await world.signIn(browser, far.email);
   await go(page, "/directory");
-  await expect(page.getByText("Western Queens only", { exact: true })).toBeVisible();
   await page.getByRole("searchbox").fill(owner.name.replace(" (Demo)", ""));
-  await expect(page.getByRole("article", { name: owner.name, exact: true })).toHaveCount(0);
-  await page.getByRole("searchbox").fill("");
-  await page.getByRole("combobox", { name: "Constellation" }).click();
-  await page.getByRole("option", { name: "North Brooklyn" }).click();
-  await expect(page.getByText("North Brooklyn members see each other")).toBeVisible();
-  expect((await page.goto(`/members/${owner.slug}`, { waitUntil: "networkidle" }))?.status()).toBe(404);
+  await expect(page.getByRole("article", { name: owner.name, exact: true })).toBeVisible();
+  await expect(page.getByText("Western Queens only", { exact: true })).toHaveCount(0);
+  expect((await page.goto(`/members/${owner.slug}`, { waitUntil: "networkidle" }))?.status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: owner.name })).toBeVisible();
   await go(page, "/feed?post=reach-post");
   await expect(page.getByText("We couldn’t find that post")).toBeVisible();
   await expect(page.getByText("Only for North Brooklyn")).toHaveCount(0);

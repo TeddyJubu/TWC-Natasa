@@ -103,7 +103,7 @@ export async function announceWeek(db: DB, now: Date, week: string): Promise<num
       const con = m.neighborhood ? conOf(m.neighborhood) : undefined;
       if (!con) continue;
       const first = firstName(m.full_name ?? "");
-      // New members' names only to one who may read the directory (not the guest tier).
+      // New members' names only to one who may read the directory.
       for (const j of readsDirectory(db, { id: m.id, email: m.email }) ? joined : []) {
         if (j.id === m.id || !j.neighborhood || conOf(j.neighborhood) !== con || !j.full_name) continue;
         if (notify(db, { kind: "community.new_member", topic: `new-member:${j.id}`, to: m.email, userId: m.id, person: j.full_name, constellation: con, ...newMemberMail(appUrl(), first, j.full_name, conNameOf(con)) }, at)) told++;

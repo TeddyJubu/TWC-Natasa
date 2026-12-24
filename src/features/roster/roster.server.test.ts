@@ -28,7 +28,7 @@ beforeAll(() => {
   const now = new Date().toISOString();
   for (const [id, email] of [[MEMBER, "m@x.test"], [PENDING, "p@x.test"], [ANN, "ann@x.test"], [FAY, "fay@x.test"]])
     db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`).run(id, email, now, now);
-  // In North Brooklyn, as Ann and Fay are: a Member's plan reads her own constellation.
+  // In North Brooklyn, as Ann and Fay are: a free member reads her own constellation.
   db.prepare("update profiles set status = 'approved', neighborhood = 'Greenpoint' where id = ?").run(MEMBER);
   for (const id of [ANN, FAY]) db.prepare("update profiles set status = 'approved', directory_visible = 1, neighborhood = 'Greenpoint' where id = ?").run(id);
   db.prepare("update profiles set founding = 0").run(); // the badge of 2026 (0085) would follow today's date
@@ -163,15 +163,17 @@ describe("an entry follows her account: approved and listed, or not shown", () =
   });
 
   // "View profile" on a band's card: only an address this reader can open.
-  it("sends a page's address only to a reader who can open it: a member on the guest tier gets none but her own", () => {
+  it("sends a page's address only to a reader who can open it: a free member only those of her own constellation", () => {
     const pagesFor = (id: string) => Object.fromEntries(roster({ db, actor: actor(id) }).members.map((m) => [m.name, m.profile]));
     expect(pagesFor(MEMBER)).toEqual({ "Ann Example": page(ANN), "Fay Example": page(FAY) });
     const tier = (t: string) => db.prepare("update profiles set tier = ? where id in (?, ?)").run(t, MEMBER, ANN);
     tier("guest");
     try {
-      expect(pagesFor(MEMBER)).toEqual({ "Ann Example": undefined, "Fay Example": undefined });
-      expect(pagesFor(ANN)).toEqual({ "Ann Example": page(ANN), "Fay Example": undefined });
+      expect(pagesFor(MEMBER)).toEqual({ "Ann Example": page(ANN), "Fay Example": page(FAY) });
+      db.prepare("update profiles set neighborhood = 'Astoria' where id = ?").run(MEMBER);
+      expect(pagesFor(MEMBER)).toEqual({ "Fay Example": undefined }); // the founder, named everywhere, her page not hers to open
     } finally {
+      db.prepare("update profiles set neighborhood = 'Greenpoint' where id = ?").run(MEMBER);
       tier("member");
     }
   });
@@ -275,18 +277,18 @@ describe("an entry follows her account: approved and listed, or not shown", () =
     }
   });
 
-  // Owner's answer, 2026-12-19: a Member sees the other constellations, not who is in them.
-  it("gives a Member the entries of her own constellation, the founder and the leads' names; Business and admins get them all", () => {
+  // Owner's request, 2026-12-24: a free member sees who is in her own constellation; paid members see all.
+  it("gives a Guest the entries of her own constellation, the founder and the leads' names; every paid plan gets them all", () => {
     const names = (id: string) => roster({ db, actor: actor(id) }).members.map((m) => m.name);
     const put = (hood: string | null, tier: string) => db.prepare("update profiles set neighborhood = ?, tier = ? where id = ?").run(hood, tier, MEMBER);
     try {
       for (const hood of ["Astoria", null]) {
-        put(hood, "member");
+        put(hood, "guest");
         expect(roster({ db, actor: actor(MEMBER) })).toEqual({ leads: { NB: "Fay Example", WQ: "" }, members: [FOUNDER] }); // no page address: she can't open it
         expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(404);
         expect(serveRosterPhoto(db, actor(MEMBER), FOUNDER.photo).status).toBe(200);
       }
-      for (const tier of ["business", "nonprofit"]) {
+      for (const tier of ["member", "business", "nonprofit"]) {
         put("Astoria", tier);
         expect(names(MEMBER)).toEqual(["Ann Example", "Fay Example"]);
         expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(200);
@@ -299,6 +301,8 @@ describe("an entry follows her account: approved and listed, or not shown", () =
   it("goes by where a keyed member's account is now, not by the file", () => {
     const names = () => roster({ db, actor: actor(MEMBER) }).members.map((m) => m.name);
     const move = (id: string, hood: string) => db.prepare("update profiles set neighborhood = ? where id = ?").run(hood, id);
+    const tier = (t: string) => db.prepare("update profiles set tier = ? where id = ?").run(t, MEMBER);
+    tier("guest"); // the tier that reads one constellation
     try {
       move(ANN, "Astoria");
       expect(names()).toEqual(["Fay Example"]);
@@ -307,6 +311,7 @@ describe("an entry follows her account: approved and listed, or not shown", () =
       expect(names()).toEqual(["Ann Example", "Fay Example"]);
       expect(serveRosterPhoto(db, actor(MEMBER), PHOTO).status).toBe(200);
     } finally {
+      tier("member");
       for (const id of [ANN, MEMBER]) move(id, "Greenpoint");
     }
   });

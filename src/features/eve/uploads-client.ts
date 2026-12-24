@@ -7,15 +7,17 @@ import { checkLogo } from "@/features/admin/format";
 export type EveUploadKind = "member-photo" | "event-cover" | "neighborhood-logo";
 export type EveUploadMeta = { id: string; kind: EveUploadKind; bytes: number; width: number; height: number };
 
-export const UPLOAD_KINDS: readonly { value: EveUploadKind; label: string }[] = [
-  { value: "member-photo", label: "Member photo" },
-  { value: "event-cover", label: "Event cover" },
-  { value: "neighborhood-logo", label: "Neighborhood logo" },
+/** What a picture can be for, and what the message field then asks for. */
+export const UPLOAD_KINDS: readonly { value: EveUploadKind; label: string; ask: string }[] = [
+  { value: "member-photo", label: "Member photo", ask: "Which member?" },
+  { value: "event-cover", label: "Event cover", ask: "Which event?" },
+  { value: "neighborhood-logo", label: "Neighborhood logo", ask: "Which neighborhood?" },
 ];
-/** The same files the pages take: JPG, PNG or WebP for a photo or cover; PNG or WebP for a logo (checkLogo). */
-export const acceptFor = (kind: EveUploadKind) => (kind === "neighborhood-logo" ? "image/png,image/webp" : "image/jpeg,image/png,image/webp");
-
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+/** What the picker offers, before she says what it is for: a logo is held to PNG or WebP after that (checkLogo). */
+export const PICTURE_ACCEPT = IMAGE_TYPES.join(",");
+/** Why a file is no picture at all, whatever it is for; undefined when it is one. */
+export const notAPicture = (file: File) => (IMAGE_TYPES.includes(file.type) ? undefined : "Please choose a JPG, PNG or WebP image.");
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /** The picked file, shrunk upright with the page's own resize options and checked as it checks it. */
@@ -26,7 +28,8 @@ export async function prepareUpload(picked: File, kind: EveUploadKind): Promise<
     checkLogo(file);
     return file;
   }
-  if (!IMAGE_TYPES.includes(picked.type)) throw new Error("Please choose a JPG, PNG or WebP image.");
+  const wrong = notAPicture(picked);
+  if (wrong) throw new Error(wrong);
   const file = await resizeImage(picked, kind === "event-cover" ? FEED_RESIZE : PORTRAIT_RESIZE);
   if (file.size > MAX_IMAGE_BYTES) throw new Error("That image is over 5 MB. Please choose a smaller one.");
   return file;

@@ -125,7 +125,7 @@ const SHOWN = "(p.article_id is null or exists (select 1 from articles sa where 
 
 /**
  * The authors among these Looking for posts' whom this reader may see: her own, and others' only when she reads the
- * directory and their Looking for tab lets her in (the profile's own rule, so a Guest or a tab she's left out of hides it).
+ * directory and their Looking for tab lets her in (the profile's own rule, so a tab she's left out of hides it, for a Guest as for anyone).
  */
 function lookingVisible(c: Ctx, rows: { author_id: string; neighborhood: string | null }[]): Set<string> {
   if (!rows.length) return new Set();

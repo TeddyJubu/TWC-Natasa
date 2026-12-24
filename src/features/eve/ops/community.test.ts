@@ -195,7 +195,7 @@ describe("introduce_members", () => {
   const PAIR = { a: 12, b: 13, note: "You both\nlove clay" };
 
   it("shows both members, the note and the email each gets, sends nothing before Confirm, then introduces them as the admin", async () => {
-    run("update profiles set tier = 'guest' where id = ?", PIA);
+    run("update profiles set tier = 'guest', neighborhood = 'Greenpoint' where id = ?", PIA); // a Guest elsewhere opens no page of Rosa's
     const card = await cardFor("introduce_members", PAIR);
     const [rosa, pia] = [`Rosa Petrović <${ROSA}@x.test>`, `Pia Writer <${PIA}@x.test>`];
     expect(card).toMatchObject({ target: `${rosa} and ${pia}`, notifies: true, destructive: false, emails: `${rosa} and ${pia}, one email each` });

@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/app/resize-image", async (orig) => ({ ...(await orig<object>()), resizeImage: mocks.resizeImage }));
 vi.mock("@/app/api", () => ({ postApi: mocks.postApi }));
 
-import { acceptFor, prepareUpload, sendUpload } from "./uploads-client";
+import { notAPicture, PICTURE_ACCEPT, prepareUpload, sendUpload } from "./uploads-client";
 
 beforeEach(() => { mocks.resizeImage.mockClear(); mocks.resizeImage.mockImplementation(async (file: File) => file); mocks.postApi.mockClear(); });
 const file = (name: string, type: string, bytes = 4) => new File([new Uint8Array(bytes)], name, { type });
@@ -55,7 +55,8 @@ describe("sending it", () => {
     expect(logoForm[0]).toBe("/api/neighborhood-logos");
     expect((logoForm[1] as FormData).get("eve")).toBe("1");
     expect((logoForm[1] as FormData).has("slug")).toBe(false);
-    expect(acceptFor("neighborhood-logo")).toBe("image/png,image/webp");
-    expect(acceptFor("member-photo")).toBe("image/jpeg,image/png,image/webp");
+    expect(PICTURE_ACCEPT).toBe("image/jpeg,image/png,image/webp");
+    expect(notAPicture(file("a.webp", "image/webp"))).toBeUndefined();
+    expect(notAPicture(file("notes.pdf", "application/pdf"))).toBe("Please choose a JPG, PNG or WebP image.");
   });
 });

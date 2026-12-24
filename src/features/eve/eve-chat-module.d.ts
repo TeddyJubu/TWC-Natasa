@@ -13,12 +13,15 @@ declare module "@eve-chat" {
   export type ChatUndo = { id: string; label: string; text: string };
   /** One line of the conversation, as OpenUI's thread holds it. */
   export type ChatMessage = { id: string; role: "user" | "assistant" | "system" | "tool"; content: unknown; name?: string };
+  /** One picture attached and not yet sent. */
+  export type PendingUpload = { key: string; file?: File; kind?: "member-photo" | "event-cover" | "neighborhood-logo"; name: string; preview?: string; bytes?: number; upload?: { id: string; kind: "member-photo" | "event-cover" | "neighborhood-logo"; bytes: number; width: number; height: number }; busy: boolean; error?: string };
   /** The chat as drawn, with no reads and no writes: the workbench draws it alone. */
   export const ChatView: ComponentType<{
     messages: ChatMessage[]; isRunning: boolean; threadError?: { message: string } | null; proposals: Proposal[]; busyId: string | null;
     notice: ChatNotice | null; links?: ChatLink[]; undos: ChatUndo[]; unsavedPage?: string | null; draft: string; setDraft: (draft: string) => void;
     onSend: (text: string) => void; onStop: () => void; onClose: () => void;
     onDecide: (proposal: Proposal, decision: "confirm" | "cancel") => void; onUndo: (done: ChatUndo) => void; onDismissLink?: (link: ChatLink) => void;
+    pending?: PendingUpload[];
     logRef?: Ref<HTMLDivElement>; inputRef?: Ref<HTMLTextAreaElement>;
   }>;
 }
