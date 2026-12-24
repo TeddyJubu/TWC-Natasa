@@ -40,14 +40,15 @@ export type RosterMember = {
   line?: string;
   /** Her field of work, on its own line of her card. */
   industry?: string;
-  /** The admin-only flag on her account (profiles.founding), never read from roster.json. */
+  /** The admin-only flag on her account (profiles.founding); roster.json's own `founding` counts only for an entry with no account
+   *  (owner's answer, 2026-12-24: every woman on the preview's cards is a founding member). */
   founding?: boolean;
   /** Her page's address (/members/:slug), only for a reader who can open it. Read from her account, never from roster.json. */
   profile?: string;
 };
 export type Roster = { members: RosterMember[]; /** Who leads each constellation, by name; "" for a taken seat whose holder hasn't agreed to be named to this viewer. */ leads: Partial<Record<Constellation, string>> };
 
-type Stored = { consent?: unknown; leads?: Roster["leads"]; members?: (Omit<RosterMember, "photo" | "profile" | "founding"> & { file: string; email?: unknown })[] };
+type Stored = { consent?: unknown; leads?: Roster["leads"]; members?: (Omit<RosterMember, "photo" | "profile" | "founding"> & { file: string; email?: unknown; founding?: unknown })[] };
 type Entry = NonNullable<Stored["members"]>[number];
 const FILE = /^[a-z0-9-]+\.webp$/;
 const dir = () => join(dataDir(), "roster");
@@ -124,7 +125,7 @@ function toMembers(db: DB, entries: Entry[], open = new Map<string, string>()): 
       name: m.name, hood: m.hood, constellation: m.constellation, photo: `/media/roster/${m.file}`,
       ...(m.role && { role: m.role }), ...(m.business && { business: m.business }), ...(m.line && { line: m.line }),
       ...(m.industry && { industry: m.industry }), ...(m.founder && { founder: true }),
-      ...(founding.has(email) && { founding: true }), ...(profile && { profile }),
+      ...((m.email === undefined ? m.founding === true : founding.has(email)) && { founding: true }), ...(profile && { profile }),
     };
   });
 }

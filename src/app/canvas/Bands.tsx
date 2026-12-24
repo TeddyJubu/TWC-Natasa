@@ -5,7 +5,7 @@
 // visitor gets members only past the preview's PIN). Every member it shows has a card, so each of her chart's sparks is a named one. Only a
 // constellation not yet live draws open seats; a live one with no members to show (the roster loading, hidden, or
 // naming nobody there) has no card row at all. "View profile" is on a card only when the server sent her page's address;
-// a signed-out visitor gets "Log in for more" instead. "Founding member" is her profile's flag (0085 or an admin), never assumed.
+// a signed-out visitor gets "Log in for more" instead. "Founding member" is her profile's flag (0085 or an admin), or the roster file's for a woman with no account yet, never assumed.
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { memberCountQuery } from "@/features/member-count/queries";
