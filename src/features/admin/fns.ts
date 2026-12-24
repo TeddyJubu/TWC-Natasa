@@ -109,7 +109,7 @@ export const setMemberNeighborhoodFn = createServerFn({ method: "POST" })
   });
 
 export const setBookingStatusFn = createServerFn({ method: "POST" })
-  .validator(pass<{ id: string; status: "confirmed" | "declined" }>)
+  .validator(pass<{ id: string; status: "confirmed" | "declined"; date?: string; time?: string }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await Promise.all([import("@/server/context.server"), import("./admin.server")]);
     return serve((c) => m.setBookingStatus(c, data));

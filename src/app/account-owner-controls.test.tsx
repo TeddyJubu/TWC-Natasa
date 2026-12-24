@@ -154,6 +154,7 @@ describe("/account Guestbook owner controls", () => {
     pending: [note(1, "Waiting words", "Wren")],
     approved: [note(2, "Shown words", "Olive")],
     declined: [note(3, "Declined words", "Cara")],
+    written: [{ id: 4, body: "Left words", at: "2026-12-01T12:00:00.000Z", to: "Dora", shown: true }],
   };
   const renderOwn = (data: object = own) => {
     renderWithQueries(<GuestbookSection userId="u1" />, [[["guestbook", "own", "u1"], data]]);
@@ -183,6 +184,16 @@ describe("/account Guestbook owner controls", () => {
     fake.results = [new Error("We couldn’t save that decision.")];
     fireEvent.click(screen.getByRole("button", { name: "Decline: the note from Wren" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t save that decision/);
+  });
+
+  it("lists the notes she has left herself and deletes one after asking", async () => {
+    await renderOwn();
+    confirmMock.mockReturnValue(true);
+    const gone = { ...own, written: [] };
+    fake.results = [{ ok: true }, gone, gone];
+    fireEvent.click(screen.getByRole("button", { name: "Delete: your note to Dora" }));
+    await waitFor(() => expect(fake.calls).toContainEqual(["deleteOwnGuestbookNoteFn", { id: 4 }]));
+    await waitFor(() => expect(screen.queryByText("Left words")).toBeNull());
   });
 
   it("removes an approved note and shows a declined one again after all", async () => {

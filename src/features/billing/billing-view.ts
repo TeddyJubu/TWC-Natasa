@@ -27,6 +27,11 @@ export type BillingView = {
   choices: { plan: AppliedPlan; price: string }[];
   /** A card is saved and nothing has started yet: it is charged on approval. */
   cardSaved: boolean;
+  /**
+   * Why nothing is running when that isn't simply waiting for approval: her price changed since she saved her card
+   * (`terms`), her start is on its way (`setup`) or gave up (`failed`), or an earlier subscription has ended (`ended`).
+   */
+  why?: "terms" | "setup" | "failed" | "ended";
   /** Business, with the price a new Business subscription of hers gets ("$145 a year"), when she can move up. */
   upgrade: { price: string } | null;
   /** Stripe's portal (card and invoices) is open to her. */

@@ -1461,6 +1461,15 @@ describe("members on the event page, and waitlists (0021)", () => {
     await expect(setMemberRsvp(as(BEA), { eventId: "full", status: "WAITLIST" })).rejects.toThrow();
   });
 
+  it("takes Going on a full event only from someone who has her seat already", async () => {
+    owner = [];
+    clearCalCache();
+    await expect(setMemberRsvp(as(BEA), { eventId: "full", status: "GOING" })).rejects.toMatchObject({ status: 409, code: "EVENT_FULL" });
+    expect(calls.some((c) => c.body)).toBe(false);
+    await setMemberRsvp(as(BEA), { eventId: "full", status: "MAYBE" });
+    expect(calls.at(-1)!.body).toMatchObject({ status: "MAYBE" });
+  });
+
   it("joins only a full, scheduled, upcoming event, once, and leaves it", async () => {
     await expect(setMemberWaitlist(as(BEA), { eventId: "open", on: true })).rejects.toMatchObject({ code: "SPOTS_OPEN" });
     calls = [];

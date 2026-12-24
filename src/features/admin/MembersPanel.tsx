@@ -5,6 +5,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
 import { Card, MailTo } from "@/app/layout/app-ui";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { useNarrow } from "@/app/layout/narrow";
 import { cn } from "@/index";
 import { Button, Checkbox, Chip, CopyButton, Disclosure, DoneNote, Field, Input, LoadError, QueryGate, Select, Table, TextLink } from "@/ui";
@@ -440,12 +441,16 @@ const onDay = (ms: number) => formatDate(new Date(ms).toISOString());
  */
 function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingStanding }) {
   const act = usePaymentAction();
+  // A refund or a cancel takes its button with it: focus goes to the line that says where her subscription stands.
+  const land = useFocusLanding();
+  const standingId = `standing-${id}`;
   const [attended, setAttended] = React.useState(false);
   const sub = s.subscription;
   const run = (action: PaymentAction, question: string, label: string, danger = false) => {
     void askConfirm(question, label, danger).then((yes) => {
       if (!yes) return;
       act.reset();
+      land(() => document.getElementById(standingId));
       act.mutate(action, { onSuccess: () => setAttended(false) });
     });
   };
@@ -453,7 +458,7 @@ function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingS
   const back = (to: string) => (to === "payment" ? "her tier follows her payment again" : `she goes back to ${TIER_NAMES[to] ?? to}`);
   return (
     <section aria-label={`Payments for ${name}`} className="flex flex-col gap-3 border-t border-app-rule pt-3 text-sm">
-      <p>
+      <p id={standingId} tabIndex={-1} className="outline-none">
         Subscription: <b>{sub ? `${planLabel(sub.plan)}, ${SUB_STATUS[sub.status] ?? sub.status}` : "none live"}</b>
         {sub?.paidAt != null && sub.paidCents != null && ` · paid ${dollars(sub.paidCents)} on ${onDay(sub.paidAt)}`}
         {sub?.cancelAt != null ? ` · ends ${onDay(sub.cancelAt)}` : sub?.periodEnd != null && ` · renews ${onDay(sub.periodEnd)}`}

@@ -16,7 +16,7 @@ import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
-import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookView, type OwnGuestbook } from "./types";
+import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookView, type OwnGuestbook, type WrittenNote } from "./types";
 import { guestbookTopic, tellGuestbookApproved, tellGuestbookWaiting } from "@/features/notifications/tell.server";
 
 type Owner = { id: string; neighborhood: string | null; tier: Tier; guestbook_visibility: Visibility };
@@ -92,22 +92,31 @@ function ownerOf(db: DB, actor: Ctx["actor"]): { me: SignedIn; tier: Tier; visib
   return { me, tier: row.tier, visibility: row.guestbook_visibility };
 }
 
-/** Her own Guestbook: who may read it, and every note left for her, by state. An approved member's own only; on the guest tier it is closed and lists nothing. */
+/** The notes she has left on others' pages, newest first, wherever she or they have moved since: each is hers to delete. */
+const writtenBy = (db: DB, id: string): WrittenNote[] => (db.prepare(`select n.id, n.body, n.created_at as at, n.status, p.full_name from guestbook_notes n
+  join profiles p on p.id = n.owner_id where n.writer_id = ? order by n.created_at desc, n.id desc`).all(id) as { id: number; body: string; at: string; status: string; full_name: string | null }[])
+  .map((r) => ({ id: r.id, body: r.body, at: r.at, to: (r.full_name ?? "").trim() || "A member", shown: r.status === "approved" }));
+
+/**
+ * Her own Guestbook: who may read it, every note left for her, by state, and those she has left. An approved member's own
+ * only; on the guest tier hers is closed and lists none left for her.
+ */
 export function ownGuestbook({ db, actor }: Ctx): OwnGuestbook {
   const { me, tier, visibility } = ownerOf(db, actor);
-  if (!tierHas(tier, "guestbook")) return { visibility, open: false, pending: [], approved: [], declined: [] };
+  if (!tierHas(tier, "guestbook")) return { visibility, open: false, pending: [], approved: [], declined: [], written: writtenBy(db, me.id) };
   const all = db.prepare(`${NOTES} where n.owner_id = ? order by n.created_at desc, n.id desc`).all(me.id) as NoteRow[];
   const reach = reachOf(db, me);
   const by = (status: string) => all.filter((r) => r.status === status).map((r) => note(r, reach));
-  return { visibility, open: true, pending: by("pending"), approved: by("approved"), declined: by("declined") };
+  return { visibility, open: true, pending: by("pending"), approved: by("approved"), declined: by("declined"), written: writtenBy(db, me.id) };
 }
 
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
-/** Plain text: no control or bidi-override characters, at most three line breaks, trimmed, at most NOTE_MAX. */
+/** Plain text: a tab from a paste is a space, no other control or bidi-override characters, at most three line breaks, trimmed, at most NOTE_MAX. */
 function noteText(v: unknown): string {
-  if (typeof v !== "string" || CONTROL.test(v)) throw bad("note");
-  const t = v.replace(/\r\n?|[\u2028\u2029]/g, "\n").trim();
+  const pasted = typeof v === "string" ? v.replace(/\t/g, " ") : v;
+  if (typeof pasted !== "string" || CONTROL.test(pasted)) throw bad("note");
+  const t = pasted.replace(/\r\n?|[\u2028\u2029]/g, "\n").trim();
   if (!t) throw new AccessError("Please write a note first.", 400);
   if ((t.match(/\n/g) ?? []).length > 3) throw new AccessError("Please keep your note to a few lines.", 400);
   if ([...t].length > NOTE_MAX) throw new AccessError(`Please keep your note to ${NOTE_MAX} characters.`, 400);

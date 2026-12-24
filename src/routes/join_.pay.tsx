@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { useShownAgain } from "@/app/shown-again";
 import { StatusPage } from "@/app/layout/StatusPages";
 import { Icon } from "@/app/layout/twc";
 import { postApi } from "@/app/api";
@@ -35,6 +36,7 @@ function JoinPay() {
   const plan = planOf(t);
   const [sending, setSending] = React.useState(false);
   const [failure, setFailure] = React.useState<string>();
+  useShownAgain(() => setSending(false));
   // Where her price differs from the list (the founding free year), the price line says both.
   const quote = useQuery({ queryKey: ["pay-quote", t], queryFn: () => payQuoteFn({ data: { t: t! } }), enabled: !!t && !!plan, staleTime: Infinity, retry: false }).data;
   if (!t || !plan) {

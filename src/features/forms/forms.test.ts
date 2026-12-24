@@ -390,6 +390,17 @@ describe("formResponsesCsv", () => {
     ));
   });
 
+  it("keeps the answers to a question since removed, under its key", async () => {
+    saveForm(db, { id: "demo0004", slug: "trimmed", name: "Trimmed", questions: [{ key: "name", type: "short", label: "Your name" }] });
+    const put = (answers: unknown) => db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values ('demo0004', 1, ?, null)").run(JSON.stringify(answers));
+    put({ name: "Ana", diet: ["vegan", "halal"], note: "=1+1" });
+    put({ name: "Bea" });
+    const lines = formResponsesCsv(admin(), { id: "demo0004" }).csv.replace(/^\uFEFF/, "").split("\r\n");
+    expect(lines[0]).toBe('"Received (UTC)","Your name","Removed question (diet)","Removed question (note)"');
+    expect(lines[1]).toMatch(/"Ana","vegan, halal","'=1\+1"$/);
+    expect(lines[2]).toMatch(/"Bea","",""$/);
+  });
+
   it("disambiguates duplicate question labels with (key)", () => {
     saveForm(db, {
       id: "demo0003", slug: "dup-labels", name: "Dup labels",

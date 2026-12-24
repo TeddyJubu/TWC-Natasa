@@ -343,6 +343,10 @@ test("8. a founder whose cohort is cleared before approval pays nothing until sh
   await expect(admin.getByRole("region", { name: "Applications" }).getByRole("article", { name: f.name }).first())
     .toContainText("Card saved, waiting for her to confirm her new price");
 
+  await go(page, "/account/billing");
+  await expect(page.getByText("Your price has changed since you saved your card. Nothing is charged until you confirm it.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Confirm your new price" })).toBeVisible();
+
   const link = new URL(/https?:\/\/\S+\/join\/pay\?t=\S+/.exec(mail!.body)![0]);
   await go(page, link.pathname + link.search);
   await expect(page.getByText(sentence)).toBeVisible();
@@ -350,6 +354,9 @@ test("8. a founder whose cohort is cleared before approval pays nothing until sh
   await page.waitForURL((u) => u.pathname.startsWith("/checkout/"));
   await page.getByRole("button", { name: "Save card" }).click();
   await page.waitForURL((u) => u.pathname === "/join/thanks");
+  // She is a member already: nothing here waits on an approval.
+  await expect(page.getByRole("heading", { level: 1, name: "Your card is saved." })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole("link", { name: "See your billing" })).toBeVisible();
   const sub = await subscriptionOf(f);
   expect((stripe().objects.get(sub)!.items as { data: { price: { lookup_key: string } }[] }).data[0]!.price.lookup_key).toBe("business_yearly");
   await billing(page, "Price", "$145 a year");

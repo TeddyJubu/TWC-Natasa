@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { conOf } from "@/features/directory/people";
-import { decideGuestbookNote, guestbook, ownGuestbook, writeGuestbookNote } from "./guestbook.server";
+import { decideGuestbookNote, deleteOwnGuestbookNote, guestbook, ownGuestbook, writeGuestbookNote } from "./guestbook.server";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 let db: DB;
@@ -32,7 +32,11 @@ describe("guestbook", () => {
     writeGuestbookNote(as(w), { slug: slug(o), body: "  Thank you,\r\nOlive!  " });
     expect(ownGuestbook(as(o)).pending.map((n) => n.body)).toEqual(["Thank you,\nOlive!"]);
     const x = member(3, "Xena");
-    for (const body of ["a\n\n\n\nb", "a\u2028b\u2029c\u2028d\u2028e", "tab\there", "c1\u0085here", "flip\u202Eit", "   ", 42]) {
+    // A tab from a paste is a space.
+    const y = member(4, "Yara");
+    writeGuestbookNote(as(y), { slug: slug(o), body: "tab\there" });
+    expect(ownGuestbook(as(o)).pending.map((n) => n.body)).toContain("tab here");
+    for (const body of ["a\n\n\n\nb", "a\u2028b\u2029c\u2028d\u2028e", "c1\u0085here", "flip\u202Eit", "   ", 42]) {
       expect(() => writeGuestbookNote(as(x), { slug: slug(o), body })).toThrow();
     }
   });
@@ -57,6 +61,20 @@ describe("guestbook", () => {
     db.prepare("update profiles set status = 'declined' where id = ?").run(a);
     expect(guestbook(as(r), slug(o))!.notes).toEqual([]);
     expect(guestbook(as(o), slug(o))!.notes.map((n) => n.body)).toEqual(["From Bea"]);
+  });
+
+  it("lists the notes she has left herself, wherever either has moved since, and she deletes them there", () => {
+    const [o, w] = [member(1, "Olive"), member(2, "Wren")];
+    writeGuestbookNote(as(w), { slug: slug(o), body: "Thank you" });
+    db.prepare("update profiles set neighborhood = 'Greenpoint' where id = ?").run(w);
+    db.prepare("update profiles set tier = 'guest' where id = ?").run(w);
+    expect(guestbook(as(w), slug(o))).toBeNull();
+    const mine = ownGuestbook(as(w));
+    expect(mine).toMatchObject({ open: false, written: [{ body: "Thank you", to: "Olive", shown: false }] });
+    expect(ownGuestbook(as(o)).written).toEqual([]);
+    deleteOwnGuestbookNote(as(w), { id: mine.written[0]!.id });
+    expect(ownGuestbook(as(w)).written).toEqual([]);
+    expect(ownGuestbook(as(o)).pending).toEqual([]);
   });
 
   it("reads a constellation-only Guestbook only for members of her constellation", () => {

@@ -26,13 +26,16 @@ const toldToday = (db: DB, topic: string, now = Date.now()) =>
 /** A Guestbook note's mail, by whose book and whose note: retired with the note, and gone with either account (erase-person.ts). */
 export const guestbookTopic = (ownerId: string, writerId: string) => `guestbook:${ownerId}:${writerId}`;
 
+/** A reply's mail, by the post and who replied: retired with the reply or the post, and gone with the replier's account (erase-person.ts). */
+export const replyTopic = (postId: string, replierId: string) => `feed-reply:${postId}:${replierId}`;
+
 /** A reply on a feed post: its author is told (never for her own reply). */
 export function tellReply(db: DB, postId: string, replierId: string, now?: number): void {
   const post = db.prepare("select author_id, looking_for from feed_posts where id = ?").get(postId) as { author_id: string; looking_for: number } | undefined;
   if (!post || post.author_id === replierId) return;
   const [author, replier] = [person(db, post.author_id), person(db, replierId)];
   if (!author || !replier) return;
-  notify(db, { kind: "feed.reply", to: author.email, userId: author.id, person: firstName(replier.name), topic: `feed-reply:${postId}:${replierId}`, link: postPath(postId),
+  notify(db, { kind: "feed.reply", to: author.email, userId: author.id, person: firstName(replier.name), topic: replyTopic(postId, replierId), link: postPath(postId),
     ...replyMail(appUrl(), firstName(author.name), firstName(replier.name), post.looking_for === 1, postPath(postId)) }, now);
 }
 

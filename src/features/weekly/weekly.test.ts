@@ -95,6 +95,9 @@ describe("setting the question", () => {
   it("can be reworded until someone answers, then not", () => {
     setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best bagel?" });
     setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best bagel in your neighborhood?" });
+    // Saved again as it stands: no second line in the log.
+    setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best bagel in your neighborhood?" });
+    expect(count("select count(*) as n from audit_log where kind = 'weekly.question.set' and subject_id = ?", WEEK)).toBe(2);
     answerWeekly(as(ANA), { week: WEEK, answer: "Sesame at the corner" });
     expect(() => setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best pizza?" })).toThrow(/answered/);
     expect(adminWeeks(as(ADMIN)).weeks[0]).toMatchObject({ question: "Best bagel in your neighborhood?", answers: 1, current: true, editable: false });

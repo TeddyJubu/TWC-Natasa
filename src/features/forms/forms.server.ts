@@ -414,7 +414,8 @@ const csvCell = (value: string | string[]) => (Array.isArray(value) ? value.join
 
 /**
  * Every answer for one form as CSV (CRM-130): BOM, CRLF, quoted cells, formula guard. Header = Received (UTC) +
- * question labels (a duplicate wording gets ` (key)`). Filename `<slug>-responses-<YYYY-MM-DD>.csv`.
+ * question labels (a duplicate wording gets ` (key)`), then a column for each question since removed, under its key
+ * ("Removed question (diet)"), as the remove dialog promises. Filename `<slug>-responses-<YYYY-MM-DD>.csv`.
  */
 export function formResponsesCsv({ db, actor }: Ctx, input: unknown): CsvExport {
   requireAdmin(db, actor);
@@ -434,17 +435,19 @@ export function formResponsesCsv({ db, actor }: Ctx, input: unknown): CsvExport 
     used.set(q.label, i);
     return `${q.label} (${q.key})`;
   })];
-  const rows = (db.prepare("select answers, created_at from custom_form_responses where form_id = ? order by created_at asc, rowid asc")
-    .all(id) as { answers: string; created_at: string }[])
-    .map((r) => {
-      const answers = JSON.parse(r.answers) as Answers;
-      return [r.created_at, ...questions.map((q) => {
+  const responses = (db.prepare("select answers, created_at from custom_form_responses where form_id = ? order by created_at asc, rowid asc")
+    .all(id) as { answers: string; created_at: string }[]).map((r) => ({ created_at: r.created_at, answers: JSON.parse(r.answers) as Answers }));
+  const removed = [...new Set(responses.flatMap((r) => Object.keys(r.answers)))].filter((key) => !questions.some((q) => q.key === key));
+  headers.push(...removed.map((key) => `Removed question (${key})`));
+  const rows = responses
+    .map(({ created_at, answers }) => {
+      return [created_at, ...questions.map((q) => {
         const v = answers[q.key];
         if (v === undefined) return "";
         // Choice values → labels (same as the card), so the sheet matches what an admin sees.
         const entries = responseEntries([q], { [q.key]: v });
         return csvCell(entries[0]!.value);
-      })];
+      }), ...removed.map((key) => csvCell(answers[key] ?? ""))];
     });
   const day = new Date().toISOString().slice(0, 10);
   return { filename: `${form.slug}-responses-${day}.csv`, csv: toCsv(headers, rows) };

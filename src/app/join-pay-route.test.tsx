@@ -70,6 +70,17 @@ describe("/join/pay", () => {
     expect(screen.queryByText("Please confirm your new price.")).toBeNull();
   });
 
+  it("can be pressed again when Back from Stripe's page shows it as she left it", async () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ t: T } as never);
+    fake.results = [{ url: "https://checkout.stripe.test/s" }];
+    renderWithQueries(<Page />, seed({ year: "$85 a year", changed: null }));
+    fireEvent.click(screen.getByRole("button", { name: "Save my card on Stripe" }));
+    await waitFor(() => expect(assign).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Save my card on Stripe" })).toBeNull();
+    act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
+    expect(screen.getByRole("button", { name: "Save my card on Stripe" }).getAttribute("aria-busy")).toBeNull();
+  });
+
   it("shows the Business plan and its yearly price", () => {
     const business = "app2.business.1799999999999.signature";
     vi.spyOn(Route, "useSearch").mockReturnValue({ t: business } as never);

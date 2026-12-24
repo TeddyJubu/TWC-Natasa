@@ -6,6 +6,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { askConfirm } from "@/app/layout/confirm";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { AirShell } from "@/features/account/AirShell";
 import { errorMessage } from "@/features/account/helpers";
 import { profileQuery, viewerQuery } from "@/features/members/queries";
@@ -32,7 +33,12 @@ function standing(b: BillingView): string {
     case "incomplete": return "Your first payment isn’t finished. Use the link we emailed you, or update your card below.";
     case "starting": return "Your membership payment is being set up.";
     case "paused": return "Your membership payments are paused.";
-    case "none": return b.cardSaved ? "Your card is saved. Your first payment is taken when you’re approved."
+    case "none":
+      if (b.why === "terms") return "Your price has changed since you saved your card. Nothing is charged until you confirm it.";
+      if (b.why === "setup") return "Your membership payment is being set up.";
+      if (b.why === "failed") return "We couldn’t start your membership payment. Save your card again, or write to us at info@thewomenscollective.club.";
+      if (b.why === "ended") return "Your membership payments have ended.";
+      return b.cardSaved ? "Your card is saved. Your first payment is taken when you’re approved."
       : b.payLink ? "Your plan is waiting on your payment details." : b.choices.length ? "Choose a plan to start your membership." : "You have no membership payment.";
   }
 }
@@ -51,11 +57,16 @@ function BillingPage() {
   /** The payment that failed stays owed when she ends her membership: Stripe goes on trying it. */
   const overdue = b?.status === "past_due";
 
+  // The button she used goes with the change: focus goes to the line that says where she stands now.
+  const land = useFocusLanding();
+  const landing = () => land(() => document.getElementById("billing-standing"));
+
   const cancel = async () => {
     if (!b?.cancelFrom) return;
     const charges = b.chargesUntilEnd ? "Your plan has a minimum term, so your monthly payments continue until then; nothing is charged after."
       : overdue ? "Your last payment is still due, and Stripe will try it again; nothing is charged after that." : "Nothing more is charged.";
     if (!(await askConfirm(`End your membership on ${day(b.cancelFrom)}? You keep everything until then. ${charges}`, "End membership", true, "Keep it"))) return;
+    landing();
     act.cancel.mutate();
   };
   const upgrade = async () => {
@@ -64,6 +75,7 @@ function BillingPage() {
     const charges = b.status !== "trialing" ? "The difference for the rest of this period is charged now."
       : `Nothing is charged now.${b.nextChargeAt ? ` Your first payment, at the Business price, is on ${day(b.nextChargeAt)}.` : ""}`;
     if (!(await askConfirm(`Move to Business at ${b.upgrade.price}? ${charges}`, "Move to Business"))) return;
+    landing();
     act.upgrade.mutate();
   };
 
@@ -87,7 +99,7 @@ function BillingPage() {
                 {(b) => !b.enabled ? <p>Membership payments aren’t open yet. Nothing is charged.</p> : (
                   <>
                     <dl className="air-rule">
-                      <div className="air-mrow"><dt className="air-lbl">Standing</dt><dd>{standing(b)}</dd></div>
+                      <div className="air-mrow"><dt className="air-lbl">Standing</dt><dd id="billing-standing" tabIndex={-1} className="outline-none">{standing(b)}</dd></div>
                       <div className="air-mrow"><dt className="air-lbl">Tier</dt><dd>{TIER[b.tier]}</dd></div>
                       {b.price && <div className="air-mrow"><dt className="air-lbl">Price</dt><dd>{b.price}</dd></div>}
                       {b.nextChargeAt && <div className="air-mrow"><dt className="air-lbl">Next charge</dt><dd>{day(b.nextChargeAt)}</dd></div>}
@@ -95,14 +107,14 @@ function BillingPage() {
                     {failed && <FormAlert>{errorMessage(failed)}</FormAlert>}
                     {/* The one pressed turns until its answer is in; the others wait. */}
                     <div className="flex flex-wrap gap-3">
-                      {b.payLink && <ButtonAnchor href={b.payLink}>Finish your payment details</ButtonAnchor>}
+                      {b.payLink && <ButtonAnchor href={b.payLink}>{b.why === "terms" ? "Confirm your new price" : b.why === "ended" ? "Start again" : b.why === "failed" ? "Save your card again" : "Finish your payment details"}</ButtonAnchor>}
                       {b.choices.map(({ plan, price }) => (
                         <Button key={plan} variant={b.payLink ? "outline" : undefined} disabled={busy && !(act.choose.isPending && act.choose.variables === plan)}
                           busy={act.choose.isPending && act.choose.variables === plan} onClick={() => act.choose.mutate(plan)}>Choose {TIER[plan]}, {price}</Button>
                       ))}
                       {b.upgrade && <Button disabled={busy && !act.upgrade.isPending} busy={act.upgrade.isPending} onClick={() => void upgrade()}>Move to Business, {b.upgrade.price}</Button>}
                       {b.portal && <Button variant="outline" disabled={busy && !act.portal.isPending} busy={act.portal.isPending} busyLabel="Opening Stripe…" onClick={() => act.portal.mutate()}>Card and invoices</Button>}
-                      {b.endsAt && <Button variant="outline" disabled={busy && !act.keep.isPending} busy={act.keep.isPending} onClick={() => act.keep.mutate()}>Keep my membership</Button>}
+                      {b.endsAt && <Button variant="outline" disabled={busy && !act.keep.isPending} busy={act.keep.isPending} onClick={() => { landing(); act.keep.mutate(); }}>Keep my membership</Button>}
                       {b.cancelFrom && <Button variant="outline" disabled={busy && !act.cancel.isPending} busy={act.cancel.isPending} onClick={() => void cancel()}>Cancel membership</Button>}
                     </div>
                     {b.cancelFrom && <p className="twc-fmono">If you cancel, your membership ends on {day(b.cancelFrom)}{b.chargesUntilEnd ? ", the end of your minimum term; your monthly payments continue until then" : overdue ? ", the end of this billing period; your last payment is still due" : ", the end of what you’ve paid for"}.</p>}

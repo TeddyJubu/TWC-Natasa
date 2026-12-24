@@ -169,6 +169,8 @@ describe("Activity's sentences", () => {
     const form = (kind: string, detail: Record<string, unknown>) => say(kind, detail, ["form", "qg7qf83w"]);
     expect(form("form.created", { name: "ADM review form", open: true })).toBe("created the form “ADM review form”");
     expect(form("form.created", { name: "ADM review form", open: false })).toBe("created the form “ADM review form”, closed");
+    expect(say("membership_form.closed", {}, ["membership_form", "application"])).toBe("closed the application (/join)");
+    expect(say("membership_form.opened", {}, ["membership_form", "review"])).toBe("opened the member review");
     expect(form("form.opened", { name: "ADM review form" })).toBe("opened the form “ADM review form”");
     expect(form("form.closed", { name: "ADM review form", via: "eve", proposal: "p1" })).toBe("closed the form “ADM review form”, through Eve");
     expect(form("form.closed", {})).toBe("closed a form");

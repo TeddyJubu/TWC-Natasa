@@ -5,6 +5,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
 import { Button, Field, FileButton, FormAlert, Img, Input, Loading, LoadError, Textarea, TextButton, TextLink } from "@/ui";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { AirShell } from "@/features/account/AirShell";
 import { errorMessage } from "@/features/account/helpers";
@@ -44,6 +45,13 @@ function MyArticlesPage() {
   const name = own?.profile.full_name || user.name || user.email;
   const editing = edit === "new" ? null : mine.data?.articles.find((a) => a.id === edit);
   const open = (id?: string) => void navigate({ to: "/my-articles", search: id ? { edit: id } : {} });
+  // Its buttons go with the editor, so focus goes to the page's own first one.
+  const land = useFocusLanding();
+  const close = (replace: boolean) => {
+    land(() => document.getElementById("write-article"));
+    // Once saved, the editor's place in her history is the list: Back never opens an empty form for what she has just saved.
+    void navigate({ to: "/my-articles", search: {}, replace });
+  };
 
   return (
     <AppPage trail={false}>
@@ -65,10 +73,10 @@ function MyArticlesPage() {
               : !member ? <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={lockedWording("none", "articles")} />
               : mine.isError ? <LoadError message="We couldn’t load your articles right now." onRetry={() => mine.refetch()} />
               : edit && edit !== "new" && !editing ? <p>That article isn’t there. <TextLink to="/my-articles">Back to my articles</TextLink></p>
-              : edit ? <Editor key={edit} article={editing ?? undefined} onDone={() => open()} onClose={() => open()} />
+              : edit ? <Editor key={edit} article={editing ?? undefined} onDone={() => close(true)} onClose={() => close(false)} />
               : (
                 <>
-                  <div><Button onClick={() => open("new")}>Write an article</Button></div>
+                  <div><Button id="write-article" onClick={() => open("new")}>Write an article</Button></div>
                   {mine.data!.articles.length === 0 ? <p>You haven’t written an article yet.</p> : (
                     <ul className="flex flex-col">
                       {mine.data!.articles.map((a) => (

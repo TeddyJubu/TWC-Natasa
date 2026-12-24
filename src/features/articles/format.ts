@@ -50,13 +50,24 @@ export function inline(text: string): Inline[] {
   return out;
 }
 
-/** The body as blocks: paragraphs (a single line break kept), "## " subheadings and "- " lists. */
+/**
+ * The body as blocks: paragraphs (a single line break kept), "## " subheadings and "- " lists. Each line says what it is,
+ * so a subheading or a list needs no blank line before or after it.
+ */
 export function blocks(body: string): Block[] {
-  return body.replace(/\r\n?/g, "\n").split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).map((b): Block => {
-    const lines = b.split("\n");
-    if (lines.length === 1 && /^##\s+/.test(b)) return { kind: "h", text: inline(b.replace(/^##\s+/, "")) };
-    if (lines.every((l) => /^[-*]\s+/.test(l))) return { kind: "ul", items: lines.map((l) => inline(l.replace(/^[-*]\s+/, ""))) };
-    return { kind: "p", lines: lines.map(inline) };
+  return body.replace(/\r\n?/g, "\n").split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean).flatMap((b) => {
+    const out: Block[] = [];
+    for (const line of b.split("\n")) {
+      const last = out.at(-1);
+      if (/^##\s+/.test(line)) out.push({ kind: "h", text: inline(line.replace(/^##\s+/, "")) });
+      else if (/^[-*]\s+/.test(line)) {
+        const item = inline(line.replace(/^[-*]\s+/, ""));
+        if (last?.kind === "ul") last.items.push(item);
+        else out.push({ kind: "ul", items: [item] });
+      } else if (last?.kind === "p") last.lines.push(inline(line));
+      else out.push({ kind: "p", lines: [inline(line)] });
+    }
+    return out;
   });
 }
 

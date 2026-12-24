@@ -2,6 +2,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Card, MailTo } from "@/app/layout/app-ui";
 import { cn } from "@/index";
 import { Button, Disclosure, FilterPills, QueryGate } from "@/ui";
@@ -20,6 +21,12 @@ export function InboxPanel({ query = "" }: { query?: string }) {
   const inbox = useQuery(adminInboxQuery);
   const [status, setStatus] = React.useState<View>("new");
   const loaded = inbox.data ?? [];
+  // A message archived or deleted takes its buttons with it: focus goes to the next one's first, else to the views.
+  const land = useFocusLanding();
+  const leaving = (id: string) => {
+    const next = list[list.findIndex((m) => m.id === id) + 1]?.id;
+    land(() => (next && document.getElementById(`message-${next}`)?.closest("article")?.querySelector("button")) || document.querySelector<HTMLElement>("#inbox button"));
+  };
   const inView = loaded.filter((m) => m.status === status);
   const list = inView.filter((m) => matchesSearch(query, [m.name, m.email, m.business]));
   const waiting = loaded.filter((m) => m.status === "new").length;
@@ -37,13 +44,13 @@ export function InboxPanel({ query = "" }: { query?: string }) {
         </div>
         {list.length === 0
           ? <Empty>{inView.length ? "No messages match." : status === "new" ? "Nothing waiting." : "Nothing archived."}</Empty>
-          : list.map((m) => <InboxRow key={m.id} message={m} />)}
+          : list.map((m) => <InboxRow key={m.id} message={m} onLeaving={() => leaving(m.id)} />)}
       </QueryGate>
     </Card>
   );
 }
 
-export function InboxRow({ message: m }: { message: InboxMessage }) {
+export function InboxRow({ message: m, onLeaving }: { message: InboxMessage; onLeaving?: () => void }) {
   const archive = useArchiveMessage();
   const remove = useRemoveMessage();
   const mailOn = useMailOn();
@@ -69,13 +76,13 @@ export function InboxRow({ message: m }: { message: InboxMessage }) {
       <div className="flex flex-wrap gap-2">
         {m.status === "new" && (
           <Button variant="outline" size="compact" aria-label={`Archive the message from ${m.name}`} busy={archive.isPending} disabled={remove.isPending}
-            onClick={() => archive.mutate(m.id)}>
+            onClick={() => { onLeaving?.(); archive.mutate(m.id); }}>
             Archive
           </Button>
         )}
         <Button variant="danger" size="compact" aria-label={`Delete the message from ${m.name}`} busy={remove.isPending} disabled={busy && !remove.isPending}
           onClick={() => void askConfirm(`Delete the message from ${m.name} for good? It can’t be restored.`, "Delete message", true)
-            .then((yes) => { if (yes) remove.mutate(m.id); })}>
+            .then((yes) => { if (yes) { onLeaving?.(); remove.mutate(m.id); } })}>
           Delete
         </Button>
       </div>

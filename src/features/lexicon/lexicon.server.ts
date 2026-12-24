@@ -100,7 +100,8 @@ function load(db: DB, rows: Row[], own = false): Map<string, Person> {
     if (!isPromptId(k.prompt) || !p.answers[k.prompt]) continue;
     p.keys.set(k.prompt, [...(p.keys.get(k.prompt) ?? []), { key: k.key, shown: k.shown }]);
   }
-  // An answer saved before its prompt was matched (Motto's Me too) has no stored keys yet: they are worked out here.
+  // An answer saved before its prompt was matched (Motto's Me too), or before the matching changed (0090 dropped every
+  // stored key), has none stored yet: they are worked out here.
   for (const p of out.values()) {
     for (const id of Object.keys(p.answers) as PromptId[]) if (!p.keys.has(id)) {
       const keys = matchKeys(id, p.answers[id]!);

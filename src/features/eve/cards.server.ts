@@ -816,7 +816,7 @@ export const CARDS = {
   },
   set_headshot_request: {
     rehearse: true,
-    keys: ["id", "status"],
+    keys: ["id", "status", "date", "time"],
     describe: ({ db }, i) => {
       const request = db.prepare(`select b.user_id, b.preferred_date, b.preferred_time, b.status, b.payment_id, b.included_year, t.status as paid, t.cents, t.refunded_cents as refunded
         from headshot_bookings b left join event_tickets t on t.id = b.payment_id where b.id = ?`).get(idOf(i.id, "booking")) as HeadshotRequest | undefined;

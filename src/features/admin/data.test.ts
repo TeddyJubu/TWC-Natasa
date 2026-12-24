@@ -149,8 +149,8 @@ describe("admin mutations", () => {
   it("a booking status change saves it and refreshes admin bookings", async () => {
     const { qc, spy } = setup();
     fake.results = [null];
-    await new MutationObserver(qc, setBookingStatusMutation(qc)).mutate({ id: "b1", status: "confirmed" });
-    expect(fake.calls).toEqual([["setBookingStatusFn", { id: "b1", status: "confirmed" }]]);
+    await new MutationObserver(qc, setBookingStatusMutation(qc)).mutate({ id: "b1", status: "confirmed", date: "2027-01-05", time: "Morning" });
+    expect(fake.calls).toEqual([["setBookingStatusFn", { id: "b1", status: "confirmed", date: "2027-01-05", time: "Morning" }]]);
     expect(keys(spy)).toEqual([["admin", "bookings"], ["admin", "counts"], ["admin", "home"]]); // and the sidebar's badges (A-44)
   });
 

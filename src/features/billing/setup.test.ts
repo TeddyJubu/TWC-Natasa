@@ -158,6 +158,19 @@ describe("the card, recorded only from Stripe's signed event", () => {
     for (const other of ["cs_unknown", "nope", null]) expect(setupStatus(db, other)).toBe("unknown");
   });
 
+  it("tells an approved member her card is saved as a member's, never to wait for an approval", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', 'rosa@x.test', 1, ?, ?)`, ROSA, AT, AT);
+    const application = apply();
+    run("update applications set user_id = ? where id = ?", ROSA, application);
+    const { url } = await startSetup(db, { t: payToken(application, "member", NOW), period: "year" }, env, NOW);
+    const session = url.split("/").pop()!;
+    run("update profiles set status = 'approved' where id = ?", ROSA);
+    expect(setupStatus(db, session)).toBe("pending");
+    fake.complete(session);
+    await deliver();
+    expect(setupStatus(db, session)).toBe("member");
+  });
+
   it("supersedes her older card when she saves another, so it is never charged", async () => {
     const application = apply();
     await saveCard(application, "year");

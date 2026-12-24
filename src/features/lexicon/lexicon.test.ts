@@ -72,6 +72,14 @@ describe("matching is deterministic on normalised answers", () => {
     expect(matchKeys("grew_up", { kind: "place", place: "Belgrade", country: "Serbia" }).map((k) => k.key)).toEqual(["place:belgrade|serbia", "country:serbia"]);
     expect(normalise("The")).toBe("");
   });
+  it("keeps the marks that are part of a letter outside Latin, so different words stay different", () => {
+    for (const [a, b] of [["কি", "কে"], ["मीना", "मोना"], ["が", "か"], ["й", "и"]]) expect(normalise(a!)).not.toBe(normalise(b!));
+    expect(normalise("ঢাকা")).toBe("ঢাকা".normalize("NFC"));
+    // Vowel points written or left out, and an accent typed as its own character, still match.
+    expect(normalise("مُحَمَّد")).toBe(normalise("محمد"));
+    expect(normalise("Cafe\u0301 Ελλάδα")).toBe(normalise("café ελλαδα"));
+    expect(normalise("Tea ❤️")).toBe("tea");
+  });
   it("never matches free text", () => {
     expect(matchKeys("first_job", { kind: "line", text: "Lifeguard" })).toEqual([]);
     // Motto is a favorite, and every favorite has Me too (spec §3, §5): matched only when the whole line is the same, normalised.

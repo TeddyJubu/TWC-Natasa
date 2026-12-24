@@ -51,7 +51,7 @@ const helper = vi.hoisted(() => ({ state: null as { left: number | null } | null
 vi.mock("@/features/lexicon-ai/fns", () => ({ helperStateFn: async () => { helper.read++; return helper.state; }, youBothSummaryFn: async () => null }));
 // The Guestbook card loads on its own too (its rules: src/features/guestbook/guestbook.test.ts and policy.test.ts).
 vi.mock("@/features/guestbook/fns", () => {
-  const own = { visibility: "members", open: true, pending: [], approved: [], declined: [] };
+  const own = { visibility: "members", open: true, pending: [], approved: [], declined: [], written: [] };
   return {
     ownGuestbookFn: async () => own, decideGuestbookNoteFn: async () => own, setGuestbookVisibilityFn: async () => own, guestbookFn: async () => null,
     writeGuestbookNoteFn: async () => null, deleteOwnGuestbookNoteFn: async () => ({ ok: true }), adminRemoveGuestbookNoteFn: async () => ({ ok: true }),

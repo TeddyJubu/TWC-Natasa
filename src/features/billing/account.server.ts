@@ -18,8 +18,8 @@ import { isAppliedPlan, type AppliedPlan } from "@/features/membership/plans";
 import { isObject } from "@/server/validate";
 import { PLANS, POLICY, isPlanKey, planFor, type Cohort, type PlanKey, type Tier } from "./plans";
 import { formatPrice, priceWording } from "./price";
-import { subscriptionOffer, subscriptionPrice } from "./price.server";
-import { appliedPlan, hasUsableCard } from "./start.server";
+import { changedTerms, subscriptionOffer, subscriptionPrice } from "./price.server";
+import { appliedPlan, usableSetup } from "./start.server";
 import type { BillingStatus, BillingView } from "./billing-view";
 import { LIVE, applySubscription } from "./sync.server";
 
@@ -79,6 +79,15 @@ const ownApplication = (db: DB, userId: string) => db.prepare(`select id, answer
 
 const CHOICES: Record<AppliedPlan, PlanKey> = { member: "member_yearly", business: "business_yearly" };
 
+/** What her page says beside "none" (`BillingView.why`). */
+function whyNot(db: DB, userId: string, status: string, live: boolean, setup: ReturnType<typeof usableSetup>, now: number): BillingView["why"] {
+  if (live) return undefined;
+  if (!setup) return db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null").get(userId) ? "ended" : undefined;
+  if (status !== "approved") return undefined;
+  if (changedTerms(db, userId, setup, now)) return "terms";
+  return db.prepare("select 1 from billing_jobs where user_id = ? and kind = 'start_subscription' and status in ('queued', 'running')").get(userId) ? "setup" : "failed";
+}
+
 /** Her billing page, from what is stored: no call to Stripe. */
 export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Date.now()): BillingView {
   const me = requireSession(actor);
@@ -89,9 +98,12 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
   const price = subscriptionPrice(db, me.id);
   const holding = !!sub?.stripe_subscription_id && (STANDING as readonly string[]).includes(sub.status);
   const applied = appliedPlan(db, me.id);
-  const card = !sub && p.status !== "declined" && applied ? hasUsableCard(db, me.id) : false;
+  const setup = !sub && p.status !== "declined" && applied ? usableSetup(db, me.id) : undefined;
+  const card = !!setup;
+  const why = whyNot(db, me.id, p.status, !!sub, setup, now);
   let payLink: string | null = null;
-  if (!sub && p.status !== "declined" && applied && !card) {
+  // A card that can't be charged as it is (new terms, a start that gave up) is saved again there.
+  if (!sub && p.status !== "declined" && applied && (!card || why === "terms" || why === "failed")) {
     // The application her start would follow (appliedPlan's), with its own plan in the link.
     const app = ownApplication(db, me.id);
     const plan = app ? (JSON.parse(app.answers) as { plan?: unknown }).plan : undefined;
@@ -111,6 +123,7 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
     choices: !sub && !card && p.status !== "declined" && ownApplication(db, me.id) ? (Object.keys(CHOICES) as AppliedPlan[]).filter((plan) => plan !== applied)
       .map((plan) => ({ plan, price: formatPrice({ cents: PLANS[CHOICES[plan]].cents, currency: "usd", period: "year" }) })) : [],
     cardSaved: card,
+    ...(why ? { why } : {}),
     upgrade: up ? { price: formatPrice({ cents: PLANS[up].cents, currency: "usd", period: PLANS[up].period }) } : null,
     portal: !!(db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null").get(me.id)
       ?? db.prepare("select 1 from billing_customers where user_id = ? and stripe_customer_id is not null").get(me.id)),
@@ -126,6 +139,13 @@ const allowChoice = rateLimit(10, 10 * 60 * 1000);
 
 /** 10 billing changes or portal openings per member per 10 minutes: each one calls Stripe. */
 const allow = rateLimit(10, 10 * 60 * 1000);
+
+/**
+ * The minute, in each change's key: a double press is one request, and a later try is a new one, since Stripe gives a
+ * 5xx it kept under a key back for a day. Each change is safe to ask twice: an end date is set, not added, and a move to
+ * Business reads the subscription first.
+ */
+const minute = () => Math.floor(Date.now() / 60_000);
 
 /** Her live subscription she may act on, or a refusal: payments on, signed in, at Stripe, not already ending. */
 function actOn(c: Ctx, env: Env): { userId: string; sub: Sub & { stripe_subscription_id: string } } {
@@ -152,7 +172,7 @@ export function choosePlan(c: Ctx, input: unknown, env: Env = process.env, now =
   return tx(db, () => {
     const app = ownApplication(db, me.id);
     if (!app || standing(db, me.id)?.status === "declined") throw new HttpError("Please apply first, then choose your plan.", 409, "NO_APPLICATION");
-    if (mine(db, me.id) || hasUsableCard(db, me.id)) throw new HttpError("Your membership payment is already set up.", 409, "ALREADY_SET_UP");
+    if (mine(db, me.id) || usableSetup(db, me.id)) throw new HttpError("Your membership payment is already set up.", 409, "ALREADY_SET_UP");
     if ((JSON.parse(app.answers) as { plan?: unknown }).plan !== plan) {
       db.prepare("update applications set answers = json_set(answers, '$.plan', ?) where id = ?").run(plan, app.id);
       logAudit(db, { actor: me.id, kind: "billing.plan_chosen", subject: { type: "member", id: me.id }, detail: { application: app.id, plan } });
@@ -184,7 +204,7 @@ export async function cancelMembership(c: Ctx, env: Env = process.env): Promise<
   if (sub.cancel_at !== null) return { endsAt: sub.cancel_at };
   const at = earliestEnd(sub);
   if (at === null) throw NOTHING();
-  const done = await setCancelAt(sub.stripe_subscription_id, at, `cancel-at:${sub.id}:${times(c.db, "billing.cancel_withdrawn", sub.id)}:${at}`, { env });
+  const done = await setCancelAt(sub.stripe_subscription_id, at, `cancel-at:${sub.id}:${times(c.db, "billing.cancel_withdrawn", sub.id)}:${at}:${minute()}`, { env });
   if (!done.ok) throw UNAVAILABLE();
   record(c.db, userId, done.data, "billing.cancel_requested", { subscription: sub.id, at }, {
     topic: `billing-cancel:${sub.id}`,
@@ -206,7 +226,7 @@ export async function cancelMembership(c: Ctx, env: Env = process.env): Promise<
 export async function keepMembership(c: Ctx, env: Env = process.env): Promise<{ kept: true }> {
   const { userId, sub } = actOn(c, env);
   if (sub.cancel_at === null) return { kept: true };
-  const done = await setCancelAt(sub.stripe_subscription_id, null, `keep:${sub.id}:${times(c.db, "billing.cancel_requested", sub.id)}`, { env });
+  const done = await setCancelAt(sub.stripe_subscription_id, null, `keep:${sub.id}:${times(c.db, "billing.cancel_requested", sub.id)}:${minute()}`, { env });
   if (!done.ok) throw UNAVAILABLE();
   record(c.db, userId, done.data, "billing.cancel_withdrawn", { subscription: sub.id });
   return { kept: true };
@@ -252,6 +272,11 @@ export async function upgradeToBusiness(c: Ctx, env: Env = process.env): Promise
   const current = await retrieveSubscription(sub.stripe_subscription_id, { env });
   if (!current.ok) throw UNAVAILABLE();
   const item = current.data.items.data[0];
+  // An earlier try that landed without an answer: she has moved already, so only the record is missing.
+  if (item?.price.lookup_key === plan && !current.data.pending_update) {
+    record(c.db, userId, current.data, "billing.upgraded", { subscription: sub.id, from: sub.plan, to: plan });
+    return { upgraded: true };
+  }
   if (!item?.id || !isPlanKey(item.price.lookup_key) || PLANS[item.price.lookup_key].tier !== "member") throw NOTHING();
   const prices = await pricesByLookupKey([plan], { env });
   const price = prices.ok ? prices.data.data.find((p) => p.lookup_key === plan) : undefined;
@@ -263,7 +288,7 @@ export async function upgradeToBusiness(c: Ctx, env: Env = process.env): Promise
     if (!voided.ok) throw UNAVAILABLE();
     retireEmails(c.db, `payment:${open.id.slice(0, 100)}`);
   }
-  const done = await changePrice(sub.stripe_subscription_id, { item: item.id, priceId: price.id }, `upgrade:${sub.id}:${plan}:${tries}`, { env });
+  const done = await changePrice(sub.stripe_subscription_id, { item: item.id, priceId: price.id }, `upgrade:${sub.id}:${plan}:${tries}:${minute()}`, { env });
   if (!done.ok) throw UNAVAILABLE();
   if (done.data.pending_update) {
     // Stripe couldn't take the prorated payment: the change waits on it, and she stays on Member.

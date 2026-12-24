@@ -398,8 +398,12 @@ export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
   const id = str(input.id, "booking", 64);
   // A paid session is confirmed only while its payment stands (SYE-86); free, included and older requests as before.
   if (status === "confirmed" && !confirmable(db, id)) throw new HttpError("This request's payment isn't standing, so it can't be confirmed.", 409, "NOT_PAID");
+  // The day and time she was looking at, when the page sends them: a request changed meanwhile is read again first.
+  const seen = input.date === undefined ? null : { date: str(input.date, "date", 10), time: str(input.time, "time", 100) };
   tx(db, () => {
-    const was = (db.prepare("select status from headshot_bookings where id = ?").get(id) as { status: string } | undefined)?.status;
+    const booking = db.prepare("select status, preferred_date as date, preferred_time as time from headshot_bookings where id = ?").get(id) as { status: string; date: string; time: string } | undefined;
+    if (booking && seen && (seen.date !== booking.date || seen.time !== booking.time)) throw new HttpError("This request has changed since you opened it. Reload the page.", 409, "STALE");
+    const was = booking?.status;
     if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, id).changes === 0) throw noSuch("headshot request");
     // The member hears of a decision (TWCN-19), once: a status saved again tells her nothing new.
     if (status !== "requested" && was !== status) tellHeadshotDecided(db, id, status);

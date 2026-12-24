@@ -82,6 +82,9 @@ export function eventConfirmation(input: EventRequest): { subject: string; text:
   };
 }
 
+/** The topic of the admins' alert about an inbox message, so erasing its sender takes every copy back (erase-person.ts). */
+const alertTopic = (row: unknown) => `inbox-alert:${(row as { id: string }).id}`;
+
 /** True when the hidden honeypot field has anything in it: a bot, so pretend it worked. */
 const isBot = (input: Record<string, unknown>) => input.honeypot !== undefined && input.honeypot !== "" && input.honeypot !== null;
 
@@ -98,8 +101,8 @@ export function receiveMessage({ db }: Ctx, kind: InboxForm, input: unknown): vo
     if ("errors" in checked) throw new AccessError(Object.values(checked.errors)[0]!, 400);
     const v = checked.value;
     tx(db, () => {
-      db.prepare("insert into inbox_messages (kind, name, email, topic, message) values ('contact', ?, ?, ?, ?)").run(v.name, v.email, v.topic, v.message);
-      if (!notifyAdmins(db, { kind: "admin.contact", ...contactEmail(v) })) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
+      const topic = alertTopic(db.prepare("insert into inbox_messages (kind, name, email, topic, message) values ('contact', ?, ?, ?, ?) returning id").get(v.name, v.email, v.topic, v.message));
+      if (!notifyAdmins(db, { kind: "admin.contact", topic, ...contactEmail(v) })) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
       confirmContact(db, v);
     });
     return;
@@ -109,10 +112,10 @@ export function receiveMessage({ db }: Ctx, kind: InboxForm, input: unknown): vo
     if ("errors" in checked) throw new AccessError(Object.values(checked.errors)[0]!, 400);
     const v = checked.value;
     tx(db, () => {
-      db.prepare("insert into inbox_messages (kind, name, email, business, constellation, event_type, place, guests, message) values (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        .run(v.kind, v.name, v.email, v.business || null, v.constellation, v.event_type, v.place || null, v.guests || null, v.message);
+      const topic = alertTopic(db.prepare("insert into inbox_messages (kind, name, email, business, constellation, event_type, place, guests, message) values (?, ?, ?, ?, ?, ?, ?, ?, ?) returning id")
+        .get(v.kind, v.name, v.email, v.business || null, v.constellation, v.event_type, v.place || null, v.guests || null, v.message));
       const constellation = conOfName(v.constellation);
-      if (!notifyAdmins(db, { kind: `admin.${v.kind}`, ...eventRequestEmail(v), ...(constellation ? { constellation } : {}) })) console.warn(`[inbox] ${v.kind} stored, but no admin alert was queued`);
+      if (!notifyAdmins(db, { kind: `admin.${v.kind}`, topic, ...eventRequestEmail(v), ...(constellation ? { constellation } : {}) })) console.warn(`[inbox] ${v.kind} stored, but no admin alert was queued`);
       confirmSubmitter(db, { kind: `confirmation.${v.kind}`, to: v.email, ...eventConfirmation(v) }, `[inbox] ${v.kind}`);
     });
     return;
@@ -121,9 +124,9 @@ export function receiveMessage({ db }: Ctx, kind: InboxForm, input: unknown): vo
   if ("errors" in checked) throw new AccessError(Object.values(checked.errors)[0]!, 400);
   const v = checked.value;
   tx(db, () => {
-    db.prepare("insert into inbox_messages (kind, name, email, business, collaboration_type, message) values ('partnership', ?, ?, ?, 'other', ?)")
-      .run(v.name, v.email, v.business || null, withInterest(v.interest, v.message));
-    if (!notifyAdmins(db, { kind: "admin.partnership", ...partnershipEmail(v) })) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
+    const topic = alertTopic(db.prepare("insert into inbox_messages (kind, name, email, business, collaboration_type, message) values ('partnership', ?, ?, ?, 'other', ?) returning id")
+      .get(v.name, v.email, v.business || null, withInterest(v.interest, v.message)));
+    if (!notifyAdmins(db, { kind: "admin.partnership", topic, ...partnershipEmail(v) })) console.warn(`[inbox] ${kind} message stored, but no admin alert was queued`);
     confirmPartnership(db, v);
   });
 }

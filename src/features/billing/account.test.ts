@@ -206,6 +206,57 @@ describe("ending and keeping her membership", () => {
     await expect(cancelMembership(as(ROSA), env)).rejects.toMatchObject({ status: 503, code: "PAYMENT_UNAVAILABLE" });
     expect(sub().cancel_at).toBeNull();
   });
+
+  it("a later try is a new request, since Stripe answers a kept 5xx again for a day; a double press is one", async () => {
+    vi.setSystemTime(NOW + 2 * 86_400_000);
+    await member();
+    const real = globalThis.fetch;
+    const kept = new Set<string>();
+    let down = true;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const key = (init?.headers as Record<string, string> | undefined)?.["idempotency-key"];
+      if (init?.method !== "POST" || !key || (!down && !kept.has(key))) return real(input, init);
+      kept.add(key);
+      return new Response(JSON.stringify({ error: { type: "api_error" } }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    await expect(cancelMembership(as(ROSA), env)).rejects.toMatchObject({ code: "PAYMENT_UNAVAILABLE" });
+    await expect(cancelMembership(as(ROSA), env)).rejects.toMatchObject({ code: "PAYMENT_UNAVAILABLE" });
+    expect(kept.size).toBe(1);
+    down = false;
+    vi.setSystemTime(Date.now() + 60_000);
+    await cancelMembership(as(ROSA), env);
+    expect(sub().cancel_at).not.toBeNull();
+  });
+});
+
+describe("why her payment hasn't started (BillingView.why)", () => {
+  it("asks her to confirm a changed price, with the link that does it", async () => {
+    run("update profiles set founding_cohort = 'nb50' where id = ?", ROSA);
+    await saveCard();
+    run("update profiles set founding_cohort = null where id = ?", ROSA);
+    approve();
+    await settle();
+    expect(stripeSubs()).toHaveLength(0);
+    expect(view()).toMatchObject({ status: "none", why: "terms", payLink: expect.stringContaining("/join/pay?t=") });
+  });
+
+  it("says her membership is being set up while its start waits, and gives the link once the start gave up", async () => {
+    await saveCard();
+    expect(view().why).toBeUndefined();
+    approve();
+    expect(view()).toMatchObject({ why: "setup", payLink: null });
+    run("update billing_jobs set status = 'failed' where kind = 'start_subscription'");
+    run("delete from subscriptions");
+    expect(view()).toMatchObject({ why: "failed", payLink: expect.stringContaining("/join/pay?t=") });
+  });
+
+  it("says her membership has ended after one that did", async () => {
+    await member();
+    const id = String(sub().id);
+    fake.setStatus(id, "canceled");
+    await settle();
+    expect(view()).toMatchObject({ status: "none", why: "ended", payLink: expect.stringContaining("/join/pay?t=") });
+  });
 });
 
 describe("what she will actually pay (SYE-98)", () => {
@@ -482,6 +533,28 @@ describe("the portal and Business", () => {
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
     expect(tier().tier).toBe("business");
     expect(view()).toMatchObject({ price: B, upgrade: null });
+  });
+
+  it("an upgrade whose answer was lost is recorded on the next try, and charged once", async () => {
+    vi.setSystemTime(PAID_FROM + 5 * 86_400_000);
+    await member("year");
+    const real = globalThis.fetch;
+    let lost = false;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const answer = await real(input, init);
+      if (lost || init?.method !== "POST" || !/\/v1\/subscriptions\/sub_/.test(String(input))) return answer;
+      lost = true;
+      return new Response(JSON.stringify({ error: { type: "api_error" } }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ code: "PAYMENT_UNAVAILABLE" });
+    fake.events.splice(0);
+    const invoices = () => [...fake.objects.values()].filter((o) => o.object === "invoice").length;
+    const made = invoices();
+    expect(await upgradeToBusiness(as(ROSA), env)).toEqual({ upgraded: true });
+    expect(invoices()).toBe(made);
+    expect(one("select count(*) as n from audit_log where kind = 'billing.upgraded'")).toEqual({ n: 1 });
+    await settle();
+    expect(tier().tier).toBe("business");
   });
 
   it("leaves her on Member when Stripe can't collect the upgrade", async () => {

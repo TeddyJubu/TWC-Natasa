@@ -284,6 +284,25 @@ describe("a change names the version it was loaded at", () => {
       expect(place()).toEqual({ mode: "online", join_details: "https://zoom.us/j/333" });
     });
 
+    it("Cal took a new time but its answer was lost: the guests are told of it", async () => {
+      await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: inPerson });
+      lostReply();
+      const startTime = future(6), endTime = future(6.1);
+      expect(await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { startTime, endTime } })).toMatchObject({ startTime, notified: 1 });
+    });
+
+    it("a save Cal took still answers when Cal can't be read again after it", async () => {
+      const real = globalThis.fetch;
+      let took = false;
+      vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+        if (took && (init?.method ?? "GET") === "GET") return new Response("down", { status: 502 });
+        if (init?.method === "PATCH") took = true;
+        return real(input, init);
+      }));
+      expect(await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Supper club, again" } })).toMatchObject({ title: "Supper club, again" });
+      expect(current.title).toBe("Supper club, again");
+    });
+
     it("Cal took an older event's Online but its answer was lost: the save goes on, and the call's details are kept", async () => {
       current = { ...stored(), location: "https://zoom.us/j/111" };
       lostReply();

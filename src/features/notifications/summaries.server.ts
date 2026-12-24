@@ -35,7 +35,10 @@ type Member = { id: string; email: string; full_name: string | null; neighborhoo
 const members = (db: DB) => db.prepare(`select u.id, lower(u.email) as email, p.full_name, p.neighborhood from "user" u join profiles p on p.id = u.id
   where p.status = 'approved' and u.emailVerified = 1`).all() as Member[];
 
-/** Day-before reminders: each member Going to an event that starts tomorrow, once per event. */
+/**
+ * Day-before reminders: each member Going to an event that starts tomorrow, once per event. Stored under the event's own
+ * topic, so a cancel, a move or her Can't go takes back one still waiting (cal.server.ts `moveTopic`).
+ */
 export async function sendReminders(db: DB, now: Date): Promise<number> {
   // Old records go first, so a quiet calendar or a Cal outage never keeps them past their days.
   db.prepare("delete from event_reminders where sent_at < ?").run(now.getTime() - REMINDERS_KEPT_DAYS * DAY_MS);
@@ -50,7 +53,7 @@ export async function sendReminders(db: DB, now: Date): Promise<number> {
       sent += tx(db, () => {
         if (db.prepare("select 1 from event_reminders where event_uid = ? and user_id = ?").get(e.uid, m.id)) return 0;
         db.prepare("insert into event_reminders (event_uid, user_id, sent_at) values (?, ?, ?)").run(e.uid, m.id, now.getTime());
-        notify(db, { kind: "event.reminder", to: m.email, userId: m.id, ...reminderMail(appUrl(), firstName(m.full_name ?? ""), e) }, now.getTime());
+        notify(db, { kind: "event.reminder", to: m.email, userId: m.id, topic: `event:${e.uid}`, ...reminderMail(appUrl(), firstName(m.full_name ?? ""), e) }, now.getTime());
         return 1;
       });
     }

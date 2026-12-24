@@ -292,6 +292,30 @@ describe("erasePerson", () => {
       .toEqual([{ topic: `application-alert:${lenas}` }, { topic: `decline:member:${LENA}` }, { topic: `welcome:${lenas}` }]);
   });
 
+  it("drops the admins' alerts about what she sent, and others' bell notices about her, and no one else's", () => {
+    for (const [id, email] of [[ROSA, "rosa@x.test"], [LENA, "lena@x.test"], ["mia-id", "mia@x.test"]]) {
+      run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', ?, 1, ?, ?)`, id!, email!, AT, AT);
+    }
+    const kept: string[] = [];
+    for (const [id, email] of [[ROSA, "rosa@x.test"], [LENA, "lena@x.test"]] as const) {
+      const message = one<{ id: string }>("insert into inbox_messages (kind, name, email, topic, message) values ('contact', 'N', ?, 'Other', 'Hi') returning id", email).id;
+      const links = ["review", "spotlight"].map((purpose) => one<{ id: string }>("insert into member_links (member_id, purpose, token_hash, expires_at) values (?, ?, ?, ?) returning id", id, purpose, hash(`${id}-${purpose}`), AT).id);
+      const review = one<{ id: string }>("insert into member_reviews (link_id, member_id, answers) values (?, ?, '{}') returning id", links[0]!, id).id;
+      const spotlight = one<{ id: string }>("insert into spotlight_answers (link_id, member_id, full_name, answers) values (?, ?, 'N', '{}') returning id", links[1]!, id).id;
+      for (const topic of [`inbox-alert:${message}`, `review-alert:${review}`, `spotlight-alert:${spotlight}`]) {
+        run(`insert into outbox (kind, recipient, subject, body, topic, status, next_at, created_at, updated_at) values ('email', 'admin@x.test', 's', 'b', ?, 'sent', 0, 0, 0)`, topic);
+        if (id === LENA) kept.push(topic);
+      }
+      const lead = one<{ id: number }>("insert into profile_leads (owner_id, sender_id, sender_name, message, created_at) values ('mia-id', ?, 'P', 'Hello', 0) returning id", id).id;
+      for (const ref of [`guestbook:mia-id:${id}`, `feed-reply:p1:${id}`, `lead:${lead}`]) {
+        run("insert into notifications (user_id, kind, link, ref, created_at) values ('mia-id', 'message.lead', '/account', ?, 1)", ref);
+        if (id === LENA) kept.push(ref);
+      }
+    }
+    erasePerson(db, { userId: ROSA, email: "rosa@x.test" });
+    expect((db.prepare("select topic from outbox where recipient = 'admin@x.test' union all select ref from notifications").all() as { topic: string }[]).map((r) => r.topic).sort()).toEqual(kept.sort());
+  });
+
   it("drops the introduction mail of every introduction she is in, and no other (SYE-59)", () => {
     const people = [ROSA, LENA, "mia-id", "zoe-id"];
     for (const id of people) {

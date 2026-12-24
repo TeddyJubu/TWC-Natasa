@@ -75,7 +75,7 @@ export const PAGE_FIELDS: Record<string, string[]> = {
     ...fields<Sent<typeof cal.saveCalEventTypeFn>>({ eventType: true, business: true }),
     ...under("eventType", fields<EventTypeInput>({ id: true, title: true, slug: true, description: true, lengthInMinutes: true, seatsPerSlot: true, showAttendeeInfo: true, showAvailabilityCount: true })),
   ],
-  set_headshot_request: fields<Sent<typeof admin.setBookingStatusFn>>({ id: true, status: true }),
+  set_headshot_request: fields<Sent<typeof admin.setBookingStatusFn>>({ id: true, status: true, date: true, time: true }),
   save_form: fields<Omit<CreateFormInput, "id">>({
     name: true, slug: true, intro: true, thanks: true, closed_message: true, open: true, one_per_email: true, opens_at: true, closes_at: true, max_responses: true, confirm: true, questions: true,
   }),

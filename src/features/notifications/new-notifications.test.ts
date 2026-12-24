@@ -293,7 +293,8 @@ describe("reminders and Monday's look back", () => {
     cal.tomorrow = [{ ...supper, going: [`${ANA}@x.test`, "guest@else.test", `${PEN}@x.test`] }];
     expect(await sendReminders(db, MONDAY_9)).toBe(1);
     expect(await sendReminders(db, MONDAY_9)).toBe(1 - 1);
-    expect(outbox()).toMatchObject([{ recipient: `${ANA}@x.test`, subject: "Tomorrow: Supper club" }]);
+    // Under the event's topic, so a cancel or a move takes back one still waiting.
+    expect(outbox()).toMatchObject([{ recipient: `${ANA}@x.test`, subject: "Tomorrow: Supper club", topic: "event:e1" }]);
     expect(outbox()[0]!.body).toContain("https://club.test/events/supper");
     expect(bell(ANA)).toEqual(["event.reminder"]);
   });

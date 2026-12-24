@@ -55,6 +55,11 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
       from subscriptions where user_id = :id and status in ('starting', 'trialing', 'active', 'past_due', 'paused', 'incomplete')
       on conflict (idempotency_key) do nothing`);
     // Imported Spotlight answers point at her imported record by its old id, so they go before it.
+    // The admins' alerts about what she sent (a contact message, a partnership inquiry, an event request, a review, a
+    // Spotlight answer) carry her name, and a message its words: each goes by its topic, before the row it names.
+    mine(`delete from outbox where topic in (select 'inbox-alert:' || id from inbox_messages where lower(trim(email)) = :address
+      union all select 'review-alert:' || id from member_reviews where member_id = :id
+      union all select 'spotlight-alert:' || id from spotlight_answers where member_id = :id)`);
     mine(`delete from spotlight_answers where legacy_member_id in
       (select legacy_id from legacy_members where user_id = :id or lower(trim(email)) = :address)`);
     // Decision emails (written to the application's address, which may not be her sign-in one) and the admins'
@@ -98,24 +103,25 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
     if (address !== null && (claimed || beehiivConfigured())) enqueueUnsubscribe(db, address);
     // Better Auth's tokens for her (a password reset's value is her id).
     mine("delete from verification where value = :id or lower(trim(identifier)) = :address");
-    // Each of these goes from the outbox and from the other person's waiting summary (notification_digest, TWCN-19) alike.
-    for (const mail of ["outbox", "notification_digest"]) {
+    // Each of these goes from the outbox, from the other person's waiting summary (notification_digest, TWCN-19) and from
+    // her bell, whose `ref` is the same topic.
+    for (const [mail, topic] of [["outbox", "topic"], ["notification_digest", "topic"], ["notifications", "ref"]]) {
       // An introduction's mail carries the introducer's note and names all three, so it goes with any of them (SYE-59),
       // before her referrals cascade with her account.
-      mine(`delete from ${mail} where topic in (select 'introduction:' || id from referrals
+      mine(`delete from ${mail} where ${topic} in (select 'introduction:' || id from referrals
         where :id in (introducer_id, member_a_id, member_b_id))`);
       // A lead's mail carries the sender's name and words (SYE-78), so it goes with either account, before the lead cascades.
-      mine(`delete from ${mail} where topic in (select 'lead:' || id from profile_leads where :id in (owner_id, sender_id))`);
+      mine(`delete from ${mail} where ${topic} in (select 'lead:' || id from profile_leads where :id in (owner_id, sender_id))`);
       // A coffee request's mail names the asker and carries her address and note, so it goes with either account (SYE-84).
-      mine(`delete from ${mail} where topic in (select 'coffee:' || id from coffee_requests where :id in (requester_id, member_id))`);
+      mine(`delete from ${mail} where ${topic} in (select 'coffee:' || id from coffee_requests where :id in (requester_id, member_id))`);
       // A guest invitation's mail names the member and the guest, so it goes with either (SYE-70), and so does the
       // invitation by the guest's address; her inviter's go with her account (`on delete cascade`).
-      mine(`delete from ${mail} where topic in (select 'guest-invite:' || id from guest_invitations
+      mine(`delete from ${mail} where ${topic} in (select 'guest-invite:' || id from guest_invitations
         where member_id = :id or guest_email = :address)`);
       // A reply's and a Guestbook note's mail name the other member, and their topics carry her id.
-      mine(`delete from ${mail} where (topic like 'feed-reply:%' or topic like 'guestbook:%') and instr(topic, ':' || :id) > 0`);
+      mine(`delete from ${mail} where (${topic} like 'feed-reply:%' or ${topic} like 'guestbook:%') and instr(${topic}, ':' || :id) > 0`);
       // A request to host a Zoom tells the admins her name (the Zoom calendar), so its mail goes with her account.
-      mine(`delete from ${mail} where topic in (select 'zoom-host:' || id from zoom_hosts where user_id = :id)`);
+      mine(`delete from ${mail} where ${topic} in (select 'zoom-host:' || id from zoom_hosts where user_id = :id)`);
     }
     mine("delete from guest_invitations where guest_email = :address");
     if (id) mine(`delete from "user" where id = :id`);

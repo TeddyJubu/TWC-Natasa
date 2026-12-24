@@ -383,6 +383,25 @@ describe("cancelling an event", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("a cancel Cal took but never answered goes on: everyone is told and the waitlist cleared; one it didn't take is refused", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fake = vi.mocked(fetch).getMockImplementation()!;
+    let took = false;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (!new URL(String(input)).pathname.endsWith("/cancel")) return fake(input, init);
+      if (took) await fake(input, init);
+      return new Response("down", { status: 502 });
+    });
+    await expect(cancelAdminEvent(ctx(), { uid: "e1" })).rejects.toMatchObject({ status: 503 });
+    await settled();
+    expect(send).not.toHaveBeenCalled();
+    took = true;
+    expect(await cancelAdminEvent(ctx(), { uid: "e1" })).toEqual({ notified: 3 });
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test"]);
+    expect(db.prepare("select count(*) n from event_waitlist where event_uid = 'e1'").get()).toEqual({ n: 0 });
+  });
+
   it("a failed send never undoes the cancel, and is kept to retry", async () => {
     send.mockResolvedValue({ sent: false, reason: "send-failed" });
     vi.spyOn(console, "error").mockImplementation(() => undefined);

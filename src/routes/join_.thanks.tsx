@@ -15,7 +15,8 @@ export const Route = createFileRoute("/join_/thanks")({
  * What happens after she applies, true facts only: every application is read and answered by email; approval sends
  * the welcome email (admin approve → emailApproval) and opens her card, events and the directory; and the login can be
  * made now (verifying links her application by email). No review time and no price. Back from saving a card (step 5),
- * it says the card is saved only once Stripe's signed event has recorded it, never from the redirect alone.
+ * it says the card is saved only once Stripe's signed event has recorded it, never from the redirect alone. A member
+ * already approved (she chose a plan from her billing page) is no applicant: her membership starts from that card now.
  */
 const NEXT = [
   "The collective reads every application and replies by email.",
@@ -39,9 +40,17 @@ function JoinThanks() {
     const session = new URLSearchParams(window.location.search).get("setup");
     if (session && /^cs_\w{1,250}$/.test(session)) setSetup(session);
   }, []);
+  const [member, setMember] = React.useState(false);
+  if (member) {
+    return (
+      <StatusPage bare script="signed & sealed" tilt="-rotate-2" title="Your card is saved." intro="You’re already a member, so your membership payments start now. Your billing page shows your plan and the date of each charge.">
+        <ButtonLink to="/account/billing" className="self-start">See your billing <Icon name="arrow" className="twc-arrow" /></ButtonLink>
+      </StatusPage>
+    );
+  }
   return (
     <StatusPage bare script="signed & sealed" tilt="-rotate-2" title="Thank you for applying." intro="We’ve received your application and we’ll be in touch.">
-      {setup && <CardStatus session={setup} />}
+      {setup && <CardStatus session={setup} onMember={setMember} />}
       {emailed && !setup && (
         <p role="status" className="twc-fmono w-full max-w-[62ch]">
           We’ll email you a link to save your card for your plan. Your first payment is taken when you’re approved.
@@ -63,7 +72,7 @@ function JoinThanks() {
 }
 
 /** Polls the server until Stripe's signed event has recorded the card (a few seconds), then says so. */
-function CardStatus({ session }: { session: string }) {
+function CardStatus({ session, onMember }: { session: string; onMember: (yes: true) => void }) {
   const [status, setStatus] = React.useState<"pending" | "saved" | "unknown" | "slow">("pending");
   React.useEffect(() => {
     let stop = false;
@@ -73,8 +82,9 @@ function CardStatus({ session }: { session: string }) {
         const res = await fetch(`/api/billing/setup-status?session=${encodeURIComponent(session)}`, { cache: "no-store" });
         // Refused (too many checks): ask again after a minute, without counting it as an answer.
         if (!res.ok) return void (!stop && setTimeout(() => void ask(), 60_000));
-        const { status: now } = (await res.json()) as { status: "pending" | "saved" | "unknown" };
+        const { status: now } = (await res.json()) as { status: "pending" | "saved" | "member" | "unknown" };
         if (stop) return;
+        if (now === "member") return onMember(true);
         if (now === "saved") return setStatus("saved");
         if (now === "unknown" && tries > 3) return setStatus("unknown");
       } catch {
@@ -87,7 +97,7 @@ function CardStatus({ session }: { session: string }) {
     };
     void ask();
     return () => void (stop = true);
-  }, [session]);
+  }, [session, onMember]);
   return (
     <p role="status" className="twc-fmono w-full max-w-[62ch]">
       {status === "saved" ? "Your card is saved. Nothing is charged until you’re approved."

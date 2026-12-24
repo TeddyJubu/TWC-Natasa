@@ -763,6 +763,15 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   if (status !== "NOT_GOING" && !(status === "GOING" && holdsTicket(db, uid, who.id))) notTicketed(db, uid);
   const acc = account();
   const mine = await ownRsvp(acc, uid, who.email);
+  // Cal's owner endpoint, which this writes through, takes an answer past the capacity: a seat is hers only while there
+  // is one, however old the page she pressed on. An answer already Going keeps its seat.
+  if (status === "GOING" && mine?.status !== "GOING") {
+    const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
+    if (event.capacity != null && event.spotsLeft != null && event.spotsLeft < 1 + (mine?.plusOnes ?? 0)) {
+      invalidate(acc);
+      throw new CalError("This event is full.", 409, "EVENT_FULL");
+    }
+  }
   await call(acc, "community-events", {
     path: `/${encodeURIComponent(uid)}/rsvps`,
     body: {
@@ -1156,7 +1165,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   if (uid && place) setPlace(db, uid, place);
   const saved = uid
     ? await underWay(acc, uid, call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}`, method: "PATCH", body })).catch(async (error: unknown) => {
-      const landed = place && before ? await placeAfterFailure(db, acc, uid, version, error, body.location, before, keptBefore) : undefined;
+      const landed = before ? await afterFailure(db, acc, uid, version, error, body, before, keptBefore, !!place) : undefined;
       if (landed) return landed;
       throw error;
     })
@@ -1183,7 +1192,10 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   });
   invalidate(acc);
   // Create and update answer without counts, so read the full owner view back.
-  const readBack = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` });
+  // The write stands whatever that read does: without it, what was there and what Cal answered say enough to go on, so
+  // the save is never reported as failed, nor its guests left untold.
+  const readBack = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(saved.uid)}` })
+    .catch(() => ({ ...before, ...saved, ...body, uid: saved.uid, slug: saved.slug || before?.slug } as RawEvent));
   // If someone saved after this one (the version has moved on again), what was read back may already be theirs: this
   // save then answers with what it wrote, so its editor meets their change as a change instead of taking it for its own.
   const overtaken = uid !== null && eventVersion(db, uid) !== version;
@@ -1222,25 +1234,29 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
 }
 
 /**
- * Settles the place a failed save kept before writing to Cal (E-9). Cal is read again: when it holds the new location
- * this save sent, the write landed and only its answer was lost (a PATCH lands whole), so the save goes on as saved,
- * guests told. Otherwise, unless a later save has taken the event on, the place goes back, so a retry is still a change
+ * Settles a save that failed (E-9). Cal is read again: when it holds the new time, place or title this save sent, the
+ * write landed and only its answer was lost (a PATCH lands whole), so the save goes on as saved, guests told.
+ * Otherwise, unless a later save has taken the event on, a place kept before writing to Cal (`placed`) goes back, so a retry is still a change
  * that tells the guests: a place kept before as it was (its call's details were only ever here); for an event saved
  * before E-9, whose link was in Cal's text, Cal's own refusal clears it, and anything else (a write that timed out may
  * still land and replace the text with "Online") keeps the reading it had, so its link is never left nowhere.
  */
-async function placeAfterFailure(
-  db: DB, acc: Account, uid: string, version: number, error: unknown, sent: string | null, before: RawEvent, kept: KeptPlace | undefined,
+async function afterFailure(
+  db: DB, acc: Account, uid: string, version: number, error: unknown, sent: Pick<RawEvent, "title" | "startTime" | "endTime" | "location">,
+  before: RawEvent, kept: KeptPlace | undefined, placed: boolean,
 ): Promise<RawEvent | undefined> {
   const now = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined);
   if (eventVersion(db, uid) !== version) return undefined;
-  const location = (value: string | null | undefined) => value?.trim() || null;
-  if (now && location(sent) !== location(before.location) && location(now.location) === location(sent)) return now;
+  const facts = (e: Pick<RawEvent, "title" | "startTime" | "endTime" | "location">) => [e.title?.trim(), Date.parse(e.startTime), Date.parse(e.endTime), e.location?.trim() || null];
+  const wanted = facts(sent);
+  const was = facts(before);
+  if (now && wanted.some((v, i) => v !== was[i]) && facts(now).every((v, i) => v === wanted[i])) return now;
+  if (!placed) return undefined;
   if (kept) restorePlace(db, uid, kept);
   else if (error instanceof CalError && error.status >= 400 && error.status < 500) restorePlace(db, uid, undefined);
   else {
-    const was = eventPlace(before);
-    if (was.mode) setPlace(db, uid, { mode: was.mode, joinDetails: was.joinDetails });
+    const had = eventPlace(before);
+    if (had.mode) setPlace(db, uid, { mode: had.mode, joinDetails: had.joinDetails });
     else restorePlace(db, uid, undefined);
   }
   return undefined;
@@ -1295,7 +1311,13 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   // Who to tell is read first: a cancel that couldn't tell anyone is refused, never sent to nobody (audit A-06).
   const { people } = event.status === "SCHEDULED" && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody;
   agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) });
-  await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} });
+  await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} }).catch(async (error: unknown) => {
+    // An answer that never came may still be a cancel: Cal says which. A cancel that landed goes on, so its people are
+    // told, its waitlist cleared and its tickets refunded; a second press would find it cancelled and tell nobody.
+    const lost = toCalError(error).status >= 500 && event.status === "SCHEDULED";
+    const now = lost ? await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` }).catch(() => undefined) : undefined;
+    if (now?.status !== "CANCELLED") throw error;
+  });
   invalidate(acc);
   // The waitlist goes with the cancel, and the mails to everyone on it are stored in the same transaction, in place of
   // any move mail not yet sent (a move's details must never follow its cancel). The cancel's own mails carry no topic,

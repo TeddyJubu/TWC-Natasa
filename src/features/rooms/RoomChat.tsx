@@ -20,17 +20,17 @@ import { roomQuery, type Room, type RoomMessage } from "./queries";
 /** How near the foot of the messages still counts as reading the newest. */
 const AT_FOOT = 48;
 
-export function RoomChat({ place, channel }: { place: RoomRef; channel: Channel }) {
+export function RoomChat({ place, channel, onLeave }: { place: RoomRef; channel: Channel; onLeave?: () => void }) {
   const qc = useQueryClient();
   const room = useQuery(roomQuery(place));
   // Refused: she left it, or changed plan, in another tab. What was read here goes, and the channels are asked for again.
   if (room.error && !canRetry(room.error)) {
     return <LoadError message={errorMessage(room.error)} onRetry={() => Promise.all([qc.invalidateQueries({ queryKey: ["rooms"] }), room.refetch()])} />;
   }
-  return <QueryGate query={room} what="this room" rows={4}>{(data) => <><RoomDots people={data.people} more={data.more} online={data.online} /><Chat place={place} channel={channel} room={data} /></>}</QueryGate>;
+  return <QueryGate query={room} what="this room" rows={4}>{(data) => <><RoomDots people={data.people} more={data.more} online={data.online} /><Chat place={place} channel={channel} room={data} onLeave={onLeave} /></>}</QueryGate>;
 }
 
-function Chat({ place, channel, room }: { place: RoomRef; channel: Channel; room: Room }) {
+function Chat({ place, channel, room, onLeave }: { place: RoomRef; channel: Channel; room: Room; onLeave?: () => void }) {
   const [text, setText] = React.useState("");
   const [unseen, setUnseen] = React.useState(false);
   const send = useSendMessage(place);
@@ -67,7 +67,7 @@ function Chat({ place, channel, room }: { place: RoomRef; channel: Channel; room
     <div className="air-chat">
       <header className="air-chat-h">
         <Heading level={2} size="sm">{channel.name}</Heading>
-        {channel.private && <Leave place={place} name={channel.name} />}
+        {channel.private && <Leave place={place} name={channel.name} onLeave={onLeave} />}
       </header>
       <div
         ref={log} role="log" aria-label={`Messages in ${channel.name}`} aria-busy={earlier.isPending || undefined} tabIndex={0} className={cn("air-chat-log", ring)}
@@ -121,10 +121,10 @@ function Message({ place, message: m, onGone }: { place: RoomRef; message: RoomM
 }
 
 /** Out of a Private room, whenever she likes. */
-function Leave({ place, name }: { place: RoomRef; name: string }) {
+function Leave({ place, name, onLeave }: { place: RoomRef; name: string; onLeave?: () => void }) {
   const leave = useLeaveRoom(place);
   async function go() {
-    if (await askConfirm(`Leave ${name}? You won’t see its messages any more. What you wrote stays for the women in the room unless you delete it first. You can join again whenever you like.`, "Leave room")) leave.mutate();
+    if (await askConfirm(`Leave ${name}? You won’t see its messages any more. What you wrote stays for the women in the room unless you delete it first. You can join again whenever you like.`, "Leave room")) { onLeave?.(); leave.mutate(); }
   }
   return (
     <>

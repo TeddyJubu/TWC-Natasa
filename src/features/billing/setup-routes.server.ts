@@ -25,7 +25,7 @@ export function setupRequest(db: DB, request: Request): Promise<Response> {
   });
 }
 
-/** GET /api/billing/setup-status?session=cs_…: `{ status: "saved" | "pending" | "unknown" }`, never more. */
+/** GET /api/billing/setup-status?session=cs_…: `{ status: "saved" | "member" | "pending" | "unknown" }`, never more. */
 export function setupStatusRequest(db: DB, request: Request): Response {
   if (!paymentsEnabled()) return new Response("Not found", { status: 404 });
   if (!allowStatus(clientIp(request.headers))) {

@@ -97,7 +97,8 @@ describe("/my-articles controls", () => {
     await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/articles")).toBe(true));
     const sent = fake.calls.find(([path]) => path === "/api/articles")![1] as FormData;
     expect([sent.get("id"), sent.get("title"), sent.get("body"), sent.get("removeCover")]).toEqual(["a1", "My first article, revised", "Body words", null]);
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/my-articles", search: {} }));
+    // Saved, the editor leaves her history: Back never opens an empty form.
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/my-articles", search: {}, replace: true }));
   });
 
   it("picks a cover photo and removes an existing cover, sending each choice", async () => {
@@ -134,7 +135,7 @@ describe("/my-articles controls", () => {
     renderWithQueries(<Page />, seed([article()]));
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Changed title" } });
     fireEvent.click(screen.getByRole("button", { name: "Back to my articles" }));
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/my-articles", search: {} }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/my-articles", search: {}, replace: false }));
     // Both are a move of the address that closes the editor, which the page's one guard asks about.
     const closing = { current: { pathname: "/my-articles", search: { edit: "a1" } }, next: { pathname: "/my-articles", search: {} } };
     expect(blocker.opts!.disabled).toBe(false);

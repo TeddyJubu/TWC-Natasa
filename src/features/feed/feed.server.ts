@@ -20,7 +20,8 @@ import { excerptOf } from "@/features/articles/format";
 import { lookingForReadable } from "@/features/lexicon/lexicon.server";
 import { LOOKING_SHOWN } from "./looking-for.server";
 import { FEED_FILTERS, FEED_KINDS, FEED_SCOPES, MAX_ALT, MAX_PHOTOS, MAX_POST, MAX_REPLY, type FeedKind } from "./kinds";
-import { tellLove, tellReply } from "@/features/notifications/tell.server";
+import { retireEmails } from "@/server/outbox";
+import { replyTopic, tellLove, tellReply } from "@/features/notifications/tell.server";
 
 export type { FeedFilter, FeedKind, FeedScope } from "./kinds";
 const PAGE = 20;
@@ -369,6 +370,8 @@ export function deletePost(c: Ctx, input: unknown): void {
   if (row.article_id) throw new AccessError("This post is an article’s: unpublish the article, or an admin removes it.", 409);
   if (row.author_id !== me.id && !isAdmin(c.db, me)) throw new AccessError("You can only delete your own posts.");
   tx(c.db, () => {
+    // Notices of its replies still waiting (a daily summary) go with it.
+    for (const r of c.db.prepare("select distinct author_id from feed_replies where post_id = ?").all(id) as { author_id: string }[]) retireEmails(c.db, replyTopic(id, r.author_id));
     c.db.prepare("delete from feed_posts where id = ?").run(id);
     if (row.author_id !== me.id) logAudit(c.db, { actor: me.id, kind: "feed.post_removed", subject: { type: "feed_post", id }, detail: { author: row.author_id } });
     // After the commit: a failed delete never loses a photo the post still shows.
@@ -386,6 +389,8 @@ export function deleteReply(c: Ctx, input: unknown): FeedReply[] {
   if (row.author_id !== me.id && !admin) throw new AccessError("You can only delete your own replies.");
   tx(c.db, () => {
     c.db.prepare("delete from feed_replies where id = ?").run(id);
+    // The author isn't told later of a reply that is gone; another of the same woman's still is.
+    if (!c.db.prepare("select 1 from feed_replies where post_id = ? and author_id = ?").get(row.post_id, row.author_id)) retireEmails(c.db, replyTopic(row.post_id, row.author_id));
     if (row.author_id !== me.id) logAudit(c.db, { actor: me.id, kind: "feed.reply_removed", subject: { type: "feed_reply", id }, detail: { author: row.author_id, post: row.post_id } });
   });
   // She may have moved since she wrote it (or the writer has): her reply goes, and the others aren't hers to read.

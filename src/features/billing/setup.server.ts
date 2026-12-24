@@ -167,11 +167,15 @@ export function releaseSetups(db: DB, applicationId: string, now = Date.now()): 
   } else for (const { id } of held) restore("s.billing_customer_id = ?", id);
 }
 
-/** What the return page may say about a Checkout session: saved once the webhook has recorded it. */
-export function setupStatus(db: DB, sessionId: unknown): "saved" | "pending" | "unknown" {
+/**
+ * What the return page may say about a Checkout session: saved once the webhook has recorded it, `member` when the
+ * application it was saved on is an approved member's, whose membership starts from that card now.
+ */
+export function setupStatus(db: DB, sessionId: unknown): "saved" | "member" | "pending" | "unknown" {
   if (typeof sessionId !== "string" || !/^cs_\w{1,250}$/.test(sessionId)) return "unknown";
-  const row = db.prepare("select saved_at from billing_setups where checkout_session_id = ?").get(sessionId) as { saved_at: number | null } | undefined;
-  return !row ? "unknown" : row.saved_at === null ? "pending" : "saved";
+  const row = db.prepare(`select s.saved_at, p.status from billing_setups s left join applications a on a.id = s.application_id
+    left join profiles p on p.id = a.user_id where s.checkout_session_id = ?`).get(sessionId) as { saved_at: number | null; status: string | null } | undefined;
+  return !row ? "unknown" : row.saved_at === null ? "pending" : row.status === "approved" ? "member" : "saved";
 }
 
 /** The applications with a card saved and not superseded: the admin's list says "card saved" beside them. */

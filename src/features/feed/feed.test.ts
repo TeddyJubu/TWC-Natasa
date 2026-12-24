@@ -197,6 +197,22 @@ describe("loves and replies", () => {
     expect(deleteReply(as(BEA), { id: replies[1].id })).toEqual([]);
   });
 
+  it("a reply's notice still waiting goes with the last reply of hers, and with the post", () => {
+    const p = post(BEA, "Hello");
+    const waiting = () => (db.prepare("select count(*) as n from notification_digest where topic = ?").get(`feed-reply:${p}:${CARA}`) as { n: number }).n;
+    const queue = () => db.prepare("insert into notification_digest (user_id, grp, kind, mode, subject, body, topic, created_at) values (?, 'replies', 'feed.reply', 'daily', 's', 'b', ?, 1)").run(BEA, `feed-reply:${p}:${CARA}`);
+    const ids = ["One", "Two"].map((body) => reply(as(CARA), { postId: p, body }).at(-1)!.id);
+    queue();
+    deleteReply(as(CARA), { id: ids[0] });
+    expect(waiting()).toBe(1);
+    deleteReply(as(CARA), { id: ids[1] });
+    expect(waiting()).toBe(0);
+    reply(as(CARA), { postId: p, body: "Three" });
+    queue();
+    deletePost(as(BEA), { id: p });
+    expect(waiting()).toBe(0);
+  });
+
   it("deletes a post with its loves and replies: her own, or any as an admin", () => {
     const p = post(BEA, "Mine");
     love(as(CARA), { postId: p, on: true });

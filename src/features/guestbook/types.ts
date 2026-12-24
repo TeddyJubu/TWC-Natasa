@@ -21,6 +21,9 @@ export type GuestbookView = {
   own: boolean;
 };
 
+/** A note she left on another member's page (`to`); `shown` once its owner has approved it. */
+export type WrittenNote = { id: number; body: string; at: string; to: string; shown: boolean };
+
 /** Her own Guestbook on /account: who may read it and the notes waiting on her, shown, or declined. */
 export type OwnGuestbook = {
   visibility: Visibility;
@@ -29,6 +32,8 @@ export type OwnGuestbook = {
   pending: GuestbookNote[];
   approved: GuestbookNote[];
   declined: GuestbookNote[];
+  /** The notes she has left herself, on any tier: hers to delete even where she can no longer open the page. */
+  written: WrittenNote[];
 };
 
 export type GuestbookDecision = "approve" | "decline";

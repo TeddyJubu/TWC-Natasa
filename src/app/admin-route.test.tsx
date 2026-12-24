@@ -1362,7 +1362,7 @@ describe("/admin", () => {
     expect(row.textContent).toMatch(/Morning/);
     fake.results = [null, [{ ...booking, status: "confirmed" }]];
     fireEvent.click(within(row).getByRole("button", { name: /confirm/i }));
-    await waitFor(() => expect(fake.calls).toContainEqual(["setBookingStatusFn", { id: "b1", status: "confirmed" }]));
+    await waitFor(() => expect(fake.calls).toContainEqual(["setBookingStatusFn", { id: "b1", status: "confirmed", date: "2026-12-03", time: "Morning" }]));
     await waitFor(() => expect(within(card("Headshot bookings")).getByRole("article").textContent).toMatch(/Confirmed/));
   });
 

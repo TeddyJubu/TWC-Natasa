@@ -4,6 +4,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { errorMessage } from "@/features/account/helpers";
 import { lockedWording, tierHas } from "@/features/membership/plans";
@@ -47,6 +48,8 @@ function Market({ userId, items, visibility, limit, offers, onlyHers, adminTier 
   const remove = useDeleteMarketItem(userId);
   const [editing, setEditing] = React.useState<MarketItemInput | null>(null);
   const visId = React.useId();
+  // A removed listing takes its button with it: focus goes to Add a listing.
+  const land = useFocusLanding();
   // An admin is never sold a tier; on one without offers she reads where hers go before she saves one.
   const offerNote = adminTier && !onlyHers && !tierHas(adminTier, "marketOffers") ? "Only you see your member offers: a Member profile shows everything else." : undefined;
   // The button that opened the form goes away (Add) or is disabled (Change) while it is open, so focus goes into the
@@ -74,6 +77,7 @@ function Market({ userId, items, visibility, limit, offers, onlyHers, adminTier 
   async function drop(item: MarketItemView) {
     if (!(await askConfirm(`Remove “${item.title}” from your market?`, "Remove listing", true))) return;
     remove.reset();
+    land(() => document.querySelector<HTMLElement>(`[data-return="${CSS.escape(`${visId}-add`)}"]`));
     remove.mutate(item.id);
   }
   return (

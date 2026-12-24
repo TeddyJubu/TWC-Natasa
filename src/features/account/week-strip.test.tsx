@@ -32,7 +32,7 @@ const lexicon = (full = false): OwnLexicon => ({
 });
 const ev = (id: string, starts_at: string, more: Partial<EventRow> = {}): EventRow =>
   ({ id, slug: id, full: false, title: `Event ${id}`, description: "", location: "The Hall, 1 Main St", mode: null, neighborhood: "Astoria", starts_at, kind: "gathering", ...more });
-const book = (pending: number) => ({ visibility: "members", open: true, pending: Array.from({ length: pending }, (_, i) => ({ id: i })), approved: [], declined: [] });
+const book = (pending: number) => ({ visibility: "members", open: true, pending: Array.from({ length: pending }, (_, i) => ({ id: i })), approved: [], declined: [], written: [] });
 
 function week(events: EventRow[], { going = [], pending = 0, full, now = "2026-12-19T03:00:00Z" }: { going?: string[]; pending?: number; full?: boolean; now?: string } = {}) {
   return renderWithQueries(<WeekStrip userId="u1" profile={profile} lexicon={lexicon(full)} now={new Date(now)} />, [

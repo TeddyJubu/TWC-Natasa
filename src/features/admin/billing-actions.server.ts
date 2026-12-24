@@ -32,10 +32,20 @@ function liveSubscription(db: DB, id: string): Live {
 }
 
 /**
+ * The key for this decision's job: its own the first time, and a new one once its newest job has given up, so the admin
+ * can ask again. Null while one is waiting, running or done. `where` narrows the jobs of `kind` to this decision's.
+ */
+function nextKey(db: DB, kind: "refund" | "cancel_now", where: string, about: string, key: string): string | null {
+  const jobs = db.prepare(`select status from billing_jobs where kind = ? and ${where} order by id desc`).all(kind, about) as { status: string }[];
+  if (!jobs.length) return key;
+  return jobs[0]!.status === "failed" ? `${key}:again:${jobs.length}` : null;
+}
+
+/**
  * Refunds her yearly payment in full and ends her subscription now, while the payment is inside REFUND_DAYS. Whether
  * she has attended an included event since is the admin's to say (the app keeps no attendance): `attended: true` is the
  * admin's exception, refunded anyway and logged as an override. The `refund` job checks the invoice against Stripe's
- * before refunding, and is one job per invoice.
+ * before refunding, and is one job per invoice, until it gives up: asking again then looks for a refund already made.
  */
 export function refundPayment({ db, actor }: Ctx, input: unknown, now = Date.now()): BillingStanding {
   const me = requireAdmin(db, actor);
@@ -50,8 +60,13 @@ export function refundPayment({ db, actor }: Ctx, input: unknown, now = Date.now
     if (refundableUntil(row, now) === null) {
       throw new AccessError(`Only a yearly payment can be refunded, within ${REFUND_DAYS} days of being paid, and only once.`, 409, "NOT_REFUNDABLE");
     }
-    const payload = { subscription: sub.stripe_subscription_id, customer: sub.stripe_customer_id, invoice: sub.latest_invoice_id, paid_at: sub.latest_paid_at, cents: sub.latest_paid_cents };
-    if (!enqueueJob(db, { kind: "refund", userId: id, payload, key: `refund:${sub.latest_invoice_id}` }, now)) {
+    const first = `refund:${sub.latest_invoice_id}`;
+    const key = nextKey(db, "refund", "json_extract(payload, '$.invoice') = ?", sub.latest_invoice_id ?? "", first);
+    const payload = {
+      subscription: sub.stripe_subscription_id, customer: sub.stripe_customer_id, invoice: sub.latest_invoice_id, paid_at: sub.latest_paid_at, cents: sub.latest_paid_cents,
+      ...(key !== first ? { again: true } : {}),
+    };
+    if (!key || !enqueueJob(db, { kind: "refund", userId: id, payload, key }, now)) {
       throw new AccessError("That payment has already been refunded.", 409, "ALREADY_REFUNDED");
     }
     logAudit(db, { actor: me.id, kind: "billing.refund", subject: { type: "member", id }, detail: { subscription: sub.id, cents: sub.latest_paid_cents, override: attended } });
@@ -68,8 +83,9 @@ export function cancelForConduct({ db, actor }: Ctx, input: unknown, now = Date.
   return tx(db, () => {
     toChange(db, id);
     const sub = liveSubscription(db, id);
-    const queued = enqueueJob(db, {
-      kind: "cancel_now", userId: id, key: `cancel:conduct:${sub.id}`,
+    const key = nextKey(db, "cancel_now", "json_extract(payload, '$.conduct') is true and json_extract(payload, '$.subscription') = ?", sub.stripe_subscription_id!, `cancel:conduct:${sub.id}`);
+    const queued = key !== null && enqueueJob(db, {
+      kind: "cancel_now", userId: id, key,
       payload: { subscription: sub.stripe_subscription_id, customer: sub.stripe_customer_id, claim: sub.id, conduct: true },
     }, now);
     if (!queued) throw new AccessError("Her subscription is already being cancelled.", 409, "ALREADY_CANCELLING");

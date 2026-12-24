@@ -154,6 +154,47 @@ describe("refund within 14 days", () => {
     expect(tier()).toEqual({ tier: "member", tier_source: "payment" });
   });
 
+  it("is offered again once its job gave up: a refund Stripe already made is found, never made twice", async () => {
+    await paying("year");
+    const real = globalThis.fetch;
+    // Stripe makes the refund, and the answer is one no retry can change.
+    const lost = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const answer = await real(input, init);
+      if (init?.method !== "POST" || !String(input).endsWith("/v1/refunds")) return answer;
+      return new Response(JSON.stringify({ error: { type: "invalid_request_error", code: "lost" } }), { status: 400, headers: { "content-type": "application/json" } });
+    });
+    act({ action: "refund", confirm: true, attended: false });
+    await runBillingJobs(db);
+    lost.mockRestore();
+    expect(one("select status from billing_jobs where kind = 'refund'")).toEqual({ status: "failed" });
+    expect(stripeOf("refund")).toHaveLength(1);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "active" });
+    act({ action: "refund", confirm: true, attended: false });
+    expect(() => act({ action: "refund", confirm: true, attended: false })).toThrow(expect.objectContaining({ status: 409 }));
+    await settle();
+    expect(stripeOf("refund")).toHaveLength(1);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+    expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
+  });
+
+  it("makes a new refund when the first one failed at Stripe", async () => {
+    await paying("year");
+    fake.refundsPending(true);
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    // The bank sent it back: Stripe holds the money again.
+    stripeOf("refund")[0]!.status = "failed";
+    stripeOf("invoice").find((i) => i.amount_refunded)!.amount_refunded = 0;
+    vi.setSystemTime(Date.now() + CHECK_MS);
+    await settle();
+    fake.refundsPending(false);
+
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    expect(stripeOf("refund").map((r) => r.status)).toEqual(["failed", "succeeded"]);
+    expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
+  });
+
   it("cancels once a pending refund succeeds", async () => {
     await paying("year");
     fake.refundsPending(true);
@@ -262,6 +303,22 @@ describe("cancel now for the Code of Conduct", () => {
 });
 
 describe("the Business trial month", () => {
+  it("a payment for Member during it keeps the month, and her tier follows that payment when it ends", async () => {
+    reviewApplication(as(ADMIN), { id: application, status: "approved" });
+    act({ action: "trial", confirm: true });
+    const { until } = standing().trial!;
+    const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period: "year" }, env, Date.now());
+    fake.complete(url.split("/").pop()!, {});
+    await settle();
+    expect(stripeOf("subscription")).toHaveLength(1);
+    expect(tier().tier).toBe("business");
+    expect(standing().trial).toEqual({ until, returnTo: "payment" });
+    vi.setSystemTime(Date.parse(until) + 1000);
+    expect(endBusinessTrials(db, Date.now())).toBe(1);
+    await settle();
+    expect(tier()).toEqual({ tier: "member", tier_source: "payment" });
+  });
+
   const approveOnly = () => reviewApplication(as(ADMIN), { id: application, status: "approved" });
 
   it("gives Business for a calendar month, then the sweep hands her tier back to her payment", async () => {

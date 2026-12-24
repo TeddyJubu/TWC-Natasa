@@ -71,6 +71,15 @@ describe("/account/billing", () => {
     expect(screen.queryByRole("button", { name: "Card and invoices" })).toBeNull();
   });
 
+  const none = { status: "none", price: null, nextChargeAt: null, cancelFrom: null, upgrade: null, portal: false } as const;
+  it.each([
+    ["terms", "Confirm your new price"], ["failed", "Save your card again"], ["ended", "Start again"],
+  ] as const)("says why nothing is being paid (%s), with the link that mends it", (why, label) => {
+    renderWithQueries(<Page />, seed(view({ ...none, why, cardSaved: why !== "ended", payLink: "/join/pay?t=abc" })));
+    expect(screen.getByRole("link", { name: label }).getAttribute("href")).toBe("/join/pay?t=abc");
+    expect(screen.queryByText(/first payment is taken when you’re approved/)).toBeNull();
+  });
+
   it("lets a member with no plan choose one, and leaves for step 5's page", async () => {
     fake.results = [{ url: "/join/pay?t=abc" }];
     renderWithQueries(<Page />, seed(view({ status: "none", price: null, nextChargeAt: null, cancelFrom: null, upgrade: null, portal: false,

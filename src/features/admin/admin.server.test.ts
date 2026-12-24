@@ -70,7 +70,12 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     const id = (db.prepare("insert into headshot_bookings (user_id, preferred_date, preferred_time) values (?, '2027-01-05', '10:00') returning id").get(ADMIN) as { id: string }).id;
     expect(refusal(() => setBookingStatus(admin(), { id: "no-such-booking", status: "confirmed" }))).toEqual(missing("headshot request"));
     expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "requested" });
-    setBookingStatus(admin(), { id, status: "confirmed" });
+    // Decided on the day and time she had asked for before she changed them: refused, so nobody confirms a day unseen.
+    expect(refusal(() => setBookingStatus(admin(), { id, status: "confirmed", date: "2027-01-05", time: "9:00" })))
+      .toEqual({ message: "This request has changed since you opened it. Reload the page.", status: 409 });
+    expect(refusal(() => setBookingStatus(admin(), { id, status: "confirmed", date: "2027-01-06", time: "10:00" }))).toMatchObject({ status: 409 });
+    expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "requested" });
+    setBookingStatus(admin(), { id, status: "confirmed", date: "2027-01-05", time: "10:00" });
     setBookingStatus(admin(), { id, status: "confirmed" });
     expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "confirmed" });
     db.prepare("delete from headshot_bookings where id = ?").run(id);

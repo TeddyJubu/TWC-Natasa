@@ -225,6 +225,8 @@ export function setWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminWeek
     if (existing && answerCount(db, week) > 0) {
       throw new AccessError("Members have answered this week’s question already, so it can’t change.", 409, "ANSWERED");
     }
+    // Saved again as it stands: nothing changed, so nothing is logged and the waiting Monday email stays.
+    if (existing && existing.question === question && existing.tab === tab && existing.choices === JSON.stringify(choices)) return;
     db.prepare(
       `insert into weekly_questions (week, question, tab, choices, set_by) values (?, ?, ?, ?, ?)
        on conflict (week) do update set question = excluded.question, tab = excluded.tab, choices = excluded.choices,
