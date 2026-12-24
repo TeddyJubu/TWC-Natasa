@@ -18,7 +18,7 @@ const GRANT = `insert or ignore into user_roles (user_id, role)
 /**
  * An admin is a member too (owner's decision, 2026-12-21): her profile is approved, which the database answers with her
  * catalogue number, and listed in the directory. Only a profile that was not approved is touched, so an admin who later
- * hides her card keeps that choice. Runs after each grant and for admins already there (migration 0090 did the same once).
+ * hides her card keeps that choice. Runs after each grant and for admins already there (migration 0092 did the same once).
  */
 export function approveAdminProfiles(db: DB): number {
   return Number(db.prepare(`update profiles set status = 'approved', directory_visible = 1
