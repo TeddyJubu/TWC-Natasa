@@ -77,7 +77,8 @@ export const ImageTrail = React.forwardRef<HTMLDivElement, ImageTrailProps>(
 
         previousX = event.clientX;
         previousY = event.clientY;
-        // Glitter: each star lands a little off the pointer at its own size, then flickers out as it turns.
+        // Glitter: each star lands a little off the pointer at its own size, then twinkles by size alone as it turns:
+        // solid from first to last, never see-through, so its edges stay sharp (owner's request, 2026-12-24).
         // The spread is derived from the index, not random, so the trail looks the same on every run.
         const rotation = (itemIndex * 47) % 90;
         const scale = 0.5 + ((itemIndex * 37) % 70) / 100;
@@ -88,12 +89,12 @@ export const ImageTrail = React.forwardRef<HTMLDivElement, ImageTrailProps>(
 
         item.getAnimations().forEach((animation) => animation.cancel());
         item.animate([
-          { opacity: 0, transform: at(0, -45) },
-          { opacity: 1, transform: at(scale, 0), offset: 0.18 },
-          { opacity: 0.3, transform: at(scale * 0.65, 20), offset: 0.42 },
-          { opacity: 1, transform: at(scale * 0.95, 40), offset: 0.62 },
-          { opacity: 0.25, transform: at(scale * 0.5, 60), offset: 0.82 },
-          { opacity: 0, transform: at(0, 90) },
+          { opacity: 1, transform: at(0, -45) },
+          { transform: at(scale, 0), offset: 0.18 },
+          { transform: at(scale * 0.65, 20), offset: 0.42 },
+          { transform: at(scale * 0.95, 40), offset: 0.62 },
+          { transform: at(scale * 0.5, 60), offset: 0.82 },
+          { opacity: 1, transform: at(0, 90) },
         ], {
           duration: 900,
           easing: "ease-out",

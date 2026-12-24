@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
@@ -57,5 +58,21 @@ describe("ImageTrail", () => {
     await act(async () => {});
     const trail = document.querySelector(".image-trail")!;
     expect(trail.parentElement).toBe(document.body);
+  });
+
+  it("draws hard-edged stars: no glow or shadow, and never see-through (owner's request, 2026-12-24)", async () => {
+    const css = readFileSync("src/design-system/styles/theme.css", "utf8");
+    expect(css.match(/\.image-trail-item \{[^}]*\}/)![0]).not.toMatch(/(filter|box-shadow):/);
+
+    stubDevice({ finePointer: true, reducedMotion: false });
+    vi.stubGlobal("requestAnimationFrame", (paint: FrameRequestCallback) => { paint(0); return 0; });
+    render(<ImageTrail count={2} />);
+    await act(async () => {});
+    const animate = vi.fn();
+    for (const img of document.querySelectorAll("img")) Object.assign(img, { animate, getAnimations: () => [] });
+    window.dispatchEvent(new MouseEvent("pointermove", { clientX: 200, clientY: 200 }));
+    expect(animate).toHaveBeenCalledOnce();
+    const frames = animate.mock.calls[0]![0] as Keyframe[];
+    expect(frames.flatMap((f) => (f.opacity === undefined ? [] : [f.opacity]))).toEqual([1, 1]);
   });
 });
