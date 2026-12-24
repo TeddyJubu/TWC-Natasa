@@ -1,3 +1,4 @@
+import * as React from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
@@ -10,7 +11,6 @@ import { handoffState } from "@/features/applications/handoff";
 import { useSubmitApplication } from "@/features/applications/mutations";
 import { AREAS, areaById } from "@/features/applications/schema";
 import { GuestSignup, PlanChoice } from "@/features/applications/PlanChoice";
-import { freeUntilLine } from "@/features/membership/free-until";
 import { isPlan, type PlanId } from "@/features/membership/plans";
 import { applicantQuery } from "@/features/applications/queries";
 import { CLOSED_TITLE } from "@/features/forms-state/constants";
@@ -57,13 +57,30 @@ function JoinRoute() {
   return loadFailed(Route.useLoaderData()) ? <LoadFailedPage /> : <JoinPage />;
 }
 
+/**
+ * Choosing an area or a plan replaces the step she chose it in, on the same page: focus, gone with the card or link she
+ * used, goes to the next step's heading (the page's own on the application, which has none).
+ */
+function useStepFocus(step: string) {
+  const previous = React.useRef(step);
+  React.useEffect(() => {
+    if (previous.current === step) return;
+    previous.current = step;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const heading = document.getElementById("plan-title") ?? document.getElementById("area-title") ?? document.querySelector<HTMLElement>("#main h1");
+    if (!heading) return;
+    if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+    heading.focus({ preventScroll: true });
+  }, [step]);
+}
+
 function JoinPage() {
   const state = loadedData(Route.useLoaderData());
   const t = (text: string) => state.copy?.[text] ?? text;
   const search = Route.useSearch();
   const area = areaById(search.area);
   const plan = search.plan;
-  const free = freeUntilLine();
+  useStepFocus(`${area?.id ?? ""}|${plan ?? ""}`);
   const { mutateAsync: submit } = useSubmitApplication();
   const navigate = useNavigate();
   // Prefill is a convenience: while it loads, or if it fails, the form simply starts empty.
@@ -108,7 +125,6 @@ function JoinPage() {
             {!area && <p className="twc-lede">{t("Complete this application so we can learn about you, your work, and how you would like to participate in The Women’s Collective.")}</p>}
           </div>
           <div className="twc-fhead__side">
-            {free && <p><strong>{free}</strong></p>}
             <p>{t("Seven short sections. Your answers save on this device as you go.")}</p>
             {!area && <p className="twc-fmono">{t("psst — there’s a seat for you")}</p>}
           </div>

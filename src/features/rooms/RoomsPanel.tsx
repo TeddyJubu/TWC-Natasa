@@ -1,6 +1,7 @@
 // The Rooms page's body: the constellations she may open (Business, Nonprofit and admins), the channels (a column, over the
 // room on a narrow screen) and the room picked. Which room is the caller's to keep.
 import * as React from "react";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { FilterPills, Flag } from "@/ui";
 import { channelOf, type ChannelId } from "./channels";
 import type { ConId } from "@/features/directory/constellations";
@@ -18,6 +19,9 @@ export function RoomsPanel({ rooms, channel, onChannel }: { rooms: Rooms & { con
   const key = `${place.con}:${channel}`;
   const open = channelOf(channel);
   const room = React.useRef<HTMLDivElement>(null);
+  // Joining or leaving puts the other panel in this one's place, its button gone: focus goes to the room.
+  const land = useFocusLanding();
+  const landing = () => land(() => room.current);
   // Under eleven rows on a narrow screen, the room she picked is below the fold: it comes to her.
   function pick(id: ChannelId) {
     onChannel(id);
@@ -29,10 +33,10 @@ export function RoomsPanel({ rooms, channel, onChannel }: { rooms: Rooms & { con
     <div className="air-rooms">
       <FilterPills look="list" label="Channels" className="air-rooms-list" value={channel} onChange={pick}
         options={rooms.channels.map((c) => ({ value: c.id, label: c.private ? <span className="air-rooms-ch">{c.name}<Flag>Private</Flag></span> : c.name }))} />
-      <div ref={room} className="air-rooms-body">
+      <div ref={room} role="group" aria-label={open.name} tabIndex={-1} className="air-rooms-body outline-none">
         {!chatPlace(rooms, channel)
-          ? <JoinRoom key={key} place={place} conName={rooms.con.name} channel={open} />
-          : <RoomChat key={key} place={place} channel={open} />}
+          ? <JoinRoom key={key} place={place} conName={rooms.con.name} channel={open} onJoin={landing} />
+          : <RoomChat key={key} place={place} channel={open} onLeave={landing} />}
       </div>
     </div>
   );

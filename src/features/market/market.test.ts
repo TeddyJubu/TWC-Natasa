@@ -148,6 +148,7 @@ describe("a listing", () => {
     const fresh = add(ANA, { title: "New" }).items[0]!;
     expect(fresh.id).not.toBe(old.id);
     expect(() => saveMarketItem(as(ANA), { id: old.id, kind: "give", title: "Old, edited" })).toThrow(/couldn’t find/);
+    expect(() => saveMarketItem(as(ANA), { kind: "give", title: "\u200b\u2060" })).toThrow(/Give it a title/); // nothing a reader could see
   });
   it("is changed or removed only by her", () => {
     const item = add(ANA, {}).items[0]!;

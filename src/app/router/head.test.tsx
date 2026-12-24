@@ -56,6 +56,18 @@ describe("merged head tags", () => {
     expect(canonical()).toEqual([]);
   });
 
+  it("an event, a booking page or an admin section that isn't there is titled as the not-found page, an outage is not (PUB-3)", async () => {
+    const title = (route: { options: { head?: unknown } }, ctx: object) => (route.options.head as (c: object) => { meta: { title?: string }[] })(ctx).meta[0]!.title;
+    const [event, book, section] = await Promise.all([import("@/routes/events_.$slug"), import("@/routes/book_.$eventType"), import("@/routes/_authenticated/_admin/admin_.$section")]);
+    const missing = "Page not found — The Women’s Collective";
+    expect(title(event.Route, { params: { slug: "x" } })).toBe(missing);
+    expect(title(event.Route, { params: { slug: "x" }, loaderData: { event: null } })).toBe("Event — The Women’s Collective");
+    expect(title(book.Route, {})).toBe(missing);
+    expect(title(book.Route, { loaderData: null })).toBe("Book a time — The Women’s Collective");
+    expect(title(section.Route, { params: { section: "nope" } })).toBe(missing);
+    expect(title(section.Route, { params: { section: "inbox" } })).toMatch(/— Admin — /);
+  });
+
   it("/auth's title names the form in its mode, and /verified's names an expired link (PUB-3)", async () => {
     const { router } = await openApp("/auth?mode=signup");
     expect(all("title").map((t) => t.textContent)).toEqual(["Create Account — The Women’s Collective"]);

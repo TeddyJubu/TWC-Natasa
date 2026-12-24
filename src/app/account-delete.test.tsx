@@ -31,7 +31,7 @@ describe("Delete my account", () => {
     renderWithQueries(<DeleteAccount />, [viewer(false)]);
     expect(screen.queryByLabelText("Your password")).toBeNull();
     open();
-    expect(screen.getByRole("form", { name: "Delete your account?" }).textContent).toMatch(/can’t be undone/);
+    expect(screen.getByRole("form", { name: "Delete your account?" }).textContent).toMatch(/can’t be undone.*If you pay for your membership, it ends now\. Nothing you’ve paid, tickets included, is refunded/);
     fireEvent.change(screen.getByLabelText("Your password"), { target: { value: "correct horse" } });
     confirm();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/", replace: true, ignoreBlocker: true, state: { accountDeleted: true } }));

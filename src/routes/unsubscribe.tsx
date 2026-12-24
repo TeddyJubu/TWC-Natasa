@@ -1,8 +1,10 @@
 import * as React from "react";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { postApi } from "@/app/api";
 import { Refusal } from "@/app/refusal";
+import { previewOn } from "@/app/site-preview";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { DEFAULTS, isGroup } from "@/features/notifications/catalogue";
 import { Button, FormAlert, Loading } from "@/ui";
@@ -64,11 +66,11 @@ function UnsubscribePage() {
 
   return (
     <AppPage trail={false}>
-      <AppNav />
+      <AppNav bare />
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
         <span className="twc-eyebrow">Email</span>
         <h1 className="twc-h2">Stop these emails</h1>
-        {token === null && <Loading>Opening your link…</Loading>}
+        {token === null && <><Loading className="air-wait">Opening your link…</Loading><NeedsScript /></>}
         {token !== null && !label && <FormAlert>This link isn’t complete. Open it again from your email.</FormAlert>}
         {label && state.at !== "done" && (
           <>
@@ -89,9 +91,9 @@ function UnsubscribePage() {
             <p>We won’t email you about ‘{state.label}’ emails any more.</p>
           </div>
         )}
-        <Link to="/account/notifications" className="twc-inlink twc-hit w-fit">Choose what we email you</Link>
+        <Link to="/account/notifications" reloadDocument={previewOn()} className="twc-inlink twc-hit w-fit">Choose what we email you</Link>
       </main>
-      <AppFooter />
+      <AppFooter bare />
     </AppPage>
   );
 }

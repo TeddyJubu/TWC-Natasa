@@ -57,7 +57,7 @@ export const adminGuestWaiverFn = createServerFn().handler(async () => {
 
 /** Saves the waiver; an empty one turns Bring a guest off. */
 export const setGuestWaiverFn = createServerFn({ method: "POST" })
-  .validator(pass<{ body: string }>)
+  .validator(pass<{ body: string; was?: string }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     return serve((c) => m.setGuestWaiver(c, data));

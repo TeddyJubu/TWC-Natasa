@@ -24,11 +24,14 @@ export const memberCalEventsFn = createServerFn()
     return serve((c) => m.listMemberEvents(c, { tab, category, month, after, q: typeof q === "string" ? q.slice(0, 100) : undefined, skip, take }));
   });
 
+/** Cal makes a slug of the whole title: longer than any it gives, short enough to look up. */
+const SLUG_MAX = 300;
+
 export const calEventFn = createServerFn()
   .validator(pass<{ slug: string } & Business>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
-    return serve((c) => m.getPublicEvent(c, String(data.slug).slice(0, 120), data.business));
+    return serve((c) => m.getPublicEvent(c, String(data.slug).slice(0, SLUG_MAX), data.business));
   });
 
 export const calEventTypesFn = createServerFn()
@@ -42,7 +45,7 @@ export const calEventTypeFn = createServerFn()
   .validator(pass<{ slug: string } & Business>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
-    return serve(() => m.getEventType(String(data.slug).slice(0, 120), data.business));
+    return serve(() => m.getEventType(String(data.slug).slice(0, SLUG_MAX), data.business));
   });
 
 export const calSlotsFn = createServerFn()

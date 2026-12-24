@@ -56,6 +56,10 @@ export function upcomingSpan(events: readonly Pick<CalEvent, "startTime" | "time
   return { ...(complete && from === to ? { month: from } : {}), from, to, complete };
 }
 
+export const monthName = (month: string, withYear = false) =>
+  new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1, 15))
+    .toLocaleDateString("en-US", { month: "long", ...(withYear ? { year: "numeric" } : {}), timeZone: "UTC" });
+
 /**
  * What an event's location is: a physical `place` (worth a map search), a `url` (a link of its own), or `online` (a
  * video call or Cal's internal `integrations:*` value), which has no map and no address to open.
@@ -105,12 +109,29 @@ export const isOnline = (location: string | null | undefined) => !!location?.tri
 /** A map search for a physical place: Google's documented search URL, opened in a new tab. */
 export const mapSearchUrl = (place: string) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.trim())}`;
 
-/** Group a page of events by the day they happen where they happen. */
-export function byEventDay<T extends Pick<CalEvent, "startTime" | "timeZone">>(events: T[]): Map<string, T[]> {
+/** An evening that runs past midnight is still that evening's: only an end past this hour of the morning is a day of its own. */
+const NIGHT_MS = 6 * 3_600_000;
+/** The last day an event is on, where it happens (YYYY-MM-DD): its first, unless it runs into a later day's morning. */
+export function lastDay(e: Pick<CalEvent, "startTime" | "endTime" | "timeZone">): string {
+  const first = dayKey(e.startTime, e.timeZone);
+  const end = Date.parse(e.endTime) - NIGHT_MS;
+  const last = Number.isFinite(end) ? dayKey(new Date(end).toISOString(), e.timeZone) : "";
+  return last > first ? last : first;
+}
+
+/** The most days one event is drawn on: a wrong year in Cal never fills the map. */
+const MOST_DAYS = 62;
+/** Group a page of events by the days they happen where they happen: one over several days is under each of them. */
+export function byEventDay<T extends Pick<CalEvent, "startTime" | "endTime" | "timeZone">>(events: T[]): Map<string, T[]> {
   const days = new Map<string, T[]>();
   for (const e of events) {
-    const key = dayKey(e.startTime, e.timeZone);
-    days.set(key, [...(days.get(key) ?? []), e]);
+    let key = dayKey(e.startTime, e.timeZone);
+    const last = lastDay(e);
+    for (let n = 0; n === 0 || (key <= last && n < MOST_DAYS); n++) {
+      days.set(key, [...(days.get(key) ?? []), e]);
+      if (!key) break;
+      key = new Date(Date.parse(`${key}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    }
   }
   return days;
 }
@@ -188,3 +209,11 @@ export function kindClasses(categories: readonly (string | null | undefined)[], 
 export const kindClass = (category: string | null | undefined, classes: ReadonlyMap<string, string>) => classes.get(category?.trim() ?? "") ?? NEUTRAL;
 /** True when the category has no colour of its own (it shares stone), so its chip has to name it. */
 export const sharesNeutral = (category: string | null | undefined, classes: ReadonlyMap<string, string>) => !!category?.trim() && kindClass(category, classes) === NEUTRAL;
+
+export const calendarEntry = (event: CalEvent, link?: string) => ({
+  // The place and how to join both: a hybrid event's address stays beside the call's link.
+  uid: event.uid, title: event.title, description: event.description,
+  location: [event.location, link ?? event.joinDetails].filter((part, i, all) => part && all.indexOf(part) === i).join(" · ") || null,
+  startTime: event.startTime, endTime: event.endTime,
+  url: typeof window === "undefined" ? undefined : `${window.location.origin}/events/${encodeURIComponent(event.slug)}`,
+});

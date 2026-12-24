@@ -35,9 +35,18 @@ export const hasAdminRole = (db: DB, id: string | undefined) =>
 export const isAdmin = (db: DB, who: Actor | string | undefined): boolean => hasAdminRole(db, typeof who === "string" ? who : who?.id);
 export const isMember = (db: DB, id: string | undefined) =>
   !!id && !!db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(id);
-/** Only picks the words a declined account reads; it grants and refuses nothing. */
+/** When her newest application still waiting was sent, for a declined account only if after she was last declined. */
+export function applicationWaiting(db: DB, id: string): string | undefined {
+  const row = db.prepare(`select max(a.created_at) as at from applications a where a.user_id = :id and a.status = 'pending' and a.closed_as is null
+    and (not exists (select 1 from profiles where id = :id and status = 'declined') or (
+      a.created_at > coalesce((select max(d.created_at) from applications d where d.user_id = :id and d.status = 'declined'), '')
+      and a.created_at > coalesce((select max(x.created_at) from admin_actions x where x.action = 'declined'
+        and (x.member_id = :id or x.application_id in (select id from applications where user_id = :id))), '')))`).get({ id }) as { at: string | null };
+  return row.at ?? undefined;
+}
+/** Only picks the words a declined account reads (not one whose new application waits); it grants and refuses nothing. */
 export const isDeclined = (db: DB, id: string | undefined) =>
-  !!id && !!db.prepare("select 1 from profiles where id = ? and status = 'declined'").get(id);
+  !!id && !!db.prepare("select 1 from profiles where id = ? and status = 'declined'").get(id) && !applicationWaiting(db, id);
 
 export function requireSession(actor: Actor): SignedIn {
   if (!actor) throw new AccessError("Please sign in.", 401);

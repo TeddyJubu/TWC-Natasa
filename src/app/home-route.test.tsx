@@ -105,7 +105,7 @@ describe("/ (home): members come only from the roster", () => {
     expect(cards.map((c) => c.querySelector("img")!.getAttribute("alt")).sort()).toEqual(["Ada Example", "Bea Sample", "Cy Placeholder"]);
     const ada = cards.find((c) => c.querySelector("img")!.getAttribute("alt") === "Ada Example")!;
     expect(ada.querySelector("img")!.getAttribute("src")).toBe("/media/roster/ada-example.webp");
-    expect(ada.textContent).toMatch(/^AdaExample\d\dPotterClay CoGreenpoint$/);
+    expect(ada.textContent).toMatch(/^AdaExample\d\dPotterClay CoGreenpointPLEIADESNORTH BROOKLYN$/);
     expect(nb.querySelector(".twc-cband__facts")!.textContent).toBe("StatusLive · Founding 50★ Neighborhood ✦ Member");
   });
 
@@ -117,19 +117,18 @@ describe("/ (home): members come only from the roster", () => {
     for (const d of others) expect(d.querySelector(".twc-cband__st")!.textContent).toBe("Live");
   });
 
-  it("a card carries the founding sign and industry only as the roster sends them, and Log in for more only for a signed-out visitor", () => {
+  it("a card shows no founding sign, carries industry only as the roster sends it, and Log in for more only for a signed-out visitor", () => {
     const roster = { ...ROSTER, members: ROSTER.members.map((m) => (m.name === "Ada Example" ? { ...m, founding: true, industry: "Arts" } : m)) };
     const cardsFor = (signedIn: boolean) => {
       const { container, unmount } = renderWithQueries(<Page />, [...withRoster(roster), [["viewer"], { signedIn, member: signedIn, admin: false }]]);
       const seen = [...bandsOf(container)[0].querySelectorAll(".twc-pf-card:not(.is-open)")]
         .sort((a, b) => a.querySelector("img")!.alt.localeCompare(b.querySelector("img")!.alt)) // the row's order is the draw's
-        .map((c) => [c.querySelectorAll(".ui-fsign").length + [...c.querySelectorAll(".sr-only")].filter((e) => e.textContent === "Founding member").length + c.querySelectorAll(".twc-pf-card__ph .ui-fsign").length * 10, c.querySelector(".twc-pf-card__ind")?.textContent, c.querySelector(".twc-pf-card__login")?.getAttribute("href")]);
+        .map((c) => [c.querySelectorAll(".ui-fsign").length + [...c.querySelectorAll(".sr-only")].filter((e) => e.textContent === "Founding member").length, c.querySelector(".twc-pf-card__ind")?.textContent, c.querySelector(".twc-pf-card__login")?.getAttribute("href")]);
       unmount();
       return seen;
     };
-    // [one sign + said once = 2 (never on the photo: +10)]
-    expect(cardsFor(false)).toEqual([[2, "Arts", "/auth"], [0, undefined, "/auth"], [0, undefined, "/auth"]]);
-    expect(cardsFor(true)[0]).toEqual([2, "Arts", undefined]);
+    expect(cardsFor(false)).toEqual([[0, "Arts", "/auth"], [0, undefined, "/auth"], [0, undefined, "/auth"]]);
+    expect(cardsFor(true)[0]).toEqual([0, "Arts", undefined]);
   });
 
   it("hovering a member's star lights her card, and her card lights her star", () => {
@@ -185,7 +184,11 @@ describe("/ (home): members come only from the roster", () => {
     const cards = [...row.querySelectorAll(".twc-pf-card")];
     expect(cards.map((c) => c.querySelector("img")!.getAttribute("alt")).sort()).toEqual(ROSTER.members.map((m) => m.name));
     const ada = cards.find((c) => c.textContent!.startsWith("Ada"))!;
-    expect(ada.textContent).toMatch(/^AdaExample0\dPotterClay CoGreenpointLog in for more about Ada Example$/);
+    expect(ada.textContent).toMatch(/^AdaExample0\dPotterClay CoGreenpointLog in for more about Ada ExamplePLEIADESNORTH BROOKLYN$/);
+    // Owner's request, 2026-12-24: each card carries her own constellation's seal, said once by name.
+    const seals = cards.map((c) => [c.querySelector("img")!.getAttribute("alt"), within(c as HTMLElement).getByRole("img", { name: /constellation$/ }).getAttribute("aria-label")]);
+    const star = { NB: "Pleiades, the North Brooklyn constellation", WQ: "Lyra, the Western Queens constellation" } as Record<string, string>;
+    expect(seals.sort()).toEqual(ROSTER.members.map((m) => [m.name, star[m.constellation]]).sort());
     expect(row.querySelector("h1, h2, h3, h4")).toBeNull(); // the cards come before the section's heading
     for (const name of ["Previous profiles", "Next profiles"]) expect(within(section).getByRole("button", { name })).toBeTruthy();
     expect(within(section).getAllByRole("link", { name: /Open the directory/ }).map((a) => a.getAttribute("href"))).toEqual(["/directory"]);
@@ -341,9 +344,8 @@ describe("/ (home) structure", () => {
       "Expert Panels", "Hands-on Workshops", "Incubator Growth Sessions", "Happy Hours"]);
     expect(grid.querySelectorAll("a")).toHaveLength(0);
     expect(grid.querySelectorAll(".twc-tile--photo img")).toHaveLength(5);
-    // The Zoom photo is stock, so it has no caption: the prototype's shows people's full names.
     expect([...grid.querySelectorAll("figure.twc-tile--photo")].map((f) => f.querySelector("figcaption")?.textContent ?? null)).toEqual(
-      [null, "Coffee, Greenpoint", "Volleyball League", "Milk & Roses, Greenpoint", "Halloween, Williamsburg"]);
+      ["Zoom night", "Coffee, Greenpoint", "Volleyball League", "Milk & Roses, Greenpoint", "Halloween, Williamsburg"]);
     for (const img of grid.querySelectorAll("img")) expect(img.alt).not.toBe("");
     expect(grid.children).toHaveLength(12);
   });

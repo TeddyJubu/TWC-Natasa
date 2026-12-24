@@ -50,6 +50,20 @@ describe("/rsvp", () => {
     expect(sent(0)).toEqual({ url: "/api/gatherings/manage", body: { token: "tok-123" } });
   });
 
+  it("offers her calendar while she is coming to an event that is on, and never otherwise", async () => {
+    const saves = () => screen.queryAllByRole("button", { name: /calendar/i }).length + screen.queryAllByRole("link", { name: /calendar/i }).length;
+    for (const [over, shown] of [
+      [{}, true], [{ rsvp: { name: "Vi", email: "vi@x.test", status: "NOT_GOING", plusOnes: 0 }, joinDetails: null }, false],
+      [{ event: { ...event, status: "CANCELLED" } }, false],
+    ] as [Partial<GuestRsvpView>, boolean][]) {
+      answer(200, view(over));
+      renderWithQueries(<Page />);
+      await screen.findByRole("heading", { level: 1, name: "Money talk" });
+      expect(saves() > 0).toBe(shown);
+      cleanup();
+    }
+  });
+
   it("changes her answer once, and says a new link is in her email", async () => {
     answer(200, view());
     answer(200, { status: "NOT_GOING", emailed: true });
@@ -62,6 +76,18 @@ describe("/rsvp", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByText("You can’t go."))); // the form and its button are gone
     expect(sent(1)).toEqual({ url: "/api/gatherings/manage", body: { token: "tok-123", status: "NOT_GOING" } });
     expect(screen.queryByText("Where to join")).toBeNull();
+  });
+
+  it("her calendar entry has the call after a change too, and no page she can't open for a members-only event", async () => {
+    const google = () => decodeURIComponent(screen.getByRole("link", { name: /^Google Calendar/ }).getAttribute("href")!.replaceAll("+", " "));
+    answer(200, view({ membersOnly: true, rsvp: { name: "Vi", email: "vi@x.test", status: "NOT_GOING", plusOnes: 0 }, joinDetails: null }));
+    answer(200, { status: "GOING", emailed: true, joinDetails: ZOOM });
+    renderWithQueries(<Page />);
+    fireEvent.click(await screen.findByRole("radio", { name: /^Going/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    await screen.findByText(/this one is used/);
+    expect(google()).toContain(ZOOM);
+    expect(google()).not.toContain("/events/money-talk");
   });
 
   it("a change follows on this device's copy of her answer, and only if it is hers", async () => {

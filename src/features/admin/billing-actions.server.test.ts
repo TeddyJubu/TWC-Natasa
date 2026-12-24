@@ -5,11 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startFakeStripe, stripeSignature, type FakeStripe } from "../../../e2e/fake-stripe";
 import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
-import { reviewApplication } from "@/features/admin/admin.server";
+import { reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
 import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { runBillingJobs } from "@/features/billing/jobs.server";
 import { CHECK_MS } from "@/features/billing/refund.server";
+import { createRefund } from "@/server/stripe.server";
 import { billingDecision, startIfOwed } from "@/features/billing/start.server";
 import { upgradeToBusiness } from "@/features/billing/account.server";
 import { payToken } from "@/features/billing/pay-link.server";
@@ -154,6 +155,89 @@ describe("refund within 14 days", () => {
     expect(tier()).toEqual({ tier: "member", tier_source: "payment" });
   });
 
+  it("is offered again once its job gave up: a refund Stripe already made is found, never made twice", async () => {
+    await paying("year");
+    const real = globalThis.fetch;
+    // Stripe makes the refund, and the answer is one no retry can change.
+    const lost = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const answer = await real(input, init);
+      if (init?.method !== "POST" || !String(input).endsWith("/v1/refunds")) return answer;
+      return new Response(JSON.stringify({ error: { type: "invalid_request_error", code: "lost" } }), { status: 400, headers: { "content-type": "application/json" } });
+    });
+    act({ action: "refund", confirm: true, attended: false });
+    await runBillingJobs(db);
+    lost.mockRestore();
+    expect(one("select status from billing_jobs where kind = 'refund'")).toEqual({ status: "failed" });
+    expect(standing().subscription).toMatchObject({ refundFailed: true });
+    expect(stripeOf("refund")).toHaveLength(1);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "active" });
+    act({ action: "refund", confirm: true, attended: false });
+    expect(() => act({ action: "refund", confirm: true, attended: false })).toThrow(expect.objectContaining({ status: 409 }));
+    await settle();
+    expect(stripeOf("refund")).toHaveLength(1);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+    expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
+  });
+
+  it("says the money went back when only ending her subscription failed, and a second Refund ends it", async () => {
+    await paying("year");
+    const real = globalThis.fetch;
+    const lost = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => (init?.method === "DELETE"
+      ? new Response(JSON.stringify({ error: { type: "invalid_request_error", code: "lost" } }), { status: 400, headers: { "content-type": "application/json" } })
+      : real(input, init)));
+    act({ action: "refund", confirm: true, attended: false });
+    await runBillingJobs(db);
+    lost.mockRestore();
+    expect(stripeOf("refund")).toHaveLength(1);
+    expect(standing().subscription).toMatchObject({ refundMade: true });
+    expect(standing().subscription).not.toHaveProperty("refundFailed");
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    expect(stripeOf("refund")).toHaveLength(1);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+  });
+
+  it("ends her subscription when the payment was already refunded in Stripe's dashboard, refunding nothing twice", async () => {
+    await paying("year");
+    const paid = stripeOf("invoice").find((i) => i.billing_reason === "subscription_create")!;
+    expect((await createRefund({ paymentIntent: String(paid.payment_intent), amount: Number(paid.amount_paid) }, "dashboard")).ok).toBe(true);
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    expect(one("select status from billing_jobs where kind = 'refund'")).toEqual({ status: "done" });
+    expect(stripeOf("refund")).toHaveLength(1);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+  });
+
+  it("gives back only what is left when part of it was refunded in Stripe's dashboard", async () => {
+    await paying("year");
+    const paid = stripeOf("invoice").find((i) => i.billing_reason === "subscription_create")!;
+    const cents = Number(paid.amount_paid);
+    expect((await createRefund({ paymentIntent: String(paid.payment_intent), amount: 1000 }, "dashboard")).ok).toBe(true);
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    expect(stripeOf("refund").map((r) => r.amount)).toEqual([1000, cents - 1000]);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+    expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
+  });
+
+  it("makes a new refund when the first one failed at Stripe", async () => {
+    await paying("year");
+    fake.refundsPending(true);
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    // The bank sent it back: Stripe holds the money again.
+    stripeOf("refund")[0]!.status = "failed";
+    stripeOf("invoice").find((i) => i.amount_refunded)!.amount_refunded = 0;
+    vi.setSystemTime(Date.now() + CHECK_MS);
+    await settle();
+    fake.refundsPending(false);
+
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    expect(stripeOf("refund").map((r) => r.status)).toEqual(["failed", "succeeded"]);
+    expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
+  });
+
   it("cancels once a pending refund succeeds", async () => {
     await paying("year");
     fake.refundsPending(true);
@@ -212,9 +296,27 @@ describe("which payment a refund gives back (MEM-1, MEM-2)", () => {
     await settle();
     expect(stripeOf("invoice").filter((i) => i.billing_reason === "subscription_update")).toEqual([expect.objectContaining({ status: "paid" })]);
     expect(standing().subscription).toMatchObject({ plan: "business_yearly", paidAt: paid.paidAt, paidCents: paid.paidCents });
+    // SQLite stamps the log with the real clock, not this test's: the same row, dated in its time.
+    db.prepare("insert into audit_log (kind, subject_type, subject_id, detail, at) select kind, subject_type, subject_id, detail, ? from audit_log where kind = 'billing.upgraded'")
+      .run(new Date(paid.paidAt! + DAY).toISOString());
+    expect(standing().subscription).toMatchObject({ upgradedSince: true });
     act({ action: "refund", confirm: true, attended: false });
     await settle();
     expect(stripeOf("refund")).toEqual([expect.objectContaining({ amount: paid.paidCents, payment_intent: first.payment_intent, status: "succeeded" })]);
+  });
+});
+
+describe("declining a paying member", () => {
+  it("ends her subscription with no refund, and says the payment can still be given back in Stripe while its 14 days last", async () => {
+    await paying("year");
+    const paid = standing().subscription!;
+    expect(standing().ended).toBeUndefined();
+    setMemberStatus(as(ADMIN), { id: ROSA, status: "declined", was: "approved" });
+    await settle();
+    expect(stripeOf("refund")).toEqual([]);
+    expect(standing()).toMatchObject({ subscription: null, ended: { cents: paid.paidCents, paidAt: paid.paidAt, until: paid.refundableUntil } });
+    vi.setSystemTime(paid.refundableUntil! + 1);
+    expect(standing().ended).toBeUndefined();
   });
 });
 
@@ -233,6 +335,15 @@ describe("cancel now for the Code of Conduct", () => {
     expect(JSON.parse(audits("billing.cancel-now")[0]!.detail)).toEqual({ subscription: expect.any(Number), reason: "conduct" });
   });
 
+  it("can be asked again when an earlier one gave up before her subscription had Stripe's id", async () => {
+    await paying("year");
+    act({ action: "cancel-now", confirm: true });
+    run("update billing_jobs set status = 'failed', payload = json_set(payload, '$.subscription', null) where kind = 'cancel_now'");
+    act({ action: "cancel-now", confirm: true });
+    await settle();
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+  });
+
   it("survives a decision approving her again before it runs", async () => {
     await paying("year");
     act({ action: "cancel-now", confirm: true });
@@ -243,9 +354,10 @@ describe("cancel now for the Code of Conduct", () => {
   });
 
   it("never charges a card saved while the ended subscription was live", async () => {
+    // Opened before her membership started, and finished on Stripe's page while it ran (a new one is refused then).
+    const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period: "year" }, env, Date.now());
     await paying("year");
     vi.setSystemTime(Date.now() + 60_000);
-    const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period: "year" }, env, Date.now());
     fake.complete(url.split("/").pop()!, {});
     await settle();
     act({ action: "cancel-now", confirm: true });
@@ -262,6 +374,22 @@ describe("cancel now for the Code of Conduct", () => {
 });
 
 describe("the Business trial month", () => {
+  it("a payment for Member during it keeps the month, and her tier follows that payment when it ends", async () => {
+    reviewApplication(as(ADMIN), { id: application, status: "approved" });
+    act({ action: "trial", confirm: true });
+    const { until } = standing().trial!;
+    const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period: "year" }, env, Date.now());
+    fake.complete(url.split("/").pop()!, {});
+    await settle();
+    expect(stripeOf("subscription")).toHaveLength(1);
+    expect(tier().tier).toBe("business");
+    expect(standing().trial).toEqual({ until, returnTo: "payment" });
+    vi.setSystemTime(Date.parse(until) + 1000);
+    expect(endBusinessTrials(db, Date.now())).toBe(1);
+    await settle();
+    expect(tier()).toEqual({ tier: "member", tier_source: "payment" });
+  });
+
   const approveOnly = () => reviewApplication(as(ADMIN), { id: application, status: "approved" });
 
   it("gives Business for a calendar month, then the sweep hands her tier back to her payment", async () => {
@@ -331,5 +459,8 @@ describe("who may", () => {
   it("counts the month to the same day, held to a short month's last", () => {
     expect(new Date(monthAfter(Date.parse("2027-01-31T10:00:00Z"))).toISOString()).toBe("2027-02-28T10:00:00.000Z");
     expect(new Date(monthAfter(Date.parse("2027-12-15T10:00:00Z"))).toISOString()).toBe("2028-01-15T10:00:00.000Z");
+    // By New York's date and clock: the evening of 31 January there is 1 February in UTC, and March's clocks move an hour.
+    expect(new Date(monthAfter(Date.parse("2027-02-01T01:00:00Z"))).toISOString()).toBe("2027-03-01T01:00:00.000Z");
+    expect(new Date(monthAfter(Date.parse("2027-03-01T15:00:00Z"))).toISOString()).toBe("2027-04-01T14:00:00.000Z");
   });
 });

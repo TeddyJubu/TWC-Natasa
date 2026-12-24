@@ -169,7 +169,7 @@ const paymentOf = (c: Ctx, i: Record<string, unknown>) =>
 /** As decideZoomHost would do it (zoomPlan is its own reading of the input). */
 const zoomCard: CardSpec = {
   rehearse: true,
-  keys: ["id", "was", "status", "date", "time"],
+  keys: ["id", "was", "status", "date", "time", "wasDate", "wasTime"],
   describe: ({ db }, i) => {
     const { row, status, date, time, kind } = zoomPlan(db, i);
     const wish = dayName(row.preferred_date, row.preferred_time);
@@ -233,7 +233,7 @@ export const EVENT_OPS: Record<string, EveOperation> = {
       },
     }),
   list_zoom_hosts: read("events", "List members' requests to host a Zoom, with the confirmed ones", "{}", (c) => adminZoomHosts(c)),
-  set_zoom_host: write("events", "Answer a request to host a Zoom, or set its day", `{ id, was: "requested" | "confirmed" | "declined", status: "confirmed" | "declined", date?, time? } (id and was, its status as you read it: from list_zoom_hosts; date: YYYY-MM-DD in the request's month, time: HH:MM in New York, "" for none; left out, the day she asked for, or a confirmed one's own; declined also takes back a confirmed one; it never adds an event)`,
+  set_zoom_host: write("events", "Answer a request to host a Zoom, or set its day", `{ id, was: "requested" | "confirmed" | "declined", status: "confirmed" | "declined", date?, time?, wasDate?, wasTime? } (wasDate, wasTime: with a confirmed one's new day, its day and time as you read them, "" for none; id and was, its status as you read it: from list_zoom_hosts; date: YYYY-MM-DD in the request's month, time: HH:MM in New York, "" for none; left out, the day she asked for, or a confirmed one's own; declined also takes back a confirmed one; it never adds an event)`,
     (c, i) => decideZoomHost(c, i), { card: zoomCard, notifies: true }),
   get_guest_waiver: read("events", "Read the guest waiver and how many guests were invited and accepted", "{}", (c) => adminGuestWaiver(c)),
   set_guest_waiver: write("events", "Change the guest waiver", `{ body: string } (plain text, the whole waiver as it should read; "" turns Bring a guest off everywhere)`,

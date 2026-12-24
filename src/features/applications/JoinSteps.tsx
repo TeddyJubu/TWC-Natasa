@@ -15,12 +15,12 @@ export function JoinSteps({ area, plan }: { area?: Area; plan?: PlanId }) {
   const keep = plan && { plan };
   return (
     <ol aria-label="Steps to join" className="twc-jsteps" data-answered={area || chosen ? "" : undefined}>
-      <Step n={1} current={current} name="Constellation" answer={area && <b>{area.name}</b>}>
+      <Step n={1} current={current} name="Constellation" answered={area?.id} answer={area && <b>{area.name}</b>}>
         {area && AREAS.filter((a) => a.id !== area.id).map((a) => (
           <li key={a.id}><Link to="/join" search={{ area: a.id, ...keep }} replace className={switchLink}><span className="sr-only">Switch to </span>{a.name}</Link></li>
         ))}
       </Step>
-      <Step n={2} current={current} name="Plan" answer={chosen && <><b>{chosen.name}</b>, {chosen.price}</>}>
+      <Step n={2} current={current} name="Plan" answered={plan} answer={chosen && <><b>{chosen.name}</b>, {chosen.price}</>}>
         {/* Before the constellation is chosen there is no form to keep: the plan is asked for again after it. */}
         {area && chosen && PLANS.filter((p) => isAppliedPlan(p.id) && p.id !== plan).map((p) => (
           <li key={p.id}><Link to="/join" search={{ area: area.id, plan: p.id }} replace className={switchLink}><span><span className="sr-only">Switch to </span>{p.name}, {p.price}</span></Link></li>
@@ -31,7 +31,7 @@ export function JoinSteps({ area, plan }: { area?: Area; plan?: PlanId }) {
   );
 }
 
-function Step({ n, current, name, answer, children }: { n: number; current: number; name: string; answer?: React.ReactNode; children?: React.ReactNode }) {
+function Step({ n, current, name, answer, answered, children }: { n: number; current: number; name: string; answer?: React.ReactNode; /** The answer's id: a new one shuts the list it was picked from. */ answered?: string; children?: React.ReactNode }) {
   const others = React.Children.toArray(children);
   const words = (
     <span className="twc-jstep">
@@ -45,7 +45,7 @@ function Step({ n, current, name, answer, children }: { n: number; current: numb
   );
   return (
     <li aria-current={n === current ? "step" : undefined} data-done={answer ? "" : undefined}>
-      {others.length > 0 ? <Disclosure look="row" label={words}><ul className="twc-jstep__others">{others}</ul></Disclosure> : words}
+      {others.length > 0 ? <Disclosure key={answered} look="row" label={words}><ul className="twc-jstep__others">{others}</ul></Disclosure> : words}
     </li>
   );
 }

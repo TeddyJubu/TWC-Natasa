@@ -7,10 +7,10 @@ import type { Channel } from "./channels";
 import type { RoomRef } from "./fns";
 import { useJoinRoom } from "./mutations";
 
-export function JoinRoom({ place, conName, channel }: { place: RoomRef; conName: string; channel: Channel }) {
+export function JoinRoom({ place, conName, channel, onJoin }: { place: RoomRef; conName: string; channel: Channel; onJoin?: () => void }) {
   const join = useJoinRoom(place);
   async function ask() {
-    if (await askConfirm(`Join ${channel.name}? The other women in this room will see your name when you write here or show yourself as online. Nobody is told that you joined.`, "Join this room")) join.mutate();
+    if (await askConfirm(`Join ${channel.name}? The other women in this room will see your name when you write here or show yourself as online. Nobody is told that you joined.`, "Join this room")) { onJoin?.(); join.mutate(); }
   }
   return (
     <div className="air-chat air-chat--closed">

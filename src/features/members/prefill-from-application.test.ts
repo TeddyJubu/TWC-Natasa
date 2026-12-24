@@ -90,6 +90,10 @@ describe("draftFromApplication", () => {
     expect(draft.neighborhood).toBeNull();
   });
 
+  it("keeps the list's spelling of a neighborhood she typed her own way", () => {
+    expect(draftFromApplication({ full_name: "Bea", neighborhood: " long island city", answers }, listed).neighborhood).toBe("Long Island City");
+  });
+
   it("refuses a website that is not http(s)", () => {
     expect(draftFromApplication(
       { full_name: "Bea", neighborhood: "Astoria", answers: { ...answers, website: "littleloaf.example" } },

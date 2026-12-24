@@ -1,6 +1,7 @@
 import * as React from "react";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 import { cn } from "@/index";
+import { NOT_FOUND_TITLE } from "@/app/seo";
 import { AppPage } from "@/app/layout/AppLayout";
 import { AppShell, AreaTabs, TopBar } from "@/app/layout/AppShell";
 import { areaOf, isAdminSection, sectionItem, type AdminSection } from "@/app/layout/shell-nav";
@@ -63,7 +64,7 @@ export const Route = createFileRoute("/_authenticated/_admin/admin_/$section")({
   },
   head: ({ params }) => ({
     meta: [
-      { title: `${isAdminSection(params.section) ? sectionItem(params.section).label : "Admin"} — Admin — The Women’s Collective` },
+      { title: isAdminSection(params.section) ? `${sectionItem(params.section).label} — Admin — The Women’s Collective` : NOT_FOUND_TITLE },
       { name: "robots", content: "noindex" },
     ],
   }),

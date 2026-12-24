@@ -113,6 +113,26 @@ test("a member saves a Lexicon answer for her card: it shows on her card's back 
   await expect(part(page, "My business")).toContainText(ANSWER);
 });
 
+// The unit tests draw the map on a stand-in for MapLibre; this is the real one, under the built site's CSP.
+test("the directory's map draws its members, zooms to a constellation by its name and opens a profile from a star", async ({ browser }) => {
+  const page = await as(browser, "reader");
+  const problems: string[] = [];
+  const hear = (m: { type: () => string; text: () => string }) => { if (m.type() === "error" && !/openfreemap/.test(m.text())) problems.push(m.text()); };
+  page.on("console", hear);
+  await go(page, "/directory");
+  const map = page.getByRole("img", { name: /^Map of New York/ });
+  await expect(map.locator("canvas")).toBeVisible();
+  await expect(map.locator(".mk").first()).toBeVisible();
+  await map.locator('[data-callout="nb"]').click();
+  await expect(page.getByRole("combobox", { name: "Constellation" })).toHaveText("North Brooklyn");
+  await expect(map.locator(".dmap-hood")).toHaveText(["Greenpoint", "Williamsburg", "Bushwick"]);
+  await map.locator(".mk.is-on").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  page.off("console", hear);
+  expect(problems).toEqual([]);
+});
+
 test("another member reads her answer in the directory's dialog, opens her profile and goes to each page, shares it, introduces her, and leaves a note she approves", async ({ browser }) => {
   const page = await as(browser, "reader");
   const owner = world.member(1);

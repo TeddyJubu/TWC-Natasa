@@ -2,12 +2,13 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Field, FormAlert, QueryGate, Section, Select } from "@/ui";
+import { askConfirm } from "@/app/layout/confirm";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage } from "@/features/account/helpers";
 import { lockedWording } from "@/features/membership/plans";
 import { LockedWording } from "@/features/membership/LockedWording";
 import { VISIBILITIES, VISIBILITY_LABELS, type Visibility } from "@/features/lexicon/prompts";
-import { ownGuestbookQuery, useDecideGuestbookNote, useSetGuestbookVisibility, type GuestbookDecision, type GuestbookNote } from "./queries";
+import { ownGuestbookQuery, useDecideGuestbookNote, useDeleteOwnGuestbookNote, useSetGuestbookVisibility, type GuestbookDecision, type GuestbookNote, type WrittenNote } from "./queries";
 
 const when = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
@@ -50,7 +51,12 @@ export function GuestbookSection({ userId }: { userId: string }) {
   return (
     <Section id="guestbook" look="card" icon="message-circle" eyebrow={eyebrow} title="Guestbook" subtitle="Notes other members leave on your page show only after you approve them.">
         <QueryGate query={state} what="your Guestbook">
-          {(book) => !book.open ? <p className="text-sm text-app-muted"><LockedWording text={lockedWording("member", "guestbook")} /></p> : (
+          {(book) => !book.open ? (
+            <div className="me-fill flex flex-col gap-5">
+              <p className="text-sm text-app-muted"><LockedWording text={lockedWording("member", "guestbook")} /></p>
+              <Written notes={book.written} />
+            </div>
+          ) : (
             <div className="me-fill flex flex-col gap-5">
               <Field id={visId} label="Who sees your Guestbook" className="max-w-xs">
                 <Select compact value={book.visibility} disabled={visibility.isPending} onValueChange={(v) => visibility.mutate(v as Visibility)}>
@@ -65,9 +71,41 @@ export function GuestbookSection({ userId }: { userId: string }) {
               {list("On your page", book.approved, [{ label: "Remove", decision: "decline" }])}
               {list("Declined", book.declined, [{ label: "Show it after all", decision: "approve" }])}
               {decide.isError && <FormAlert>{errorMessage(decide.error)}</FormAlert>}
+              <Written notes={book.written} />
             </div>
           )}
         </QueryGate>
     </Section>
+  );
+}
+
+/** The notes she has left on others' pages, each hers to delete, also where she can no longer open the page. */
+function Written({ notes }: { notes: WrittenNote[] }) {
+  const remove = useDeleteOwnGuestbookNote();
+  const land = useFocusLanding();
+  const id = React.useId();
+  async function drop(n: WrittenNote) {
+    if (!(await askConfirm(`Delete your note to ${n.to}?${n.shown ? " It goes from her page too." : ""}`, "Delete note", true))) return;
+    land(() => document.getElementById(id) ?? document.querySelector<HTMLElement>("#guestbook button, #guestbook a"));
+    remove.mutate(n.id);
+  }
+  if (!notes.length) return null;
+  return (
+    <div className="grid gap-3">
+      <h4 id={id} tabIndex={-1} className="air-lbl outline-none">Notes you’ve left</h4>
+      <ul className="grid gap-3">
+        {notes.map((n) => (
+          <li key={n.id} className="grid gap-2 border-t border-ink/15 pt-3">
+            <p className="whitespace-pre-line">{n.body}</p>
+            <p className="text-sm text-app-muted">To {n.to} · {when(n.at)}{n.shown ? " · On her page" : ""}</p>
+            <div>
+              <Button size="compact" variant="outline" busy={remove.isPending && remove.variables === n.id} disabled={remove.isPending && remove.variables !== n.id}
+                aria-label={`Delete: your note to ${n.to}`} onClick={() => void drop(n)}>Delete</Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {remove.isError && <FormAlert>{errorMessage(remove.error)}</FormAlert>}
+    </div>
   );
 }

@@ -18,8 +18,8 @@ describe("the billing plans", () => {
     expect(PLAN_KEYS.filter((k) => PLANS[k].minimumMonths)).toEqual([]);
   });
 
-  it("charge nothing before midnight in New York on 1 January 2027, and end the founding trial a year later", () => {
-    expect(newYork(PAID_FROM)).toBe("1/1/27, 00:00");
+  it("charge nothing before midnight in New York on 23 December 2026, and end the founding trial on 1 January 2028", () => {
+    expect(newYork(PAID_FROM)).toBe("12/23/26, 00:00");
     expect(newYork(FOUNDING_TRIAL_END)).toBe("1/1/28, 00:00");
   });
 

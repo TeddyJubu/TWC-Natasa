@@ -1,13 +1,14 @@
 // Server-only: the `refund` billing job (payments design B7, "Refunds within 14 days"; SYE-75), queued by an admin's
 // Refund (src/features/admin/billing-actions.server.ts). Its payload snapshots the invoice it refunds: its id, when it
 // was paid and how much. The job reads that invoice from Stripe and refuses one that no longer matches (another
-// payment since, a different amount), then refunds it in full and ends the subscription now, each call under the job's
-// own idempotency key, so a retry never refunds twice. The subscription ends only once Stripe says the refund
+// payment since, a different amount), then refunds what is left of it and ends the subscription now, each call under the job's
+// own idempotency key, so a retry never refunds twice. One already made of that payment, by a job that gave up or in
+// Stripe's own dashboard, is found first and gone on from, so her subscription still ends. The subscription ends only once Stripe says the refund
 // succeeded; one that failed leaves her subscription as it was. A refund still pending (a bank that settles later) is
 // looked at again every CHECK_MS for up to MAX_CHECKS times by a follow-up `refund` job carrying the refund's id, so
 // the worker's own retries are never spent waiting on Stripe. The sync of the ended subscription sets her tier.
 import type { DB } from "@/server/db";
-import { cancelSubscription, createRefund, fromStripeTime, retrieveInvoice, retrieveRefund, retryable } from "@/server/stripe.server";
+import { cancelSubscription, createRefund, fromStripeTime, listRefunds, retrieveInvoice, retrieveRefund, retryable } from "@/server/stripe.server";
 import { applySubscription } from "./sync.server";
 import { enqueueJob, type Job, type JobResult } from "./jobs.server";
 
@@ -30,9 +31,17 @@ export async function refundJob(db: DB, job: Job): Promise<JobResult> {
     const inv = found.data;
     if (inv.status !== "paid" || inv.subscription !== subscription || fromStripeTime(inv.status_transitions?.paid_at) !== paidAt
       || inv.amount_paid !== cents || !inv.payment_intent) return fail("invoice-changed", false);
-    const refunded = await createRefund({ paymentIntent: inv.payment_intent, amount: cents }, `${root}:refund`);
-    if (!refunded.ok) return fail(refunded.code, retryable(refunded.code));
-    made = refunded.data;
+    const listed = await listRefunds(inv.payment_intent);
+    if (!listed.ok) return fail(listed.code, retryable(listed.code));
+    // What is left of the payment: part of it may have been given back in Stripe's dashboard.
+    const already = listed.data.data.filter((r) => r.status !== "failed" && r.status !== "canceled");
+    const left = cents - already.reduce((sum, r) => sum + r.amount, 0);
+    if (left <= 0) made = already.find((r) => r.status !== "succeeded") ?? already[0]!;
+    else {
+      const refunded = await createRefund({ paymentIntent: inv.payment_intent, amount: left }, left === cents ? `${root}:refund` : `${root}:refund:${left}`);
+      if (!refunded.ok) return fail(refunded.code, retryable(refunded.code));
+      made = refunded.data;
+    }
   } else {
     const read = await retrieveRefund(refund);
     if (!read.ok) return fail(read.code, retryable(read.code));
@@ -48,7 +57,8 @@ export async function refundJob(db: DB, job: Job): Promise<JobResult> {
   }
   if (made.status !== "succeeded") return fail("refund-failed", false);
   const ended = await cancelSubscription(subscription, `${root}:cancel`);
-  if (!ended.ok) return fail(ended.code, retryable(ended.code));
+  // Its own code: the money went back, and only her subscription is still to end (`refundMade` in standing.server.ts).
+  if (!ended.ok) return fail(`cancel-${ended.code}`, retryable(ended.code));
   applySubscription(db, ended.data, Date.now());
   return { done: true };
 }

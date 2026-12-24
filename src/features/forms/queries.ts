@@ -2,7 +2,7 @@
 // server), and the public POST.
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
-import { adminFormResponsesFn, deleteAdminFormFn, formResponsesCsvFn, saveAdminFormFn, setFormOpenFn } from "./fns";
+import { adminFormResponsesFn, deleteAdminFormFn, formResponsesCsvFn, openFormFn, saveAdminFormFn, setFormOpenFn } from "./fns";
 import type { AdminForm } from "./forms.server";
 import { isFormChanged, untouched, type CreateFormInput, type FormFields, type FormPatch } from "./patch";
 import type { Answers } from "./schema";
@@ -10,13 +10,16 @@ import type { Answers } from "./schema";
 export type { AdminForm, AdminFormResponse, PublicForm } from "./forms.server";
 export type { CreateFormInput, FormPatch };
 
+/** The form as it is now, for a page whose answers it refused. */
+export const readPublicForm = (slug: string) => openFormFn({ data: { slug } });
+
 /** Every form with its answer count and newest answers. */
 export const adminFormResponsesQuery = queryOptions({ queryKey: ["admin", "form-responses"], queryFn: () => adminFormResponsesFn() });
 
 /** After a write: the list, and the admin's Home, which counts the forms and who answered them. */
 const refreshForms = (qc: QueryClient) => Promise.all([["admin", "form-responses"], ["admin", "home"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
 
-export type FormOpenInput = { id: string; open: boolean; message?: string };
+export type FormOpenInput = { id: string; /** Left out: only the message is saved. */ open?: boolean; message?: string };
 
 export function useSetFormOpen() {
   const qc = useQueryClient();

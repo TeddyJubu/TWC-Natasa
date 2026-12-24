@@ -392,7 +392,18 @@ export function BookingFlow({ type, business }: { type: PublicEventType; busines
 /** A row of pills that fills a phone's width, so one that wraps is never left alone and short. */
 const PILLS = "flex flex-wrap gap-2 max-sm:*:grow";
 
+/** What came of the booking just made: booked, or asked for where the host confirms each one; nothing once it is refused or over. */
 export function BookingConfirmation({ booking }: { booking: PublicBooking }) {
+  if (Date.parse(booking.end) <= Date.now()) return null;
+  if (booking.status === "pending") {
+    return (
+      <div role="status" className="flex flex-col gap-3 border-t border-sb-ink bg-sb-cream p-5">
+        <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">Your request is in.</p>
+        <p>This time isn’t booked until it’s confirmed. We’ll email you either way. This page is your private link to change or cancel, so keep it to yourself.</p>
+      </div>
+    );
+  }
+  if (booking.status !== "accepted") return null;
   return (
     <div role="status" className="flex flex-col gap-3 border-t border-sb-ink bg-sb-lime p-5">
       <p className="font-display text-[32px] font-extrabold leading-none [font-stretch:75%]">You’re booked.</p>
@@ -407,7 +418,9 @@ const STATUS_KIND = { accepted: "accepted", pending: "pending", cancelled: "canc
 export function ManageBooking({ booking, business, moved, onChanged }: { booking: PublicBooking; business?: string; moved?: boolean; onChanged: () => void }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [panel, setPanel] = React.useState<"none" | "reschedule" | "guests">("none");
+  const [panel, setPanelNow] = React.useState<"none" | "reschedule" | "guests">("none");
+  // A time picked in a panel since closed isn't shown when it opens again, so it isn't kept either.
+  const setPanel = (next: typeof panel) => { setPanelNow(next); setSlot(null); };
   const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [reason, setReason] = React.useState("");
   const [timeZone, setTimeZone] = React.useState(booking.timeZone);
@@ -429,10 +442,22 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
       after(result);
     } catch (error) {
       setProblem(messageOf(error));
+      if (error instanceof Refusal && error.code === "SLOT_TAKEN") {
+        setSlot(null);
+        void queryClient.invalidateQueries({ queryKey: ["cal", "slots"] });
+      }
     } finally {
       setBusy(false);
     }
   };
+  // Cancelled: the button that opened the question goes with it, so focus moves to what came of it, once the question has closed.
+  const news = React.useRef<HTMLDivElement>(null);
+  const gone = booking.status === "cancelled" && done !== "" && !confirmCancel;
+  React.useEffect(() => {
+    if (!gone) return;
+    const at = requestAnimationFrame(() => news.current?.focus());
+    return () => cancelAnimationFrame(at);
+  }, [gone]);
   // The chosen time's next step is the button under the list, below a phone's screen on a day with many times.
   const move = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => { if (slot) move.current?.scrollIntoView?.({ block: "nearest" }); }, [slot]);
@@ -452,7 +477,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
         {booking.location && <div className="flex gap-2 max-sm:contents"><dt className="font-medium">Where</dt><dd className="min-w-0 break-words">{booking.location}</dd></div>}
       </dl>
       {/* Always on the page, so what changed is read out as it lands. */}
-      <Notice tone="ok" aria-live="polite" className={done ? undefined : "sr-only"}>{done}</Notice>
+      <Notice ref={news} tabIndex={-1} tone="ok" aria-live="polite" className={done ? "outline-none" : "sr-only"}>{done}</Notice>
       {problem && !confirmCancel && <Notice tone="danger">{problem}</Notice>}
       {cancelled ? <p>This booking has been cancelled.</p> : ended ? <p>This appointment has passed.</p> : (
         <>

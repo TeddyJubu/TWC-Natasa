@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, renderHook } from "@testing-library/react";
 
-type Move = { current: { pathname: string }; next: { pathname: string } };
+type At = { pathname: string; search?: Record<string, unknown> };
+type Move = { current: At; next: At };
 type BlockerOpts = { shouldBlockFn: (move: Move) => Promise<boolean>; disabled?: boolean; enableBeforeUnload?: boolean };
 const blocker = vi.hoisted(() => ({ opts: undefined as BlockerOpts | undefined }));
 const ask = vi.hoisted(() => vi.fn<(message: string, label: string, danger?: boolean, cancel?: string) => Promise<boolean>>());
@@ -41,6 +42,30 @@ describe("useUnsavedGuard", () => {
     expect(hasUnsavedWork()).toBe(true);
     other.unmount();
     expect(hasUnsavedWork()).toBe(false);
+  });
+
+  it("asks where the page says a move of its own address drops the draft", async () => {
+    renderHook(() => useUnsavedGuard(true, "this article", (current, next) => current.edit !== next.edit));
+    const at = (search: Record<string, unknown>) => ({ pathname: "/my-articles", search });
+    ask.mockResolvedValueOnce(false);
+    await expect(blocker.opts!.shouldBlockFn({ current: at({ edit: "new" }), next: at({}) })).resolves.toBe(true);
+    await expect(blocker.opts!.shouldBlockFn({ current: at({ edit: "new" }), next: at({ edit: "new" }) })).resolves.toBe(false);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a save already on its way, and asks only when something is still unsaved after it", async () => {
+    let land = () => {};
+    const out = new Promise<void>((done) => { land = done; });
+    const { rerender } = renderHook(({ dirty }) => useUnsavedGuard(dirty, "your lexicon", undefined, () => out), { initialProps: { dirty: true } });
+    const first = blocker.opts!.shouldBlockFn(away);
+    rerender({ dirty: false });
+    land();
+    await expect(first).resolves.toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+    rerender({ dirty: true }); // the save failed, or another field is still waiting
+    ask.mockResolvedValueOnce(false);
+    await expect(blocker.opts!.shouldBlockFn(away)).resolves.toBe(true);
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 
   it("never asks for a move that keeps the pathname (a page's own tabs, search or hash change only those)", async () => {

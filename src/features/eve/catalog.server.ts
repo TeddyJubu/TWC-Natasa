@@ -25,7 +25,7 @@ import { AWARDED, BADGES, CONNECTOR_REFERRALS, STORYTELLER_ARTICLES } from "@/fe
 import { guestbook } from "@/features/guestbook/guestbook.server";
 import { lexiconProfile } from "@/features/lexicon/lexicon.server";
 import { marketTab } from "@/features/market/market.server";
-import { BENEFITS, FEATURES, LIMITS, MARKET_ITEMS, PAID_FROM, PLANS, PRICE } from "@/features/membership/plans";
+import { BENEFITS, FEATURES, LIMITS, MARKET_ITEMS, PLANS, PRICE } from "@/features/membership/plans";
 import { EVENTS, FOUNDING, INCLUDES, PAYMENT } from "@/features/membership/tiers-spec";
 import { adminWeeks } from "@/features/weekly/weekly.server";
 import { entitlementsOf } from "@/server/entitlements";
@@ -75,7 +75,7 @@ const QUESTION = `{ key: lower_snake, type: ${QUESTION_TYPES.map((type) => `"${t
 function plans(c: Ctx) {
   requireAdmin(c.db, c.actor);
   return {
-    paidFrom: PAID_FROM, plans: PLANS, prices: PRICE, benefitsOfTier: BENEFITS, marketItemsByTier: MARKET_ITEMS,
+    plans: PLANS, prices: PRICE, benefitsOfTier: BENEFITS, marketItemsByTier: MARKET_ITEMS,
     features: Object.entries(FEATURES).map(([id, f]) => ({ id, label: f.label, from: f.from })), limits: LIMITS,
     // /membership's own tables and lists, word for word: what each tier includes (Guest, Member, Business), events
     // (Members, Guests), founding terms and payment rules.
@@ -286,7 +286,7 @@ const OPERATIONS: Record<string, EveOperation> = {
   cancel_event: write("events", "Cancel an event", `{ uid, note?: string, ${BUSINESS} } (note: the admin’s own words for everyone it emails, up to 1,000 characters, sent exactly as written: only words she gave or agreed to; every ticket paid online is refunded in full)`, (c, i, agreed) => cal.cancelAdminEvent(c, i, agreed && ((about) => agreed(() => cancelCard(isObject(i) ? i : {}, about)))), { notifies: true, destructive: true, outcome: (_c, _i, result) => emailed(`Cancelled the event.${refundsQueued(result)}`, result) }),
   add_event_rsvp: write("events", "Add or change someone's RSVP", `{ uid, rsvp: { name, email, status: "GOING" | "MAYBE" | "NOT_GOING", plusOnes?, note? }, ${BUSINESS} }`, (c, i) => cal.addAdminRsvp(c, i), { notifies: true }),
   save_appointment_type: write("events", "Create or update an appointment type", `{ eventType: { id?, title?, slug?, description?, lengthInMinutes?, seatsPerSlot?, showAttendeeInfo?, showAvailabilityCount? }, ${BUSINESS} } (without an id it creates one, and title and lengthInMinutes are required; with an id, send only what changes: a field left out stays as it is; seatsPerSlot null turns group seats off)`, (c, i, agreed) => cal.saveEventType(c, i, agreed && ((about) => agreed(() => appointmentCard(isObject(i) ? i : {}, about))))),
-  set_headshot_request: write("events", "Confirm or decline a headshot request", `{ id, status: "confirmed" | "declined" } (declining refunds nothing: refund_headshot refunds a paid session and declines it)`, (c, i) => admin.setBookingStatus(c, i), { notifies: true }),
+  set_headshot_request: write("events", "Confirm or decline a headshot request", `{ id, status: "confirmed" | "declined", date, time } (date and time: her preferred_date and preferred_time as you read them, so a request she has changed since is refused; declining refunds nothing: refund_headshot refunds a paid session and declines it)`, (c, i) => admin.setBookingStatus(c, i), { notifies: true }),
 
   // Forms
   // Counts only: a busy form's answers are list_form_responses', its words and questions get_form's.

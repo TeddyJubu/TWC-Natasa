@@ -60,7 +60,9 @@ const toGuestbook = () => document.querySelector<HTMLElement>("#guestbook textar
 function OwnBar({ profile }: { profile: Profile }) {
   const { seen, tabs, card } = profile;
   const hidden = seen?.hidden ?? [];
-  const empty = tabs.filter((t) => PAGE_TABS.includes(t.id) && !hidden.includes(t.id) && t.answers.length === 0).map((t) => t.id);
+  const empty = tabs.filter((t) => PAGE_TABS.includes(t.id) && !hidden.includes(t.id) && t.answers.length === 0
+    // Her links are drawn on that page, so it is there without an answer.
+    && !(t.id === "fun" && linksOf(profile).length > 0)).map((t) => t.id);
   const notes = [
     seen?.listed === false && "Your directory card is off, so nobody else can open this page yet.",
     card.basic && "On the Guest plan members see your photo, name and business, not the pages below.",

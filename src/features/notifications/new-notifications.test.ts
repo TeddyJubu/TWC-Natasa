@@ -12,17 +12,18 @@ import * as texts from "./texts";
 import {
   tellFormAnswer, tellGuestAccepted, tellGuestbookApproved, tellGuestbookWaiting, tellHeadshotDecided, tellHeadshotRequest, tellLove, tellReply,
 } from "./tell.server";
-import { announceWeek, newYork, sendAdminSummary, sendReminders, sendSummaries, sweepNotifications } from "./summaries.server";
+import { announceWeek, morningOf, newYork, sendAdminSummary, sendReminders, sendSummaries, sweepNotifications, waiting } from "./summaries.server";
 import { setBookingStatus } from "@/features/admin/admin.server";
 import { nyTomorrow } from "@/features/cal/cal.server";
 import { erasePerson } from "@/server/erase-person";
 import { retireEmails } from "@/server/outbox";
+import { deleteOwnGuestbookNote } from "@/features/guestbook/guestbook.server";
 
-const cal = vi.hoisted(() => ({ tomorrow: [] as unknown[], listed: [] as unknown[] }));
+const cal = vi.hoisted(() => ({ tomorrow: [] as unknown[], listed: [] as unknown[], down: false }));
 vi.mock("@/features/cal/cal.server", async (orig) => ({
   ...(await orig<typeof import("@/features/cal/cal.server")>()),
   eventsTomorrow: async () => cal.tomorrow,
-  upcomingListed: async () => cal.listed,
+  upcomingListed: async () => { if (cal.down) throw new Error("Cal is down"); return cal.listed; },
 }));
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -55,6 +56,7 @@ beforeEach(() => {
   run("insert into feed_posts (id, author_id, kind, body) values ('p1', ?, 'update', 'Hello')", ANA);
   cal.tomorrow = [];
   cal.listed = [];
+  cal.down = false;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -110,7 +112,8 @@ describe("once NOTIFY_NEW is on", () => {
     setNotificationPref(as(ANA), { group: "replies", email: "now" });
     tellReply(db, "p1", BEA);
     expect(outbox()).toMatchObject([{ recipient: `${ANA}@x.test`, subject: "Bea replied to your Looking for" }]);
-    expect(outbox()[0]!.body).toContain("https://club.test/feed");
+    expect(outbox()[0]!.body).toContain("https://club.test/feed?post=p1");
+    expect(db.prepare("select distinct link from notifications where kind = 'feed.reply'").all()).toEqual([{ link: "/feed?post=p1" }]);
     expect(outbox()[0]!.body).toMatch(/unsubscribe#t=/);
   });
 
@@ -133,6 +136,19 @@ describe("once NOTIFY_NEW is on", () => {
     expect(digest(BEA)).toEqual([{ kind: "guestbook.approved", mode: "daily", grp: "replies" }]);
   });
 
+  it("writing, deleting and writing a note again emails its owner once a day, and a deleted note's waiting mail goes", () => {
+    tellGuestbookWaiting(db, ANA, BEA);
+    tellGuestbookWaiting(db, ANA, BEA);
+    expect(outbox()).toHaveLength(1);
+    run("insert into guestbook_notes (id, owner_id, writer_id, body) values (1, ?, ?, 'Hello')", ANA, BEA);
+    deleteOwnGuestbookNote(as(BEA), { id: 1 });
+    expect(outbox()).toEqual([]);
+    run("insert into guestbook_notes (id, owner_id, writer_id, body) values (2, ?, ?, 'Hello')", ANA, BEA);
+    tellGuestbookApproved(db, 2);
+    tellGuestbookApproved(db, 2);
+    expect(digest(BEA)).toHaveLength(1);
+  });
+
   it("a headshot decision reaches her once, through the admins' Bookings", () => {
     run("insert into headshot_bookings (id, user_id, preferred_date, preferred_time, notes, status) values ('h1', ?, '2026-12-20', '10:00', '', 'requested')", ANA);
     setBookingStatus(as(ADA), { id: "h1", status: "confirmed" });
@@ -144,7 +160,7 @@ describe("once NOTIFY_NEW is on", () => {
 
   it("tells the admins of a headshot request, a guest accepting and a form's answer; a guest's member hears too", () => {
     tellHeadshotRequest(db, ANA);
-    tellGuestAccepted(db, { member_id: BEA, guest_name: "Gia Guest" }, "Supper club");
+    tellGuestAccepted(db, { id: "7", member_id: BEA, guest_name: "Gia Guest" }, "Supper club");
     run("insert into custom_forms (id, slug, name, questions) values ('abcd1234', 'survey', 'Spring survey', '[]')");
     tellFormAnswer(db, "abcd1234");
     expect(outbox().map((m) => [m.recipient, m.subject])).toEqual([
@@ -154,6 +170,15 @@ describe("once NOTIFY_NEW is on", () => {
       [`${ADA}@x.test`, "New answer: Spring survey"],
     ]);
     expect(bell(ADA)).toEqual(["admin.headshot", "admin.guest_accepted", "admin.form_answer"]);
+    expect(outbox().map((m) => m.topic)).toEqual([`headshot-alert:${ANA}`, "guest-accepted:7", "guest-accepted:7", null]); // what erasing either takes back
+  });
+
+  it("asks an admin once about one request: a changed headshot date moves its unread notice, another member's is its own", () => {
+    tellHeadshotRequest(db, ANA);
+    tellHeadshotRequest(db, ANA);
+    expect(bell(ADA)).toEqual(["admin.headshot"]);
+    tellHeadshotRequest(db, BEA);
+    expect(bell(ADA)).toEqual(["admin.headshot", "admin.headshot"]);
   });
 
   it("a payment job that gave up is on every admin's bell, never emailed", () => {
@@ -247,9 +272,47 @@ describe("the summaries", () => {
     expect(outbox().map((m) => m.topic)).toEqual(["summary:daily:2026-12-08", "summary:weekly:2026-12-14"]);
   });
 
+  it("a summary sent late holds only what was there at 09:00 that morning; what came after waits for the next (TWCN-19)", async () => {
+    const afternoon = new Date("2026-12-08T20:30:00Z");
+    item(ANA, "replies", "daily", "At noon", Date.parse("2026-12-08T17:00:00Z"));
+    run("insert into applications (email, full_name, created_at) values ('x@x.test', 'X', '2026-12-08T17:00:00.000Z')");
+    await sweepNotifications(db, afternoon);
+    expect(outbox()).toEqual([]);
+    item(BEA, "replies", "daily", "Before nine", Date.parse("2026-12-08T13:59:00Z"));
+    await sweepNotifications(db, afternoon);
+    expect(outbox().map((m) => m.recipient)).toEqual([`${BEA}@x.test`]);
+    await sweepNotifications(db, new Date("2026-12-09T14:20:00Z"));
+    expect(outbox().slice(1).map((m) => m.topic)).toEqual(["summary:daily:2026-12-09", "admin-summary:2026-12-09"]);
+    // Across the clocks' change, and before nine.
+    expect(morningOf(new Date("2026-07-06T20:15:30Z")).toISOString()).toBe("2026-07-06T13:00:00.000Z");
+    expect(morningOf(new Date("2026-12-08T13:00:00Z")).toISOString()).toBe("2026-12-08T13:00:00.000Z");
+  });
+
+  it("a Monday whose look back failed (Cal down) holds the weekly summary for the next hour's try, until the afternoon", async () => {
+    item(BEA, "community", "weekly", "w");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    cal.down = true;
+    await sweepNotifications(db, new Date("2026-12-14T14:00:00Z"));
+    expect(outbox()).toEqual([]);
+    cal.down = false;
+    await sweepNotifications(db, new Date("2026-12-14T15:00:00Z"));
+    expect(outbox().map((m) => m.topic)).toEqual(["summary:weekly:2026-12-14"]);
+    item(BEA, "community", "weekly", "w2", Date.parse("2026-12-21T13:00:00Z"));
+    cal.down = true;
+    await sweepNotifications(db, new Date("2026-12-21T20:00:00Z"));
+    expect(outbox().map((m) => m.topic)).toEqual(["summary:weekly:2026-12-14", "summary:weekly:2026-12-21"]);
+  });
+
+  it("the morning after the clocks go back counts the whole 25 hours since the last one", () => {
+    run("insert into outbox (kind, recipient, subject, body, status, created_at, updated_at, next_at) values ('email', 'x@x.test', 's', 'b', 'failed', 0, ?, 0)", Date.parse("2026-10-31T13:30:00Z"));
+    expect(waiting(db, new Date("2026-10-31T13:05:00Z")).failedMail).toBe(0);
+    expect(waiting(db, new Date("2026-11-01T14:05:00Z")).failedMail).toBe(1);
+  });
+
   it("the admins' morning summary: only when something waits, once a day, to every admin while no club inbox is set", () => {
     expect(sendAdminSummary(db, "2026-12-08", TUESDAY_9)).toBe(false);
     run("insert into applications (email, full_name) values ('x@x.test', 'X')");
+    run("update applications set created_at = '2026-12-07T12:00:00.000Z'");
     expect(sendAdminSummary(db, "2026-12-08", TUESDAY_9)).toBe(true);
     expect(sendAdminSummary(db, "2026-12-08", TUESDAY_9)).toBe(false);
     expect(outbox()).toMatchObject([{ recipient: `${ADA}@x.test`, subject: "What waits at the Collective this morning", topic: "admin-summary:2026-12-08" }]);
@@ -278,7 +341,8 @@ describe("reminders and Monday's look back", () => {
     cal.tomorrow = [{ ...supper, going: [`${ANA}@x.test`, "guest@else.test", `${PEN}@x.test`] }];
     expect(await sendReminders(db, MONDAY_9)).toBe(1);
     expect(await sendReminders(db, MONDAY_9)).toBe(1 - 1);
-    expect(outbox()).toMatchObject([{ recipient: `${ANA}@x.test`, subject: "Tomorrow: Supper club" }]);
+    // Under the event's topic, so a cancel or a move takes back one still waiting.
+    expect(outbox()).toMatchObject([{ recipient: `${ANA}@x.test`, subject: "Tomorrow: Supper club", topic: "event:e1" }]);
     expect(outbox()[0]!.body).toContain("https://club.test/events/supper");
     expect(bell(ANA)).toEqual(["event.reminder"]);
   });
@@ -294,6 +358,9 @@ describe("reminders and Monday's look back", () => {
     expect(digest(CY)).toEqual([{ kind: "community.new_event", mode: "weekly", grp: "community" }]);
     expect(digest(id("f1")).map((d) => d.kind)).toEqual(["community.new_event"]);
     expect(await announceWeek(db, MONDAY_9, "2026-12-07")).toBe(0);
+    // Gone before the summary is sent: it no longer names her.
+    erasePerson(db, { userId: id("f1"), email: `${id("f1")}@x.test` });
+    expect(digest(ANA).map((d) => d.kind)).toEqual(["community.new_event"]);
   });
 
   it("never names new members to the guest tier, which can't read the directory; their events still reach her", async () => {
@@ -324,7 +391,7 @@ describe("the wording the owner approves (texts.ts)", () => {
     const all = [
       texts.replyMail(base, "Ana", "Bea", false), texts.guestbookWaitingMail(base, "Ana", "Bea"), texts.guestbookApprovedMail(base, "Bea", "Ana"),
       texts.reminderMail(base, "Ana", { title: "Supper", when: "Tue", where: null, slug: "supper" }), texts.guestAcceptedMail(base, "Ana", "Gia", "Supper"),
-      texts.headshotDecidedMail(base, "Ana", true), texts.headshotDecidedMail(base, "Ana", false), texts.newMemberMail(base, "Ana", "Fay New", "Western Queens"),
+      texts.headshotDecidedMail(base, "Ana", true), texts.headshotDecidedMail(base, "Ana", false), texts.headshotDecidedMail(base, "Ana", false, true), texts.newMemberMail(base, "Ana", "Fay New", "Western Queens"),
       texts.newEventMail(base, "Ana", { title: "Supper", when: "Tue", slug: "supper" }, "Western Queens"),
       texts.summaryMail(base, "Ana", "weekly", [{ subject: "S", text: "T" }], ["line"]), texts.adminHeadshotMail(base, "Ana Lima"),
       texts.adminGuestAcceptedMail(base, "Ana Lima", "Supper"), texts.adminFormAnswerMail(base, "Survey", "abcd1234"),

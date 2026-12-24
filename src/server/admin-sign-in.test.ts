@@ -1,6 +1,6 @@
 // An admin is a member who holds the admin role, signed in as any member is: her confirmed address and her password,
 // with no second step (owner's decision, 2026-12-21, over audit A-23's emailed code). Accounts that turned the old
-// code on keep their `twoFactorEnabled` mark (0038, left unused; its table went in 0090): neither may block a sign-in.
+// code on keep their `twoFactorEnabled` mark (0038, left unused; its table went in 0092): neither may block a sign-in.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "./db";
 import { viewer } from "@/features/auth/viewer.server";

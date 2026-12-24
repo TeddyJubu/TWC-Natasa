@@ -667,6 +667,9 @@ describe("the built server behind the preview PIN", () => {
     expect((await post(server, "/api/newsletter", SAME_ORIGIN)).status).toBe(400); // /join's Guest plan is its sign-up
     // An email's one-click unsubscribe (TWCN-19): the page and the provider's POST, with no PIN cookie.
     expect((await request(server, "/unsubscribe")).status).toBe(200);
+    // The header's link opened in a browser goes to that page, the link in its fragment, and changes nothing.
+    const opened = await request(server, "/api/unsubscribe?t=a.events.b", { redirect: "manual" });
+    expect([opened.status, opened.headers.get("location")]).toEqual([303, "/unsubscribe#t=a.events.b"]);
     const unsubscribe = await request(server, "/api/unsubscribe?t=not-a-link", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: "List-Unsubscribe=One-Click" });
     expect([unsubscribe.status, unsubscribe.headers.get("x-twc-gate")]).toEqual([404, null]);
   });

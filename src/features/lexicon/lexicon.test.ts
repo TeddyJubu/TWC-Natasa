@@ -72,6 +72,15 @@ describe("matching is deterministic on normalised answers", () => {
     expect(matchKeys("grew_up", { kind: "place", place: "Belgrade", country: "Serbia" }).map((k) => k.key)).toEqual(["place:belgrade|serbia", "country:serbia"]);
     expect(normalise("The")).toBe("");
   });
+  it("keeps the marks that are part of a letter outside Latin, so different words stay different", () => {
+    expect(normalise("Лёд")).toBe(normalise("лед")); // Russian ё, written е as often as not
+    for (const [a, b] of [["কি", "কে"], ["मीना", "मोना"], ["が", "か"], ["й", "и"]]) expect(normalise(a!)).not.toBe(normalise(b!));
+    expect(normalise("ঢাকা")).toBe("ঢাকা".normalize("NFC"));
+    // Vowel points written or left out, and an accent typed as its own character, still match.
+    expect(normalise("مُحَمَّد")).toBe(normalise("محمد"));
+    expect(normalise("Cafe\u0301 Ελλάδα")).toBe(normalise("café ελλαδα"));
+    expect(normalise("Tea ❤️")).toBe("tea");
+  });
   it("never matches free text", () => {
     expect(matchKeys("first_job", { kind: "line", text: "Lifeguard" })).toEqual([]);
     // Motto is a favorite, and every favorite has Me too (spec §3, §5): matched only when the whole line is the same, normalised.
@@ -309,8 +318,12 @@ describe("the profile star (§6)", () => {
     const row = { avatar_path: null, role_title: "", neighborhood: null } as never;
     expect(starOf({ row, answers: { what_i_do: { kind: "line", text: "x" }, promotion: { kind: "promotion", text: "y" } } }).points.business).toBe(true);
     save(BEA, { answers: { promotion: { kind: "promotion", text: "10% off", ends: "2020-01-01" } } });
-    expect(ownLexicon(as(BEA)).answers.promotion).toBeUndefined();
+    // Hers to renew or clear in her own editor, though it lights nothing and nobody else is sent it.
+    save(BEA, { answers: { what_i_do: { kind: "line", text: "I roast coffee" } } });
+    expect(ownLexicon(as(BEA)).answers.promotion).toEqual({ kind: "promotion", text: "10% off", ends: "2020-01-01" });
+    expect(ownLexicon(as(BEA)).star.points.business).toBe(false);
     run("update profiles set tier = 'business' where id = ?", BEA);
+    expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.promotion).toBeUndefined();
     save(BEA, { answers: { promotion: { kind: "promotion", text: "10% off", ends: "2999-01-01" } } });
     expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Bea")!.back.promotion).toBe("10% off");
     expect(lexiconDirectory(as(ANA)).find((c) => c.name === "Ana")!.back.promotion).toBeUndefined();
@@ -327,17 +340,24 @@ describe("tiers on the card and page (§8)", () => {
     save(BEA, { answers: { promotion: null } });
   });
   it("draws a Guest's basic card and her page's cover only: no back, no Currently, no tabs, no You both", () => {
-    run("update profiles set tier = 'guest' where id = ?", ANA);
+    run("update profiles set tier = 'guest', bio = 'Call me', website = 'https://ana.test', specialty = 'Candles' where id = ?", ANA);
     const card = lexiconDirectory(as(ADMIN)).find((c) => c.name === "Ana")!;
     expect(card.basic).toBe(true);
+    // The older reads keep to the same card.
+    for (const m of [directory(as(BEA)).find((c) => c.name === "Ana")!, memberPage(as(BEA), num(ANA))!.member, intros(as(BEA), null).find((c) => c.name === "Ana")!]) {
+      expect(m).toMatchObject({ bio: "", specialty: "" });
+      expect(JSON.stringify(m)).not.toContain("ana.test");
+    }
     expect(card.back).toEqual({ answers: [] });
     expect(card.currently).toBeUndefined();
     const page = lexiconProfile(as(BEA), slug(ANA))!;
     expect(page.tabs).toEqual([]);
     expect(page.youBoth).toBeNull();
     expect(page.socials).toBeUndefined();
+    expect([page.bio, page.website]).toEqual([undefined, undefined]);
     const own = lexiconProfile(as(ANA), slug(ANA))!;
     expect(own.card.basic).toBe(true);
+    expect([own.bio, own.website]).toEqual(["Call me", "https://ana.test"]);
     expect(own.tabs.map((t) => t.id)).toContain("favorites"); // her own page keeps what she has written, for her alone
     expect(lexiconDirectory(as(ADMIN)).find((c) => c.name === "Bea")!.basic).toBeUndefined();
   });

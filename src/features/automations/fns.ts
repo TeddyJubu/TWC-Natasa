@@ -2,6 +2,7 @@
 // automations.server.ts starts each with requireAdmin.
 import { createServerFn } from "@tanstack/react-start";
 import type { Graph } from "./graph";
+import type { Automation } from "./types";
 
 const pass = <T,>(input: unknown) => input as T;
 
@@ -40,7 +41,7 @@ export const createAutomationFn = createServerFn({ method: "POST" })
  * the draft was read at (409 AUTOMATION_CHANGED when another save came first). Answers the automation as saved.
  */
 export const saveAutomationFn = createServerFn({ method: "POST" })
-  .validator(pass<{ id: string; name: string; graph: Graph; version: number }>)
+  .validator(pass<{ id: string; name: string; graph: Graph; version: number; was?: Automation["status"] }>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     return serve((c) => m.saveAutomation(c, data));

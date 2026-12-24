@@ -106,7 +106,8 @@ export function draftFromApplication(
     looking_for: clip(answers.idealReferral, TEXT.looking_for),
     bio: dir.bio,
     specialty,
-    neighborhood: hood && listedNeighborhoods.has(hood) ? hood : null,
+    // Typed on /join as she writes it ("park slope"): the list's own spelling is what her profile keeps.
+    neighborhood: hood ? [...listedNeighborhoods].find((n) => n.toLowerCase() === hood.toLowerCase()) ?? null : null,
   };
 }
 

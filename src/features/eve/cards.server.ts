@@ -447,15 +447,15 @@ function cancelNote(input: unknown): void {
 
 /**
  * The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to
- * do. An event already cancelled has none, as its page has no Cancel button then.
+ * do. An event already cancelled has none, as its page has no Cancel button then, unless its cancel stopped midway.
  */
 export function cancelCard(i: In, { event, emailed, past, refunds }: cal.CancelPreview): EveCard {
-  if (event.status === "CANCELLED") throw new AccessError("This event is already cancelled.", 409);
+  if (event.status === "CANCELLED" && !event.cancelUnfinished) throw new AccessError("This event is already cancelled.", 409);
   // As the mail will carry it, word for word.
   const note = cleanNote(i.note);
   const tickets = plural(refunds.tickets, "ticket");
   return card(eventLabel(event), [
-    { label: "Status", before: "Scheduled", after: "Cancelled" },
+    { label: "Status", before: event.cancelUnfinished ? "Cancelled, its people not told" : "Scheduled", after: "Cancelled" },
     ...(refunds.tickets ? [{ label: "Tickets paid online", after: tickets }, { label: "Refunded in full", after: formatCents(refunds.cents) }] : []),
     ...(note ? [{ label: "Note in the email", after: note }] : []),
     ...business(i),
@@ -790,6 +790,8 @@ export const CARDS = {
       const r = ok(checkRsvp(i.rsvp));
       const lookup = { uid: i.uid, ...(i.business === undefined ? {} : { business: i.business }) };
       const event = await cal.adminEvent(c, lookup);
+      // As addAdminRsvp refuses it: nobody joins a cancelled event.
+      if (event.status === "CANCELLED" && r.status !== "NOT_GOING") throw new AccessError("This event has been cancelled, so nobody can be added to it.", 400);
       const mine = (await cal.adminRsvps(c, lookup)).find((x) => x.email.trim().toLowerCase() === r.email.trim().toLowerCase());
       // As confirmGuest decides: nothing goes out for a draft, or an event that is over or cancelled.
       const silent = event.rsvp ? "RSVPs aren’t taken here" : event.visibility === "draft" ? "It is a draft" : event.status !== "SCHEDULED" ? "It is cancelled" : cal.isPast(event) ? "It has ended" : null;
@@ -816,7 +818,7 @@ export const CARDS = {
   },
   set_headshot_request: {
     rehearse: true,
-    keys: ["id", "status"],
+    keys: ["id", "status", "date", "time"],
     describe: ({ db }, i) => {
       const request = db.prepare(`select b.user_id, b.preferred_date, b.preferred_time, b.status, b.payment_id, b.included_year, t.status as paid, t.cents, t.refunded_cents as refunded
         from headshot_bookings b left join event_tickets t on t.id = b.payment_id where b.id = ?`).get(idOf(i.id, "booking")) as HeadshotRequest | undefined;
@@ -865,14 +867,14 @@ export const CARDS = {
           after.slug !== before.slug && `Its old web address, /f/${before.slug}, forwards to the new one.`,
           removed.length > 0 && `Removes ${plural(removed.length, "question")}: ${removed.map((q) => `“${q.label}”`).join(", ")}.`,
           ...(i.questions === undefined || before.answers === 0 ? [] : (() => {
-            // Answers are stored by question key and choice value: one that no longer exists leaves its answers unlabelled.
+            // Answers are stored by question key and choice value: a key that no longer exists leaves its answers unlabelled, a removed choice keeps its label for them (store.ts).
             const gone = removed.map((q) => `“${q.label}” (key ${q.key})`);
             const values = new Map(now.map((q) => [q.key, new Set(choicesOf(q).map((choice) => choice.value))]));
             const lost = was.flatMap((q) => (values.has(q.key) ? choicesOf(q).filter((choice) => !values.get(q.key)!.has(choice.value)).map((choice) => `“${choice.label}” [${choice.value}] of “${q.label}”`) : []));
             return [
               `The ${plural(before.answers, "answer")} already given ${before.answers === 1 ? "is" : "are"} kept as stored.`,
               gone.length > 0 && `No question keeps ${gone.join(", ")}: answers to ${gone.length === 1 ? "it" : "them"} show only under the old key, outside the form’s columns.`,
-              lost.length > 0 && `No choice keeps ${lost.join(", ")}: answers that picked ${lost.length === 1 ? "it" : "them"} show the stored value, not a label.`,
+              lost.length > 0 && `No choice keeps ${lost.join(", ")}: answers that picked ${lost.length === 1 ? "it" : "them"} still show its label.`,
             ];
           })()),
           confirm?.note,

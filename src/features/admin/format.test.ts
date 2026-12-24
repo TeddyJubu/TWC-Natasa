@@ -188,6 +188,9 @@ describe("matchesSearch", () => {
     expect(matchesSearch("  ZOE  alvarez ", fields)).toBe(true);
     expect(matchesSearch("bakery.test sourdough", fields)).toBe(true);
     expect(matchesSearch("zoe greenpoint", fields)).toBe(false);
+    // Whichever apostrophe she typed, or none, and letters that are not an accent on another.
+    for (const typed of ["O'Neil", "O’Neil", "oneil"]) expect(matchesSearch(typed, ["Siobhán O’Neil"])).toBe(true);
+    expect(matchesSearch("soren lodz", ["Søren", "Łódź"])).toBe(true);
     expect(matchesSearch("co", [null, undefined, "Co-op"])).toBe(true);
   });
 });

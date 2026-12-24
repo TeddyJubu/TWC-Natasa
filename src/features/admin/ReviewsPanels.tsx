@@ -51,7 +51,7 @@ export function SpotlightPanel() {
   const spotlights = useQuery(adminSpotlightsQuery);
   const list = spotlights.data ?? [];
   return (
-    <Card id="spotlight" title="Spotlight answers" subtitle={spotlights.data ? `${list.length} answers · from personal Spotlight links and the old sheet` : "Answers from personal Spotlight links"}>
+    <Card id="spotlight" title="Spotlight answers" subtitle={spotlights.data ? `${list.length} ${list.length === 1 ? "answer" : "answers"} · from personal Spotlight links and the old sheet` : "Answers from personal Spotlight links"}>
       <QueryGate query={spotlights} what="Spotlight answers" rows={3}>
         {list.length === 0 ? <Empty>No Spotlight answers yet.</Empty> : list.map((s) => <SpotlightRow key={s.id} spotlight={s} />)}
       </QueryGate>

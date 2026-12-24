@@ -27,6 +27,11 @@ beforeEach(() => {
 });
 
 describe("adminActivity", () => {
+  it("calls whoever acted and has gone a removed account, since a member's own doings are here too", () => {
+    audit(AT, { actor: "gone", kind: "ai.draft", detail: {} });
+    expect(lines()[0]).toMatch(/^A removed account /);
+  });
+
   it("is admin only", () => {
     expect(() => adminActivity(as(ROSA))).toThrow(expect.objectContaining({ status: 403 }));
   });

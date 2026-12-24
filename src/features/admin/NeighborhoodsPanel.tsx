@@ -184,10 +184,12 @@ export function NeighborhoodRow({ hood, onUnsaved }: { hood: AdminNeighborhood; 
     if (update.isPending) return;
     const f = new FormData(e.currentTarget);
     pick.clearError();
+    const [name, color, active, sort_order] = [String(f.get("name") ?? ""), String(f.get("color") ?? ""), f.get("active") === "on", Number(f.get("sort_order") ?? hood.sort_order)];
     update.mutate(
       {
-        slug: hood.slug, name: String(f.get("name") ?? ""), color: String(f.get("color") ?? ""),
-        active: f.get("active") === "on", sort_order: Number(f.get("sort_order") ?? hood.sort_order),
+        slug: hood.slug,
+        ...(name !== hood.name ? { name } : {}), ...(color !== hood.color.toLowerCase() ? { color } : {}),
+        ...(active !== hood.active ? { active } : {}), ...(sort_order !== hood.sort_order ? { sort_order } : {}),
         previousLogoPath: hood.logo_path, logo: pick.logo,
       },
       // Closed while it saved, a refusal opens it again: the reason is under its fields.

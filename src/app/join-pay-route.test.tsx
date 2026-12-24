@@ -62,12 +62,30 @@ describe("/join/pay", () => {
     fake.results = [{ year: "$85 a year", changed: null }];
     renderWithQueries(<Page />, seed());
     expect(screen.getByRole("heading", { level: 1, name: "Save your card." })).toBeTruthy();
-    expect(screen.getByText("Your plan: Member. Nothing is charged now. Your first payment is taken only when you’re approved, and never before 1 January 2027.")).toBeTruthy();
+    expect(screen.getByText("Your plan: Member. Nothing is charged until you’re approved. If you’re already a member, your plan starts when you save your card.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Save my card on Stripe" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Do this later: the link is in your thank-you email" }).getAttribute("href")).toBe("/join/thanks");
     expect(await screen.findByText("$85 a year")).toBeTruthy();
     expect(fake.calls).toEqual([["payQuoteFn", { t: T }]]);
     expect(screen.queryByText("Please confirm your new price.")).toBeNull();
+  });
+
+  it("leads a member back to her billing page, not to an application's email", () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ t: T } as never);
+    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, declined: false }], [["pay-quote", T], { year: null }]]);
+    expect(screen.getByRole("link", { name: "Do this later: back to your billing page" }).getAttribute("href")).toBe("/account/billing");
+    expect(screen.queryByRole("link", { name: /thank-you email/ })).toBeNull();
+  });
+
+  it("can be pressed again when Back from Stripe's page shows it as she left it", async () => {
+    vi.spyOn(Route, "useSearch").mockReturnValue({ t: T } as never);
+    fake.results = [{ url: "https://checkout.stripe.test/s" }];
+    renderWithQueries(<Page />, seed({ year: "$85 a year", changed: null }));
+    fireEvent.click(screen.getByRole("button", { name: "Save my card on Stripe" }));
+    await waitFor(() => expect(assign).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Save my card on Stripe" })).toBeNull();
+    act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
+    expect(screen.getByRole("button", { name: "Save my card on Stripe" }).getAttribute("aria-busy")).toBeNull();
   });
 
   it("shows the Business plan and its yearly price", () => {

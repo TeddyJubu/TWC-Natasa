@@ -273,8 +273,11 @@
    Containment clips what a block paints outside its own box and makes it the containing block of anything fixed inside,
    so only blocks with neither are listed: popups and dialogs are portalled or in the top layer, never inside these. And
    none that can start in the first screen: one is laid out at the 640px stand-in before the browser sees it on screen,
-   then at its real height, a layout shift (the price arches on /membership, CLS 0.09 on a phone, so they are not here). */
+   then at its real height, a layout shift (the price arches on /membership, CLS 0.09 on a phone, so they are not here).
+   It is for the first paint only: once the page is idle the root marks <html data-drawn> (`useDrawn`) and everything is
+   laid out, since a stand-in height sends Back and a link to a section hundreds of pixels off; and a page opened at a
+   section (`:target`, /#letter) never uses it. */
 @layer components {
-.twc-footer, .twc-members, .twc-grid6, .twc-letter, .twc-duo,
-.twc-sec:has(> .twc-ptable, > .twc-pfacts, > .twc-steps) { content-visibility: auto; contain-intrinsic-size: auto 640px; }
+html:not([data-drawn], :has(:target)) :is(.twc-footer, .twc-members, .twc-grid6, .twc-letter, .twc-duo,
+.twc-sec:has(> .twc-ptable, > .twc-pfacts, > .twc-steps)) { content-visibility: auto; contain-intrinsic-size: auto 640px; }
 }

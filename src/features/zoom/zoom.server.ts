@@ -189,6 +189,10 @@ export function zoomPlan(db: DB, input: unknown, now = new Date()): ZoomPlan {
   if (row.status === "declined" && db.prepare("select 1 from zoom_hosts where user_id = ? and month = ? and status in ('requested', 'confirmed')").get(row.user_id, row.month)) {
     throw new AccessError(`She has asked for ${monthName(row.month)} again since. Answer her newer request.`, 409);
   }
+  // The day she was changing it from, as her page showed it: another admin's newer day is never written over unseen.
+  if (row.status === "confirmed" && input.wasDate !== undefined && ((input.wasDate || null) !== row.zoom_date || (input.wasTime || null) !== row.zoom_time)) {
+    throw new AccessError("The day of this Zoom was changed since you opened it, so nothing was changed. Reload the page and look again.", 409);
+  }
   const held = row.status === "confirmed" ? { date: row.zoom_date, time: row.zoom_time } : { date: row.preferred_date, time: row.preferred_time };
   const set = dayOf(row.month, {
     date: input.date === undefined ? held.date : input.date,

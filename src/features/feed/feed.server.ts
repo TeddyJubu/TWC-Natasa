@@ -13,14 +13,15 @@ import { feedWriters, postReach, postsTo, reachOf, type Reach } from "@/server/r
 import type { ConId } from "@/features/directory/constellations";
 import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
-import { bad, isObject, oneOf, str } from "@/server/validate";
+import { bad, blank, isObject, oneOf, str } from "@/server/validate";
 import { matchesSearch } from "@/features/admin/format";
 import { memberSlug } from "@/features/members/map";
 import { excerptOf } from "@/features/articles/format";
 import { lookingForReadable } from "@/features/lexicon/lexicon.server";
 import { LOOKING_SHOWN } from "./looking-for.server";
 import { FEED_FILTERS, FEED_KINDS, FEED_SCOPES, MAX_ALT, MAX_PHOTOS, MAX_POST, MAX_REPLY, type FeedKind } from "./kinds";
-import { tellLove, tellReply } from "@/features/notifications/tell.server";
+import { retireEmails } from "@/server/outbox";
+import { replyTopic, tellLove, tellReply } from "@/features/notifications/tell.server";
 
 export type { FeedFilter, FeedKind, FeedScope } from "./kinds";
 const PAGE = 20;
@@ -297,6 +298,17 @@ export type NewPost = { kind: unknown; body: unknown; photos: { bytes: Uint8Arra
  * Posts as her. Every photo is checked before any is written; if a write or the insert fails, the files already
  * written are removed, so a failed post leaves nothing behind.
  */
+/**
+ * What she wrote, trimmed. A form post sends each line break as two characters, so they are one again before the length
+ * the box counted is checked. Only invisible characters is nothing written.
+ */
+function written(v: unknown, what: string, max: number): string {
+  if (typeof v !== "string") throw bad(what);
+  const body = v.replace(/\r\n?/g, "\n").trim();
+  if (body.length > max) throw new AccessError(`Please keep your ${what} to ${max.toLocaleString("en-US")} characters.`, 400);
+  return blank(body) ? "" : body;
+}
+
 export function createPost(c: Ctx, input: NewPost): { id: string } {
   const me = requireFeature(c.db, c.actor, "feedPosts");
   const to = postsTo(c.db, me);
@@ -304,7 +316,7 @@ export function createPost(c: Ctx, input: NewPost): { id: string } {
   // Her neighborhood changed after the composer named whom she writes to: she reads the new name before anything is posted.
   if (input.to !== undefined && input.to !== to) throw new AccessError("Your constellation has changed, so nothing was posted. Check who your post goes to, then post again.", 409, "AUDIENCE_CHANGED");
   const kind = oneOf(input.kind, FEED_KINDS, "post type");
-  const body = str(input.body ?? "", "post", MAX_POST).trim();
+  const body = written(input.body ?? "", "post", MAX_POST);
   if (input.photos.length > MAX_PHOTOS) throw new AccessError(`Up to ${MAX_PHOTOS} photos a post.`, 400);
   if (!body && input.photos.length === 0) throw new AccessError("Write something or add a photo.", 400);
   const id = randomUUID();
@@ -340,7 +352,7 @@ export function reply(c: Ctx, input: unknown): FeedReply[] {
   const me = requireFeature(c.db, c.actor, "feedPosts");
   if (!isObject(input)) throw bad("reply");
   const postId = livePost(c, input.postId);
-  const body = str(input.body, "reply", MAX_REPLY).trim();
+  const body = written(input.body, "reply", MAX_REPLY);
   if (!body) throw new AccessError("Write a reply first.", 400);
   tx(c.db, () => {
     c.db.prepare("insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, ?)").run(randomUUID(), postId, me.id, body);
@@ -358,6 +370,8 @@ export function deletePost(c: Ctx, input: unknown): void {
   if (row.article_id) throw new AccessError("This post is an article’s: unpublish the article, or an admin removes it.", 409);
   if (row.author_id !== me.id && !isAdmin(c.db, me)) throw new AccessError("You can only delete your own posts.");
   tx(c.db, () => {
+    // Notices of its replies still waiting (a daily summary) go with it.
+    for (const r of c.db.prepare("select distinct author_id from feed_replies where post_id = ?").all(id) as { author_id: string }[]) retireEmails(c.db, replyTopic(id, r.author_id));
     c.db.prepare("delete from feed_posts where id = ?").run(id);
     if (row.author_id !== me.id) logAudit(c.db, { actor: me.id, kind: "feed.post_removed", subject: { type: "feed_post", id }, detail: { author: row.author_id } });
     // After the commit: a failed delete never loses a photo the post still shows.
@@ -375,6 +389,8 @@ export function deleteReply(c: Ctx, input: unknown): FeedReply[] {
   if (row.author_id !== me.id && !admin) throw new AccessError("You can only delete your own replies.");
   tx(c.db, () => {
     c.db.prepare("delete from feed_replies where id = ?").run(id);
+    // The author isn't told later of a reply that is gone; another of the same woman's still is.
+    if (!c.db.prepare("select 1 from feed_replies where post_id = ? and author_id = ?").get(row.post_id, row.author_id)) retireEmails(c.db, replyTopic(row.post_id, row.author_id));
     if (row.author_id !== me.id) logAudit(c.db, { actor: me.id, kind: "feed.reply_removed", subject: { type: "feed_reply", id }, detail: { author: row.author_id, post: row.post_id } });
   });
   // She may have moved since she wrote it (or the writer has): her reply goes, and the others aren't hers to read.

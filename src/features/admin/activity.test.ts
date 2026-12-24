@@ -40,6 +40,14 @@ describe("Activity's sentences", () => {
       .toBe("changed Rosa Diaz’s tier from Guest to Member; took her tier over from payment");
   });
 
+  it("names the plans of a move to Business, and a headshot decision, in plain words", () => {
+    expect(say("billing.upgraded", { subscription: 1, from: "member_yearly", to: "business_yearly" })).toBe("moved Rosa Diaz’s membership from Member to Business");
+    expect(say("billing.upgrade_pending", { subscription: 1, from: "member_monthly", to: "business_yearly" }))
+      .toBe("tried to move Rosa Diaz’s membership from Member to Business, waiting on her payment");
+    expect(say("headshot.decided", { status: "confirmed" })).toBe("confirmed Rosa Diaz’s headshot request");
+    expect(say("headshot.decided", { status: "requested" })).toBe("put Rosa Diaz’s headshot request back to waiting");
+  });
+
   it("names cohorts, nonprofit status and the tier source plainly", () => {
     expect(say("member.cohort", { from: null, to: "nb50" })).toBe("put Rosa Diaz in the North Brooklyn Founding 50 cohort");
     expect(say("member.cohort", { from: "wq12", to: null })).toBe("took Rosa Diaz out of the first 12 Western Queens cohort");
@@ -64,7 +72,7 @@ describe("Activity's sentences", () => {
     expect(say("ticket.details_swept", { tickets: 4, events: 1 })).toBe("cleared the buyer’s name and address from 4 tickets of 1 event that ended over 30 days ago");
     expect(say("ticket.refund_failed", { ticket: "t1", cents: 1205, code: "STRIPE" }, ["event", "e1"])).toBe("couldn’t refund a $12.05 event ticket (STRIPE)");
     expect(say("headshot.paid", { payment: "p1", cents: 2000 })).toBe("saw Rosa Diaz’s $20 headshot session paid at Stripe, and put her request in");
-    expect(say("headshot.included", { booking: "b1" })).toBe("put Rosa Diaz’s headshot request in as her included Business session");
+    expect(say("headshot.included", { booking: "b1" })).toBe("put Rosa Diaz’s headshot request in as her included session");
     expect(say("headshot.refund_asked", { payment: "p1", cents: 2000 })).toBe("refunded Rosa Diaz’s $20 headshot session and declined her request");
     expect(say("headshot.refunded", { payment: "p1", cents: 2000, reason: "dashboard" })).toBe("refunded a $20 headshot session (refunded in Stripe)");
     expect(say("headshot.refund_failed", { payment: "p1", cents: 2000, code: "card_declined" })).toBe("couldn’t refund a $20 headshot session (card_declined)");
@@ -169,6 +177,8 @@ describe("Activity's sentences", () => {
     const form = (kind: string, detail: Record<string, unknown>) => say(kind, detail, ["form", "qg7qf83w"]);
     expect(form("form.created", { name: "ADM review form", open: true })).toBe("created the form “ADM review form”");
     expect(form("form.created", { name: "ADM review form", open: false })).toBe("created the form “ADM review form”, closed");
+    expect(say("membership_form.closed", {}, ["membership_form", "application"])).toBe("closed the application (/join)");
+    expect(say("membership_form.opened", {}, ["membership_form", "review"])).toBe("opened the member review");
     expect(form("form.opened", { name: "ADM review form" })).toBe("opened the form “ADM review form”");
     expect(form("form.closed", { name: "ADM review form", via: "eve", proposal: "p1" })).toBe("closed the form “ADM review form”, through Eve");
     expect(form("form.closed", {})).toBe("closed a form");

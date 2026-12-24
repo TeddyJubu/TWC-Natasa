@@ -2,7 +2,7 @@
 // guest). No real member, no real address; every email is on the reserved .invalid domain.
 import coffee from "@/assets/photography/home/tile-coffee-group.webp";
 import garden from "@/assets/photography/home/tile-group-garden.webp";
-import room from "@/assets/photography/home/xp-zoom.webp";
+import room from "./assets/video-call.webp";
 import type { Booking, EventRow, MemberPlan } from "@/features/events/queries";
 import type { ProfileEditor } from "@/features/account/helpers";
 import type { CardKey } from "@/features/account/helpers";
@@ -97,7 +97,7 @@ const profileSeeds = (id: string, filled: boolean): Seed[] => [
 
 const billingOn: BillingView = {
   enabled: true, status: "active", tier: "member", price: "$85 a year", nextChargeAt: Date.parse("2027-11-02T12:00:00Z"), endsAt: null,
-  cancelFrom: Date.parse("2027-11-02T12:00:00Z"), chargesUntilEnd: false, payLink: null, cardSaved: false, upgrade: null, portal: true,
+  cancelFrom: Date.parse("2027-11-02T12:00:00Z"), chargesUntilEnd: false, payLink: null, choices: [], cardSaved: false, upgrade: null, portal: true,
 };
 
 const groups: NotificationsView["groups"] = [

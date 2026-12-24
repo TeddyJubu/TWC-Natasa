@@ -5,8 +5,11 @@ import type { Choice, Question, QuestionType } from "./schema";
 
 export const NEEDS_CHOICES = new Set<QuestionType>(["dropdown", "radio", "checkboxes"]);
 
-/** One editable choice. `value` is "" until the choice is first saved; then it is kept. */
-export type DraftChoice = { value: string; label: string };
+/**
+ * One editable choice. `value` is "" until the choice is first saved; then it is kept. `seed` ends the value a new one
+ * is saved under, so it never gets a removed choice's value, which past answers still hold.
+ */
+export type DraftChoice = { value: string; label: string; seed?: string };
 /** One editable question; `uid` is a client-only React key, never sent. */
 export type DraftQuestion = { uid: string; key: string; type: QuestionType; label: string; required: boolean; help: string; choices: DraftChoice[] };
 /** What the sheet on a form's Questions tab edits: everything a visitor reads. */
@@ -24,18 +27,21 @@ export function newKey(taken: Iterable<string>): string {
   return key;
 }
 
-/** A choice value from its label (checkQuestions' CHOICE shape), made unique against `taken`. */
-export function choiceValue(label: string, taken: Iterable<string>): string {
+/** A choice value from its label (checkQuestions' CHOICE shape) and its seed, made unique against `taken`. */
+export function choiceValue(label: string, taken: Iterable<string>, seed?: string): string {
   const used = new Set(taken);
-  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 56) || "option";
+  const words = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, seed ? 50 : 56) || "option";
+  const base = seed ? `${words}-${seed}` : words;
   let value = base;
   for (let n = 2; used.has(value); n++) value = `${base}-${n}`;
   return value;
 }
 
+export const newChoice = (): DraftChoice => ({ value: "", label: "", seed: random(5) });
+
 export const blankQuestion = (taken: Iterable<string>, type: QuestionType = "short"): DraftQuestion => ({
   uid: uid(), key: newKey(taken), type, label: "", required: false, help: "",
-  choices: NEEDS_CHOICES.has(type) ? [{ value: "", label: "" }, { value: "", label: "" }] : [],
+  choices: NEEDS_CHOICES.has(type) ? [newChoice(), newChoice()] : [],
 });
 
 /** What a new form starts with: name and email, both required. */
@@ -62,7 +68,7 @@ export function questionsFromDraft(draft: DraftQuestion[]): Question[] {
       const kept = q.choices.filter((c) => c.label.trim());
       const taken = kept.map((c) => c.value).filter(Boolean);
       base.choices = kept.map((c): Choice => {
-        const value = c.value || choiceValue(c.label, taken);
+        const value = c.value || choiceValue(c.label, taken, c.seed);
         if (!c.value) taken.push(value);
         return { value, label: c.label.trim() };
       });

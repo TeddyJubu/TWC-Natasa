@@ -24,6 +24,9 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
   // Send takes the form away; focus goes to the note she just left (MEM-1).
   const land = useFocusLanding();
   const mine = React.useRef<HTMLDivElement>(null);
+  // A deleted note takes its button with it: focus goes to the Guestbook's heading.
+  const heading = React.useRef<HTMLHeadingElement>(null);
+  const landed = { onSuccess: () => land(() => heading.current) };
   const view = state.data;
   const length = [...body].length;
 
@@ -40,7 +43,7 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
     <section id="guestbook" aria-labelledby={`${id}-h`} className="book-guest">
       <header>
         <p className="book-mono">{view.notes.length === 0 ? "No signatures yet" : view.notes.length === 1 ? "1 signature" : `${view.notes.length} signatures`}</p>
-        <h2 id={`${id}-h`}>Guestbook</h2>
+        <h2 ref={heading} id={`${id}-h`} tabIndex={-1} className="outline-none">Guestbook</h2>
       </header>
 
       {others.length === 0 ? (!view.canWrite && (
@@ -49,7 +52,7 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
         </p>
       )) : (
         <ul className="book-guest__notes">
-          {others.map((n) => <Note key={n.id} note={n} onRemove={view.canRemove ? () => void askConfirm(`Remove this note by ${n.writer.name}? It is logged, and it can’t be undone.`, "Remove note", true).then((yes) => { if (yes) adminRemove.mutate(n.id); }) : undefined} />)}
+          {others.map((n) => <Note key={n.id} note={n} onRemove={view.canRemove ? () => void askConfirm(`Remove this note by ${n.writer.name}? It is logged, and it can’t be undone.`, "Remove note", true).then((yes) => { if (yes) adminRemove.mutate(n.id, landed); }) : undefined} />)}
         </ul>
       )}
       {adminRemove.isError && <FormAlert>{errorMessage(adminRemove.error)}</FormAlert>}
@@ -61,7 +64,7 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
           <p className="text-sm text-app-muted">{view.mine.shown ? `${name} approved it: it shows on her page.` : `Only you and ${name} can see it until she approves it.`}</p>
           <div>
             <Button variant="outline" size="compact" busy={remove.isPending} busyLabel="Deleting…"
-              onClick={() => void askConfirm("Delete your note?", "Delete note", true).then((yes) => { if (yes) remove.mutate(view.mine!.id); })}>
+              onClick={() => void askConfirm("Delete your note?", "Delete note", true).then((yes) => { if (yes) remove.mutate(view.mine!.id, landed); })}>
               Delete my note
             </Button>
           </div>

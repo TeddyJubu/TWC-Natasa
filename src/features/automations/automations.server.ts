@@ -12,6 +12,8 @@ import { notify } from "@/server/notify";
 import { retireEmails } from "@/server/outbox";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
+import { matchesSearch } from "@/features/admin/format";
+import { says } from "./story";
 import { automationEmail, enroll, eventTopicOf, MANUAL_SUBJECT, tagValues, topicOf, wakeAfterCommit } from "./engine.server";
 import { LIMITS, emptyGraph, isTriggerKind, parseGraph, problems, triggerOf, unknownTags, type Graph, type Problem, type TriggerKind } from "./graph";
 import type { Automation, AutomationOptions, AutomationRun, AutomationStatus, AutomationSummary, MemberChoice, RunsPage, RunStatus } from "./types";
@@ -27,6 +29,7 @@ const tests = rateLimit(TESTS_PER_10_MIN, 10 * 60_000);
 /** The 409 for a save made on a version another save has since moved on from: nothing is written over it. */
 /** Switching on a version that is no longer the saved one: the admin confirmed something else. */
 export const SWITCHED_CHANGED = "Someone saved this automation since you looked at it, so it wasn’t switched on. Reload the page, check the steps, then switch it on.";
+export const NOW_ON = "This automation has been switched on since you opened it, so your changes weren’t saved: they would have gone live at once. The page now shows it as on. Save again if that is what you want.";
 export const AUTOMATION_CHANGED = "Someone saved this automation since you opened it, so your changes weren’t saved over theirs. Copy anything you want to keep, then reload the page to see the saved version.";
 
 /** The 409 for switching on (or saving a live automation into) a graph with problems. */
@@ -140,7 +143,8 @@ export function createAutomation({ db, actor }: Ctx, input: unknown): { id: stri
  * Saves the name and the graph as drawn, as the next version (a run keeps the version it started on). Problems are
  * allowed while it is a draft or off; a live automation is saved only without any (409), so what members are sent is
  * never a half-drawn graph. `version` is the one the draft was read at: when another save has moved it on since, the
- * answer is 409 AUTOMATION_CHANGED and nothing is written (the forms' rule, saveAdminForm). Answers the automation as saved.
+ * answer is 409 AUTOMATION_CHANGED and nothing is written (the forms' rule, saveAdminForm). `was` is the status the page
+ * showed: one switched on since is refused too, since the save would go live at once. Answers the automation as saved.
  */
 export function saveAutomation({ db, actor }: Ctx, input: unknown): Automation {
   const me = requireAdmin(db, actor);
@@ -156,6 +160,7 @@ export function saveAutomation({ db, actor }: Ctx, input: unknown): Automation {
     if (!row) throw noSuch();
     // Read and compared inside the write's transaction: two tabs saving from one version can't both win.
     if (row.version !== expected) throw new AccessError(AUTOMATION_CHANGED, 409, "AUTOMATION_CHANGED");
+    if (row.status === "on" && input.was !== undefined && input.was !== "on") throw new AccessError(NOW_ON, 409, "AUTOMATION_CHANGED");
     const found = problemsOf(db, graph);
     if (row.status === "on" && found.length) throw new AccessError(HAS_PROBLEMS, 409, "HAS_PROBLEMS");
     const now = Date.now();
@@ -233,7 +238,7 @@ export function deleteAutomation({ db, actor }: Ctx, input: unknown): { id: stri
   });
 }
 
-type RunRow = { id: string; user_id: string | null; member: string; status: RunStatus; node_id: string | null; due_at: number | null; started_at: number };
+type RunRow = { id: string; version: number; user_id: string | null; member: string; status: RunStatus; node_id: string | null; due_at: number | null; started_at: number };
 
 /**
  * Its runs, newest first, RUNS_PAGE a page (`page` from 1), each with its steps. A member is her name, never her
@@ -248,21 +253,30 @@ export function automationRuns({ db, actor }: Ctx, input: unknown): RunsPage {
   if (!rowOf(db, id)) throw noSuch();
   const total = (db.prepare("select count(*) as n from automation_runs where automation_id = ?").get(id) as { n: number }).n;
   const rows = db.prepare(
-    `select r.id, r.user_id, coalesce(nullif(trim(p.full_name), ''), u.name, r.email, '') as member, r.status, r.node_id, r.due_at, r.started_at
+    `select r.id, r.version, r.user_id, coalesce(nullif(trim(p.full_name), ''), u.name, r.email, '') as member, r.status, r.node_id, r.due_at, r.started_at
      from automation_runs r left join "user" u on u.id = r.user_id left join profiles p on p.id = r.user_id
      where r.automation_id = ? order by r.started_at desc, r.id limit ? offset ?`,
   ).all(id, RUNS_PAGE, (page - 1) * RUNS_PAGE) as RunRow[];
-  const steps = new Map<string, AutomationRun["steps"]>();
+  const steps = new Map<string, Omit<AutomationRun["steps"][number], "says">[]>();
   if (rows.length) {
     const list = db.prepare(`select run_id, node_id, outcome, at from automation_steps where run_id in (select value from json_each(?)) order by id`)
       .all(JSON.stringify(rows.map((r) => r.id))) as { run_id: string; node_id: string; outcome: string; at: number }[];
     for (const s of list) steps.set(s.run_id, [...(steps.get(s.run_id) ?? []), { node: s.node_id, outcome: s.outcome, at: Number(s.at) }]);
   }
+  // Each run is told in the words of the version it started on: a later save can give a removed step's id to a new one.
+  const hoods = neighborhoods(db);
+  const graphs = new Map((db.prepare("select version, graph from automation_versions where automation_id = ? and version in (select value from json_each(?))")
+    .all(id, JSON.stringify([...new Set(rows.map((r) => r.version))])) as { version: number; graph: string }[]).map((v) => [v.version, readGraph(v.graph)]));
+  const words = (version: number, nodeId: string | null) => {
+    const node = graphs.get(version)?.nodes.find((n) => n.id === nodeId);
+    return node ? says(node, hoods) : null;
+  };
   return {
     total: Number(total),
     runs: rows.map((r) => ({
-      id: r.id, member: r.member, memberId: r.user_id ?? "", status: r.status, node: r.node_id,
-      dueAt: r.due_at === null ? null : Number(r.due_at), startedAt: Number(r.started_at), steps: steps.get(r.id) ?? [],
+      id: r.id, member: r.member, memberId: r.user_id ?? "", status: r.status, node: r.node_id, says: words(r.version, r.node_id),
+      dueAt: r.due_at === null ? null : Number(r.due_at), startedAt: Number(r.started_at),
+      steps: (steps.get(r.id) ?? []).map((s) => ({ ...s, says: words(r.version, s.node) })),
     })),
   };
 }
@@ -293,12 +307,11 @@ export function memberChoices({ db, actor }: Ctx, input: unknown): MemberChoice[
   requireAdmin(db, actor);
   const q = str(isObject(input) ? input.q : undefined, "search", 200).trim();
   if ((q.match(/\p{L}/gu) ?? []).length < 2) return [];
-  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  return db.prepare(
+  // Every approved member is read and matched as the admin's other searches are: accents, apostrophes and word order aside.
+  return (db.prepare(
     `select p.id, coalesce(nullif(trim(p.full_name), ''), u.name, '') as name from profiles p join "user" u on u.id = p.id
-     where p.status = 'approved' and (p.full_name like ? escape '\\' or u.name like ? escape '\\')
-     order by name collate nocase, p.id limit ?`,
-  ).all(like, like, CHOICES_MAX) as MemberChoice[];
+     where p.status = 'approved' order by name collate nocase, p.id`,
+  ).all() as MemberChoice[]).filter((m) => matchesSearch(q, [m.name])).slice(0, CHOICES_MAX);
 }
 
 /**

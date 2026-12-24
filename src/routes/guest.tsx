@@ -1,4 +1,5 @@
 import * as React from "react";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
@@ -6,7 +7,8 @@ import { errorMessage } from "@/features/account/helpers";
 import { EventDateTime, EventLocation } from "@/features/cal/events-ui";
 import { INVALID_INVITE } from "@/features/guest-invites/guest-invites";
 import { guestInviteQuery, useAcceptGuestInvite } from "@/features/guest-invites/queries";
-import { Button, Checkbox, FormAlert, Loading } from "@/ui";
+import { Button, Checkbox, FormAlert, LoadError, Loading } from "@/ui";
+import { canRetry } from "@/app/refusal";
 
 // A guest's invitation (task SYE-70), from the email a member's Bring a guest sent, its token in the fragment so it
 // reaches no log. It shows who invited her to what, and the guest waiver; accepting it (an unticked box first) records
@@ -33,17 +35,19 @@ function GuestInvitePage() {
   }, []);
   return (
     <AppPage trail={false}>
-      <AppNav />
+      <AppNav bare />
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
-        <span className="twc-eyebrow">Your invitation</span>
-        {token === null ? <Loading>Opening your invitation…</Loading>
+        {token === null ? <><Title /><Loading className="air-wait">Opening your invitation…</Loading><NeedsScript /></>
           : token ? <Invitation key={token} token={token} />
-          : <FormAlert>This link isn’t complete. Open the link in your invitation email.</FormAlert>}
+          : <><Title /><FormAlert>This link isn’t complete. Open the link in your invitation email.</FormAlert></>}
       </main>
-      <AppFooter />
+      <AppFooter bare />
     </AppPage>
   );
 }
+
+/** The page's heading until there is an event to name. */
+const Title = () => <h1 className="twc-h2">Your invitation</h1>;
 
 function Invitation({ token }: { token: string }) {
   const invite = useQuery(guestInviteQuery(token));
@@ -57,8 +61,8 @@ function Invitation({ token }: { token: string }) {
   // The form and its button are gone once she has accepted: focus goes to the answer as it is drawn.
   const going = React.useRef<HTMLHeadingElement>(null);
   React.useEffect(() => { if (accept.isSuccess) going.current?.focus(); }, [accept.isSuccess]);
-  if (invite.isPending) return <Loading>Opening your invitation…</Loading>;
-  if (invite.isError && !view) return <FormAlert>{errorMessage(invite.error)}</FormAlert>;
+  if (invite.isPending) return <><Title /><Loading>Opening your invitation…</Loading></>;
+  if (invite.isError && !view) return <><Title />{canRetry(invite.error) ? <LoadError message={errorMessage(invite.error)} onRetry={() => invite.refetch()} /> : <FormAlert>{errorMessage(invite.error)}</FormAlert>}</>;
   if (accept.isSuccess) {
     return (
       <div role="status" className="flex flex-col gap-3">
@@ -67,7 +71,7 @@ function Invitation({ token }: { token: string }) {
       </div>
     );
   }
-  if (!view) return <FormAlert>{INVALID_INVITE}</FormAlert>;
+  if (!view) return <><Title /><FormAlert>{INVALID_INVITE}</FormAlert></>;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -77,6 +81,7 @@ function Invitation({ token }: { token: string }) {
   const missing = tried && !agreed;
   return (
     <>
+      <span className="twc-eyebrow">Your invitation</span>
       <h1 className="twc-h2">{view.event.title}</h1>
       <p className="text-[17px]/[1.5]">Hi {view.guestName.trim().split(/\s+/)[0]}, {view.memberName} has invited you as her guest. Your first visit is free.</p>
       <div className="flex flex-col gap-1">

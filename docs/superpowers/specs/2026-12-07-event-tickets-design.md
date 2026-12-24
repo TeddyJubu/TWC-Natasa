@@ -222,7 +222,8 @@ the event was cancelled". Rows hold ids and amounts, never an address.
 - **A replay, or the double click:** `billing_events`, the conditional state update, the unique session id, the open
   ticket reused by email, and Stripe's idempotency keys.
 - **Oversell:** open tickets counted against `spotsLeft`, a 30-minute expiry, and an automatic refund when Cal answers
-  full.
+  full, or when the event read just before the seat is written is full (Cal's owner endpoint takes an answer past the
+  capacity). A holder who said Can't go takes her seat back only past the seats others are paying for.
 - **Checkout spam** (Stripe objects, cost): 10 per IP per 10 minutes, and one open ticket per address per event.
 - **The address list:** the visitor's address is held only on her ticket, nulled 30 days after the event and on
   erasure.

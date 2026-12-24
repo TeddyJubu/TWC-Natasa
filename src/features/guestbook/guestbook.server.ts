@@ -7,16 +7,17 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, isMember, requireAdmin, requireSession, type SignedIn } from "@/server/guard";
 import { HttpError, rateLimit } from "@/server/request";
-import { bad, isObject } from "@/server/validate";
+import { bad, blank, isObject } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
+import { retireEmails } from "@/server/outbox";
 import { may, readsDirectory } from "@/server/entitlements";
 import { constellationOf, reachOf, type Reach } from "@/server/reach";
 import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
 import { canSee, type Reader } from "@/features/lexicon/lexicon.server";
 import { VISIBILITIES, type Tier, type Visibility } from "@/features/lexicon/prompts";
-import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookView, type OwnGuestbook } from "./types";
-import { tellGuestbookApproved, tellGuestbookWaiting } from "@/features/notifications/tell.server";
+import { NOTE_MAX, type GuestbookDecision, type GuestbookNote, type GuestbookView, type OwnGuestbook, type WrittenNote } from "./types";
+import { approvedTopic, guestbookTopic, tellGuestbookApproved, tellGuestbookWaiting } from "@/features/notifications/tell.server";
 
 type Owner = { id: string; neighborhood: string | null; tier: Tier; guestbook_visibility: Visibility };
 type NoteRow = { id: number; body: string; created_at: string; status: string; writer_id: string; full_name: string | null; catalogue_number: number | null; listed: number };
@@ -91,23 +92,33 @@ function ownerOf(db: DB, actor: Ctx["actor"]): { me: SignedIn; tier: Tier; visib
   return { me, tier: row.tier, visibility: row.guestbook_visibility };
 }
 
-/** Her own Guestbook: who may read it, and every note left for her, by state. An approved member's own only; on the guest tier it is closed and lists nothing. */
+/** The notes she has left on others' pages, newest first, wherever she or they have moved since: each is hers to delete. */
+const writtenBy = (db: DB, id: string): WrittenNote[] => (db.prepare(`select n.id, n.body, n.created_at as at, n.status, p.full_name from guestbook_notes n
+  join profiles p on p.id = n.owner_id where n.writer_id = ? order by n.created_at desc, n.id desc`).all(id) as { id: number; body: string; at: string; status: string; full_name: string | null }[])
+  .map((r) => ({ id: r.id, body: r.body, at: r.at, to: (r.full_name ?? "").trim() || "A member", shown: r.status === "approved" }));
+
+/**
+ * Her own Guestbook: who may read it, every note left for her, by state, and those she has left. An approved member's own
+ * only; on the guest tier hers is closed and lists none left for her. A note whose writer is no longer a member is left
+ * out, as her page leaves it out: there is nothing to approve that could show.
+ */
 export function ownGuestbook({ db, actor }: Ctx): OwnGuestbook {
   const { me, tier, visibility } = ownerOf(db, actor);
-  if (!tierHas(tier, "guestbook")) return { visibility, open: false, pending: [], approved: [], declined: [] };
-  const all = db.prepare(`${NOTES} where n.owner_id = ? order by n.created_at desc, n.id desc`).all(me.id) as NoteRow[];
+  if (!tierHas(tier, "guestbook")) return { visibility, open: false, pending: [], approved: [], declined: [], written: writtenBy(db, me.id) };
+  const all = db.prepare(`${NOTES} where n.owner_id = ? and p.status = 'approved' order by n.created_at desc, n.id desc`).all(me.id) as NoteRow[];
   const reach = reachOf(db, me);
   const by = (status: string) => all.filter((r) => r.status === status).map((r) => note(r, reach));
-  return { visibility, open: true, pending: by("pending"), approved: by("approved"), declined: by("declined") };
+  return { visibility, open: true, pending: by("pending"), approved: by("approved"), declined: by("declined"), written: writtenBy(db, me.id) };
 }
 
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
-/** Plain text: no control or bidi-override characters, at most three line breaks, trimmed, at most NOTE_MAX. */
+/** Plain text: a tab from a paste is a space, no other control or bidi-override characters, at most three line breaks, trimmed, at most NOTE_MAX. */
 function noteText(v: unknown): string {
-  if (typeof v !== "string" || CONTROL.test(v)) throw bad("note");
-  const t = v.replace(/\r\n?|[\u2028\u2029]/g, "\n").trim();
-  if (!t) throw new AccessError("Please write a note first.", 400);
+  const pasted = typeof v === "string" ? v.replace(/\t/g, " ") : v;
+  if (typeof pasted !== "string" || CONTROL.test(pasted)) throw bad("note");
+  const t = pasted.replace(/\r\n?|[\u2028\u2029]/g, "\n").trim();
+  if (blank(t)) throw new AccessError("Please write a note first.", 400);
   if ((t.match(/\n/g) ?? []).length > 3) throw new AccessError("Please keep your note to a few lines.", 400);
   if ([...t].length > NOTE_MAX) throw new AccessError(`Please keep your note to ${NOTE_MAX} characters.`, 400);
   return t;
@@ -135,6 +146,12 @@ export function writeGuestbookNote({ db, actor }: Ctx, input: unknown): Guestboo
   return guestbook({ db, actor }, input.slug)!;
 }
 
+/** A note is gone: the mail that it waits for her yes, and the one that it was approved, are never sent. */
+const retireNoteMails = (db: DB, owner: string, writer: string) => {
+  retireEmails(db, guestbookTopic(owner, writer));
+  retireEmails(db, approvedTopic(owner, writer));
+};
+
 const noteId = (input: unknown): number => {
   const id = isObject(input) ? input.id : undefined;
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1) throw bad("note");
@@ -145,9 +162,12 @@ const noteId = (input: unknown): number => {
 export function deleteOwnGuestbookNote({ db, actor }: Ctx, input: unknown): { ok: true } {
   const me = requireSession(actor);
   const id = noteId(input);
-  const done = db.prepare("delete from guestbook_notes where id = ? and writer_id = ?").run(id, me.id);
-  if (!done.changes) throw new AccessError("We couldn’t find that note.", 404);
-  return { ok: true };
+  return tx(db, () => {
+    const note = db.prepare("delete from guestbook_notes where id = ? and writer_id = ? returning owner_id").get(id, me.id) as { owner_id: string } | undefined;
+    if (!note) throw new AccessError("We couldn’t find that note.", 404);
+    retireNoteMails(db, note.owner_id, me.id);
+    return { ok: true as const };
+  });
 }
 
 /** The profile's owner approves or declines a note left for her; declining an approved one removes it from her page. */
@@ -159,10 +179,12 @@ export function decideGuestbookNote({ db, actor }: Ctx, input: unknown): OwnGues
   if (decision !== "approve" && decision !== "decline") throw bad("decision");
   const status = (decision as GuestbookDecision) === "approve" ? "approved" : "declined";
   tx(db, () => {
-    const was = db.prepare("select status from guestbook_notes where id = ? and owner_id = ?").get(id, me.id) as { status: string } | undefined;
+    const was = db.prepare("select status, writer_id from guestbook_notes where id = ? and owner_id = ?").get(id, me.id) as { status: string; writer_id: string } | undefined;
     const done = db.prepare("update guestbook_notes set status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ? and owner_id = ?").run(status, id, me.id);
     if (!done.changes) throw new AccessError("We couldn’t find that note.", 404);
     if (status === "approved" && was?.status !== "approved") tellGuestbookApproved(db, id);
+    // Taken off her page again before its news was sent: nothing says it shows.
+    if (status === "declined" && was) retireEmails(db, approvedTopic(me.id, was.writer_id));
   });
   return ownGuestbook({ db, actor });
 }
@@ -203,6 +225,7 @@ export function adminRemoveGuestbookNote({ db, actor }: Ctx, input: unknown): { 
     const row = db.prepare("select owner_id, writer_id, status from guestbook_notes where id = ?").get(id) as { owner_id: string; writer_id: string; status: string } | undefined;
     if (!row) throw new AccessError("We couldn’t find that note.", 404);
     db.prepare("delete from guestbook_notes where id = ?").run(id);
+    retireNoteMails(db, row.owner_id, row.writer_id);
     logAudit(db, { actor: admin.id, kind: "guestbook.remove", subject: { type: "guestbook_note", id: String(id) }, detail: { owner: row.owner_id, writer: row.writer_id, status: row.status } });
     return { ok: true as const };
   });

@@ -16,7 +16,7 @@ export const adminFormsStateQuery = queryOptions({
   queryFn: () => adminFormsStateFn(),
 });
 
-export type MembershipFormOpenInput = { kind: FormKind; open: boolean; message?: string };
+export type MembershipFormOpenInput = { kind: FormKind; /** Left out: only the message is saved. */ open?: boolean; message?: string };
 
 export function useSetMembershipFormOpen() {
   const qc = useQueryClient();

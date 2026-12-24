@@ -1,5 +1,6 @@
-// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024, 0026, 0034, 0037 and 0043).
+// Server-only: what we keep about a Cal event that Cal has no field for (event_settings, 0023, 0024, 0026, 0034, 0037, 0043 and 0091).
 import type { DB } from "@/server/db";
+import type { EventFacts } from "./event-mail.server";
 import { outsideLink, type EventAccess, type EventAccessKind, type EventMode, type OutsideRsvp } from "./types";
 
 /** How people come, as an admin saved it (0037, E-9). The address is Cal's location. */
@@ -40,6 +41,15 @@ export function setDraft(db: DB, uid: string, on: boolean): void {
     `insert into event_settings (event_uid, draft) values (?, ?)
      on conflict (event_uid) do update set draft = excluded.draft, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
   ).run(uid, on ? 1 : 0);
+}
+
+/** What an event's people had last been told when it was made a draft (0091), so publishing it tells them what moved meanwhile. */
+export function factsTold(db: DB, uid: string): EventFacts | undefined {
+  const row = db.prepare("select told_facts from event_settings where event_uid = ?").get(uid) as { told_facts: string | null } | undefined;
+  return row?.told_facts ? (JSON.parse(row.told_facts) as EventFacts) : undefined;
+}
+export function keepFactsTold(db: DB, uid: string, facts: EventFacts | null): void {
+  db.prepare("update event_settings set told_facts = ? where event_uid = ?").run(facts && JSON.stringify(facts), uid);
 }
 
 export function setMembersOnly(db: DB, uid: string, on: boolean): void {

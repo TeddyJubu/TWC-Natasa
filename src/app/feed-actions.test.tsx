@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
+import { Refusal } from "@/app/refusal";
 import { fake } from "@/test/fake-fns";
 
 vi.mock("@/features/feed/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -66,6 +67,14 @@ describe("/feed actions", () => {
     const only = screen.getByRole<HTMLInputElement>("textbox", { name: "Describe photo 1 (optional)" });
     expect(only.value).toBe("Loaves on a shelf");
     expect(screen.getByRole("list", { name: "Photos to post" }).querySelectorAll("li")).toHaveLength(1);
+  });
+
+  it("a post removed since the page was read leaves it when she likes it", async () => {
+    renderWithQueries(<Page />, seed());
+    const like = await screen.findByRole("button", { name: /^Like/ });
+    fake.results.push(new Refusal("That post has been removed.", 404, "NOT_FOUND"), page({ posts: [] }));
+    fireEvent.click(like);
+    await waitFor(() => expect(screen.queryByText("Hello there.")).toBeNull());
   });
 
   it("deletes a reply only after the confirm says yes, and returns focus to the post", async () => {

@@ -61,6 +61,11 @@ describe("setMembershipFormOpen", () => {
     expect(adminFormsState(as(ADMIN)).find((r) => r.kind === "application")).toMatchObject({
       open: true, message: "Back soon.", updated_by: "a1",
     });
+    // Activity keeps each switch, not a save that left it where it was.
+    setMembershipFormOpen(as(ADMIN), { kind: "application", open: true, message: "Back soon!" });
+    expect(db.prepare("select actor_id, kind, subject_id from audit_log order by id").all()).toEqual([
+      { actor_id: "a1", kind: "membership_form.closed", subject_id: "application" }, { actor_id: "a1", kind: "membership_form.opened", subject_id: "application" },
+    ]);
   });
 
   it("does not touch Spotlight (no row)", () => {

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { PAID_FROM, PRICE, usd } from "@/features/membership/plans";
+import { PRICE, usd } from "@/features/membership/plans";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
@@ -84,18 +85,9 @@ function fillMinimum() {
 const renderSignedOut = () => renderWithQueries(<Page />, [[["applicant"], null]]);
 
 describe("/join", () => {
-  it("says membership is free until 1 January 2027 in New York, then drops the line", () => {
-    const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-01T04:59:59Z"));
-    try {
-      renderSignedOut();
-      expect(screen.getByText("Membership is free until 1 January 2027. Paid plans start that day.")).toBeTruthy();
-      cleanup();
-      now.mockReturnValue(Date.parse("2027-01-01T05:00:00Z"));
-      renderSignedOut();
-      expect(screen.queryByText(/Membership is free until/)).toBeNull();
-    } finally {
-      now.mockRestore();
-    }
+  it("no longer says membership is free until a date", () => {
+    renderSignedOut();
+    expect(screen.queryByText(/Membership is free until|1 January 2027; nothing/)).toBeNull();
   });
 
   it("moves on to /join/thanks only after the insert resolves", async () => {
@@ -150,6 +142,14 @@ describe("/join", () => {
       expect(login.getAttribute("href")).toBe("/auth?mode=signup");
       // The header and footer are the site's, their links loading from the server (app-layout.test.tsx "bare chrome").
       expect(screen.queryAllByRole("link").filter((a) => !a.closest(".twc-footer, .twc-header")).map((a) => a.getAttribute("href"))).toEqual(["#main", "/auth?mode=signup"]);
+    });
+
+    it("signed in, she has a login already: the last step is her account, never another sign-up", async () => {
+      const { Route: Thanks } = await import("@/routes/join_.thanks");
+      const ThanksPage = Thanks.options.component as React.ComponentType;
+      renderWithQueries(<ThanksPage />, [[["applicant"], { fullName: "Rosa Diaz", email: "rosa@x.test" }]]);
+      expect(screen.getByRole("link", { name: "Go to your account" }).getAttribute("href")).toBe("/account");
+      expect(screen.queryByText(/create your login/i)).toBeNull();
     });
 
     it("without a handed-on email still offers Create account, with nothing to prefill", async () => {
@@ -230,6 +230,23 @@ describe("/join", () => {
     expect(second[1].answers.role).toBe("Pastry chef");
     // Still the same send: if the first one was stored after all, the server answers this one as it did that.
     expect(second[2]["Idempotency-Key"]).toBe(first[2]["Idempotency-Key"]);
+  });
+
+  it("a reload after a lost answer sends again under the same key", async () => {
+    fake.results = [new Error("network"), ok];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await screen.findByRole("alert");
+    cleanup();
+    localStorage.removeItem("twc-join-draft"); // filled in again below, not restored: a box ticked twice is unticked
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await sentToThanks();
+    const [first, second] = inserts() as [string, unknown, Record<string, string>][];
+    expect(second[2]["Idempotency-Key"]).toBe(first[2]["Idempotency-Key"]);
+    expect(localStorage.getItem("twc-join-sends")).toBeNull();
   });
 
   it("a retry under another email is another application, under a new key, and /join/thanks gets that email", async () => {
@@ -616,7 +633,7 @@ describe("/join's plan step (Tiers spec §7 step 2)", () => {
     vi.spyOn(Route, "useSearch").mockReturnValue({ area: "uptown-manhattan" } as never);
     renderSignedOut();
     expect(screen.getByRole("heading", { name: "Choose your plan", level: 2 })).toBeTruthy();
-    expect(screen.getByText(new RegExp(`paid membership starts ${PAID_FROM}; nothing is charged before then`, "i"))).toBeTruthy();
+    expect(screen.getByText(/your first payment is taken when you’re approved/i)).toBeTruthy();
     expect(screen.getByText(/an application is a request, not a confirmed place/i)).toBeTruthy();
     const plans = within(screen.getByRole("region", { name: "Choose your plan" }));
     for (const plan of ["guest", "member", "business"]) {
@@ -669,6 +686,17 @@ describe("/join's plan step (Tiers spec §7 step 2)", () => {
     await sentToThanks();
     const [[, body]] = inserts() as [string, { answers: { plan?: string; area?: string } }][];
     expect(body.answers).toMatchObject({ plan: "business", area: "North Brooklyn" });
+  });
+
+  it("shuts the plan list once another plan is picked from it", () => {
+    const search = vi.spyOn(Route, "useSearch").mockReturnValue({ area: "queens", plan: "member" } as never);
+    const { rerender, queryClient } = renderSignedOut();
+    const step = () => screen.getByRole("list", { name: "Steps to join" }).children[1]!.querySelector("details")!;
+    step().open = true;
+    search.mockReturnValue({ area: "queens", plan: "business" } as never);
+    rerender(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>);
+    expect(step().querySelector("summary")!.textContent).toContain("Business");
+    expect(step().open).toBe(false);
   });
 
   it("keeps a known plan in the address and drops anything else", () => {

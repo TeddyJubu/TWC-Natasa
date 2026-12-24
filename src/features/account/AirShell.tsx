@@ -1,6 +1,6 @@
 // The members' frame for /feed, /rooms, /directory, /calendar, /zoom, /account and, signed in, /membership (DESIGN.md "Member pages"): the canvas's member
 // header — the lockup on the left; Feed, Rooms, Directory, Calendar, My profile and Upgrade (Membership once she has
-// Business) on the right, then her round avatar and her flags (Member or Business, and a solid Admin for any account that runs the club) opening the account menu (on a
+// Business) on the right, then her round avatar and her flags (Guest, Member or Business, and a solid Admin for any account that runs the club) opening the account menu (on a
 // phone these sit beside the lockup, over the links) — the page, the Star dictionary and the canvas footer. The admin pages keep AppShell's sidebar.
 // In the DOM the bell and her avatar come straight after the lockup, so a phone's Tab follows its two rows; CSS `order`
 // puts them after the links where the header is one row (UX audit NAV-05). MemberFrame draws the same order.
@@ -62,7 +62,7 @@ export function AirShell({ page = "/account", admin, declined = false, leads = f
   const business = viewer?.business === true;
   // Her flag says only what is true: an approved member (who has a number) by her tier, an admin too (owner's request,
   // 2026-12-19; /admin is first in her menu); an admin with no membership is "Admin". Nothing otherwise.
-  const tier = catalogueNumber !== null ? (business ? "Business" : "Member") : null;
+  const tier = catalogueNumber !== null ? (business ? "Business" : viewer?.locked?.directory ? "Guest" : "Member") : null;
   const flag = tier ?? (admin ? "Admin" : null);
   // She holds the admin role: with no membership, /account draws her the admin's cards.
   const adminRole = admin || viewer?.admin === true;

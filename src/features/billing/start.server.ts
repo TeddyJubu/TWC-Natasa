@@ -4,8 +4,8 @@
 // The worker's start (`startSubscription`) first claims, in one `tx()`, a `subscriptions` row in status `starting`
 // (the partial unique index makes it the one start per member), and only then calls Stripe with the key
 // `start:<row id>:<setup id>` and the row id in the subscription's metadata, so a retry resumes the same start and a
-// crash between the call and its record is found again by listing her customer's subscriptions. The first charge is never before
-// 1 January 2027, the founding cohorts' never before 1 January 2028.
+// crash between the call and its record is found again by listing her customer's subscriptions. The first charge is at the start
+// itself (never before PAID_FROM), the founding cohorts' never before 1 January 2028.
 import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
@@ -57,9 +57,6 @@ export function usableSetup(db: DB, userId: string): Setup | undefined {
       and s.saved_at > coalesce((select max(j.created_at) from billing_jobs j where j.user_id = ? and (j.kind = 'refund' or (j.kind = 'cancel_now' and json_extract(j.payload, '$.conduct') is true))), -1)
     order by s.saved_at desc, s.id desc limit 1`).get(userId, userId, plan, userId, userId) as Setup | undefined;
 }
-
-/** Whether she has a card her start would charge (the billing page's "card saved"). */
-export const hasUsableCard = (db: DB, userId: string) => !!usableSetup(db, userId);
 
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
 const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(userId);
@@ -119,9 +116,9 @@ export function billingDecision(db: DB, userId: string, env: Env = process.env, 
   });
 }
 
-/** The first charge's date: the founding cohorts' trial to 2028, else 1 January 2027 while that is still ahead. */
+/** The first charge's date: the founding cohorts' trial to 2028 while that is still ahead (Stripe refuses a trial that has ended), else at once (PAID_FROM only while that is still ahead). */
 export function firstChargeAt(cohort: Cohort | null, now: number): number | undefined {
-  if (cohort && FOUNDING_COHORTS.includes(cohort)) return FOUNDING_TRIAL_END;
+  if (cohort && FOUNDING_COHORTS.includes(cohort) && now < FOUNDING_TRIAL_END) return FOUNDING_TRIAL_END;
   return now < PAID_FROM ? PAID_FROM : undefined;
 }
 

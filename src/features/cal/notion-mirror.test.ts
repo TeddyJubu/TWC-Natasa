@@ -202,6 +202,25 @@ describe("an event that was never shown", () => {
     expect(sent).toEqual([]);
   });
 
+  it("makes no page for one cancelled before its first send, and makes it when it is live again", async () => {
+    recordEventMirror(db, event(), ON);
+    expect(recordEventMirror(db, event({ state: "cancelled" }), ON)).toBe(false);
+    expect(await run()).toBe(0);
+    expect(sent).toEqual([]);
+    recordEventMirror(db, event(), ON);
+    await run();
+    expect(sent.map((s) => s.method)).toEqual(["POST"]);
+  });
+
+  it("renames a page that was being made while its event was cancelled", async () => {
+    recordEventMirror(db, event(), ON);
+    answers.push(() => { recordEventMirror(db, event({ state: "cancelled" }), ON); return made(); });
+    await run();
+    await run(T0 + 1000);
+    expect(sent.map((s) => s.method)).toEqual(["POST", "PATCH"]);
+    expect(row()).toMatchObject({ status: "synced", want_name: "Cancelled — Supper club" });
+  });
+
   it("is made when it is published, and from then on follows its state", async () => {
     recordEventMirror(db, event({ state: "draft" }), ON);
     recordEventMirror(db, event({ state: "live" }), ON);

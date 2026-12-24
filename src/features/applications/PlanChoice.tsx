@@ -4,7 +4,7 @@
 import { Link } from "@tanstack/react-router";
 import { ChoiceCard, ChoiceCards, ChoiceText } from "@/ui";
 import { NewsletterSignup } from "@/features/newsletter/NewsletterSignup";
-import { PAID_FROM, PLANS, type PlanId } from "@/features/membership/plans";
+import { PLANS, type PlanId } from "@/features/membership/plans";
 
 const FIELD: Record<PlanId, string> = { guest: "twc-c-stone", member: "twc-c-blush", business: "twc-c-sky" };
 
@@ -13,7 +13,7 @@ export function PlanChoice({ area }: { area: string }) {
     <section aria-labelledby="plan-title" className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <h2 id="plan-title" className="twc-h3">Choose your plan</h2>
-        <p className="twc-lede">Paid membership starts {PAID_FROM}; nothing is charged before then. An application is a request, not a confirmed place.</p>
+        <p className="twc-lede">Your first payment is taken when you’re approved. An application is a request, not a confirmed place.</p>
       </div>
       <ChoiceCards columns={3}>
         {PLANS.map((p, i) => (

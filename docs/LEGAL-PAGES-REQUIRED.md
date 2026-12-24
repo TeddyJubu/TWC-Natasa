@@ -24,7 +24,8 @@ without them.
   - **Cloudflare** — all traffic passes through it (it sees IP addresses), and **Cloudflare Email Sending** sends
     every email (verification, password reset, thank-yous, welcome, admin alerts).
   - **Google sign-in** — when `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` are set.
-  - **OpenFreeMap** — the `/account` map loads tiles from `tiles.openfreemap.org`, which sees the member's IP.
+  - **OpenFreeMap** — the `/account` map and the members' `/directory` map load tiles from `tiles.openfreemap.org`, which sees the
+    member's IP.
   - The VPS host (the database and uploads live on it) and the Better Auth session cookie.
   - **Anthropic** — the model behind Eve, the admin assistant: what an admin asks and the club records Eve reads to
     answer (members' names, addresses, applications and the like) go to Anthropic's API (owner's answer, 2026-12-05:

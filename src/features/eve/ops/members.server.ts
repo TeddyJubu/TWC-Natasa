@@ -153,11 +153,11 @@ export const MEMBER_OPS: Record<string, EveOperation> = {
       },
     }),
 
-  clear_monday_highlight: write("members", "Take back a Monday highlight pick", `{ week: "YYYY-MM-DD" (a Monday, this week or later) }`,
+  clear_monday_highlight: write("members", "Take back a Monday highlight pick", `{ week: "YYYY-MM-DD" (a Monday, this week or later), member?: the id of who is picked, as you read it }`,
     (c, i) => clearHighlight(c, i), {
       card: {
         rehearse: true,
-        keys: ["week"],
+        keys: ["week", "member"],
         describe: ({ db }, i) => {
           const week = highlightWeek(i.week);
           const before = pickOf(db, week);

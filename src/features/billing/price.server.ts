@@ -51,7 +51,7 @@ export function subscriptionOffer(db: DB, userId: string): Offer {
 }
 
 /** What a new subscription to `plan` gives her beyond its list price, by the start's own rules (start.server). */
-export function planOffer(standing: Standing | undefined, plan: PlanKey, now: number): Offer {
+export function planOffer(standing: Pick<Standing, "founding_cohort"> | undefined, plan: PlanKey, now: number): Offer {
   if (standing?.founding_cohort && FOUNDING_COHORTS.includes(standing.founding_cohort) && now < FOUNDING_TRIAL_END) return { freeUntil: FOUNDING_TRIAL_END };
   return null;
 }

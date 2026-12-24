@@ -87,9 +87,12 @@ describe("who may open a room", () => {
     expect(rooms(as(BEA), {})).toMatchObject({ con: { id: "wq", name: "Western Queens" }, cons: [{ id: "wq" }], online: false });
     say(BEA, "Hello, Queens");
     expect(bodies(open(CARA))).toEqual(["Hello, Queens"]);
-    for (const call of [() => open(DEE), () => say(DEE, "hi"), () => rooms(as(DEE), { con: "wq" }), () => setOnline(as(DEE), { con: "wq", on: true }), () => joinRoom(as(DEE), MOMS)]) {
+    for (const call of [() => open(DEE), () => rooms(as(DEE), { con: "wq" }), () => setOnline(as(DEE), { con: "wq", on: true }), () => joinRoom(as(DEE), MOMS)]) {
       expect(refusal(call)).toMatchObject({ status: 403, code: "TIER_LOCKED" });
     }
+    // Written in a room she had open before she moved: told that, not offered a plan.
+    expect(refusal(() => say(DEE, "hi"))).toMatchObject({ status: 409, code: "ROOM_CHANGED" });
+    expect(all("select id from room_messages")).toHaveLength(1);
     expect(bodies(open(DEE, { con: "nb", channel: "general" }))).toEqual([]);
   });
 

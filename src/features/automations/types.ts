@@ -33,6 +33,8 @@ export type RunStatus = "waiting" | "done" | "stopped" | "failed";
 
 export type RunStep = {
   node: string;
+  /** The step in the words of the version she started on, or null when that version can't be read. */
+  says: string | null;
   /**
    * What happened there, a short fixed word: "started" (at the trigger), "sent" (an email or reply went to the outbox),
    * "skipped" (her Community email is off), "waited" (a wait was over), "yes" / "no" (a condition's answer), "replied"
@@ -51,6 +53,8 @@ export type AutomationRun = {
   status: RunStatus;
   /** The node the run is at (its id in the version the run started on), or null once it ended. */
   node: string | null;
+  /** That node in words, as a step's `says`. */
+  says: string | null;
   /** When a waiting run moves on. */
   dueAt: number | null;
   startedAt: number;

@@ -118,7 +118,9 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
   const [sending, setSending] = React.useState(false);
   const changes = lexiconChanges(saved, draft);
   const dirty = Object.keys(changes).length > 0;
-  useUnsavedGuard(dirty, "your lexicon");
+  // The row she is leaving saves itself, so a link clicked straight from it waits for that save instead of warning her.
+  const rowSave = React.useRef<Promise<unknown> | undefined>(undefined);
+  useUnsavedGuard(dirty, "your lexicon", undefined, () => rowSave.current);
   const land = useFocusLanding();
   // Like the profile's save bar, this one floats at the window's foot only while there is something to say (ACC-06).
   const open = dirty || save.isPending || save.isError;
@@ -161,7 +163,9 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
       if (draft.cardPrompts.includes(key) !== saved.cardPrompts.includes(key)) patch.cardPrompts = draft.cardPrompts;
     }
     if (!Object.keys(patch).length) return;
-    save.mutate(patch, { onSuccess: () => setDone(true) });
+    const out: Promise<unknown> = save.mutateAsync(patch).then(() => setDone(true), () => { /* the bar says so */ })
+      .finally(() => { if (rowSave.current === out) rowSave.current = undefined; });
+    rowSave.current = out;
   };
 
   const helper = useQuery({ ...helperStateQuery(userId), retry: false }).data;
@@ -175,7 +179,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
     const unsaved = JSON.stringify(filled(value) ? value : undefined) !== JSON.stringify(saved.answers[id]);
     return (
       <Row key={id} done={filled(saved.answers[id])} unsaved={unsaved} onCard={!adminOnly && draft.cardPrompts.includes(id)} onLeave={() => leaveRow(id)}>
-        <PromptField form={FORM} id={id} value={value} onChange={(v) => setAnswer(id, v)} {...pickable(id)} />
+        <PromptField soft form={FORM} id={id} value={value} onChange={(v) => setAnswer(id, v)} {...pickable(id)} />
         {helper && isHelpPrompt(id) && (
           <HelpMeWrite prompt={id} left={helper.left} current={value && "text" in value ? value.text : ""} onUse={(text) => setAnswer(id, { kind: PROMPTS[id].kind as "line" | "story", text })} />
         )}
@@ -230,7 +234,7 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
                     <div className="air-ask grid gap-1.5">
                       <label htmlFor={fid("currently")} className="air-lbl">Currently</label>
                       <LineField
-                        id={fid("currently")} form={FORM} value={draft.currently} maxLength={LIMITS.currently} placeholder="e.g. launching my spring collection"
+                        soft id={fid("currently")} form={FORM} value={draft.currently} maxLength={LIMITS.currently} placeholder="e.g. launching my spring collection"
                         onValue={(currently) => { setDone(false); setDraft((d) => ({ ...d, currently })); }}
                       />
                       <p className="text-xs text-app-muted">{adminOnly ? "One line" : "One line on your card"}, in your own words. Change it whenever you like.</p>
@@ -280,7 +284,8 @@ function LexiconForm({ userId, saved, profile, avatar, adminOnly, point, given, 
           status={save.isPending ? "Saving…" : dirty ? "Unsaved lexicon changes" : done ? "Saved." : ""}
         >
           {dirty && (
-            <Button variant="outline" size="compact" disabled={save.isPending} onClick={discard}>
+            // Pressed, it leaves the focus where it was, so the row she is in isn't left, and saved, on the way to throwing it away.
+            <Button variant="outline" size="compact" disabled={save.isPending} data-discard onMouseDown={(e) => e.preventDefault()} onClick={discard}>
               Discard<span className="sr-only"> lexicon changes</span>
             </Button>
           )}
@@ -296,7 +301,10 @@ function Row({ done, unsaved, onCard, onLeave, children }: {
   done: boolean; unsaved?: boolean; onCard?: boolean; onLeave: () => void; children: React.ReactNode;
 }) {
   return (
-    <li className="me-row" data-inline onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onLeave(); }}>
+    <li className="me-row" data-inline onBlur={(e) => {
+      const to = e.relatedTarget as Element | null;
+      if (!e.currentTarget.contains(to) && !to?.closest("[data-discard]")) onLeave();
+    }}>
       <div className="me-row__line" data-done={done || undefined}>
         <Mark done={done} />
         <div className="me-row__field">

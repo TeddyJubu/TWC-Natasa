@@ -2,16 +2,24 @@
 // members: the constellation bands (Bands.tsx) and the home page's "The women behind the collective".
 import type { ReactNode, RefObject } from "react";
 import type { RosterMember } from "@/features/roster/queries";
-import { ArrowButton, FoundingName, FoundingSaid, Img, TextLink, useScrollEnds } from "@/ui";
+import { ArrowButton, Img, TextLink, useScrollEnds } from "@/ui";
+import { CONSTELLATIONS } from "./constellations";
+import { Seal } from "./dictionary-art";
 import { reduced } from "./reduced";
 
+const splitName = (name: string) => {
+  const i = name.indexOf(" ");
+  return i < 0 ? name : <>{name.slice(0, i)}<br />{name.slice(i + 1)}</>;
+};
+
 /** One member, as the roster sends her. `H` is her name's element: a heading, or "p" where the cards come before their
- *  section's own heading. `id` and `hl` tie a band's card to her star. */
+ *  section's own heading. `id` and `hl` tie a band's card to her star. The Star dictionary's seal of her constellation
+ *  stands at the foot's right, on every card (owner's request, 2026-12-24). */
 export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; no: number; H: "h2" | "h3" | "p"; id?: string; hl?: boolean; signedOut: boolean }) {
+  const con = CONSTELLATIONS.find((c) => c.short === m.constellation)!;
   return (
     <article data-m={id} className={`twc-pf-card${hl ? " is-hl" : ""}`}>
-      <H className="twc-pf-card__name"><FoundingName name={m.name} founding={m.founding} split={<br />} /><sup>{String(no).padStart(2, "0")}</sup></H>
-      {m.founding && <FoundingSaid />}
+      <H className="twc-pf-card__name">{splitName(m.name)}<sup>{String(no).padStart(2, "0")}</sup></H>
       <figure className="twc-pf-card__ph">
         <Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} />
       </figure>
@@ -22,6 +30,7 @@ export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; 
         {m.industry && <span className="twc-pf-card__ind">{m.industry}</span>}
         {m.profile && <TextLink to="/members/$slug" params={{ slug: m.profile }} className="twc-hit" draggable={false}>View profile<span className="sr-only"> of {m.name}</span> <span aria-hidden>→</span></TextLink>}
         {signedOut && <TextLink to="/auth" className="twc-hit twc-pf-card__login" draggable={false}>Log in for more<span className="sr-only"> about {m.name}</span></TextLink>}
+        <span className="twc-pf-card__seal" role="img" aria-label={`${con.star}, the ${con.name} constellation`}><Seal short={con.short} /></span>
       </div>
     </article>
   );

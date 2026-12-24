@@ -11,6 +11,7 @@ let view: BringGuestView = { state: "off" };
 let reads = 0;
 let invite: GuestInviteView | null = null;
 let accepted: unknown = { emailed: true };
+let savedWords = "Old words";
 vi.mock("./fns", () => ({
   bringGuestFn: async () => { reads += 1; return view; },
   inviteGuestFn: async ({ data }: { data: { name: string; email: string } }) => {
@@ -25,7 +26,7 @@ vi.mock("./fns", () => ({
     if (accepted instanceof Error) throw accepted;
     return accepted;
   },
-  adminGuestWaiverFn: async () => ({ body: "Old words", updatedAt: "2026-12-01T00:00:00.000Z", invited: 3, accepted: 1 }),
+  adminGuestWaiverFn: async () => ({ body: savedWords, updatedAt: "2026-12-01T00:00:00.000Z", invited: 3, accepted: 1 }),
   setGuestWaiverFn: async ({ data }: { data: { body: string } }) => {
     calls.push({ fn: "save", data });
     return { body: data.body.trim(), updatedAt: "2026-12-07T00:00:00.000Z", invited: 3, accepted: 1 };
@@ -43,6 +44,12 @@ const { Route } = await import("@/routes/guest");
 const GuestPage = Route.options.component!;
 
 describe("BringAGuest", () => {
+  it("says a cancelled event closed the invitation, with nothing left to withdraw", async () => {
+    view = { state: "invited", title: "Coffee", guest: { name: "Fran Friend", email: "f@x.test" }, acceptedAt: null, cancelled: true };
+    renderWithQueries(<BringAGuest eventUid="ev-1" />);
+    expect(await screen.findByText(/This event was cancelled, so Fran’s invitation is closed/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
   it("renders nothing while the server says off", async () => {
     view = { state: "off" };
     reads = 0;
@@ -134,17 +141,29 @@ describe("the guest's page", () => {
     cleanup();
     open("");
     expect(await screen.findByText(/This link isn’t complete/)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Your invitation" })).toBeTruthy();
   });
 });
 
 describe("the admin's waiver", () => {
+  it("shows another admin's newer words beside an edit in progress, and a save then is made over them knowingly", async () => {
+    const { queryClient } = renderWithQueries(<GuestWaiverPanel />);
+    fireEvent.change(await screen.findByLabelText(/Waiver/), { target: { value: "Old words, and mine" } });
+    savedWords = "Old words, and theirs";
+    await queryClient.invalidateQueries();
+    expect(await screen.findByText("Old words, and theirs")).toBeTruthy();
+    expect((screen.getByLabelText(/Waiver/) as HTMLTextAreaElement).value).toBe("Old words, and mine");
+    fireEvent.click(screen.getByRole("button", { name: "Save waiver" }));
+    await waitFor(() => expect(calls).toEqual([{ fn: "save", data: { body: "Old words, and mine", was: "Old words, and theirs" } }]));
+    savedWords = "Old words";
+  });
   it("saves the words, and asks before emptying it", async () => {
     renderWithQueries(<GuestWaiverPanel />);
     const field = await screen.findByLabelText(/Waiver/);
     expect(screen.getByText(/Bring a guest is on\. 3 invitations so far, 1 accepted\./)).toBeTruthy();
     fireEvent.change(field, { target: { value: "New words" } });
     fireEvent.click(screen.getByRole("button", { name: "Save waiver" }));
-    await waitFor(() => expect(calls).toEqual([{ fn: "save", data: { body: "New words" } }]));
+    await waitFor(() => expect(calls).toEqual([{ fn: "save", data: { body: "New words", was: "Old words" } }]));
     expect(await screen.findByText("Saved")).toBeTruthy();
     expect(confirm).not.toHaveBeenCalled();
     fireEvent.change(await screen.findByLabelText(/Waiver/), { target: { value: "  " } });

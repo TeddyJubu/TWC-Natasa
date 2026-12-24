@@ -206,6 +206,11 @@
   .twc-legend { order: 1; }
 }
 @media (max-width: 600px) { .twc-cal td { height: 65px; } }
+/* Forced colours drop every fill: a bar and a swatch keep an outline, and today's number a ring. */
+@media (forced-colors: active) {
+  .twc-cal__line, .twc-legend .twc-e { border: 1px solid CanvasText; }
+  .twc-cal__num.is-today { outline: 2px solid CanvasText; }
+}
 /* The row over the grid: what leads it (the members' tabs) at the left; an empty month's note; then previous, Today and
    next at the right. A phone's note has a line of its own under them. */
 .twc-cal__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }

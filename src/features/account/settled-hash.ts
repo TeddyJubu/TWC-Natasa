@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useIsFetching } from "@tanstack/react-query";
+import { cameBack } from "@/app/layout/hash-landing";
 
 /** How long the page must have fetched nothing before the card is let go. */
 const QUIET_MS = 1500;
@@ -18,11 +19,11 @@ const hashTarget = () => {
  * The address's #card kept at the top of the window while the page settles (ADM-2): the router scrolls to it on
  * arrival, before the cards above it have read their data and taken their height, so it would end up far below
  * (a link to #settings, the last card). Each change of height puts it back, until
- * the page has fetched nothing for a moment or she scrolls, taps or types herself.
+ * the page has fetched nothing for a moment or she scrolls, taps or types herself. Back and Forward keep her own place.
  */
 export function useSettledHash(ready: boolean) {
   const fetching = useIsFetching();
-  const [held, setHeld] = React.useState(true);
+  const [held, setHeld] = React.useState(() => !cameBack());
   React.useEffect(() => {
     if (!ready || !held) return undefined;
     const target = hashTarget();

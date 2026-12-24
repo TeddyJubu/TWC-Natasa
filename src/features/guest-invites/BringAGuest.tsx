@@ -81,8 +81,9 @@ function Invited({ eventUid, view }: { eventUid: string; view: Extract<BringGues
     opened.current ||= asking;
   }, [asking]);
   const name = first(view.guest.name);
+  if (view.cancelled) return <p role="status" className="text-[15px]/[1.5]">This event was cancelled, so {name}’s invitation is closed. We’ve emailed her.</p>;
   if (view.acceptedAt) {
-    return <p role="status" className="text-[15px]/[1.5]">{view.guest.name} accepted your invitation and is coming as your guest.</p>;
+    return <p role="status" className="text-[15px]/[1.5]">{view.guest.name} accepted your invitation to come as your guest. If her plans change, she changes her answer herself, with the link in her confirmation.</p>;
   }
   return (
     <div className="flex flex-col gap-3">

@@ -14,6 +14,10 @@ import { payPath, readPayToken } from "./pay-link.server";
 import { accountOf, changedTerms, periodOffers, planOffer, standingOf, termsText } from "./price.server";
 import { changedSentence } from "./reconfirm.server";
 import { startIfOwed } from "./start.server";
+import { LIVE } from "./sync.server";
+
+/** A subscription Stripe has confirmed. While a start is still waiting for its answer she may save another card, and the start takes the newest. */
+const RUNNING_SQL = `(${LIVE.filter((s) => s !== "starting").map((s) => `'${s}'`).join(", ")})`;
 
 type Env = Record<string, string | undefined>;
 
@@ -82,6 +86,8 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   }
   // Signed out, her plan follows the verified account that owns the address, as her quote does and her approval will.
   const account = accountOf(db, app.user_id, app.email);
+  // A card saved now would wait unseen and start her membership again the day this one ended.
+  if (account && db.prepare(`select 1 from subscriptions where user_id = ? and status in ${RUNNING_SQL}`).get(account)) throw new HttpError("Your membership payment is already set up. To change your card, open Billing in your account.", 409, "ALREADY_SET_UP");
   const profile = standingOf(db, account);
   const plan: PlanKey | null = planFor(link.plan, period, { cohort: profile?.founding_cohort ?? null, nonprofitVerified: !!profile?.nonprofit_verified_at });
   if (!plan) throw new HttpError("That plan isn’t available.", 400, "INVALID");
@@ -91,10 +97,13 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   const customer = customerRow(db, app.id, app.user_id, now);
   let stripeCustomer = customer.stripe_customer_id;
   if (!stripeCustomer) {
-    const made = await createCustomer({ email: app.email, metadata: { ...CLUB_METADATA, customer: String(customer.id) } }, `customer:${customer.id}`, { env });
+    // The minute is in the key (as account.server's changes): a double press is one customer, and a later try is a new
+    // request, since Stripe answers a key's first 500 again for a day.
+    const made = await createCustomer({ email: app.email, metadata: { ...CLUB_METADATA, customer: String(customer.id) } }, `customer:${customer.id}:${Math.floor(Date.now() / 60_000)}`, { env });
     if (!made.ok) throw UNAVAILABLE();
-    stripeCustomer = made.data.id;
-    db.prepare("update billing_customers set stripe_customer_id = ? where id = ? and stripe_customer_id is null").run(stripeCustomer, customer.id);
+    db.prepare("update billing_customers set stripe_customer_id = ? where id = ? and stripe_customer_id is null").run(made.data.id, customer.id);
+    // The one kept, which another press may have written meanwhile: a card is saved only on it (recordSetup).
+    stripeCustomer = (db.prepare("select stripe_customer_id as id from billing_customers where id = ?").get(customer.id) as { id: string | null } | undefined)?.id ?? made.data.id;
   }
   const setupId = Number(db.prepare("insert into billing_setups (application_id, billing_customer_id, plan, terms, created_at) values (?, ?, ?, ?, ?)")
     .run(app.id, customer.id, plan, terms, now).lastInsertRowid);
@@ -129,6 +138,12 @@ export function recordSetup(db: DB, intent: Intent, savedAt = Date.now(), now = 
     { id: number; billing_customer_id: number; saved_at: number | null; stripe_customer_id: string | null } | undefined;
   if (!row || !row.stripe_customer_id || row.stripe_customer_id !== intent.customer) return false;
   if (row.saved_at !== null) return true;
+  // A Checkout left open from before her membership started, finished while it runs: the card counts as one saved when
+  // that subscription was claimed, so it never starts another once this one has ended (`usableSetup`).
+  const live = db.prepare(`select min(sub.created_at) as at from subscriptions sub where sub.status in ${RUNNING_SQL} and sub.user_id = (
+    select coalesce(c.user_id, a.user_id) from billing_setups s join billing_customers c on c.id = s.billing_customer_id
+    left join applications a on a.id = s.application_id where s.id = ?)`).get(setupId) as { at: number | null };
+  if (live.at !== null) savedAt = Math.min(savedAt, live.at);
   const newer = db.prepare(`select 1 from billing_setups where billing_customer_id = ? and id <> ? and saved_at is not null
     and (saved_at > ? or (saved_at = ? and id > ?))`).get(row.billing_customer_id, row.id, savedAt, savedAt, row.id);
   db.prepare("update billing_setups set payment_method_id = ?, saved_at = ?, superseded_at = ? where id = ?").run(card, savedAt, newer ? now : null, row.id);
@@ -167,11 +182,15 @@ export function releaseSetups(db: DB, applicationId: string, now = Date.now()): 
   } else for (const { id } of held) restore("s.billing_customer_id = ?", id);
 }
 
-/** What the return page may say about a Checkout session: saved once the webhook has recorded it. */
-export function setupStatus(db: DB, sessionId: unknown): "saved" | "pending" | "unknown" {
+/**
+ * What the return page may say about a Checkout session: saved once the webhook has recorded it, `member` when the
+ * application it was saved on is an approved member's, whose membership starts from that card now.
+ */
+export function setupStatus(db: DB, sessionId: unknown): "saved" | "member" | "pending" | "unknown" {
   if (typeof sessionId !== "string" || !/^cs_\w{1,250}$/.test(sessionId)) return "unknown";
-  const row = db.prepare("select saved_at from billing_setups where checkout_session_id = ?").get(sessionId) as { saved_at: number | null } | undefined;
-  return !row ? "unknown" : row.saved_at === null ? "pending" : "saved";
+  const row = db.prepare(`select s.saved_at, p.status from billing_setups s left join applications a on a.id = s.application_id
+    left join profiles p on p.id = a.user_id where s.checkout_session_id = ?`).get(sessionId) as { saved_at: number | null; status: string | null } | undefined;
+  return !row ? "unknown" : row.saved_at === null ? "pending" : row.status === "approved" ? "member" : "saved";
 }
 
 /** The applications with a card saved and not superseded: the admin's list says "card saved" beside them. */

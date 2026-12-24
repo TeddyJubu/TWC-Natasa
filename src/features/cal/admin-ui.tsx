@@ -8,6 +8,7 @@ import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { linkClass, ring } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { useNarrow } from "@/app/layout/narrow";
+import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { copySlug, placeFields } from "./event-copy";
 import { matchCategory, nextWeekly, rsvpCsv, rsvpTotals, STATUS_LABEL, useAdminBusiness } from "./admin-state";
@@ -92,9 +93,9 @@ const eventChip = (e: AdminCalEvent): [ChipTone, string] =>
   e.status === "CANCELLED" ? ["no", "Cancelled"] : Date.parse(e.endTime) <= Date.now() ? ["muted", "Ended"]
     : !e.rsvp && e.capacity !== null && (e.spotsLeft ?? 1) <= 0 ? ["pending", "Full"] : ["ok", "Scheduled"];
 
-/** A scheduled, upcoming event with people waiting and a seat free: someone should be moved up. */
+/** A scheduled, upcoming event with people waiting and a seat free (or no limit on them any more): someone should be moved up. */
 const spotForWaitlist = (e: AdminCalEvent) =>
-  !e.rsvp && (e.waiting ?? 0) > 0 && e.status === "SCHEDULED" && Date.parse(e.endTime) > Date.now() && e.capacity !== null && (e.spotsLeft ?? 0) > 0;
+  !e.rsvp && (e.waiting ?? 0) > 0 && e.status === "SCHEDULED" && Date.parse(e.endTime) > Date.now() && (e.capacity === null || (e.spotsLeft ?? 0) > 0);
 
 /**
  * A table from 78rem (a date takes two lines); below it each event is a stacked row of a list, its controls at the row's
@@ -396,7 +397,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         </Field>
       </div>
       {text("coverImageUrl", "Cover image address", "An https:// image link, or upload one below.")}
-      <CoverUpload onUploaded={(url) => set("coverImageUrl", url)} />
+      <CoverUpload stored={event?.coverImageUrl} onUploaded={(url) => set("coverImageUrl", url)} />
       <Field announce={false} label="Who can see it" hint={VISIBILITY_HINT[d.visibility]} error={errors.visibility}>
         <Select value={d.visibility} onValueChange={(v) => set("visibility", v as EventVisibility)}>
             {EVENT_VISIBILITIES.map((v) => <option key={v} value={v}>{VISIBILITY_LABEL[v]}</option>)}
@@ -457,9 +458,9 @@ const COVER_TYPES = ["image/jpeg", "image/png", "image/webp"];
  * Uploads a cover to the site (shrunk in the browser first, checked and stripped on the server) and puts its address
  * in the field above; Save keeps it. No preview: the page shows the cover once the event is saved.
  */
-function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
+function CoverUpload({ onUploaded, stored }: { onUploaded: (url: string) => void; /** The saved event's cover: once it is the one uploaded, nothing is left to save. */ stored?: string | null }) {
   const id = React.useId();
-  const [state, setState] = React.useState<{ busy?: boolean; name?: string; error?: string }>({});
+  const [state, setState] = React.useState<{ busy?: boolean; name?: string; url?: string; error?: string }>({});
   const pick = async (picked: File | undefined) => {
     if (!picked) return;
     if (!COVER_TYPES.includes(picked.type)) return setState({ error: "Please choose a JPG, PNG or WebP image." });
@@ -472,7 +473,7 @@ function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
       form.set("file", file);
       const { url } = await postApi<{ url: string }>("/api/images", form);
       onUploaded(url);
-      setState({ name: picked.name });
+      setState({ name: picked.name, url });
     } catch (error) {
       setState({ error: messageOf(error) });
     }
@@ -485,7 +486,7 @@ function CoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
         {state.name && <span className="min-w-0 text-sm font-medium break-all">{state.name}</span>}
       </div>
       <p id={`${id}-hint`} role="status" className="twc-hint">
-        {state.busy ? "Uploading…" : state.name ? "Uploaded. Save to use it." : "JPG, PNG or WebP. It’s stored on this site."}
+        {state.busy ? "Uploading…" : state.name && !(state.url && stored?.endsWith(state.url)) ? "Uploaded. Save to use it." : "JPG, PNG or WebP. It’s stored on this site."}
       </p>
       {state.error && <FormAlert>{state.error}</FormAlert>}
     </div>
@@ -514,6 +515,18 @@ export function PublishBar({ event, business }: { event: AdminCalEvent; business
   );
 }
 
+/** A cancelled event says so above its page, and whether anyone is still to be told (`cancelUnfinished`). */
+export function CancelledBar({ event }: { event: AdminCalEvent }) {
+  if (event.status !== "CANCELLED") return null;
+  return (
+    <Notice tone="pending">
+      <p className="text-sm"><strong>Cancelled.</strong> {event.cancelUnfinished
+        ? "The site has no record of telling the people on it, or of refunding tickets paid online. Finish cancelling does both."
+        : "Nobody can RSVP, and changes here email nobody."}</p>
+    </Notice>
+  );
+}
+
 export function CancelEventDialog({ event, business }: { event: AdminCalEvent; business?: string }) {
   const queryClient = useQueryClient();
   const { toast, toastNode } = useToast();
@@ -527,20 +540,21 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
       toast(notified ? `Cancelled. Emailed ${notified} ${notified === 1 ? "person" : "people"}.` : "Cancelled.", { done: true });
     },
   });
-  // Cancelled, the button goes; the dialog closes and the note stays.
-  const gone = event.status === "CANCELLED";
+  // Cancelled, the button goes; the dialog closes and the note stays. One whose people the site never told keeps a way to finish it.
+  const gone = event.status === "CANCELLED" && !event.cancelUnfinished;
+  const finish = !!event.cancelUnfinished;
   const ended = Date.parse(event.endTime) <= Date.now();
   // Nobody going, maybe or waiting, and no ticket paid online: nobody to email, so no note and no promise of one (ADM-8).
   const nobody = event.goingCount + event.maybeCount + (event.waiting ?? 0) === 0 && !event.access?.online;
   const emails = !ended && !nobody;
   return (
     <>
-      {!gone && <Button variant="danger" size="compact" className="max-sm:bg-transparent max-sm:text-danger" onClick={() => setOpen(true)}>Cancel event</Button>}
+      {!gone && <Button variant="danger" size="compact" className="max-sm:bg-transparent max-sm:text-danger" onClick={() => setOpen(true)}>{finish ? "Finish cancelling" : "Cancel event"}</Button>}
       <ConfirmDialog
-        form open={open} title={`Cancel ${event.title}?`} confirmLabel={emails ? "Cancel and email" : "Cancel event"} cancelLabel="Keep it" danger busy={cancel.isPending}
+        form open={open} title={finish ? `Finish cancelling ${event.title}?` : `Cancel ${event.title}?`} confirmLabel={emails ? (finish ? "Email everyone" : "Cancel and email") : finish ? "Finish cancelling" : "Cancel event"} cancelLabel={finish ? "Not now" : "Keep it"} danger busy={cancel.isPending}
         onClose={() => setOpen(false)} onConfirm={() => cancel.mutate()} error={cancel.isError && messageOf(cancel.error)}
       >
-        <p>It stays on the calendar marked cancelled, and no one can RSVP. {event.goingCount} {event.goingCount === 1 ? "person is" : "people are"} going.</p>
+        <p>{finish ? "The calendar already has it cancelled." : "It stays on the calendar marked cancelled, and no one can RSVP."} {event.goingCount} {event.goingCount === 1 ? "person is" : "people are"} going. A friend a member has invited who hasn’t accepted yet is told by email, and so is the member.</p>
         {event.rsvp && <p>Guests on {RSVP_PLACE_NAME[event.rsvp.place]} must be told there.</p>}
         {event.access?.online && <p>Every ticket paid online is refunded in full, and its email says so.</p>}
         {emails && (
@@ -610,7 +624,7 @@ export function RsvpTable({ event, business }: { event: AdminCalEvent; business?
   return (
     <Card
       title="RSVPs" subtitle={`${totals.going} going${totals.guests ? ` + ${totals.guests} ${totals.guests === 1 ? "guest" : "guests"} = ${totals.seats} seats` : ""} · ${totals.maybe}\u00a0maybe · ${totals.notGoing}\u00a0can’t\u00a0go`}
-      action={event.rsvp ? undefined : <AddRsvpDialog event={event} business={business} />}
+      action={event.rsvp || event.status === "CANCELLED" ? undefined : <AddRsvpDialog event={event} business={business} />}
     >
       {event.rsvp && <p className="px-4 pt-3 text-sm">People RSVP on {RSVP_PLACE_NAME[event.rsvp.place]}. This list is who answered here before.</p>}
       {/* Stacked, nothing to filter or download is no row of controls. */}
@@ -673,7 +687,7 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
     <Card title="Waitlist" subtitle={rows.length ? `${rows.length} waiting, first come first` : "Nobody is waiting"}>
       {rows.length > 0 && spotForWaitlist({ ...event, waiting: rows.length }) && (
         <Notice tone="pending" className="mx-4 mt-3 text-sm max-sm:mx-0">
-          {event.spotsLeft === 1 ? "A spot is open." : `${event.spotsLeft} spots are open.`} Add the first in line as going, then let her know.
+          {event.capacity === null ? "This event has no limit on spots now." : event.spotsLeft === 1 ? "A spot is open." : `${event.spotsLeft} spots are open.`} Add the first in line as going, then let her know.
         </Notice>
       )}
       {add.isError && <FormAlert className="mx-4 mt-3">{messageOf(add.error)}</FormAlert>}
@@ -690,7 +704,7 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
                   {r.member && <Chip tone="ok">Member</Chip>}
                   <span className="text-sm text-app-muted max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-3">{new Date(r.createdAt).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</span>
                 </span>
-                {!event.rsvp && (
+                {!event.rsvp && event.status !== "CANCELLED" && (
                   <Button
                     variant="outline" size="compact" busy={add.isPending && add.variables?.email === r.email} busyLabel="Adding…"
                     disabled={add.isPending && add.variables?.email !== r.email} onClick={() => add.mutate({ name: r.name, email: r.email })}
@@ -759,12 +773,18 @@ export function AdminBookingsTable({ business }: { business?: string }) {
   );
 }
 
-export function EventTypeEditor({ type, business, onDone }: { type?: EditableEventType; business?: string; onDone: () => void }) {
+export function EventTypeEditor({ type, business, onDone, onClose = onDone, onDirty }: {
+  type?: EditableEventType; business?: string; onDone: () => void; onClose?: () => void; onDirty?: (dirty: boolean) => void;
+}) {
   const queryClient = useQueryClient();
-  const [v, setV] = React.useState({
+  const [stored] = React.useState({
     title: type?.title ?? "", slug: type?.slug ?? "", description: type?.description ?? "", lengthInMinutes: String(type?.lengthInMinutes ?? 30),
     seatsPerSlot: type?.seatsPerSlot ? String(type.seatsPerSlot) : "", showAttendeeInfo: type?.showAttendeeInfo ?? false, showAvailabilityCount: type?.showAvailabilityCount ?? true,
   });
+  const [v, setV] = React.useState(stored);
+  const dirty = JSON.stringify(v) !== JSON.stringify(stored);
+  useUnsavedGuard(dirty, "this appointment type");
+  React.useEffect(() => { onDirty?.(dirty); return () => onDirty?.(false); }, [dirty, onDirty]);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const invalid = useFirstInvalid();
   // It opens under the list of types, out of sight on a phone and under a long list: bring it, and the focus, into view.
@@ -798,7 +818,7 @@ export function EventTypeEditor({ type, business, onDone }: { type?: EditableEve
       {save.isError && <FormAlert>{messageOf(save.error)}</FormAlert>}
       <div className="flex gap-2">
         <Button type="submit" size="compact" busy={save.isPending} busyLabel="Saving…">Save</Button>
-        <Button variant="outline" size="compact" onClick={onDone}>Close</Button>
+        <Button variant="outline" size="compact" onClick={onClose}>Close</Button>
       </div>
     </form>
   );
@@ -810,8 +830,17 @@ const unbookable = (t: EditableEventType) => t.fields.some((f) => f.type === "nu
 function EventTypesCard({ business }: { business?: string }) {
   const types = useQuery({ ...adminCalEventTypesQuery(business), retry: false });
   const [editing, setEditing] = React.useState<EditableEventType | "new" | null>(null);
+  const [dirty, setDirty] = React.useState(false);
+  // Another type, or Close, drops what she typed in this one: asked first.
+  const open = async (next: EditableEventType | "new" | null) => {
+    const same = next !== null && editing !== null && (next === "new" ? editing === "new" : editing !== "new" && next.id === editing.id);
+    if (same || (dirty && !(await askConfirm("Drop your changes to this appointment type? They haven’t been saved.", "Drop them", true, "Keep editing")))) return;
+    // With it, not after it: the closing editor says so only once it is gone, and New type pressed before that would ask again.
+    setDirty(false);
+    setEditing(next);
+  };
   return (
-    <Card title="Appointment types" subtitle={"What people can book at\u00a0/book"} action={<Button size="compact" onClick={() => setEditing("new")}>New type</Button>}>
+    <Card title="Appointment types" subtitle={"What people can book at\u00a0/book"} action={<Button size="compact" onClick={() => void open("new")}>New type</Button>}>
       <QueryGate query={types} what="appointment types" problem={messageOf(types.error)}>{(list) => !list.length ? <div className="p-4"><EmptySlot icon="calendar">No appointment types yet.</EmptySlot></div>
         : (
           <ul>
@@ -820,14 +849,14 @@ function EventTypesCard({ business }: { business?: string }) {
                 <span className="min-w-0"><span className="font-display text-lg">{t.title}</span> <span className="text-sm wrap-anywhere text-app-muted max-lg:block">/book/{t.slug} · {t.lengthInMinutes} min{t.seatsPerSlot ? ` · ${t.seatsPerSlot} seats` : ""}</span></span>
                 <span className="flex items-center gap-2 max-lg:flex-col max-lg:items-start max-lg:gap-3">
                   {(unbookable(t) || t.hidden) && <span className="flex flex-wrap gap-2">{unbookable(t) && <Chip tone="no">Required number field can’t be booked</Chip>}{t.hidden && <Chip>Hidden</Chip>}</span>}
-                  <Button variant="outline" size="compact" aria-label={`Edit ${t.title}`} onClick={() => setEditing(t)}>Edit</Button>
+                  <Button variant="outline" size="compact" aria-label={`Edit ${t.title}`} onClick={() => void open(t)}>Edit</Button>
                 </span>
               </li>
             ))}
           </ul>
         )}
       </QueryGate>
-      {editing && <EventTypeEditor key={editing === "new" ? "new" : editing.id} type={editing === "new" ? undefined : editing} business={business} onDone={() => setEditing(null)} />}
+      {editing && <EventTypeEditor key={editing === "new" ? "new" : editing.id} type={editing === "new" ? undefined : editing} business={business} onDone={() => setEditing(null)} onClose={() => void open(null)} onDirty={setDirty} />}
     </Card>
   );
 }

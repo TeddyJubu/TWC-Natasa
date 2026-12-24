@@ -43,7 +43,6 @@ const confirm = async (page: Page, action: string) => {
   await expect(dialog).toBeHidden();
 };
 const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "America/New_York" });
-const JAN_2027 = Date.UTC(2027, 0, 1, 5);
 const JAN_2028 = Date.UTC(2028, 0, 1, 5);
 
 /** Her Stripe subscription, once the approval's start has made it. */
@@ -121,13 +120,11 @@ test("1. an applicant picks Member, saves her card at application, is approved, 
   await applyAndSaveCard(page, who, "member", "$85 a year");
   await approve(who);
   const sub = await subscriptionOf(who);
-  await billing(page, "Standing", `Your membership is active. Your first payment is on ${day(JAN_2027)}.`);
+  await billing(page, "Standing", "Your membership is active.");
   await billing(page, "Price", "$85 a year");
-  await billing(page, "Next charge", day(JAN_2027));
   await expect(page.locator(".air-mrow").filter({ hasText: "Tier" }).locator("dd")).toHaveText("Member");
 
-  stripe().bill(sub);
-  await billing(page, "Standing", "Your membership is active.");
+  // Paid on approval, with no free time before it (owner's decision, 2026-12-23).
   const paid = [...stripe().objects.values()].filter((o) => o.object === "invoice" && o.subscription === sub && o.status === "paid" && o.amount_paid === 8500);
   expect(paid).toHaveLength(1);
   await billing(page, "Next charge", day(Number(stripe().objects.get(sub)!.current_period_end) * 1000));
@@ -157,11 +154,9 @@ test("2. the founding free year at the Business list price, and no first-year co
   await approve(c);
   const cSub = await subscriptionOf(c);
   await billing(cPage, "Price", "$85 a year");
-  await billing(cPage, "Next charge", day(JAN_2027));
   expect(stripe().objects.get(cSub)!.discount ?? null).toBeNull();
-  stripe().bill(cSub);
   await billing(cPage, "Standing", "Your membership is active.");
-  expect([...stripe().objects.values()].filter((o) => o.object === "invoice" && o.subscription === cSub && o.status === "paid").map((o) => o.amount_paid)).toEqual([0, 8500]);
+  expect([...stripe().objects.values()].filter((o) => o.object === "invoice" && o.subscription === cSub && o.status === "paid").map((o) => o.amount_paid)).toEqual([8500]);
   yearly = { who: c, page: cPage, sub: cSub };
 });
 
@@ -205,7 +200,6 @@ test("3. upgrade to Business: a card that pays; a card that fails, then pays on 
   await applyAndSaveCard(page, d, "member");
   await approve(d);
   const sub = await subscriptionOf(d);
-  stripe().bill(sub);
   await billing(page, "Standing", "Your membership is active.");
   card(sub).declined = true;
   await upgrade(page);
@@ -225,6 +219,7 @@ test("5. a failed renewal: the overdue state and its email, then the retry that 
   stripe().bill(sub);
   await billing(page, "Standing", "Your last payment didn’t go through. Stripe will try again; update your card to keep your membership.");
   await expect(page.locator(".air-mrow").filter({ hasText: "Tier" }).locator("dd")).toHaveText("Business");
+  await expect(page.getByText(/^If you cancel, your membership ends on .+, the end of this billing period; your last payment is still due\.$/)).toBeVisible();
   await expect.poll(() => world.sql("select subject from outbox where topic like 'payment:%' and recipient = ?", who.email), { timeout: 30_000 })
     .toEqual([{ subject: "Your membership payment didn’t go through" }]);
   card(sub).declined = false;
@@ -260,6 +255,12 @@ test("6. the admin's payment actions: a refund, a Code of Conduct cancel, a Busi
   await trial.getByRole("button", { name: "Give a free month of Business" }).click();
   await confirm(admin, "Give the month");
   await expect(trial.getByText(/^Business trial month until /)).toBeVisible();
+  // Someone with a billing page reads there that the month is free, and its last day.
+  const month = await details(yearly.who);
+  await month.getByRole("button", { name: "Give a free month of Business" }).click();
+  await confirm(admin, "Give the month");
+  await expect(month.getByText(/^Business trial month until /)).toBeVisible();
+  await billing(yearly.page, "Tier", /^Business, free until [A-Z][a-z]+ \d{1,2}, \d{4}$/);
 
   await go(admin, "/admin/activity");
   const list = admin.getByRole("region", { name: "Admin activity" });
@@ -301,6 +302,10 @@ test("7. a member and a visitor buy tickets, come back seated, and both are refu
   await buyer.getByRole("button", { name: "Pay" }).click();
   await buyer.waitForURL((u) => u.pathname === "/events/ticketed-supper" && u.searchParams.has("ticket"));
   await expect(buyer.getByRole("status").filter({ hasText: "You’re going. Your ticket is in your email." })).toBeVisible({ timeout: 60_000 });
+  // Back on the event later: her ticket, never the sale again.
+  await go(buyer, "/events/ticketed-supper");
+  await expect(buyer.getByText("Your ticket is paid for.")).toBeVisible();
+  await expect(buyer.getByRole("button", { name: "Get tickets" })).toHaveCount(0);
 
   const context = await world.newContext(browser);
   const visitor = await context.newPage();
@@ -344,13 +349,23 @@ test("8. a founder whose cohort is cleared before approval pays nothing until sh
   await expect(admin.getByRole("region", { name: "Applications" }).getByRole("article", { name: f.name }).first())
     .toContainText("Card saved, waiting for her to confirm her new price");
 
+  await go(page, "/account/billing");
+  await expect(page.getByText("Your price has changed since you saved your card. Nothing is charged until you confirm it.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Confirm your new price" })).toBeVisible();
+
   const link = new URL(/https?:\/\/\S+\/join\/pay\?t=\S+/.exec(mail!.body)![0]);
   await go(page, link.pathname + link.search);
   await expect(page.getByText(sentence)).toBeVisible();
+  await expect(page.getByText("If you’re already a member, your plan starts when you save your card.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Do this later: back to your billing page" })).toBeVisible();
   await page.getByRole("button", { name: "Save my card on Stripe" }).click();
   await page.waitForURL((u) => u.pathname.startsWith("/checkout/"));
   await page.getByRole("button", { name: "Save card" }).click();
   await page.waitForURL((u) => u.pathname === "/join/thanks");
+  // She is a member already: nothing here waits on an approval.
+  await expect(page.getByRole("heading", { level: 1, name: "Your card is saved." })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText("Your billing page shows your plan and when you’re first charged.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "See your billing" })).toBeVisible();
   const sub = await subscriptionOf(f);
   expect((stripe().objects.get(sub)!.items as { data: { price: { lookup_key: string } }[] }).data[0]!.price.lookup_key).toBe("business_yearly");
   await billing(page, "Price", "$145 a year");

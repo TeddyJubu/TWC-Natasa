@@ -64,7 +64,9 @@ type Row = {
 
 /**
  * Stores what Notion should show for this event, inside the save's own transaction, and wakes the worker once it commits.
- * A draft or a cancelled event that was never shown stores nothing (there is nothing to show or to rename); a change
+ * A draft or a cancelled event that was never shown has nothing to show or to rename: with no row it stores nothing, and
+ * one whose page was never made (its send waits, or failed) stops waiting; a page being made just then is renamed by
+ * the next pass, as `settle` finds newer words stored. A change
  * that leaves Notion's page as it already is stores nothing to send; any other save of an event whose last send failed
  * tries again. Off, unreadable or failing, it is a quiet false: it never throws into the save that called it.
  */
@@ -80,8 +82,9 @@ export function recordEventMirror(db: DB, event: MirroredEvent, env: Env = proce
     if (!row) {
       db.prepare(`insert into notion_event_mirror (event_uid, want_name, want_start, want_end, want_zone, want_hash) values (?, ?, ?, ?, ?, ?)`)
         .run(event.uid, want.name, want.start, want.end, want.zone, hash);
-    } else if (row.page_id && row.synced_hash === hash) {
-      // Notion already shows exactly this (a change that came back to it, or one that touched nothing it shows).
+    } else if (row.page_id ? row.synced_hash === hash : event.state !== "live") {
+      // Notion already shows exactly this (a change that came back to it, or one that touched nothing it shows), or it
+      // shows nothing and should go on showing nothing.
       db.prepare("update notion_event_mirror set want_name = ?, want_start = ?, want_end = ?, want_zone = ?, want_hash = ?, status = 'synced', attempts = 0, last_error = null, updated_at = ? where event_uid = ?")
         .run(want.name, want.start, want.end, want.zone, hash, at, event.uid);
       return false;

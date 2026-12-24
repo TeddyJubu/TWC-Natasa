@@ -12,7 +12,8 @@ import { sampleApplication } from "@/features/applications/fixtures";
 import { claimForAccount } from "@/features/members/claim";
 import { removeApplication } from "@/features/admin/remove-application.server";
 import { PAY_LINK_DAYS, payToken, readPayToken } from "./pay-link.server";
-import { setupStatus, startSetup } from "./setup.server";
+import { recordSetup, setupStatus, startSetup } from "./setup.server";
+import { startIfOwed, usableSetup } from "./start.server";
 import { claimBilling } from "./claim-billing";
 import { stripeWebhook } from "./webhook.server";
 import { setupStatusRequest } from "./setup-routes.server";
@@ -144,6 +145,23 @@ describe("step 5: Stripe's Checkout in setup mode", () => {
   });
 });
 
+describe("two presses at once", () => {
+  it("open both pages on the one customer kept for her, even when they fall in different minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOW + 59_000 });
+    try {
+      const t = payToken(apply(), "member", NOW);
+      const first = startSetup(db, { t, period: "year" }, env, NOW);
+      vi.setSystemTime(NOW + 61_000);
+      await Promise.all([first, startSetup(db, { t, period: "year" }, env, NOW + 1)]);
+      const { id } = one<{ id: string }>("select stripe_customer_id as id from billing_customers");
+      const pages = [...fake.objects.values()].filter((o) => o.object === "checkout.session");
+      expect(pages.map((s) => s.customer)).toEqual([id, id]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("the card, recorded only from Stripe's signed event", () => {
   it("is saved once the event arrives, and the return page says so then, not before", async () => {
     const application = apply();
@@ -156,6 +174,19 @@ describe("the card, recorded only from Stripe's signed event", () => {
     expect(setupStatus(db, session)).toBe("saved");
     expect(one<{ payment_method_id: string }>("select payment_method_id from billing_setups").payment_method_id).toMatch(/^pm_/);
     for (const other of ["cs_unknown", "nope", null]) expect(setupStatus(db, other)).toBe("unknown");
+  });
+
+  it("tells an approved member her card is saved as a member's, never to wait for an approval", async () => {
+    run(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'N', 'rosa@x.test', 1, ?, ?)`, ROSA, AT, AT);
+    const application = apply();
+    run("update applications set user_id = ? where id = ?", ROSA, application);
+    const { url } = await startSetup(db, { t: payToken(application, "member", NOW), period: "year" }, env, NOW);
+    const session = url.split("/").pop()!;
+    run("update profiles set status = 'approved' where id = ?", ROSA);
+    expect(setupStatus(db, session)).toBe("pending");
+    fake.complete(session);
+    await deliver();
+    expect(setupStatus(db, session)).toBe("member");
   });
 
   it("supersedes her older card when she saves another, so it is never charged", async () => {
@@ -284,6 +315,24 @@ describe("her account's claim", () => {
     expect(one("select application_id from billing_customers where user_id = ?", ROSA)).toEqual({ application_id: kept });
     expect(db.prepare("select application_id, superseded_at is not null as superseded from billing_setups").all().map((r) => ({ ...r })))
       .toEqual([{ application_id: kept, superseded: 0 }]);
+  });
+
+  it("takes no new card while a subscription runs, and one finished on an open Checkout never starts another once it ends", async () => {
+    verify(ROSA, "rosa@x.test");
+    const app = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    const old = (await startSetup(db, { t: payToken(app, "member", NOW), period: "year" }, env, NOW)).url.split("/").pop()!;
+    await saveCard(app);
+    run("update profiles set status = 'approved' where id = ?", ROSA);
+    run("insert into subscriptions (user_id, stripe_subscription_id, stripe_customer_id, plan, status, created_at, updated_at) select ?, 'sub_1', stripe_customer_id, 'member_yearly', 'active', ?, ? from billing_customers", ROSA, NOW + 60_000, NOW);
+    await expect(startSetup(db, { t: payToken(app, "member", NOW), period: "year" }, env, NOW)).rejects.toMatchObject({ status: 409, code: "ALREADY_SET_UP" });
+    const row = one<{ id: number; created_at: number; customer: string }>("select s.id, s.created_at, c.stripe_customer_id as customer from billing_setups s join billing_customers c on c.id = s.billing_customer_id where checkout_session_id = ?", old);
+    expect(recordSetup(db, { customer: row.customer, payment_method: "pm_later", metadata: { setup: String(row.id), at: String(row.created_at) } }, NOW + 9e6, NOW + 9e6, env)).toBe(true);
+    expect(setupStatus(db, old)).toBe("member");
+    run("update subscriptions set status = 'canceled'");
+    expect(usableSetup(db, ROSA)).toBeUndefined();
+    expect(startIfOwed(db, ROSA, "sign-in", env, NOW + 1e7)).toBe(false);
+    // She saves one now that it has ended: that one starts it.
+    expect((await startSetup(db, { t: payToken(app, "member", NOW), period: "year" }, env, NOW + 1e7)).url).toContain("/");
   });
 
   it("claims for neither of two accounts whose addresses differ only by case", async () => {

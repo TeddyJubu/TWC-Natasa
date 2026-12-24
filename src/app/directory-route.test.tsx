@@ -8,9 +8,12 @@ vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns
 vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/roster/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/follows/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+vi.mock("maplibre-gl", () => import("@/test/fake-maplibre"));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { fake } from "@/test/fake-fns";
+import { maps, webgl } from "@/test/fake-maplibre";
+import { geo, lngLat } from "@/features/directory/geo";
 import { MemberDirectory } from "@/features/directory/MemberDirectory";
 import { Route } from "@/routes/directory";
 
@@ -45,9 +48,15 @@ const seed: [unknown[], unknown][] = [
 ];
 const sheet = () => screen.getByRole("list", { name: "Members" });
 const seeMore = () => screen.queryByRole("button", { name: "See more members" });
+const viewAll = () => screen.queryByRole("button", { name: "View all members" });
 const withCards = (...cards: unknown[]): [unknown[], unknown][] => [...seed.slice(0, 2), [["lexicon", "directory"], cards], [["follows"], []]];
-const map = () => screen.getByRole("img", { name: /Planning-style map/ });
-const star = (name: string) => [...map().querySelectorAll<SVGGElement>(".mk")].find((g) => g.querySelector("title")?.textContent?.startsWith(name))!;
+const map = () => screen.getByRole("img", { name: /^Map of New York/ });
+/** Her mark on the map (by her catalogue number), once the map has loaded and drawn it. */
+const star = (i: number) => map().querySelector<HTMLElement>(`[data-pin="catalogue-${i}"]`)!;
+const drawn = () => vi.waitFor(() => { if (!map().querySelector(".mk")) throw new Error("the map has drawn no one yet"); });
+const paintOf = (layer: string) => maps.at(-1)!.layers[layer]!.paint;
+/** A press on a constellation's land. */
+const pressLand = (con: string) => act(() => maps.at(-1)!.fire("clickgeojson-fill-constellations", { features: [{ id: con, properties: { con } }] }));
 const SEARCH = "Search the directory by name, business, or specialty";
 const hoodSelect = () => screen.getByRole("combobox", { name: "Neighborhood" });
 const conSelect = () => screen.getByRole("combobox", { name: "Constellation" });
@@ -61,21 +70,28 @@ describe("/directory", () => {
     expect(meta(null)[0]).toEqual({ title: "Directory — The Women’s Collective" });
   });
 
-  it("shows twelve members under one h1 beside the map, then the rest at See more members, with the focus on the first it brought", () => {
+  it("shows six members at random under one h1 beside the map, then everyone at View all members, with the focus on the first it brought", async () => {
     renderWithQueries(<Page />, seed);
     expect(screen.getAllByRole("heading", { level: 1 }).map((h) => h.textContent)).toEqual(["Women-owned, nearby"]);
-    expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
-    const before = within(sheet()).getAllByRole("article")[0];
-    fireEvent.click(seeMore()!);
+    const names = () => within(sheet()).getAllByRole("heading").map((h) => h.textContent);
+    const before = within(sheet()).getAllByRole("article"), six = names();
+    expect(new Set(six).size).toBe(6);
+    fireEvent.click(viewAll()!);
     const cards = within(sheet()).getAllByRole("article");
     expect(cards).toHaveLength(13);
-    expect(cards[0]).toBe(before); // the twelve stay where they are
-    expect(document.activeElement).toBe(within(cards[12]!).getByRole("button", { name: /^View profile/ }));
+    expect(cards.slice(0, 6)).toEqual(before); // the six stay where they are
+    expect(names().slice(0, 13).sort()).toEqual(MEMBERS.map((m) => m.name).sort()); // each once
+    expect(document.activeElement).toBe(within(cards[6]!).getByRole("button", { name: /^View profile/ }));
     expect(screen.getByText("Showing 13 of 13 members").getAttribute("role")).toBe("status");
     expect(seeMore()).toBeNull();
     // Every member the map can place is a star at her neighborhood (Woodside and Astoria are both drawn).
-    expect(star("Lucía Ferreira")?.querySelector("title")?.textContent).toBe("Lucía Ferreira · Owner, Shop 3 (Woodside)");
-    expect([...map().querySelectorAll(".mk title")].filter((t) => t.textContent?.endsWith("(Astoria)"))).toHaveLength(12);
+    await drawn();
+    expect(map().querySelectorAll(".mk")).toHaveLength(13);
+    expect(map().querySelector(".dmap-tip")).toBeNull();
+    fireEvent.mouseEnter(star(3).closest(".mk")!.parentElement!);
+    expect([...map().querySelectorAll(".dmap-tip > *")].map((e) => e.textContent)).toEqual(["Lucía Ferreira", "Owner, Shop 3", "Woodside"]);
+    fireEvent.mouseLeave(star(3).closest(".mk")!.parentElement!);
+    expect(map().querySelector(".dmap-tip")).toBeNull();
   });
 
   const FULL = member(3, "Lucía Ferreira", "Woodside", {
@@ -87,12 +103,12 @@ describe("/directory", () => {
   it("a card says who she is, and only what she has filled in", () => {
     renderWithQueries(<Page />, withCards(FULL, member(4, "Bo Bare", "", { constellation: undefined, role: "", business: "" })));
     const card = within(sheet()).getByRole("article", { name: "Lucía Ferreira" });
-    expect(card.textContent).toBe("LFBusinessLucía FerreiraFounding memberOwnerShop 3Woodside · Western QueensFlowers for small weddings.View profile of Lucía Ferreira →");
+    expect(card.textContent).toBe("LFBusinessLucía FerreiraOwnerShop 3Woodside · Western QueensFlowers for small weddings.View profile of Lucía Ferreira →");
     expect(card.querySelector("img")).toBeNull(); // no photo: her initials, never a stand-in
     expect(within(sheet()).getByRole("article", { name: "Bo Bare" }).textContent).toBe("BBBo BareView profile of Bo Bare →");
   });
 
-  it("View profile and a map star open her profile in the page's one dialog, with what the Lexicon card's back held", () => {
+  it("View profile and a map star open her profile in the page's one dialog, with what the Lexicon card's back held", async () => {
     renderWithQueries(<Page />, withCards(FULL));
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^View profile of Lucía Ferreira/ }));
@@ -109,7 +125,8 @@ describe("/directory", () => {
     expect(within(dialog).getByRole("link", { name: /Instagram/ })).toBeTruthy();
     expect(within(dialog).queryByRole("link", { name: /LinkedIn/ })).toBeNull(); // only an http(s) address is a link
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
-    fireEvent.click(star("Lucía Ferreira"));
+    await drawn();
+    fireEvent.click(star(3));
     expect(screen.getByRole("dialog", { name: "Lucía Ferreira" })).toBeTruthy();
   });
 
@@ -130,19 +147,13 @@ describe("/directory", () => {
     expect(on("Cy M")).toEqual([]);
   });
 
-  it("the founding sign stands before the name of every founding member and no one else's, said once and never in the heading or on the photo", () => {
-    renderWithQueries(<Page />, withCards(member(1, "Ada Founder", "Astoria", { founding: true }), member(2, "Bea Newer", "Astoria", { founding: false }), member(4, "Cy", "Astoria", { founding: true })));
-    const card = (name: string) => screen.getByRole("article", { name });
-    for (const [name, has] of [["Ada Founder", true], ["Bea Newer", false], ["Cy", true]] as const) {
-      const c = card(name), h = within(c).getByRole("heading", { name });
-      expect(h.querySelectorAll(".ui-fsign"), name).toHaveLength(has ? 1 : 0);
-      expect(h.firstElementChild?.matches(".ui-fname") ?? false).toBe(has); // before the name
-      expect(h.textContent).toBe(name); // her heading is her name alone
-      expect(c.querySelectorAll(".ui-fsign[aria-hidden='true']")).toHaveLength(has ? 1 : 0);
-      expect([...c.querySelectorAll(".sr-only")].filter((e) => e.textContent === "Founding member")).toHaveLength(has ? 1 : 0);
-      expect(c.querySelector(".dcard-ph .ui-fsign, .dcard-badges .ui-fsign")).toBeNull(); // not on the photo
+  it("a founding member's name stands plain, on her card and in her dialog (owner's request, 2026-12-24)", () => {
+    renderWithQueries(<Page />, withCards(member(1, "Ada Founder", "Astoria", { founding: true })));
+    fireEvent.click(screen.getByRole("button", { name: /^View profile of Ada Founder/ }));
+    for (const el of [within(sheet()).getByRole("article", { name: "Ada Founder", hidden: true }), screen.getByRole("dialog", { name: "Ada Founder" })]) {
+      expect(el.querySelector("h2")!.innerHTML).toBe("Ada Founder");
+      expect(el.querySelector(".ui-fsign")).toBeNull();
     }
-    expect(card("Ada Founder").querySelector(".ui-fname")?.textContent).toBe("Ada"); // the sign and the first word never part
   });
 
   it("filters by industry, offering only those a listed member has, in the design's order; a member with none shows under All", () => {
@@ -155,19 +166,57 @@ describe("/directory", () => {
     expect(screen.getByText("1 of 4 members match")).toBeTruthy();
   });
 
+  it("draws the six anew for each visit and keeps them through a visit's refetch", () => {
+    const names = () => within(sheet()).getAllByRole("heading").map((h) => h.textContent);
+    const chance = vi.spyOn(Math, "random").mockReturnValue(0);
+    const { queryClient } = renderWithQueries(<Page />, seed);
+    const first = names();
+    expect(first).toEqual(MEMBERS.slice(0, 6).map((m) => m.name));
+    chance.mockReturnValue(0.999);
+    act(() => { queryClient.setQueryData(["lexicon", "directory"], [...MEMBERS, member(50, "New Here", "Astoria")]); });
+    expect(names()).toEqual(first);
+    cleanup();
+    renderWithQueries(<Page />, seed);
+    expect(names()).toEqual(MEMBERS.slice(-6).reverse().map((m) => m.name));
+    chance.mockRestore();
+  });
+
+  it("searched or filtered, lists every match in the server's order, twelve at a time", () => {
+    renderWithQueries(<Page />, seed);
+    chooseValue(conSelect(), "wq");
+    expect(within(sheet()).getAllByRole("heading").map((h) => h.textContent)).toEqual(MEMBERS.slice(0, 12).map((m) => m.name));
+    expect(viewAll()).toBeNull();
+    fireEvent.click(seeMore()!);
+    expect(within(sheet()).getAllByRole("article")).toHaveLength(13);
+  });
+
   it("draws no industry pills while no one's industry is known", () => {
     renderWithQueries(<Page />, seed);
     expect(screen.queryByRole("group", { name: "Industry" })).toBeNull();
   });
 
-  it("a Business member is a pin at her neighborhood, and a chosen constellation dims the other four", () => {
+  it("a Business member is a pin at her neighborhood, and a chosen constellation dims the other four", async () => {
     renderWithQueries(<Page />, withCards(FULL, member(4, "Cy M", "Astoria")));
-    expect(star("Lucía Ferreira").querySelector(".mpin")).toBeTruthy();
-    expect(star("Cy M").querySelector(".mpin")).toBeNull();
-    expect(map().querySelectorAll(".mcon.is-off")).toHaveLength(0);
+    await drawn();
+    expect(star(3).querySelector(".mpin")).toBeTruthy();
+    expect(star(4).querySelector(".mpin")).toBeNull();
+    expect(star(4).querySelector(".mstar")).toBeTruthy();
+    expect(paintOf("geojson-line-constellations")["line-width"]).toBe(1.2);
+    expect([...map().querySelectorAll("[data-callout]")].map((e) => e.textContent)).toEqual(["North BrooklynLive · Founding 50", "Western QueensLive", "Brownstone BrooklynLive", "Uptown ManhattanLive", "Downtown ManhattanLive"]);
     chooseValue(conSelect(), "wq");
-    expect([...map().querySelectorAll(".mcon.is-off")].map((g) => g.getAttribute("data-con")).sort()).toEqual(["downtown", "nb", "sb", "uptown"]);
-    expect(map().querySelector(".mcon.is-on")!.getAttribute("data-con")).toBe("wq");
+    // The chosen one's shape and edge are strong, any other's faint; her neighborhoods are named and the callouts gone.
+    expect(paintOf("geojson-line-constellations")["line-width"]).toEqual(["case", ["==", ["get", "con"], "wq"], 1.8, 0.6]);
+    expect(map().querySelectorAll(".mk.is-on")).toHaveLength(2);
+    expect(map().querySelectorAll("[data-callout]")).toHaveLength(0);
+    expect([...map().querySelectorAll(".dmap-hood")].map((e) => e.textContent)).toContain("Jackson Heights");
+    // At once for a visitor who asked for less motion (as the tests' own matchMedia says), eased for anyone else.
+    expect(maps.at(-1)!.moves).toEqual([0]);
+    const motion = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: false } as MediaQueryList);
+    fireEvent.click(screen.getByRole("button", { name: "All five constellations" }));
+    motion.mockRestore();
+    expect(maps.at(-1)!.moves).toEqual([0, 900]);
+    expect(conSelect().textContent).toBe("All five constellations");
+    expect(map().querySelectorAll("[data-callout]")).toHaveLength(5);
   });
 
   it("on the guest tier: the locked line and no card, even with cards in the cache", () => {
@@ -179,9 +228,10 @@ describe("/directory", () => {
     expect(screen.queryByText("Lucía Ferreira")).toBeNull();
   });
 
-  it("keeps the server's order, which places Business and Nonprofit members first (lexiconDirectory)", () => {
+  it("filtered, keeps the server's order, which places Business and Nonprofit members first (lexiconDirectory)", () => {
     const withBusiness = [...seed.slice(0, 2), [["lexicon", "directory"], [member(40, "Bea Business", "Astoria", { tier: "business" }), ...MEMBERS]]] as [unknown[], unknown][];
     renderWithQueries(<Page />, withBusiness);
+    chooseValue(conSelect(), "wq");
     expect(within(sheet()).getAllByRole("heading")[0]!.textContent).toBe("Bea Business");
   });
 
@@ -193,51 +243,67 @@ describe("/directory", () => {
   });
 
   // Audit A-49, owner's answer to question 26: the grid is the keyboard path, so the map is a picture.
-  it("keeps the map out of the tab order and offers it no controls; the select and the cards are the keyboard path", () => {
+  it("keeps the map out of the tab order and offers it no controls; the select and the cards are the keyboard path", async () => {
     renderWithQueries(<Page />, seed);
+    await drawn();
     expect(map().querySelectorAll("[tabindex], [role=button], a, button")).toHaveLength(0);
     // Each member the map draws has a card with a button that opens the same dialog.
-    expect(screen.getAllByRole("button", { name: /^View profile of / })).toHaveLength(12);
-    fireEvent.click(seeMore()!);
+    expect(screen.getAllByRole("button", { name: /^View profile of / })).toHaveLength(6);
+    fireEvent.click(viewAll()!);
     expect(screen.getAllByRole("button", { name: /^View profile of / })).toHaveLength(13);
   });
 
   // A finger covers several stars on the whole map: there it picks a constellation, and zoomed in the star nearest to it.
-  it("a tap on the map zooms to a constellation first, then opens the nearest star; a mouse opens the star it is on", () => {
+  const FRAME = { left: 0, top: 0, right: 326, bottom: 400, x: 0, y: 0, width: 326, height: 400 } as DOMRect; // fake-maplibre's
+  const placeOf = (el: HTMLElement) => {
+    // The marks hold no place of their own in jsdom, so ask the map, as MapLibre would.
+    const pin = el.dataset.pin!, i = MEMBERS.findIndex((m) => m.key === pin), hood = MEMBERS[i]!.neighborhood;
+    return maps.at(-1)!.project(lngLat(geo.spots[hood]![MEMBERS.slice(0, i).filter((m) => m.neighborhood === hood).length]!));
+  };
+  const tap = (el: Element, at = { clientX: 0, clientY: 0 }) => { fireEvent.pointerDown(el, { pointerType: "touch", ...at }); fireEvent.click(el, at); };
+
+  it("a tap on the map zooms to a constellation first, then opens the nearest star; a mouse opens the star it is on", async () => {
     renderWithQueries(<Page />, seed);
-    const tap = (el: Element, at = { clientX: 0, clientY: 0 }) => { fireEvent.pointerDown(el, { pointerType: "touch", ...at }); fireEvent.click(el, at); };
-    const size = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 326, bottom: 400, x: 0, y: 0, width: 326, height: 400 } as DOMRect);
-    tap(star("Lucía Ferreira"));
+    await drawn();
+    const size = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(FRAME);
+    tap(star(3));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(conSelect().textContent).toBe("Western Queens");
     // Eighteen pixels beside her star, on the land around it.
-    const [x0, y0, w] = map().getAttribute("viewBox")!.split(" ").map(Number);
-    const dot = star("Lucía Ferreira").querySelector("circle")!;
-    const unit = 326 / w!, at = { clientX: (Number(dot.getAttribute("cx")) - x0!) * unit, clientY: (Number(dot.getAttribute("cy")) - y0!) * unit };
-    tap(map(), { clientX: at.clientX + 2000, clientY: at.clientY });
+    const { x, y } = placeOf(star(3));
+    tap(map(), { clientX: x + 2000, clientY: y });
     expect(screen.queryByRole("dialog")).toBeNull();
-    tap(map(), { clientX: at.clientX + 18, clientY: at.clientY });
+    tap(map(), { clientX: x + 18, clientY: y });
     expect(screen.getByRole("dialog", { name: "Lucía Ferreira" })).toBeTruthy();
     size.mockRestore();
   });
 
-  it("a tap at the edge of the zoomed map never opens a star the zoom has put out of sight", () => {
+  it("a tap at the edge of the zoomed map never opens a star the zoom has put out of sight", async () => {
     renderWithQueries(<Page />, seed);
-    const size = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 326, bottom: 400, x: 0, y: 0, width: 326, height: 400 } as DOMRect);
-    fireEvent.click(map().querySelector('[data-callout="nb"]')!);
-    // Woodside's star is a few pixels above what North Brooklyn's zoom shows.
-    const [x0, y0, w] = map().getAttribute("viewBox")!.split(" ").map(Number);
-    const dot = star("Lucía Ferreira").querySelector("circle")!, unit = 326 / w!;
-    const above = (y0! - Number(dot.getAttribute("cy"))) * unit;
-    expect(above).toBeGreaterThan(0);
-    expect(above).toBeLessThan(20);
-    const at = { clientX: (Number(dot.getAttribute("cx")) - x0!) * unit, clientY: 2 };
-    fireEvent.pointerDown(map(), { pointerType: "touch", ...at });
-    fireEvent.click(map(), at);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await drawn();
+    const size = vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(FRAME);
+    pressLand("nb");
+    // Every one of them is in Western Queens. A tap at the frame's edge, nearest to one the zoom has put outside it, opens none.
+    const outside = MEMBERS.map((m) => placeOf(star(m.catalogueNumber))).filter(({ x, y }) => x < 0 || x > 326 || y < 0 || y > 400);
+    expect(outside.length).toBeGreaterThan(0);
+    for (const { x, y } of outside) {
+      tap(map(), { clientX: Math.min(326, Math.max(0, x)), clientY: Math.min(400, Math.max(0, y)) });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
     size.mockRestore();
   });
 
+  it("without WebGL the map says so, and the menu and the cards carry on", async () => {
+    webgl.on = false;
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderWithQueries(<Page />, seed);
+    expect(await screen.findByText(/^The map can’t be drawn in this browser\./)).toBeTruthy();
+    expect(within(sheet()).getAllByRole("article")).toHaveLength(6);
+    chooseValue(conSelect(), "nb");
+    expect(screen.getByText("No members match yet.")).toBeTruthy();
+    webgl.on = true;
+    quiet.mockRestore();
+  });
 
   // Owner's answer, 2026-12-19: "they can see the constellations but not the members of that constellations for now".
   describe("on the Member plan, whose members are her own constellation's", () => {
@@ -249,14 +315,14 @@ describe("/directory", () => {
     it("says whose members she reads; another constellation is named and shows none, with the way back and the plan that does", () => {
       renderWithQueries(<Page />, own({ constellation: "wq" }, "Astoria"));
       expect(document.querySelector(".twc-phd")!.textContent).toBe("Directory & mapWomen-owned, nearbySearch the members of Western Queens, your own constellation.Western Queens only");
-      expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
-      expect(map().querySelectorAll("[data-con]")).not.toHaveLength(0);
+      expect(within(sheet()).getAllByRole("article")).toHaveLength(6);
+      expect(map()).toBeTruthy();
       chooseValue(conSelect(), "nb");
       expect(screen.getByText("North Brooklyn members see each other")).toBeTruthy();
       expect(screen.getByRole("link", { name: "Upgrade to Business." }).getAttribute("href")).toBe("/membership");
       expect(screen.queryByText(/No members match|No one is listed/)).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Back to your constellation" }));
-      expect(within(sheet()).getAllByRole("article")).toHaveLength(12);
+      expect(within(sheet()).getAllByRole("article")).toHaveLength(6);
     });
     it.each([[null, "Choose your neighborhood first"], ["Yonkers", "No constellation where you are yet"]])("with neighborhood %s: %s", (hood, title) => {
       renderWithQueries(<Page />, own({}, hood, []));
@@ -271,7 +337,7 @@ describe("/directory", () => {
     for (const trigger of [conSelect(), hoodSelect()]) expect(trigger.closest("label")).toBeNull();
   });
 
-  it("filters by constellation, by neighborhood and by an accent-free search", () => {
+  it("filters by constellation, by neighborhood and by an accent-free search", async () => {
     renderWithQueries(<Page />, seed);
     chooseValue(hoodSelect(), "Woodside");
     expect(hoodSelect().textContent).toBe("Woodside (1)");
@@ -282,7 +348,8 @@ describe("/directory", () => {
     expect(screen.getByText("1 of 13 members match")).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "" } });
     // North Brooklyn has none of them; the map's constellation and the select agree.
-    fireEvent.click(map().querySelector('[data-con="nb"]')!);
+    await drawn();
+    pressLand("nb");
     expect(conSelect().textContent).toBe("North Brooklyn");
     expect(screen.getByText("No members match yet.")).toBeTruthy();
     chooseValue(conSelect(), "wq");
@@ -298,12 +365,14 @@ describe("/directory", () => {
     expect(within(sheet()).getAllByRole("article").map((a) => a.getAttribute("aria-label"))).toEqual(["Bea Baker"]);
   });
 
-  it("marks this week's pick on her card, in her place, and in her dialog", () => {
+  it("marks this week's pick on her card, in her place, and in her dialog", async () => {
     renderWithQueries(<Page />, withCards(...MEMBERS.map((m) => (m.key === "catalogue-12" ? { ...m, featured: true } : m))));
+    chooseValue(conSelect(), "wq");
     const marks = screen.getAllByText("Featured this week");
     expect(marks).toHaveLength(1);
     expect(marks[0]!.closest("li")).toBe(sheet().children[3]);
-    fireEvent.click(star("Member 12"));
+    await drawn();
+    fireEvent.click(star(12));
     expect(within(screen.getByRole("dialog", { name: "Member 12" })).getByText("Featured this week")).toBeTruthy();
   });
 
@@ -316,7 +385,7 @@ describe("/directory", () => {
     renderWithQueries(<Page />, seed);
     const more = () => screen.queryByRole("heading", { level: 2, name: "More members joining" });
     expect(more()).toBeNull();
-    fireEvent.click(seeMore()!);
+    fireEvent.click(viewAll()!);
     expect(sheet().lastElementChild!.textContent).toBe("+More members joiningProfiles on the wayNew members are added as they finish their headshots and profiles.");
     expect(more()).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "lucia" } });
@@ -379,7 +448,7 @@ describe("/directory", () => {
     // No cards, no search, no map.
     expect(screen.queryByRole("list", { name: "Members" })).toBeNull();
     expect(screen.queryByRole("searchbox")).toBeNull();
-    expect(screen.queryByRole("img", { name: /Planning-style map/ })).toBeNull();
+    expect(screen.queryByRole("img", { name: /^Map of New York/ })).toBeNull();
     expect(fake.calls).not.toContainEqual(["lexiconDirectoryFn"]);
   });
   it("a pending applicant (application on file) reads the same line with no /join link; a declined account gets none either", () => {

@@ -5,6 +5,7 @@ import { useBookHeadshot, useHeadshotCheckout } from "@/features/events/mutation
 import { formatCents } from "@/features/cal/types";
 import { POLICY } from "@/features/billing/plans";
 import { localDateISO } from "@/features/events/format";
+import { useShownAgain } from "@/app/shown-again";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Button, DateBlock, Field, FormAlert, Icon, Input, LineField, LoadError, Notice, Section, Select, TextButton } from "@/ui";
 import { dayParts, errorMessage } from "./helpers";
@@ -48,6 +49,7 @@ function Booking({ userId }: { userId: string }) {
   const cents = terms.data?.cents ?? null;
   const book = useBookHeadshot(userId);
   const checkout = useHeadshotCheckout();
+  useShownAgain(() => checkout.reset());
   const sending = book.isPending || checkout.isPending || checkout.isSuccess;
   const failed = book.isError ? book.error : checkout.isError ? checkout.error : null;
   const [changing, setChanging] = React.useState(false);
@@ -74,7 +76,9 @@ function Booking({ userId }: { userId: string }) {
   if (bookingState.isError) return <LoadError message="We couldn’t load your headshot request." onRetry={() => bookingState.refetch()} />;
 
   if (booking) {
-    const copy = bookingCopy(booking.status);
+    // A confirmed session whose day has gone is over: what comes next is another one, never a change to it.
+    const over = booking.status === "confirmed" && booking.preferred_date < localDateISO();
+    const copy = over ? { title: "Your last session", body: "Book another whenever you need a new portrait.", tone: "grey" as const } : { ...bookingCopy(booking.status), ...(booking.status === "declined" && terms.data?.kept ? { body: "Your payment is kept: choose another date at no charge." } : {}) };
     return (
       <div className="me-sitting">
         <DateBlock when={dayParts(booking.preferred_date)} tone={copy.tone} />
@@ -86,12 +90,13 @@ function Booking({ userId }: { userId: string }) {
             onClick={() => {
               book.reset();
               checkout.reset();
-              setRequest({ preferred_date: booking.preferred_date, preferred_time: booking.preferred_time, notes: booking.notes ?? "" });
+              setRequest(over ? { preferred_date: "", preferred_time: "Morning", notes: "" }
+                : { preferred_date: booking.preferred_date < localDateISO() ? "" : booking.preferred_date, preferred_time: booking.preferred_time, notes: booking.notes ?? "" });
               setChanging(true);
               setFocus(DATE_ID);
             }}
           >
-            Change request
+            {over ? "Book another session" : "Change request"}
           </TextButton>
         </div>
       </div>

@@ -31,6 +31,11 @@ export type BillingStanding = {
   payments: boolean;
   /** Her live subscription as last synced from Stripe, or null. */
   subscription: SubscriptionView | null;
+  /**
+   * With no live subscription, a yearly payment still inside REFUND_DAYS that no refund here gave back (she was declined,
+   * or cancelled for the Code of Conduct): Refund needs a live subscription, so giving it back is done in Stripe.
+   */
+  ended?: { paidAt: number; cents: number; until: number };
   /** Her Business trial month: when it ends and what she goes back to ('payment' or the tier an admin had set). */
   trial: { until: string; returnTo: string } | null;
   /** Her live (else newest) subscription's plan, status and the price it was made at, as stored from Stripe (SYE-77). */
@@ -43,6 +48,12 @@ export type BillingStanding = {
 export type SubscriptionView = {
   plan: PlanKey; status: string; periodEnd: number | null; cancelAt: number | null;
   paidAt: number | null; paidCents: number | null; refundableUntil: number | null; refundPending: boolean; cancelPending: boolean;
+  /** She moved to Business after that payment: the difference she paid then isn't in `paidCents`, nor in its refund. */
+  upgradedSince?: true;
+  /** The last refund asked for of that payment gave up: nothing says so to the admin who pressed it but this. */
+  refundFailed?: true;
+  /** It gave up after the money had gone back: only her subscription is still to end. */
+  refundMade?: true;
 };
 /** One row of the registered-by-2026 list: an approved member who registered before the cutoff. */
 export type Registered2026 = { id: string; name: string; email: string | null; business: string; cohort: Cohort | null } & BillingStanding["registeredBy2026"];
@@ -54,7 +65,7 @@ type Row = {
   account_at: string | null; applied_at: string | null; verified: number | null; sync_pending: number;
   business_trial_until: string | null; business_trial_return: string | null;
   sub_plan: string | null; sub_status: string | null; sub_period_end: number | null; sub_cancel_at: number | null;
-  sub_paid_at: number | null; sub_paid_cents: number | null; sub_invoice: string | null; refund_pending: number; cancel_pending: number;
+  sub_paid_at: number | null; sub_paid_cents: number | null; sub_invoice: string | null; refund_pending: number; cancel_pending: number; upgraded: number; refund_failed: string | null;
 };
 const JOB_FOR_SUB = (kind: string) => `exists (select 1 from billing_jobs j where j.kind = '${kind}' and j.status in ('queued', 'running')
       and json_extract(j.payload, '$.subscription') = s.stripe_subscription_id)`;
@@ -68,6 +79,9 @@ const ROWS = `select p.id, p.full_name, p.business, p.status, p.tier, p.tier_sou
     s.plan as sub_plan, s.status as sub_status, s.current_period_end as sub_period_end, s.cancel_at as sub_cancel_at,
     s.latest_paid_at as sub_paid_at, s.latest_paid_cents as sub_paid_cents, s.latest_invoice_id as sub_invoice,
     ${JOB_FOR_SUB("refund")} as refund_pending, ${JOB_FOR_SUB("cancel_now")} as cancel_pending,
+    (select case when j.status = 'failed' then coalesce(j.last_error, 'failed') end from billing_jobs j where j.kind = 'refund' and json_extract(j.payload, '$.invoice') = s.latest_invoice_id order by j.id desc limit 1) as refund_failed,
+    exists (select 1 from audit_log l where l.kind = 'billing.upgraded' and json_extract(l.detail, '$.subscription') = s.id
+      and l.at > strftime('%Y-%m-%dT%H:%M:%fZ', s.latest_paid_at / 1000.0, 'unixepoch')) as upgraded,
     exists (select 1 from billing_jobs j where j.kind = 'sync_subscription' and j.status in ('queued', 'running') and (j.user_id = p.id
       or json_extract(j.payload, '$.subscription') in (select s.stripe_subscription_id from subscriptions s where s.user_id = p.id))) as sync_pending,
     case when u.createdAt < :cutoff then u.createdAt end as account_at,
@@ -86,20 +100,34 @@ export function refundableUntil(r: Pick<Row, "sub_plan" | "sub_paid_at" | "sub_p
   return until > now ? until : null;
 }
 
-export const standing = (db: Ctx["db"], r: Row, now = Date.now()): BillingStanding => ({
-  tierSource: r.tier_source, cohort: r.founding_cohort, nonprofitVerifiedAt: r.nonprofit_verified_at,
-  confirmed: r.verified === 1, syncPending: r.sync_pending === 1,
-  registeredBy2026: { account: r.account_at, application: r.applied_at },
-  tier: r.tier,
-  payments: paymentsEnabled(),
-  subscription: isPlanKey(r.sub_plan) && r.sub_status ? {
-    plan: r.sub_plan, status: r.sub_status, periodEnd: r.sub_period_end, cancelAt: r.sub_cancel_at,
-    paidAt: r.sub_paid_at, paidCents: r.sub_paid_cents, refundableUntil: refundableUntil(r, now),
-    refundPending: r.refund_pending === 1, cancelPending: r.cancel_pending === 1,
-  } : null,
-  price: subscriptionPrice(db, r.id),
-  trial: r.business_trial_until && r.business_trial_return ? { until: r.business_trial_until, returnTo: r.business_trial_return } : null,
-});
+function endedPayment(db: Ctx["db"], r: Row, now: number): BillingStanding["ended"] {
+  if (r.sub_plan) return undefined;
+  const last = db.prepare(`select plan, latest_paid_at as paidAt, latest_paid_cents as cents from subscriptions s
+    where user_id = ? and latest_paid_at > ? and latest_paid_cents > 0 and not exists (select 1 from billing_jobs j
+      where j.kind = 'refund' and j.status <> 'failed' and json_extract(j.payload, '$.invoice') = s.latest_invoice_id)
+    order by latest_paid_at desc limit 1`).get(r.id, now - REFUND_DAYS * DAY_MS) as { plan: string; paidAt: number; cents: number } | undefined;
+  if (!last || !isPlanKey(last.plan) || PLANS[last.plan].period !== "year") return undefined;
+  return { paidAt: last.paidAt, cents: last.cents, until: last.paidAt + REFUND_DAYS * DAY_MS };
+}
+
+export const standing = (db: Ctx["db"], r: Row, now = Date.now()): BillingStanding => {
+  const ended = endedPayment(db, r, now);
+  return {
+    tierSource: r.tier_source, cohort: r.founding_cohort, nonprofitVerifiedAt: r.nonprofit_verified_at,
+    confirmed: r.verified === 1, syncPending: r.sync_pending === 1,
+    registeredBy2026: { account: r.account_at, application: r.applied_at },
+    tier: r.tier,
+    payments: paymentsEnabled(),
+    subscription: isPlanKey(r.sub_plan) && r.sub_status ? {
+      plan: r.sub_plan, status: r.sub_status, periodEnd: r.sub_period_end, cancelAt: r.sub_cancel_at,
+      paidAt: r.sub_paid_at, paidCents: r.sub_paid_cents, refundableUntil: refundableUntil(r, now),
+      refundPending: r.refund_pending === 1, cancelPending: r.cancel_pending === 1, ...(r.upgraded ? { upgradedSince: true as const } : {}), ...(r.refund_failed ? r.refund_failed.startsWith("cancel-") ? { refundMade: true as const } : { refundFailed: true as const } : {}),
+    } : null,
+    ...(ended && { ended }),
+    price: subscriptionPrice(db, r.id),
+    trial: r.business_trial_until && r.business_trial_return ? { until: r.business_trial_until, returnTo: r.business_trial_return } : null,
+  };
+};
 
 /** Every member's standing, by id, for the People card. */
 export function adminStandings({ db, actor }: Ctx): Record<string, BillingStanding> {
@@ -150,9 +178,13 @@ export function setNonprofitVerified({ db, actor }: Ctx, input: unknown, now = D
   });
 }
 
+export const COHORT_CHANGED = "Another admin has changed her founding cohort since this page was read, so nothing was saved. The page now shows the one she is in.";
+
 /**
  * Puts her in a founding cohort, or takes her out (null). A founding cohort has its seats (COHORT_SEATS) and refuses a
- * full one; `registered_2026` only for someone who registered before the cutoff.
+ * full one; `registered_2026` only for someone who registered before the cutoff. `was` is the cohort the admin's page
+ * showed (null for none): when another admin has changed it since, nothing is written (409), so a seat is never undone
+ * from an old page.
  */
 export function setFoundingCohort({ db, actor }: Ctx, input: unknown): BillingStanding {
   const me = requireAdmin(db, actor);
@@ -162,6 +194,8 @@ export function setFoundingCohort({ db, actor }: Ctx, input: unknown): BillingSt
   return tx(db, () => {
     const old = toChange(db, id);
     if (old.founding_cohort === cohort) return standing(db, old);
+    const was = (input as Record<string, unknown>).was;
+    if (was !== undefined && was !== old.founding_cohort) throw new AccessError(COHORT_CHANGED, 409, "COHORT_CHANGED");
     if (cohort === "registered_2026" && !old.account_at && !old.applied_at) {
       throw new AccessError("She has no account or application from before 1 January 2027.", 409, "NOT_REGISTERED_2026");
     }
