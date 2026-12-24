@@ -75,4 +75,24 @@ describe("ImageTrail", () => {
     const frames = animate.mock.calls[0]![0] as Keyframe[];
     expect(frames.flatMap((f) => (f.opacity === undefined ? [] : [f.opacity]))).toEqual([1, 1]);
   });
+
+  it("drops several stars along a quick move, and one where the pointer comes in", async () => {
+    stubDevice({ finePointer: true, reducedMotion: false });
+    vi.stubGlobal("requestAnimationFrame", (paint: FrameRequestCallback) => { paint(0); return 0; });
+    render(<ImageTrail />);
+    await act(async () => {});
+    const animate = vi.fn();
+    for (const img of document.querySelectorAll("img")) Object.assign(img, { animate, getAnimations: () => [] });
+    const starsFor = (clientX: number) => {
+      animate.mockClear();
+      window.dispatchEvent(new MouseEvent("pointermove", { clientX, clientY: 200 }));
+      return animate.mock.calls.length;
+    };
+    expect(starsFor(200)).toBe(1); // in from outside
+    expect(JSON.stringify(animate.mock.calls)).not.toMatch(/NaN|Infinity/);
+    expect(starsFor(203)).toBe(0); // hardly moved
+    expect(starsFor(210)).toBe(2);
+    expect(starsFor(260)).toBe(3); // never more in a frame
+    expect(starsFor(900)).toBe(1); // left and came back elsewhere
+  });
 });
