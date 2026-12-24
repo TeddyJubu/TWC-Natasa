@@ -91,6 +91,7 @@ export function NotificationBell({ className }: { className?: string }) {
             </TextButton>
           )}
         </div>
+        {mark.isError && "all" in mark.variables && unread > 0 && <p role="alert" className="air-bell-note">We couldn’t mark them read. Please try again.</p>}
         {bell.isError && !bell.data ? <p role="alert" className="air-bell-note">We couldn’t load your notifications.</p>
           : !bell.data ? <p role="status" className="air-bell-note">Loading…</p>
           : items.length === 0 ? <p className="air-bell-note"><strong>Nothing yet.</strong> We’ll put news for you here.</p>

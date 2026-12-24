@@ -205,6 +205,38 @@ describe("MailPanel", () => {
     expect(screen.getByRole("button", { name: "Sort: Oldest first" })).toBeTruthy();
   });
 
+  it("a search that fails keeps the search box and the mailboxes, and only the list says so", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    const box = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search the club’s mail" });
+    fake.results = [new Refusal("Gmail is busy. Try again soon.", 409, "CONFLICT")];
+    fireEvent.change(box, { target: { value: "garden" } });
+    expect((await screen.findByRole("alert")).textContent).toBe("Gmail is busy. Try again soon.");
+    expect(screen.getByRole("searchbox", { name: "Search the club’s mail" })).toBe(box);
+    expect(box.value).toBe("garden");
+    expect(screen.getByRole("navigation", { name: "Mailboxes" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Rosa Diaz/ })).toBeNull();
+    fake.results = [overview([summary("g", { subject: "Garden party" })])];
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: /Garden party/ })).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("Mark unread closes the conversation and puts the focus on its row, else on the first one, else on the heading", async () => {
+    for (const [left, lands] of [[ROWS(), /Rosa Diaz/], [[summary("a")], /About a/], [[], null]] as const) {
+      renderWithQueries(<MailPanel />, seed());
+      const article = await openB();
+      const button = within(article).getByRole("button", { name: "Mark unread" });
+      button.focus();
+      fake.results = [undefined, overview([...left])];
+      fireEvent.click(button);
+      await waitFor(() => expect(screen.queryByRole("article")).toBeNull());
+      const list = screen.queryByRole("list", { name: "Conversations in Inbox" });
+      await waitFor(() => expect(document.activeElement).toBe(lands ? within(list!).getAllByRole("button").find((b) => lands.test(b.textContent ?? "")) : screen.getByRole("heading", { level: 2, name: "Inbox" })));
+      cleanup();
+      fake.reset();
+    }
+  });
+
   it("says when nothing matches, and when the list was cut at 50", async () => {
     renderWithQueries(<MailPanel />, seed(overview([])));
     expect(screen.getByText("No messages")).toBeTruthy();
@@ -403,6 +435,28 @@ describe("MailPanel", () => {
     expect(screen.getByText(/Don’t send it again/)).toBeTruthy();
     expect(calls("replyMailFn")).toEqual([["replyMailFn", { id: "b", text: "Half a thought", all: false }]]);
     await waitFor(() => expect(guard).toHaveBeenLastCalledWith(false, "your reply"));
+  });
+
+  it("a conversation opened again while its reply goes can't send it twice, and says when it has gone", async () => {
+    renderWithQueries(<MailPanel />, seed());
+    let article = await openB();
+    const box = () => within(article).getByLabelText<HTMLTextAreaElement>("Reply to maya@x.test from info@thewomenscollective.club");
+    let answered!: (value: unknown) => void;
+    fireEvent.change(box(), { target: { value: "On my way" } });
+    fake.results = [new Promise((done) => { answered = done; }), thread([detail("c")], { threadId: "t-c", subject: "About c" })];
+    fireEvent.click(within(article).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(calls("replyMailFn")).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: /ana@x.test/ }));
+    await screen.findByRole("article", { name: "About c" });
+    article = await openB();
+    expect(box().value).toBe("On my way");
+    expect(within(article).getByRole("button", { name: "Sending…" })).toBeTruthy();
+    fireEvent.submit(box().closest("form")!);
+    fake.results = [overview()];
+    answered({ sent: true, copied: true });
+    expect(await screen.findByText("Sent. It’s in Gmail’s Sent too.")).toBeTruthy();
+    expect(box().value).toBe("");
+    expect(calls("replyMailFn")).toHaveLength(1);
   });
 
   it("replies to all with the copies shown first", async () => {

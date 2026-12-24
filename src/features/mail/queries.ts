@@ -1,9 +1,10 @@
 // Admin Mail's queries and mutations (design TWCN-17 §6). Every change asks the list again, since Gmail now holds it.
+import * as React from "react";
 import { useIsMutating, keepPreviousData, queryOptions, useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import {
   changeMailFn, composeMailFn, connectGmailFn, disconnectGmailFn, forwardMailFn, mailOverviewFn, openMailFn, openThreadFn, replyMailFn, replyToInboxFn,
 } from "./fns";
-import type { MailAction, MailDetail, MailFilter, MailThread } from "./mail.server";
+import type { MailAction, MailDetail, MailFilter, MailThread, ReplyOutcome } from "./mail.server";
 
 export type {
   ForwardOutcome, MailAction, MailBoxCount, MailDetail, MailFilter, MailOrder, MailOverview, MailSummary, MailThread, MailView, ReplyOutcome,
@@ -68,9 +69,20 @@ export const useChangeMail = () => {
 // waiting, paused, behind a Sending… that nothing can close, and going out later from a draft that was kept.
 const sending = { networkMode: "always" } as const;
 
-export const useReplyMail = () => {
+/**
+ * A reply in a conversation. `sending` is by conversation, not by box, as the Inbox's is (`useReplyToInbox`): one left and
+ * opened again while its reply goes still says so, so it can't be sent twice; then `sent` or `problem` says how it went.
+ */
+export const useReplyMail = (thread: string) => {
   const refresh = useRefresh();
-  return useMutation({ ...sending, mutationFn: (data: { id: string; text: string; all?: boolean }) => replyMailFn({ data }), onSuccess: refresh });
+  const mutationKey = ["mail-reply", thread];
+  const reply = useMutation({ ...sending, mutationKey, gcTime: Infinity, mutationFn: (data: { id: string; text: string; all?: boolean }) => replyMailFn({ data }), onSuccess: refresh });
+  const last = useMutationState({ filters: { mutationKey }, select: (m) => m.state }).at(-1);
+  const going = useIsMutating({ mutationKey }) > 0;
+  // This box saw it going, so it says it went; one opened later doesn't.
+  const [saw, setSaw] = React.useState(going);
+  if (going && !saw) setSaw(true);
+  return { reply, sending: going, problem: last?.status === "error" ? last.error : null, sent: reply.data ?? (saw && last?.status === "success" ? (last.data as ReplyOutcome) : undefined) };
 };
 
 /** A new message from one of the club's addresses; it shows in Sent once Gmail's copy is in. */

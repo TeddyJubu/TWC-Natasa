@@ -12,7 +12,7 @@ import { PLANS, isAppliedPlan } from "@/features/membership/plans";
 import { adminApplicationsQuery, adminLoggedActionsQuery, adminMembersQuery, adminNotesQuery, decisionMailsQuery, type AdminApplication, type AdminMember, type AdminNote, type LoggedAction } from "./queries";
 import { useApproveAllPending, useRemoveApplication, useReviewApplication } from "./mutations";
 import { usePage } from "./use-page";
-import { DUPLICATE_TEXT, formatDate, humanizeKey, isWaiting, matchesSearch, reviewerName } from "./format";
+import { DUPLICATE_TEXT, declinedSince, formatDate, humanizeKey, isWaiting, matchesSearch, reviewerName } from "./format";
 import { AnswerList, CsvButton, DecisionMails, Decisions, Empty, FilterSelect, Item, LoggedActions, MailsError, MutationError, NamesError, Notes, type Decide } from "./kit";
 import { actionsFor, applicationAnswers, applicationFacts, applicationMatches, CLOSED, conMatches, constellationOptions, DUPLICATES, filterRow, mailsFor, meta, NO_PLAN, notesFor, pad, planMatches, reviewOptions, RowGone, shownOf, sideBySide, STATUS_FILTER, type Option, type PersonMails } from "./kit-shared";
 import { useDecisions } from "./use-decisions";
@@ -52,15 +52,18 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   };
   const decisions = useDecisions(useReviewApplication());
   const approveAll = useApproveAllPending();
-  const waiting = all.filter((a) => isWaiting(a)).length;
+  const forAll = all.filter((a) => isWaiting(a) && !declinedSince(a, all));
+  const waiting = forAll.length;
   // People, not applications: someone who applied twice pays once.
-  const cards = new Set(all.filter((a) => isWaiting(a) && a.card === "saved" && !a.card_offer).map((a) => a.user_id ?? a.email.trim().toLowerCase())).size;
+  const payers = (account: boolean) => new Set(forAll.filter((a) => a.card === "saved" && !a.card_offer && hasAccount(a) === account).map((a) => a.user_id ?? a.email.trim().toLowerCase())).size;
+  const cards = payers(true);
+  const later = payers(false);
   return (
     <RowGone value={gone}><Card id="applications" title="Applications" action={<div className="flex flex-wrap items-start justify-end gap-2">
       {(waiting > 0 || approveAll.data) && (
         <div className="flex flex-col items-end gap-1">
           {waiting > 0 && <Button variant="outline" size="compact" busy={approveAll.isPending}
-            onClick={() => void askConfirm(`Approve all ${waiting} waiting applications at once? Nobody gets a welcome email. Closed duplicates, and anyone declined since she applied, are left out.${cards ? ` ${cards} of them saved a card: ${cards === 1 ? "that membership payment starts" : "those membership payments start"} now.` : ""}`, "Approve all")
+            onClick={() => void askConfirm(`Approve all ${waiting} waiting applications at once? Nobody gets a welcome email. Closed duplicates, and anyone declined since she applied, are left out.${cards ? ` ${cards} of them saved a card: ${cards === 1 ? "that membership payment starts" : "those membership payments start"} now.` : ""}${later ? ` ${later} ${cards ? "more " : ""}saved a card and ${later === 1 ? "has" : "have"} no account yet: ${later === 1 ? "that payment starts" : "those payments start"} once she has made and confirmed one.` : ""}`, "Approve all")
               .then((yes) => { if (yes) approveAll.mutate(); })}>
             Approve all waiting
           </Button>}
@@ -151,6 +154,14 @@ export function DuplicateWarning({ app }: { app: AdminApplication }) {
   );
 }
 
+/** An approval bills an account: with none yet, her start waits until she has made one and confirmed its address (`startIfOwed` at sign-in). */
+const hasAccount = (app: AdminApplication) => !!app.user_id || !!app.has_account;
+const cardNote = (app: AdminApplication) => {
+  if (app.card !== "saved") return undefined;
+  const when = hasAccount(app) ? "now" : "once she has made her account and confirmed it";
+  return app.card_offer ? `Her card is saved, so her membership starts ${when}: ${app.card_offer}.` : `Her card is saved, so her membership payment starts ${when}.`;
+};
+
 /** Approve, Decline (and Undo decline), and Close as duplicate on one that may be: its row's, and Home's. */
 export function ApplicationDecisions({ app, decisions }: { app: AdminApplication; decisions: Decide }) {
   return (
@@ -161,7 +172,7 @@ export function ApplicationDecisions({ app, decisions }: { app: AdminApplication
       pending={decisions.pending}
       declineTo={{ name: app.full_name, email: app.email }}
       welcomeTo={app.email}
-      approveNote={app.card !== "saved" ? undefined : app.card_offer ? `Her card is saved, so her membership starts now: ${app.card_offer}.` : "Her card is saved, so her membership payment starts now."}
+      approveNote={cardNote(app)}
       onDecide={(status, was, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, was, sendDeclineEmail })}
     >
       {/* Only where the server would agree it is one: the flag and closeAsDuplicate read the same facts. */}

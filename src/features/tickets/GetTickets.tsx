@@ -75,7 +75,7 @@ export function GetTickets({ event, signedIn, go }: { event: CalEvent; signedIn:
   // Her own Can't go frees her seat with no refund (the owner's default 4); the admins can refund one in their list.
   const noRefund = (
     <p className="text-sm">
-      Tickets aren’t refunded when you can’t go; write to <TextAnchor href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</TextAnchor> if something came up.
+      Tickets aren’t refunded when you can’t go; write to <TextAnchor className="wrap-anywhere" href={`mailto:${POLICY.cancelAddress}`}>{POLICY.cancelAddress}</TextAnchor> if something came up.
     </p>
   );
   const status = <p role="status" aria-live="polite" className="sr-only">{busy ? "Opening the payment page" : ""}</p>;

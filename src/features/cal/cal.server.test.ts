@@ -1628,14 +1628,47 @@ describe("members on the event page, and waitlists (0021)", () => {
     expect(await memberEventRsvp(as(BEA), { eventId: "full" })).toEqual({ status: null, plusOnes: 0, waitlisted: false });
   });
 
-  it("a status change keeps her guests and note (the owner endpoint overwrites the whole RSVP)", async () => {
+  it("a status change keeps her note, and her guests only while she is Going (the owner endpoint overwrites the whole RSVP)", async () => {
     await setMemberRsvp(as(BEA), { eventId: "full", status: "GOING" });
     expect(calls.at(-1)!.body).toEqual({ name: "Bea Baker", email: `${BEA}@x.test`, status: "GOING", plusOnes: 2, note: "Vegetarian" });
     await setMemberRsvp(as(BEA), { eventId: "full", status: "MAYBE" });
-    expect(calls.at(-1)!.body).toEqual({ name: "Bea Baker", email: `${BEA}@x.test`, status: "MAYBE", note: "Vegetarian" });
+    expect(calls.at(-1)!.body).toEqual({ name: "Bea Baker", email: `${BEA}@x.test`, status: "MAYBE", plusOnes: 0, note: "Vegetarian" });
     await setMemberRsvp(as(BEA), { eventId: "full", going: false });
-    expect(calls.at(-1)!.body).toMatchObject({ status: "NOT_GOING" });
+    expect(calls.at(-1)!.body).toMatchObject({ status: "NOT_GOING", plusOnes: 0 });
     await expect(setMemberRsvp(as(BEA), { eventId: "full", status: "WAITLIST" })).rejects.toThrow();
+  });
+
+  it("guests Cal kept from an answer that is no longer Going neither refuse her the last seat nor take one", async () => {
+    answer = calWith([event("full", { capacity: 2, spotsLeft: 1, goingCount: 1 })]);
+    owner = [{ email: `${BEA}@x.test`, status: "MAYBE", plusOnes: 2, note: null }];
+    clearCalCache();
+    await setMemberRsvp(as(BEA), { eventId: "full", status: "GOING" });
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([{ name: "Bea Baker", email: `${BEA}@x.test`, status: "GOING", plusOnes: 0 }]);
+  });
+
+  it("a visitor's RSVP and a member's tap for the last seat take turns: one of them is refused", async () => {
+    let left = 1;
+    let visitor: Promise<string> | undefined;
+    owner = [];
+    clearCalCache();
+    answer = (async (c: Call) => {
+      if (c.method === "POST") {
+        // The visitor's own endpoint counts the seats, as Cal does; the owner's takes any answer.
+        if (c.url.pathname.endsWith("/rsvp") && left < 1) return Response.json({ status: "error", error: { code: "EVENT_FULL", message: "Full" } }, { status: 409 });
+        left--;
+        return ok({ uid: "r1", status: "GOING", plusOnes: 0 });
+      }
+      const read = calWith([event("full", { capacity: 2, spotsLeft: left, goingCount: 2 - left })])(c);
+      if (!visitor && c.url.pathname.endsWith("/community-events/full")) {
+        // The member has read one seat left; the visitor presses RSVP before the member's answer is written.
+        visitor = rsvpRequest(post({ name: "Vi", email: "vi@x.test", status: "GOING" }), "full", db).then((r) => (r.ok ? "seated" : "refused"));
+        for (let turn = 0; turn < 25; turn++) await new Promise((done) => setImmediate(done));
+      }
+      return read;
+    }) as unknown as typeof answer;
+    await setMemberRsvp(as(BEA), { eventId: "full", status: "GOING" });
+    expect(await visitor).toBe("refused");
+    expect(left).toBe(0);
   });
 
   it("a ticket bought signed out with her own address is hers, and her seat comes back only while nobody else is paying for it", async () => {
@@ -2200,7 +2233,7 @@ describe("who an event is for (SYE-54)", () => {
     setOutsideRsvp(db, "open", null);
     calls = [];
     await seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, true);
-    expect(calls.filter((c) => c.method === "POST").map((c) => [c.url.pathname, c.body])).toEqual([["/v2/community-events/open/rsvps", { name: "Vera", email: "vera@x.test", status: "GOING" }]]);
+    expect(calls.filter((c) => c.method === "POST").map((c) => [c.url.pathname, c.body])).toEqual([["/v2/community-events/open/rsvps", { name: "Vera", email: "vera@x.test", status: "GOING", plusOnes: 0 }]]);
     expect((db.prepare("select count(*) as n from guest_rsvp_links where email = 'vera@x.test'").get() as { n: number }).n).toBe(1);
     await expect(seatTicket(db, "gone", { name: "Vera", email: "vera@x.test" }, true)).rejects.toMatchObject({ status: 400 });
     // A guest's typed address never overwrites an answer already there: Going is her seat, anything else is refused.
@@ -2222,7 +2255,7 @@ describe("who an event is for (SYE-54)", () => {
     // A signed-in buyer's own answer: Going already is her seat, left as it is; Maybe turns Going with the organiser's note kept.
     const noted = (status: string) => (c: { method: string; url: URL }) => c.method === "GET" && c.url.pathname.endsWith("/rsvps")
       ? ok([{ uid: "r1", name: "Vera", email: "vera@x.test", status, plusOnes: 0, note: "needs step-free access", createdAt: now, updatedAt: now }]) : null;
-    for (const [status, writes] of [["GOING", []], ["MAYBE", [{ name: "Vera", email: "vera@x.test", status: "GOING", note: "needs step-free access" }]]] as const) {
+    for (const [status, writes] of [["GOING", []], ["MAYBE", [{ name: "Vera", email: "vera@x.test", status: "GOING", plusOnes: 0, note: "needs step-free access" }]]] as const) {
       answer = (c) => noted(status)(c) ?? (c.method === "POST" ? ok({ uid: "rsvp-1", status: "GOING" }) : eventsApi(events)(c));
       calls = [];
       expect((await seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, true, false)).uid).toBe("open");
@@ -2260,7 +2293,7 @@ describe("who an event is for (SYE-54)", () => {
     await releaseTicketSeat(db, "open", "vera@x.test");
     expect(db.prepare("select recipient from outbox where topic = 'event:open'").all().map((r) => (r as { recipient: string }).recipient)).toEqual(["ana@x.test"]);
     expect(calls.filter((c) => c.method === "POST").map((c) => [c.url.pathname, c.body]))
-      .toEqual([["/v2/community-events/open/rsvps", { name: "Vera V", email: "Vera@X.test", status: "NOT_GOING", note: "step-free" }]]);
+      .toEqual([["/v2/community-events/open/rsvps", { name: "Vera V", email: "Vera@X.test", status: "NOT_GOING", plusOnes: 0, note: "step-free" }]]);
     for (const status of [null, "NOT_GOING"]) {
       answer = (c) => rsvps(status)(c) ?? ok({});
       calls = [];

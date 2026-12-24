@@ -955,7 +955,8 @@ describe("/admin", () => {
     });
 
     it("says a saved card is charged, in Approve's question and in Approve all waiting's", async () => {
-      renderAdmin({ applications: [application("a1", "Pia Pending", { card: "saved" }), application("a4", "Pia Pending again", { card: "saved", email: "A1@x.test" }), application("a2", "Noa Nocard", { card: "none" }), application("a3", "Fia Founder", { card: "saved", card_offer: "Free until January 1, 2028, then $85 a year", has_account: true })] });
+      renderAdmin({ applications: [application("a1", "Pia Pending", { card: "saved", user_id: "u1" }), application("a4", "Pia Pending again", { card: "saved", user_id: "u1" }), application("a5", "Una Unlinked", { card: "saved" }),
+        application("a6", "Dee Declined", { card: "saved" }), application("a7", "Dee Declined", { email: "A6@x.test", status: "declined", reviewed_at: "2026-11-02T15:00:00Z" }), application("a2", "Noa Nocard", { card: "none" }), application("a3", "Fia Founder", { card: "saved", card_offer: "Free until January 1, 2028, then $85 a year", has_account: true })] });
       expect(within(card("Applications")).getByRole("article", { name: "Fia Founder" }).textContent).toContain("Has an account, not linked yet");
       confirm.mockResolvedValueOnce(false);
       fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve Fia Founder" }));
@@ -964,8 +965,11 @@ describe("/admin", () => {
       fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve Pia Pending" }));
       expect(confirm).toHaveBeenLastCalledWith("Approve Pia Pending? We’ll email the welcome to a1@x.test. Her card is saved, so her membership payment starts now.");
       confirm.mockResolvedValueOnce(false);
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve Una Unlinked" }));
+      expect(confirm).toHaveBeenLastCalledWith("Approve Una Unlinked? We’ll email the welcome to a5@x.test. Her card is saved, so her membership payment starts once she has made her account and confirmed it.");
+      confirm.mockResolvedValueOnce(false);
       fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve all waiting" }));
-      expect(confirm.mock.lastCall![0]).toMatch(/^Approve all 4 waiting .* 1 of them saved a card: that membership payment starts now\.$/);
+      expect(confirm.mock.lastCall![0]).toMatch(/^Approve all 5 waiting .* 1 of them saved a card: that membership payment starts now\. 1 more saved a card and has no account yet: that payment starts once she has made and confirmed one\.$/);
       await settle();
     });
 

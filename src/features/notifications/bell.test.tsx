@@ -60,6 +60,19 @@ describe("the bell", () => {
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Notifications" }));
   });
 
+  it("says so when Mark all read fails, and lets her try again", async () => {
+    fake.results.push(bell());
+    renderWithQueries(<NotificationBell />);
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    fake.results.push(new Error("no"));
+    fireEvent.click(await screen.findByRole("button", { name: "Mark all read" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("We couldn’t mark them read. Please try again.");
+    fake.results.push(bell({ unread: 0, items: bell().items.map((i) => ({ ...i, read: true })) }));
+    fireEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+    await screen.findByRole("button", { name: "Notifications" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("goes back to the section when its link is already the address", async () => {
     window.history.replaceState(null, "", "/account#events");
     const section = Object.assign(document.createElement("section"), { id: "events", scrollIntoView: vi.fn() });

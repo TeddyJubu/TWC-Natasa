@@ -804,7 +804,8 @@ const heldByBuyers = (db: DB, uid: string, email: string) =>
 /**
  * A signed-in member answers for herself: always her own email, so she can't change anyone else's RSVP. `going` is
  * the /account cards' yes/no; `status` is the event page's three answers. The owner endpoint overwrites the whole
- * RSVP, so her guests and note are sent again as she left them. Going takes her off the waitlist.
+ * RSVP, so her note is sent again as she left it, and so are the guests of an answer already Going; any other answer
+ * brings none. Going takes her off the waitlist.
  */
 export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise<void> {
   const who = requireMember(db, actor);
@@ -827,7 +828,7 @@ async function answerAsMember(db: DB, who: { id: string; email: string }, uid: s
   // is one, however old the page she pressed on. An answer already Going keeps its seat.
   if (status === "GOING" && mine?.status !== "GOING") {
     const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-    if (event.capacity != null && event.spotsLeft != null && event.spotsLeft - heldByBuyers(db, uid, who.email) < 1 + (mine?.plusOnes ?? 0)) {
+    if (event.capacity != null && event.spotsLeft != null && event.spotsLeft - heldByBuyers(db, uid, who.email) < 1) {
       invalidate(acc);
       throw new CalError("This event is full.", 409, "EVENT_FULL");
     }
@@ -835,8 +836,9 @@ async function answerAsMember(db: DB, who: { id: string; email: string }, uid: s
   await call(acc, "community-events", {
     path: `/${encodeURIComponent(uid)}/rsvps`,
     body: {
-      name: memberName(db, who), email: who.email, status,
-      ...(status === "GOING" && mine?.plusOnes ? { plusOnes: mine.plusOnes } : {}), ...(mine?.note ? { note: mine.note } : {}),
+      // plusOnes always: left out, Cal keeps the guests of an earlier Going and seats them again with the next one.
+      name: memberName(db, who), email: who.email, status, plusOnes: status === "GOING" && mine?.status === "GOING" ? mine.plusOnes : 0,
+      ...(mine?.note ? { note: mine.note } : {}),
     },
   });
   invalidate(acc);
@@ -1583,7 +1585,7 @@ async function seat(db: DB, uid: string, who: { name: string; email: string }, g
   if (mine?.status !== "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft < 1) throw new CalError("This event is full.", 409, "EVENT_FULL");
   if (mine?.status !== "GOING") {
     await call(acc, "community-events", {
-      path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING", ...(mine?.note ? { note: mine.note } : {}) },
+      path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING", plusOnes: 0, ...(mine?.note ? { note: mine.note } : {}) },
     }).catch((error: unknown) => {
       // Cal saying she has already answered is her seat only when that answer is Going (a retry after a lost answer).
       const failure = toCalError(error);
@@ -1612,7 +1614,7 @@ export async function releaseTicketSeat(db: DB, eventId: string, email: string):
   const mine = await rsvpOf(uid, email);
   if (!mine || mine.status === "NOT_GOING") return release();
   await call(acc, "community-events", {
-    path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: mine.name, email: mine.email, status: "NOT_GOING", ...(mine.note ? { note: mine.note } : {}) },
+    path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: mine.name, email: mine.email, status: "NOT_GOING", plusOnes: 0, ...(mine.note ? { note: mine.note } : {}) },
   }).catch((error: unknown) => {
     const failure = toCalError(error);
     if (failure.code !== "BAD_REQUEST" && failure.code !== "NOT_FOUND") throw failure;
@@ -1661,7 +1663,7 @@ export async function rsvpInvitedGuest(db: DB, eventUid: string, who: { name: st
   const coming = !!mine && mine.status !== "NOT_GOING";
   if (!coming) {
     await call(acc, "community-events", {
-      path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING", ...(mine?.note ? { note: mine.note } : {}) },
+      path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING", plusOnes: 0, ...(mine?.note ? { note: mine.note } : {}) },
     });
     invalidate(acc);
     leaveWaitlist(db, uid, who.email);
@@ -1969,7 +1971,8 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     const input = await readJson(request);
     const who = checked(checkRsvp(input)); // before the event is looked up: a bad form gets one answer, whatever the address
     openToVisitors(db, uid, true);
-    const result = await sendRsvp(uid, input, ip, businessOf(input));
+    // In turn with every other seat we give, so she and a member can't both take the last one.
+    const result = await seatAtATime(uidOf(uid), () => sendRsvp(uid, input, ip, businessOf(input)));
     // A seat after all, or she can't come: her waiting place is no longer needed.
     if (result.status !== "MAYBE" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
     if (result.status !== "GOING") stopGoing(db, uidOf(uid), who.email);

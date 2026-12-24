@@ -509,7 +509,7 @@ function GuestRsvp({ event, business, memberHint = false }: { event: CalEvent; b
         <div ref={outcome} tabIndex={-1} className="scroll-my-5 flex flex-col gap-4 outline-none">
           <RsvpOutcome>{WAITLISTED}</RsvpOutcome>
           <p className="text-sm">{waiting}</p>
-          <p className="text-sm">{WAITLIST_NEXT}</p>
+          <p className="text-sm">{WAITLIST_NEXT} If you’ve been given a place since, the email that says so has your RSVP.</p>
           <Button variant="outline" size="caps" className="w-fit" onClick={() => { setEditing(true); setAnnounce(""); }}>Change my RSVP</Button>
         </div>
       ) : saved && !editing ? (
