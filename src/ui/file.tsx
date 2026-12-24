@@ -29,12 +29,22 @@ function FileInput({ onFiles, className, ...rest }: PickProps & { className?: st
 
 /**
  * "Choose photos", as a pill, as underlined words in a row (`link`), `link="tool"` in the signed-in tools' rows, or as
- * its icon and a word that underline under the pointer (`link="quiet"`, a composer's Photo). `of` finishes the name for
- * a screen reader: "Replace for Ana".
+ * its icon and a word that underline under the pointer (`link="quiet"`, a composer's Photo). `round` is its icon alone in
+ * IconButton’s `plain` circle, beside a message field, its label the name and the tooltip. `of` finishes the name for a screen
+ * reader: "Replace for Ana".
  */
-export function FileButton({ label, of, icon = "image", link, variant = "outline", size = "compact", busy, busyLabel, disabled, className, ...pick }: ButtonLook & PickProps & {
-  label: string; of?: string; icon?: IconName | null; link?: true | "tool" | "quiet"; busy?: boolean; busyLabel?: string; className?: string;
+export function FileButton({ label, of, icon = "image", link, round, variant = "outline", size = "compact", busy, busyLabel, disabled, className, ...pick }: ButtonLook & PickProps & {
+  label: string; of?: string; icon?: IconName | null; link?: true | "tool" | "quiet"; round?: boolean; busy?: boolean; busyLabel?: string; className?: string;
 }) {
+  if (round) {
+    return (
+      <label title={label} aria-busy={busy || undefined} className={cn("air-icon-btn air-icon-btn--sm ui-file ui-file--round", className)}>
+        {busy ? <span className="ui-mark"><Spinner /></span> : <Icon name={icon ?? "image"} className="size-4.5" />}
+        <span className="sr-only">{busy && busyLabel ? busyLabel : label}{of && ` for ${of}`}</span>
+        <FileInput {...pick} disabled={disabled || busy} className="sr-only" />
+      </label>
+    );
+  }
   const look = link === "quiet" ? textLinkClass("quiet", "twc-hit ui-file--quiet")
     : link ? textLinkClass(link === true ? "inline" : link, "twc-hit") : buttonClass({ variant, size });
   return (
@@ -86,9 +96,12 @@ export function FileDrop({ label = "Drop a photo here, or", action = "choose one
 }
 
 const size = (bytes: number) => (bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`);
-/** A chosen file: waiting, uploading (with `progress` from 0 to 1 when it is known), in, or refused with why. */
-export function FileRow({ name, bytes, src, state = "chosen", progress, error, onRemove }: {
-  name: string; bytes?: number; src?: string; state?: "chosen" | "uploading" | "done" | "refused"; progress?: number; error?: React.ReactNode; onRemove?: () => void;
+/**
+ * A chosen file: waiting, uploading (with `progress` from 0 to 1 when it is known), in, or refused with why. `children` is
+ * what still has to be answered about it, on a line of its own under the name.
+ */
+export function FileRow({ name, bytes, src, state = "chosen", progress, error, onRemove, children }: {
+  name: string; bytes?: number; src?: string; state?: "chosen" | "uploading" | "done" | "refused"; progress?: number; error?: React.ReactNode; onRemove?: () => void; children?: React.ReactNode;
 }) {
   const words = state === "refused" ? error : state === "uploading" ? "Uploading…" : state === "done" ? "Uploaded" : bytes !== undefined ? size(bytes) : undefined;
   return (
@@ -97,6 +110,7 @@ export function FileRow({ name, bytes, src, state = "chosen", progress, error, o
       <span className="ui-filerow__words"><span title={name}>{name}</span>{words && <small role={state === "refused" ? "alert" : "status"}>{words}</small>}</span>
       {state === "done" && <span className="ui-mark"><Tick className="size-5" /></span>}
       {onRemove && <IconButton look="plain" lean="turn" label={`Remove ${name}`} onClick={onRemove}><Icon name="x" className="size-4" /></IconButton>}
+      {children && <div className="ui-filerow__more">{children}</div>}
       {state === "uploading" && <span aria-hidden className="ui-filerow__bar" data-unknown={progress === undefined || undefined} style={progress === undefined ? undefined : { scale: `${progress} 1` }} />}
     </div>
   );
