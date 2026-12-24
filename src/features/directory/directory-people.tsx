@@ -18,7 +18,7 @@ import { SAY_HI_HREF } from "./lexicon-text";
 import { SAMPLE } from "./sample";
 
 /** What a person's card shows: the part of her Lexicon card it draws. */
-export type Person = Pick<Card, "name" | "role" | "business" | "neighborhood"> & Partial<Pick<Card, "image" | "line" | "constellation" | "tier" | "founder" | "featured">>;
+export type Person = Pick<Card, "name" | "role" | "business"> & Partial<Pick<Card, "image" | "line" | "constellation" | "tier" | "founder" | "featured">>;
 
 const Portrait = ({ card, alt = "", eager }: { card: Pick<Person, "name" | "image">; alt?: string; eager?: boolean }) => (
   <Img src={card.image} alt={alt} loading={eager ? "eager" : "lazy"} decoding="async" fallback={<span className="dcard-mono" aria-hidden>{initials(card.name)}</span>} />
@@ -37,7 +37,8 @@ function CanvasBadges({ card }: { card: Person }) {
   );
 }
 
-const where = (card: Person) => [card.neighborhood, card.constellation && conName(card.constellation)].filter(Boolean).join(" · ");
+/** Where she is: her constellation alone, one of the club's five areas (owner's request, 2026-12-24). */
+const where = (card: Person) => (card.constellation ? conName(card.constellation) : "");
 
 function Job({ card }: { card: Person }) {
   if (!card.role && !card.business) return null;

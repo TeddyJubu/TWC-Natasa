@@ -9,7 +9,7 @@ import { afterCommit, tx, type DB } from "@/server/db";
 import { logAudit } from "@/server/audit-log";
 import { AccessError, isAdmin, requireMember } from "@/server/guard";
 import { readsDirectory, requireFeature } from "@/server/entitlements";
-import { feedWriters, postReach, postsTo, reachOf, type Reach } from "@/server/reach";
+import { areaNames, feedWriters, postReach, postsTo, reachOf, type Reach } from "@/server/reach";
 import type { ConId } from "@/features/directory/constellations";
 import { canSeeAvatarFolder, checkImage, MAX_FEED_IMAGE_EDGE, MAX_UPLOAD_BYTES, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { checkSize, HttpError, rateLimit, readForm, respond } from "@/server/request";
@@ -29,7 +29,7 @@ const PAGE = 20;
 const READ_ROUNDS = 5;
 
 /** Who wrote it: only what the directory would show. `image` only when the reader may see her portrait; `slug` only when she has a member page. */
-export type FeedAuthor = { name: string; line: string; neighborhood: string; image?: string; slug?: string };
+export type FeedAuthor = { name: string; line: string; /** Her constellation's name, "" without one. */ area: string; image?: string; slug?: string };
 export type FeedPhoto = { url: string; alt: string };
 export type FeedReply = { id: string; author: FeedAuthor; body: string; createdAt: string; canDelete: boolean };
 /** `lovedBy`: up to two other members who loved it, most recent first. */
@@ -70,12 +70,12 @@ export function avatarRule(c: Ctx): Avatars {
 }
 
 /** `reach`: the members whose pages this reader's plan and constellation open, so a name never links to a 404. */
-export function author(row: AuthorRow, avatars: Avatars, reach: Reach): FeedAuthor {
+export function author(row: AuthorRow, avatars: Avatars, reach: Reach, area: (id: string) => string): FeedAuthor {
   const listed = row.status === "approved" && row.directory_visible === 1 && row.catalogue_number !== null && reach(row.author_id);
   return {
     name: row.full_name || "A member",
     line: [row.role_title, row.business].filter(Boolean).join(", "),
-    neighborhood: row.neighborhood ?? "",
+    area: area(row.author_id),
     // The avatar rule itself, so the feed never links a portrait the reader would get a 404 for.
     image: row.avatar_path && avatars(row.author_id) ? mediaUrl("avatars", row.avatar_path) : undefined,
     slug: listed ? memberSlug({ name: row.full_name, catalogueNumber: row.catalogue_number! }) : undefined,
@@ -109,13 +109,13 @@ function lovesOf(db: DB, me: string, postIds: string[]): Map<string, PostLoves> 
 function repliesOf(c: Ctx, me: string, admin: boolean, postIds: string[], avatars = avatarRule(c)): Map<string, FeedReply[]> {
   const out = new Map(postIds.map((id): [string, FeedReply[]] => [id, []]));
   if (postIds.length === 0) return out;
-  const reach = reachOf(c.db, c.actor);
+  const reach = reachOf(c.db, c.actor), area = areaNames(c.db);
   const rows = c.db.prepare(
     `select r.post_id, r.id, r.body, r.created_at, r.author_id, ${AUTHOR} from feed_replies r join profiles a on a.id = r.author_id
      where r.post_id in (${marks(postIds)}) and ${ACTIVE} order by r.post_id, r.created_at, r.rowid`,
   ).all(...postIds) as (ReplyRow & { post_id: string })[];
   for (const r of rows) {
-    out.get(r.post_id)!.push({ id: r.id, author: author(r, avatars, reach), body: r.body, createdAt: r.created_at, canDelete: admin || r.author_id === me });
+    out.get(r.post_id)!.push({ id: r.id, author: author(r, avatars, reach, area), body: r.body, createdAt: r.created_at, canDelete: admin || r.author_id === me });
   }
   return out;
 }
@@ -159,11 +159,11 @@ const POST_ROWS = `select p.id, p.kind, p.body, p.photos, p.created_at, p.lookin
  */
 function toPosts(c: Ctx, me: string, admin: boolean, rows: PostRow[]): FeedPost[] {
   const ids = rows.map((r) => r.id);
-  const avatars = avatarRule(c), reach = reachOf(c.db, c.actor);
+  const avatars = avatarRule(c), reach = reachOf(c.db, c.actor), area = areaNames(c.db);
   const loves = lovesOf(c.db, me, ids);
   const replies = repliesOf(c, me, admin, ids, avatars);
   return rows.map((r): FeedPost => ({
-    id: r.id, kind: r.kind, body: r.body, createdAt: r.created_at, author: author(r, avatars, reach),
+    id: r.id, kind: r.kind, body: r.body, createdAt: r.created_at, author: author(r, avatars, reach, area),
     photos: (JSON.parse(r.photos) as { name: string; alt: string }[]).map((p) => ({ url: mediaUrl("feed", p.name)!, alt: p.alt })),
     ...loves.get(r.id)!,
     replies: replies.get(r.id)!,

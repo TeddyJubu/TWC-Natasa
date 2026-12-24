@@ -142,7 +142,7 @@ describe("/members/:slug page", () => {
   it("shows her neighbors as cards that lead to their own pages", () => {
     fake.results = [[]];
     show(page({ neighbors: [lexMember] }));
-    const section = screen.getByRole("heading", { name: `More neighbors from ${lexProfile.card.neighborhood}` }).closest("section")!;
+    const section = screen.getByRole("heading", { name: "More neighbors from Western Queens" }).closest("section")!;
     expect(within(section).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
   });
 

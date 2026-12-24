@@ -20,10 +20,10 @@ export function MemberDialog({ member: current, onClose }: { member: MemberProfi
   const href = website ? safeHref(website) : undefined;
   return (
     <Dialog open={current !== null} onClose={onClose} size="lg" title={member.name} label={`${member.name}, member profile`}>
-      {(role || member.neighborhood) && (
+      {(role || member.area) && (
         <div className="flex flex-col gap-2 text-sb-muted">
           {role && <p>{role}</p>}
-          {member.neighborhood && <p className={label}>{member.neighborhood}</p>}
+          {member.area && <p className={label}>{member.area}</p>}
         </div>
       )}
       {member.logo && <Img src={member.logo} alt={`${member.business || member.name} logo`} className="h-16 w-auto max-w-[12rem] object-contain" />}

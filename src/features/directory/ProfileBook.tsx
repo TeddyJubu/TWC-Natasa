@@ -39,7 +39,7 @@ function MeToo({ a, slug, loadMeToo }: { a: AnswerView; slug: string; loadMeToo:
         {list.isError ? <LoadError message="We couldn’t load them right now." onRetry={() => list.refetch()} /> : list.isPending ? <Loading /> : (
           <ul>
             {list.data.map((m) => (
-              <li key={m.key}><TextLink look="quiet" to="/members/$slug" params={{ slug: m.slug }}>{m.name}</TextLink>{m.neighborhood && <span className="text-sb-muted"> · {m.neighborhood}</span>}</li>
+              <li key={m.key}><TextLink look="quiet" to="/members/$slug" params={{ slug: m.slug }}>{m.name}</TextLink>{m.constellation && <span className="text-sb-muted"> · {conName(m.constellation)}</span>}</li>
             ))}
           </ul>
         )}
@@ -191,7 +191,7 @@ export function ProfileBook(props: ProfileBookProps) {
                 <PageBody page={page} {...props} />
               </section>
             ))}
-            <p aria-hidden className="book-folio">{i ? <><span>{place}</span><span>Page {side}</span></> : <><span>Page {side} · {name}</span><span>{card.neighborhood}</span></>}</p>
+            <p aria-hidden className="book-folio">{i ? <><span>{place}</span><span>Page {side}</span></> : <><span>Page {side} · {name}</span><span>{place}</span></>}</p>
           </div>
         );
       })}

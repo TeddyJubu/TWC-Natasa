@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { openDb, type DB } from "./db";
 import type { Ctx } from "./context.server";
 import { serveMedia } from "./media";
-import { constellationOf, feedWriters, postReach, postsTo, reachOf, readsMember } from "./reach";
+import { areaNames, constellationOf, feedWriters, postReach, postsTo, reachOf, readsMember } from "./reach";
 import { viewer } from "@/features/auth/viewer.server";
 import { memberArticles, publishArticle, readArticle, saveArticle } from "@/features/articles/articles.server";
 import { bookCoffee } from "@/features/coffee/coffee.server";
@@ -50,6 +50,10 @@ beforeEach(() => {
 });
 
 describe("her constellation", () => {
+  // Owner's request, 2026-12-24: a member's place shows as one of the five areas, never her neighborhood.
+  it("is the name shown for her place, and nothing while she has none", () => {
+    expect([NIA, NOOR, WREN, BO, HOPE].map(areaNames(db))).toEqual(["North Brooklyn", "North Brooklyn", "Western Queens", "Uptown Manhattan", ""]);
+  });
   it("is her neighborhood's, or her approved application's area until she picks one", () => {
     expect([NIA, NOOR, WREN, BO, HOPE].map((who) => constellationOf(db, who))).toEqual(["nb", "nb", "wq", "uptown", undefined]);
     apply(HOPE, "Manhattan", "pending");

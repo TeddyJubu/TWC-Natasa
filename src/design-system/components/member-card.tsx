@@ -28,6 +28,8 @@ export interface MemberProfile {
   business: string;
   /** Empty when the member hasn't chosen one; the card then shows no neighborhood. */
   neighborhood: string;
+  /** The area she belongs to, for a page that names it in place of her neighborhood. */
+  area?: string;
   specialty: string;
   bio: string;
   lookingFor: string;

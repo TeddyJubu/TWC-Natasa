@@ -105,7 +105,7 @@ describe("/ (home): members come only from the roster", () => {
     expect(cards.map((c) => c.querySelector("img")!.getAttribute("alt")).sort()).toEqual(["Ada Example", "Bea Sample", "Cy Placeholder"]);
     const ada = cards.find((c) => c.querySelector("img")!.getAttribute("alt") === "Ada Example")!;
     expect(ada.querySelector("img")!.getAttribute("src")).toBe("/media/roster/ada-example.webp");
-    expect(ada.textContent).toMatch(/^AdaExample\d\dPotterClay CoGreenpointPLEIADESNORTH BROOKLYN$/);
+    expect(ada.textContent).toMatch(/^AdaExample\d\dPotterClay CoNorth BrooklynPLEIADESNORTH BROOKLYN$/);
     expect(nb.querySelector(".twc-cband__facts")!.textContent).toBe("StatusLive · Founding 50★ Neighborhood ✦ Member");
   });
 
@@ -184,7 +184,7 @@ describe("/ (home): members come only from the roster", () => {
     const cards = [...row.querySelectorAll(".twc-pf-card")];
     expect(cards.map((c) => c.querySelector("img")!.getAttribute("alt")).sort()).toEqual(ROSTER.members.map((m) => m.name));
     const ada = cards.find((c) => c.textContent!.startsWith("Ada"))!;
-    expect(ada.textContent).toMatch(/^AdaExample0\dPotterClay CoGreenpointLog in for more about Ada ExamplePLEIADESNORTH BROOKLYN$/);
+    expect(ada.textContent).toMatch(/^AdaExample0\dPotterClay CoNorth BrooklynLog in for more about Ada ExamplePLEIADESNORTH BROOKLYN$/);
     // Owner's request, 2026-12-24: each card carries her own constellation's seal, said once by name.
     const seals = cards.map((c) => [c.querySelector("img")!.getAttribute("alt"), within(c as HTMLElement).getByRole("img", { name: /constellation$/ }).getAttribute("aria-label")]);
     const star = { NB: "Pleiades, the North Brooklyn constellation", WQ: "Lyra, the Western Queens constellation" } as Record<string, string>;
