@@ -374,6 +374,13 @@ describe("the built server", () => {
       expect(her.same).toBe(visitor.same);
     });
 
+    it("a booking's link says it needs JavaScript, and nothing of the booking", async () => {
+      const { response, html } = await page("/booking/abc", false);
+      expect(response.status).toBe(200);
+      expect(html).toMatch(/<h1[^>]*>Your booking<\/h1>/);
+      expect(html).toContain("This page needs JavaScript. Turn it on, then reload.");
+    });
+
     // One address, two pages (owner's request, 2026-12-19): the cookie alone says which the server starts from, and
     // neither holds a member. The roster is read in the browser.
     it("/directory draws the visitor's page signed out, and the waiting frame for a session cookie, real or not", async () => {

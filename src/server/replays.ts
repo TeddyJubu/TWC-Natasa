@@ -21,7 +21,12 @@ export function replays<T>(max = 1000) {
     const hash = createHash("sha256").update(JSON.stringify(asked) ?? "").digest("hex");
     const first = made.get(id);
     if (first?.asked === hash) return first.answer;
-    if (first && changed) return changed(first.answer);
+    if (first && changed) {
+      // The newest words are what a repeat repeats: going back to the first ones is a change again.
+      const answer = changed(first.answer);
+      made.set(id, { asked: hash, answer });
+      return answer;
+    }
     const kept = { asked: hash, answer: run() };
     made.set(id, kept);
     if (made.size > max) made.delete(made.keys().next().value!);

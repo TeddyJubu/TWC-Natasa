@@ -2,7 +2,7 @@
 import type { Ctx } from "@/server/context.server";
 import { welcomeEmailPaused } from "@/server/config";
 import { tx, type DB } from "@/server/db";
-import { AccessError, requireAdmin } from "@/server/guard";
+import { AccessError, hasAdminRole, requireAdmin } from "@/server/guard";
 import { logAudit } from "@/server/audit-log";
 import { conName } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
@@ -225,6 +225,7 @@ function refuseIfDecided(db: DB, me: string, what: "application" | "membership",
  * member, by its account or its email (it sent a second welcome). Undo-decline (back to pending) of such an
  * application is allowed and leaves her approved. Ending a membership is setMemberStatus.
  * A decision made on a status that has moved on since the admin's page read it (`was`) is refused before any of that.
+ * Approving is allowed for an admin whose profile her role approved: that is the decision her plan waits for.
  * An application with no account whose address is a verified account's is linked to it first (claimForAccount), so
  * approving it approves her, and the two refusals hold for an application she sent signed out.
  * Approving also prefills blank profile fields from that application (private draft; visibility stays off).
@@ -254,7 +255,9 @@ export function reviewApplication({ db, actor }: Ctx, input: unknown, then?: () 
       !!db.prepare(`select 1 from profiles p join "user" u on u.id = p.id where p.status = 'approved' and ${where}`).get(value);
     const linkedMember = !!app.user_id && approved("p.id = ?", app.user_id);
     if (status === "declined" && linkedMember) throw new AccessError(DECLINE_THE_MEMBER, 409);
-    if (status === "approved" && (linkedMember || approved("lower(u.email) = lower(?)", app.email))) throw new AccessError(ALREADY_A_MEMBER, 409);
+    // An admin approved by her role alone (admin-emails.ts) has had no decision and no welcome: her application still takes one.
+    const byRole = linkedMember && hasAdminRole(db, app.user_id!) && !db.prepare("select 1 from applications where user_id = ? and status = 'approved' and closed_as is null").get(app.user_id);
+    if (status === "approved" && !byRole && (linkedMember || approved("lower(u.email) = lower(?)", app.email))) throw new AccessError(ALREADY_A_MEMBER, 409);
 
     const changed = db.prepare("update applications set status = ?, reviewed_by = ? where id = ? and status is not ?").run(status, me.id, id, status).changes > 0;
     if (!changed) return;

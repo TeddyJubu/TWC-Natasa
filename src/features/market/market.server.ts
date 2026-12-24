@@ -7,6 +7,7 @@
 import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, isMember, requireAdmin, requireMember } from "@/server/guard";
+import { replays } from "@/server/replays";
 import { bad, blank, isObject, oneOf } from "@/server/validate";
 import { logAudit } from "@/server/audit-log";
 import { firstName } from "@/server/notify";
@@ -105,6 +106,9 @@ function date(v: unknown): string | null {
   return v;
 }
 
+/** A new listing sent again because its answer was lost is the one already there. */
+const addedOnce = replays<number>();
+
 /**
  * Adds a listing, or changes one of hers (`id`). A price only on something for sale, an end date only on an offer;
  * a new listing past her tier's MARKET_ITEMS is refused, and a Guest has none.
@@ -121,23 +125,25 @@ export function saveMarketItem(c: Ctx, input: unknown, now = new Date()): OwnMar
   if (price && kind !== "sell") throw new AccessError("Only something for sale has a price.", 400);
   const endsOn = date(input.endsOn);
   if (endsOn && kind !== "offer") throw new AccessError("Only an offer has an end date.", 400);
-  tx(c.db, () => {
+  const change = (id: number) => c.db.prepare(
+    `update market_items set kind = ?, title = ?, details = ?, price = ?, ends_on = ?,
+     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ? and user_id = ?`,
+  ).run(kind, title, details, price, endsOn, id, me.id).changes > 0;
+  const add = () => tx(c.db, () => {
     const tier = (c.db.prepare("select tier from profiles where id = ?").get(me.id) as { tier: Tier } | undefined)?.tier ?? "member";
     const limit = MARKET_ITEMS[tier] || MARKET_ITEMS.member;
-    if (input.id === undefined) {
-      const count = (c.db.prepare("select count(*) as n from market_items where user_id = ?").get(me.id) as { n: number }).n;
-      if (count >= limit) throw new AccessError(`You can keep ${limit} listings. Remove one to add another.`, 409, "LIMIT");
-      c.db.prepare("insert into market_items (user_id, kind, title, details, price, ends_on) values (?, ?, ?, ?, ?, ?)")
-        .run(me.id, kind, title, details, price, endsOn);
-      return;
-    }
-    if (typeof input.id !== "number" || !Number.isSafeInteger(input.id)) throw bad("listing");
-    const changed = c.db.prepare(
-      `update market_items set kind = ?, title = ?, details = ?, price = ?, ends_on = ?,
-       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where id = ? and user_id = ?`,
-    ).run(kind, title, details, price, endsOn, input.id, me.id).changes;
-    if (!changed) throw new AccessError("We couldn’t find that listing.", 404);
+    const count = (c.db.prepare("select count(*) as n from market_items where user_id = ?").get(me.id) as { n: number }).n;
+    if (count >= limit) throw new AccessError(`You can keep ${limit} listings. Remove one to add another.`, 409, "LIMIT");
+    return (c.db.prepare("insert into market_items (user_id, kind, title, details, price, ends_on) values (?, ?, ?, ?, ?, ?) returning id")
+      .get(me.id, kind, title, details, price, endsOn) as { id: number }).id;
   });
+  if (input.id === undefined) {
+    // Sent again after a lost answer, with other words by then: the same listing changed, unless it has gone since.
+    addedOnce(input.attempt, [me.id], [kind, title, details, price, endsOn], add, (first) => (change(first) ? first : add()));
+  } else {
+    if (typeof input.id !== "number" || !Number.isSafeInteger(input.id)) throw bad("listing");
+    if (!change(input.id)) throw new AccessError("We couldn’t find that listing.", 404);
+  }
   return ownOf(c, me.id, now);
 }
 

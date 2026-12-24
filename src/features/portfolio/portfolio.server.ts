@@ -1,12 +1,14 @@
 // Server-only: a member's portfolio (the canvas's Portfolio block on "My profile"; migration 0081). A few photos of her
 // work, each with her own words for what it shows, in her avatars folder, so `canSeeAvatarFolder` (media.ts) says who
 // may open a file and the folder goes with her account. They are part of the full profile: a Guest's page is its cover only.
+import { createHash } from "node:crypto";
 import type { Ctx } from "@/server/context.server";
 import { afterCommit, tx, type DB } from "@/server/db";
 import { may, requireFeature } from "@/server/entitlements";
 import { readsMember } from "@/server/reach";
 import { AccessError, requireMember } from "@/server/guard";
 import { checkImage, mediaUrl, removeMedia, writeMedia } from "@/server/media";
+import { replays } from "@/server/replays";
 import { bad, isObject } from "@/server/validate";
 import { catalogueFromSlug } from "@/features/members/map";
 import { tierHas } from "@/features/membership/plans";
@@ -41,30 +43,37 @@ export function memberPortfolio({ db, actor }: Ctx, slug: string): MemberPortfol
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
+/** A photo sent again because its answer was lost is the one already there. */
+const addedOnce = replays<void>();
+
 /** Adds one of hers, with what it shows. The file is written first and taken back when the row is refused. */
-export function addPortfolioPhoto(c: Ctx, alt: unknown, bytes: Uint8Array): OwnPortfolio {
+export function addPortfolioPhoto(c: Ctx, alt: unknown, bytes: Uint8Array, attempt?: unknown): OwnPortfolio {
   const me = requireFeature(c.db, c.actor, "fullProfile");
   if (typeof alt !== "string" || CONTROL.test(alt)) throw bad("description");
   const words = alt.trim();
   if (!words) throw new AccessError("Say what the photo shows.", 400);
   if ([...words].length > PORTFOLIO_ALT_MAX) throw new AccessError(`Please keep the description to ${PORTFOLIO_ALT_MAX} characters.`, 400);
+  addedOnce(attempt, [me.id], [words, createHash("sha256").update(bytes).digest("hex")], () => store(c, me.id, words, bytes));
+  return ownPortfolio(c);
+}
+
+function store(c: Ctx, userId: string, words: string, bytes: Uint8Array): void {
   const full = () => {
-    const { n } = c.db.prepare("select count(*) as n from portfolio_photos where user_id = ?").get(me.id) as { n: number };
+    const { n } = c.db.prepare("select count(*) as n from portfolio_photos where user_id = ?").get(userId) as { n: number };
     if (n >= PORTFOLIO_MAX) throw new AccessError(`You can keep ${PORTFOLIO_MAX} photos. Remove one to add another.`, 409, "LIMIT");
   };
   full();
-  const path = `${me.id}/portfolio-${crypto.randomUUID()}.${checkImage(bytes)}`;
+  const path = `${userId}/portfolio-${crypto.randomUUID()}.${checkImage(bytes)}`;
   writeMedia("avatars", path, bytes);
   try {
     tx(c.db, () => {
       full();
-      c.db.prepare("insert into portfolio_photos (user_id, path, alt) values (?, ?, ?)").run(me.id, path, words);
+      c.db.prepare("insert into portfolio_photos (user_id, path, alt) values (?, ?, ?)").run(userId, path, words);
     });
   } catch (error) {
     removeMedia("avatars", path);
     throw error;
   }
-  return ownPortfolio(c);
 }
 
 /** Takes one of hers off: the row, then its file. */

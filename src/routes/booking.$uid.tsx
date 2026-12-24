@@ -1,3 +1,5 @@
+import type * as React from "react";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
@@ -20,15 +22,11 @@ export const Route = createFileRoute("/booking/$uid")({
   }),
   head: () => ({ meta: [{ title: "Your booking — The Women’s Collective" }, { name: "robots", content: "noindex" }] }),
   component: BookingPage,
+  // All the server draws of it: what it is, and what to do without JavaScript.
+  pendingComponent: () => <Frame><Loading className="air-wait">Loading your booking…</Loading><NeedsScript /></Frame>,
 });
 
-function BookingPage() {
-  const { uid } = Route.useParams();
-  const { seat, confirmed, moved, business } = Route.useSearch();
-  const query = useQuery(calBookingQuery(uid, seat, business));
-  // A seat she gave up in a group session is gone from Cal at once: the page keeps saying it was cancelled.
-  const cancelled = query.data?.status === "cancelled";
-  const missing = !cancelled && query.isError && /wasn.t found/i.test(query.error.message);
+function Frame({ children }: { children: React.ReactNode }) {
   return (
     <AppPage>
       <AppNav />
@@ -39,7 +37,22 @@ function BookingPage() {
             <h1 className="twc-display">Your booking</h1>
           </div>
         </section>
-        <div className="twc-sec flex max-w-[56rem] flex-col gap-6">
+        <div className="twc-sec flex max-w-[56rem] flex-col gap-6">{children}</div>
+      </main>
+      <AppFooter />
+    </AppPage>
+  );
+}
+
+function BookingPage() {
+  const { uid } = Route.useParams();
+  const { seat, confirmed, moved, business } = Route.useSearch();
+  const query = useQuery(calBookingQuery(uid, seat, business));
+  // A seat she gave up in a group session is gone from Cal at once: the page keeps saying it was cancelled.
+  const cancelled = query.data?.status === "cancelled";
+  const missing = !cancelled && query.isError && /wasn.t found/i.test(query.error.message);
+  return (
+    <Frame>
           {missing ? (
             <div className="flex flex-col items-start gap-3">
               <p>We couldn’t find this booking. The link may be incomplete, or the booking may have been moved or cancelled.</p>
@@ -53,9 +66,6 @@ function BookingPage() {
                 <ManageBooking key={`${query.data.uid}:${query.data.seatUid ?? ""}`} booking={query.data} business={business} moved={moved === 1} onChanged={() => void query.refetch()} />
               </>
             )}
-        </div>
-      </main>
-      <AppFooter />
-    </AppPage>
+    </Frame>
   );
 }

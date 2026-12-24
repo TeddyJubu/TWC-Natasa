@@ -3,6 +3,7 @@ import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { Refusal } from "@/app/refusal";
 import { errorMessage as messageOf } from "@/features/account/helpers";
 import { calBookingQuery, calSlotsQuery, invalidateCal, manageBooking, newAttempt, sendBooking } from "./queries";
@@ -372,7 +373,7 @@ export function BookingFlow({ type, business }: { type: PublicEventType; busines
       {taken && <Notice ref={notice} tone="danger" className="scroll-mt-5">That time was just taken. Please pick another.</Notice>}
       {timeZone ? (
         <SlotChooser eventTypeId={type.id} timeZone={timeZone} onTimeZone={setTimeZone} slot={slot} onSlot={(s) => { setSlot(s); if (s) setTaken(false); }} business={business} />
-      ) : <Loading>Loading times…</Loading>}
+      ) : <><Loading className="air-wait">Loading times…</Loading><NeedsScript /></>}
       {slot && timeZone && (
         <div ref={form} className="max-w-140 scroll-mt-5">
           <h2 className="twc-h3 mb-4">Your details</h2>

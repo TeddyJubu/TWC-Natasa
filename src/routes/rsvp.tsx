@@ -54,6 +54,8 @@ function GuestRsvpPage() {
         const view = await readGuestRsvp(found);
         if (asked !== current) return;
         setState({ at: "open", view });
+        // The host may have given her a seat since: this device stops saying she waits.
+        if (view.rsvp) keepChangedRsvp(view.event.uid, view.rsvp.email, view.rsvp.status);
         if (view.rsvp) setStatus(view.rsvp.status);
       } catch (error) {
         if (asked !== current) return;

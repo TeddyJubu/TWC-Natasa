@@ -29,6 +29,8 @@ export function useWriteGuestbookNote(slug: string) {
   return useMutation({
     mutationFn: (body: string): Promise<GuestbookView> => writeGuestbookNoteFn({ data: { slug, body } }),
     onSuccess: (view) => { qc.setQueryData(guestbookQuery(slug).queryKey, view); return stale(qc); },
+    // Its answer may have been lost with the note already there: read again, and it shows as hers.
+    onError: () => stale(qc),
   });
 }
 

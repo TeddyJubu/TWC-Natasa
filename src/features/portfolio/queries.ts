@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
+import { Refusal } from "@/app/refusal";
 import { prepareImage } from "@/features/members/mutations";
 import { ownPortfolioFn, removePortfolioPhotoFn } from "./fns";
 import type { OwnPortfolio } from "./portfolio";
@@ -16,16 +17,18 @@ function useOwnChange<T>(userId: string, mutationFn: (input: T) => Promise<OwnPo
   return useMutation({
     mutationFn,
     onSuccess: (own) => { qc.setQueryData(ownPortfolioQuery(userId).queryKey, own); },
+    // A photo removed elsewhere since (404): her list is read again behind the refusal, so it leaves the page.
+    onError: (error) => { if (error instanceof Refusal && error.status === 404) void qc.invalidateQueries({ queryKey: ["portfolio"] }); },
   });
 }
 
-/** Adds a photo, shrunk and upright first, as a portrait is. */
-export const useAddPortfolioPhoto = (userId: string) => useOwnChange(userId, async ({ file, alt }: { file: File; alt: string }) => {
+/** Adds a photo, shrunk and upright first, as a portrait is. `attempt`: the open dialog's own mark, so a photo sent again after a lost answer is one. */
+export const useAddPortfolioPhoto = (userId: string) => useOwnChange(userId, async ({ file, alt, attempt }: { file: File; alt: string; attempt: string }) => {
   const form = new FormData();
   form.set("kind", "portfolio");
   form.set("alt", alt);
   form.set("file", await prepareImage(file, "avatar"));
-  return postApi<OwnPortfolio>("/api/images", form);
+  return postApi<OwnPortfolio>("/api/images", form, { "Idempotency-Key": attempt });
 });
 
 export const useRemovePortfolioPhoto = (userId: string) => useOwnChange(userId, (id: number) => removePortfolioPhotoFn({ data: { id } }));

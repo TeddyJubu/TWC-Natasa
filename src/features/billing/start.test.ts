@@ -12,6 +12,7 @@ import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { grantListedAdmins } from "@/server/admin-emails";
 import { createSubscription } from "@/server/stripe.server";
+import { billingView } from "./account.server";
 import { MAX_TRIES, runBillingJobs } from "./jobs.server";
 import { payToken } from "./pay-link.server";
 import { FOUNDING_TRIAL_END, PAID_FROM } from "./plans";
@@ -280,6 +281,34 @@ describe("which card, and when not", () => {
     expect([jobs().filter((j) => j.kind === "start_subscription"), stripeSubs()]).toEqual([[], []]);
     run("update applications set status = 'approved' where id = ?", application);
     expect(startIfOwed(db, ROSA, "sign-in")).toBe(true);
+  });
+
+  it("starts a member on the plan she takes through /join again, and only on a card saved after her approval", async () => {
+    run("update applications set answers = json_remove(answers, '$.plan') where id = ?", application);
+    approve();
+    vi.setSystemTime(Date.now() + 60_000);
+    const again = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "business" } }))!.id!;
+    run("update applications set created_at = ? where id = ?", new Date(Date.now() + 86_400_000 * 3650).toISOString(), again); // after the trigger's own clock
+    const { url } = await startSetup(db, { t: payToken(again, "business", Date.now()), period: "year" }, env, Date.now());
+    fake.complete(url.split("/").pop()!);
+    await settle();
+    expect(one("select plan from subscriptions")).toEqual({ plan: "business_yearly" });
+    expect(tier()).toEqual({ tier: "business", tier_source: "payment" });
+    expect(one("select json_extract(answers, '$.plan') as plan from applications where id = ?", application)).toEqual({ plan: "business" });
+    expect(one("select count(*) as n from audit_log where kind = 'billing.plan_chosen'")).toEqual({ n: 1 });
+  });
+
+  it("starts an admin whose role alone approved her once her waiting application is approved, and says nothing failed before", async () => {
+    await saveCard();
+    vi.stubEnv("ADMIN_EMAILS", "rosa@x.test");
+    grantListedAdmins(db);
+    expect(billingView(as(ROSA), env)).toMatchObject({ cardSaved: true, payLink: null });
+    expect(billingView(as(ROSA), env).why).toBeUndefined();
+    approve();
+    await settle();
+    expect(one("select plan from subscriptions")).toEqual({ plan: "member_yearly" });
+    const again = submitApplication(as(ROSA), sampleApplication("rosa@x.test", { answers: { plan: "member" } }))!.id!;
+    expect(() => reviewApplication(as(ADMIN), { id: again, status: "approved" })).toThrow(/already an approved member/);
   });
 
   it("resumes a start waiting for a retry when she is declined and approved again", async () => {

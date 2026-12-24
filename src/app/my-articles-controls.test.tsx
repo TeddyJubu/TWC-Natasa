@@ -121,6 +121,28 @@ describe("/my-articles controls", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalled());
   });
 
+  it("takes the same change saved in another tab as hers, and keeps her words to copy when the article is removed", async () => {
+    search.mockReturnValue({ edit: "a1" } as never);
+    const a1 = article({ revision: "r1" });
+    const { queryClient } = renderWithQueries(<Page />, seed([a1]));
+    const form = within(screen.getByRole("form", { name: "Edit article" }));
+    const body = form.getByLabelText("Your article") as HTMLTextAreaElement;
+    const listed = (articles: object[]) => act(() => { queryClient.setQueryData(["articles", "mine"], { ...store.mine, articles }); });
+    fireEvent.change(body, { target: { value: "Body words, fixed" } });
+    listed([{ ...a1, title: "Retitled there", body: "Body words, fixed", revision: "r2" }]);
+    await waitFor(() => expect((form.getByLabelText("Title") as HTMLInputElement).value).toBe("Retitled there"));
+    fake.results = [new Error("down")];
+    fireEvent.click(form.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/articles")).toBe(true));
+    expect((fake.calls.find(([path]) => path === "/api/articles")![1] as FormData).get("was")).toBe("r2");
+    await waitFor(() => expect((form.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.change(body, { target: { value: "Unsaved words" } });
+    listed([]);
+    expect(await screen.findByText(/^This article has been removed, so it can’t be saved/)).toBeTruthy();
+    expect(body.value).toBe("Unsaved words");
+    expect((form.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("picks a cover photo and removes an existing cover, sending each choice", async () => {
     const withCover = article({ id: "a1", cover: "/media/feed/u1/article-1.jpg" });
     search.mockReturnValue({ edit: "a1" } as never);

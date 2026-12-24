@@ -271,7 +271,7 @@ export function uploadImageRequest(c: Ctx, request: Request): Promise<Response> 
     // One of her portfolio photos, with her words for what it shows (src/features/portfolio/).
     if (kind === "portfolio") {
       const { addPortfolioPhoto } = await import("@/features/portfolio/portfolio.server");
-      return addPortfolioPhoto(c, form.get("alt"), await fileBytes(form));
+      return addPortfolioPhoto(c, form.get("alt"), await fileBytes(form), request.headers.get("idempotency-key"));
     }
     if (kind !== "avatar" && kind !== "logo" && kind !== "cover") throw bad("upload");
     return uploadImage(c, kind, await fileBytes(form));

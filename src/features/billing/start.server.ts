@@ -61,9 +61,27 @@ export function usableSetup(db: DB, userId: string): Setup | undefined {
 
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
 /** Whether an admin decided on her: an account made an admin is approved by that alone (admin-emails.ts), which agrees to no plan. */
-const decided = (db: DB, userId: string) => !hasAdminRole(db, userId)
+export const decided = (db: DB, userId: string) => !hasAdminRole(db, userId)
   || !!db.prepare("select 1 from applications where user_id = ? and status = 'approved' and closed_as is null").get(userId);
 const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(userId);
+
+/**
+ * An approved member who takes a plan through /join again (she joined before plans, or wants the other one) saves her
+ * card on that new application, which no one can approve: she is a member already. Its plan becomes the one she is
+ * approved on, as if chosen on her billing page (`choosePlan`). Only while nothing runs, for an application of hers sent
+ * after her approval, and only her newest card: one saved while she waited keeps to the plan she was approved on.
+ */
+function adoptPlan(db: DB, userId: string): void {
+  const mine = db.prepare(`select id, json_extract(answers, '$.plan') as plan, coalesce(reviewed_at, created_at) as at from applications
+    where user_id = ? and status = 'approved' and closed_as is null order by created_at desc, id desc limit 1`).get(userId) as { id: string; plan: unknown; at: string } | undefined;
+  if (!mine || hasLive(db, userId)) return;
+  const newer = db.prepare(`select a.id, json_extract(a.answers, '$.plan') as plan from billing_setups s join applications a on a.id = s.application_id
+    where a.user_id = ? and a.status = 'pending' and a.closed_as is null and julianday(a.created_at) > julianday(?)
+      and s.saved_at is not null and s.superseded_at is null order by s.saved_at desc, s.id desc limit 1`).get(userId, mine.at) as { id: string; plan: unknown } | undefined;
+  if (!newer || !isAppliedPlan(newer.plan) || newer.plan === mine.plan) return;
+  db.prepare("update applications set answers = json_set(answers, '$.plan', ?) where id = ?").run(newer.plan, mine.id);
+  logAudit(db, { actor: null, kind: "billing.plan_chosen", subject: { type: "member", id: userId }, detail: { application: mine.id, plan: newer.plan } });
+}
 
 /**
  * Queues her start when one is owed, inside the caller's transaction: payments on, she is approved (an admin, on an
@@ -77,6 +95,7 @@ export function startIfOwed(db: DB, userId: string, reason: string, env: Env = p
   return tx(db, () => {
     if (!approved(db, userId) || !decided(db, userId)) return false;
     claimBilling(db, userId, now);
+    adoptPlan(db, userId);
     const setup = usableSetup(db, userId);
     if (hasLive(db, userId) || !setup) return false;
     // Her card was confirmed at other terms than she qualifies for now: she is asked to confirm, and nothing starts.

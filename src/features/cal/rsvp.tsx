@@ -121,6 +121,19 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
   // Each refused check moves focus to the first field it marked, instead of leaving it on the button.
   const form = React.useRef<HTMLFormElement>(null);
   const [checks, setChecks] = React.useState(0);
+  // What she typed before this page's script arrived stays hers: it is read off the form the server drew.
+  React.useLayoutEffect(() => {
+    const drawn = form.current;
+    if (initial || !drawn) return;
+    const typed = (selector: string) => drawn.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)?.value ?? "";
+    const chosen = RSVP_STATUSES.find((s) => s === typed("input[type=radio]:checked"));
+    if (chosen) setStatus(chosen);
+    if (typed("[autocomplete=name]")) setName(typed("[autocomplete=name]"));
+    if (typed("[type=email]")) setEmail(typed("[type=email]"));
+    if (typed("[type=number]")) setPlusOnes(typed("[type=number]"));
+    if (typed("textarea")) setNote(typed("textarea"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the page wakes up
+  }, []);
   React.useEffect(() => {
     if (checks) form.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus();
   }, [checks]);

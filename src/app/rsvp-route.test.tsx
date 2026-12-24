@@ -133,6 +133,14 @@ describe("/rsvp", () => {
     expect(window.localStorage.getItem("twc-waitlist:evt1")).toBeNull();
   });
 
+  it("stops saying she waits as soon as her link shows the seat the host gave her", async () => {
+    window.localStorage.setItem("twc-waitlist:evt1", "vi@x.test");
+    answer(200, view());
+    renderWithQueries(<Page />);
+    await screen.findByText("You’re going.");
+    await waitFor(() => expect(window.localStorage.getItem("twc-waitlist:evt1")).toBeNull());
+  });
+
   it("doesn't link a members-only event's page, which a guest can't open", async () => {
     answer(200, view({ membersOnly: true }));
     renderWithQueries(<Page />);

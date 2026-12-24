@@ -21,9 +21,10 @@ import { Avatar, Button, Checkbox, FilterPills, Flag, FormAlert, Icon, IconButto
 export function WeeklyFeedItem() {
   const query = useQuery(weeklyQuestionQuery);
   const answer = useAnswerWeekly();
+  const [unsent, setUnsent] = React.useState("");
   if (query.isError && !query.data) return <LoadError message="We couldn’t load this week’s question." onRetry={() => query.refetch()} />;
   const q = query.data;
-  if (!q) return answer.isError ? <Removed answer={answer} /> : null;
+  if (!q) return answer.isError || unsent ? <Removed words={unsent || answer.variables?.answer} pressed={answer.isError} /> : null;
   return (
     <article className="air-entry" aria-labelledby="weekly-q">
       <header className="air-entry-h">
@@ -34,17 +35,17 @@ export function WeeklyFeedItem() {
         </div>
         <Flag>This week</Flag>
       </header>
-      <Answer q={q} answer={answer} headingId="weekly-q" heading="h2" />
+      <Answer q={q} answer={answer} onUnsent={setUnsent} headingId="weekly-q" heading="h2" />
       <Answers q={q} />
     </article>
   );
 }
 
-/** The question was removed while she answered it: said where it was, so her words never just vanish. */
-function Removed({ answer }: { answer: ReturnType<typeof useAnswerWeekly> }) {
+/** The question was removed while she wrote or sent her answer: said where it was, so her words never just vanish. */
+function Removed({ words, pressed }: { words?: string | null; pressed: boolean }) {
   const box = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => { box.current?.focus(); }, []);
-  const words = answer.variables?.answer;
+  // Focus comes here when it was in what has gone, never from somewhere else on the page.
+  React.useEffect(() => { if (pressed || document.activeElement === document.body) box.current?.focus(); }, [pressed]);
   return (
     <div ref={box} tabIndex={-1} className="outline-none">
       <FormAlert className="wrap-anywhere">That question is no longer open{words ? <>, so your answer wasn’t saved. You wrote: “{words}”</> : "."}</FormAlert>
@@ -57,13 +58,14 @@ export function WeeklySection({ adminOnly = false, locked }: { adminOnly?: boole
   // Before she is welcomed in, the card holds the page's locked slot (its nav link still lands here) and reads nothing.
   // Only ever turns the read off: unlocked, the client's own default stands (the workbench's is off, so a demo never reads).
   const answer = useAnswerWeekly();
+  const [unsent, setUnsent] = React.useState("");
   const q = useQuery({ ...weeklyQuestionQuery, ...(locked ? { enabled: false } : {}) });
   if (locked) return <Section id="weekly" look="stone" eyebrow="Every Monday" title="This week’s question" subtitle="For members.">{locked}</Section>;
   return (
     <Section id="weekly" look="stone" eyebrow="Every Monday" title="This week’s question" subtitle={adminOnly ? "This account isn’t in the directory, so only you see your answer." : "Your answer shows on your profile and in the feed."}>
       <QueryGate query={q} what="this week’s question">
-        {(question) => question ? <Answer q={question} answer={answer} headingId="weekly-q-account" heading="h4" adminOnly={adminOnly} />
-          : answer.isError ? <Removed answer={answer} />
+        {(question) => question ? <Answer q={question} answer={answer} onUnsent={setUnsent} headingId="weekly-q-account" heading="h4" adminOnly={adminOnly} />
+          : answer.isError || unsent ? <Removed words={unsent || answer.variables?.answer} pressed={answer.isError} />
           : <p className="me-slip">No question this week. A new one comes on Mondays.</p>}
       </QueryGate>
       <MondayEmail />
@@ -88,7 +90,7 @@ export function MondayEmail() {
 }
 
 /** The question, her answer and how to give, change or take it back. */
-function Answer({ q, answer, headingId, heading: H, adminOnly = false }: { q: WeeklyQuestion; answer: ReturnType<typeof useAnswerWeekly>; headingId: string; heading: "h2" | "h4"; adminOnly?: boolean }) {
+function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false }: { q: WeeklyQuestion; answer: ReturnType<typeof useAnswerWeekly>; /** Words she has typed and not saved. */ onUnsent: (words: string) => void; headingId: string; heading: "h2" | "h4"; adminOnly?: boolean }) {
   const [draft, setDraft] = React.useState(q.mine ?? "");
   const [editing, setEditing] = React.useState(q.mine === null);
   const fieldId = React.useId();
@@ -97,6 +99,8 @@ function Answer({ q, answer, headingId, heading: H, adminOnly = false }: { q: We
   const [focusField, setFocusField] = React.useState(false);
   React.useEffect(() => { if (focusField && editing) { field.current?.focus(); setFocusField(false); } }, [focusField, editing]);
   React.useEffect(() => { setDraft(q.mine ?? ""); setEditing(q.mine === null); }, [q.week, q.mine]);
+  const unsent = editing && draft.trim() !== (q.mine ?? "") ? draft.trim() : "";
+  React.useEffect(() => { onUnsent(unsent); }, [unsent, onUnsent]);
   // The form gives way to her answer, and back: focus goes to what took its place (MEM-1).
   const land = useFocusLanding();
   const box = React.useRef<HTMLDivElement>(null);

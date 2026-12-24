@@ -511,6 +511,12 @@ describe("/feed", () => {
       await waitFor(() => expect(document.activeElement!.contains(said)).toBe(true));
       expect(screen.queryByRole("article", { name: "Coffee or tea?" })).toBeNull();
     });
+    it("keeps the words she hadn't sent yet when the question goes while she is away", async () => {
+      const { queryClient } = renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha" } });
+      act(() => { queryClient.setQueryData(["weekly", "question"], null); });
+      expect(await screen.findByText(/You wrote: “Matcha”$/)).toBeTruthy();
+    });
     it("says so, with Try again, when the question can't be read", async () => {
       fake.results = [new Error("down"), new Error("down")]; // the read and its one retry
       renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "weekly"));

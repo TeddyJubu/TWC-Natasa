@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 import { EventList } from "./events-ui";
 import { forgetEndedRsvps } from "./queries";
-import { RsvpPanel } from "./rsvp";
+import { RsvpForm, RsvpPanel } from "./rsvp";
 import { GetTickets, TicketReturn } from "@/features/tickets/GetTickets";
 import { TICKET_POLL_MS } from "@/features/tickets/client";
 import type { CalEvent } from "./types";
@@ -72,6 +74,23 @@ describe("RsvpPanel", () => {
     send();
     expect(await screen.findByText("You’re down as a maybe.", { selector: "p.font-display" })).toBeTruthy();
     expect(posts[1].body).toMatchObject({ rsvpUid: "r1", status: "MAYBE", email: "rosa@x.test" });
+  });
+
+  it("keeps what she typed and chose before the page's script arrived", async () => {
+    const client = new QueryClient();
+    const page = <QueryClientProvider client={client}><RsvpForm event={event} onSaved={() => undefined} /></QueryClientProvider>;
+    const box = document.body.appendChild(document.createElement("div"));
+    box.innerHTML = renderToString(page);
+    const at = <T extends Element>(selector: string) => box.querySelector<T>(selector)!;
+    at<HTMLInputElement>("input[value=NOT_GOING]").checked = true;
+    at<HTMLInputElement>("[autocomplete=name]").value = "Early Typist";
+    at<HTMLInputElement>("[type=email]").value = "early@x.test";
+    const root = await act(async () => hydrateRoot(box, page));
+    expect([at<HTMLInputElement>("input:checked").value, at<HTMLInputElement>("[autocomplete=name]").value, at<HTMLInputElement>("[type=email]").value])
+      .toEqual(["NOT_GOING", "Early Typist", "early@x.test"]);
+    expect(at("[type=number]")).toBeNull();
+    act(() => root.unmount());
+    box.remove();
   });
 
   it("shows this device's RSVP again on return", async () => {

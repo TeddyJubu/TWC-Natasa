@@ -20,7 +20,9 @@ describe("replays", () => {
     const once = replays<number>();
     once(KEY, [], "one", () => 1);
     expect(once(KEY, [], "two", () => 2, (first) => first * 100)).toBe(100);
-    expect(once(KEY, [], "one", () => 3)).toBe(1);
+    // Said again, the newest words are the same send; back to the first ones, a change once more.
+    expect(once(KEY, [], "two", () => 3, (first) => first + 1)).toBe(100);
+    expect(once(KEY, [], "one", () => 3, (first) => first + 1)).toBe(101);
   });
 
   it("keeps no refusal, thrown or rejected, and only the newest answers", async () => {

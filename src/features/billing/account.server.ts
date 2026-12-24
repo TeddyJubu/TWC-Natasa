@@ -19,7 +19,7 @@ import { isObject } from "@/server/validate";
 import { PLANS, POLICY, isPlanKey, planFor, type Cohort, type PlanKey, type Tier } from "./plans";
 import { formatPrice, priceWording } from "./price";
 import { changedTerms, planOffer, subscriptionOffer, subscriptionPrice } from "./price.server";
-import { appliedPlan, usableSetup } from "./start.server";
+import { appliedPlan, decided, usableSetup } from "./start.server";
 import type { BillingStatus, BillingView } from "./billing-view";
 import { LIVE, applySubscription, upgradeLogged } from "./sync.server";
 
@@ -84,6 +84,8 @@ function whyNot(db: DB, userId: string, status: string, live: boolean, setup: Re
   if (live) return undefined;
   if (!setup) return db.prepare("select 1 from subscriptions where user_id = ? and stripe_subscription_id is not null and status <> 'incomplete_expired'").get(userId) ? "ended" : undefined;
   if (status !== "approved") return undefined;
+  // Made an admin while her application waits: nothing failed, it waits for its approval (`startIfOwed`).
+  if (!decided(db, userId)) return undefined;
   if (changedTerms(db, userId, setup, now)) return "terms";
   return db.prepare("select 1 from billing_jobs where user_id = ? and kind = 'start_subscription' and status in ('queued', 'running')").get(userId) ? "setup" : "failed";
 }

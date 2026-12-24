@@ -1,4 +1,5 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { sendOnce } from "@/app/api";
 import { deleteLeadFn, leadFormFn, markLeadFn, ownLeadsFn, profileStatsFn, recordViewFn, sendLeadFn } from "./fns";
 import type { LeadForm, OwnLeads, ProfileStats } from "./types";
 
@@ -32,7 +33,7 @@ export const profileStatsQuery = (userId: string) =>
 export const recordView = (slug: string) => recordViewFn({ data: { slug } }).catch(() => undefined);
 
 export function useSendLead(slug: string) {
-  return useMutation({ mutationFn: (message: string) => sendLeadFn({ data: { slug, message } }) });
+  return useMutation({ mutationFn: (message: string) => sendOnce(`lead:${slug}`, (attempt) => sendLeadFn({ data: { slug, message, attempt } })) });
 }
 
 export function useMarkLead(userId: string) {

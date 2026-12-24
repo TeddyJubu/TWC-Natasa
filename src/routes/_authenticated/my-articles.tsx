@@ -44,7 +44,11 @@ function MyArticlesPage() {
   const member = viewer.data?.member === true || viewer.data?.admin === true;
   const mine = useQuery({ ...myArticlesQuery, ...(member ? {} : { enabled: false }) });
   const name = own?.profile.full_name || user.name || user.email;
-  const editing = edit === "new" ? null : mine.data?.articles.find((a) => a.id === edit);
+  const found = edit === "new" ? null : mine.data?.articles.find((a) => a.id === edit);
+  // An open editor outlives its article: an admin may remove it while she writes, and her words stay to copy.
+  const [opened, setOpened] = React.useState(found);
+  if (found && found !== opened) setOpened(found);
+  const editing = found ?? (edit && opened?.id === edit ? opened : undefined);
   const open = (id?: string) => void navigate({ to: "/my-articles", search: id ? { edit: id } : {} });
   // Its buttons go with the editor, so focus goes to the page's own first one.
   const land = useFocusLanding();
@@ -74,7 +78,7 @@ function MyArticlesPage() {
               : !member ? <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={lockedWording("none", "articles")} />
               : mine.isError && !mine.data ? <LoadError message="We couldn’t load your articles right now." onRetry={() => mine.refetch()} />
               : edit && edit !== "new" && !editing ? <p>That article isn’t there. <TextLink to="/my-articles">Back to my articles</TextLink></p>
-              : edit ? <Editor key={edit} article={editing ?? undefined} onDone={() => close(true)} onClose={() => close(false)} />
+              : edit ? <Editor key={edit} article={editing} gone={!!editing && !found} onDone={() => close(true)} onClose={() => close(false)} />
               : (
                 <>
                   <div><Button id="write-article" onClick={() => open("new")}>Write an article</Button></div>
@@ -115,7 +119,7 @@ function PublishButton({ id, published }: { id: string; published: boolean }) {
   );
 }
 
-function Editor({ article: current, onDone, onClose }: { article?: MyArticles["articles"][number]; onDone: (id: string) => void; onClose: () => void }) {
+function Editor({ article: current, gone, onDone, onClose }: { article?: MyArticles["articles"][number]; /** Removed since she opened it. */ gone: boolean; onDone: (id: string) => void; onClose: () => void }) {
   const save = useSaveArticle();
   const [attempt] = React.useState(newAttempt);
   // What her changes are made over. A newer save from another tab or device is taken for whatever she hasn't touched;
@@ -135,12 +139,14 @@ function Editor({ article: current, onDone, onClose }: { article?: MyArticles["a
   const land = useFocusLanding();
   const coverField = React.useRef<HTMLDivElement>(null);
   if (current && article && current !== article && !save.isPending && !save.isSuccess) {
-    const both = (title !== article.title && current.title !== article.title) || (body !== article.body && current.body !== article.body)
+    const mine = { title: title.trim(), body: body.trim() };
+    const clash = (field: "title" | "body") => mine[field] !== article[field].trim() && current[field] !== article[field] && current[field].trim() !== mine[field];
+    const both = clash("title") || clash("body")
       || ((!!cover || removeCover) && current.cover !== article.cover);
     if (!both) {
       setArticle(current);
-      if (title === article.title) setTitle(current.title);
-      if (body === article.body) setBody(current.body);
+      if (title === article.title || current.title.trim() === mine.title) setTitle(current.title);
+      if (body === article.body || current.body.trim() === mine.body) setBody(current.body);
     }
   }
   const dirty = title !== (article?.title ?? "") || body !== (article?.body ?? "") || !!cover || removeCover;
@@ -163,7 +169,7 @@ function Editor({ article: current, onDone, onClose }: { article?: MyArticles["a
   };
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (preparing || save.isPending) return;
+    if (preparing || gone || save.isPending) return;
     setProblem(null);
     saving.current = new Promise((settled) => save.mutate({ attempt, was: article?.revision, id: article?.id, title, body, cover, removeCover }, {
       onSuccess: (done) => { saved.current = true; onDone(done.id); },
@@ -193,9 +199,10 @@ function Editor({ article: current, onDone, onClose }: { article?: MyArticles["a
             </span>
           ) : null}
       </div>
+      {gone && <FormAlert>This article has been removed, so it can’t be saved. Copy your words to keep them.</FormAlert>}
       {(problem || save.error) && <FormAlert>{problem ?? errorMessage(save.error)}</FormAlert>}
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" disabled={preparing} busy={save.isPending} busyLabel="Saving…">{article ? "Save changes" : "Save as draft"}</Button>
+        <Button type="submit" disabled={preparing || gone} busy={save.isPending} busyLabel="Saving…">{article ? "Save changes" : "Save as draft"}</Button>
         <Button variant="outline" onClick={onClose}>Back to my articles</Button>
       </div>
       {!article && <p className="text-sm">It stays a draft, seen only by you, until you publish it.</p>}
