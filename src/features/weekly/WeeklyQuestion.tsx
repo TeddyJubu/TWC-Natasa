@@ -89,6 +89,8 @@ export function MondayEmail() {
   );
 }
 
+const TAPPED = "This question is now answered with one of the choices above";
+
 /** The question, her answer and how to give, change or take it back. */
 function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false }: { q: WeeklyQuestion; answer: ReturnType<typeof useAnswerWeekly>; /** Words she has typed and not saved. */ onUnsent: (words: string) => void; headingId: string; heading: "h2" | "h4"; adminOnly?: boolean }) {
   const [draft, setDraft] = React.useState(q.mine ?? "");
@@ -112,12 +114,14 @@ function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false 
     setDraft(q.mine ?? "");
     setEditing(q.mine === null);
   }, [q.week, q.mine]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The same week's question now takes one tap: there is no field left for the words she was writing.
+  // The same week's question now takes one tap: there is no field left for the words she was writing. If it is written
+  // again, they go back where they were.
   const oneTap = q.choices.length > 0;
   React.useEffect(() => {
+    if (!oneTap && lost && why === TAPPED) { setDraft(lost); setLost(""); return; }
     if (!oneTap || !unsent) return;
     setLost(unsent);
-    setWhy("This question is now answered with one of the choices above");
+    setWhy(TAPPED);
     setDraft(q.mine ?? "");
   }, [oneTap]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { onUnsent(unsent); }, [unsent, onUnsent]);

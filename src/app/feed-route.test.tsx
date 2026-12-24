@@ -548,6 +548,10 @@ describe("/feed", () => {
       act(() => { queryClient.setQueryData(["weekly", "question"], { ...question, choices: ["Tea", "Coffee"], revision: "r9" }); });
       expect(await screen.findByText(/^This question is now answered with one of the choices above.*You wrote: “Matcha”$/)).toBeTruthy();
       expect(within(item()).getByRole("button", { name: "Tea" })).toBeTruthy();
+      // Written again: her words are back in the field, and nothing speaks of choices that are gone.
+      act(() => { queryClient.setQueryData(["weekly", "question"], { ...question, choices: [], revision: "r10" }); });
+      await waitFor(() => expect((within(item()).getByRole("textbox", { name: "Your answer" }) as HTMLTextAreaElement).value).toBe("Matcha"));
+      expect(screen.queryByText(/one of the choices above/)).toBeNull();
     });
     it("says so, with Try again, when the question can't be read", async () => {
       fake.results = [new Error("down"), new Error("down")]; // the read and its one retry
