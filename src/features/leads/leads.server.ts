@@ -10,7 +10,7 @@
 // in memory; either account's deletion takes the lead and its unsent mail (erase-person.ts).
 //
 // Profile stats: one row a day (New York) per Business member of views of her page by approved members (a count, never
-// who; her own, an admin's, a guest-tier or pending reader's are never counted; one per reader a day in this process)
+// who; her own, an admin's and a pending reader's are never counted; one per reader a day in this process)
 // and lead-form sends, kept STATS_DAYS. A view is recorded by the page once it is shown (`recordView`, a POST the
 // profile's lead form makes on mount), never by the profile read, which the router also runs to preload on hover.
 // "Say hi" is a plain link with no server event, so it is not counted.
@@ -23,7 +23,7 @@ import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject } from "@/server/validate";
 import { notify } from "@/server/notify";
 import { retireEmails } from "@/server/outbox";
-import { readsDirectory } from "@/server/entitlements";
+import { may } from "@/server/entitlements";
 import { reachOf, readsMember } from "@/server/reach";
 import { tierHas } from "@/features/membership/plans";
 import { catalogueFromSlug, memberSlug } from "@/features/members/map";
@@ -59,9 +59,9 @@ function leadOwner(db: DB, me: SignedIn, slug: unknown): Owner | undefined {
   return row && row.id !== me.id && tierHas(row.tier, "leadForm") && reachOf(db, me)(row.id) ? row : undefined;
 }
 
-/** A sender: an approved member who may read the directory (Tiers §2), with the name her profile has. */
+/** A sender: an approved member whose plan has the enquiry form (`enquire`, never the guest tier), with the name her profile has. */
 function senderOf(db: DB, actor: Ctx["actor"]): { me: SignedIn; name: string } | null {
-  if (!actor || !isMember(db, actor.id) || !readsDirectory(db, actor)) return null;
+  if (!actor || !isMember(db, actor.id) || !may(db, actor, "enquire")) return null;
   const row = db.prepare(`select p.full_name, u.name from profiles p join "user" u on u.id = p.id where p.id = ?`).get(actor.id) as { full_name: string; name: string } | undefined;
   const name = (row?.full_name.trim() || row?.name.trim() || "").slice(0, 120);
   return name ? { me: actor, name } : null;

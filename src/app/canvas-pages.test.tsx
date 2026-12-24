@@ -287,9 +287,9 @@ describe("/membership", () => {
     show(Membership);
     const includes = screen.getByRole("table", { name: "What each tier includes" });
     expect(within(includes).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["What she gets", "Guest", "Member", "Business"]);
-    expect(within(includes).getAllByRole("rowheader")).toHaveLength(13);
-    const directory = within(includes).getByRole("rowheader", { name: "Directory and chat rooms" }).closest("tr")!;
-    expect([...directory.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["No", "Her constellation’s directory, chat rooms and feed", "All constellations: citywide search and all chat rooms"]);
+    expect(within(includes).getAllByRole("rowheader")).toHaveLength(14);
+    const directory = within(includes).getByRole("rowheader", { name: "Member directory" }).closest("tr")!;
+    expect([...directory.querySelectorAll("td")].map((c) => c.textContent)).toEqual(["The members of her constellation", "All constellations: citywide search", "All constellations, and she is placed first in search"]);
     const events = screen.getByRole("table", { name: "Events: included or ticketed" });
     expect(within(events).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["Event", "Members", "Guests"]);
     expect(within(events).getAllByRole("rowheader")).toHaveLength(7);

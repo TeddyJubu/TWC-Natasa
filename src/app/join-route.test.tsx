@@ -642,7 +642,7 @@ describe("/join's plan step (Tiers spec §7 step 2)", () => {
       expect(plans.getByRole("link", { name: new RegExp(`^${plan}`, "i") }).getAttribute("href")).toContain(`plan=${plan}`);
     }
     // Prices from plans.ts, the one place they live.
-    expect(plans.getByRole("link", { name: /^member/i }).textContent).toContain(`${usd(PRICE.member.year)} a year. Your own constellation.`);
+    expect(plans.getByRole("link", { name: /^member/i }).textContent).toContain(`${usd(PRICE.member.year)} a year. The whole directory, and your own constellation’s chat rooms and feed.`);
     expect(plans.getByRole("link", { name: /^business/i }).textContent).toContain(`${usd(PRICE.business.year)} a year`);
     expect(screen.getByRole("region", { name: "Choose your plan" }).textContent).not.toMatch(/a month|nonprofit/i);
     expect(screen.queryByRole("button", { name: /submit application/i })).toBeNull();

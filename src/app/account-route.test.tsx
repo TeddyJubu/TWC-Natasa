@@ -208,13 +208,12 @@ describe("/account", () => {
     expect(screen.queryByText(/not approved|weren’t able to offer/i)).toBeNull();
   });
 
-  it("a guest-tier member is told other members are locked, never that nobody lives near her", () => {
-    const locked = { directory: "Members only. Upgrade to Member." };
+  // Owner's request, 2026-12-24: a free member sees the members of her own constellation.
+  it("a guest-tier member's neighbors are counted and introduced as any member's are", () => {
+    const locked = { citywideDirectory: "x", chatRooms: "x" };
     renderAccount({ tier: "guest" }, [], [], false, [[["viewer"], { signedIn: true, member: true, admin: false, locked }]]);
-    const main = screen.getByRole("main");
-    expect(main.textContent).not.toMatch(/Just you, for now|No introductions yet/);
-    expect(document.getElementById("introductions")!.textContent).toContain("Members only.");
-    expect(document.querySelector('.me-counts a[href="#introductions"]')).toBeNull();
+    expect(document.getElementById("introductions")!.textContent).toContain("No introductions yet");
+    expect(document.querySelector('.me-counts a[href="#introductions"]')).toBeTruthy();
   });
 
   it("a declined account sees only the head and Account settings: nothing to fill in, nothing promised", () => {

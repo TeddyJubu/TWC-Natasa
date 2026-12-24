@@ -1,4 +1,4 @@
-// The client's Tiers spec (2026-12-07), §2 to §5, as /membership states it: the page's tables and lists, and what Eve
+// The client's Tiers spec (2026-12-07), §2 to §5, with the owner's directory rule of 2026-12-24, as /membership states it: the page's tables and lists, and what Eve
 // reads to answer admins (`get_plans`), so both say the same words. Prices come from plans.ts; the rest is the spec's own.
 import { PRICE, usd } from "./plans";
 
@@ -7,7 +7,8 @@ export const INCLUDES: [string, string, string, string][] = [
   ["Newsletter and public calendar", "Yes", "Yes", "Yes"],
   ["Coffee Connections, happy hours, meetups", "One free visit by member invite", "Included in her constellation", "Included in every constellation"],
   ["Constellation Zoom", "No", "Monthly, her constellation", "Any constellation, plus the quarterly All-Constellation Zoom"],
-  ["Directory and chat rooms", "No", "Her constellation’s directory, chat rooms and feed", "All constellations: citywide search and all chat rooms"],
+  ["Member directory", "The members of her constellation", "All constellations: citywide search", "All constellations, and she is placed first in search"],
+  ["Chat rooms and feed", "Reads her constellation’s feed", "Her constellation’s chat rooms and feed", "All constellations’ chat rooms, and her constellation’s feed"],
   ["Profile (the Lexicon)", "Basic: name, photo, business", "Full profile and card", "Full profile, gold ribbon, placed first in search, lead form, profile stats"],
   ["News feed posts", "No", "Unlimited", "Unlimited"],
   ["Articles with a shareable link", "No", "1 a month", "2 a month, plus one featured in the newsletter each quarter"],

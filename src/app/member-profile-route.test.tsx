@@ -146,10 +146,11 @@ describe("/members/:slug page", () => {
     expect(within(section).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
   });
 
-  it("offers no Share to the guest tier, whose plan has none", () => {
+  it("offers a free member none of the buttons her plan lacks: Share, Book a coffee, I know someone", () => {
     vi.spyOn(Route, "useLoaderData").mockReturnValue(page() as never);
-    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, declined: false, locked: { directory: { title: "t", text: "x" } } }]]);
-    expect(screen.queryByRole("button", { name: /Share/ })).toBeNull();
+    const locked = { share: "x", bookCoffee: "Book a coffee comes with Member. Become a Member.", introductions: "x" };
+    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, declined: false, locked }]]);
+    expect(screen.queryByRole("button", { name: /Share|Book a coffee|I know someone/ })).toBeNull();
   });
 
   it("offers Share on every page, and I know someone only on another member's", () => {

@@ -50,7 +50,7 @@ export function requireFeature(db: DB, actor: Actor, feature: Feature): SignedIn
 /** Placed first in search (Tiers §2 Profile, Business; Lexicon §8 Card): from the listed member's own stored tier, so Nonprofit too. */
 export const placedFirst = (tier: unknown): boolean => tierHas(tier, "firstInSearch");
 
-/** Reading other members (cards, profiles and their tabs): Tiers §2 "Directory and chat rooms", not on the guest tier. */
+/** Reading other members (cards, profiles and their tabs): every approved member, the guest tier too (owner, 2026-12-24). Which members is `reachOf` (reach.ts). */
 export const readsDirectory = (db: DB, actor: Actor): boolean => may(db, actor, "directory");
 
 /** The read model: every feature and allowance as she has it, with a locked feature worded as the UI shows it. */

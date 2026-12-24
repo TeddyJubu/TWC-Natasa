@@ -173,12 +173,12 @@ describe("who reads an answer", () => {
   });
   it("members see listed members' answers, newest first, never their own in the list nor an unlisted member's", () => {
     for (const [who, t] of [[ANA, "08T10"], [BEA, "08T11"], [CORA, "08T12"]]) run(`update weekly_answers set answered_at = '2026-12-${t}:00:00.000Z' where user_id = ?`, who);
-    expect(seen(BEA)).toEqual(["Ana"]); // Cora is in North Brooklyn, and Bea's plan reads Western Queens
+    expect(seen(BEA)).toEqual(["Cora", "Ana"]); // a paid plan reads all five constellations
     expect(weeklyQuestion(as(BEA))!.mine).toBe("Bea's");
     expect([BEA, DORA, ADMIN].map((who) => weeklyQuestion(as(who))!.listed)).toEqual([true, false, false]);
-    expect(seen(DORA)).toEqual(["Bea", "Ana"]);
-    run("update profiles set tier = 'business' where id = ?", ANA); // Business reads all five
-    try { expect(seen(ANA)).toEqual(["Cora", "Bea"]); } finally { run("update profiles set tier = 'member' where id = ?", ANA); }
+    expect(seen(DORA)).toEqual(["Cora", "Bea", "Ana"]);
+    run("update profiles set tier = 'guest' where id = ?", ANA); // the free tier reads her own, Western Queens
+    try { expect(seen(ANA)).toEqual(["Bea"]); } finally { run("update profiles set tier = 'member' where id = ?", ANA); }
     expect(weeklyQuestion(as(BEA))!.answers.every((a) => !a.removable)).toBe(true);
     expect(weeklyQuestion(as(ADMIN))!.answers.every((a) => a.removable)).toBe(true);
   });

@@ -17,12 +17,12 @@ const follows = (list: number[]) => [["follows"], list] as [unknown[], unknown];
 const button = () => screen.getByRole("button", { name: /^Follow/ });
 
 describe("FollowButton", () => {
-  it("draws only for a member whose plan reads the directory, in the same constellation as the member", () => {
+  it("draws only for a member whose plan has it, in the same constellation as the member", () => {
     for (const seed of [
       [viewer({ constellation: "nb" }), follows([])], // her posts stay in North Brooklyn, so she can't follow from Western Queens
       [viewer({ constellation: undefined }), follows([])],
       [viewer({ member: false, admin: true }), follows([])], // an admin with no membership
-      [viewer({ locked: { directory: "Directory and chat rooms come with Member. Become a Member." } }), follows([])],
+      [viewer({ locked: { follow: "Following members comes with Member. Become a Member." } }), follows([])],
     ]) {
       cleanup();
       renderWithQueries(<FollowButton member={rosa} />, seed as [unknown[], unknown][]);

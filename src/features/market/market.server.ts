@@ -60,7 +60,6 @@ export function marketTab(c: Ctx, slug: string, now = new Date()): MarketTab | n
   ).get(n, reader.id) as OwnerRow | undefined;
   if (!owner || MARKET_ITEMS[owner.tier] === 0) return null;
   const own = owner.id === reader.id;
-  // The guest tier reads no other member (Tiers §2 "Directory and chat rooms: No"; SYE-67).
   if (!own && !readsDirectory(c.db, c.actor)) return null;
   if (!canSee(reader, { id: owner.id, con: constellationOf(c.db, owner.id) }, owner.market_visibility)) return null;
   const day = today(now);

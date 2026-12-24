@@ -13,7 +13,6 @@ import { ActButton, Avatar, Flag, FormAlert, Icon, IconButton, Img, Input, Spinn
 import { ring } from "@/app/layout/app-classes";
 import { errorMessage } from "@/features/account/helpers";
 import { KINDS, MAX_REPLY } from "./kinds";
-import { ProfileLinks } from "./profile-links";
 import { lovedLine, postedAgo, postedAt } from "./format";
 import { useDeletePost, useDeleteReply, useLove, useReply } from "./mutations";
 import type { FeedAuthor, FeedPost as Post, FeedReply } from "./queries";
@@ -23,8 +22,7 @@ const FOLDED = 2;
 
 /** Her name, linked to her member page when she has one and the reader may open it. */
 function Name({ author }: { author: FeedAuthor }) {
-  const links = React.useContext(ProfileLinks);
-  return author.slug && links
+  return author.slug
     ? <Link to="/members/$slug" params={{ slug: author.slug }} className={cn("air-entry-name", ring)}>{author.name}</Link>
     : <span className="air-entry-name">{author.name}</span>;
 }

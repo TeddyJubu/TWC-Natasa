@@ -17,7 +17,7 @@ import { conName, type ConId } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
 import { ACTIVE, AUTHOR, author, avatarRule, type AuthorRow, type FeedAuthor } from "@/features/feed/feed.server";
 import { TIERS } from "@/features/lexicon/prompts";
-import { tierHas } from "@/features/membership/plans";
+import { lockedWording, tierHas } from "@/features/membership/plans";
 import {
   CHANNELS, CHANNEL_IDS, CON_IDS, MAX_DOTS, MAX_LOADED, MAX_MESSAGE, MESSAGES, ONLINE_MS, RECENT_DAYS, isPrivate, type ChannelId,
 } from "./channels";
@@ -51,15 +51,15 @@ type Access = { me: SignedIn; admin: boolean; neighborhood: string | null; own: 
 
 /** Who she is here: a member whose tier has the rooms, and the constellations she may open, her own first asked. */
 function access({ db, actor }: Ctx): Access {
-  const me = requireFeature(db, actor, "directory");
+  const me = requireFeature(db, actor, "chatRooms");
   const row = db.prepare("select neighborhood from profiles where id = ?").get(me.id) as { neighborhood: string | null } | undefined;
   const neighborhood = row?.neighborhood ?? null;
   const own = constellationOf(db, me.id) ?? null;
-  return { me, admin: isAdmin(db, me), neighborhood, own, cons: may(db, me, "citywideDirectory") ? CON_IDS : own ? [own] : [] };
+  return { me, admin: isAdmin(db, me), neighborhood, own, cons: may(db, me, "citywideRooms") ? CON_IDS : own ? [own] : [] };
 }
 
 /** As `lockedWording` words a locked feature, for `LockedWording` to link. */
-const ELSEWHERE = "Chat rooms in other constellations come with Business. Upgrade to Business.";
+const ELSEWHERE = lockedWording("member", "citywideRooms");
 
 /** The constellation asked for, when it is one of hers; with none asked, her own (an admin's account may have none: the first). */
 function conFor({ own, cons, admin }: Access, asked: unknown): ConId | null {
@@ -127,7 +127,7 @@ function page(c: Ctx, { me, admin, con, channel }: Place, before: number | null)
 }
 
 /** The tiers whose members can open a room at all. */
-const ROOM_TIERS = JSON.stringify(TIERS.filter((t) => tierHas(t, "directory")));
+const ROOM_TIERS = JSON.stringify(TIERS.filter((t) => tierHas(t, "chatRooms")));
 /** The neighborhoods in this constellation, as JSON. */
 const hoodsOf = (db: Ctx["db"], con: ConId): string =>
   JSON.stringify((db.prepare("select name from neighborhoods").all() as { name: string }[]).map((r) => r.name).filter((name) => conOf(name) === con));

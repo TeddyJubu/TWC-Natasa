@@ -1,7 +1,6 @@
 // The weekly question, on the feed and on /account, with fictional answers (src/showcase/community-fixtures.ts). Each
 // state reads its own seeded question; an answer stops at Seeded, so Answer shows its busy state, then the refusal.
 import type * as React from "react";
-import { ProfileLinks } from "@/features/feed/profile-links";
 import { WeeklyFeedItem, WeeklySection } from "@/features/weekly/WeeklyQuestion";
 import type { WeeklyQuestion } from "@/features/weekly/weekly";
 import { weeklyQuestions } from "@/showcase/community-fixtures";
@@ -10,7 +9,7 @@ import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 const On = ({ q, email = false, children }: { q: WeeklyQuestion | null; email?: boolean; children: React.ReactNode }) => (
   <Seeded data={[[["weekly", "question"], q], [["weekly", "email"], { offered: email, on: true }]]}>
-    <ProfileLinks.Provider value>{children}</ProfileLinks.Provider>
+    {children}
   </Seeded>
 );
 const wide = "w-full max-w-[640px] [&>article]:w-full";

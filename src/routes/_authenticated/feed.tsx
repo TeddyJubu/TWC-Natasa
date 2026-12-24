@@ -22,7 +22,6 @@ import { CONSTELLATIONS, conName, type ConId } from "@/features/directory/conste
 import { conOf } from "@/features/directory/people";
 import { Composer } from "@/features/feed/Composer";
 import { FeedPost } from "@/features/feed/FeedPost";
-import { ProfileLinks } from "@/features/feed/profile-links";
 import { feedPostQuery, feedQuery, type FeedPage as Feed, type FeedPost as Post } from "@/features/feed/queries";
 import { OPEN_CHANNELS } from "@/features/rooms/channels";
 import { WeeklyFeedItem } from "@/features/weekly/WeeklyQuestion";
@@ -70,17 +69,17 @@ function FeedPage() {
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
   const member = viewer.data?.member === true || viewer.data?.admin === true;
-  // The chat rooms come with the directory (Tiers §2): not on the guest tier.
-  const rooms = member && !viewer.data?.locked?.directory;
+  // Not on the guest tier (Tiers §2).
+  const rooms = member && !viewer.data?.locked?.chatRooms;
   const name = own?.profile.full_name || user.name || user.email;
   const hood = own?.profile.neighborhood ?? null;
   const home = constellationLine(hood);
   const [filter, setFilter] = React.useState<FeedFilter>("all");
   const [view, setView] = React.useState<FeedScope>("all");
   const [openMember, setOpenMember] = React.useState<MemberProfile | null>(null);
-  // Following (owner's decision, 2026-12-21) is a view inside her own constellation, for a member whose plan reads the directory: the
+  // Following (owner's decision, 2026-12-21) is a view inside her own constellation, for a member whose plan has it: the
   // members she can follow are the ones she can open. Anyone else (an admin with no membership, a Guest) has only the one view.
-  const canFollow = viewer.data?.member === true && !viewer.data.locked?.directory && !!viewer.data.constellation;
+  const canFollow = viewer.data?.member === true && !viewer.data.locked?.follow && !!viewer.data.constellation;
   const scope: FeedScope = canFollow ? view : "all";
   const follows = useQuery({ ...followsQuery, ...(canFollow ? {} : { enabled: false }) });
   const feed = useInfiniteQuery({ ...feedQuery(filter, scope), enabled: member });
@@ -189,7 +188,7 @@ function FeedPage() {
                 </Empty>
               )
             ) : (
-              <ProfileLinks.Provider value={!viewer.data.locked?.directory}>
+              <>
                 {sharedId && <SharedPost query={shared}>{draw}</SharedPost>}
                 {viewer.data.locked?.feedPosts ? <Notice className="text-sm"><p><LockedWording text={viewer.data.locked.feedPosts} /></p></Notice> : <Compose to={head?.to} hood={hood} />}
                 {canFollow ? (
@@ -202,7 +201,7 @@ function FeedPage() {
                     <TabPanel value="following">{scope === "following" && list}</TabPanel>
                   </Tabs>
                 ) : list}
-              </ProfileLinks.Provider>
+              </>
             )}
           </div>
 
@@ -276,7 +275,7 @@ function Upgrade() {
   return (
     <section aria-labelledby="feed-upgrade" className="air-feed-up twc-c-cobalt">
       <h2 id="feed-upgrade">Reach every <i>constellation</i></h2>
-      <p>Business members search the whole directory, use the chat rooms of all five constellations, come first in search and post their own offers.</p>
+      <p>Business members use the chat rooms of all five constellations, come first in search and post their own offers.</p>
       <ButtonLink to="/membership" variant="on-cobalt" size="small">Upgrade to Business</ButtonLink>
     </section>
   );

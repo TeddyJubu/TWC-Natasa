@@ -387,8 +387,8 @@ describe("Show me as online", () => {
 
 describe("who can't chat yet", () => {
   it("a Guest reads the locked line, and nothing is asked of the server", () => {
-    const locked = "Directory and chat rooms come with Member. Become a Member.";
-    renderWithQueries(<Page />, seed({ signedIn: true, member: true, admin: false, locked: { directory: locked } }));
+    const locked = "Chat rooms come with Member. Become a Member.";
+    renderWithQueries(<Page />, seed({ signedIn: true, member: true, admin: false, locked: { chatRooms: locked } }));
     expect(screen.getByText(paragraph(locked))).toBeTruthy();
     expect(screen.getByRole("link", { name: "Become a Member." }).getAttribute("href")).toBe("/membership");
     expect(server.calls).toEqual([]);
