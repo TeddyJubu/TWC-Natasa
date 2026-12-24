@@ -124,7 +124,7 @@ describe("/constellations", () => {
     expect(within(nb).getByRole("link", { name: /^View profile of Cleo Sample/ }).getAttribute("href")).toBe("/members/cleo-sample-12");
     expect(within(wq).queryByRole("link", { name: /View profile/ })).toBeNull();
     const last = (b: HTMLElement) => [...b.querySelectorAll(".twc-pf-card")].at(-1)!.textContent;
-    expect(last(nb)).toBe("Moremembers++More North Brooklyn members are joining. Profiles are added as they finish them.Coming soon");
+    expect(last(nb)).toBe("Moremembers++More North Brooklyn members are joining. They are added as they finish their profiles.Coming soon");
     expect(wq.querySelector(".twc-pf-card")).not.toBeNull(); // her member's card
     expect(sb.textContent).not.toMatch(/Moremembers/); // no members yet, and live: no seats either
     expect(sb.querySelector(".twc-pf-card")).toBeNull();
