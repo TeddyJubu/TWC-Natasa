@@ -1,5 +1,5 @@
 import * as React from "react";
-import { CodeInput, Field, Input, LineField, PasswordField, SearchField, Textarea } from "@/ui";
+import { CodeInput, Field, Input, LineField, PasswordField, SearchField, Stepper, Textarea } from "@/ui";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 function Line({ start }: { start: string }) {
@@ -14,6 +14,10 @@ function Code({ start = "", error }: { start?: string; error?: string }) {
   const [value, setValue] = React.useState(start);
   const [wrong, setWrong] = React.useState(error);
   return <Field label="Six-digit code" hint="From the email we sent you." error={wrong} announce={false}><CodeInput value={value} onValue={(next) => { setValue(next); setWrong(undefined); }} /></Field>;
+}
+function Count({ start, error }: { start: string; error?: string }) {
+  const [value, setValue] = React.useState(start);
+  return <Field label="Guests" error={error} announce={false}><Stepper value={value} onValue={setValue} min={0} max={5} /></Field>;
 }
 /** A field with suggestions: they come as she types, or with the down arrow, and the field shows no marker of its own. */
 function Suggest() {
@@ -33,7 +37,7 @@ const box = "w-72 max-w-full";
 
 const entry: Entry = {
   id: "input", name: "Text fields", group: "Forms", source: "src/ui/input.tsx",
-  use: "Input for one line, Textarea for several, LineField when one line may run long, SearchField, PasswordField and CodeInput for what they say. Inside a Field.",
+  use: "Input for one line, Textarea for several, LineField when one line may run long, Stepper for a small number, SearchField, PasswordField and CodeInput for what they say. Inside a Field.",
   render: () => (
     <>
       {(["public", "app"] as const).map((on) => (
@@ -68,6 +72,13 @@ const entry: Entry = {
         <State name="with words" className={box}><Search start="ceramics" /></State>
         <State name="busy" className={box}><Search start="ceramics" busy /></State>
         <State name="compact" className={box}><Search start="ceramics" compact /></State>
+      </Stage>
+      <Stage title="Stepper">
+        <State name="at its least"><Count start="0" /></State>
+        <State name="between"><Count start="2" /></State>
+        <State name="at its most"><Count start="5" /></State>
+        <State name="invalid"><Count start="9" error="Bring at most 5." /></State>
+        <State name="disabled"><Stepper aria-label="Guests" value="1" onValue={() => {}} disabled /></State>
       </Stage>
       <Stage title="PasswordField">
         <State name="hidden" className={box}><Field label="Password" className="w-full"><PasswordField defaultValue="correct horse" /></Field></State>

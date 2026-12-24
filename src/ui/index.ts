@@ -24,6 +24,7 @@ export * from "./shell-nav";
 export * from "./avatar";
 export * from "./change";
 export * from "./chip";
+export * from "./feed";
 export * from "./founding";
 export * from "./date-block";
 export * from "./empty";

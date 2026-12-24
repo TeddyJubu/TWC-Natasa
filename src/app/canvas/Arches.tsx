@@ -2,7 +2,8 @@
 // 2026-12-18 draws its arches(): an ink section, then three cards side by side (stacked below 1100px), each a colour field with
 // the tier's name, its engraving and its kicker over a lighter field with the price, the benefits and the button. Priced
 // yearly only (owner's decision, 2026-12-15). Prices come only from
-// `src/features/membership/plans.ts`. Buttons as the spec's sign-up table (§6) words them: Guest's "Start free" is the
+// `src/features/membership/plans.ts`. Buttons as the spec's sign-up table (§6) words them, but Guest's, "Get the free newsletter"
+// (owner's request, 2026-12-24, over "Start free"), which is the
 // weekly letter's email-only signup on the same page (`Letter`, #letter; every page that draws the arches draws the letter),
 // "Become a Member" and "Go Business" open the join flow with that plan chosen. The
 // directory is members-only (owner decision 2026-11-24). Each benefit is a native <details>: its line opens onto one
@@ -14,7 +15,7 @@ import type * as React from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { JoinButton } from "@/app/layout/twc";
-import { PRICE, usd, type Benefits } from "@/features/membership/plans";
+import { PRICE, usd, type AppliedPlan, type Benefits } from "@/features/membership/plans";
 import { ButtonAnchor, ButtonLink, Disclosure } from "@/ui";
 
 /** A benefit's line, and the sentence it opens onto. */
@@ -22,7 +23,7 @@ type Benefit = [line: string, sentence: React.ReactNode];
 type Tier = { id: Benefits; n: string; tone: string; k: string; p: string; s: string; f: Benefit[]; cta: string; plan?: "member" | "business"; feat?: boolean };
 
 const TIERS: Tier[] = [
-  { id: "guest", n: "Guest", tone: "twc-arch--guest", k: "Curious? Start here", p: "Free", s: "always free", cta: "Start free",
+  { id: "guest", n: "Guest", tone: "twc-arch--guest", k: "Curious? Start here", p: "Free", s: "always free", cta: "Get the free newsletter",
     f: [
       ["Newsletter and public calendar", <>Every Thursday, <a href="#letter">the letter</a> brings member stories, local finds and opportunities to your inbox, and <Link to="/events">the calendar</Link> has every public event.</>],
       ["Basic profile: name, photo, business", <>Your name, photo and business are on a card members can find; <Link to="/account">your account</Link> is where you set them.</>],
@@ -63,25 +64,26 @@ const TIERS: Tier[] = [
 ];
 
 /**
- * The signed-in member's own plan, for her cards (MemberMembership.tsx). `online`: her billing page offers the move to
- * Business now; undefined until that is known. `billing`: membership payments are open, so her plan is on that page.
- * `admin`: nothing here sells her a plan (owner's request, 2026-12-19); one with no membership has no `plan` either.
+ * The signed-in member's own plan, for her cards (MemberMembership.tsx). `online`: the plans her billing page offers her
+ * now; undefined until that is known. `billing`: membership payments are open, so her plan is on that page. An admin who
+ * is a member has a member's buttons (owner's request, 2026-12-24, over 2026-12-19's none); one with no membership has no
+ * `plan`, and nothing to upgrade.
  */
-export type Mine = { plan?: Benefits; online?: boolean; billing: boolean; admin: boolean };
+export type Mine = { plan?: Benefits; online?: readonly AppliedPlan[]; billing: boolean };
 
 const ORDER: readonly Benefits[] = ["guest", "member", "business"];
 
 /** The foot of a member's card: hers leads to it, a smaller one is hers already, a bigger one to how she gets it today. */
 function MineFoot({ tier, mine }: { tier: Tier; mine: Mine }) {
   if (tier.id === mine.plan) {
-    if (mine.billing) return <ButtonLink to="/account/billing" variant="outline">See your membership</ButtonLink>;
-    return <ButtonLink to="/account" hash="membership" variant="outline">See your membership</ButtonLink>;
+    if (mine.billing) return <ButtonLink to="/account/billing" variant="outline">Manage your membership</ButtonLink>;
+    return <ButtonLink to="/account" hash="membership" variant="outline">Manage your membership</ButtonLink>;
   }
-  if (tier.id === "guest") return <ButtonAnchor href="#letter" variant="outline">Get the letter</ButtonAnchor>;
-  if (mine.plan && ORDER.indexOf(tier.id) < ORDER.indexOf(mine.plan)) return <p className="twc-arch__has">Included in your plan</p>;
-  if (mine.admin) return null;
-  const online = tier.id === "business" && mine.online === true;
-  const known = tier.id !== "business" || mine.online !== undefined;
+  if (tier.id === "guest") return <ButtonAnchor href="#letter" variant="outline">{tier.cta}</ButtonAnchor>;
+  if (!mine.plan) return null;
+  if (ORDER.indexOf(tier.id) < ORDER.indexOf(mine.plan)) return <p className="twc-arch__has">Included in your plan</p>;
+  const online = mine.online?.includes(tier.id) === true;
+  const known = mine.online !== undefined;
   const id = `arch-${tier.id}-how`;
   return (
     <>

@@ -269,9 +269,9 @@ describe("/membership", () => {
     }
   });
 
-  it("words and targets the buttons as the spec's sign-up table (§6): Start free is the letter here, the paid ones open the join flow with the plan chosen", () => {
+  it("words and targets the buttons as the spec's sign-up table (§6): Guest's is the letter here, the paid ones open the join flow with the plan chosen", () => {
     show(Membership);
-    for (const [name, href] of [["Start free", "#letter"], ["Become a Member", "/join?plan=member"], ["Go Business", "/join?plan=business"]]) {
+    for (const [name, href] of [["Get the free newsletter", "#letter"], ["Become a Member", "/join?plan=member"], ["Go Business", "/join?plan=business"]]) {
       const a = within(main()).getByRole("link", { name: new RegExp(`^${name}`) });
       expect(a.getAttribute("href")).toBe(href);
       expect(a.className.split(" ")).toContain("twc-btn");

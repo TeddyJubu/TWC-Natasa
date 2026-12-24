@@ -24,7 +24,7 @@ const Page = Route.options.component as React.ComponentType;
 const ME = { id: "u1", name: "Rosa Diaz", email: "rosa@x.test" };
 type Tier = "guest" | "member" | "business" | "nonprofit";
 type Seed = [unknown[], unknown][];
-const billing = (over: object = {}) => ({ enabled: false, status: "none", upgrade: null, ...over });
+const billing = (over: object = {}) => ({ enabled: false, status: "none", upgrade: null, choices: [], payLink: null, ...over });
 const seed = (tier: Tier, { admin = false, approved = true, bill = billing() as object | null }: { admin?: boolean; approved?: boolean; bill?: object | null } = {}): Seed => [
   [["viewer"], { signedIn: true, member: approved, admin, declined: false, ...((tier === "business" || tier === "nonprofit") && approved && { business: true }) }],
   [["session"], ME],
@@ -58,8 +58,8 @@ describe("in the member frame", () => {
   it("Member: hers is marked, nothing offers to join again, and Business leads to us while it can't be bought online", () => {
     renderWithQueries(<Page />, seed("member"));
     expect(badge()).toEqual([["Your plan", "Member"], ["Most promotion", "Business"]]);
-    expect(foot("Guest")).toEqual(["Get the letter", "#letter"]);
-    expect(foot("Member")).toEqual(["See your membership", "/account#membership"]);
+    expect(foot("Guest")).toEqual(["Get the free newsletter", "#letter"]);
+    expect(foot("Member")).toEqual(["Manage your membership", "/account#membership"]);
     expect(foot("Business")).toEqual(["Upgrade to Business", "/contact"]);
     const up = card("Business").getByRole("link", { name: "Upgrade to Business" });
     expect(document.getElementById(up.getAttribute("aria-describedby")!)!.textContent).toBe("You can’t switch online yet. Write to us and we’ll help you move.");
@@ -68,13 +68,27 @@ describe("in the member frame", () => {
 
   it("Member with a subscription, once payments are open: Business is moved to on her billing page", () => {
     renderWithQueries(<Page />, seed("member", { bill: billing({ enabled: true, status: "active", upgrade: { price: "$145 a year" } }) }));
-    expect(foot("Member")).toEqual(["See your membership", "/account/billing"]);
+    expect(foot("Member")).toEqual(["Manage your membership", "/account/billing"]);
     expect(foot("Business")).toEqual(["Upgrade to Business", "/account/billing"]);
     expect(screen.getByText("You see the price and confirm it on your billing page.")).toBeTruthy();
   });
 
   it("payments open but no subscription to move: still us, never a page with no button on it", () => {
     renderWithQueries(<Page />, seed("member", { bill: billing({ enabled: true }) }));
+    expect(foot("Business")).toEqual(["Upgrade to Business", "/contact"]);
+  });
+
+  it("payments open and no subscription yet: a plan she can choose or finish on her billing page leads there", () => {
+    const choice = (plan: string) => ({ plan, price: "$1 a year" });
+    renderWithQueries(<Page />, seed("member", { bill: billing({ enabled: true, choices: [choice("member"), choice("business")] }) }));
+    expect(foot("Business")).toEqual(["Upgrade to Business", "/account/billing"]);
+    cleanup();
+    // She applied for Business and hasn't saved her card: that page has "Finish your payment details" for it.
+    renderWithQueries(<Page />, seed("member", { bill: billing({ enabled: true, choices: [choice("member")], payLink: "/join/pay?t=x" }) }));
+    expect(foot("Business")).toEqual(["Upgrade to Business", "/account/billing"]);
+    cleanup();
+    renderWithQueries(<Page />, seed("guest", { bill: billing({ enabled: true, choices: [choice("member")] }) }));
+    expect(foot("Member")).toEqual(["Become a Member", "/account/billing"]);
     expect(foot("Business")).toEqual(["Upgrade to Business", "/contact"]);
   });
 
@@ -91,7 +105,7 @@ describe("in the member frame", () => {
   it.each([["business"], ["nonprofit"]] as const)("%s: Business is hers, Member is included, and the nav says Membership", (tier) => {
     renderWithQueries(<Page />, seed(tier));
     expect(badge()).toEqual([["Your plan", "Business"]]);
-    expect(foot("Business")).toEqual(["See your membership", "/account#membership"]);
+    expect(foot("Business")).toEqual(["Manage your membership", "/account#membership"]);
     expect(foot("Member")).toBeNull();
     expect(card("Member").getByText("Included in your plan")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Membership", current: "page" })).toBeTruthy();
@@ -108,26 +122,26 @@ describe("in the member frame", () => {
   it("an admin who is a member too: her plan leads to her Membership card, as a member's does, and to billing once payments open", () => {
     renderWithQueries(<Page />, seed("business", { admin: true }));
     expect(badge()).toEqual([["Your plan", "Business"]]);
-    expect(foot("Business")).toEqual(["See your membership", "/account#membership"]);
+    expect(foot("Business")).toEqual(["Manage your membership", "/account#membership"]);
     cleanup();
     renderWithQueries(<Page />, seed("business", { admin: true, bill: billing({ enabled: true }) }));
-    expect(foot("Business")).toEqual(["See your membership", "/account/billing"]);
+    expect(foot("Business")).toEqual(["Manage your membership", "/account/billing"]);
   });
 
   it("an admin with no member's profile has the frame and no plan of her own", () => {
     renderWithQueries(<Page />, seed("member", { admin: true, approved: false }));
     expect(screen.getByRole("button", { name: "Rosa Diaz, Admin, account menu" })).toBeTruthy();
     expect(badge()).toEqual([["Most promotion", "Business"]]);
-    expect([foot("Guest"), foot("Member"), foot("Business")]).toEqual([["Get the letter", "#letter"], null, null]);
+    expect([foot("Guest"), foot("Member"), foot("Business")]).toEqual([["Get the free newsletter", "#letter"], null, null]);
     expect(document.querySelector("main a[href^='/join']")).toBeNull();
   });
 
-  it("an admin on the Member tier is offered no upgrade", () => {
+  it("an admin on the Member tier has a member's three buttons (owner's request, 2026-12-24)", () => {
     renderWithQueries(<Page />, seed("member", { admin: true }));
     expect(badge()).toEqual([["Your plan", "Member"], ["Most promotion", "Business"]]);
-    expect(foot("Member")).toEqual(["See your membership", "/account#membership"]);
-    expect(foot("Business")).toBeNull();
-    expect(screen.queryByText(/Upgrade|can’t switch online/)).toBeNull();
+    expect(foot("Member")).toEqual(["Manage your membership", "/account#membership"]);
+    expect(foot("Guest")).toEqual(["Get the free newsletter", "#letter"]);
+    expect(foot("Business")).toEqual(["Upgrade to Business", "/contact"]);
     expect(screen.getByRole("link", { name: "Membership", current: "page" })).toBeTruthy();
   });
 });
@@ -142,7 +156,7 @@ describe("outside it", () => {
     expect(screen.queryByRole("navigation", { name: "Members" })).toBeNull();
     expect(screen.getAllByRole("contentinfo")).toHaveLength(1);
     expect(screen.getAllByRole("heading", { name: "Our star dictionary" })).toHaveLength(1);
-    expect([foot("Guest"), foot("Member"), foot("Business")]).toEqual([["Start free", "#letter"], ["Become a Member", "/join?plan=member"], ["Go Business", "/join?plan=business"]]);
+    expect([foot("Guest"), foot("Member"), foot("Business")]).toEqual([["Get the free newsletter", "#letter"], ["Become a Member", "/join?plan=member"], ["Go Business", "/join?plan=business"]]);
     expect(badge()).toEqual([["Most promotion", "Business"]]);
   });
 

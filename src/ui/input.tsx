@@ -3,7 +3,7 @@ import * as React from "react";
 import { OTPInput, OTPInputGroup, OTPInputSlot } from "@ui-sdk/react/otp-input";
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from "@ui-sdk/react/password-input";
 import { cn } from "@/index";
-import { Spinner } from "./button";
+import { IconButton, Spinner } from "./button";
 import { Icon } from "./icon";
 
 type FieldLook = {
@@ -26,6 +26,28 @@ export function Input({ compact, soft, locked, className, ...rest }: FieldLook &
 
 export function Textarea({ soft, locked, className, ...rest }: Omit<FieldLook, "compact"> & React.ComponentProps<"textarea">) {
   return <textarea {...rest} {...look({ soft, locked }, className)} />;
+}
+
+/**
+ * A small whole number with a button either side of it; it can be typed too. `value` is the words in the box, so an empty
+ * or a wrong one stays hers to put right, and the next press counts from `min`.
+ */
+export function Stepper({ value, onValue, min = 0, max = Infinity, disabled, className, ...rest }: {
+  value: string; onValue: (value: string) => void; min?: number; max?: number;
+} & Omit<React.ComponentProps<"input">, "value" | "onChange" | "type" | "min" | "max">) {
+  const typed = value.trim() ? Number(value) : NaN;
+  const at = Number.isFinite(typed) ? Math.trunc(typed) : min;
+  const step = (by: 1 | -1, end: boolean) => ({
+    disabled, "aria-disabled": end || undefined,
+    onClick: end ? undefined : () => onValue(String(Math.min(max, Math.max(min, at + by)))),
+  });
+  return (
+    <div className={cn("ui-stepper", className)}>
+      <IconButton label="One fewer" {...step(-1, at <= min)}><Icon name="minus" className="size-4" /></IconButton>
+      <input {...rest} type="number" inputMode="numeric" min={min} max={Number.isFinite(max) ? max : undefined} disabled={disabled} value={value} onChange={(e) => onValue(e.currentTarget.value)} />
+      <IconButton label="One more" {...step(1, at >= max)}><Icon name="plus" className="size-4" /></IconButton>
+    </div>
+  );
 }
 
 const unbroken = (text: string) => text.replace(/\s*\n\s*/g, " ");

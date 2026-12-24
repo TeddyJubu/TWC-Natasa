@@ -16,7 +16,12 @@ export type GroupView = {
 };
 
 /** One line on her bell: a fixed sentence per kind and where it leads (a path on the site). */
-export type BellItem = { id: number; text: string; link: string; at: number; read: boolean };
+export type BellItem = {
+  id: number;
+  /** Its group and the group's name, as on Account → Notifications: the card's tile and the words over its line. */
+  group: Group; label: string;
+  text: string; link: string; at: number; read: boolean;
+};
 export type BellView = { unread: number; items: BellItem[] };
 
 export type NotificationsView = {
