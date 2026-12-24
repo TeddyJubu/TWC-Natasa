@@ -29,7 +29,7 @@ export type AppliedPlan = Exclude<PlanId, "guest">;
 export const PLANS: readonly { id: PlanId; name: string; price: string; terms: string; who: string }[] = [
   { id: "guest", name: "Guest", price: "Free", terms: "No application: the weekly letter and the public calendar.", who: "Curious women, newsletter readers, invited guests" },
   { id: "member", name: "Member", price: `${usd(PRICE.member.year)} a year`,
-    terms: "Your own constellation.", who: "Women who want their own constellation’s community" },
+    terms: "The whole directory, and your own constellation’s chat rooms and feed.", who: "Women who want their own constellation’s community" },
   { id: "business", name: "Business", price: `${usd(PRICE.business.year)} a year`,
     terms: "Every constellation, citywide.", who: "Women who want visibility and access across the whole city" },
 ];
