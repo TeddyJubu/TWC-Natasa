@@ -4,6 +4,7 @@
 // failed send never undoes the change.
 import { appUrl } from "@/server/email";
 import { firstName, oneLine } from "@/server/notify";
+import type { TicketTold } from "@/features/tickets/queue.server";
 import { formatRange } from "./time";
 import { formatCents, RSVP_PLACE_NAME, type OutsideRsvp } from "./types";
 
@@ -27,14 +28,21 @@ export function changedFacts(before: EventFacts, after: EventFacts): boolean {
     || (before.location ?? "").trim() !== (after.location ?? "").trim() || (before.joinDetails ?? "").trim() !== (after.joinDetails ?? "").trim();
 }
 
-/** `refund`: the cents of a ticket she bought here (SYE-79), which the cancel refunds in full. */
-export function cancelledMail(e: EventFacts, to: Recipient, note: string, refund?: number) {
+/** Her refund in words: a ticket in full, or what is left of one refunded in part; two when an earlier one's refund had failed. */
+function refundLine({ cents, price, tickets }: Pick<TicketTold, "cents" | "price" | "tickets">): string {
+  const whole = tickets > 1 ? `Your ${tickets} tickets are refunded: ${formatCents(cents)} in all`
+    : cents < price ? `The remaining ${formatCents(cents)} of your ${formatCents(price)} ticket is refunded` : `Your ${formatCents(cents)} ticket is refunded in full`;
+  return `${whole}; it reaches your card within 5–10 days.\n\n`;
+}
+
+/** `refund`: what the cancel refunds of a ticket she bought here (SYE-79). */
+export function cancelledMail(e: EventFacts, to: Recipient, note: string, refund?: Pick<TicketTold, "cents" | "price" | "tickets">) {
   return {
     kind: refund !== undefined ? "event.cancelled_paid" as const : "event.cancelled" as const,
     to: to.email,
     subject: oneLine(`Cancelled: ${e.title}`),
     text: `Hi ${firstName(to.name)},\n\n${oneLine(e.title)} (${when(e)}) has been cancelled.\n\n${note ? `${note}\n\n` : ""}`
-      + (refund !== undefined ? `Your ${formatCents(refund)} ticket is refunded in full; it reaches your card within 5–10 days.\n\n` : "")
+      + (refund !== undefined ? refundLine(refund) : "")
       + `Sorry to miss you there. Here's what else is coming up: ${appUrl()}/events\n\n${FOOTER}`,
   };
 }

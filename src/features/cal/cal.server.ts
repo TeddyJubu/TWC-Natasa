@@ -1395,7 +1395,7 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     const { told: refunds, sessions, queued } = refundEventTickets(db, uid, me.id, Date.now());
     const reached = new Set(people.map((p) => p.email.trim().toLowerCase()));
     const holders = [...refunds].filter(([email]) => !reached.has(email)).map(([email, t]) => ({ name: t.name, email }));
-    const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(known, p, note, refunds.get(p.email.trim().toLowerCase())?.cents)), undefined, eventPage(acc, uid));
+    const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(known, p, note, refunds.get(p.email.trim().toLowerCase()))), undefined, eventPage(acc, uid));
     logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: mails > 0 && !!note } });
     // An event the club's Notion calendar shows is renamed "Cancelled — …" there; one it never showed is left out.
     if (clubCalendar(acc)) recordEventMirror(db, { uid, title: event.title, startTime: event.startTime, endTime: event.endTime, timeZone: event.timeZone, state: "cancelled" });

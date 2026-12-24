@@ -409,6 +409,20 @@ describe("payments", () => {
     await expect(propose(ctx(), "cancel_membership_now", { id: ROSA })).rejects.toThrow("A refund is under way");
   });
 
+  it("offers a refund or a cancellation again once the last one failed, and says so, with an upgrade's difference", async () => {
+    const sub = subscribe();
+    const job = (kind: string, payload: object, key: string, error: string) => run(
+      "insert into billing_jobs (kind, user_id, payload, idempotency_key, status, last_error, next_at, created_at, updated_at) values (?, ?, ?, ?, 'failed', ?, 1, 1, 1)", kind, ROSA, JSON.stringify(payload), key, error);
+    job("refund", { invoice: "in_1", subscription: "sub_1" }, "refund:in_1", "invalid-request");
+    job("cancel_now", { claim: sub, conduct: true, subscription: "sub_1" }, `cancel:conduct:${sub}`, "invalid-request");
+    run("insert into audit_log (kind, subject_type, subject_id, detail) values ('billing.upgraded', 'member', ?, ?)", ROSA, JSON.stringify({ subscription: sub }));
+    const card = await cardFor("refund_membership_payment", { id: ROSA, attended: false });
+    expect(card.notes).toContain("The last refund didn’t go through. Look at the payment in Stripe’s dashboard first.");
+    expect(card.notes).toContain("What she paid since to move to Business isn’t part of it: refund that in Stripe’s dashboard if she should have it back.");
+    await confirm(await cardFor("cancel_membership_now", { id: ROSA }));
+    expect(get("select count(*) as n from billing_jobs where kind = 'cancel_now' and status = 'queued'")).toEqual({ n: 1 });
+  });
+
   it("refuses a refund outside its window", async () => {
     subscribe("member_yearly", 20 * DAY);
     await expect(propose(ctx(), "refund_membership_payment", { id: ROSA, attended: false })).rejects.toThrow("Only a yearly payment can be refunded");

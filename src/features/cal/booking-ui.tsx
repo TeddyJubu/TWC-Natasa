@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { Refusal } from "@/app/refusal";
+import { errorMessage as messageOf } from "@/features/account/helpers";
 import { calBookingQuery, calSlotsQuery, invalidateCal, manageBooking, newAttempt, sendBooking } from "./queries";
 import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
@@ -14,7 +15,6 @@ import {
 import { AddToCalendar, ErrorBanner, StatusBadge } from "./ui";
 
 const utc = (day: string) => Date.parse(`${day}T12:00:00Z`);
-const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
 export function EventTypeCard({ type, business }: { type: PublicEventType; business?: string }) {
   return (

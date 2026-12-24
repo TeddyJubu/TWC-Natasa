@@ -107,7 +107,7 @@ function Answer({ q, headingId, heading: H, adminOnly = false }: { q: WeeklyQues
         </form>
       ) : (
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className="text-lg">“{q.mine}”</span>
+          <span className="text-lg wrap-anywhere">“{q.mine}”</span>
           {q.canAnswer && <TextButton className="text-sm" onClick={() => { setEditing(true); setFocusField(true); }}>Change</TextButton>}
           <TextButton className="text-sm" onClick={() => send(null)} aria-disabled={answer.isPending || undefined}>{answer.isPending ? "Taking it back…" : "Take it back"}</TextButton>
         </p>

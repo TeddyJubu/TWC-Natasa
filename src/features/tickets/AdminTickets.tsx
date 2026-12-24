@@ -4,6 +4,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { Button, FormAlert, LoadError, Select } from "@/ui";
 import { Card, Chip, MailTo, type ChipTone } from "@/app/layout/app-ui";
 import { askConfirm } from "@/app/layout/confirm";
+import { errorMessage as messageOf } from "@/features/account/helpers";
 import { formatCents } from "@/features/cal/types";
 import { adminRefundTicketFn, adminTicketsFn } from "./fns";
 import type { AdminRefundWhy, TicketStatus } from "./tickets.server";
@@ -19,7 +20,6 @@ const STATUS: Record<TicketStatus, [string, ChipTone]> = {
 const WHY_LABEL: Record<AdminRefundWhy, string> = {
   cant_come: "She can’t come", host: "The club changed the event", error: "Paid by mistake", other: "Something else",
 };
-const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
 function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[number]; uid: string }) {
   const queryClient = useQueryClient();

@@ -163,7 +163,7 @@ The Women’s Collective
       "We refunded your $75.00 headshot payment in full.", "It reaches your card within 5–10 days.", "", "Questions? Write to info@thewomenscollective.club.",
     ].join("\n"), undefined, true),
     s("donation.thanks", "donation.thanks", ...pick(donationThanksMail(5000))),
-    s("event.cancelled_paid", "event.cancelled_paid", ...pick(cancelledMail(supper, { name: "Ana Lima", email: to }, "", 3000))),
+    s("event.cancelled_paid", "event.cancelled_paid", ...pick(cancelledMail(supper, { name: "Ana Lima", email: to }, "", { cents: 3000, price: 3000, tickets: 1 }))),
     ...([
       { kind: "event_proposal", event_type: "Workshop", business: "", place: "", guests: "", message: TYPED_WORDS.proposal },
       { kind: "event_host", event_type: "Happy hour", business: "Lima Bakery", place: "Greenpoint", guests: "25", message: TYPED_WORDS.host },

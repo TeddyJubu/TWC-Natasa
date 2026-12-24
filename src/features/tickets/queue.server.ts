@@ -11,6 +11,8 @@ export const TICKET_STANDS = "(status in ('paid', 'seated') or (status = 'refund
 export const TICKET_HOLDS = `(${TICKET_STANDS} and refunded_at is null)`;
 
 /** How many tickets paid online a cancel refunds, and what is left to refund on them all. */
+/** What one address's cancel mail says of her tickets: the cents going back, and what she had paid (more, where part of it was refunded before). */
+export type TicketTold = { name: string; cents: number; price: number; tickets: number };
 export type TicketRefunds = { tickets: number; cents: number };
 
 /** What refundEventTickets would queue for an event, read only: for the confirm card of a cancel. */
@@ -25,13 +27,13 @@ export function ticketsToRefund(db: DB, eventUid: string): TicketRefunds {
  * mails every one of them, so the worker's own refund mail isn't sent for these), the open pages to close at Stripe, and
  * what was queued: how many tickets, and the cents asked back for them all.
  */
-export function refundEventTickets(db: DB, eventUid: string, actor: string | null, now: number): { told: Map<string, { name: string; cents: number }>; sessions: string[]; queued: TicketRefunds } {
+export function refundEventTickets(db: DB, eventUid: string, actor: string | null, now: number): { told: Map<string, TicketTold>; sessions: string[]; queued: TicketRefunds } {
   const open = db.prepare("update event_tickets set status = 'expired', last_error = 'event_cancelled' where event_uid = ? and status in ('open', 'expired') and payment_intent_id is null returning status, checkout_session_id, expires_at")
     .all(eventUid) as { checkout_session_id: string | null; expires_at: number }[];
   const due = db.prepare(`select id, name, email, cents, refunded_cents from event_tickets where event_uid = ? and ${TICKET_STANDS}`).all(eventUid) as
     { id: string; name: string | null; email: string | null; cents: number; refunded_cents: number }[];
   const queue = db.prepare(`update event_tickets set status = 'refunding', refund_reason = 'event_cancelled', refund_id = null, refund_asked_at = null, tries = 0, next_at = ?, lease_until = null, last_error = null where id = ? and ${TICKET_STANDS}`);
-  const told = new Map<string, { name: string; cents: number }>();
+  const told = new Map<string, TicketTold>();
   const queued: TicketRefunds = { tickets: 0, cents: 0 };
   for (const t of due) {
     if (!queue.run(now, t.id).changes) continue;
@@ -39,7 +41,9 @@ export function refundEventTickets(db: DB, eventUid: string, actor: string | nul
     queued.tickets += 1;
     queued.cents += Math.max(0, cents);
     logAudit(db, { actor, kind: "ticket.refund_queued", subject: { type: "event", id: eventUid }, detail: { ticket: t.id, cents, reason: "event_cancelled" } });
-    if (t.email && cents > 0) told.set(t.email.trim().toLowerCase(), { name: t.name ?? "", cents });
+    if (!t.email || cents <= 0) continue;
+    const email = t.email.trim().toLowerCase(), had = told.get(email);
+    told.set(email, { name: t.name ?? "", cents: cents + (had?.cents ?? 0), price: t.cents + (had?.price ?? 0), tickets: 1 + (had?.tickets ?? 0) });
   }
   return { told, queued, sessions: open.filter((o) => o.checkout_session_id && o.expires_at > now).map((o) => o.checkout_session_id!) };
 }

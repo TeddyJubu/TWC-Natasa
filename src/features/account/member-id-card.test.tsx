@@ -38,6 +38,10 @@ describe("MemberIdCard", () => {
     cleanup();
     render(<MemberIdCard facts={{ ...waiting, neighborhood: "", status: "approved", catalogueNumber: 7 }} />);
     expect(value("Member no.")).toBe("000007");
+    cleanup();
+    // Until she picks one, the area her application came through.
+    render(<MemberIdCard facts={{ ...waiting, neighborhood: "", constellation: "sb", status: "approved", catalogueNumber: 7 }} />);
+    expect(value("Member no.")).toBe("SB-000007");
   });
 
   it("drops every fact she hasn't set, and says she hasn't applied", () => {

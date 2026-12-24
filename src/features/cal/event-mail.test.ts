@@ -3,6 +3,7 @@ import { openDb, type DB } from "@/server/db";
 import { runOutbox } from "@/server/outbox";
 import { addAdminRsvp, adminEvent, adminEvents, cancelAdminEvent, cancelPreview, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
 import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients } from "./event-mail.server";
+import { refundEventTickets } from "@/features/tickets/queue.server";
 import { setOutsideRsvp, setPlace } from "./event-settings.server";
 import { formatRange } from "./time";
 import { checkEvent } from "./types";
@@ -377,6 +378,18 @@ describe("a stored mail that no longer holds is never sent (audit A-06, task E-1
     expect(textTo("bea@x.test")).not.toContain("ticket");
     const queued = db.prepare("select actor_id, detail from audit_log where kind = 'ticket.refund_queued' order by id").all() as { actor_id: string; detail: string }[];
     expect(queued.map((r) => [r.actor_id, JSON.parse(r.detail).reason])).toEqual([[ADMIN, "event_cancelled"], [ADMIN, "event_cancelled"]]);
+  });
+
+  it("a cancel mail names what is left of a ticket refunded in part, and both of two (an earlier one's refund had failed)", () => {
+    const text = (refund: { cents: number; price: number; tickets: number }) => cancelledMail({ title: "Supper", slug: "supper", startTime: future(2), endTime: future(2.1), timeZone: "America/New_York", location: null }, { name: "Ana", email: "a@x.test" }, "", refund).text;
+    expect(text({ cents: 1000, price: 3000, tickets: 1 })).toContain("The remaining $10 of your $30 ticket is refunded; it reaches your card");
+    expect(text({ cents: 6000, price: 6000, tickets: 2 })).toContain("Your 2 tickets are refunded: $60 in all; it reaches your card");
+    const add = (id: string, status: string, refunded: number) => db.prepare(
+      "insert into event_tickets (id, event_uid, email, name, kind, cents, refunded_cents, status, refund_reason, created_at, expires_at, paid_at) values (?, 'e9', 'ana@x.test', 'Ana', 'guest', 3000, ?, ?, ?, 0, 0, 1)",
+    ).run(id, refunded, status, status === "refund_failed" ? "dashboard" : null);
+    add("ticket-two-000001", "refund_failed", 1000);
+    add("ticket-two-000002", "seated", 0);
+    expect(refundEventTickets(db, "e9", null, 1).told.get("ana@x.test")).toEqual({ name: "Ana", cents: 5000, price: 6000, tickets: 2 });
   });
 
   it("a cancel that emails nobody logs that no note went, whatever was typed", async () => {

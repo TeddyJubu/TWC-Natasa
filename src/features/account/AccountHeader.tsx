@@ -62,7 +62,9 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
   const number = approved && profile.catalogue_number !== null ? `No. ${profile.catalogue_number}` : null;
   const standing = [number, since && `Since ${since}`].filter(Boolean).join(" · ");
   const hood = profile.neighborhood?.trim();
-  const con = hood ? conOf(hood) : undefined;
+  const viewer = useQuery({ ...viewerQuery, ...(approved ? {} : { enabled: false }) }).data;
+  // Until she picks a neighborhood, the area her application came through, as her posts and her page say.
+  const con = hood ? conOf(hood) : viewer?.constellation;
   const sky = con && CONSTELLATIONS.find((c) => c.name === conName(con))?.star;
   const work = [profile.role_title.trim(), profile.business.trim()].filter(Boolean).join(" · ");
   const place = con && [conName(con), sky].filter(Boolean).join(" · ");
@@ -202,6 +204,7 @@ function HomePost({ userId, hood, approved, hoodList }: { userId: string; hood: 
 function MemberCard({ profile, avatar, applied, appliedAt }: { profile: Profile; avatar?: string; applied: boolean; appliedAt?: string }) {
   const [open, setOpen] = React.useState(false);
   const approved = profile.status === "approved";
+  const viewer = useQuery({ ...viewerQuery, ...(approved ? {} : { enabled: false }) }).data;
   return (
     <>
       <Button onClick={() => setOpen(true)}><span aria-hidden>✦</span> Show my card</Button>
@@ -209,7 +212,7 @@ function MemberCard({ profile, avatar, applied, appliedAt }: { profile: Profile;
         <div className="lex-dialog me-carddialog">
           <DialogClose bare className="lex-dialog-x" aria-label="Close your member card">×</DialogClose>
           <MemberIdCard facts={{
-            name: profile.full_name, avatar, neighborhood: profile.neighborhood ?? "",
+            name: profile.full_name, avatar, neighborhood: profile.neighborhood ?? "", constellation: viewer?.constellation,
             status: approved ? "approved" : "pending", applied, catalogueNumber: profile.catalogue_number, appliedAt,
           }} />
         </div>

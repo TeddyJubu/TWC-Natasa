@@ -27,8 +27,8 @@ export function StarChart({ id, name, hoods, live, members, hl, onPick, seatNote
             // --hood: her neighborhood's colour, which her highlighted spark takes (DESIGN.md's one inline-style exception).
             const style = { "--hood": h.col, ...(s.tw ? { animationDelay: `${s.delay.toFixed(2)}s` } : {}) } as React.CSSProperties;
             const d = sparkPath(+f(s.x), +f(s.y), s.r);
-            if (!s.m.card) return <path key={s.m.id} d={d} className={`sc-mem${s.tw ? " sc-tw" : ""}`} style={style}><title>{`Member ${s.no}, ${s.m.hood}`}</title></path>;
-            const who = `${s.m.name}${s.m.job ? ` · ${s.m.job}` : ""}, ${s.m.hood}`;
+            if (!s.m.card) return <path key={s.m.id} d={d} className={`sc-mem${s.tw ? " sc-tw" : ""}`} style={style}><title>{`Member ${s.no}, ${name}`}</title></path>;
+            const who = `${s.m.name}${s.m.job ? ` · ${s.m.job}` : ""}, ${name}`;
             return (
               // A button with a tap area wider than its spark; Enter or Space shows her card, as a click does.
               <g key={s.m.id} data-m={s.m.id} className="sc-pick" role="button" tabIndex={0} aria-label={`${who}: show her card`}

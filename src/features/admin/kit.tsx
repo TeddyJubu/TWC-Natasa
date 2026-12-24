@@ -470,7 +470,7 @@ export function AnswerList({ entries }: { entries: AnswerEntry[] }) {
       {entries.map((e) => (
         <React.Fragment key={e.key}>
           <dt className="text-[13px] text-app-muted">{e.label}</dt>
-          <dd className="text-sm break-words text-ink"><AnswerValue value={e.value} /></dd>
+          <dd className="text-sm break-words whitespace-pre-line text-ink"><AnswerValue value={e.value} /></dd>
         </React.Fragment>
       ))}
     </dl>

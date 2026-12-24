@@ -18,7 +18,7 @@ import { eventWhen } from "@/features/events/format";
 import { OutsideRsvpLink } from "@/features/cal/ui";
 import { introsQuery, profileQuery, viewerQuery, type ProfileData } from "@/features/members/queries";
 import { MemberDialog } from "@/features/members/MemberDialog";
-import { CONSTELLATIONS, conName } from "@/features/directory/constellations";
+import { CONSTELLATIONS, conName, type ConId } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
 import { Composer } from "@/features/feed/Composer";
 import { FeedPost } from "@/features/feed/FeedPost";
@@ -219,7 +219,7 @@ function FeedPage() {
               {rooms && <Channels />}
               {rooms && !viewer.data?.admin && own?.profile.tier === "member" && <Upgrade />}
               <Neighbors userId={user.id} hood={hood} onOpen={setOpenMember} />
-              <FeedPass own={own} name={name} mine={head?.mine} />
+              <FeedPass own={own} name={name} mine={head?.mine} constellation={viewer.data?.constellation} />
               <div className="air-feed-why">
                 <p>Keep it neighborly: wins, asks, offers and events. Cold sales pitches get returned to sender.</p>
                 {head && <p>{head.week ? `${head.week} new this week` : "Quiet this week"}</p>}
@@ -283,10 +283,10 @@ function Upgrade() {
 }
 
 /** Her pass in the colour she picked on /account, with her tally on the feed. Only facts that are set. */
-function FeedPass({ own, name, mine }: { own: ProfileData | null | undefined; name: string; mine?: { posts: number; loves: number } }) {
+function FeedPass({ own, name, mine, constellation }: { own: ProfileData | null | undefined; name: string; mine?: { posts: number; loves: number }; constellation?: ConId }) {
   const p = own?.profile;
   const n = p?.status === "approved" ? p.catalogue_number : null;
-  const con = p?.neighborhood ? conOf(p.neighborhood) : undefined;
+  const con = p?.neighborhood ? conOf(p.neighborhood) : constellation;
   const caption = [p?.specialty || p?.role_title, con && conName(con)].filter(Boolean).join(" · ");
   return (
     <section aria-label="Your member pass" className={cn("air-feed-pass", `pass--${p?.card_color ?? "mustard"}`)}>

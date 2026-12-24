@@ -9,6 +9,7 @@ import { linkClass, ring } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { useNarrow } from "@/app/layout/narrow";
 import { askConfirm } from "@/app/layout/confirm";
+import { errorMessage as messageOf } from "@/features/account/helpers";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { copySlug, placeFields } from "./event-copy";
 import { matchCategory, nextWeekly, rsvpCsv, rsvpTotals, STATUS_LABEL, useAdminBusiness } from "./admin-state";
@@ -25,7 +26,6 @@ import {
   Button, ButtonLink, ConfirmDialog, CopyButton, Field, FileButton, type FilterOption, FilterPills, FormAlert, Input, Notice, Pager, QueryGate, Select, Table, Textarea, useToast,
 } from "@/ui";
 
-const messageOf = (error: unknown) => (error as Error | null)?.message || "Something went wrong. Please try again.";
 
 
 // Long words (a link in a note, an address) break instead of pushing the row past the page, which would clip them.
@@ -549,7 +549,7 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
   const emails = !ended && !nobody;
   return (
     <>
-      {!gone && <Button variant="danger" size="compact" className="max-sm:bg-transparent max-sm:text-danger" onClick={() => setOpen(true)}>{finish ? "Finish cancelling" : "Cancel event"}</Button>}
+      {!gone && <Button variant="danger" size="compact" className="max-sm:bg-transparent max-sm:text-danger" onClick={() => { cancel.reset(); setOpen(true); }}>{finish ? "Finish cancelling" : "Cancel event"}</Button>}
       <ConfirmDialog
         form open={open} title={finish ? `Finish cancelling ${event.title}?` : `Cancel ${event.title}?`} confirmLabel={emails ? (finish ? "Email everyone" : "Cancel and email") : finish ? "Finish cancelling" : "Cancel event"} cancelLabel={finish ? "Not now" : "Keep it"} danger busy={cancel.isPending}
         onClose={() => setOpen(false)} onConfirm={() => cancel.mutate()} error={cancel.isError && messageOf(cancel.error)}
@@ -591,7 +591,7 @@ export function AddRsvpDialog({ event, business }: { event: AdminCalEvent; busin
   };
   return (
     <>
-      <Button size="compact" onClick={() => setOpen(true)}>Add an RSVP</Button>
+      <Button size="compact" onClick={() => { add.reset(); setOpen(true); }}>Add an RSVP</Button>
       <ConfirmDialog form open={open} title="Add an RSVP" confirmLabel="Add RSVP" cancelLabel="Close" busy={add.isPending} error={add.isError && messageOf(add.error)} onClose={() => setOpen(false)} onConfirm={submit}>
         <p className="text-sm">An email that already answered is updated.</p>
         <Field label="Name" required error={errors.name}><Input value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} /></Field>

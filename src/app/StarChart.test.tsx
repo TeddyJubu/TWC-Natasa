@@ -99,7 +99,7 @@ describe("StarChart", () => {
     expect(subs(svg)).toEqual(["3 members", "2 members"]);
     expect(svg.getAttribute("aria-label")).toBe("North Brooklyn constellation: Greenpoint, Williamsburg, Bushwick, 5 members");
     expect([...svg.querySelectorAll("g.sc-pick title")].map((t) => t.textContent)).toEqual(
-      ["Test Person 1, Greenpoint", "Test Person 2, Greenpoint", "Test Person 4, Greenpoint", "Test Person 3, Williamsburg", "Test Person 5, Williamsburg"]);
+      [1, 2, 4, 3, 5].map((n) => `Test Person ${n}, North Brooklyn`));
   });
 
   it("a member whose neighborhood has no hub on this chart is left off it: no spark, no count, not in the total", () => {
@@ -130,7 +130,7 @@ describe("StarChart", () => {
     expect(css).toMatch(/prefers-reduced-motion: reduce\) \{[^}]*\}\s*\.twc-starchart \.sc-tw \{ animation: none; \}/);
     const svg = chart(NB, many);
     expect(svg.querySelectorAll("g.sc-pick")).toHaveLength(0); // no card to show: no button
-    expect(svg.querySelector("path.sc-mem title")!.textContent).toMatch(/^Member \d+, (Greenpoint|Williamsburg|Bushwick)$/);
+    expect(svg.querySelector("path.sc-mem title")!.textContent).toMatch(/^Member \d+, North Brooklyn$/);
   });
 
   it("lays out the same every time (server and browser alike): seeded by the constellation alone", () => {

@@ -92,6 +92,9 @@ describe("who may open a room", () => {
     }
     // Written in a room she had open before she moved: told that, not offered a plan.
     expect(refusal(() => say(DEE, "hi"))).toMatchObject({ status: 409, code: "ROOM_CHANGED" });
+    for (const call of [() => open(DEE, { ...WQ, seen: "x" }), () => earlierMessages(as(DEE), { ...WQ, before: 5 })]) {
+      expect(refusal(call)).toEqual({ status: 409, code: "ROOM_CHANGED", message: "This room is no longer in your constellation. Reload the page to see your rooms." });
+    }
     expect(all("select id from room_messages")).toHaveLength(1);
     expect(bodies(open(DEE, { con: "nb", channel: "general" }))).toEqual([]);
   });

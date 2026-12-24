@@ -85,6 +85,8 @@ function Resend() {
     if (!error || error.status === 429) setSent(true);
     // Answered only to someone signed in, about her own address, so it tells a stranger nothing.
     else if (error.code === "EMAIL_ALREADY_VERIFIED") setConfirmed(true);
+    // A shared computer: Better Auth sends only to the address signed in here, however often she asks.
+    else if (error.code === "EMAIL_MISMATCH") setFailed("This browser is signed in to a different account. Sign out of it first, then ask for the link again.");
     else setFailed(unreachable(error) ? UNREACHABLE_TEXT : "We couldn’t send a link right now. Please try again in a minute.");
   }
 

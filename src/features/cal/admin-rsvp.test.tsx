@@ -15,6 +15,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
   Link: (await import("@/test/dom")).routerStubs.Link,
 }));
 
+import { UNREACHABLE } from "@/app/api";
 import { AddRsvpDialog, RsvpTable, WaitlistCard } from "./admin-ui";
 import type { AdminCalEvent } from "./types";
 
@@ -56,6 +57,21 @@ describe("Add an RSVP", () => {
       data: { uid: "evt1", rsvp: { name: "Rosa Diaz", email: "rosa@x.test", status: "MAYBE", plusOnes: 2, note: "Window seat" } },
     }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add an RSVP" })).toBeNull());
+  });
+
+  it("says a lost connection in the site's own words, and opens again without it", async () => {
+    add.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderWithQueries(<AddRsvpDialog event={event} />);
+    fireEvent.click(screen.getByRole("button", { name: "Add an RSVP" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add an RSVP" });
+    fireEvent.change(within(dialog).getByLabelText(/^Name/), { target: { value: "Rosa Diaz" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Email/), { target: { value: "rosa@x.test" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add RSVP" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(UNREACHABLE);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add an RSVP" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Add an RSVP" }));
+    expect(within(await screen.findByRole("dialog", { name: "Add an RSVP" })).queryByRole("alert")).toBeNull();
   });
 });
 
