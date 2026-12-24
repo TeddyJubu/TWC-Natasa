@@ -39,7 +39,7 @@ function RoomsPage() {
   const navigate = Route.useNavigate();
   const own = useQuery(profileQuery(user.id)).data;
   const viewer = useQuery(viewerQuery);
-  const locked = viewer.data?.locked?.directory;
+  const locked = viewer.data?.locked?.chatRooms;
   const member = (viewer.data?.member === true || viewer.data?.admin === true) && !locked;
   // The constellation she is leaving stays until the next one is in, so the pill she pressed keeps its place and the focus.
   const rooms = useQuery({ ...roomsQuery(search.con ?? null), enabled: member, placeholderData: keepPreviousData });

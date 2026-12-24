@@ -363,7 +363,7 @@ describe("reminders and Monday's look back", () => {
     expect(digest(ANA).map((d) => d.kind)).toEqual(["community.new_event"]);
   });
 
-  it("never names new members to the guest tier, which can't read the directory; their events still reach her", async () => {
+  it("names the new members of her constellation to the guest tier too, whose directory it is", async () => {
     user(id("f1"), "Fay New", "approved", "Long Island City");
     run("update profiles set directory_visible = 1 where id = ?", id("f1"));
     run("update profiles set tier = 'guest' where id = ?", ANA);
@@ -371,7 +371,7 @@ describe("reminders and Monday's look back", () => {
     cal.listed = [{ ...supper, constellation: "Western Queens" }];
     run("insert into audit_log (kind, subject_type, subject_id, at) values ('event.created', 'event', 'e1', ?)", "2026-12-05T12:00:00.000Z");
     await announceWeek(db, MONDAY_9, "2026-12-07");
-    expect(digest(ANA).map((d) => d.kind)).toEqual(["community.new_event"]);
+    expect(digest(ANA).map((d) => d.kind)).toEqual(["community.new_member", "community.new_event"]);
     expect(digest(BEA).map((d) => d.kind)).toEqual(["community.new_member", "community.new_event"]);
   });
 

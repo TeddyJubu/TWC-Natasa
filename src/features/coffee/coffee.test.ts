@@ -86,7 +86,8 @@ describe("a coffee request", () => {
     expect(log).toEqual([{ actor_id: CORA, kind: "coffee.requested", subject_type: "coffee_request", detail: JSON.stringify({ member: ANA }) }]);
     expect(JSON.stringify(log)).not.toContain("ceramics");
   });
-  it("links the asker's profile only when the member can open it: never from an unlisted asker, never to a Guest", () => {
+  it("links the asker's profile only when the member can open it: never from an unlisted asker, never to a Guest elsewhere", () => {
+    run("update profiles set neighborhood = 'Greenpoint' where id = ?", GIA); // she reads North Brooklyn, not Cora's Western Queens
     bookCoffee(as(DORA), { member: num(ANA) });
     bookCoffee(as(CORA), { member: num(GIA) });
     const [fromUnlisted, toGuest] = mails();

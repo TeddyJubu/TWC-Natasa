@@ -125,11 +125,10 @@ describe("/feed", () => {
 
   it("on the guest tier: the feed to read, the locked line instead of the composer, and no Comment button", () => {
     const locked = "News feed posts come with Member. Become a Member.";
-    renderWithQueries(<Page />, seed({ signedIn: true, member: true, admin: false, locked: { feedPosts: locked, directory: "Directory and chat rooms come with Member. Become a Member." } } as never));
+    renderWithQueries(<Page />, seed({ signedIn: true, member: true, admin: false, locked: { feedPosts: locked, chatRooms: "Chat rooms come with Member. Become a Member." } } as never));
     expect(screen.getByText(paragraph(locked))).toBeTruthy();
     expect(screen.getByRole("link", { name: "Become a Member." }).getAttribute("href")).toBe("/membership");
     expect(screen.getAllByRole("article").length).toBeGreaterThan(0);
-    expect(screen.queryAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/members/"))).toEqual([]);
     expect(screen.queryByRole("button", { name: /^Comment/ })).toBeNull();
     expect(screen.queryByRole("textbox", { name: /share|post/i })).toBeNull();
     // Its links onward are 44px tap targets on a phone (SYE-76).
@@ -156,7 +155,7 @@ describe("/feed", () => {
       expect(screen.queryByRole("region", { name: "Reach every constellation" })).toBeNull();
     }
     cleanup();
-    at("guest", { signedIn: true, member: true, admin: false, locked: { directory: "Directory and chat rooms come with Member. Become a Member." } });
+    at("guest", { signedIn: true, member: true, admin: false, locked: { chatRooms: "Chat rooms come with Member. Become a Member." } });
     expect(screen.queryAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/rooms") && !a.closest("header"))).toEqual([]);
   });
 
@@ -375,7 +374,7 @@ describe("/feed", () => {
       for (const viewer of [
         { signedIn: true, member: true, admin: false }, // no constellation yet
         { signedIn: true, member: false, admin: true, constellation: "wq" }, // an admin with no membership
-        viewerIn({ locked: { directory: "Directory and chat rooms come with Member. Become a Member." } }), // the guest tier
+        viewerIn({ locked: { follow: "Following members comes with Member. Become a Member." } }), // the guest tier
       ]) {
         cleanup();
         renderWithQueries(<Page />, withFollows(undefined, viewer));

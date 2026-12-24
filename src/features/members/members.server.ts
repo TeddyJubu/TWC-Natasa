@@ -68,7 +68,7 @@ function asSeen(c: Ctx, rows: ProfileRow[]): ProfileRow[] {
   });
 }
 
-/** Approved, listed members within the reader's reach (reach.ts), for approved members not on the guest tier and admins only (public_directory(); Tiers §2); others get an empty list. */
+/** Approved, listed members within the reader's reach (reach.ts), for approved members and admins only (public_directory()); others get an empty list. */
 export function directory({ db, actor }: Ctx): MemberProfile[] {
   const me = requireSession(actor);
   if (!readsDirectory(db, me)) return [];

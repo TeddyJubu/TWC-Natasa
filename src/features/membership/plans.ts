@@ -50,14 +50,14 @@ export const benefitsOf = (tier: unknown): Benefits => (typeof tier === "string"
 
 export const FEATURE_IDS = [
   "guestbook", "meToo", "introductions", "share", "weeklyAnswer", "articles", "featuredArticles", "feedPosts", "marketSell",
-  "marketOffers", "directory", "citywideDirectory", "fullProfile", "goldRibbon", "firstInSearch", "leadForm", "profileStats",
+  "marketOffers", "directory", "citywideDirectory", "chatRooms", "citywideRooms", "follow", "enquire", "fullProfile", "goldRibbon", "firstInSearch", "leadForm", "profileStats",
   "allConstellationZoom", "bringGuest", "speakHostPitch", "mondayHighlightsGuaranteed", "bookCoffee", "mondayHighlights",
   "helpMeWrite",
 ] as const;
 export type Feature = (typeof FEATURE_IDS)[number];
 
-/** Each gated feature: the smallest benefits that have it, its name as the spec words it, and the spec line. */
-export const FEATURES: Readonly<Record<Feature, { from: Exclude<Benefits, "guest">; label: string; spec: string; plural?: true }>> = {
+/** Each gated feature: the smallest benefits that have it ("guest": every approved member), its name as the spec words it, and the spec line. */
+export const FEATURES: Readonly<Record<Feature, { from: Benefits; label: string; spec: string; plural?: true }>> = {
   guestbook: { from: "member", label: "Guestbook", spec: "Lexicon §8 Extras (Member: “Me too, Guestbook, Introduce me, QR code”); ruling 4" },
   meToo: { from: "member", label: "Me too", spec: "Lexicon §8 Extras" },
   introductions: { from: "member", label: "Introduce me", spec: "Lexicon §8 Extras" },
@@ -68,8 +68,12 @@ export const FEATURES: Readonly<Record<Feature, { from: Exclude<Benefits, "guest
   feedPosts: { from: "member", label: "News feed posts", spec: "Tiers §2 News feed posts (Guest: No)", plural: true },
   marketSell: { from: "member", label: "Sell in the Market", spec: "Tiers §2 Perks and Market (Member: “can sell in the Market”)" },
   marketOffers: { from: "business", label: "Post your own offers", spec: "Tiers §2 Perks and Market (Business: “Can post her own offers”)" },
-  directory: { from: "member", label: "Directory and chat rooms", spec: "Tiers §2 Directory and chat rooms (Guest: No; Member: her constellation)", plural: true },
-  citywideDirectory: { from: "business", label: "See all constellations", spec: "Tiers §2 Directory (Business: “All constellations, citywide search”); §6 Upgrade to Business" },
+  directory: { from: "guest", label: "The directory", spec: "Owner, 2026-12-24: “free members should be only allowed to see members on their own constellation” (over Tiers §2, Guest: No)" },
+  citywideDirectory: { from: "member", label: "The directory of all five constellations", spec: "Owner, 2026-12-24: “paid member can see all” (over Tiers §2, Business only)" },
+  chatRooms: { from: "member", label: "Chat rooms", spec: "Tiers §2 Directory and chat rooms (Guest: No; Member: her constellation)", plural: true },
+  citywideRooms: { from: "business", label: "Chat rooms in other constellations", spec: "Tiers §2 Directory and chat rooms (Business: “all chat rooms”)", plural: true },
+  follow: { from: "member", label: "Following members", spec: "Owner, 2026-12-21 (the feed’s Following tab): not on the guest tier" },
+  enquire: { from: "member", label: "The enquiry form", spec: "Lexicon §8 Extras (the lead form’s sender): not on the guest tier" },
   fullProfile: { from: "member", label: "Full profile and card", spec: "Tiers §2 Profile; Lexicon §8 Card and Profile tabs (Guest: basic card, cover only)" },
   goldRibbon: { from: "business", label: "Gold ribbon", spec: "Tiers §2 Profile (Business); Lexicon §8 Card" },
   firstInSearch: { from: "business", label: "Placed first in search", spec: "Tiers §2 Profile (Business); Lexicon §8 Card" },
@@ -114,7 +118,7 @@ export type Entitlements = {
   standing: "admin" | "member" | "none";
   tier?: Tier;
   benefits?: Benefits;
-  features: Record<Feature, { allowed: boolean; needs: Exclude<Benefits, "guest">; label: string; locked?: string }>;
+  features: Record<Feature, { allowed: boolean; needs: Benefits; label: string; locked?: string }>;
   limits: Record<Limit, number | null>;
 };
 

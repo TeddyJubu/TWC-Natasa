@@ -12,7 +12,7 @@ test.describe.configure({ mode: "serial" });
 test.use({ viewport: { width: 1280, height: 900 } });
 test.beforeAll(async () => {
   world = await startWorld();
-  // A Member reads the members and the posts of her own constellation: the owner, the reader, the Guest and the one who
+  // A Guest reads the members, and everyone the posts, of her own constellation: the owner, the reader, the Guest and the one who
   // signs in from the owner's page all live in North Brooklyn.
   for (const i of [1, 2, 4, 5]) world.sql("update profiles set neighborhood = 'Greenpoint' where id = ?", world.member(i).id);
 });
@@ -276,12 +276,22 @@ test("Bring a guest, as the live check reads it: nothing while the waiver is unw
   }
 });
 
-test("the guest tier: the directory and the feed's composer are locked, in the words the tiers give", async ({ browser }) => {
+test("the guest tier: the directory of her own constellation and nobody elsewhere, and the feed's composer locked in the words the tiers give", async ({ browser }) => {
   world.sql("update profiles set tier = 'guest' where id = ?", world.member(4).id);
+  const elsewhere = world.member(6);
+  world.sql("update profiles set neighborhood = 'Astoria' where id = ?", elsewhere.id);
   const page = await as(browser, "guest");
   await go(page, "/directory");
-  await expect(page.getByText("Directory and chat rooms come with Member. Become a Member.")).toBeVisible();
-  await expect(page.getByRole("article", { name: world.member(1).name })).toHaveCount(0);
+  await expect(page.getByText("North Brooklyn only")).toBeVisible();
+  const search = page.getByRole("searchbox", { name: /Search by name/ });
+  await search.fill(world.member(1).name);
+  await expect(page.getByRole("heading", { name: world.member(1).name })).toBeVisible();
+  await search.fill(elsewhere.name);
+  await expect(page.getByText("No members match yet.")).toBeVisible();
+  expect((await page.goto(`/members/${elsewhere.slug}`))?.status()).toBe(404);
+  await profileOf(page);
+  await expect(page.getByRole("heading", { level: 1, name: world.member(1).name })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Book a coffee" })).toHaveCount(0);
   await go(page, "/feed");
   await expect(page.getByText("News feed posts come with Member. Become a Member.")).toBeVisible();
   await expect(page.getByRole("article").first()).toBeVisible();

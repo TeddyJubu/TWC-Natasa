@@ -116,7 +116,7 @@ describe("/membership folds", () => {
     ["What each tier includes", () => {
       const table = screen.getByRole("table", { name: "What each tier includes" });
       expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["What she gets", "Guest", "Member", "Business"]);
-      expect(within(table).getByRole("rowheader", { name: "Directory and chat rooms" })).toBeTruthy();
+      expect(within(table).getByRole("rowheader", { name: "Member directory" })).toBeTruthy();
     }],
     ["Events: included or ticketed", () => {
       const table = screen.getByRole("table", { name: "Events: included or ticketed" });

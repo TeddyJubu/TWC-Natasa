@@ -25,6 +25,7 @@ import { IntroduceButton } from "@/features/introductions/IntroduceButton";
 import { youBothSummaryQuery } from "@/features/lexicon-ai/queries";
 import { BookCoffeeButton } from "@/features/coffee/BookCoffeeButton";
 import { FollowButton } from "@/features/follows/FollowButton";
+import { LockedWording } from "@/features/membership/LockedWording";
 import { LeadForm } from "@/features/leads/LeadForm";
 import { tierHas } from "@/features/membership/plans";
 import { profileWeeklyQuery } from "@/features/weekly/queries";
@@ -86,6 +87,7 @@ function MemberPage() {
   const me = useQuery({ queryKey: ["session"], queryFn: () => sessionFn(), retry: false }).data;
   const own = useQuery({ ...profileQuery(me?.id ?? ""), enabled: Boolean(me?.id) }).data;
   const viewer = useQuery(viewerQuery).data;
+  const locked = viewer?.locked;
   // Her answer to this week's question, as the weekly read model lets this reader see it; none, no line.
   const thisWeek = useQuery(profileWeeklyQuery(card.slug)).data?.find((a) => a.week === mondayOf());
   // A Guest's page is who she is, to everyone but herself (§8). Her own page leaves out what she hides, so she sees what
@@ -125,13 +127,13 @@ function MemberPage() {
           actions={(
             <>
               {!profile.own && <FollowButton member={{ ...member, constellation: card.constellation }} />}
-              {!profile.own && <BookCoffeeButton member={member} />}
+              {!profile.own && !locked?.bookCoffee && <BookCoffeeButton member={member} />}
               {/* Share comes with Member (plans.ts); the locks are the reader's own tier, an admin's never. */}
-              {!viewer?.locked?.directory && <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />}
+              {!locked?.share && <ProfileShare name={card.name} catalogueNumber={card.catalogueNumber} slug={card.slug} />}
             </>
           )}
-          bothAction={profile.own ? undefined : <BookCoffeeButton member={member} />}
-          knowSomeone={profile.own ? undefined : <IntroduceButton member={member} label="I know someone" />}
+          bothAction={profile.own ? undefined : locked?.bookCoffee ? <p><LockedWording text={locked.bookCoffee} /></p> : <BookCoffeeButton member={member} />}
+          knowSomeone={profile.own || locked?.introductions ? undefined : <IntroduceButton member={member} label="I know someone" />}
           sections={(
             <>
               {articles && <section className="book-after" aria-labelledby="articles-h"><h2 id="articles-h">Articles</h2><ArticlesTab slug={card.slug} name={firstName} own={profile.own} /></section>}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { chooseValue, paragraph, renderWithQueries } from "@/test/dom";
+import { chooseValue, renderWithQueries } from "@/test/dom";
 
 vi.mock("@/features/members/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/lexicon/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -218,15 +218,6 @@ describe("/directory", () => {
     expect(map().querySelectorAll("[data-callout]")).toHaveLength(5);
   });
 
-  it("on the guest tier: the locked line and no card, even with cards in the cache", () => {
-    const locked = "Directory and chat rooms come with Member. Become a Member.";
-    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, locked: { directory: locked } }], ...seed.slice(1)]);
-    expect(screen.getByText(paragraph(locked))).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Become a Member." }).getAttribute("href")).toBe("/membership");
-    expect(screen.queryByRole("list", { name: "Members" })).toBeNull();
-    expect(screen.queryByText("Lucía Ferreira")).toBeNull();
-  });
-
   it("filtered, keeps the server's order, which places Business and Nonprofit members first (lexiconDirectory)", () => {
     const withBusiness = [...seed.slice(0, 2), [["lexicon", "directory"], [member(40, "Bea Business", "Astoria", { tier: "business" }), ...MEMBERS]]] as [unknown[], unknown][];
     renderWithQueries(<Page />, withBusiness);
@@ -304,10 +295,18 @@ describe("/directory", () => {
     quiet.mockRestore();
   });
 
-  // Owner's answer, 2026-12-19: "they can see the constellations but not the members of that constellations for now".
-  describe("on the Member plan, whose members are her own constellation's", () => {
+  // Owner's request, 2026-12-24: "free members should be only allowed to see members on their own constellation. paid member can see all".
+  it("on the Member plan: all five constellations, with no constellation's name on it and nothing locked", () => {
+    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, constellation: "wq" }], ...seed.slice(1)]);
+    expect(document.querySelector(".twc-phd")!.textContent).toContain("Search members in all five constellations");
+    expect(document.querySelector(".twc-phd")!.textContent).not.toContain("only");
+    chooseValue(conSelect(), "nb");
+    expect(screen.getByText("No members match yet.")).toBeTruthy(); // she reads North Brooklyn: it has nobody here
+    expect(screen.queryByText(/members see each other/)).toBeNull();
+  });
+  describe("on the free (guest) tier, whose members are her own constellation's", () => {
     const own = (viewer: object, neighborhood: string | null, cards: unknown[] = MEMBERS): [unknown[], unknown][] => [
-      [["viewer"], { signedIn: true, member: true, admin: false, ...viewer }],
+      [["viewer"], { signedIn: true, member: true, admin: false, locked: { citywideDirectory: "The directory of all five constellations comes with Member. Become a Member." }, ...viewer }],
       [["profile", "u1"], { profile: { full_name: "Rosa", status: "approved", catalogue_number: 1, neighborhood }, avatarUrl: undefined }],
       [["lexicon", "directory"], cards],
     ];
@@ -318,7 +317,7 @@ describe("/directory", () => {
       expect(map()).toBeTruthy();
       chooseValue(conSelect(), "nb");
       expect(screen.getByText("North Brooklyn members see each other")).toBeTruthy();
-      expect(screen.getByRole("link", { name: "Upgrade to Business." }).getAttribute("href")).toBe("/membership");
+      expect(screen.getByRole("link", { name: "Become a Member." }).getAttribute("href")).toBe("/membership");
       expect(screen.queryByText(/No members match|No one is listed/)).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Back to your constellation" }));
       expect(within(sheet()).getAllByRole("article")).toHaveLength(6);
@@ -434,7 +433,7 @@ describe("/directory", () => {
     ]);
     expect(screen.queryByText("Ada Roster")).toBeNull();
     expect(screen.queryByRole("link", { name: "Directory" })).toBeNull(); // nor is the directory in her nav
-    expect(screen.getByText("Directory and chat rooms unlock once you’re welcomed in.")).toBeTruthy();
+    expect(screen.getByText("The directory unlocks once you’re welcomed in.")).toBeTruthy();
     // The locked slot is what she sees, so the footer is drawn; main takes no height of its own (member-pages-layout.test.tsx).
     expect(document.querySelector(".air")!.classList.contains("air-unsettled")).toBe(false);
     expect(screen.getByRole("main").className).not.toMatch(/\bmin-h-/);
@@ -452,7 +451,7 @@ describe("/directory", () => {
       [["viewer"], { signedIn: true, member: false, admin: false, declined: false }],
       [["profile", "u1"], { profile: { full_name: "Rosa", status: "pending", catalogue_number: null }, avatarUrl: undefined, hasApplication: true }],
     ]);
-    expect(screen.getByText("Directory and chat rooms unlock once you’re welcomed in.")).toBeTruthy();
+    expect(screen.getByText("The directory unlocks once you’re welcomed in.")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /start your application/i })).toBeNull();
     cleanup();
     renderWithQueries(<Page />, [

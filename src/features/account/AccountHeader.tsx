@@ -5,7 +5,7 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { initials } from "@/index";
 import { Button, DialogClose, DialogShell, Flag, FormAlert, Icon, PhotoPicker, TextButton, TextLink, Toggle } from "@/ui";
-import { introsQuery, viewerQuery, type Profile } from "@/features/members/queries";
+import { introsQuery, type Profile } from "@/features/members/queries";
 import { useRemovePortrait, useUploadAvatar } from "@/features/members/mutations";
 import { memberBadgesQuery } from "@/features/badges/queries";
 import { BADGES } from "@/features/badges/rules";
@@ -172,10 +172,8 @@ function HomePost({ userId, hood, approved, hoodList }: { userId: string; hood: 
   const slug = hoodList.find((h) => h.name === hood)?.slug;
   const place = slug ? PLACES[slug] : undefined;
   // Introductions' own read, shared: at most four, so four means "four or more". Members only, like that card.
-  // Her plan may not read other members (the guest tier): nobody is counted for her then, rather than "just you".
-  const viewer = useQuery({ ...viewerQuery, ...(approved ? {} : { enabled: false }) }).data;
-  const intros = useQuery({ ...introsQuery(userId, hood), ...(approved && viewer && !viewer.locked?.directory ? {} : { enabled: false }) }).data;
-  const near = viewer?.locked?.directory ? undefined : intros?.filter((m) => m.neighborhood === hood).length;
+  const intros = useQuery({ ...introsQuery(userId, hood), ...(approved ? {} : { enabled: false }) }).data;
+  const near = intros?.filter((m) => m.neighborhood === hood).length;
   const neighbors = near === undefined ? null : near === 0 ? "Just you, for now" : near >= 4 ? "4+ neighbors" : `${near} neighbor${near === 1 ? "" : "s"}`;
   return (
     <>
