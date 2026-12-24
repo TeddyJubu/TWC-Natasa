@@ -9,7 +9,10 @@ import { CONSTELLATION_COLOURS, type Constellation } from "@/features/mail/sende
 import { DEFAULTS, KINDS, groupOf, isRequired, type Kind } from "@/features/notifications/catalogue";
 import { BUTTON_MAX, FACT, URL_RE, buttonOf, labelled, readText, trimUrl, type Block } from "@/features/notifications/email-text";
 import { appUrl } from "./config";
+import { automationHtml } from "./email-automation-layout";
 import { emailLogo } from "./email-logo";
+import { isArtKey, type ArtKey } from "@/features/automations/art";
+import type { ConId } from "@/features/directory/constellations";
 
 /**
  * What the layout knows of a mail besides its words, kept with it in the outbox (migration 0072): its kind (the badge
@@ -18,9 +21,14 @@ import { emailLogo } from "./email-logo";
  * (its colour as the banner, the group's whole name in place of the logo, a black ground behind the sheet; which kinds
  * carry one is `email-constellation.ts`), and a reply from admin Mail (a letter: no heading, badge or button).
  */
-export type Look = { kind?: Kind; person?: string; button?: string; constellation?: Constellation; reply?: true };
+export type Look = {
+  kind?: Kind; person?: string; button?: string; constellation?: Constellation; reply?: true;
+  /** An admin's automation email (kind `automation.email`): the designed layout, in the reader's own constellation (`hood`, none for a reader with no single one) and its picture (`art`, else the one its subject has). */
+  automation?: true; hood?: ConId; art?: ArtKey;
+};
 
 const isKind = (k: unknown): k is Kind => typeof k === "string" && Object.hasOwn(KINDS, k);
+const isHood = (v: unknown): v is ConId => typeof v === "string" && Object.hasOwn(CONSTELLATION_COLOURS, v);
 const isConstellation = (v: unknown): v is Constellation => typeof v === "string" && Object.hasOwn(CONSTELLATION_COLOURS, v);
 const short = (v: unknown, max: number) => (typeof v === "string" && v.trim() && v.length <= max ? v.trim() : undefined);
 
@@ -44,6 +52,9 @@ export function readLook(value: unknown): Look | undefined {
     ...(label ? { button: label } : {}),
     ...(isConstellation(r.constellation) ? { constellation: r.constellation } : {}),
     ...(r.reply === true ? { reply: true as const } : {}),
+    ...(r.automation === true ? { automation: true as const } : {}),
+    ...(r.automation === true && isHood(r.hood) ? { hood: r.hood } : {}),
+    ...(r.automation === true && isArtKey(r.art) ? { art: r.art } : {}),
   };
   return Object.keys(look).length ? look : undefined;
 }
@@ -89,7 +100,7 @@ const initials = (name: string) =>
   name.split(/\s+/).map((w) => w.match(/\p{L}/u)?.[0] ?? "").filter(Boolean).slice(0, 2).join("").toUpperCase();
 
 /** Whether a mail's header is the logo image (every mail but a constellation's, whose banner is its name in words): the one mail that sends the inline attachment. */
-export const wearsLogo = (look?: Look): boolean => !look?.constellation;
+export const wearsLogo = (look?: Look): boolean => !look?.constellation && !look?.automation;
 
 /** A constellation mail's banner: the group's whole name, in capitals, in ink on the constellation's own colour. */
 const constellationBanner = (con: Constellation) =>
@@ -128,6 +139,7 @@ const contactAddress = () => process.env.EMAIL_FROM || "info@thewomenscollective
 /** `contact`: the address it is sent from when it isn't EMAIL_FROM (an admin Mail send), which the footer offers instead. */
 export function emailHtml(mail: { to: string; subject: string; text: string; look?: Look; contact?: string; sender?: string }, options: { logoSrc?: string } = {}): string {
   const look = mail.look ?? {};
+  if (look.automation) return automationHtml(mail, look);
   const { blocks, footer } = parseText(mail.text);
   const primary = look.reply ? null : buttonOf(blocks, look.button);
   const body = blocks.map((b) => {

@@ -232,7 +232,7 @@ describe("an entry follows her account: approved and listed, or not shown", () =
       vi.stubEnv("SITE_PIN", "1234");
       lives("Astoria"); // Western Queens, as Zoë does
       for (const who of [null, actor(MEMBER)])
-        expect(roster({ db, actor: who })).toEqual({ leads: { WQ: "" }, members: [{ name: "Zoë Nokey", hood: "Astoria", constellation: "WQ", photo: PHOTO, industry: "Design" }] });
+        expect(roster({ db, actor: who })).toEqual({ leads: { WQ: "" }, members: [{ name: "Zoë Nokey", hood: "Astoria", constellation: "WQ", photo: PHOTO, industry: "Design", founding: true }] });
       expect(serveRosterPhoto(db, null, PHOTO).status).toBe(200);
       vi.stubEnv("SITE_PIN", "");
       expect([names(null), names(actor(MEMBER)), serveRosterPhoto(db, actor(MEMBER), PHOTO).status]).toEqual([[], [], 404]);
@@ -258,8 +258,13 @@ describe("an entry follows her account: approved and listed, or not shown", () =
     });
   });
 
-  it("sends the founding badge only from the flag on her account", () => {
+  it("sends the founding badge from the flag on her account, whatever the file says; the file's own counts only for an entry with no account", () => {
     vi.stubEnv("SITE_PIN", "1234");
+    const entry = { hood: "Greenpoint", constellation: "NB", file: "ann.webp" };
+    writeFileSync(join(dir, "roster", "roster.json"), JSON.stringify({ members: [
+      { ...entry, name: "Ann Example", email: "ann@x.test", founding: true }, { ...entry, name: "Zoë Nokey", founding: true }, { ...entry, name: "Yes Nokey", founding: "yes" }, { ...entry, name: "Plain Nokey" },
+    ] }));
+    expect(roster({ db, actor: null }).members.map((m) => m.founding)).toEqual([undefined, true, undefined, undefined]);
     writeRoster();
     expect(roster({ db, actor: null }).members[0].founding).toBeUndefined();
     db.prepare("update profiles set founding = 1 where id = ?").run(ANN);

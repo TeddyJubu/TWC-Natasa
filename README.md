@@ -243,9 +243,9 @@ Eve for her signed-in session. Admin power therefore rests on one password. What
 a confirmed address, wrong passwords lock an account for 15 minutes after ten (`src/server/ceilings.ts`), the reset
 link goes to the same mailbox, so that mailbox is what guards admin tools (keep it on its own strong password and
 the mail provider's own two-step sign-in), and Eve's writes still run only on the admin's own Confirm and with
-`EVE_ADMIN_WRITES=on`. An admin who turned the old code on keeps her leftover rows (`twoFactor`, `user.twoFactorEnabled`,
-`session.secondFactor`, migration 0038): nothing reads them, she signs in with her password alone, and a later migration
-can drop them. A Google sign-in, where it is switched on, is an admin's too once Google confirms an address on `ADMIN_EMAILS` (before,
+`EVE_ADMIN_WRITES=on`. An admin who turned the old code on keeps two unused marks (`user.twoFactorEnabled`,
+`session.secondFactor`, migration 0038): nothing reads them and she signs in with her password alone; its `twoFactor`
+table went in migration 0092. A Google sign-in, where it is switched on, is an admin's too once Google confirms an address on `ADMIN_EMAILS` (before,
 it never was), so Google's own account for that mailbox guards admin tools as well. An address Google hasn't verified is
 refused (no user, no link, no session), and Google links to an existing account only when its address is confirmed here
 (`src/server/auth.server.ts`, `src/server/admin-google.test.ts`).
@@ -601,13 +601,13 @@ gone anyone could sign in as one and read the members-only directory.
 
 The canvas pages' member charts, cards and strips read the club's real members from `${DATA_DIR}/roster/`:
 `roster.json` (`{"consent": ["Full Name"], "leads": {"NB": "…", "WQ": "…"}, "members": [{"name", "email", "hood", "constellation", "file", "role"?,
-"business"?, "founder"?, "line"?, "industry"?}]}`) and the `.webp` photos it names (lowercase `a-z0-9-` file names). Each entry
+"business"?, "founder"?, "line"?, "industry"?, "founding"?}]}`) and the `.webp` photos it names (lowercase `a-z0-9-` file names). Each entry
 follows the member it names (the owner's answer to question 29, audit A-30): `email` is her account's address here, and
 the entry shows, with its photo, only while that account is an approved member listed in the directory. Declined,
 unlisted, deleted or with no `email`, she is off every chart, card and strip, and a lead's seat says only that it is
 taken; nothing in the file needs editing when she leaves. While `SITE_PIN` is on, an entry with no `email` at all shows
 too (owner, 2026-12-19), unless an account in the same name is not approved and listed: add the `email` once she has an
-account, so the entry follows it, and take the entry out if she asks to be removed. The email itself never leaves the server. Her `line` shows on
+account, so the entry follows it, and take the entry out if she asks to be removed. `"founding": true` puts the Founding member badge on an entry with no `email`; with one, her account's flag decides. The email itself never leaves the server. Her `line` shows on
 her card, and on `/directory` signed in her `line`, `industry` and `founder` too, for an entry with her `email`, and a member whose tier reads the directory also gets a "View profile" link there; signed out, `/directory` shows only up to six members who said yes (their own "Show my name and photo to visitors" switch on `/account`, or the founder and leads in `consent` below, by name), drawn at random on every visit, never this list. It is
 member data, so it is **never committed** (this repository is public) and never under `public/` or `src/`: on the
 VPS it lives beside the database, and its photos are served only by `/media/roster/<file>`, typed by their bytes

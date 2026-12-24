@@ -18,9 +18,10 @@ export const PIN_FRONT_PAGES = new Set(["/", "/constellations"]);
 // `/unsubscribe` and `/api/unsubscribe` are an email's one-click unsubscribe (TWCN-19): a mail provider posts to it with no
 // PIN cookie, and the signed link is the credential.
 export const OPEN_APIS = new Set(["/api/billing/setup", "/api/billing/setup-status", "/api/applications", "/api/confirm-email", "/api/contact", "/api/newsletter", "/api/partnerships", "/api/event-requests", "/api/review", "/api/spotlight", "/api/eve-tools", "/api/stripe/webhook", "/api/gatherings/manage", "/api/unsubscribe"]);
+// `/email/` holds the pictures of the automation emails (public/email/), which a mail client fetches with no PIN cookie.
 // `/api/calendar/<token>.ics` is the members' private calendar feed: calendar apps send no cookie, and the token in the
 // path is the credential, checked on every request (src/features/calendar-feed/).
-const OPEN_PREFIXES = ["/f/", "/api/forms/", "/api/auth/", "/api/calendar/", "/assets/"];
+const OPEN_PREFIXES = ["/f/", "/api/forms/", "/api/auth/", "/api/calendar/", "/assets/", "/email/"];
 
 /**
  * The server functions those pages call in the browser (a client-side navigation runs their loaders). In a build each

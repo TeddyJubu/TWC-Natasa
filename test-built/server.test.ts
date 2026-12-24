@@ -648,6 +648,7 @@ describe("the built server behind the preview PIN", () => {
     // The push service worker and the manifest: a browser fetches them on its own (TWCN-19).
     expect((await request(server, "/sw.js")).status).toBe(200);
     expect((await request(server, "/manifest.webmanifest")).status).toBe(200);
+    expect((await request(server, "/email/logo-white.png")).status).toBe(200); // the automation emails' pictures, fetched by a mail client with no PIN cookie
     expect((await request(server, "/status/mail")).status).toBe(200); // the outbox's deep check, for an outside monitor (S-14)
     const join = await request(server, "/join");
     expect(join.status).toBe(200);
