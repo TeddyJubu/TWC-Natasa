@@ -2,7 +2,7 @@
 // The bell (TWCN-19): her unread count on the button, her newest notifications as links to where they happened, opening
 // one marks it read, Mark all read the rest, and a way to her settings.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { fake } from "@/test/fake-fns";
 import { renderWithQueries } from "@/test/dom";
 import type { BellView } from "./types";
@@ -11,13 +11,14 @@ vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig)
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { NotificationBell } from "./Bell";
+import { bellQuery } from "./queries";
 
 const at = Date.UTC(2026, 11, 9, 15);
 const bell = (over: Partial<BellView> = {}): BellView => ({
   unread: 1,
   items: [
-    { id: 2, text: "An event you said you’d come to has new details.", link: "/account#events", at, read: false },
-    { id: 1, text: "You have a new message through your profile.", link: "/account#leads", at: at - 60_000, read: true },
+    { id: 2, group: "events", label: "Events", text: "An event you said you’d come to has new details.", link: "/account#events", at, read: false },
+    { id: 1, group: "messages", label: "Someone wrote to you", text: "You have a new message through your profile.", link: "/account#leads", at: at - 60_000, read: true },
   ],
   ...over,
 });
@@ -77,10 +78,36 @@ describe("the bell", () => {
   });
 
   it("keeps a link's search, such as an event's calendar", async () => {
-    fake.results.push(bell({ items: [{ id: 3, text: "An event you said you’d come to was cancelled.", link: "/events/e%201?business=studio", at, read: false }] }));
+    fake.results.push(bell({ items: [{ id: 3, group: "events", label: "Events", text: "An event you said you’d come to was cancelled.", link: "/events/e%201?business=studio", at, read: false }] }));
     renderWithQueries(<NotificationBell />);
     fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
     expect((await screen.findByRole("link", { name: /was cancelled/ })).getAttribute("href")).toBe("/events/e%201?business=studio");
+  });
+
+  it("says what kind of news each is and when it came, and lands only the unread she hasn’t seen", async () => {
+    fake.results.push(bell());
+    renderWithQueries(<NotificationBell />);
+    fireEvent.click(await screen.findByRole("button", { name: "Notifications, 1 unread" }));
+    const fresh = await screen.findByRole("link", { name: /^Events An event you said/ });
+    expect(fresh.querySelector("time")!.getAttribute("datetime")).toBe(new Date(at).toISOString());
+    expect(fresh.hasAttribute("data-landing")).toBe(true);
+    expect(screen.getByRole("link", { name: /^Someone wrote to you/ }).hasAttribute("data-landing")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Notifications, 1 unread" }));
+    await waitFor(() => expect(screen.queryByRole("link", { name: /^Events/ })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Notifications, 1 unread" }));
+    expect((await screen.findByRole("link", { name: /^Events/ })).hasAttribute("data-landing")).toBe(false);
+  });
+
+  it("swings and is read out when one comes while she is on the page, never for what was there already", async () => {
+    fake.results.push(bell());
+    const { queryClient } = renderWithQueries(<NotificationBell />);
+    const button = await screen.findByRole("button", { name: "Notifications, 1 unread" });
+    expect(button.querySelector(".air-bell-swing")).toBeNull();
+    expect(screen.queryByText(/^New notification/)).toBeNull();
+    const next = { id: 9, group: "payments" as const, label: "Payments and tickets", text: "Your ticket is confirmed.", link: "/account#events", at: at + 60_000, read: false };
+    act(() => { queryClient.setQueryData(bellQuery.queryKey, bell({ unread: 2, items: [next, ...bell().items] })); });
+    expect(await screen.findByText("New notification, 2 unread: Your ticket is confirmed.")).toBeTruthy();
+    expect(button.querySelector(".air-bell-swing")).toBeTruthy();
   });
 
   it("says so when there is nothing yet", async () => {
