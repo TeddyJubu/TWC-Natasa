@@ -113,10 +113,12 @@ describe("/my-articles controls", () => {
     await waitFor(() => expect(body.value).toBe("Newer words"));
     expect(title.value).toBe("Mine");
     elsewhere({ title: "Theirs", body: "Newer words", revision: "r3" });
+    fake.results = [{ id: "a1", slug: "my-first-article", title: "Mine", status: "published" }];
     fireEvent.click(form.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/articles")).toBe(true));
     const sent = fake.calls.find(([path]) => path === "/api/articles")![1] as FormData;
     expect([sent.get("title"), sent.get("body"), sent.get("was")]).toEqual(["Mine", "Newer words", "r2"]);
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
   });
 
   it("picks a cover photo and removes an existing cover, sending each choice", async () => {
