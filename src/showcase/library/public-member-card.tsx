@@ -16,7 +16,7 @@ const Card = ({ m, no, signedOut = false }: { m: RosterMember; no: number; signe
 
 const entry: Entry = {
   id: "public-member-card", name: "Sliding member card", group: "Public sections", source: "src/app/canvas/ProfileCards.tsx",
-  use: "ProfileCard, the one member card of the public pages: the home page's row and the constellation bands. The seal at its foot is her constellation's, from the Star dictionary.",
+  use: "ProfileCard, the one member card of the public pages: the constellation bands show it. The seal at its foot is her constellation's, from the Star dictionary.",
   render: () => (
     <>
       <Stage title="Each constellation's seal" on="public">
