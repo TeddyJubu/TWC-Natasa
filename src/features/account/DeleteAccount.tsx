@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccountAuth } from "./account-auth";
 import { emitAuthEvent } from "@/app/auth-events";
-import { Button, Field, FormAlert, Icon, PasswordField, TextLink } from "@/ui";
+import { Button, Field, FormAlert, Icon, PasswordField } from "@/ui";
 import { viewerQuery } from "@/features/members/queries";
 
 // Better Auth's codes (and ours from src/server/auth.server.ts / account-delete.ts) in her words.
@@ -115,7 +115,7 @@ export function DeleteAccountForm({ heading, hasPassword, busy, error, onSubmit,
       </p>
       <p className="max-w-[58ch] text-[14px]/[1.5] text-ink">
         If you pay for your membership, it ends now. Nothing you’ve paid, tickets included, is refunded by deleting your
-        account: if you’re owed a refund, <TextLink to="/contact">write to us</TextLink> first.
+        account: if you’re owed a refund, write to us first.
       </p>
       <p className="max-w-[58ch] text-[13px]/[1.5] text-app-muted">
         Some copies outlast it: our backups keep them for up to 30 days, chats with our admin assistant end within 30 days,
