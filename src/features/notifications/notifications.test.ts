@@ -331,7 +331,10 @@ describe("the bell", () => {
   it("shows an admin's alerts to an admin only: with the role gone she keeps her own notices, and the count follows", () => {
     notifyAdmins(db, alert("admin.application"), 1_000);
     notify(db, mail("message.lead", ADA, ADA), 2_000);
-    expect(bellView(as(ADA))).toMatchObject({ unread: 2, items: [{ link: "/account#leads" }, { link: "/admin/applications" }] });
+    expect(bellView(as(ADA))).toMatchObject({ unread: 2, items: [
+      { link: "/account#leads", group: "messages", label: DEFAULTS.messages.label },
+      { link: "/admin/applications", group: "admin_decisions", label: DEFAULTS.admin_decisions.label },
+    ] });
     run("delete from user_roles where user_id = ? and role = 'admin'", ADA);
     const v = bellView(as(ADA));
     expect(v).toMatchObject({ unread: 1, items: [{ link: "/account#leads" }] });

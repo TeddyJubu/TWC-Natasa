@@ -1,0 +1,74 @@
+/* Feed (src/ui/feed.tsx): white cards on the ground. Unread, a card has an ink edge and its tile a colour; read, both go
+   quiet. A new one lands from above and its tile acts out its news once, within 2 s. */
+@layer components {
+.ui-feed { position: relative; display: grid; gap: 8px; align-content: start; margin: 0; padding: 12px; background: var(--color-sb-ground); list-style: none; }
+/* Each card a beat after the one above it, the first six; past those they come together. */
+.ui-feed__item { --feed-lag: 300ms; }
+.ui-feed__item:nth-child(1) { --feed-lag: 0ms; }
+.ui-feed__item:nth-child(2) { --feed-lag: 60ms; }
+.ui-feed__item:nth-child(3) { --feed-lag: 120ms; }
+.ui-feed__item:nth-child(4) { --feed-lag: 180ms; }
+.ui-feed__item:nth-child(5) { --feed-lag: 240ms; }
+
+.ui-feed__card { position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; padding: 12px; border: var(--ui-border) solid var(--color-sb-stone-rule); background: var(--color-sb-paper); color: var(--color-sb-ink); text-decoration: none;
+  transition: border-color var(--ui-dur-fast) var(--ui-ease), box-shadow var(--ui-dur-fast) var(--ui-ease), translate var(--ui-dur-fast) var(--ui-ease); }
+.ui-feed__card[data-unread] { border-color: var(--color-sb-ink); }
+.ui-feed__card[data-unread]::after { content: ""; position: absolute; top: 14px; right: 14px; width: 8px; height: 8px; border-radius: 50%; background: var(--color-sb-cobalt); }
+.ui-feed__card:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+@media (hover: hover) { .ui-feed__card:hover { border-color: var(--color-sb-ink); box-shadow: 3px 3px 0 var(--color-sb-ink); translate: -2px -2px; } }
+.ui-feed__card:active { box-shadow: none; translate: none; transition-duration: var(--ui-dur-press); }
+
+.ui-feed__tile { position: relative; display: grid; place-items: center; width: 40px; height: 40px; border: var(--ui-border) solid var(--color-sb-stone-rule); background: var(--color-sb-cream); color: var(--color-sb-muted);
+  transition: background-color var(--ui-dur) var(--ui-ease) var(--feed-lag), border-color var(--ui-dur) var(--ui-ease) var(--feed-lag), color var(--ui-dur) var(--ui-ease) var(--feed-lag); }
+.ui-feed__tile svg { width: 20px; height: 20px; }
+.ui-feed__card[data-unread] .ui-feed__tile { border-color: var(--color-sb-ink); background: var(--feed-tone); color: var(--color-sb-ink); }
+.ui-feed__card[data-tone="blush"] { --feed-tone: var(--color-sb-blush); }
+.ui-feed__card[data-tone="lilac"] { --feed-tone: var(--color-sb-lilac); }
+.ui-feed__card[data-tone="sky"] { --feed-tone: var(--color-sb-sky); }
+.ui-feed__card[data-tone="butter"] { --feed-tone: var(--color-sb-band-butter); }
+.ui-feed__card[data-tone="lime"] { --feed-tone: var(--color-sb-lime); }
+.ui-feed__card[data-tone="ink"] { --feed-tone: var(--color-sb-ink); }
+.ui-feed__card[data-tone="wine"] { --feed-tone: var(--color-sb-wine); }
+.ui-feed__card[data-unread]:is([data-tone="ink"], [data-tone="wine"]) .ui-feed__tile { color: var(--color-sb-paper); }
+
+/* The three dots in the speech bubble. */
+.ui-feed__dots { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 1.5px; }
+.ui-feed__dots i { width: 3px; height: 3px; border-radius: 50%; background: currentColor; }
+
+.ui-feed__words { display: grid; gap: 3px; min-width: 0; }
+.ui-feed__label { padding-right: 16px; color: var(--color-sb-muted); font: 500 10.5px/1.4 var(--font-plex); letter-spacing: 0.08em; text-transform: uppercase; }
+.ui-feed__news { font: 400 14.5px/1.4 var(--font-sans); text-wrap: pretty; }
+.ui-feed__card[data-unread] .ui-feed__news { font-weight: 600; }
+.ui-feed__time { color: var(--color-sb-muted); font: 400 12px/1.4 var(--font-sans); }
+
+/* Landing: the card, a ring off its tile, then the mark's own act. */
+.ui-feed__card[data-landing] { animation: ui-feed-land var(--ui-dur-slow) var(--ui-spring) var(--feed-lag) backwards; }
+.ui-feed__card[data-landing] .ui-feed__tile::before { content: ""; position: absolute; inset: 0; border: var(--ui-border) solid var(--color-sb-ink); opacity: 0; animation: ui-feed-ring 700ms var(--ui-ease) calc(var(--feed-lag) + 240ms); }
+.ui-feed__card[data-landing] .ui-feed__tile svg { animation: 520ms var(--ui-ease) calc(var(--feed-lag) + 200ms) backwards; }
+.ui-feed__card[data-landing][data-act="turn"] .ui-feed__tile svg { transform-origin: 50% 20%; animation-name: ui-feed-turn; }
+.ui-feed__card[data-landing][data-act="slide"] .ui-feed__tile svg { animation-name: ui-feed-slide; }
+.ui-feed__card[data-landing][data-act="beat"] .ui-feed__tile svg { animation-name: ui-feed-beat; animation-duration: 900ms; }
+.ui-feed__card[data-landing][data-act="spin"] .ui-feed__tile svg { animation-name: ui-feed-spin; animation-duration: 700ms; }
+.ui-feed__card[data-landing][data-act="drop"] .ui-feed__tile svg { animation-name: ui-feed-drop; animation-timing-function: var(--ui-spring); }
+.ui-feed__card[data-landing] .ui-feed__dots i { animation: ui-feed-dot 560ms ease-in-out calc(var(--feed-lag) + 260ms) 2; }
+.ui-feed__card[data-landing] .ui-feed__dots i:nth-child(2) { animation-delay: calc(var(--feed-lag) + 380ms); }
+.ui-feed__card[data-landing] .ui-feed__dots i:nth-child(3) { animation-delay: calc(var(--feed-lag) + 500ms); }
+@keyframes ui-feed-land { from { opacity: 0; translate: 0 -14px; scale: 0.96; } }
+@keyframes ui-feed-ring { from { opacity: 0.6; scale: 1; } to { opacity: 0; scale: 1.5; } }
+@keyframes ui-feed-turn { from { opacity: 0; rotate: x -88deg; } }
+@keyframes ui-feed-slide { from { opacity: 0; translate: -12px 0; } }
+@keyframes ui-feed-beat { 0%, 50%, 100% { scale: 1; } 25% { scale: 1.28; } 70% { scale: 1.16; } }
+@keyframes ui-feed-spin { from { opacity: 0; rotate: -144deg; scale: 0.4; } }
+@keyframes ui-feed-drop { from { opacity: 0; translate: 0 -12px; } }
+@keyframes ui-feed-dot { 0%, 100% { translate: 0 0; } 45% { translate: 0 -3px; } }
+
+/* Still, a new card only fades in. */
+@media (prefers-reduced-motion: reduce) {
+  .ui-feed__card, .ui-feed__card:hover { translate: none; transition: none; }
+  .ui-feed__tile { transition: none; }
+  .ui-feed__card[data-landing] { animation: ui-feed-fade var(--ui-dur-fast) linear; }
+  .ui-feed__card[data-landing] .ui-feed__tile::before { content: none; }
+  .ui-feed__card[data-landing] .ui-feed__tile svg, .ui-feed__card[data-landing] .ui-feed__dots i { animation: none; }
+}
+@keyframes ui-feed-fade { from { opacity: 0; } }
+}

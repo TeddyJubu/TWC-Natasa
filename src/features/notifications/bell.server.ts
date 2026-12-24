@@ -1,7 +1,7 @@
 // Server-only: the bell (TWCN-19, PR 2; docs/agents/notifications.md). Her newest notifications and how many are
 // unread, marking them read, and the daily prune. notify() writes the rows (src/server/notify.ts); a row is a kind and a
 // link, and its line comes from the catalogue, so the bell never holds a copy of a message, a name or a title.
-import { KINDS, bellOf, groupOf, isAdminGroup, type Kind } from "./catalogue";
+import { DEFAULTS, KINDS, bellOf, groupOf, isAdminGroup, type Kind } from "./catalogue";
 import type { Ctx } from "@/server/context.server";
 import type { DB } from "@/server/db";
 import { isAdmin, requireSession, type SignedIn } from "@/server/guard";
@@ -35,7 +35,9 @@ export function bellView({ db, actor }: Ctx): BellView {
     .all(me.id, ...only.args, BELL_SHOWN) as { id: number; kind: string; link: string; created_at: number; read_at: number | null }[];
   const items = rows.flatMap((r) => {
     const bell = isKind(r.kind) ? bellOf(r.kind) : null;
-    return bell ? [{ id: r.id, text: bell.text, link: r.link, at: r.created_at, read: r.read_at !== null }] : [];
+    if (!isKind(r.kind) || !bell) return [];
+    const group = groupOf(r.kind);
+    return [{ id: r.id, group, label: DEFAULTS[group].label, text: bell.text, link: r.link, at: r.created_at, read: r.read_at !== null }];
   });
   const unread = (db.prepare(`select count(*) as n from notifications where user_id = ? and read_at is null${only.sql}`).get(me.id, ...only.args) as { n: number }).n;
   return { unread, items };
