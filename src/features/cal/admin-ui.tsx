@@ -382,7 +382,7 @@ export function EventEditorForm({ event, template, business }: { event?: AdminCa
         <p className="text-sm">Filled in from its old location, “{base.location}”. Check these before you save: what you save here is what visitors are shown.</p>
       )}
       {d.mode !== "online" && text("address", "Address", "Shown to everyone, with a map link.", d.mode === "hybrid")}
-      {d.mode !== "in_person" && text("joinDetails", "Joining details", "The call’s link or dial-in. Only members, admins and guests who RSVP Going or Maybe get it.")}
+      {d.mode !== "in_person" && text("joinDetails", "Joining details", "The call’s link or dial-in. Only members, admins and guests who RSVP Going or Maybe get it; with tickets sold here, only ticket holders and whoever you add.")}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <Field announce={false} label="Category" hint={known.length ? "Pick one in use, or type a new one." : undefined} error={errors.category}>
           {(p) => (

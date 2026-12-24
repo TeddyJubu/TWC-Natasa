@@ -728,6 +728,27 @@ describe("a call's link is never public (owner's decision, 2026-12-04)", () => {
     expect((await adminEvents(as(ADMIN), { tab: "upcoming" })).events.find((e) => e.uid === "call")).toMatchObject({ location: ZOOM, placeKept: false });
   });
 
+  it("with tickets sold here, only a ticket holder, someone coming and an admin get it", async () => {
+    setPlace(db, "call", { mode: "online", joinDetails: ZOOM });
+    db.prepare("update event_settings set access = 'ticketed', member_price = '$30', guest_price = '$45', member_cents = 3000, guest_cents = 4500, sell_online = 1 where event_uid = 'call'").run();
+    let coming: object[] = [];
+    answer = (c) => (c.url.pathname.endsWith("/rsvps") ? ok(coming) : cal([call, room])(c));
+    const seen = async (who: string) => [
+      (await getPublicEvent(as(who), "call")).joinDetails, (await listMemberEvents(as(who), { tab: "all" })).events.find((e) => e.uid === "call")?.joinDetails,
+      (await memberFeedEvents(as(who))).find((e) => e.uid === "call")?.joinDetails, (await listMemberEvents(as(who), { tab: "all", q: "zoom.us" })).events.length > 0,
+    ];
+    const [none, all] = [[null, null, null, false], [ZOOM, ZOOM, ZOOM, true]];
+    expect(await seen(BEA)).toEqual(none);
+    expect(await getPublicEvent(as(BEA), "call")).toMatchObject({ location: "Online", mode: "online" });
+    expect(await seen(ADMIN)).toEqual(all);
+    db.prepare("insert into event_tickets (id, purpose, subject, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values ('ticket-of-bea-0001', 'ticket', 'call', 'call', ?, 'b@x.test', 'B', 'member', 3000, 'paid', 1, 2)").run(BEA);
+    expect(await seen(BEA)).toEqual(all);
+    db.prepare("delete from event_tickets").run();
+    coming = [{ uid: "r1", name: "Bea", email: `${BEA}@x.test`, status: "GOING", plusOnes: 0, note: null, createdAt: "", updatedAt: "" }];
+    clearCalCache();
+    expect(await seen(BEA)).toEqual(all);
+  });
+
   /** Her confirmations waiting in the outbox (task E-15b), oldest first. */
   const mails = () => db.prepare("select recipient, subject, body from outbox where status = 'pending' order by id").all() as { recipient: string; subject: string; body: string }[];
 

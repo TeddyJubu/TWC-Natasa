@@ -498,12 +498,32 @@ const me = (acc: Account) => cached(`${acc.name ?? ""}:me`, () => call<{ usernam
 
 export type ListInput = EventFilter & { business?: string; skip?: number; take?: number };
 
-async function listFor(db: DB, input: ListInput, listed: Listed, insider = false): Promise<EventList> {
+/**
+ * Where each event is, for one member: while tickets to an event are sold here, its call's link is part of what the
+ * ticket buys, so only an admin, a ticket holder and someone the host has down as coming get it. For anyone else the
+ * joining details are left out of the page, her lists, their search and her calendar.
+ */
+async function placesFor(db: DB, acc: Account, who: { id: string; email: string } | null, events: RawEvent[]): Promise<ReadonlyMap<string, KeptPlace>> {
+  const places = new Map(eventPlaces(db));
+  if (!who || isAdmin(db, who)) return places;
+  const access = eventAccess(db);
+  await Promise.all(events.filter((e) => access.get(e.uid)?.online).map(async (e) => {
+    const { mode, joinDetails } = eventPlace(e, places.get(e.uid));
+    if (!joinDetails || holdsTicket(db, e.uid, who.id)) return;
+    const answer = await ownRsvp(acc, e.uid, who.email).catch(() => undefined); // Cal can't say: no link
+    if (!answer || answer.status === "NOT_GOING") places.set(e.uid, { mode: mode ?? "online", joinDetails: null });
+  }));
+  return places;
+}
+
+/** `who`: the member a members' list is for; a public one has none. */
+async function listFor(db: DB, input: ListInput, listed: Listed, who: Actor = null): Promise<EventList> {
+  const insider = who !== null;
   const acc = account(input.business);
   const [events, host] = await Promise.all([allEvents(acc), me(acc).catch(() => null)]);
   const show = listed(db); // read after Cal answered, so an event closed meanwhile stays out
   const outside = outsideRsvps(db);
-  const places = eventPlaces(db);
+  const places = await placesFor(db, acc, who, events.filter(show));
   const access = eventAccess(db);
   const inner = insider ? membersOnlyUids(db) : undefined; // the members' list says which are theirs alone; a public one has none
   const { now: _clock, ...filters } = input;
@@ -524,7 +544,7 @@ export const listPublicEvents = (db: DB, input: ListInput = {}): Promise<EventLi
 /** Public and members-only events, for /calendar. */
 export async function listMemberEvents({ db, actor }: Ctx, input: ListInput = {}): Promise<EventList> {
   requireMember(db, actor);
-  return listFor(db, input, forMembers, true);
+  return listFor(db, input, forMembers, actor);
 }
 
 /** How far back the members' feed reaches. */
@@ -540,7 +560,7 @@ export const FEED_DAYS = 30;
  */
 export async function memberFeedEvents({ db, actor }: Ctx, now = Date.now()): Promise<CalEvent[]> {
   requireMember(db, actor);
-  return feedEvents(db, forMembers, true, now);
+  return feedEvents(db, forMembers, actor, now);
 }
 
 /**
@@ -549,10 +569,10 @@ export async function memberFeedEvents({ db, actor }: Ctx, now = Date.now()): Pr
  * members-only or draft one. Like the members' feed, it throws a 503 rather than give an incomplete calendar.
  */
 export async function publicFeedEvents(db: DB, now = Date.now()): Promise<CalEvent[]> {
-  return feedEvents(db, publicly, false, now);
+  return feedEvents(db, publicly, null, now);
 }
 
-async function feedEvents(db: DB, listed: Listed, insider: boolean, now: number): Promise<CalEvent[]> {
+async function feedEvents(db: DB, listed: Listed, who: Actor, now: number): Promise<CalEvent[]> {
   const acc = account();
   const events = await allEvents(acc);
   if (truncated.has(events)) {
@@ -563,13 +583,13 @@ async function feedEvents(db: DB, listed: Listed, insider: boolean, now: number)
   if (servedStale.has(events)) throw unavailable();
   const show = listed(db);
   const outside = outsideRsvps(db);
-  const places = eventPlaces(db);
   const access = eventAccess(db);
   const from = now - FEED_DAYS * 86_400_000;
-  return events
-    .filter((e) => show(e) && Date.parse(e.endTime) >= from)
+  const kept = events.filter((e) => show(e) && Date.parse(e.endTime) >= from);
+  const places = await placesFor(db, acc, who, kept);
+  return kept
     .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime))
-    .map((e) => toPublicEvent(e, acc.name, outside.get(e.uid), insider, places.get(e.uid), access.get(e.uid)));
+    .map((e) => toPublicEvent(e, acc.name, outside.get(e.uid), who !== null, places.get(e.uid), access.get(e.uid)));
 }
 
 /**
@@ -582,7 +602,8 @@ export async function getPublicEvent(c: Ctx, slugOrUid: string, business?: strin
   const membersOnly = !!event && membersOnlyUids(c.db).has(event.uid);
   if (!event || (membersOnly && !isInsider(c)) || !openTo(c.db, event.uid, c.actor)) throw notFound("That event");
   const draft = draftUids(c.db).has(event.uid);
-  return { ...toPublicEvent(event, acc.name, outsideRsvps(c.db).get(event.uid), isInsider(c), eventPlaces(c.db).get(event.uid), eventAccess(c.db).get(event.uid)), unlisted: membersOnly || event.hidden === true, membersOnly, ...(draft ? { draft } : {}) };
+  const places = await placesFor(c.db, acc, isInsider(c) ? c.actor : null, [event]);
+  return { ...toPublicEvent(event, acc.name, outsideRsvps(c.db).get(event.uid), isInsider(c), places.get(event.uid), eventAccess(c.db).get(event.uid)), unlisted: membersOnly || event.hidden === true, membersOnly, ...(draft ? { draft } : {}) };
 }
 
 /** The cover behind `/media/covers/<uid>`: the same reach as the event page, by uid only. */

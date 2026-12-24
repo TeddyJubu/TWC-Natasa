@@ -4,6 +4,7 @@
 // in its transaction), never from the redirect back. Billing is tied to the application until an account claims it
 // (`claimBilling`, from claimForAccount), then to the account; no address is stored here, only Stripe's ids.
 import { tx, type DB } from "@/server/db";
+import { claimForAccount } from "@/features/members/claim";
 import { claimBilling } from "./claim-billing";
 import { appUrl } from "@/server/config";
 import { HttpError } from "@/server/request";
@@ -23,6 +24,9 @@ type Env = Record<string, string | undefined>;
 
 const UNAVAILABLE = () => new HttpError("We couldn’t open the payment page just now. Please try again in a few minutes.", 503, "PAYMENT_UNAVAILABLE");
 const BAD_LINK = () => new HttpError("This payment link isn’t valid any more. Use the newest link we emailed you, or write to us.", 400, "INVALID_LINK");
+
+/** Whether an account already pays: no card is taken for it, and no link offered to save one. */
+export const paysAlready = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${RUNNING_SQL}`).get(userId);
 
 /**
  * The customer row for an application: her account's when she has one. An application sent from her account (or
@@ -87,7 +91,7 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   // Signed out, her plan follows the verified account that owns the address, as her quote does and her approval will.
   const account = accountOf(db, app.user_id, app.email);
   // A card saved now would wait unseen and start her membership again the day this one ended.
-  if (account && db.prepare(`select 1 from subscriptions where user_id = ? and status in ${RUNNING_SQL}`).get(account)) throw new HttpError("Your membership payment is already set up. To change your card, open Billing in your account.", 409, "ALREADY_SET_UP");
+  if (account && paysAlready(db, account)) throw new HttpError("Your membership payment is already set up. To change your card, open Billing in your account.", 409, "ALREADY_SET_UP");
   const profile = standingOf(db, account);
   const plan: PlanKey | null = planFor(link.plan, period, { cohort: profile?.founding_cohort ?? null, nonprofitVerified: !!profile?.nonprofit_verified_at });
   if (!plan) throw new HttpError("That plan isn’t available.", 400, "INVALID");
@@ -153,11 +157,21 @@ export function recordSetup(db: DB, intent: Intent, savedAt = Date.now(), now = 
   }
   // Her account takes the customer of her newest card, so a Checkout left open on another of her customers still counts;
   // a card saved after her approval starts the subscription (slice B4), through the same claim as an approval's.
-  const owner = db.prepare(`select coalesce(c.user_id, a.user_id) as user_id from billing_setups s join billing_customers c on c.id = s.billing_customer_id
-    left join applications a on a.id = s.application_id where s.id = ?`).get(row.id) as { user_id: string | null };
-  if (owner.user_id) {
-    claimBilling(db, owner.user_id, now);
-    startIfOwed(db, owner.user_id, "card-saved", env, now);
+  const owner = db.prepare(`select coalesce(c.user_id, a.user_id) as user_id, a.email from billing_setups s join billing_customers c on c.id = s.billing_customer_id
+    left join applications a on a.id = s.application_id where s.id = ?`).get(row.id) as { user_id: string | null; email: string | null };
+  let userId = owner.user_id;
+  // An approved member who applied again signed out: her link went only to her own address, so her verified account takes
+  // the application now, as her next sign-in would, and her plan starts as step 5 told her.
+  if (!userId && owner.email) {
+    const account = accountOf(db, null, owner.email);
+    if (account && db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(account)) {
+      claimForAccount(db, account);
+      userId = account;
+    }
+  }
+  if (userId) {
+    claimBilling(db, userId, now);
+    startIfOwed(db, userId, "card-saved", env, now);
   }
   return true;
 }

@@ -942,6 +942,17 @@ describe("/admin", () => {
       expect(fake.calls[0]).toEqual(["setMemberTierFn", { id: "u1", tier: "business" }]);
     });
 
+    it("says a saved card is charged, in Approve's question and in Approve all waiting's", async () => {
+      renderAdmin({ applications: [application("a1", "Pia Pending", { card: "saved" }), application("a2", "Noa Nocard", { card: "none" })] });
+      confirm.mockResolvedValueOnce(false);
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve Pia Pending" }));
+      expect(confirm).toHaveBeenLastCalledWith("Approve Pia Pending? We’ll email the welcome to a1@x.test. Her card is saved, so her membership payment starts now.");
+      confirm.mockResolvedValueOnce(false);
+      fireEvent.click(within(card("Applications")).getByRole("button", { name: "Approve all waiting" }));
+      expect(confirm.mock.lastCall![0]).toMatch(/^Approve all 2 waiting .* 1 of them saved a card: that membership payment starts now\.$/);
+      await settle();
+    });
+
     it("Approve's question says where the welcome goes, and the outcome line takes the focus the button lost (ADM-7, ADM-6)", async () => {
       renderAdmin({ applications: [application("a1", "Pia Pending")] });
       const row = within(card("Applications")).getByRole("article");

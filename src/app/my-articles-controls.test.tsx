@@ -121,6 +121,16 @@ describe("/my-articles controls", () => {
     await waitFor(() => expect(navigate).toHaveBeenCalled());
   });
 
+  it("takes another tab's newer words when all she did was leave a space or a line at the end", async () => {
+    search.mockReturnValue({ edit: "a1" } as never);
+    const a1 = article({ revision: "r1" });
+    const { queryClient } = renderWithQueries(<Page />, seed([a1]));
+    const body = within(screen.getByRole("form", { name: "Edit article" })).getByLabelText("Your article") as HTMLTextAreaElement;
+    fireEvent.change(body, { target: { value: `${body.value}\n` } });
+    act(() => { queryClient.setQueryData(["articles", "mine"], { ...store.mine, articles: [{ ...a1, body: "Hours of new writing", revision: "r2" }] }); });
+    await waitFor(() => expect(body.value).toBe("Hours of new writing"));
+  });
+
   it("takes the same change saved in another tab as hers, and keeps her words to copy when the article is removed", async () => {
     search.mockReturnValue({ edit: "a1" } as never);
     const a1 = article({ revision: "r1" });

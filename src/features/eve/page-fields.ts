@@ -128,7 +128,7 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   update_automation_step: fields<Sent<typeof automations.saveAutomationFn>>({ id: true, name: true, graph: true, version: true, was: true }),
   switch_automation_off: fields<Sent<typeof automations.setAutomationStatusFn>>({ id: true, on: true, version: true }),
   stop_automation_run: fields<Sent<typeof automations.stopRunFn>>({ runId: true }),
-  introduce_members: fields<Sent<typeof intros.introduceFn>>({ a: true, b: true, note: true }),
+  introduce_members: fields<Omit<Sent<typeof intros.introduceFn>, "attempt">>({ a: true, b: true, note: true }),
   email_personal_link: LINK,
   // These pages' functions take any object (`Record<string, unknown>`), so the types can't name their fields: listed by hand.
   set_member_tier: ["id", "tier", "founding", "ambassador"],

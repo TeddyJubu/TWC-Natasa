@@ -145,8 +145,8 @@ function Editor({ article: current, gone, onDone, onClose }: { article?: MyArtic
       || ((!!cover || removeCover) && current.cover !== article.cover);
     if (!both) {
       setArticle(current);
-      if (title === article.title || current.title.trim() === mine.title) setTitle(current.title);
-      if (body === article.body || current.body.trim() === mine.body) setBody(current.body);
+      if (mine.title === article.title.trim() || current.title.trim() === mine.title) setTitle(current.title);
+      if (mine.body === article.body.trim() || current.body.trim() === mine.body) setBody(current.body);
     }
   }
   const dirty = title !== (article?.title ?? "") || body !== (article?.body ?? "") || !!cover || removeCover;

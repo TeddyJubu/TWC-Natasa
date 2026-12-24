@@ -69,7 +69,8 @@ const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profile
  * An approved member who takes a plan through /join again (she joined before plans, or wants the other one) saves her
  * card on that new application, which no one can approve: she is a member already. Its plan becomes the one she is
  * approved on, as if chosen on her billing page (`choosePlan`). Only while nothing runs, for an application of hers sent
- * after her approval, and only her newest card: one saved while she waited keeps to the plan she was approved on.
+ * after her approval, and only her newest card: one saved while she waited keeps to the plan she was approved on, and one
+ * from before her last subscription, or before a plan she has chosen since, is history.
  */
 function adoptPlan(db: DB, userId: string): void {
   const mine = db.prepare(`select id, json_extract(answers, '$.plan') as plan, coalesce(reviewed_at, created_at) as at from applications
@@ -77,7 +78,10 @@ function adoptPlan(db: DB, userId: string): void {
   if (!mine || hasLive(db, userId)) return;
   const newer = db.prepare(`select a.id, json_extract(a.answers, '$.plan') as plan from billing_setups s join applications a on a.id = s.application_id
     where a.user_id = ? and a.status = 'pending' and a.closed_as is null and julianday(a.created_at) > julianday(?)
-      and s.saved_at is not null and s.superseded_at is null order by s.saved_at desc, s.id desc limit 1`).get(userId, mine.at) as { id: string; plan: unknown } | undefined;
+      and s.saved_at is not null and s.superseded_at is null
+      and s.saved_at > coalesce((select max(sub.created_at) from subscriptions sub where sub.user_id = ? and sub.stripe_subscription_id is not null), -1)
+      and julianday(s.saved_at / 1000.0, 'unixepoch') > coalesce((select max(julianday(l.at)) from audit_log l where l.kind = 'billing.plan_chosen' and l.subject_type = 'member' and l.subject_id = ?), 0)
+    order by s.saved_at desc, s.id desc limit 1`).get(userId, mine.at, userId, userId) as { id: string; plan: unknown } | undefined;
   if (!newer || !isAppliedPlan(newer.plan) || newer.plan === mine.plan) return;
   db.prepare("update applications set answers = json_set(answers, '$.plan', ?) where id = ?").run(newer.plan, mine.id);
   logAudit(db, { actor: null, kind: "billing.plan_chosen", subject: { type: "member", id: userId }, detail: { application: mine.id, plan: newer.plan } });

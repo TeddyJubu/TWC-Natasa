@@ -59,7 +59,8 @@ export const EVE_EXCEPTIONS: Record<string, string> = {
   "features/calendar-feed/calendar-feed.server.ts#calendarFeedResponse": "The admin's own members' calendar, read by her calendar app through her private link.",
   // What an admin sees on the site's own pages: the same records reach Eve through her reads.
   ...each("An event as its public page shows it, drafts included for an admin; Eve reads events with list_events and get_event.", [
-    "features/cal/cal.server.ts#getPublicEvent", "features/cal/cal.server.ts#coverSource",
+    "features/cal/cal.server.ts#getPublicEvent", "features/cal/cal.server.ts#listMemberEvents", "features/cal/cal.server.ts#listPublicEvents",
+    "features/cal/cal.server.ts#memberFeedEvents", "features/cal/cal.server.ts#publicFeedEvents", "features/cal/cal.server.ts#coverSource",
   ]),
   "features/badges/badges.server.ts#memberBadges": "Every listed member's badges for the directory's cards; Eve reads a member's with get_member_badges.",
   ...each("The member directory and a profile's shared facts as the site draws them; Eve reads members with list_members and get_member_profile.", [

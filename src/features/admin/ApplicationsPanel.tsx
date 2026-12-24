@@ -46,12 +46,13 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const decisions = useDecisions(useReviewApplication());
   const approveAll = useApproveAllPending();
   const waiting = all.filter((a) => isWaiting(a)).length;
+  const cards = all.filter((a) => isWaiting(a) && a.card === "saved").length;
   return (
     <Card id="applications" title="Applications" action={<div className="flex flex-wrap items-start justify-end gap-2">
       {(waiting > 0 || approveAll.data) && (
         <div className="flex flex-col items-end gap-1">
           {waiting > 0 && <Button variant="outline" size="compact" busy={approveAll.isPending}
-            onClick={() => void askConfirm(`Approve all ${waiting} waiting applications at once? Nobody gets a welcome email. Closed duplicates, and anyone declined since she applied, are left out.`, "Approve all")
+            onClick={() => void askConfirm(`Approve all ${waiting} waiting applications at once? Nobody gets a welcome email. Closed duplicates, and anyone declined since she applied, are left out.${cards ? ` ${cards} of them saved a card: ${cards === 1 ? "that membership payment starts" : "those membership payments start"} now.` : ""}`, "Approve all")
               .then((yes) => { if (yes) approveAll.mutate(); })}>
             Approve all waiting
           </Button>}
@@ -152,6 +153,7 @@ export function ApplicationDecisions({ app, decisions }: { app: AdminApplication
       pending={decisions.pending}
       declineTo={{ name: app.full_name, email: app.email }}
       welcomeTo={app.email}
+      approveNote={app.card === "saved" ? "Her card is saved, so her membership payment starts now." : undefined}
       onDecide={(status, was, sendDeclineEmail) => decisions.decide(app.full_name, { id: app.id, status, was, sendDeclineEmail })}
     >
       {/* Only where the server would agree it is one: the flag and closeAsDuplicate read the same facts. */}

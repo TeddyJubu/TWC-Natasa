@@ -15,6 +15,7 @@ import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/req
 import { paymentsEnabled } from "@/server/stripe.server";
 import { payPath, payToken } from "@/features/billing/pay-link.server";
 import { accountOf, periodOffers } from "@/features/billing/price.server";
+import { paysAlready } from "@/features/billing/setup.server";
 import { isAppliedPlan, planName } from "@/features/membership/plans";
 
 export type Applicant = { email: string; fullName: string };
@@ -204,7 +205,7 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
       const row = c.db.prepare("select id, answers, user_id, created_at from applications where id = ?").get(stored.id!) as Sent;
       optInApplicant(c.db, stored);
       alertApplication(c.db, stored);
-      confirmApplication(c.db, stored, payLinkFor(row), payOffers(c.db, row), row.user_id !== null);
+      confirmApplication(c.db, stored, payLinkFor(c.db, row), payOffers(c.db, row), row.user_id !== null);
       return payAnswer(c, row);
     });
   });
@@ -225,9 +226,13 @@ function payOffers(db: DB, row: Sent): string[] {
   return [["Monthly", offers.month], ["Yearly", offers.year]].flatMap(([period, wording]) => (wording ? [`${period}: ${wording}`] : []));
 }
 
-export function payLinkFor(row: Sent): string | undefined {
+export function payLinkFor(db: DB, row: Sent): string | undefined {
   const plan = (JSON.parse(row.answers) as Record<string, unknown>).plan;
-  return paymentsEnabled() && isAppliedPlan(plan) ? payPath(payToken(row.id, plan, Date.parse(row.created_at))) : undefined;
+  if (!paymentsEnabled() || !isAppliedPlan(plan)) return undefined;
+  // She pays already: step 5 would refuse her card, and Business is one button on her billing page.
+  const { email } = db.prepare("select email from applications where id = ?").get(row.id) as { email: string };
+  const account = accountOf(db, row.user_id, email);
+  return !account || !paysAlready(db, account) ? payPath(payToken(row.id, plan, Date.parse(row.created_at))) : undefined;
 }
 
 /**
@@ -237,7 +242,7 @@ export function payLinkFor(row: Sent): string | undefined {
  * address or its account. Nothing for a free plan or while payments are off: the 204 it always was.
  */
 function payAnswer(c: Ctx, row: Sent): { pay: string } | { emailed: true } | undefined {
-  const link = payLinkFor(row);
+  const link = payLinkFor(c.db, row);
   if (!link) return undefined;
   return row.user_id && row.user_id === c.actor?.id ? { pay: link } : { emailed: true };
 }

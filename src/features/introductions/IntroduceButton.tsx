@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Button, Dialog, DialogClose, DialogPresence, Select, Textarea } from "@/ui";
 import { errorMessage } from "@/features/account/helpers";
+import { sendOnce } from "@/app/api";
 import { introduceFn, introductionChoicesFn } from "./fns";
 
 const NOTE_MAX = 280;
@@ -34,7 +35,7 @@ function IntroduceDialog({ member, onClose }: { member: { name: string; catalogu
   });
   const [to, setTo] = React.useState("");
   const [note, setNote] = React.useState("");
-  const send = useMutation({ mutationFn: () => introduceFn({ data: { a: member.catalogueNumber, b: Number(to), note } }) });
+  const send = useMutation({ mutationFn: () => sendOnce(`introduce:${member.catalogueNumber}`, (attempt) => introduceFn({ data: { a: member.catalogueNumber, b: Number(to), note, attempt } })) });
   const pick = others.data ?? [];
   const chosen = pick.find((m) => String(m.catalogueNumber) === to);
   const ids = { to: React.useId(), note: React.useId(), count: React.useId() };
