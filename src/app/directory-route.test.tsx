@@ -58,7 +58,6 @@ const paintOf = (layer: string) => maps.at(-1)!.layers[layer]!.paint;
 /** A press on a constellation's land. */
 const pressLand = (con: string) => act(() => maps.at(-1)!.fire("clickgeojson-fill-constellations", { features: [{ id: con, properties: { con } }] }));
 const SEARCH = "Search the directory by name, business, or specialty";
-const hoodSelect = () => screen.getByRole("combobox", { name: "Neighborhood" });
 const conSelect = () => screen.getByRole("combobox", { name: "Constellation" });
 // ponytail: every name here is invented; the repository is public, so no real member ever appears in a test.
 
@@ -89,7 +88,7 @@ describe("/directory", () => {
     expect(map().querySelectorAll(".mk")).toHaveLength(13);
     expect(map().querySelector(".dmap-tip")).toBeNull();
     fireEvent.mouseEnter(star(3).closest(".mk")!.parentElement!);
-    expect([...map().querySelectorAll(".dmap-tip > *")].map((e) => e.textContent)).toEqual(["Lucía Ferreira", "Owner, Shop 3", "Woodside"]);
+    expect([...map().querySelectorAll(".dmap-tip > *")].map((e) => e.textContent)).toEqual(["Lucía Ferreira", "Owner, Shop 3", "Western Queens"]);
     fireEvent.mouseLeave(star(3).closest(".mk")!.parentElement!);
     expect(map().querySelector(".dmap-tip")).toBeNull();
   });
@@ -103,7 +102,7 @@ describe("/directory", () => {
   it("a card says who she is, and only what she has filled in", () => {
     renderWithQueries(<Page />, withCards(FULL, member(4, "Bo Bare", "", { constellation: undefined, role: "", business: "" })));
     const card = within(sheet()).getByRole("article", { name: "Lucía Ferreira" });
-    expect(card.textContent).toBe("LFBusinessLucía FerreiraOwnerShop 3Woodside · Western QueensFlowers for small weddings.View profile of Lucía Ferreira →");
+    expect(card.textContent).toBe("LFBusinessLucía FerreiraOwnerShop 3Western QueensFlowers for small weddings.View profile of Lucía Ferreira →");
     expect(card.querySelector("img")).toBeNull(); // no photo: her initials, never a stand-in
     expect(within(sheet()).getByRole("article", { name: "Bo Bare" }).textContent).toBe("BBBo BareView profile of Bo Bare →");
   });
@@ -332,17 +331,14 @@ describe("/directory", () => {
     });
   });
 
-  it("keeps the two selects out of any label element", () => {
+  it("keeps the constellation select out of any label element, with no neighborhood select beside it", () => {
     renderWithQueries(<Page />, seed);
-    for (const trigger of [conSelect(), hoodSelect()]) expect(trigger.closest("label")).toBeNull();
+    expect(conSelect().closest("label")).toBeNull();
+    expect(screen.getAllByRole("combobox")).toHaveLength(1);
   });
 
-  it("filters by constellation, by neighborhood and by an accent-free search", async () => {
+  it("filters by constellation and by an accent-free search", async () => {
     renderWithQueries(<Page />, seed);
-    chooseValue(hoodSelect(), "Woodside");
-    expect(hoodSelect().textContent).toBe("Woodside (1)");
-    expect(within(sheet()).getAllByRole("article")).toHaveLength(1);
-    chooseValue(hoodSelect(), "all");
     fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "lucia" } });
     expect(within(sheet()).getAllByRole("heading").map((h) => h.textContent)).toEqual(["Lucía Ferreira"]);
     expect(screen.getByText("1 of 13 members match")).toBeTruthy();
@@ -395,13 +391,13 @@ describe("/directory", () => {
 
   it("offers a way back from a search nobody matches", () => {
     renderWithQueries(<Page />, seed);
-    chooseValue(hoodSelect(), "Woodside");
+    chooseValue(conSelect(), "wq");
     fireEvent.change(screen.getByRole("searchbox", { name: SEARCH }), { target: { value: "nobody-here" } });
     expect(screen.getByText("No members match yet.")).toBeTruthy();
-    expect(screen.getByText("Try another name, specialty, industry or neighborhood.")).toBeTruthy();
+    expect(screen.getByText("Try another name, specialty or industry.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Show everyone" }));
     expect((screen.getByRole("searchbox", { name: SEARCH }) as HTMLInputElement).value).toBe("");
-    expect(hoodSelect().textContent).toBe("All neighborhoods");
+    expect(conSelect().textContent).toBe("All five constellations");
   });
 
   it("tells a declined account the truth and where to ask, with no promise of entry and no cards", async () => {
@@ -480,7 +476,7 @@ describe("/directory", () => {
     fake.results = [new Promise(() => {}), new Promise(() => {})]; // the directory and badges never settle
     const { container } = renderWithQueries(<Page />, seed.filter(([key]) => key[0] !== "lexicon"));
     expect(container.querySelector(".dir-cols .ui-skel.dir-skel")).toBeTruthy();
-    expect([conSelect(), hoodSelect(), map()]).toHaveLength(3);
+    expect([conSelect(), map()]).toHaveLength(2);
     expect(container.querySelector(".dir-pills-wait")).toBeTruthy(); // the pills' row is kept, and no "0 members" is said
     expect(screen.queryByText(/\d+ members?/)).toBeNull();
     expect(container.querySelector(".ui-loading")).toBeNull();

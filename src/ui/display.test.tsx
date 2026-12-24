@@ -65,19 +65,19 @@ describe("a picture", () => {
 });
 
 describe("a member's card (Stamp)", () => {
-  const rosa = { id: "r", name: "Rosa Silva", specialty: "Ceramics", neighborhood: "Greenpoint", catalogueNumber: 3 } as Parameters<typeof Stamp>[0]["member"];
+  const rosa = { id: "r", name: "Rosa Silva", specialty: "Ceramics", neighborhood: "Greenpoint", area: "North Brooklyn", catalogueNumber: 3 } as Parameters<typeof Stamp>[0]["member"];
   // UX audit (axe label-content-name-mismatch, WCAG 2.5.3): an aria-label over the card hid the name she reads from the
   // name a voice command or a screen reader uses. The card is named by what it shows, her name first.
   it("is named by her name as it shows, the line under it its description, with no aria-label over them", () => {
     render(<Stamp member={rosa} />);
-    const card = screen.getByRole("button", { name: "Rosa Silva", description: "Ceramics · Greenpoint" });
+    const card = screen.getByRole("button", { name: "Rosa Silva", description: "Ceramics · North Brooklyn" });
     expect(card.hasAttribute("aria-label")).toBe(false);
     expect(card.querySelector("strong")!.closest("[aria-hidden]")).toBeNull();
     // The number on the portrait is for the eye; so are the initials, drawn by CSS rather than as text.
     expect(card.querySelector(".ui-portrait")!.getAttribute("aria-hidden")).toBe("true");
-    expect(card.textContent).toBe("nº 03Rosa SilvaCeramics · Greenpoint");
+    expect(card.textContent).toBe("nº 03Rosa SilvaCeramics · North Brooklyn");
     cleanup();
-    render(<Stamp member={{ ...rosa, specialty: "", neighborhood: "" }} />);
+    render(<Stamp member={{ ...rosa, specialty: "", area: undefined }} />);
     expect(screen.getByRole("button", { name: "Rosa Silva" }).hasAttribute("aria-describedby")).toBe(false);
   });
   it("draws a portrait's initials as a picture, not text", () => {

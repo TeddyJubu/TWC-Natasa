@@ -3,11 +3,11 @@ import { Stage, State, type Entry } from "@/showcase/library-kit";
 import type { MemberProfile } from "@/index";
 import face from "../assets/video-call.webp";
 
-const person: MemberProfile = { id: "1", name: "Ada Example", role: "Founder", business: "", neighborhood: "Greenpoint", specialty: "Ceramics", bio: "", lookingFor: "", image: face, catalogueNumber: 7 };
+const person: MemberProfile = { id: "1", name: "Ada Example", role: "Founder", business: "", neighborhood: "Greenpoint", area: "North Brooklyn", specialty: "Ceramics", bio: "", lookingFor: "", image: face, catalogueNumber: 7 };
 const people: MemberProfile[] = [
   person,
   { ...person, id: "2", name: "Marisol Sample-Testington", specialty: "", role: "Photographer", image: undefined, catalogueNumber: 112 },
-  { ...person, id: "3", name: "Bo Li", image: "/missing.webp", neighborhood: "", catalogueNumber: undefined },
+  { ...person, id: "3", name: "Bo Li", image: "/missing.webp", neighborhood: "", area: undefined, catalogueNumber: undefined },
 ];
 
 const entry: Entry = {

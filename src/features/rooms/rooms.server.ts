@@ -8,7 +8,7 @@ import type { Ctx } from "@/server/context.server";
 import { logAudit } from "@/server/audit-log";
 import { tx } from "@/server/db";
 import { may, requireFeature } from "@/server/entitlements";
-import { constellationOf, reachOf } from "@/server/reach";
+import { areaNames, constellationOf, reachOf } from "@/server/reach";
 import { AccessError, isAdmin, requireMember, type SignedIn } from "@/server/guard";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, blank, isObject, oneOf, str } from "@/server/validate";
@@ -108,11 +108,11 @@ function page(c: Ctx, { me, admin, con, channel }: Place, before: number | null)
     `select m.id, m.body, m.created_at, m.author_id, ${AUTHOR} from room_messages m join profiles a on a.id = m.author_id
      where m.constellation = ? and m.channel = ? and m.id < ? and ${ACTIVE} order by m.id desc limit ${MESSAGES + 1}`,
   ).all(con, channel, before ?? Number.MAX_SAFE_INTEGER) as MessageRow[];
-  const avatars = avatarRule(c), reach = reachOf(c.db, c.actor);
+  const avatars = avatarRule(c), reach = reachOf(c.db, c.actor), area = areaNames(c.db);
   return {
     earlier: rows.length > MESSAGES,
     messages: rows.slice(0, MESSAGES).reverse().map((r) => ({
-      id: r.id, author: author(r, avatars, reach), body: r.body, createdAt: r.created_at, canDelete: admin || r.author_id === me.id,
+      id: r.id, author: author(r, avatars, reach, area), body: r.body, createdAt: r.created_at, canDelete: admin || r.author_id === me.id,
     })),
   };
 }
@@ -145,7 +145,7 @@ function people(c: Ctx, { me, con, channel }: Place, now: number): Pick<Room, "p
     more: rows.length ? rows[0].total - rows.length : 0,
     online: rows.length ? rows[0].here : 0,
     people: rows.map((r) => {
-      const { name, slug } = author(r, () => false, reach); // a dot has no portrait
+      const { name, slug } = author(r, () => false, reach, () => ""); // a dot has no portrait and no place
       return { name, slug, online: r.online === 1, ...(r.author_id === me.id && { me: true as const }) };
     }),
   };

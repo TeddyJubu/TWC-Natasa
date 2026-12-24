@@ -69,8 +69,6 @@
   .lex-work { margin: 6px 0 0; font: 500 13.5px/1.35 var(--font-sans); }
   .lex-logo { display: inline-block; height: 1.5em; width: auto; max-width: 4.5em; margin-right: 6px; object-fit: contain; vertical-align: middle; }
   .lex-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0 0; }
-  .lex-pill { display: inline-flex; align-items: center; padding: 4px 11px 3px; border-radius: var(--twc-radius-pill); background: var(--con); color: var(--color-sb-ink);
-    box-shadow: inset 0 0 0 1px rgb(21 20 20 / 0.18); font: 600 10.5px/1.3 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; }
   .lex-fullstar { display: inline-flex; align-items: center; gap: 4px; font: 600 10.5px/1 var(--font-plex); letter-spacing: 0.06em; text-transform: uppercase; }
   .lex-fullstar svg { width: 15px; height: 15px; fill: var(--color-sb-gold); stroke: var(--color-sb-ink); stroke-width: 1.3; }
   .lex-currently { margin: 12px 0 0; font: 400 21px/1.08 var(--font-hand); }

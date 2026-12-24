@@ -65,7 +65,7 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
   const con = hood ? conOf(hood) : undefined;
   const sky = con && CONSTELLATIONS.find((c) => c.name === conName(con))?.star;
   const work = [profile.role_title.trim(), profile.business.trim()].filter(Boolean).join(" · ");
-  const place = hood && [[hood, con && conName(con)].filter(Boolean).join(", "), sky].filter(Boolean).join(" · ");
+  const place = con && [conName(con), sky].filter(Boolean).join(" · ");
   const waiting = adminOnly
     ? "This account runs the club as an admin. It has no membership, so it isn’t in the directory and has no member card or number."
     : again

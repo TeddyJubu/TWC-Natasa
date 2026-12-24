@@ -304,7 +304,7 @@ describe("/auth", () => {
     expect(within(main).queryByRole("combobox")).toBeNull();
     expect(main.textContent).not.toMatch(/preview only/i);
     // The Star dictionary closes the page, and leads nowhere: /auth is open without the PIN.
-    // Its ten star-map symbols and five seals are decorative inline drawings (aria-hidden), no image file.
+    // Its ten star-map symbols (inline drawings, aria-hidden) and the five seals (the only pictures, empty alt) are decorative.
     const dictionary = main.lastElementChild!;
     expect(dictionary.querySelector("a, button")).toBeNull();
     const words = [...dictionary.querySelectorAll(".twc-dict__list--words > div")];
@@ -312,8 +312,7 @@ describe("/auth", () => {
     for (const row of words) {
       expect(row.querySelectorAll("svg.twc-dict__symbol[aria-hidden='true']")).toHaveLength(1);
     }
-    expect(dictionary.querySelectorAll("svg.twc-dict__seal[aria-hidden='true']")).toHaveLength(5);
-    expect(dictionary.querySelectorAll("img")).toHaveLength(0);
+    expect([...dictionary.querySelectorAll("img")].map((i) => [i.classList.contains("twc-dict__seal"), i.getAttribute("alt")])).toEqual(Array(5).fill([true, ""]));
     expect(screen.getAllByRole("main").map((m) => m.id)).toEqual(["main"]);
     expect(screen.getByRole("banner")).toBeTruthy();
     expect(screen.getByRole("contentinfo")).toBeTruthy();

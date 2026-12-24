@@ -7,7 +7,7 @@
 import type { DB } from "./db";
 import { may, readsDirectory } from "./entitlements";
 import { hasAdminRole, isAdmin, type Actor } from "./guard";
-import type { ConId } from "@/features/directory/constellations";
+import { conName, type ConId } from "@/features/directory/constellations";
 import { conOf, conOfApplication } from "@/features/directory/people";
 
 /** A member's constellation: her neighborhood's or, until she picks one, the area her approved application came through. */
@@ -17,6 +17,19 @@ export function constellationOf(db: DB, id: string): ConId | undefined {
   const applied = db.prepare("select neighborhood, answers ->> '$.area' as area from applications where user_id = ? and status = 'approved' order by created_at desc, id desc limit 1")
     .get(id) as { neighborhood: string; area: string | null } | undefined;
   return applied && conOfApplication(applied.area, applied.neighborhood);
+}
+
+/** A member's area by name ("North Brooklyn"), "" without one, asked once per member for one request: the only place
+ *  shown beside a member's name, never her neighborhood (owner's request, 2026-12-24). */
+export function areaNames(db: DB): (memberId: string) => string {
+  const seen = new Map<string, string>();
+  return (id) => {
+    if (!seen.has(id)) {
+      const con = constellationOf(db, id);
+      seen.set(id, con ? conName(con) : "");
+    }
+    return seen.get(id)!;
+  };
 }
 
 /** Whether a member is within the reader's constellations, asked once per member for one request. */

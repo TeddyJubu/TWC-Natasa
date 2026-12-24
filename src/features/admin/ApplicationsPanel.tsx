@@ -9,7 +9,7 @@ import { Button, Chip, Disclosure, LoadError, QueryGate } from "@/ui";
 import { conOfApplication } from "@/features/directory/people";
 import { PLANS, isAppliedPlan } from "@/features/membership/plans";
 import { adminApplicationsQuery, adminLoggedActionsQuery, adminMembersQuery, adminNotesQuery, decisionMailsQuery, type AdminApplication, type AdminMember, type AdminNote, type LoggedAction } from "./queries";
-import { useRemoveApplication, useReviewApplication } from "./mutations";
+import { useApproveAllPending, useRemoveApplication, useReviewApplication } from "./mutations";
 import { usePage } from "./use-page";
 import { DUPLICATE_TEXT, formatDate, humanizeKey, isWaiting, matchesSearch, reviewerName } from "./format";
 import { AnswerList, CsvButton, DecisionMails, Decisions, Empty, FilterSelect, Item, LoggedActions, MailsError, MutationError, NamesError, Notes, type Decide } from "./kit";
@@ -44,8 +44,23 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const duplicates = all.filter((a) => a.duplicate).length;
   const page = usePage(list);
   const decisions = useDecisions(useReviewApplication());
+  const approveAll = useApproveAllPending();
+  const waiting = all.filter((a) => isWaiting(a)).length;
   return (
-    <Card id="applications" title="Applications" action={<CsvButton kind="applications" />}
+    <Card id="applications" title="Applications" action={<div className="flex flex-wrap items-start justify-end gap-2">
+      {(waiting > 0 || approveAll.data) && (
+        <div className="flex flex-col items-end gap-1">
+          {waiting > 0 && <Button variant="outline" size="compact" busy={approveAll.isPending}
+            onClick={() => void askConfirm(`Approve all ${waiting} waiting applications at once? Nobody gets a welcome email. Closed duplicates are left out.`, "Approve all")
+              .then((yes) => { if (yes) approveAll.mutate(); })}>
+            Approve all waiting
+          </Button>}
+          <MutationError mutation={approveAll} />
+          {approveAll.data && <p role="status" className="text-sm">Approved {approveAll.data.approved}{approveAll.data.skipped > 0 ? `, skipped ${approveAll.data.skipped} (already members or decided meanwhile)` : ""}. No welcome emails were queued.</p>}
+        </div>
+      )}
+      <CsvButton kind="applications" />
+    </div>}
       subtitle={apps.data ? `${shownOf(list.length, all.length)}${pending} pending${duplicates ? ` · ${duplicates} possible ${duplicates === 1 ? "duplicate" : "duplicates"}` : ""} · ${all.length} in total` : "Who has asked to join"}>
       {decisions.outcome}
       <QueryGate query={apps} what="applications" rows={4}>

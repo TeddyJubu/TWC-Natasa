@@ -23,7 +23,7 @@ export function IntroductionsSection({ userId, neighborhood: n, onOpen }: {
       ) : intros.length > 0 && (
         <ul className="me-intros">
           {intros.map((m) => (
-            <li key={m.id}><OpenRow media={<Avatar name={m.name} src={m.image} />} title={m.name} note={[m.specialty || m.role, m.neighborhood].filter(Boolean).join(" · ")} onClick={() => onOpen(m)} /></li>
+            <li key={m.id}><OpenRow media={<Avatar name={m.name} src={m.image} />} title={m.name} note={[m.specialty || m.role, m.area].filter(Boolean).join(" · ")} onClick={() => onOpen(m)} /></li>
           ))}
         </ul>
       )}

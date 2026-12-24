@@ -44,24 +44,20 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
   const all: Card[] = React.useMemo(() => (member ? list.data ?? [] : []), [member, list.data]);
 
   const [con, setCon] = React.useState<ConId | "all">("all");
-  const [hood, setHood] = React.useState("");
   const [industry, setIndustry] = React.useState("All");
   const [query, setQuery] = React.useState("");
   const [openKey, setOpenKey] = React.useState<string | null>(null);
 
   const inCon = all.filter((p) => con === "all" || p.constellation === con);
-  const count = (name: string) => inCon.filter((p) => p.neighborhood === name).length;
-  const hoods = [...new Set(inCon.map((p) => p.neighborhood).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const shown = inCon.filter((p) => (!hood || p.neighborhood === hood) && (industry === "All" || p.industry === industry)
+  const shown = inCon.filter((p) => (industry === "All" || p.industry === industry)
     && matchesSearch(query, [p.name, p.role, p.business, p.specialty, p.industry, p.line, p.neighborhood, p.constellation && conName(p.constellation), p.currently, p.back.lookingFor, p.back.promotion, ...p.back.answers.map((a) => a.text)]));
   // Six at random until she searches or filters, then the rest in the server's order. Drawn once a visit, so a refetch moves nothing.
   const [drawn, setDrawn] = React.useState<readonly string[] | null>(null);
   if (!drawn && all.length > 0) setDrawn(drawSample(all));
-  const sample = con === "all" && !hood && industry === "All" && !query.trim();
+  const sample = con === "all" && industry === "All" && !query.trim();
   const people = sample && drawn ? [...drawn.flatMap((key) => all.find((p) => p.key === key) ?? []), ...all.filter((p) => !drawn.includes(p.key))] : shown;
   const open = all.find((p) => p.key === openKey) ?? null;
-  const chooseCon = (next: ConId | "all") => { setCon(next); setHood(""); };
-  const everyone = () => { chooseCon("all"); setIndustry("All"); setQuery(""); };
+  const everyone = () => { setCon("all"); setIndustry("All"); setQuery(""); };
 
   const loading = viewer.isPending || (member && list.isPending);
   const failed = viewer.isError || list.isError;
@@ -106,7 +102,7 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
               <div className="dir-cols">
                 <div className="min-w-0">
                   <DirectoryFilters
-                    query={query} onQuery={setQuery} con={con} onCon={chooseCon} hood={hood} onHood={setHood} hoods={hoods.map((name) => ({ name, count: count(name) }))}
+                    query={query} onQuery={setQuery} con={con} onCon={setCon}
                     industry={industry} onIndustry={setIndustry} industries={industriesOf(all)} shown={shown.length} total={all.length} loading={loading}
                   />
                   {loading ? (
@@ -126,14 +122,14 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
                   ) : shown.length === 0 ? (
                     <Empty title={all.length === 0 ? "No one is listed yet." : "No members match yet."}
                       action={all.length > 0 && <Button variant="outline" size="compact" onClick={everyone}>Show everyone</Button>}>
-                      {all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, specialty, industry or neighborhood."}
+                      {all.length === 0 ? "Members choose whether they appear here. Check back soon." : "Try another name, specialty or industry."}
                     </Empty>
                   ) : (
-                    <People key={[con, hood, industry, query.trim()].join("|")} people={people} sample={sample} closing={!query.trim()} onOpen={setOpenKey} />
+                    <People key={[con, industry, query.trim()].join("|")} people={people} sample={sample} closing={!query.trim()} onOpen={setOpenKey} />
                   )}
                 </div>
                 <DirectoryMap
-                  con={con} onCon={chooseCon} onPin={setOpenKey}
+                  con={con} onCon={setCon} onPin={setOpenKey}
                   pins={all.filter((p) => p.constellation).map((p) => ({ key: p.key, name: p.name, hood: p.neighborhood, con: p.constellation!, caption: [p.role, p.business].filter(Boolean).join(", "), business: tierHas(p.tier, "goldRibbon") }))}
                 />
               </div>
