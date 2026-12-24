@@ -9,6 +9,7 @@
 import { logAudit } from "@/server/audit-log";
 import { appUrl } from "@/server/config";
 import { tx, type DB } from "@/server/db";
+import { hasAdminRole } from "@/server/guard";
 import { notifyAdmins } from "@/server/notify";
 import {
   cancelSubscription, createSubscription, listSubscriptions, paymentsEnabled, pricesByLookupKey, retryable,
@@ -59,10 +60,14 @@ export function usableSetup(db: DB, userId: string): Setup | undefined {
 }
 
 const hasLive = (db: DB, userId: string) => !!db.prepare(`select 1 from subscriptions where user_id = ? and status in ${LIVE_SQL}`).get(userId);
+/** Whether an admin decided on her: an account made an admin is approved by that alone (admin-emails.ts), which agrees to no plan. */
+const decided = (db: DB, userId: string) => !hasAdminRole(db, userId)
+  || !!db.prepare("select 1 from applications where user_id = ? and status = 'approved' and closed_as is null").get(userId);
 const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profiles where id = ? and status = 'approved'").get(userId);
 
 /**
- * Queues her start when one is owed, inside the caller's transaction: payments on, she is approved, she has a card
+ * Queues her start when one is owed, inside the caller's transaction: payments on, she is approved (an admin, on an
+ * application someone approved: being made an admin starts no plan), she has a card
  * saved at the terms she qualifies for now (else she is asked to confirm them, `holdForTerms`), no live subscription
  * and no start already waiting. Each start is its own generation (its key names the audit
  * row that records it), so an approval, an undo and a second approval are three. Returns whether one was queued.
@@ -70,7 +75,7 @@ const approved = (db: DB, userId: string) => !!db.prepare("select 1 from profile
 export function startIfOwed(db: DB, userId: string, reason: string, env: Env = process.env, now = Date.now()): boolean {
   if (!paymentsEnabled(env)) return false;
   return tx(db, () => {
-    if (!approved(db, userId)) return false;
+    if (!approved(db, userId) || !decided(db, userId)) return false;
     claimBilling(db, userId, now);
     const setup = usableSetup(db, userId);
     if (hasLive(db, userId) || !setup) return false;

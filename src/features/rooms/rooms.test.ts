@@ -58,6 +58,16 @@ beforeAll(() => {
 beforeEach(() => { for (const t of ["room_messages", "room_members", "room_presence"]) run(`delete from ${t}`); });
 afterAll(() => vi.unstubAllEnvs());
 
+describe("a message sent again because its answer was lost", () => {
+  it("is one message; other words, or another try after it, are another", () => {
+    const attempt = "a".repeat(32);
+    for (const body of ["Coffee?", "Coffee?", "Tea?"]) sendMessage(as(CARA), { ...WQ, body, attempt });
+    expect(bodies(open(CARA))).toEqual(["Coffee?", "Tea?"]);
+    say(CARA, "Tea?");
+    expect(bodies(open(CARA))).toEqual(["Coffee?", "Tea?", "Tea?"]);
+  });
+});
+
 describe("the catalogue", () => {
   it("is the eleven channels, two of them private, over the directory's five constellations", () => {
     expect(CHANNELS.map((c) => c.name)).toEqual([

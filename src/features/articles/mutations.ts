@@ -1,11 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
+import { Refusal } from "@/app/refusal";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { photoProblem } from "@/features/feed/mutations";
 import { liftArticleLimitFn, publishArticleFn, removeArticleFn, unpublishArticleFn } from "./fns";
 import type { ArticleSummary } from "./format";
 
-export type ArticleDraft = { id?: string; title: string; body: string; cover?: File | null; removeCover?: boolean };
+/** `attempt`: the open editor's own mark, one for all its tries; `was`: the revision it was opened on (`MyArticles`). */
+export type ArticleDraft = { attempt: string; was?: string; id?: string; title: string; body: string; cover?: File | null; removeCover?: boolean };
 
 /** A picked cover, upright and at most 2048px a side, checked as the server checks it. */
 export async function prepareCover(file: File): Promise<{ file?: File; problem?: string }> {
@@ -22,13 +24,16 @@ export function useSaveArticle() {
     mutationFn: (draft: ArticleDraft) => {
       const form = new FormData();
       if (draft.id) form.set("id", draft.id);
+      if (draft.was) form.set("was", draft.was);
       form.set("title", draft.title);
       form.set("body", draft.body);
       if (draft.cover) form.set("cover", draft.cover);
       if (draft.removeCover) form.set("removeCover", "on");
-      return postApi<ArticleSummary & { body: string }>("/api/articles", form);
+      return postApi<ArticleSummary & { body: string }>("/api/articles", form, { "Idempotency-Key": draft.attempt });
     },
     onSuccess: () => refresh(qc),
+    // Changed somewhere else since: her own articles are read again, so the editor takes what she hasn't touched.
+    onError: (error) => { if (error instanceof Refusal && error.status === 409) return qc.invalidateQueries({ queryKey: ["articles", "mine"] }); },
   });
 }
 

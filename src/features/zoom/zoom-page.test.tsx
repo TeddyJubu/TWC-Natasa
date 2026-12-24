@@ -200,6 +200,12 @@ describe("/admin/zoom", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Ana Lima, March 2027" })));
   });
 
+  it("fills in no day that has gone by since she asked", () => {
+    panel([request({ preferredDate: "2020-03-11" })]);
+    expect((screen.getByLabelText("Day (optional)") as HTMLInputElement).value).toBe("");
+    expect(screen.getByText(/^She’d like Wednesday, March 11/)).toBeTruthy();
+  });
+
   it("declines, and does nothing when she thinks again", async () => {
     panel([request()]);
     confirm.mockResolvedValueOnce(false);

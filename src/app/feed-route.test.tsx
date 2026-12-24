@@ -195,7 +195,7 @@ describe("/feed", () => {
     fireEvent.change(box, { target: { value: "Yes please" } });
     fake.results = [[]];
     fireEvent.click(within(ask).getByRole("button", { name: "Send reply" }));
-    await waitFor(() => expect(fake.calls).toContainEqual(["replyFn", { postId: "p2", body: "Yes please" }]));
+    await waitFor(() => expect(fake.calls).toContainEqual(["replyFn", { postId: "p2", body: "Yes please", attempt: expect.any(String) }]));
   });
 
   it("says Write something first when Post has nothing to send, and stops once there is", () => {
@@ -501,6 +501,15 @@ describe("/feed", () => {
       expect(await within(item()).findByText("“Matcha, always”")).toBeTruthy();
       await waitFor(() => expect(document.activeElement).toBe(within(item()).getByRole("button", { name: "Change" })));
       expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Matcha, always", revision: "r1" }]);
+    });
+    it("says her answer wasn't saved, with her words, when the question is removed while she writes", async () => {
+      renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      fake.results = [new Refusal("That question has closed. Here’s this week’s.", 409, "WEEK_CLOSED"), null];
+      fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha, always" } });
+      fireEvent.click(within(item()).getByRole("button", { name: "Answer" }));
+      const said = await screen.findByText(/^That question is no longer open, so your answer wasn’t saved\. You wrote: “Matcha, always”$/);
+      await waitFor(() => expect(document.activeElement!.contains(said)).toBe(true));
+      expect(screen.queryByRole("article", { name: "Coffee or tea?" })).toBeNull();
     });
     it("says so, with Try again, when the question can't be read", async () => {
       fake.results = [new Error("down"), new Error("down")]; // the read and its one retry

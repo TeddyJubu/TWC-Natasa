@@ -161,7 +161,11 @@ export function formRequest(c: Ctx, request: Request, slug: string): Promise<Res
     if (!SLUG.test(slug)) throw new HttpError("We couldn’t find that form.", 404);
     checkSize(request, MAX_ANSWERS);
     // Counted per form, not per address: an old slug that still reaches the form shares its count.
-    if (!limit(clientIp(request.headers), formBySlug(c.db, slug)?.row.id ?? `unknown ${slug}`)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429);
+    const key = request.headers.get("idempotency-key");
+    const count = () => { if (!limit(clientIp(request.headers), formBySlug(c.db, slug)?.row.id ?? `unknown ${slug}`)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429); };
+    // One already stored and sent again is answered, never counted; the same key with other answers is counted below.
+    const again = once.has(key, [slug]);
+    if (!again) count();
     let input: unknown;
     try {
       input = await request.json();
@@ -169,7 +173,8 @@ export function formRequest(c: Ctx, request: Request, slug: string): Promise<Res
       throw bad("answers");
     }
     // The answer and its confirmation are one transaction: the request answers before the mail is sent.
-    once(request.headers.get("idempotency-key"), [slug], input, () => tx(c.db, () => {
+    once(key, [slug], input, () => tx(c.db, () => {
+      if (again) count();
       const confirmation = submitResponse(c, slug, input);
       if (confirmation) confirmSubmitter(c.db, { kind: "confirmation.form", ...confirmationEmail(confirmation) }, `[forms] ${slug} answer`);
     }));

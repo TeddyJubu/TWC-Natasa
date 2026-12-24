@@ -26,7 +26,7 @@ export const loveFn = createServerFn({ method: "POST" })
   });
 
 export const replyFn = createServerFn({ method: "POST" })
-  .validator(pass<{ postId: string; body: string }>)
+  .validator(pass<{ postId: string; body: string; attempt?: string }>)
   .handler(async ({ data }) => {
     const [{ serve }, f] = await Promise.all([import("@/server/context.server"), import("./feed.server")]);
     return serve((c) => f.reply(c, data));

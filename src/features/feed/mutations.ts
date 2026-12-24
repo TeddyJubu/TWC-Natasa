@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import { postOnce } from "@/app/api";
+import { postOnce, sendOnce } from "@/app/api";
 import { Refusal } from "@/app/refusal";
 import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { AVATAR_MAX_BYTES, AVATAR_TYPES } from "@/features/members/mutations";
@@ -70,7 +70,7 @@ export function useLove(postId: string) {
 export function useReply(postId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: string) => replyFn({ data: { postId, body } }),
+    mutationFn: (body: string) => sendOnce(`reply:${postId}`, (attempt) => replyFn({ data: { postId, body, attempt } })),
     onSuccess: (replies) => patchPost(qc, postId, (p) => ({ ...p, replies })),
     onError: goneToo(qc, postId),
   });

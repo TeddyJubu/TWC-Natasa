@@ -3,6 +3,7 @@
 import * as React from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { newAttempt } from "@/app/api";
 import { AppPage } from "@/app/layout/AppLayout";
 import { Button, Field, FileButton, FormAlert, Img, Input, Loading, LoadError, Textarea, TextButton, TextLink } from "@/ui";
 import { useFocusLanding } from "@/app/layout/focus-landing";
@@ -114,8 +115,12 @@ function PublishButton({ id, published }: { id: string; published: boolean }) {
   );
 }
 
-function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"][number]; onDone: (id: string) => void; onClose: () => void }) {
+function Editor({ article: current, onDone, onClose }: { article?: MyArticles["articles"][number]; onDone: (id: string) => void; onClose: () => void }) {
   const save = useSaveArticle();
+  const [attempt] = React.useState(newAttempt);
+  // What her changes are made over. A newer save from another tab or device is taken for whatever she hasn't touched;
+  // where both changed the same thing hers stays on the page, and the server refuses to save it over the other.
+  const [article, setArticle] = React.useState(current);
   const [title, setTitle] = React.useState(article?.title ?? "");
   const [body, setBody] = React.useState(article?.body ?? "");
   const [cover, setCover] = React.useState<File | null>(null);
@@ -129,6 +134,15 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
   // "Remove the cover" goes with the cover: focus goes to the button that chooses another.
   const land = useFocusLanding();
   const coverField = React.useRef<HTMLDivElement>(null);
+  if (current && article && current !== article && !save.isPending && !save.isSuccess) {
+    const both = (title !== article.title && current.title !== article.title) || (body !== article.body && current.body !== article.body)
+      || ((!!cover || removeCover) && current.cover !== article.cover);
+    if (!both) {
+      setArticle(current);
+      if (title === article.title) setTitle(current.title);
+      if (body === article.body) setBody(current.body);
+    }
+  }
   const dirty = title !== (article?.title ?? "") || body !== (article?.body ?? "") || !!cover || removeCover;
   // The address opens the editor (`edit`), so the browser's Back closes it with the page kept: that asks too, and so
   // does this page's own way back. A save on its way is waited for, since it can still fail: only then does it ask. Once
@@ -151,7 +165,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
     e.preventDefault();
     if (preparing || save.isPending) return;
     setProblem(null);
-    saving.current = new Promise((settled) => save.mutate({ id: article?.id, title, body, cover, removeCover }, {
+    saving.current = new Promise((settled) => save.mutate({ attempt, was: article?.revision, id: article?.id, title, body, cover, removeCover }, {
       onSuccess: (done) => { saved.current = true; onDone(done.id); },
       onSettled: () => { saving.current = undefined; settled(saved.current); },
     }));

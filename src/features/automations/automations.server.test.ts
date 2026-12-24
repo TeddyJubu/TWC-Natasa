@@ -595,6 +595,17 @@ describe("manual enrolment and the member picker", () => {
   });
 });
 
+describe("a member with no neighborhood yet", () => {
+  it("gets the band of the area her application came through, as the site shows it", () => {
+    make(welcome());
+    run("update profiles set neighborhood = null where id = ?", ANA);
+    run("insert into applications (id, user_id, full_name, email, neighborhood, answers) values ('app-ana', ?, 'Ana Lima', ?, 'Park Slope', ?)", ANA, `${ANA}@x.test`, JSON.stringify({ area: "brownstone-brooklyn" }));
+    approve(ANA);
+    advanceRuns(db, T0);
+    expect(JSON.parse(get<{ look: string }>("select look from outbox where kind = 'email' order by id").look)).toMatchObject({ hood: "sb" });
+  });
+});
+
 describe("a test email", () => {
   it("goes to the admin herself through notify(), with her own details in the tags and her one-click unsubscribe", () => {
     expect(sendTestEmail(admin(), { subject: "Hi {{first_name}}", body: "Dear {{name}}, see {{events_link}}" })).toEqual({ sent: true });

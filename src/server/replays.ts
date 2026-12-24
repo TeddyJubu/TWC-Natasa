@@ -14,9 +14,10 @@ const KEY = /^[A-Za-z0-9-]{16,64}$/;
 // ponytail: in memory, the newest 1,000, per process: a restart forgets them, and a send repeated across one is as before.
 export function replays<T>(max = 1000) {
   const made = new Map<string, { asked: string; answer: T }>();
-  return (key: unknown, scope: (string | number)[], asked: unknown, run: () => T, changed?: (first: T) => T): T => {
+  const idOf = (key: string, scope: (string | number)[]) => JSON.stringify([key, ...scope]);
+  const once = (key: unknown, scope: (string | number)[], asked: unknown, run: () => T, changed?: (first: T) => T): T => {
     if (typeof key !== "string" || !KEY.test(key)) return run();
-    const id = JSON.stringify([key, ...scope]);
+    const id = idOf(key, scope);
     const hash = createHash("sha256").update(JSON.stringify(asked) ?? "").digest("hex");
     const first = made.get(id);
     if (first?.asked === hash) return first.answer;
@@ -27,4 +28,7 @@ export function replays<T>(max = 1000) {
     if (kept.answer instanceof Promise) kept.answer.catch(() => { if (made.get(id) === kept) made.delete(id); });
     return kept.answer;
   };
+  /** Whether a key has been answered in its scope: its limit then waits for `run`, so a resend is never refused as one too many. */
+  once.has = (key: unknown, scope: (string | number)[]) => typeof key === "string" && KEY.test(key) && made.has(idOf(key, scope));
+  return once;
 }

@@ -10,6 +10,7 @@ import { erasePerson } from "@/server/erase-person";
 import { reviewApplication, setMemberStatus } from "@/features/admin/admin.server";
 import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
+import { grantListedAdmins } from "@/server/admin-emails";
 import { createSubscription } from "@/server/stripe.server";
 import { MAX_TRIES, runBillingJobs } from "./jobs.server";
 import { payToken } from "./pay-link.server";
@@ -267,6 +268,18 @@ describe("which card, and when not", () => {
     approve();
     await settle();
     expect(one("select s.application_id from billing_jobs j join billing_setups s on s.id = json_extract(j.payload, '$.setup') where j.kind = 'start_subscription'")).toEqual({ application_id: application });
+  });
+
+  it("charges no one for being made an admin while her application waits; one an admin approved still starts", async () => {
+    await saveCard();
+    vi.stubEnv("ADMIN_EMAILS", "rosa@x.test");
+    grantListedAdmins(db);
+    expect(one("select status from profiles where id = ?", ROSA)).toEqual({ status: "approved" });
+    expect(startIfOwed(db, ROSA, "sign-in")).toBe(false);
+    await settle();
+    expect([jobs().filter((j) => j.kind === "start_subscription"), stripeSubs()]).toEqual([[], []]);
+    run("update applications set status = 'approved' where id = ?", application);
+    expect(startIfOwed(db, ROSA, "sign-in")).toBe(true);
   });
 
   it("resumes a start waiting for a retry when she is declined and approved again", async () => {

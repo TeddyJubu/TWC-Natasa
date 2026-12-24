@@ -10,6 +10,7 @@ import { tx } from "@/server/db";
 import { may, requireFeature } from "@/server/entitlements";
 import { areaNames, constellationOf, reachOf } from "@/server/reach";
 import { AccessError, isAdmin, requireMember, type SignedIn } from "@/server/guard";
+import { replays } from "@/server/replays";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, blank, isObject, oneOf, str } from "@/server/validate";
 import { conName, type ConId } from "@/features/directory/constellations";
@@ -209,13 +210,18 @@ function messageText(v: unknown): string {
 // ponytail: 30 messages per member per 10 minutes over every room, in memory (see rateLimit); this only stops a runaway.
 const sends = rateLimit(30, 10 * 60 * 1000);
 
+/** A message sent again because its answer was lost is the one already in the room. */
+const said = replays<void>();
+
 /** Says it in the room as her; returns the room as it now stands. */
 export function sendMessage(c: Ctx, input: unknown, now = Date.now()): Room {
   refuseIfMoved(c, input, ", so nothing was posted");
   const place = enter(c, input);
   const body = messageText((input as Record<string, unknown>).body);
-  if (!sends(place.me.id)) throw new HttpError("That’s a lot of messages at once. Please wait a few minutes.", 429);
-  c.db.prepare("insert into room_messages (constellation, channel, author_id, body) values (?, ?, ?, ?)").run(place.con, place.channel, place.me.id, body);
+  said((input as Record<string, unknown>).attempt, [place.me.id, place.con, place.channel], body, () => {
+    if (!sends(place.me.id)) throw new HttpError("That’s a lot of messages at once. Please wait a few minutes.", 429);
+    c.db.prepare("insert into room_messages (constellation, channel, author_id, body) values (?, ?, ?, ?)").run(place.con, place.channel, place.me.id, body);
+  });
   return view(c, place, now);
 }
 

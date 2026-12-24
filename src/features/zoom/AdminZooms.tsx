@@ -11,7 +11,7 @@ import { errorMessage } from "@/features/account/helpers";
 import { useKept } from "@/features/admin/kit-shared";
 import { useDayField } from "./day-field";
 import { adminZoomHostsQuery, useDecideZoomHost } from "./queries";
-import { dayName, monthName, monthSpan, rivalsOf, wishOf, zoomNotes, ZOOM_TIER, type AdminZoomHost } from "./zoom";
+import { dayName, monthName, monthSpan, rivalsOf, wishOf, zoomNotes, zoomToday, ZOOM_TIER, type AdminZoomHost } from "./zoom";
 
 /** Her request's state on its chip, worded as every other admin chip is (Pending, Approved). */
 const STATUS_LABEL = { requested: "Requested", confirmed: "Confirmed", declined: "Declined" } as const;
@@ -92,7 +92,10 @@ export function ZoomAnswer({ z, decide }: { z: AdminZoomHost; decide: Decide }) 
   const id = React.useId();
   const [day, setDay] = useKept<{ date: string; time: string } | null>(`zoom-day-${z.id}`, null); // on Home, while she looks at another line
   const confirmed = z.status === "confirmed";
-  const held = confirmed ? { date: z.date ?? "", time: z.time ?? "" } : { date: z.preferredDate ?? "", time: z.preferredTime ?? "" };
+  const today = zoomToday();
+  const span = monthSpan(z.month);
+  // A day she asked for that has gone by since is never filled in: the server refuses it.
+  const held = confirmed ? { date: z.date ?? "", time: z.time ?? "" } : (z.preferredDate ?? "") < today ? { date: "", time: "" } : { date: z.preferredDate ?? "", time: z.preferredTime ?? "" };
   const { date, time } = day ?? held;
   const moved = date !== held.date || time !== held.time;
   const month = monthName(z.month);
@@ -112,7 +115,7 @@ export function ZoomAnswer({ z, decide }: { z: AdminZoomHost; decide: Decide }) 
       {canConfirm && z.status !== "declined" && (
         <div className="flex flex-wrap items-end gap-3">
           <Field id={`${id}-date`} label="Day (optional)" className="max-sm:flex-1">
-            <Input type="date" value={date} {...monthSpan(z.month)} {...dayField} onChange={(e) => setDay({ date: e.currentTarget.value, time })} />
+            <Input type="date" value={date} {...span} min={today > span.min ? today : span.min} {...dayField} onChange={(e) => setDay({ date: e.currentTarget.value, time })} />
           </Field>
           <Field id={`${id}-time`} label="New York time (optional)" className="max-sm:flex-1">
             <Input type="time" value={time} onChange={(e) => setDay({ date, time: e.currentTarget.value })} />

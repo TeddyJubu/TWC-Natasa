@@ -348,6 +348,9 @@ export function love(c: Ctx, input: unknown): PostLoves {
   return lovesOf(c.db, me.id, [postId]).get(postId)!;
 }
 
+/** A reply sent again because its answer was lost is the one already there. */
+const repliedOnce = replays<void>();
+
 /** Replies as her; returns the post's replies. */
 export function reply(c: Ctx, input: unknown): FeedReply[] {
   const me = requireFeature(c.db, c.actor, "feedPosts");
@@ -355,10 +358,10 @@ export function reply(c: Ctx, input: unknown): FeedReply[] {
   const postId = livePost(c, input.postId);
   const body = written(input.body, "reply", MAX_REPLY);
   if (!body) throw new AccessError("Write a reply first.", 400);
-  tx(c.db, () => {
+  repliedOnce(input.attempt, [me.id, postId], body, () => tx(c.db, () => {
     c.db.prepare("insert into feed_replies (id, post_id, author_id, body) values (?, ?, ?, ?)").run(randomUUID(), postId, me.id, body);
     tellReply(c.db, postId, me.id);
-  });
+  }));
   return repliesOf(c, me.id, isAdmin(c.db, me), [postId]).get(postId)!;
 }
 

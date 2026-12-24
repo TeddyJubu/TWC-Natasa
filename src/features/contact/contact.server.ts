@@ -146,13 +146,17 @@ const once = replays<void>();
 export function inboxRequest(c: Ctx, request: Request, kind: InboxForm): Promise<Response> {
   return respond(async () => {
     checkSize(request, 16 * 1024);
-    if (!limits[kind](clientIp(request.headers))) throw new HttpError("Too many messages from here. Please try again later.", 429);
+    const key = request.headers.get("idempotency-key");
+    const count = () => { if (!limits[kind](clientIp(request.headers))) throw new HttpError("Too many messages from here. Please try again later.", 429); };
+    // One already stored and sent again is answered, never counted; the same key with other words is counted below.
+    const again = once.has(key, [kind]);
+    if (!again) count();
     let input: unknown;
     try {
       input = await request.json();
     } catch {
       throw bad("message");
     }
-    once(request.headers.get("idempotency-key"), [kind], input, () => receiveMessage(c, kind, input));
+    once(key, [kind], input, () => { if (again) count(); receiveMessage(c, kind, input); });
   });
 }

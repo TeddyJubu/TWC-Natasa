@@ -2,7 +2,7 @@
 // /my-articles' undriven controls: Edit on an existing article, picking and removing a cover, Back's unsaved
 // confirmation, Unpublish, and the Publish error alert. The page's locked and layout states are in my-articles-route.test.tsx.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 
@@ -99,6 +99,24 @@ describe("/my-articles controls", () => {
     expect([sent.get("id"), sent.get("title"), sent.get("body"), sent.get("removeCover")]).toEqual(["a1", "My first article, revised", "Body words", null]);
     // Saved, the editor leaves her history: Back never opens an empty form.
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/my-articles", search: {}, replace: true }));
+  });
+
+  it("takes a newer save from another tab for what she hasn't touched, and keeps her own words where both changed", async () => {
+    search.mockReturnValue({ edit: "a1" } as never);
+    const a1 = article({ revision: "r1" });
+    const { queryClient } = renderWithQueries(<Page />, seed([a1]));
+    const form = within(screen.getByRole("form", { name: "Edit article" }));
+    const [title, body] = [form.getByLabelText("Title") as HTMLInputElement, form.getByLabelText("Your article") as HTMLTextAreaElement];
+    const elsewhere = (over: object) => act(() => { queryClient.setQueryData(["articles", "mine"], { ...store.mine, articles: [{ ...a1, ...over }] }); });
+    fireEvent.change(title, { target: { value: "Mine" } });
+    elsewhere({ body: "Newer words", revision: "r2" });
+    await waitFor(() => expect(body.value).toBe("Newer words"));
+    expect(title.value).toBe("Mine");
+    elsewhere({ title: "Theirs", body: "Newer words", revision: "r3" });
+    fireEvent.click(form.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/articles")).toBe(true));
+    const sent = fake.calls.find(([path]) => path === "/api/articles")![1] as FormData;
+    expect([sent.get("title"), sent.get("body"), sent.get("was")]).toEqual(["Mine", "Newer words", "r2"]);
   });
 
   it("picks a cover photo and removes an existing cover, sending each choice", async () => {

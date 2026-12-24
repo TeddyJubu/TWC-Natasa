@@ -133,6 +133,14 @@ describe("long answers and answers sent again", () => {
   });
 });
 
+describe("answers sent again past the limit", () => {
+  it("are answered as the first were, never refused as one too many", async () => {
+    const one = async (key: string) => (await formRequest(ctx(), post(JSON.stringify({ answers: { ...good, email: `r${key}@x.test` } }), { "cf-connecting-ip": "192.0.2.89", "idempotency-key": key.repeat(32) }).request, "salon-rsvp")).status;
+    for (const key of "0123456789") expect(await one(key)).toBe(204);
+    expect([await one("9"), await one("a")]).toEqual([204, 429]);
+  });
+});
+
 describe("a form changed, or answered at too great a length", () => {
   it("refuses an answer to a question taken off since her page opened, and only then", async () => {
     const say = (body: object) => send("salon-rsvp", { answers: { ...good, gone_now: "A long story" }, ...body });

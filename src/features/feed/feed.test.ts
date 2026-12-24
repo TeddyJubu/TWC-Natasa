@@ -170,6 +170,12 @@ describe("reading", () => {
 });
 
 describe("loves and replies", () => {
+  it("takes a reply sent again because its answer was lost as the one already there", () => {
+    const p = post(BEA, "Coffee?");
+    const again = (body: string) => reply(as(CARA), { postId: p, body, attempt: "e".repeat(32) }).map((r) => r.body);
+    expect([again("Yes"), again("Yes"), again("No")]).toEqual([["Yes"], ["Yes"], ["Yes", "No"]]);
+  });
+
   it("loves once per member, names the others, and un-loves", () => {
     const p = post(BEA, "Bread");
     expect(love(as(CARA), { postId: p, on: true })).toEqual({ loves: 1, loved: true, lovedBy: [] });

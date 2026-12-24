@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { postApi, postOnce, UNREACHABLE } from "./api";
+import { postApi, postOnce, sendOnce, UNREACHABLE } from "./api";
 import { Refusal } from "./refusal";
 
 const fetchMock = vi.fn();
@@ -19,6 +19,19 @@ describe("postOnce", () => {
     expect(keys[0]).toMatch(/^[0-9a-f]{32}$/);
     expect(keys.slice(1, 3)).toEqual([keys[0], keys[0]]);
     expect(new Set(keys).size).toBe(3);
+  });
+});
+
+describe("sendOnce", () => {
+  it("keeps a lost send's mark for the next one to the same place, never another", async () => {
+    const seen: string[] = [];
+    const send = (fail?: Error) => async (attempt: string) => { seen.push(attempt); if (fail) throw fail; };
+    await sendOnce("reply:p1", send(new TypeError("Failed to fetch"))).catch(() => undefined);
+    await sendOnce("reply:p2", send());
+    await sendOnce("reply:p1", send(new Refusal("Gone.", 404, "NOT_FOUND"))).catch(() => undefined);
+    await sendOnce("reply:p1", send());
+    expect(seen[2]).toBe(seen[0]);
+    expect(new Set(seen).size).toBe(3);
   });
 });
 

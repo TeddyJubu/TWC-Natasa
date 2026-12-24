@@ -48,7 +48,7 @@ export async function fakeFns(importOriginal: () => Promise<unknown>) {
  * `vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi)`: records [path, body], or
  * [path, body, headers] when a call adds headers, in the same queue.
  */
-export const fakeApi: { postApi: (path: string, body: unknown, headers?: Record<string, string>) => Promise<unknown>; postOnce: (path: string, body: unknown) => Promise<unknown>; newAttempt: () => string } = {
+export const fakeApi: { postApi: (path: string, body: unknown, headers?: Record<string, string>) => Promise<unknown>; postOnce: (path: string, body: unknown) => Promise<unknown>; sendOnce: <T>(slot: string, send: (attempt: string) => Promise<T>) => Promise<T>; newAttempt: () => string } = {
   postApi: async (path: string, body: unknown, headers?: Record<string, string>) => {
     fake.calls.push(headers ? [path, body, headers] : [path, body]);
     const next = fake.results.shift();
@@ -59,5 +59,7 @@ export const fakeApi: { postApi: (path: string, body: unknown, headers?: Record<
   },
   /** Recorded as `postApi`; its Idempotency-Key is src/app/api.test.ts's. */
   postOnce: (path: string, body: unknown) => fakeApi.postApi(path, body),
+  /** Its mark, and when it is kept, are src/app/api.test.ts's. */
+  sendOnce: (_slot, send) => send("0".repeat(32)),
   newAttempt: () => "0".repeat(32),
 };

@@ -73,6 +73,19 @@ describe("a message sent again because its answer was lost", () => {
   });
 });
 
+describe("a message sent again past the limit", () => {
+  it("is answered as the first was, while other words with its key are counted", async () => {
+    const ip = "192.0.2.78";
+    const key = "9".repeat(32);
+    const again = (body: object) => inboxRequest(ctx(), post(JSON.stringify(body), { "cf-connecting-ip": ip, "Idempotency-Key": key }).request, "contact");
+    for (let i = 0; i < 4; i++) await send(ip);
+    const before = stored().length;
+    expect([(await again(good)).status, (await again(good)).status, (await send(ip)).status]).toEqual([204, 204, 429]);
+    expect((await again({ ...good, message: "Something else." })).status).toBe(429);
+    expect(stored()).toHaveLength(before + 1);
+  });
+});
+
 describe("checkContact", () => {
   it("trims a good message", () => {
     expect(checkContact({ ...good, name: "  Rosa Diaz ", message: " Coffee next week?\n" })).toEqual({ value: good });

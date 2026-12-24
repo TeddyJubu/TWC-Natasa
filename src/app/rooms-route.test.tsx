@@ -188,7 +188,7 @@ describe("the chat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await within(screen.getByRole("log")).findByText("Count me in")).toBeTruthy();
     await waitFor(() => expect(box.value).toBe(""));
-    expect(called("sendMessageFn")).toEqual([{ con: "wq", channel: "general", body: "Count me in" }]);
+    expect(called("sendMessageFn")).toEqual([{ con: "wq", channel: "general", body: "Count me in", attempt: expect.stringMatching(/^[0-9a-f]{32}$/) }]);
 
     server.on.sendMessageFn = () => { throw new Refusal("That’s a lot of messages at once. Please wait a few minutes.", 429, "TOO_MANY"); };
     fireEvent.change(box, { target: { value: "Again" } });
