@@ -290,6 +290,15 @@ describe("public scrapbook palette (--color-sb-* in styles.css)", () => {
     expect(deltaE(sb["ev-sea"], sb["ev-mint"])).toBeLessThan(canvas[2]);
   });
 
+  it("a notification's tile carries its mark on each of its colours, and its small words read on the card", () => {
+    const css = readFileSync(`${process.cwd()}/src/ui/feed.css`, "utf8");
+    const tones = [...css.matchAll(/data-tone="([a-z]+)"\] \{ --feed-tone: var\(--color-sb-([a-z-]+)\)/g)].map((m) => [m[1]!, m[2]!] as const);
+    expect(tones.map(([tone]) => tone)).toEqual(["blush", "lilac", "sky", "butter", "lime", "ink", "wine"]);
+    for (const [tone, token] of tones) expect(contrast(tone === "ink" || tone === "wine" ? sb.paper : sb.ink, sb[token]), tone).toBeGreaterThanOrEqual(AA);
+    expect(contrast(sb.muted, sb.cream)).toBeGreaterThanOrEqual(AA); // read
+    expect(contrast(sb.muted, sb.paper)).toBeGreaterThanOrEqual(AA);
+  });
+
   it("the home page's colour fields carry ink, and their labels are ink rather than muted", () => {
     const home = readFileSync(`${process.cwd()}/src/routes/index.tsx`, "utf8") + ["Experiences", "Duo", "EventOffers"].map((f) => readFileSync(`${process.cwd()}/src/app/canvas/${f}.tsx`, "utf8")).join("\n");
     const sections = readFileSync(`${process.cwd()}/src/app/twc-sections.css`, "utf8");

@@ -162,17 +162,17 @@
 .air-bell { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--bl-air-navy); transition: background-color var(--twc-press-dur); }
 .air-bell:hover, .air-bell[aria-expanded="true"] { background: var(--bl-air-tint); }
 .air-bell-count { position: absolute; top: 4px; left: 22px; } /* the library's Count (src/ui/chip.tsx), pinned to the bell's corner */
-.air-bell-panel { width: min(360px, calc(100vw - 24px)); }
+.air-bell-swing { display: grid; transform-origin: 50% 12%; animation: air-bell-swing 720ms ease-out; } /* one that came while she is on the page */
+@keyframes air-bell-swing { 0%, 100% { rotate: 0deg; } 20% { rotate: 16deg; } 40% { rotate: -12deg; } 60% { rotate: 7deg; } 80% { rotate: -3deg; } }
+.air-bell-panel { width: min(400px, calc(100vw - 24px)); }
 .air-bell-panel:popover-open { display: flex; flex-direction: column; }
-.air-bell-head { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--bl-air-rule); }
-.air-bell-panel ul { min-height: 0; max-height: min(420px, 60vh); overflow-y: auto; overscroll-behavior: contain; }
-.air-bell-panel li + li { border-top: 1px solid var(--bl-air-rule); }
-.air-bell-panel li a { display: grid; gap: 2px; padding: 10px 16px; font-size: 14px; transition: background-color var(--twc-press-dur); }
-.air-bell-panel li a:hover { background: var(--bl-air-tint); }
-.air-bell-panel li a[data-unread] { font-weight: 600; box-shadow: inset 3px 0 0 var(--bl-air-navy); }
-.air-bell-panel time { font-size: 12px; font-weight: 400; }
-.air-bell-note { padding: 14px 16px; font-size: 14px; }
-.air-bell-foot { display: flex; flex-shrink: 0; align-items: center; min-height: 44px; padding: 0 16px; border-top: 1px solid var(--bl-air-rule); color: var(--color-app-accent); font-size: 14px; text-decoration: underline; text-underline-offset: 4px; } /* cobalt, as every link on paper (NAV-08) */
+.air-bell-head { display: flex; flex-shrink: 0; align-items: center; gap: 8px; min-height: 56px; padding: 0 16px; border-bottom: var(--ui-border) solid var(--color-sb-ink); }
+.air-bell-head h2 { font: 400 25px/1.1 var(--font-serif); }
+.air-bell-head button { margin-left: auto; }
+.air-bell-panel ul { min-height: 0; max-height: min(480px, 62vh); overflow-y: auto; overscroll-behavior: contain; } /* its cards: src/ui/feed.css */
+.air-bell-note { padding: 28px 16px; background: var(--color-sb-ground); font-size: 14px; text-align: center; }
+.air-bell-note strong { display: block; margin-bottom: 4px; font: 400 21px/1.2 var(--font-serif); }
+.air-bell-foot { display: flex; flex-shrink: 0; align-items: center; min-height: 44px; padding: 0 16px; border-top: var(--ui-border) solid var(--color-sb-ink); color: var(--color-app-accent); font-size: 14px; text-decoration: underline; text-underline-offset: 4px; } /* cobalt, as every link on paper (NAV-08) */
 
 /* Buttons are the component library's: src/ui/button.css. */
 
@@ -554,8 +554,8 @@ a.air-entry-name:hover { text-decoration: underline; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .air-act, .air-bell, .air-bell-panel a, .air-me-btn, .air-me-chev, .air-phead-av img { transition: none; }
-  .air-act.is-popping svg, .air-like-dots i { animation: none; }
+  .air-act, .air-bell, .air-me-btn, .air-me-chev, .air-phead-av img { transition: none; }
+  .air-act.is-popping svg, .air-like-dots i, .air-bell-swing { animation: none; }
   .air-like-dots { display: none; }
   .twc-spark { display: none; }
 }

@@ -3,7 +3,7 @@ import * as React from "react";
 import { OTPInput, OTPInputGroup, OTPInputSlot } from "@ui-sdk/react/otp-input";
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from "@ui-sdk/react/password-input";
 import { cn } from "@/index";
-import { Spinner } from "./button";
+import { IconButton, Spinner } from "./button";
 import { Icon } from "./icon";
 
 type FieldLook = {
@@ -11,7 +11,7 @@ type FieldLook = {
   compact?: boolean;
   /** A lighter box for many fields in one card: a muted hairline edge and small corners, the ink edge while she types. */
   soft?: boolean;
-  /** No edge or ground of its own: the card it sits in is the field, and shows its ring and its wine edge (`ui-bare`). */
+  /** No edge, ground or ring of its own: what it sits in draws them, a card that is the field (`ui-bare`) or a box with its buttons (`ui-frame`). */
   bare?: boolean;
   /** Shown and copied but not changed here: a slug in use, an address from the account. */
   locked?: boolean;
@@ -28,6 +28,28 @@ export function Input({ compact, soft, locked, className, ...rest }: FieldLook &
 
 export function Textarea({ soft, bare, locked, className, ...rest }: Omit<FieldLook, "compact"> & React.ComponentProps<"textarea">) {
   return <textarea {...rest} {...look({ soft, bare, locked }, className)} />;
+}
+
+/**
+ * A small whole number with a button either side of it; it can be typed too. `value` is the words in the box, so an empty
+ * or a wrong one stays hers to put right, and the next press counts from `min`.
+ */
+export function Stepper({ value, onValue, min = 0, max = Infinity, disabled, className, ...rest }: {
+  value: string; onValue: (value: string) => void; min?: number; max?: number;
+} & Omit<React.ComponentProps<"input">, "value" | "onChange" | "type" | "min" | "max">) {
+  const typed = value.trim() ? Number(value) : NaN;
+  const at = Number.isFinite(typed) ? Math.trunc(typed) : min;
+  const step = (by: 1 | -1, end: boolean) => ({
+    disabled, "aria-disabled": end || undefined,
+    onClick: end ? undefined : () => onValue(String(Math.min(max, Math.max(min, at + by)))),
+  });
+  return (
+    <div className={cn("ui-stepper", className)}>
+      <IconButton label="One fewer" {...step(-1, at <= min)}><Icon name="minus" className="size-4" /></IconButton>
+      <input {...rest} type="number" inputMode="numeric" min={min} max={Number.isFinite(max) ? max : undefined} disabled={disabled} value={value} onChange={(e) => onValue(e.currentTarget.value)} />
+      <IconButton label="One more" {...step(1, at >= max)}><Icon name="plus" className="size-4" /></IconButton>
+    </div>
+  );
 }
 
 const unbroken = (text: string) => text.replace(/\s*\n\s*/g, " ");
@@ -101,10 +123,10 @@ export function LineField({ onValue, soft, bare, className, ...field }: Pick<Fie
  * A search box. Its clear button (and Escape) empties it and keeps her in it; with nothing to clear, Escape goes on to
  * whatever it sits in. Give it an `aria-label`, or a Field around it.
  */
-export function SearchField({ value, onValue, busy, compact, className, onKeyDown, ref, ...rest }: {
+export function SearchField({ value, onValue, busy, compact, soft, className, onKeyDown, ref, ...rest }: {
   value: string; onValue: (value: string) => void;
   /** Its results are on the way: the glass becomes a spinner. */
-  busy?: boolean; compact?: boolean;
+  busy?: boolean; compact?: boolean; soft?: boolean;
 } & Omit<React.ComponentProps<"input">, "value" | "onChange" | "type">) {
   const input = React.useRef<HTMLInputElement | null>(null);
   const clear = () => { onValue(""); input.current?.focus(); };
@@ -114,7 +136,7 @@ export function SearchField({ value, onValue, busy, compact, className, onKeyDow
       <input
         type="search" enterKeyHint="search" autoComplete="off" {...rest} value={value} aria-busy={busy || undefined}
         ref={(el) => { input.current = el; if (typeof ref === "function") ref(el); else if (ref) ref.current = el; }}
-        {...look({ compact })}
+        {...look({ compact, soft })}
         onChange={(e) => onValue(e.currentTarget.value)}
         onKeyDown={(e) => {
           onKeyDown?.(e);

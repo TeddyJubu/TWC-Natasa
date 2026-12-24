@@ -22,6 +22,7 @@
 .ui-count { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; min-width: 24px; height: 20px; padding: 0 6px; overflow: hidden; border-radius: var(--ui-radius-control); background: var(--color-sb-ink); color: var(--color-sb-paper); font: 600 12px/20px var(--font-sans); font-variant-numeric: tabular-nums; animation: ui-mark-in var(--ui-dur) var(--ui-spring); }
 .ui-count--sm { min-width: 18px; height: 18px; padding: 0 4px; font-size: 11px; line-height: 18px; }
 .ui-count--pending { background: var(--color-app-pending); color: var(--color-sb-ink); box-shadow: inset 0 0 0 1px var(--color-sb-ink); }
+.ui-count--quiet { background: none; color: var(--color-sb-muted); font-weight: 500; }
 
 /* Stat: a big number on one line with what it counts */
 .ui-stat { display: flex; align-items: baseline; gap: 8px; margin: 0; }

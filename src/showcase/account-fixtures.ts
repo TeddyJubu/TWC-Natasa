@@ -9,7 +9,7 @@ import type { CardKey } from "@/features/account/helpers";
 import type { BillingView } from "@/features/billing/billing-view";
 import type { BringGuestView } from "@/features/guest-invites/guest-invites";
 import type { Profile } from "@/features/members/queries";
-import type { NotificationsView, PushView } from "@/features/notifications/types";
+import type { BellView, NotificationsView, PushView } from "@/features/notifications/types";
 import type { OwnLexicon } from "@/features/lexicon/prompts";
 import type { EventPassport } from "@/features/events/passport";
 import type { OwnPortfolio } from "@/features/portfolio/portfolio";
@@ -107,6 +107,19 @@ const groups: NotificationsView["groups"] = [
   { group: "community", label: "The community", about: "The week’s question and what neighbors post.", required: null, email: "weekly", modes: ["daily", "weekly", "off"], chosen: false, inApp: null },
 ];
 export const notificationsView: NotificationsView = { member: true, groups, admin: null, newsletter: "on" };
+const newsAt = Date.parse("2026-12-24T15:00:00Z");
+/** Her bell: three unread, then read ones. */
+export const bellView: BellView = {
+  unread: 3,
+  items: [
+    { id: 6, group: "messages", label: "Someone wrote to you", text: "You have a new message through your profile.", link: "/account#leads", at: newsAt, read: false },
+    { id: 5, group: "events", label: "Events", text: "An event you said you’d come to has new details.", link: "/account#events", at: newsAt - 7_200_000, read: false },
+    { id: 4, group: "payments", label: "Payments and tickets", text: "Your ticket is confirmed.", link: "/account#events", at: newsAt - 90_000_000, read: false },
+    { id: 3, group: "community", label: "Community", text: "This week’s Lexicon question is up.", link: "/account#weekly", at: newsAt - 260_000_000, read: true },
+    { id: 2, group: "messages", label: "Someone wrote to you", text: "A member would like to meet you for a coffee. The email has her note.", link: "/account", at: newsAt - 800_000_000, read: true },
+    { id: 1, group: "decisions", label: "Your application", text: "You’re in. Welcome to the Collective.", link: "/account", at: newsAt - 1_600_000_000, read: true },
+  ],
+};
 const pushOff: PushView = { publicKey: null } as PushView;
 
 /**
