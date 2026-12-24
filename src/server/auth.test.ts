@@ -79,6 +79,17 @@ describe("email + password", () => {
     expect((await signIn("rosa@x.test", "wrong password")).status).toBe(401);
   });
 
+  it("a signed-out resend answers alike for a confirmed, an unconfirmed and an unknown address (/verified tells no stranger who has an account)", async () => {
+    await signUp("known@x.test");
+    await confirm(linkIn(sent[0].text));
+    await signUp("waiting@x.test");
+    const resend = async (email: string) => {
+      const r = await auth.api.sendVerificationEmail({ body: { email, callbackURL: "/verified" }, asResponse: true });
+      return [r.status, await r.json()];
+    };
+    for (const email of ["known@x.test", "waiting@x.test", "nobody@x.test"]) expect(await resend(email)).toEqual([200, { status: true }]);
+  });
+
   it("refuses a sign-in whose fields are not text before it looks for an account", async () => {
     await signUp("rosa@x.test");
     const refused = await signIn(["rosa@x.test"] as never, { length: 40 } as never);
