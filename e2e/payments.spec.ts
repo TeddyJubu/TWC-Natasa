@@ -37,8 +37,9 @@ const signIn = async (browser: Browser, who: Member) => {
   pages.push(page);
   return page;
 };
-const confirm = async (page: Page, action: string) => {
+const confirm = async (page: Page, action: string, says?: string) => {
   const dialog = page.getByRole("alertdialog");
+  if (says) await expect(dialog).toContainText(says);
   await dialog.getByRole("button", { name: action, exact: true }).click();
   await expect(dialog).toBeHidden();
 };
@@ -189,7 +190,7 @@ test("3. upgrade to Business: a card that pays; a card that fails, then pays on 
   const upgrade = async (page: Page) => {
     await go(page, "/account/billing");
     await page.getByRole("button", { name: /^Move to Business, / }).click();
-    await confirm(page, "Move to Business");
+    await confirm(page, "Move to Business", "The difference for the rest of this period is charged now, and isn’t refunded.");
   };
   await upgrade(member.page);
   await billing(member.page, "Tier", "Business");
@@ -240,7 +241,7 @@ test("6. the admin's payment actions: a refund, a Code of Conduct cancel, a Busi
   };
   const refund = await details(yearly.who);
   await refund.getByRole("button", { name: /^Refund \$85 · until / }).click();
-  await confirm(admin, "Refund");
+  await confirm(admin, "Refund", "Her yearly payment is refunded in full");
   await expect.poll(() => stripe().objects.get(yearly.sub)!.status, { timeout: 45_000 }).toBe("canceled");
   expect([...stripe().objects.values()].filter((o) => o.object === "refund").map((o) => o.amount)).toContain(8500);
   await billing(yearly.page, "Tier", "Guest");

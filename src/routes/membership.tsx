@@ -63,7 +63,7 @@ function useFoldInAddress() {
 function FoundingMembers() {
   return (
     <section className="twc-sec twc-sec--tight twc-founding">
-      <p className="twc-lede">One price in every constellation, billed yearly. Your first payment is taken when you’re approved. Full refund within {REFUND_DAYS} days if you haven’t attended an included event.</p>
+      <p className="twc-lede">One price in every constellation, billed yearly. Your first payment is taken when you’re approved. Full refund within {REFUND_DAYS} days if you haven’t attended an included event; what you pay to upgrade to Business isn’t refunded.</p>
       <h2 id="founding-title" className="twc-h3">Founding <i>members</i></h2>
       <p className="twc-lede">The North Brooklyn Founding 50 and the first 12 Western Queens members are our Founding Members: a thank-you to the women who helped get the Collective started. They receive:</p>
       <ul>

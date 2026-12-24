@@ -124,7 +124,7 @@ describe("/constellations", () => {
     expect(within(nb).getByRole("link", { name: /^View profile of Cleo Sample/ }).getAttribute("href")).toBe("/members/cleo-sample-12");
     expect(within(wq).queryByRole("link", { name: /View profile/ })).toBeNull();
     const last = (b: HTMLElement) => [...b.querySelectorAll(".twc-pf-card")].at(-1)!.textContent;
-    expect(last(nb)).toBe("Moremembers++More North Brooklyn members are joining. Profiles are added as they finish their headshots.Coming soon");
+    expect(last(nb)).toBe("Moremembers++More North Brooklyn members are joining. They are added as they finish their profiles.Coming soon");
     expect(wq.querySelector(".twc-pf-card")).not.toBeNull(); // her member's card
     expect(sb.textContent).not.toMatch(/Moremembers/); // no members yet, and live: no seats either
     expect(sb.querySelector(".twc-pf-card")).toBeNull();
@@ -230,7 +230,7 @@ describe("/membership", () => {
 
   it("is in the Claude export's order: the arches, the price line and founding members, Donate, the fuller facts folded, the letter, the Star dictionary", () => {
     show(Membership);
-    expect(main().textContent).toMatch(/One price in every constellation, billed yearly\. Your first payment is taken when you’re approved\. Full refund within 14 days if you haven’t attended an included event\./);
+    expect(main().textContent).toMatch(/One price in every constellation, billed yearly\. Your first payment is taken when you’re approved\. Full refund within 14 days if you haven’t attended an included event; what you pay to upgrade to Business isn’t refunded\./);
     expect(within(main()).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Guest", "Member", "Business", "Founding members", "Donate and support the Collective",
       "What each tier includes", "Events: included or ticketed", "Payment rules", "How joining works", "The Collective letter", "Our star dictionary"]);
     // Folded, but in the page: find in page and a search engine read them.
@@ -320,7 +320,8 @@ describe("/membership", () => {
     const payment = screen.getByRole("region", { name: "Payment rules" });
     expect(payment.textContent).toMatch(/Yearly plans only\./);
     expect(payment.textContent).not.toMatch(/Monthly|minimum/);
-    expect(within(payment).getAllByRole("listitem")).toHaveLength(6);
+    expect(within(payment).getAllByRole("listitem")).toHaveLength(7);
+    expect(payment.textContent).toMatch(/Upgrading to Business: the difference she pays isn’t refunded\./);
     expect(payment.textContent).toMatch(/Cancelling: in her account settings, or by email to info@thewomenscollective\.club\./);
     expect(main().textContent).not.toMatch(/info@nbwc\.site/);
   });

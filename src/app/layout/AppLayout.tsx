@@ -224,8 +224,8 @@ export function AppFooter({ bare = false }: { bare?: boolean }) {
       </div>
       <div className="twc-footer__foot">
         <p className="twc-footer__label">Small print</p>
-        {/* Owner's request, 2026-11-27 */}
-        <p>Member headshots are the property of The Women’s Collective and may not be copied or used on any other platform without our written permission.</p>
+        {/* Owner's request, 2026-11-27; only the club's own headshots since a member may use her own photo (owner, 2026-12-24) */}
+        <p>Member headshots taken by The Women’s Collective are its property and may not be copied or used on any other platform without our written permission.</p>
         {/* Named for a member, not the admin tool (owner's decision, 2026-12-16, UX audit GLB-03); the page keeps its own title. */}
         <p><a href="/google-data">How we use Google data</a></p>
       </div>
