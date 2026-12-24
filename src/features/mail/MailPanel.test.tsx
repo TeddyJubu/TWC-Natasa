@@ -815,7 +815,9 @@ describe("Reply by email on the Inbox", () => {
     const row = () => within(screen.getByRole("article", { name: "Rosa Diaz" }));
     const box = () => row().getByLabelText("Your reply to rosa@x.test") as HTMLTextAreaElement;
     let fail!: (why: Error) => void;
-    fake.results = [new Promise((_, no) => { fail = no; })];
+    const refused = new Promise((_, no) => { fail = no; });
+    refused.catch(() => undefined); // it may fail before the slow server hands it over
+    fake.results = [refused];
     fireEvent.change(box(), { target: { value: "Hi Rosa,\n\nNever sent" } });
     fireEvent.click(row().getByRole("button", { name: "Send reply" }));
     fireEvent.click(screen.getByRole("button", { name: /^Archived/ }));
