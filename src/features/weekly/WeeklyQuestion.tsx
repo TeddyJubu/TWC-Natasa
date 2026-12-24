@@ -2,6 +2,7 @@
 // of "All posts" with her answer and the answers she may see; on /account, its own card. She answers in one tap (the
 // admin's choices) or a short line, and may change or take back her answer until the week ends.
 import * as React from "react";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
@@ -82,29 +83,33 @@ function Answer({ q, headingId, heading: H, adminOnly = false }: { q: WeeklyQues
   const [focusField, setFocusField] = React.useState(false);
   React.useEffect(() => { if (focusField && editing) { field.current?.focus(); setFocusField(false); } }, [focusField, editing]);
   React.useEffect(() => { setDraft(q.mine ?? ""); setEditing(q.mine === null); }, [q.week, q.mine]);
-  const send = (value: string | null) => { answer.reset(); answer.mutate({ week: q.week, answer: value, revision: q.revision }); };
+  // The form gives way to her answer, and back: focus goes to what took its place (MEM-1).
+  const land = useFocusLanding();
+  const box = React.useRef<HTMLDivElement>(null);
+  const stay = () => land(() => box.current?.querySelector<HTMLElement>("textarea, button") ?? box.current);
+  const send = (value: string | null) => { if (answer.isPending) return; stay(); answer.reset(); answer.mutate({ week: q.week, answer: value, revision: q.revision }); };
   const tab = tabLabel(q.tab);
 
   return (
-    <div className="air-weekly flex flex-col gap-3">
+    <div ref={box} tabIndex={-1} className="air-weekly flex flex-col gap-3 outline-none">
       <H id={headingId} className="font-serif text-[26px]/[1.15]">{q.question}</H>
       {!q.canAnswer && q.mine === null ? (
         <p className="text-[13px]/[1.5] text-app-muted"><LockedWording text={lockedWording("member", "weeklyAnswer")} /></p>
       ) : q.choices.length > 0 ? (
         <FilterPills labelledBy={headingId} size="sm" value={q.mine ?? undefined} onChange={(c) => send(q.mine === c ? null : c ?? null)}
-          options={q.choices.map((c) => ({ value: c, label: c, disabled: answer.isPending || (!q.canAnswer && q.mine !== c) }))} />
+          options={q.choices.map((c) => ({ value: c, label: c, disabled: !q.canAnswer && q.mine !== c }))} />
       ) : editing ? (
         <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (draft.trim() && !answer.isPending) send(draft); }}>
           <LineField ref={field} id={fieldId} aria-label="Your answer" className="min-w-0 flex-1" value={draft} maxLength={WEEKLY_LIMITS.answer}
             onValue={setDraft} placeholder="A short answer" autoComplete="off" />
           <Button type="submit" size="compact" disabled={!draft.trim()} busy={answer.isPending} busyLabel="Saving…">Answer</Button>
-          {q.mine !== null && <Button variant="outline" size="compact" onClick={() => { setDraft(q.mine ?? ""); setEditing(false); }} disabled={answer.isPending}>Cancel</Button>}
+          {q.mine !== null && <Button variant="outline" size="compact" onClick={() => { stay(); setDraft(q.mine ?? ""); setEditing(false); }} disabled={answer.isPending}>Cancel</Button>}
         </form>
       ) : (
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span className="text-lg">“{q.mine}”</span>
           {q.canAnswer && <TextButton className="text-sm" onClick={() => { setEditing(true); setFocusField(true); }}>Change</TextButton>}
-          <TextButton className="text-sm" onClick={() => send(null)} disabled={answer.isPending}>{answer.isPending ? "Taking it back…" : "Take it back"}</TextButton>
+          <TextButton className="text-sm" onClick={() => send(null)} aria-disabled={answer.isPending || undefined}>{answer.isPending ? "Taking it back…" : "Take it back"}</TextButton>
         </p>
       )}
       {(q.canAnswer || q.mine !== null) && <p role="status" className="text-[13px]/[1.5] text-app-muted">

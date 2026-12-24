@@ -223,8 +223,11 @@ describe("the chat", () => {
     server.on.roomFn = () => room({ messages: [message(51, "newest page")], earlier: true });
     server.on.earlierMessagesFn = () => ({ messages: [message(50, "the one before")], earlier: false });
     renderWithQueries(<Page />, seed());
-    fireEvent.click(await screen.findByRole("button", { name: "Earlier messages" }));
+    const more = await screen.findByRole("button", { name: "Earlier messages" });
+    more.focus();
+    fireEvent.click(more);
     await screen.findByText("the one before");
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("log")));
     expect(within(screen.getByRole("log")).getAllByRole("listitem").map((li) => li.querySelector(".air-msg-b")!.textContent)).toEqual(["the one before", "newest page"]);
     expect(screen.queryByRole("button", { name: "Earlier messages" })).toBeNull();
     expect(called("earlierMessagesFn")).toEqual([{ con: "wq", channel: "general", before: 51 }]);

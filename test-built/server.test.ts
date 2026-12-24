@@ -655,6 +655,9 @@ describe("the built server behind the preview PIN", () => {
     expect(asset).toBeTruthy();
     expect((await request(server, asset!)).status).toBe(200);
     expect((await request(server, "/auth")).status).toBe(200);
+    // Every open page names it as its og:image, and a link preview fetches it with no cookie.
+    const share = await request(server, "/og-image.jpg?v=3");
+    expect([share.status, share.headers.get("content-type")]).toEqual([200, "image/jpeg"]);
     // Admin Mail's Google data page: the consent screen's privacy-policy URL, read by Google without the PIN (SYE-102).
     const google = await request(server, "/google-data");
     expect(google.status).toBe(200);

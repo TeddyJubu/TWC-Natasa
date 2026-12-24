@@ -455,6 +455,19 @@ describe("/feed", () => {
       expect(within(item()).queryByRole("button", { name: /Remove/ })).toBeNull();
       expect(headingSkips(document.body)).toEqual([]);
     });
+    it("a new post keeps the reply being written on the one it pushes past the question", async () => {
+      const posts = ["p1", "p2", "p3"].map((id) => ({ ...POSTS[0]!, id, body: `Words of ${id}` }));
+      const { queryClient } = renderWithQueries(<Page />, withQuestion().map(([k, v]) => (k[0] === "feed" ? [k, { pages: [{ ...page, posts }], pageParams: [null] }] : [k, v])) as [unknown[], unknown][]);
+      const third = () => within(screen.getByText("Words of p3").closest("article")!);
+      fireEvent.click(third().getByRole("button", { name: /^Comment/ }));
+      const field = await third().findByRole("textbox");
+      fireEvent.change(field, { target: { value: "Half a reply" } });
+      act(() => { queryClient.setQueryData(["feed", "all"], { pages: [{ ...page, posts: [{ ...POSTS[0]!, id: "p0", body: "Words of p0" }, ...posts] }], pageParams: [null] }); });
+      await screen.findByText("Words of p0");
+      expect(screen.getAllByRole("article").indexOf(item())).toBe(3);
+      expect(third().getByRole("textbox")).toBe(field);
+      expect((field as HTMLInputElement).value).toBe("Half a reply");
+    });
     it("answers in one tap, and tapping her answer again takes it back", async () => {
       renderWithQueries(<Page />, withQuestion());
       fake.results = [{ ...question, mine: "Coffee" }, { ...question, mine: null }];
@@ -482,8 +495,11 @@ describe("/feed", () => {
       renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
       fake.results = [{ ...question, choices: [], mine: "Matcha, always" }];
       fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha, always" } });
-      fireEvent.click(within(item()).getByRole("button", { name: "Answer" }));
+      const press = within(item()).getByRole("button", { name: "Answer" });
+      press.focus();
+      fireEvent.click(press);
       expect(await within(item()).findByText("“Matcha, always”")).toBeTruthy();
+      await waitFor(() => expect(document.activeElement).toBe(within(item()).getByRole("button", { name: "Change" })));
       expect(fake.calls).toContainEqual(["answerWeeklyFn", { week: "2026-12-07", answer: "Matcha, always", revision: "r1" }]);
     });
     it("says so, with Try again, when the question can't be read", async () => {

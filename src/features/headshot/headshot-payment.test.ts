@@ -249,6 +249,22 @@ describe("the headshot payment", () => {
     expect(lastPayment().status).toBe("refunded");
   });
 
+  it("a failed refund of a session she has since replaced sends the admin to Stripe, not to the button that would refund the new one", async () => {
+    const a = admin();
+    const first = await paid();
+    refundHeadshot(a, { id: bookingId(), payment: first, reason: "Studio closed", confirm: true }, env, clock);
+    // She asks and pays again before the refund's answer comes.
+    await paid(ROSA, { ...ASK, preferred_date: "2027-01-10" });
+    fake.failNext(400, "invalid_request_error");
+    await work();
+    const failed = payments().find((p) => p.id === first)!;
+    expect(failed.status).toBe("refund_failed");
+    const alert = mail().find((m) => m.subject === "A headshot refund didn't go through")!;
+    expect(alert.body).toContain("refund this one in Stripe's dashboard");
+    expect(alert.body).toMatch(/\(payment pi_\w+\)/);
+    expect(alert.body).not.toContain("Press Refund session");
+  });
+
   it("refunds only the session the admin was looking at, never one she has since paid for in its place", async () => {
     const a = admin();
     const first = await paid();

@@ -148,6 +148,22 @@ describe("/my-articles controls", () => {
     await expect(blocker.opts!.shouldBlockFn(closing)).resolves.toBe(false);
   });
 
+  it("a save on its way still asks before leaving, holds the words still, and keeps them when it fails", async () => {
+    search.mockReturnValue({ edit: "a1" } as never);
+    renderWithQueries(<Page />, seed([article()]));
+    const title = screen.getByLabelText("Title") as HTMLInputElement;
+    const words = screen.getByLabelText("Your article") as HTMLTextAreaElement;
+    fireEvent.change(title, { target: { value: "Changed title" } });
+    let answer!: (value: unknown) => void;
+    fake.results = [new Promise((done) => { answer = done; })];
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(title.readOnly && words.readOnly).toBe(true));
+    expect(blocker.opts!.disabled).toBe(false);
+    answer(new Error("We couldn’t save that."));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect([title.value, title.readOnly, blocker.opts!.disabled]).toEqual(["Changed title", false, false]);
+  });
+
   it("Unpublish sends the unpublish call and shows the article as taken down", async () => {
     const a1 = article();
     renderWithQueries(<Page />, seed([a1]));

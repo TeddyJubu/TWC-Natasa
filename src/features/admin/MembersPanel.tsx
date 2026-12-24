@@ -627,6 +627,9 @@ export function ReviewLink({ narrow, memberId, name, link, purpose = "review" }:
   const mint = useMintReviewLink(purpose);
   const revoke = useRevokeReviewLink(purpose);
   const words = LINK_WORDS[purpose];
+  // Revoke goes with the link: focus moves to the button that makes another (MEM-1).
+  const land = useFocusLanding();
+  const buttons = React.useRef<HTMLDivElement>(null);
   const inputId = `${purpose}-link-${memberId}`;
   // Shown once: kept by member and purpose, so a row drawn again (a resize across 78rem) still shows it.
   const [kept, setShown] = useKept<typeof mint.data | null>(inputId, null);
@@ -639,14 +642,14 @@ export function ReviewLink({ narrow, memberId, name, link, purpose = "review" }:
   return (
     <div className={alone ? "contents" : cn("flex flex-col gap-2", narrow ? "basis-full" : "border-t border-app-rule pt-2")}>
       {link && <p className={cn(meta, alone && "order-last basis-full")}>{LINK_STATE[link.state](link, words.kind)}</p>}
-      <div className="flex flex-wrap gap-2.5">
+      <div ref={buttons} className="flex flex-wrap gap-2.5">
         <Button variant="outline" size="compact" aria-label={`${makeWords} for ${name}`} busy={mint.isPending} disabled={revoke.isPending}
           onClick={() => { setShown(null); revoke.reset(); void mint.mutateAsync(memberId).then(setShown, () => undefined); }}>
           {makeWords}
         </Button>
         {link?.state === "active" && (
           <Button variant="outline" size="compact" aria-label={`Revoke the ${words.revoke} for ${name}`} busy={revoke.isPending} disabled={mint.isPending}
-            onClick={() => { mint.reset(); setShown(null); revoke.mutate(memberId); }}>
+            onClick={() => { mint.reset(); setShown(null); land(() => buttons.current?.querySelector("button")); revoke.mutate(memberId); }}>
             Revoke
           </Button>
         )}

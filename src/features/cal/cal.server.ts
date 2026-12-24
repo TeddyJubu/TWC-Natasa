@@ -1889,8 +1889,8 @@ export function rsvpRequest(request: Request, uid: string, db: DB): Promise<Resp
     const who = checked(checkRsvp(input)); // before the event is looked up: a bad form gets one answer, whatever the address
     openToVisitors(db, uid, true);
     const result = await sendRsvp(uid, input, ip, businessOf(input));
-    // A seat after all: her waiting place is no longer needed.
-    if (result.status === "GOING" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
+    // A seat after all, or she can't come: her waiting place is no longer needed.
+    if (result.status !== "MAYBE" && isObject(input) && typeof input.email === "string") leaveWaitlist(db, uidOf(uid), input.email);
     if (result.status !== "GOING") stopGoing(db, uidOf(uid), who.email);
     // Can't go: an event mail still waiting for her, with the call's link in it, is never sent.
     if (result.status === "NOT_GOING" && isObject(input) && typeof input.email === "string") withdrawn(db, uidOf(uid), input.email);
@@ -1994,7 +1994,7 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
       throw error;
     }
     invalidate(acc);
-    if (status === "GOING") leaveWaitlist(db, uid, link.email);
+    if (status !== "MAYBE") leaveWaitlist(db, uid, link.email);
     else stopGoing(db, uid, link.email);
     if (status === "NOT_GOING") withdrawn(db, uid, link.email);
     await alertOpenSpot(db, acc, uid);

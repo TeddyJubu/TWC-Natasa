@@ -180,10 +180,14 @@ describe("/admin/zoom", () => {
     expect(ana.getByText(/Another request stands for March 2027/)).toBeTruthy();
     fireEvent.change(ana.getByLabelText("Day (optional)"), { target: { value: "2027-03-18" } });
     fake.results = [undefined, [request({ status: "confirmed", date: "2027-03-18", time: "18:30" })]];
-    fireEvent.click(ana.getByRole("button", { name: "Confirm Ana Lima’s March 2027 Zoom" }));
+    const press = ana.getByRole("button", { name: "Confirm Ana Lima’s March 2027 Zoom" });
+    press.focus();
+    fireEvent.click(press);
     await waitFor(() => expect(fake.calls[0]).toEqual(["decideZoomHostFn", { id: "z1", was: "requested", status: "confirmed", date: "2027-03-18", time: "18:30" }]));
     expect(confirm.mock.calls[0]![0]).toMatch(/Confirm Ana Lima to host in March 2027\? The day is Thursday, March 18, 6:30 PM/);
     expect(await screen.findByRole("region", { name: "Confirmed" })).toBeTruthy();
+    // She is taken along to the request, now in the other list.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Ana Lima, March 2027" })));
   });
 
   it("declines, and does nothing when she thinks again", async () => {

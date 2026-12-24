@@ -43,6 +43,19 @@ function QuestionField({ q, kept }: { q: Question; /** What she had written befo
 /** A dropdown is drawn afresh when its choices change, so it never goes on showing one that has been taken away. */
 const fieldKey = (q: Question) => (q.type === "dropdown" ? JSON.stringify([q.key, choicesOf(q).map((c) => c.value)]) : q.key);
 
+const WORDS = new Set<Question["type"]>(["short", "paragraph"]);
+/** Her answers for the questions as they are now: one she picked, asked in words since, keeps the choice's words, never its stored value. */
+function carried(was: Question[], now: Question[], answers: Answers): Answers {
+  const kept = { ...answers };
+  for (const q of was) {
+    const next = now.find((n) => n.key === q.key);
+    if (!next || !choicesOf(q).length || choicesOf(next).length) continue;
+    const picked = [kept[q.key] ?? []].flat();
+    kept[q.key] = WORDS.has(next.type) ? choicesOf(q).filter((c) => picked.includes(c.value)).map((c) => c.label).join(", ") : "";
+  }
+  return kept;
+}
+
 const CHANGED = "This form has changed since you opened it. What you wrote is still here: check the questions below and send it again.";
 
 export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read = readPublicForm }: {
@@ -80,7 +93,7 @@ export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read 
       // drawn as they are now, each kept with what she typed (a field is its question's key).
       const now = error instanceof Refusal && error.status === 400 ? await read(form.slug).catch(() => null) : null;
       if (now && !now.closed && JSON.stringify(now.questions) !== JSON.stringify(form.questions)) {
-        setKept(answers);
+        setKept(carried(form.questions, now.questions, answers));
         setForm(now);
         setFailure(CHANGED);
         return setBusy(false);

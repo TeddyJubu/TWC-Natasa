@@ -2,6 +2,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { askConfirm } from "@/app/layout/confirm";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Card, MailTo } from "@/app/layout/app-ui";
 import { cn } from "@/index";
 import { Button, Field, Input, QueryGate, TextButton } from "@/ui";
@@ -37,6 +38,9 @@ export function BookingRow({ booking, name, email }: { booking: AdminBooking; na
   const setStatus = useSetBookingStatus();
   const refund = useRefundHeadshot();
   const [reason, setReason] = React.useState<string | null>(null);
+  // The button that answered goes with the answer: focus stays with the request, on her name (MEM-1).
+  const land = useFocusLanding();
+  const onDone = () => land(() => document.getElementById(`booking-${booking.id}`));
   const payment = paymentText(booking);
   const refundable = booking.payment_status === "seated" || booking.payment_status === "refund_failed";
   const reasonId = `refund-reason-${booking.id}`;
@@ -62,7 +66,7 @@ export function BookingRow({ booking, name, email }: { booking: AdminBooking; na
             const why = reason.trim();
             if (!why) return document.getElementById(reasonId)?.focus();
             void askConfirm(`Refund ${name}’s ${formatCents(booking.payment_cents ?? 0)} in full and decline her request? Her email gives your reason.`, "Refund session", true)
-              .then((yes) => { if (yes && booking.payment_id) refund.mutate({ id: booking.id, payment: booking.payment_id, reason: why }, { onSuccess: () => setReason(null) }); });
+              .then((yes) => { if (yes && booking.payment_id) refund.mutate({ id: booking.id, payment: booking.payment_id, reason: why }, { onSuccess: () => { setReason(null); onDone(); } }); });
           }}
         >
           <Field id={reasonId} label="Reason (her email gives it)" className="min-w-0 flex-[1_1_16rem]">
@@ -72,7 +76,7 @@ export function BookingRow({ booking, name, email }: { booking: AdminBooking; na
           <Button variant="outline" size="compact" disabled={refund.isPending} onClick={() => setReason(null)}>Cancel</Button>
         </form>
       ))}
-      <BookingDecisions booking={booking} name={name} pending={setStatus.isPending} onDecide={(status) => setStatus.mutate({ id: booking.id, status, was: booking.status, date: booking.preferred_date, time: booking.preferred_time })} />
+      <BookingDecisions booking={booking} name={name} pending={setStatus.isPending} onDecide={(status) => setStatus.mutate({ id: booking.id, status, was: booking.status, date: booking.preferred_date, time: booking.preferred_time }, { onSettled: onDone })} />
     </Item>
   );
 }

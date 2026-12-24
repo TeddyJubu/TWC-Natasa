@@ -31,6 +31,11 @@ describe("Activity's sentences", () => {
     expect(say("something.new")).toBe("recorded “something.new” on a member");
   });
 
+  it("counts what an automation still needs as things to do, not steps: a missing trigger is no step", () => {
+    expect(say("automation.saved", { problems: 1 }, null)).toMatch(/1 thing left to do/);
+    expect(say("automation.saved", { problems: 3 }, null)).toMatch(/3 things left to do/);
+  });
+
   it("says what changed on a member's tier, founding and ambassador marks", () => {
     expect(say("member.tier", { from_tier: "member", tier: "business", from_founding: false, founding: true, from_ambassador: false, ambassador: false }))
       .toBe("changed Rosa Diaz’s tier from Member to Business; marked Rosa Diaz a founding member");

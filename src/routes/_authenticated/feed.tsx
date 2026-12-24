@@ -90,6 +90,9 @@ function FeedPage() {
   const draw = (p: Post) => <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts} />;
   // The shared post stands above the list, so the list leaves it out, once it is there.
   const listed = shared.data && sharedId ? posts.filter((p) => p.id !== sharedId) : posts;
+  // One keyed list, the question in it: a post pushed past it stays the same post, with the reply she is writing.
+  const items = listed.map(draw);
+  if (scope === "all" && filter === "all") items.splice(BEFORE_WEEKLY, 0, <WeeklyFeedItem key="weekly" />);
   // A shared link lands on its post: scrolled into view and focused (its article takes the focus), once it has come.
   const opened = shared.data && sharedId ? shared.data.id : undefined;
   React.useEffect(() => {
@@ -133,9 +136,7 @@ function FeedPage() {
           </Empty>
         ))}
         <div className="air-feed-list">
-          {listed.slice(0, BEFORE_WEEKLY).map(draw)}
-          {scope === "all" && filter === "all" && <WeeklyFeedItem />}
-          {listed.slice(BEFORE_WEEKLY).map(draw)}
+          {items}
         </div>
       </QueryGate>
       {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}

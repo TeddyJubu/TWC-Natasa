@@ -1629,6 +1629,17 @@ describe("members on the event page, and waitlists (0021)", () => {
     expect(waiting()).toEqual([]);
   });
 
+  it("a visitor who can't come leaves the waitlist; Maybe keeps her place", async () => {
+    await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), "full");
+    let status = "MAYBE";
+    answer = (c) => (c.url.pathname.endsWith("/rsvp") ? ok({ uid: "r1", status, plusOnes: 0 }) : calWith([full])(c));
+    expect((await rsvpRequest(post({ name: "Vi", email: "vi@x.test", status }), "full", db)).status).toBe(200);
+    expect(waiting()).toHaveLength(1);
+    status = "NOT_GOING";
+    expect((await rsvpRequest(post({ name: "Vi", email: "VI@x.test", status }), "full", db)).status).toBe(200);
+    expect(waiting()).toEqual([]);
+  });
+
   it("only an admin reads the waitlist, first come first", async () => {
     await waitlistRequest(db, post({ name: "Rosa", email: "rosa@x.test" }), "full");
     await setMemberWaitlist(as(BEA), { eventId: "full", on: true });

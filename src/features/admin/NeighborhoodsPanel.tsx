@@ -1,5 +1,6 @@
 // /admin/neighborhoods: add one, and edit each one's name, colour, order, logo and whether it is active.
 import * as React from "react";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { useQuery } from "@tanstack/react-query";
 import { Card, Toggle } from "@/app/layout/app-ui";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
@@ -165,6 +166,8 @@ export function NeighborhoodRow({ hood, onUnsaved }: { hood: AdminNeighborhood; 
   const id = (field: string) => `hood-${hood.slug}-${field}`;
   const logoSrc = toneFor(hood.name, [hood])?.logoSrc;
   const form = React.useRef<HTMLFormElement>(null);
+  // Saved, the form is drawn again from the new values, and focus with it: it goes to Save (MEM-1).
+  const land = useFocusLanding();
   // Phones start with each one closed. Closed over edits nobody saved, the head says so.
   const [open, setOpen] = React.useState(false);
   // Her edits count only over the values they were typed over: when those change, the form starts again from the new ones.
@@ -193,7 +196,7 @@ export function NeighborhoodRow({ hood, onUnsaved }: { hood: AdminNeighborhood; 
         previousLogoPath: hood.logo_path, logo: pick.logo,
       },
       // Closed while it saved, a refusal opens it again: the reason is under its fields.
-      { onSuccess: () => { pick.reset(); setEditedOver(null); }, onError: () => setOpen(true) },
+      { onSuccess: () => { pick.reset(); setEditedOver(null); land(() => form.current?.querySelector<HTMLElement>("button[type=submit]")); }, onError: () => setOpen(true) },
     );
   }
 
@@ -241,7 +244,8 @@ export function NeighborhoodRow({ hood, onUnsaved }: { hood: AdminNeighborhood; 
         <LogoPicker id={id("logo")} label="Upload a new logo" of={hood.name} hint="PNG or WebP, up to 2 MB" pick={pick} />
         <MutationError mutation={update} />
         {update.data?.warning && <p role="alert" className="text-sm text-app-muted">{update.data.warning}</p>}
-        <div className="flex justify-end max-sm:justify-start">
+        <div className="flex flex-wrap items-center justify-end gap-3 max-sm:justify-start">
+          <p role="status" className={cn(meta, "empty:hidden")}>{update.isSuccess && !unsaved ? "Saved." : ""}</p>
           <Button type="submit" aria-label={`Save ${hood.name}`} busy={update.isPending} busyLabel="Saving…">Save changes</Button>
         </div>
       </div>

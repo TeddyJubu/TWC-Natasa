@@ -2,6 +2,7 @@
 // bottom, and the box to write one. Words are drawn as text. Keyed by its room where it is used, so a draft, a scroll and an
 // error never follow her into another one.
 import * as React from "react";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/index";
@@ -37,6 +38,7 @@ function Chat({ place, channel, room, onLeave }: { place: RoomRef; channel: Chan
   const earlier = useEarlierMessages(place);
   const log = React.useRef<HTMLDivElement>(null);
   const foot = React.useRef(true);
+  const land = useFocusLanding();
   const { messages } = room;
   const oldest = messages[0]?.id, newest = messages.at(-1)?.id;
   const was = React.useRef({ oldest, newest, height: 0 });
@@ -77,7 +79,11 @@ function Chat({ place, channel, room, onLeave }: { place: RoomRef; channel: Chan
           if (foot.current) setUnseen(false);
         }}
       >
-        {room.earlier && <TextButton className="air-chat-more" aria-disabled={earlier.isPending || undefined} onClick={() => !earlier.isPending && earlier.mutate(oldest!)}>{earlier.isPending ? "Loading…" : "Earlier messages"}</TextButton>}
+        {room.earlier && <TextButton className="air-chat-more" aria-disabled={earlier.isPending || undefined} onClick={() => {
+          if (earlier.isPending) return;
+          land(() => log.current); // the button goes with the last page (MEM-1)
+          earlier.mutate(oldest!);
+        }}>{earlier.isPending ? "Loading…" : "Earlier messages"}</TextButton>}
         {earlier.isError && <FormAlert>{errorMessage(earlier.error)}</FormAlert>}
         {messages.length === 0 ? <p className="air-chat-none">Nothing here yet. Say hello and tell us what brings you here.</p> : (
           <ul>{messages.map((m) => <Message key={m.id} place={place} message={m} onGone={() => log.current?.focus()} />)}</ul>

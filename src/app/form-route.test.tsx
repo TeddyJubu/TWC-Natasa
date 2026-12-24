@@ -123,6 +123,16 @@ describe("/f/$slug", () => {
     expect([field.tagName, field.value]).toEqual(["TEXTAREA", "I make pots"]);
   });
 
+  it("keeps the words of a choice she made, never its stored value, when the question now takes words", async () => {
+    const day = (type: Question["type"]): Question => ({ key: "day", type, label: "Which day?", required: true, ...(type === "short" ? {} : { choices: [{ value: "c1", label: "Friday night" }, { value: "c2", label: "Sunday" }] }) });
+    show({ ...rsvp, questions: [day("dropdown")] });
+    chooseValue(screen.getByRole("combobox", { name: /Which day/ }), "c1");
+    fake.results = [new Refusal("Refused.", 400, "INVALID"), { ...rsvp, questions: [day("short")] }];
+    fireEvent.submit(screen.getByRole("button", { name: /Send/ }).closest("form")!);
+    await screen.findByText(/This form has changed since you opened it/);
+    expect(screen.getByLabelText<HTMLInputElement>("Which day?").value).toBe("Friday night");
+  });
+
   it("draws a question an admin added meanwhile, keeping what she typed, when the answers are refused", async () => {
     show(rsvp);
     fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Rosa Diaz" } });

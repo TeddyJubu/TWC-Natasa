@@ -1401,9 +1401,12 @@ describe("/admin", () => {
     expect(row.textContent).toMatch(/Rosa Diaz/);
     expect(row.textContent).toMatch(/Morning/);
     fake.results = [null, [{ ...booking, status: "confirmed" }]];
-    fireEvent.click(within(row).getByRole("button", { name: /confirm/i }));
+    const confirm = within(row).getByRole("button", { name: /confirm/i });
+    confirm.focus();
+    fireEvent.click(confirm);
     await waitFor(() => expect(fake.calls).toContainEqual(["setBookingStatusFn", { id: "b1", status: "confirmed", was: "requested", date: "2026-12-03", time: "Morning" }]));
     await waitFor(() => expect(within(card("Headshot bookings")).getByRole("article").textContent).toMatch(/Confirmed/));
+    await waitFor(() => expect(document.activeElement).toBe(within(card("Headshot bookings")).getByRole("heading", { name: "Rosa Diaz" })));
   });
 
   it("bookings: when member names fail, shows an inline error with Retry instead of Unknown member", async () => {
@@ -1446,8 +1449,12 @@ describe("/admin", () => {
     expect(within(memberRow(/Lena Ortiz/)).queryByRole("button", { name: /review link/ })).toBeNull();
     const row = memberRow(/Rosa Diaz/);
     fake.results = [1, { u1: { ...live, state: "expired" } }];
-    fireEvent.click(within(row).getByRole("button", { name: "Revoke the review link for Rosa Diaz" }));
+    const revoke = within(row).getByRole("button", { name: "Revoke the review link for Rosa Diaz" });
+    revoke.focus();
+    fireEvent.click(revoke);
     await waitFor(() => expect(row.textContent).toMatch(/Review link closed/));
+    // Revoke went with the link: focus is on the button that makes another.
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toMatch(/review link for Rosa Diaz/));
     expect(fake.calls[0]).toEqual(["revokeReviewLinkFn", { member_id: "u1", purpose: "review" }]);
   });
 
@@ -1513,6 +1520,17 @@ describe("/admin", () => {
     fireEvent.click(within(article).getByRole("button", { name: "Mark the review from Rosa Diaz as handled" }));
     await waitFor(() => expect(within(card("Member reviews")).queryByRole("article")).toBeNull());
     expect(fake.calls[0]).toEqual(["markReviewDoneFn", { id: "r1" }]);
+  });
+
+  it("member reviews: a review marked handled leaves focus on the next one", async () => {
+    const review = (id: string, full_name: string) => ({ id, member_id: id, full_name, created_at: "2026-11-09T15:00:00Z", answers: { full_name, email: `${id}@x.test` } });
+    renderAdmin({ reviews: [review("r1", "Rosa Diaz"), review("r2", "Lena Ortiz")] });
+    fake.results = [null, [review("r2", "Lena Ortiz")]];
+    const handled = within(card("Member reviews")).getByRole("button", { name: "Mark the review from Rosa Diaz as handled" });
+    handled.focus();
+    fireEvent.click(handled);
+    await waitFor(() => expect(within(card("Member reviews")).queryByRole("article", { name: "Rosa Diaz" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(within(card("Member reviews")).getByRole("heading", { name: "Lena Ortiz" })));
   });
 
   describe("a form's edit page", () => {
@@ -2179,11 +2197,17 @@ describe("/admin", () => {
       const form = screen.getByRole("form", { name: "Edit Astoria" });
       fireEvent.click(within(form).getByRole("switch", { name: /^Active/ }));
       fake.results = [null, [{ ...hood, active: false }]];
-      fireEvent.click(within(form).getByRole("button", { name: /save astoria/i }));
+      const save = within(form).getByRole("button", { name: /save astoria/i });
+      save.focus();
+      fireEvent.click(save);
       await waitFor(() =>
         expect(fake.calls).toContainEqual(["updateNeighborhoodFn", { slug: "astoria", active: false }]),
       );
       await waitFor(() => expect(screen.getByRole("form", { name: "Edit Astoria" }).textContent).toMatch(/Inactive/));
+      // The form is drawn again from what was saved: it says so, and she is still on Save.
+      const drawn = within(screen.getByRole("form", { name: "Edit Astoria" }));
+      await waitFor(() => expect(drawn.getByText("Saved.")).toBeTruthy());
+      await waitFor(() => expect(document.activeElement).toBe(drawn.getByRole("button", { name: /save astoria/i })));
     });
 
     it("rejects a JPG logo with a clear message before any upload", async () => {

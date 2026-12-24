@@ -145,7 +145,7 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "membership_form.opened": return `opened ${row.subject_id === "review" ? "the member review" : "the application (/join)"}`;
     case "membership_form.closed": return `closed ${row.subject_id === "review" ? "the member review" : "the application (/join)"}`;
     case "automation.created": return `created ${automationName(d.name)}, a draft`;
-    case "automation.saved": return `saved ${automationName(d.name)} (version ${num(d.version)}${num(d.problems) ? `, ${plural(num(d.problems), "step")} to fix` : ""})`;
+    case "automation.saved": return `saved ${automationName(d.name)} (version ${num(d.version)}${num(d.problems) ? `, ${plural(num(d.problems), "thing")} left to do` : ""})`;
     case "automation.switched_on": return `switched ${automationName(d.name)} on`;
     case "automation.switched_off": return `switched ${automationName(d.name)} off`;
     case "automation.duplicated": return `made ${automationName(d.name)} as a copy, a draft`;

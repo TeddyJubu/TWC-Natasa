@@ -3,6 +3,7 @@
 // comment are stored as loves and replies). Anything but a plain update says what it is in a dashed flag.
 // Everything shown is something a member wrote: bodies are plain text, and a photo's alt text is the description she gave.
 import * as React from "react";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Link } from "@tanstack/react-router";
 import { askConfirm } from "@/app/layout/confirm";
 import { ShareMenu } from "@/app/share/ShareMenu";
@@ -124,6 +125,9 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
   const [body, setBody] = React.useState("");
   const send = useReply(post.id);
   const remove = useDeleteReply(post.id);
+  // "Show earlier replies" goes once they show: focus goes to the first of them (MEM-1).
+  const land = useFocusLanding();
+  const list = React.useRef<HTMLUListElement>(null);
   const shown = all ? post.replies : post.replies.slice(-FOLDED);
   const hidden = post.replies.length - shown.length;
 
@@ -140,14 +144,14 @@ function Thread({ post, replying, field }: { post: Post; replying: boolean; fiel
   return (
     <div className="air-thread">
       {hidden > 0 && (
-        <TextButton onClick={() => setAll(true)} className="air-thread-more">
+        <TextButton onClick={() => { setAll(true); land(() => list.current?.querySelector("li")); }} className="air-thread-more">
           Show {hidden === 1 ? "1 earlier reply" : `${hidden} earlier replies`}
         </TextButton>
       )}
       {shown.length > 0 && (
-        <ul aria-label={`Replies to ${post.author.name}`} className="grid gap-2">
+        <ul ref={list} aria-label={`Replies to ${post.author.name}`} className="grid gap-2">
           {shown.map((r) => (
-            <li key={r.id} className="air-reply">
+            <li key={r.id} tabIndex={-1} className={cn("air-reply", ring)}>
               <Avatar name={r.author.name} src={r.author.image} size="sm" />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px]"><Name author={r.author} /><span className="air-entry-meta air-reply-meta"><When iso={r.createdAt} />{r.author.neighborhood && ` · ${r.author.neighborhood}`}</span></p>

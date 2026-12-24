@@ -61,7 +61,7 @@ export function Item({ headingId, title, status, details, children }: {
           words would be narrower than 18rem (a phone) does the chip go under them. */}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-[1_1_18rem] flex-col gap-0.5">
-          <h3 id={headingId} className="text-base font-medium break-words text-ink">{title}</h3>
+          <h3 id={headingId} tabIndex={-1} className="outline-none text-base font-medium break-words text-ink">{title}</h3>
           {details}
         </div>
         <StatusChip status={status} />

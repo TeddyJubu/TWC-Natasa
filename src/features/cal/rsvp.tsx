@@ -152,8 +152,8 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
       if (forgetCount(event.uid) !== asked) return;
       // The end first: nothing is kept on a device that can't also keep when to forget it.
       if (keepUntil(event.uid, event.endTime)) storeRsvp(event.uid, rsvp, saved.uid);
-      // Going takes her off the waitlist, on the server and so on this device too.
-      if (saved.status === "GOING") forgetWaitlist(event.uid);
+      // Going and Can't go take her off the waitlist, on the server and so on this device too.
+      if (saved.status === "GOING" || (saved.status === "NOT_GOING" && waitlistedHere(event.uid) === rsvp.email.trim().toLowerCase())) forgetWaitlist(event.uid);
       void invalidateCal(queryClient);
       onSaved(rsvp, CONFIRMED[saved.status], saved.emailed ? { joining: !!saved.joining } : null);
     } catch (error) {

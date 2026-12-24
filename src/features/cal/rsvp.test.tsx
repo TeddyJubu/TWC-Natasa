@@ -453,6 +453,30 @@ describe("a full event's waitlist (guests)", () => {
     expect(posts[0]).toEqual({ url: "/api/gatherings/evt1/waitlist", body: { name: "Rosa", email: "rosa@x.test" } });
   });
 
+  it("Can't go takes her off the waitlist on this device too, but never someone else's place kept here", async () => {
+    window.localStorage.setItem("twc-waitlist:evt1", "rosa@x.test");
+    replies = [saved("NOT_GOING")];
+    renderWithQueries(<RsvpPanel event={full} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Can’t go" }));
+    fill();
+    send();
+    await waitFor(() => expect(window.localStorage.getItem("twc-waitlist:evt1")).toBeNull());
+    cleanup();
+    window.localStorage.clear();
+    window.localStorage.setItem("twc-waitlist:evt1", "ana@x.test");
+    replies = [saved("NOT_GOING")];
+    renderWithQueries(<RsvpPanel event={full} />);
+    fireEvent.click(screen.getByRole("button", { name: "Change my RSVP" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Can’t go" }));
+    fill();
+    send();
+    await waitFor(() => expect(posts).toHaveLength(2));
+    await waitFor(() => expect(window.localStorage.getItem("twc-rsvp-last:evt1")).not.toBeNull());
+    expect(window.localStorage.getItem("twc-waitlist:evt1")).toBe("ana@x.test");
+    window.localStorage.removeItem("twc-waitlist:evt1");
+  });
+
   it("offers the waitlist next to Send, posts only name and email, and says so on return", async () => {
     replies = [joined()];
     const { unmount } = renderWithQueries(<RsvpPanel event={full} />);
