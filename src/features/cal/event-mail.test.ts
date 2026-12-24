@@ -157,6 +157,27 @@ describe("moving an event", () => {
     expect(await save(3, { description: "Bring a dish" })).toBe(0);
   });
 
+  it("a cancel after a draft's move names the plan its people were told, not one they never heard of", async () => {
+    current = stored({ location: "The library" });
+    const known = current.startTime;
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { visibility: "draft" } });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { startTime: future(9), endTime: future(9.1), title: "A new name" } });
+    await cancelAdminEvent(ctx(), { uid: "e1" });
+    await settled();
+    const text = send.mock.calls.find((c) => c[0].to === "ana@x.test")![0].text as string;
+    const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: current.timeZone });
+    expect(text).toContain(day(known));
+    expect(text).not.toContain(day(current.startTime));
+    expect(text).not.toContain("A new name");
+  });
+
+  it("an event that is over, drafted and given a new day, tells nobody who came to the last one", async () => {
+    current = stored({ startTime: future(-3), endTime: future(-2.9) });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { visibility: "draft" } });
+    await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { startTime: future(3), endTime: future(3.1) } });
+    expect((await saveAdminEvent(ctx(), { uid: "e1", version: 2, event: { visibility: "public" } })).notified).toBe(0);
+  });
+
   it("tells nobody when a draft comes back as it was", async () => {
     await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { visibility: "draft" } });
     expect((await saveAdminEvent(ctx(), { uid: "e1", version: 1, event: { visibility: "public" } })).notified).toBe(0);

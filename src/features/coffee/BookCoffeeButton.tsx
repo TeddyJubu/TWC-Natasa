@@ -48,7 +48,7 @@ function CoffeeDialog({ member, onClose }: { member: { name: string; catalogueNu
       )}
     >
       {send.isSuccess
-        ? <p role="status">Sent. We emailed {name} your name and your note; she’ll write to you to say yes or find a time.</p>
+        ? <p role="status">Sent. We emailed {name} your name{note.trim() ? " and your note" : " and your email address"}; she’ll write to you to say yes or find a time.</p>
         : (
           <div className="grid gap-1.5">
             <label htmlFor={ids.note} className="air-lbl">A line for {name} (optional)</label>

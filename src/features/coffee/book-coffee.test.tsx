@@ -21,7 +21,12 @@ it("says her address is shared, sends her line and confirms", async () => {
   fireEvent.change(screen.getByLabelText("A line for Ana (optional)"), { target: { value: "Loved your post" } });
   fireEvent.click(screen.getByRole("button", { name: "Ask for a coffee" }));
   await waitFor(() => expect(bookCoffeeFn).toHaveBeenCalledWith({ data: { member: 7, note: "Loved your post" } }));
-  expect((await screen.findByRole("status")).textContent).toMatch(/^Sent\. We emailed Ana/);
+  expect((await screen.findByRole("status")).textContent).toMatch(/^Sent\. We emailed Ana.* and your note/);
+  cleanup();
+  // With no line written, no note is claimed.
+  open();
+  fireEvent.click(screen.getByRole("button", { name: "Ask for a coffee" }));
+  expect((await screen.findByRole("status")).textContent).not.toContain("note");
 });
 
 it("hands focus to Done once \"Sent.\" replaces the form, never to the page's body (TWCN-21, MEM-1)", async () => {

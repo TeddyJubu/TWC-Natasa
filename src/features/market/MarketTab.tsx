@@ -16,9 +16,16 @@ const endLabel = (d: string) =>
 export function MarketTab({ slug, className, heading: H = "h2" }: { slug: string; className?: string; heading?: "h2" | "h3" }) {
   const query = useQuery(marketTabQuery(slug));
   const headingId = React.useId();
-  // A listing taken down takes its button with it: focus goes to the market's heading, or the page when that is gone too.
+  const section = React.useRef<HTMLElement>(null);
+  // A listing taken down takes its button with it: focus goes to the market's heading. The last one takes the whole
+  // market, this component included (the profile page stops drawing it), so then it goes to the page at once.
   const land = useFocusLanding();
-  const landed = () => land(() => document.getElementById(headingId) ?? document.getElementById("main"));
+  const last = query.data?.items.length === 1;
+  const landed = () => {
+    if (!last) return land(() => document.getElementById(headingId));
+    const at = document.activeElement;
+    if (!at || at === document.body || section.current?.contains(at)) document.getElementById("main")?.focus();
+  };
   const tab = query.data;
   if (query.isError && tab === undefined) {
     return (
@@ -27,7 +34,7 @@ export function MarketTab({ slug, className, heading: H = "h2" }: { slug: string
   }
   if (!tab) return null;
   return (
-    <section aria-labelledby={headingId} className={cn("flex flex-col gap-4", className)}>
+    <section ref={section} aria-labelledby={headingId} className={cn("flex flex-col gap-4", className)}>
       <H id={headingId} tabIndex={-1} className="twc-eyebrow text-sb-ink outline-none">{tab.own ? "My market" : `${tab.name}’s market`}</H>
       {tab.items.length === 0 ? (
         <p className="text-[17px] leading-[1.6]">

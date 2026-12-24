@@ -646,17 +646,17 @@ const memberName = (db: DB, who: { id: string; email: string }) => {
   return profile?.full_name?.trim() || who.email.split("@")[0];
 };
 
-/** Her answer on one upcoming event: Going or Maybe in Cal, and/or a place on our waitlist. */
-export type MemberPlan = { eventId: string; status: "GOING" | "MAYBE" | null; waitlisted: boolean };
+/** Her answer on one upcoming event: Going or Maybe in Cal, and/or a place on our waitlist. `ticket`: she holds one she paid for, whatever she answered. */
+export type MemberPlan = { eventId: string; status: "GOING" | "MAYBE" | null; waitlisted: boolean; ticket?: true };
 
 /**
  * Her answers on the next 20 upcoming events (all the cards show), in one call: Going or Maybe from Cal, matched by
  * her account's email, and her waitlist places in one read. Only her own rows leave the server; an event she hasn't
- * answered (or can't make) is left out.
+ * answered (or can't make) is left out, unless she (`holder`) has a ticket to it.
  */
 // The account card shows her next 20; the profile's "This month" reads every event in its own window instead, so a 21st
 // event she is going to still shows and nothing past the window is asked about.
-async function plansOf(db: DB, email: string, window: { cap: number; until?: number } = { cap: 20 }): Promise<MemberPlan[]> {
+async function plansOf(db: DB, email: string, window: { cap: number; until?: number; holder?: string } = { cap: 20 }): Promise<MemberPlan[]> {
   const acc = account();
   // ponytail: one read per event that has any answer, cached a minute.
   const upcoming = await upcomingFor(db, acc, new Date().toISOString(), forMembers);
@@ -671,7 +671,8 @@ async function plansOf(db: DB, email: string, window: { cap: number; until?: num
     const mine = answered ? (await ownRsvp(acc, e.uid, email))?.status : undefined;
     const status = mine === "GOING" || mine === "MAYBE" ? mine : null;
     const waitlisted = waiting.has(e.uid);
-    return status || waitlisted ? { eventId: e.uid, status, waitlisted } : null;
+    const ticket = window.holder !== undefined && holdsTicket(db, e.uid, window.holder);
+    return status || waitlisted || ticket ? { eventId: e.uid, status, waitlisted, ...(ticket ? { ticket } : {}) } : null;
   }));
   return plans.filter((p): p is MemberPlan => p !== null);
 }
@@ -679,7 +680,7 @@ async function plansOf(db: DB, email: string, window: { cap: number; until?: num
 /** Her plans for /account's Events card: Going, Maybe and waitlist places on upcoming events. */
 export async function memberPlans({ db, actor }: Ctx): Promise<MemberPlan[]> {
   const who = requireMember(db, actor);
-  return plansOf(db, who.email);
+  return plansOf(db, who.email, { cap: 20, holder: who.id });
 }
 
 /** An event that is over gets its answers asked for again only this often: nobody answers it any more. */
@@ -1190,7 +1191,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
   // Closing happens here before Cal, opening after it: a failure on the way leaves the event restricted.
   if (uid && members) setMembersOnly(db, uid, true);
   if (uid && draft) setDraft(db, uid, true);
-  if (uid && draft && before && !told && before.status === "SCHEDULED" && !draftBefore) keepFactsTold(db, uid, factsOf(before, keptBefore));
+  if (uid && draft && before && !told && before.status === "SCHEDULED" && !isPast(before) && !draftBefore) keepFactsTold(db, uid, factsOf(before, keptBefore));
   // So is who it's for, when it shuts guests out; opening it waits for Cal, below.
   if (uid && access && !guestsWelcome(access)) setAccess(db, uid, access);
   // The place is kept before Cal is sent "Online" in place of a call's link, so an answer that never comes (Cal may
@@ -1358,6 +1359,9 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   // Who to tell is read first: a cancel that couldn't tell anyone is refused, never sent to nobody (audit A-06).
   const finishing = cancelUnfinished(db, event);
+  // An event moved while it was a draft told nobody: its cancel names the plan its people know.
+  const told = factsTold(db, uid);
+  const known = told ? { ...event, title: told.title, startTime: told.startTime, endTime: told.endTime, timeZone: told.timeZone } : event;
   const people = toldOfIt(db, uid, ((event.status === "SCHEDULED" || finishing) && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody).people);
   agreed?.({ event: { ...toAdminEvent(db, acc.name)(event), ...(finishing ? { cancelUnfinished: true as const } : {}) }, emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) });
   if (!finishing) await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} }).catch(async (error: unknown) => {
@@ -1381,9 +1385,9 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     // Tickets sold online (SYE-79): every paid one is refunded in full, and her cancel mail says so; one paid but not
     // yet on Cal's list (or on a past event) is told too, since no other mail tells her of that refund.
     const { told: refunds, sessions, queued } = refundEventTickets(db, uid, me.id, Date.now());
-    const told = new Set(people.map((p) => p.email.trim().toLowerCase()));
-    const holders = [...refunds].filter(([email]) => !told.has(email)).map(([email, t]) => ({ name: t.name, email }));
-    const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(event, p, note, refunds.get(p.email.trim().toLowerCase())?.cents)), undefined, eventPage(acc, uid));
+    const reached = new Set(people.map((p) => p.email.trim().toLowerCase()));
+    const holders = [...refunds].filter(([email]) => !reached.has(email)).map(([email, t]) => ({ name: t.name, email }));
+    const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(known, p, note, refunds.get(p.email.trim().toLowerCase())?.cents)), undefined, eventPage(acc, uid));
     logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: mails > 0 && !!note } });
     // An event the club's Notion calendar shows is renamed "Cancelled — …" there; one it never showed is left out.
     if (clubCalendar(acc)) recordEventMirror(db, { uid, title: event.title, startTime: event.startTime, endTime: event.endTime, timeZone: event.timeZone, state: "cancelled" });

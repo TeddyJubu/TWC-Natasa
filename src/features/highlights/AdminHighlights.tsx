@@ -58,7 +58,7 @@ export function HighlightsPanel() {
             </div>
             {h.candidates.length === 0
               ? <p className={cn(meta, "px-3.5 py-3")}>No one has a full star yet.</p>
-              : h.candidates.map((c) => <CandidateRow key={c.id} c={c} week={chosen} picked={pick?.memberId === c.id} />)}
+              : h.candidates.map((c) => <CandidateRow key={c.id} c={c} current={h.current} week={chosen} picked={pick?.memberId === c.id} />)}
             {h.picks.length > 0 && (
               <div className="px-3.5 py-3.5">
                 <h3 className="font-medium">Picks</h3>
@@ -73,14 +73,14 @@ export function HighlightsPanel() {
   );
 }
 
-function CandidateRow({ c, week, picked }: { c: HighlightCandidate; week: string; picked: boolean }) {
+function CandidateRow({ c, current, week, picked }: { c: HighlightCandidate; current: string; week: string; picked: boolean }) {
   const pick = usePickHighlight();
   const text = factsText(c.facts);
   return (
     <div className="flex flex-col gap-1.5 px-3.5 py-3.5 max-sm:gap-0.5 max-sm:pb-2">
       <p className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{c.name}</span>
-        <span className={meta}>{TIER[c.tier] ?? c.tier} · {c.lastPicked ? `last picked ${on(c.lastPicked)}` : "never picked"}</span>
+        <span className={meta}>{TIER[c.tier] ?? c.tier} · {c.lastPicked ? `${c.lastPicked > current ? "picked for" : "last picked"} ${on(c.lastPicked)}` : "never picked"}</span>
         {c.overdue && <Chip tone="pending">Overdue</Chip>}
         {picked && <Chip tone="ok">Picked</Chip>}
       </p>

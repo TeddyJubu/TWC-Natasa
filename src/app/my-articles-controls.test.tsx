@@ -106,8 +106,10 @@ describe("/my-articles controls", () => {
     search.mockReturnValue({ edit: "a1" } as never);
     renderWithQueries(<Page />, seed([withCover]));
     expect(await screen.findByRole("button", { name: "Remove the cover" })).toBeTruthy();
+    screen.getByRole("button", { name: "Remove the cover" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Remove the cover" }));
     expect(screen.queryByRole("button", { name: "Remove the cover" })).toBeNull();
+    expect((document.activeElement as HTMLInputElement).type).toBe("file");
     fake.results = [{ ...withCover, cover: undefined }];
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(fake.calls.some(([path]) => path === "/api/articles")).toBe(true));

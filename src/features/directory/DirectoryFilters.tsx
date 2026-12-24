@@ -21,7 +21,7 @@ export function DirectoryFilters({ query, onQuery, con, onCon, hood, onHood, hoo
   return (
     <>
       <div className="dir-bar">
-        <SearchField compact aria-label="Search the directory by name, business, or specialty" value={query} onValue={onQuery} placeholder="Search by name, business, or specialty" spellCheck={false} className="dir-search" />
+        <SearchField id="directory-search" compact aria-label="Search the directory by name, business, or specialty" value={query} onValue={onQuery} placeholder="Search by name, business, or specialty" spellCheck={false} className="dir-search" />
         <Select compact aria-label="Constellation" className="dir-con" value={con} onValueChange={(next) => onCon(next as ConId | "all")}>
           <option value="all">All five constellations</option>
           {CONSTELLATIONS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

@@ -2152,6 +2152,9 @@ describe("who an event is for (SYE-54)", () => {
     await expect(setMemberRsvp(as(DEE), { eventId: "panel", status: "GOING" })).rejects.toMatchObject({ code: "TICKETS_SOON" });
     db.prepare("insert into event_tickets (id, purpose, subject, event_uid, user_id, email, name, kind, cents, status, created_at, expires_at) values ('ticket-of-dee-0001', 'ticket', 'panel', 'panel', ?, ?, 'Dee', 'member', 1500, 'seated', 1, 2)").run(DEE, `${DEE}@x.test`);
     expect(await memberEventRsvp(as(DEE), { eventId: "panel" })).toMatchObject({ ticket: true });
+    // Her /account card knows too, though she is not on the list (she said she can't go); it is no answer of hers.
+    expect((await memberPlans(as(DEE))).find((p) => p.eventId === "panel")).toEqual({ eventId: "panel", status: null, waitlisted: false, ticket: true });
+    expect(await memberRsvps(as(DEE))).not.toContain("panel");
     calls = [];
     await setMemberRsvp(as(DEE), { eventId: "panel", status: "GOING" });
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);

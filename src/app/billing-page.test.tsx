@@ -190,14 +190,14 @@ describe("/account/billing", () => {
   it("says a failed payment is still due when she ends her membership, and afterwards", async () => {
     ask.confirm.mockReturnValueOnce(false);
     const { unmount } = renderWithQueries(<Page />, seed(view({ status: "past_due" })));
-    expect(screen.getByText("If you cancel, your membership ends on January 1, 2027, the end of this billing period; your last payment is still due.")).toBeTruthy();
+    expect(screen.getByText("If you cancel, your membership ends on January 1, 2027, the end of this billing period; your last payment is still due, and if it never goes through your membership ends sooner.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Cancel membership" }));
     await waitFor(() => expect(ask.confirm.mock.calls.at(-1)?.[0]).toBe(
-      "End your membership on January 1, 2027? You keep everything until then. Your last payment is still due, and Stripe will try it again; nothing is charged after that.",
+      "End your membership on January 1, 2027? Your last payment is still due, and Stripe will try it again: if it never goes through, your membership ends sooner. Nothing else is charged.",
     ));
     unmount();
     renderWithQueries(<Page />, seed(view({ status: "past_due", endsAt: JAN1, cancelFrom: null, nextChargeAt: null, upgrade: null })));
-    expect(screen.getByText("Your membership ends on January 1, 2027. Your last payment didn’t go through and is still due; Stripe will try it again.")).toBeTruthy();
+    expect(screen.getByText("Your membership ends on January 1, 2027. Your last payment didn’t go through and is still due; Stripe will try it again. If it never goes through, your membership ends sooner.")).toBeTruthy();
   });
 
   it("shows a load error with the server's sentence and Try again, which reloads the page", async () => {

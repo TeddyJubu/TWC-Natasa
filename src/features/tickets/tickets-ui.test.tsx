@@ -38,7 +38,7 @@ describe("TicketReturn", () => {
   it("says a ticket was refunded in full, in a danger notice, after asking the server", async () => {
     answer({ status: "refunded" });
     renderWithQueries(<TicketReturn ticket="t-0000000000000009" />);
-    const notice = await screen.findByText("We couldn’t save your seat, so your ticket was refunded in full. Our email says why.");
+    const notice = await screen.findByText("Your ticket was refunded in full, so you don’t have a seat. Our email says why.");
     expect(notice.closest("[role=status]")!.className).toMatch(/twc-notice--danger/);
     expect(asked).toEqual(["/api/tickets/t-0000000000000009"]);
   });

@@ -809,6 +809,13 @@ describe("tickets sold here (SYE-79)", () => {
     expect(screen.getByRole("button", { name: "I can’t go" })).toBeTruthy();
   });
 
+  it("never says she can't go for a Can't go a refund left; only for the one she just gave", async () => {
+    renderWithQueries(<RsvpPanel event={onSale} member signedIn />, [holding({ status: "NOT_GOING" })]);
+    expect(screen.getByText("You’re not on the list for this event.")).toBeTruthy();
+    expect(screen.queryByText("You said you can’t go.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Get tickets" })).toBeTruthy();
+  });
+
   it("says a full event is sold out instead of offering a payment page that would refuse", () => {
     renderWithQueries(<RsvpPanel event={{ ...onSale, spotsLeft: 0 }} signedIn={false} />);
     expect(screen.getByText("This event is sold out.")).toBeTruthy();
@@ -899,7 +906,7 @@ describe("tickets sold here (SYE-79)", () => {
     }
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ status: "refunding" })));
     renderWithQueries(<TicketReturn ticket="t-0000000000000002" />);
-    expect(await screen.findByText(/your ticket is being refunded in full\. We’ll email you when it’s done/)).toBeTruthy();
+    expect(await screen.findByText(/Your ticket is being refunded in full, so you don’t have a seat\. We’ll email you when it’s done/)).toBeTruthy();
     expect(screen.queryByText(/was refunded in full/)).toBeNull();
   });
 });

@@ -37,6 +37,11 @@ it("lists who can be picked, flags the overdue Business member and picks for the
   expect(screen.queryByRole("button", { name: "Pick Bea Gomez for December 7" })).toBeNull();
 });
 
+it("says a pick for a week still ahead is to come, not past", () => {
+  renderWithQueries(<HighlightsPanel />, [[["highlights", "admin"], { ...H, candidates: [{ ...H.candidates[1], lastPicked: "2026-12-14" }] }]]);
+  expect(screen.getByText(/Member · picked for December 14/)).toBeTruthy();
+});
+
 it("shows her stored facts, each answer with who may see it", () => {
   renderWithQueries(<HighlightsPanel />, [[["highlights", "admin"], H]]);
   expect(screen.getAllByText("Ceramicist, Clay Co")).toHaveLength(2);

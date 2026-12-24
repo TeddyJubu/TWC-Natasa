@@ -219,7 +219,7 @@ test("5. a failed renewal: the overdue state and its email, then the retry that 
   stripe().bill(sub);
   await billing(page, "Standing", "Your last payment didn’t go through. Stripe will try again; update your card to keep your membership.");
   await expect(page.locator(".air-mrow").filter({ hasText: "Tier" }).locator("dd")).toHaveText("Business");
-  await expect(page.getByText(/^If you cancel, your membership ends on .+, the end of this billing period; your last payment is still due\.$/)).toBeVisible();
+  await expect(page.getByText(/^If you cancel, your membership ends on .+, the end of this billing period; your last payment is still due, and if it never goes through your membership ends sooner\.$/)).toBeVisible();
   await expect.poll(() => world.sql("select subject from outbox where topic like 'payment:%' and recipient = ?", who.email), { timeout: 30_000 })
     .toEqual([{ subject: "Your membership payment didn’t go through" }]);
   card(sub).declined = false;
@@ -331,6 +331,9 @@ test("7. a member and a visitor buy tickets, come back seated, and both are refu
   await expect(dialog).toBeHidden();
   await expect.poll(() => world.sql("select status from event_tickets order by cents"), { timeout: 60_000 }).toEqual([{ status: "refunded" }, { status: "refunded" }]);
   expect([...stripe().objects.values()].filter((o) => o.object === "refund").map((o) => o.amount)).toEqual(expect.arrayContaining([1500, 3000]));
+  // The address Stripe sent the visitor back to tells the refund, whoever made it.
+  await visitor.reload();
+  await expect(visitor.getByText("Your ticket was refunded in full, so you don’t have a seat. Our email says why.")).toBeVisible();
 });
 
 test("8. a founder whose cohort is cleared before approval pays nothing until she confirms the new price, then starts at it", async ({ browser }) => {

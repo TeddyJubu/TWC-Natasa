@@ -200,7 +200,13 @@ describe("ending and keeping her membership", () => {
     await cancelMembership(as(ROSA), env);
     const mail = one<{ body: string }>("select body from outbox where topic like 'billing-cancel:%' order by id desc limit 1").body;
     expect(mail).toContain("Your last payment didn’t go through and is still due");
+    expect(mail).toContain("If it never goes through, your membership ends sooner.");
     expect(mail).not.toContain("nothing more is charged");
+    await keepMembership(as(ROSA), env);
+    db.prepare("update subscriptions set status = 'past_due'").run(); // the sync above read Stripe's again
+    // The late payment is the next one: no charge a year away is named.
+    expect(view()).toMatchObject({ status: "past_due", nextChargeAt: null });
+    await cancelMembership(as(ROSA), env);
     expect(sub().cancel_at).toBe(PAID_FROM / 1000);
     await keepMembership(as(ROSA), env);
     expect(sub().cancel_at).toBeNull();

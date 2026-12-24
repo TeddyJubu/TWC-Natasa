@@ -32,6 +32,15 @@ it("can be pressed again when Back from Stripe's page shows it as she left it", 
   expect(await screen.findByRole("button", { name: /and request/ })).toBeTruthy();
 });
 
+it("says a payment just made is being confirmed beside an earlier session, and offers no second one meanwhile", async () => {
+  const booking = { preferred_date: "2026-01-05", preferred_time: "Evening", notes: "", status: "confirmed" };
+  vi.stubGlobal("location", { ...window.location, assign, hash: "#headshot-paid" });
+  renderWithQueries(<HeadshotBooking userId="u1" />, [[["booking", "u1"], booking], [["booking", "u1", "payment"], { cents: 2000, confirming: true }]]);
+  expect(await screen.findByText(/Your payment is being confirmed/)).toBeTruthy();
+  expect(screen.getByText("Your last session")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Book another session" })).toBeNull();
+});
+
 it("a confirmed session whose day has gone is over: another starts from a blank form", async () => {
   const booking = { preferred_date: "2026-01-05", preferred_time: "Evening", notes: "Two of us", status: "confirmed" };
   renderWithQueries(<HeadshotBooking userId="u1" />, [[["booking", "u1"], booking], [["booking", "u1", "payment"], { cents: null, confirming: false }]]);

@@ -391,7 +391,8 @@ function EarlierAnswer({ event, children }: { event: CalEvent; children?: React.
   const coming = status === "GOING" || status === "MAYBE";
   return (
     <div ref={box} tabIndex={-1} className="flex flex-col gap-4 outline-none empty:hidden">
-      {status && <RsvpOutcome>{coming ? CONFIRMED[status] : "You said you can’t go."}</RsvpOutcome>}
+      {/* Can't go is also what a refund leaves in Cal, so it is hers only when she just said it. */}
+      {status && <RsvpOutcome>{coming ? CONFIRMED[status] : out.isSuccess ? "You said you can’t go." : "You’re not on the list for this event."}</RsvpOutcome>}
       {coming && (
         <>
           <p className="text-sm">You’re on the list without a ticket, and your answer stands.</p>

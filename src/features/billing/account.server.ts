@@ -117,7 +117,8 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
     tier: p.tier,
     ...(p.business_trial_until ? { trialUntil: Date.parse(p.business_trial_until) } : {}),
     price: price && sub && price.plan === sub.plan ? priceWording(price, subscriptionOffer(db, me.id)) : null,
-    nextChargeAt: holding ? nextCharge(sub!) : null,
+    // While a payment is past due that one is next: Stripe is trying it again, on days it doesn't say.
+    nextChargeAt: holding && sub!.status !== "past_due" ? nextCharge(sub!) : null,
     endsAt: holding ? sub!.cancel_at : null,
     cancelFrom,
     payLink,
@@ -215,7 +216,7 @@ export async function cancelMembership(c: Ctx, env: Env = process.env): Promise<
       chargesBefore(sub, at)
         ? `You asked to end your membership. Your plan has a minimum term, so your monthly payments continue until it ends on ${day(at)}, and nothing is charged after that.`
         : sub.status === "past_due"
-          ? `You asked to end your membership. It ends on ${day(at)}. Your last payment didn’t go through and is still due: Stripe will try it again, and nothing is charged after that.`
+          ? `You asked to end your membership. It ends on ${day(at)}. Your last payment didn’t go through and is still due: Stripe will try it again. If it never goes through, your membership ends sooner. Nothing else is charged.`
           : `You asked to end your membership. It stays active until ${day(at)}, and nothing more is charged.`,
       "", `Changed your mind? Choose "Keep my membership" before then: ${appUrl(env)}/account/billing`,
       "", `Questions? Write to ${POLICY.cancelAddress}.`,

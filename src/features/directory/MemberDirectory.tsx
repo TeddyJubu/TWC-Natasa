@@ -9,6 +9,7 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppPage } from "@/app/layout/AppLayout";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { AirShell } from "@/features/account/AirShell";
 import { matchesSearch } from "@/features/admin/format";
 import { conName, type ConId } from "@/features/directory/constellations";
@@ -61,7 +62,9 @@ export function MemberDirectory({ user }: { user: { id: string; name: string; em
   const people = sample && drawn ? [...drawn.flatMap((key) => all.find((p) => p.key === key) ?? []), ...all.filter((p) => !drawn.includes(p.key))] : shown;
   const open = all.find((p) => p.key === openKey) ?? null;
   const chooseCon = (next: ConId | "all") => { setCon(next); setHood(""); };
-  const everyone = () => { chooseCon("all"); setIndustry("All"); setQuery(""); };
+  // The button that asks for everyone goes with its answer: focus goes to the search (MEM-1).
+  const land = useFocusLanding();
+  const everyone = () => { chooseCon("all"); setIndustry("All"); setQuery(""); land(() => document.getElementById("directory-search")); };
 
   const loading = viewer.isPending || (member && list.isPending);
   const failed = viewer.isError || list.isError;

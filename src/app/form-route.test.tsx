@@ -112,6 +112,17 @@ describe("/f/$slug", () => {
     expect(selectOptions(select()).map((o) => o.textContent)).not.toContain("Sunday");
   });
 
+  it("keeps what she typed when an admin made the question another kind meanwhile", async () => {
+    const about = (type: Question["type"]): Question => ({ key: "about", type, label: "About you", required: true });
+    show({ ...rsvp, questions: [about("short")] });
+    fireEvent.change(screen.getByLabelText("About you"), { target: { value: "I make pots" } });
+    fake.results = [new Refusal("Refused.", 400, "INVALID"), { ...rsvp, questions: [about("paragraph")] }];
+    fireEvent.submit(screen.getByRole("button", { name: /Send/ }).closest("form")!);
+    await screen.findByText(/This form has changed since you opened it/);
+    const field = screen.getByLabelText<HTMLTextAreaElement>("About you");
+    expect([field.tagName, field.value]).toEqual(["TEXTAREA", "I make pots"]);
+  });
+
   it("draws a question an admin added meanwhile, keeping what she typed, when the answers are refused", async () => {
     show(rsvp);
     fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Rosa Diaz" } });

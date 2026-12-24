@@ -456,6 +456,29 @@ describe("formResponsesCsv", () => {
     expect(lines[2]).toMatch(/"Bea","",""$/);
   });
 
+  it("keeps a removed question's choices readable, in the sheet and under Answers, until its key is asked again", () => {
+    const name = { key: "name", type: "short" as const, label: "Your name" };
+    const diet = { key: "diet", type: "checkboxes" as const, label: "Diet", choices: [{ value: "vegan-1a2b", label: "Vegan" }, { value: "halal-3c4d", label: "Halal" }] };
+    let version = 0;
+    const save = (questions: (typeof name | typeof diet)[]) => saveForm(db, { id: "demo0007", slug: "gone", name: "Gone", version: ++version, questions });
+    const removed = () => JSON.parse((db.prepare("select removed_questions from custom_forms where id = 'demo0007'").get() as { removed_questions: string }).removed_questions) as { key: string }[];
+    save([name, diet]);
+    db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values ('demo0007', 1, ?, null)").run(JSON.stringify({ name: "Ana", diet: ["vegan-1a2b", "halal-3c4d"] }));
+    save([name]);
+    save([name]); // a later save keeps them too
+    const { csv } = formResponsesCsv(admin(), { id: "demo0007" });
+    expect(csv).toContain('"Removed question (diet)"');
+    expect(csv).toContain('"Vegan, Halal"');
+    const words = { key: "diet", label: "diet", value: ["Vegan", "Halal"] };
+    expect(adminFormAnswers(admin(), { id: "demo0007", query: "halal" }).items[0]!.entries).toContainEqual(words);
+    expect(adminFormResponses(admin()).find((f) => f.id === "demo0007")!.responses[0]!.entries).toContainEqual(words);
+    expect(JSON.stringify(openForm(ctx(), { slug: "gone" }))).not.toContain("Vegan");
+    // Asked again with one choice fewer: a question once more, the missing choice still named for the old answer.
+    save([name, { ...diet, choices: diet.choices.slice(0, 1) }]);
+    expect(removed()).toEqual([]);
+    expect(formResponsesCsv(admin(), { id: "demo0007" }).csv).toContain('"Vegan, Halal"');
+  });
+
   it("disambiguates duplicate question labels with (key)", () => {
     saveForm(db, {
       id: "demo0003", slug: "dup-labels", name: "Dup labels",

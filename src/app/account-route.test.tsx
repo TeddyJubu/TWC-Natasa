@@ -1529,6 +1529,12 @@ describe("/account", () => {
       expect(screen.queryByText("Tickets open soon")).toBeNull();
     });
 
+    it("a member who holds a ticket and said she can't go is led to it, never sold another", () => {
+      withPlans([ev("s1", { slug: "gala", title: "Gala", ticketed: true, onSale: true, full: true })], [{ eventId: "s1", status: null, waitlisted: false, ticket: true }]);
+      expect(within(ticket("Gala")).getByRole("link", { name: "You have a ticket to Gala" }).getAttribute("href")).toBe("/events/gala");
+      expect(within(ticket("Gala")).queryByText("Sold out")).toBeNull();
+    });
+
     it("an event paid at the door offers a seat and names what it costs (SYE-69)", () => {
       withPlans([ev("d1", { title: "Christmas", atDoor: { memberPrice: "$15" } }), ev("d2", { title: "Swap", atDoor: { memberPrice: null } })], []);
       const row = (name: string) => within(ticket(name));

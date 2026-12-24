@@ -17,16 +17,17 @@ const INPUT: Partial<Record<Question["type"], { type: string; autoComplete?: str
   url: { type: "url" }, number: { type: "text", inputMode: "decimal" }, date: { type: "date" },
 };
 
-function QuestionField({ q, kept }: { q: Question; kept?: string }) {
+function QuestionField({ q, kept }: { q: Question; /** What she had written before the questions changed: a question drawn as another kind of field starts from it. */ kept?: string | string[] }) {
   const id = `q-${q.key}`;
   const optional = !q.required;
+  const words = typeof kept === "string" ? kept : undefined;
   if (q.type === "radio" || q.type === "yesno" || q.type === "checkboxes") {
-    return <Choices type={q.type === "checkboxes" ? "checkbox" : "radio"} name={q.key} legend={q.label} options={choicesOf(q)} hint={q.help} optional={optional} required={q.required} />;
+    return <Choices type={q.type === "checkboxes" ? "checkbox" : "radio"} name={q.key} legend={q.label} options={choicesOf(q)} hint={q.help} optional={optional} required={q.required} defaultValue={words} />;
   }
   if (q.type === "dropdown") {
     return (
       <Field id={id} label={q.label} optional={optional} hint={q.help}>
-        <Select name={q.key} required={q.required} defaultValue={choicesOf(q).some((c) => c.value === kept) ? kept : ""}>
+        <Select name={q.key} required={q.required} defaultValue={choicesOf(q).some((c) => c.value === words) ? words : ""}>
           <option value="">Choose…</option>
           {choicesOf(q).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
         </Select>
@@ -34,9 +35,9 @@ function QuestionField({ q, kept }: { q: Question; kept?: string }) {
     );
   }
   if (q.type === "paragraph") {
-    return <Field id={id} label={q.label} optional={optional} hint={q.help}><LongAnswer name={q.key} required={q.required} rows={5} maxLength={MAX_VALUE} /></Field>;
+    return <Field id={id} label={q.label} optional={optional} hint={q.help}><LongAnswer name={q.key} required={q.required} rows={5} maxLength={MAX_VALUE} defaultValue={words} /></Field>;
   }
-  return <Field id={id} label={q.label} optional={optional} hint={q.help}><Input name={q.key} required={q.required} maxLength={MAX_VALUE} {...INPUT[q.type]} /></Field>;
+  return <Field id={id} label={q.label} optional={optional} hint={q.help}><Input name={q.key} required={q.required} maxLength={MAX_VALUE} defaultValue={words} {...INPUT[q.type]} /></Field>;
 }
 
 /** A dropdown is drawn afresh when its choices change, so it never goes on showing one that has been taken away. */
@@ -93,7 +94,7 @@ export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read 
     <FieldErrors.Provider value={shown.byField}>
     {/* noValidate: the browser would stop at the first problem; the summary lists them all. */}
     <form method="post" className="twc-form flex max-w-[760px] flex-col gap-[22px]" noValidate onSubmit={submit} onChange={shown.onEdit} aria-busy={busy}>
-      {form.questions.map((q) => <QuestionField key={fieldKey(q)} q={q} kept={typeof kept[q.key] === "string" ? kept[q.key] as string : undefined} />)}
+      {form.questions.map((q) => <QuestionField key={fieldKey(q)} q={q} kept={kept[q.key]} />)}
       <Honeypot />
       <ErrorSummary ref={shown.summary} errors={shown.errors} />
       {failure && (

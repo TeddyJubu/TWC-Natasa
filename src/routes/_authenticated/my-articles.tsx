@@ -124,6 +124,9 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
   // Opening the editor replaces the button that opened it: focus starts in its first field.
   const titleField = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => { titleField.current?.focus(); }, []);
+  // "Remove the cover" goes with the cover: focus goes to the button that chooses another.
+  const land = useFocusLanding();
+  const coverField = React.useRef<HTMLDivElement>(null);
   const dirty = title !== (article?.title ?? "") || body !== (article?.body ?? "") || !!cover || removeCover;
   // The address opens the editor (`edit`), so the browser's Back closes it with the page kept: that asks too, and so
   // does this page's own way back. Once saved nothing is lost, whether or not this has been drawn again by then.
@@ -148,7 +151,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
       <Field label="Your article" id="article-body" hint={FORMAT_HELP}>
         <Textarea className="min-h-[360px]" value={body} maxLength={MAX_BODY} required onChange={(e) => setBody(e.target.value)} />
       </Field>
-      <div className="flex flex-col items-start gap-1.5">
+      <div ref={coverField} className="flex flex-col items-start gap-1.5">
         <span className="font-medium">Cover photo (optional)</span>
         <FileButton
           size="md" label={cover || (article?.cover && !removeCover) ? "Choose another photo" : "Choose a photo"} aria-label="Cover photo"
@@ -158,7 +161,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
           : article?.cover && !removeCover ? (
             <span className="flex items-center gap-3 text-sm">
               <Img src={article.cover} alt="" className="h-16 w-24 border border-sb-ink object-cover" />
-              <TextButton look="tool" onClick={() => setRemoveCover(true)}>Remove the cover</TextButton>
+              <TextButton look="tool" onClick={() => { setRemoveCover(true); land(() => coverField.current?.querySelector("input")); }}>Remove the cover</TextButton>
             </span>
           ) : null}
       </div>
