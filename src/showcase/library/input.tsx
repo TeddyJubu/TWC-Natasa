@@ -61,6 +61,8 @@ const entry: Entry = {
         <State name="empty" className={box}><Input soft aria-label="Place" placeholder="City or place" /></State>
         <State name="wrapped" className={box}><LineField soft aria-label="What you do" value="Small-batch tableware for restaurants and homes" onValue={() => {}} /></State>
         <State name="textarea" className={box}><Textarea soft aria-label="How it started" placeholder="A few sentences" /></State>
+        <State name="search" className={box}><SearchField soft aria-label="Search mail" placeholder="Search mail" value="" onValue={() => {}} /></State>
+        <State name="bare, in a frame" className={box}><div className="ui-frame p-3"><Textarea bare aria-label="Your reply" placeholder="Write your reply…" /></div></State>
         <State name="invalid" className={box}><Input soft aria-label="Link" aria-invalid defaultValue="not a link" /></State>
       </Stage>
       <Stage title="LineField" on="app">

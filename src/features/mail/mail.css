@@ -1,0 +1,50 @@
+/* Admin Mail (/admin/mail; MailPanel.tsx, MailReader.tsx): the panes, the rows and what moves in them. The controls are
+   the library's. Motion: the library's own easings and lengths, opacity and translate only. */
+.mail-boxes > .ui-slide { border-radius: 8px; background: var(--color-air-tint); }
+.mail-boxes:not([data-slide]) .mail-box[aria-current="true"] { background: var(--color-air-tint); }
+.mail-box { border-radius: 8px; transition: color var(--ui-dur-fast) var(--ui-ease), background-color var(--ui-dur-fast) var(--ui-ease); }
+.mail-box > svg { opacity: 0.75; transition: opacity var(--ui-dur-fast) var(--ui-ease); }
+.mail-box[aria-current="true"] > svg { opacity: 1; }
+
+/* The line between two panes, with a grip on it; both turn ink under the pointer. */
+.mail-handle { position: relative; flex-shrink: 0; width: 1px; background: var(--color-air-line); transition: background-color var(--ui-dur-fast) var(--ui-ease); }
+.mail-handle::after { content: ""; position: absolute; z-index: 1; top: 50%; left: 50%; width: 5px; height: 28px; translate: -50% -50%; border-radius: 999px; background: inherit; pointer-events: none; }
+.mail-handle:is([data-hovering], [data-dragging], :focus-visible) { background: var(--color-ink); }
+.mail-handle:focus-visible { outline: 2px solid var(--color-app-accent); outline-offset: 0; }
+
+/* The conversations. While another mailbox is on its way the last one's rows step back; then the new ones arrive, one just
+   after the other. */
+.mail-list > ul { transition: opacity var(--ui-dur-fast) var(--ui-ease); }
+.mail-list[data-waiting] > ul { opacity: 0.5; }
+.mail-row { border-radius: 8px; transition: background-color var(--ui-dur-fast) var(--ui-ease); animation: mail-in var(--ui-dur) var(--ui-ease) backwards; }
+.mail-row:nth-child(2) { animation-delay: 25ms; }
+.mail-row:nth-child(3) { animation-delay: 50ms; }
+.mail-row:nth-child(4) { animation-delay: 75ms; }
+.mail-row:nth-child(5) { animation-delay: 100ms; }
+.mail-row:nth-child(n + 6) { animation-delay: 125ms; }
+.mail-row[data-here] { background: var(--color-air-tint); }
+
+/* A star fills as it is given, and lands. In the list one that isn't given waits for the pointer, where there is one. */
+.mail-star svg { fill: currentColor; fill-opacity: 0; scale: 0.94; transition: fill-opacity var(--ui-dur-fast) var(--ui-ease), scale var(--ui-dur-slow) var(--ui-spring); }
+.mail-star[aria-pressed="true"] svg { fill-opacity: 1; scale: 1.06; }
+
+@media (hover: hover) {
+  .mail-box:hover:not([aria-current="true"]) { background: var(--color-air-sky); color: var(--color-ink); }
+  .mail-row:hover:not([data-here]) { background: var(--color-air-sky); }
+  .mail-row > .mail-star { transition: opacity var(--ui-dur-fast) var(--ui-ease); }
+  .mail-row:not(:hover, :focus-within) > .mail-star[aria-pressed="false"] { opacity: 0; }
+}
+
+/* A conversation opening, and its earlier messages unfolding */
+.mail-open .mail-words { animation: mail-in var(--ui-dur) var(--ui-ease); }
+.mail-earlier { border-radius: 8px; background: var(--color-air-sky); animation: mail-in var(--ui-dur) var(--ui-ease); }
+.mail-file { border: 1px solid var(--color-air-line); border-radius: 8px; }
+@keyframes mail-in { from { opacity: 0; translate: 0 6px; } }
+
+/* Less motion: what is new still fades in, in its place. */
+@media (prefers-reduced-motion: reduce) {
+  .mail-row, .mail-open .mail-words, .mail-earlier { animation: ui-arrive var(--ui-dur-fast) linear; }
+  .mail-boxes > .ui-slide, .mail-box, .mail-box > svg, .mail-handle, .mail-row, .mail-star, .mail-star svg, .mail-list > ul { transition: none; }
+  .mail-star svg, .mail-star[aria-pressed="true"] svg { scale: none; }
+}
+@media (forced-colors: active) { .mail-row[data-here], .mail-box[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } .mail-handle { background: CanvasText; } }

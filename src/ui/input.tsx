@@ -24,8 +24,9 @@ export function Input({ compact, soft, locked, className, ...rest }: FieldLook &
   return <input {...rest} {...look({ compact, soft, locked }, className)} />;
 }
 
-export function Textarea({ soft, locked, className, ...rest }: Omit<FieldLook, "compact"> & React.ComponentProps<"textarea">) {
-  return <textarea {...rest} {...look({ soft, locked }, className)} />;
+/** `bare`: no edge of its own, inside a frame that draws the edge and the ring (`ui-frame`, a reply with its buttons in one box). */
+export function Textarea({ soft, locked, bare, className, ...rest }: Omit<FieldLook, "compact"> & { bare?: boolean } & React.ComponentProps<"textarea">) {
+  return <textarea {...rest} {...look({ soft, locked }, cn(bare && "twc-input--bare", className))} />;
 }
 
 /**
@@ -121,10 +122,10 @@ export function LineField({ onValue, soft, className, ...field }: Pick<FieldLook
  * A search box. Its clear button (and Escape) empties it and keeps her in it; with nothing to clear, Escape goes on to
  * whatever it sits in. Give it an `aria-label`, or a Field around it.
  */
-export function SearchField({ value, onValue, busy, compact, className, onKeyDown, ref, ...rest }: {
+export function SearchField({ value, onValue, busy, compact, soft, className, onKeyDown, ref, ...rest }: {
   value: string; onValue: (value: string) => void;
   /** Its results are on the way: the glass becomes a spinner. */
-  busy?: boolean; compact?: boolean;
+  busy?: boolean; compact?: boolean; soft?: boolean;
 } & Omit<React.ComponentProps<"input">, "value" | "onChange" | "type">) {
   const input = React.useRef<HTMLInputElement | null>(null);
   const clear = () => { onValue(""); input.current?.focus(); };
@@ -134,7 +135,7 @@ export function SearchField({ value, onValue, busy, compact, className, onKeyDow
       <input
         type="search" enterKeyHint="search" autoComplete="off" {...rest} value={value} aria-busy={busy || undefined}
         ref={(el) => { input.current = el; if (typeof ref === "function") ref(el); else if (ref) ref.current = el; }}
-        {...look({ compact })}
+        {...look({ compact, soft })}
         onChange={(e) => onValue(e.currentTarget.value)}
         onKeyDown={(e) => {
           onKeyDown?.(e);
