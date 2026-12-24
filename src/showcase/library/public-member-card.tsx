@@ -25,7 +25,7 @@ const entry: Entry = {
       <Stage title="What the roster sends" on="public">
         <State name="name only"><Card m={{ name: "Ada Example", hood: "Williamsburg", constellation: "NB", photo: "" }} no={1} /></State>
         <State name="signed out"><Card m={each[1]!} no={2} signedOut /></State>
-        <State name="all of it"><Card m={{ ...each[4]!, line: "Mugs, bowls and a Saturday studio, with a kiln anyone can book by the shelf.", industry: "Arts and entertainment", profile: "eve-example" }} no={3} /></State>
+        <State name="all of it"><Card m={{ ...each[4]!, line: "Mugs, bowls and a Saturday studio, with a kiln anyone can book by the shelf.", industry: "Arts and entertainment", founding: true, profile: "eve-example" }} no={3} /></State>
       </Stage>
     </>
   ),

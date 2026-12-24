@@ -3,7 +3,7 @@ import { Stage, State, type Entry } from "@/showcase/library-kit";
 
 const entry: Entry = {
   id: "founding", name: "Founding sign", group: "Members", source: "src/ui/founding.tsx",
-  use: "The mark of a founding member (profiles.founding), the Star dictionary's First light in link blue, before her name, never on her photo. FoundingName draws it with the first word, so the two never part; FoundingSaid says \"Founding member\" once for a screen reader where no badge on the page says it.",
+  use: "The mark of a founding member (profiles.founding), the Star dictionary's First light in link blue, before her name, never on her photo (the public sliding cards alone wear a badge there: public-member-card). FoundingName draws it with the first word, so the two never part; FoundingSaid says \"Founding member\" once for a screen reader where no badge on the page says it.",
   render: () => (
     <>
       {(["public", "app"] as const).map((on) => (

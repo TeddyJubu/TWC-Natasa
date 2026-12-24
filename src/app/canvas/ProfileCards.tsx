@@ -2,6 +2,7 @@
 // members: the constellation bands (Bands.tsx) and the home page's "The women behind the collective".
 import type { ReactNode, RefObject } from "react";
 import type { RosterMember } from "@/features/roster/queries";
+import { starPath } from "@/app/star-chart";
 import { ArrowButton, Img, TextLink, useScrollEnds } from "@/ui";
 import { CONSTELLATIONS } from "./constellations";
 import { Seal } from "./dictionary-art";
@@ -11,6 +12,16 @@ const splitName = (name: string) => {
   const i = name.indexOf(" ");
   return i < 0 ? name : <>{name.slice(0, i)}<br />{name.slice(i + 1)}</>;
 };
+
+/** "Founding member" over her photo, the Claude export's badge with its shooting star: on these sliding cards only, and only
+ *  where the roster says so (owner's request, 2026-12-24, over the badge's removal of 2026-12-22). */
+const FoundingBadge = () => (
+  <figcaption className="twc-pf-card__badge">
+    <svg viewBox="0 0 30 20" aria-hidden><path d="M1.5 18.5C6 16.8 9.5 14.6 12.6 11.4M1.5 13.6C5 12.8 8 11.5 10.6 9.6M6.5 19.2C10 17.6 13 15.6 15.4 13" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d={starPath(18.5, 7.6, 6.6)} fill="currentColor" /></svg>
+    Founding member
+  </figcaption>
+);
 
 /** One member, as the roster sends her. `H` is her name's element: a heading, or "p" where the cards come before their
  *  section's own heading. `id` and `hl` tie a band's card to her star. The Star dictionary's seal of her constellation
@@ -23,6 +34,7 @@ export function ProfileCard({ m, no, H, id, hl, signedOut }: { m: RosterMember; 
       <H className="twc-pf-card__name">{splitName(m.name)}<sup>{String(no).padStart(2, "0")}</sup></H>
       <figure className="twc-pf-card__ph">
         <Img src={m.photo} alt={m.name} loading="lazy" decoding="async" draggable={false} />
+        {m.founding && <FoundingBadge />}
       </figure>
       {m.role && <p className="twc-pf-card__job">{m.role}{m.business && <span>{m.business}</span>}</p>}
       {m.line && <p className="twc-pf-card__desc">{m.line}</p>}
