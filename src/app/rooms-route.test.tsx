@@ -199,7 +199,8 @@ describe("the chat", () => {
 
   it("keeps what she writes while the last message is on its way", async () => {
     let arrive = (_: Room) => {};
-    server.on.sendMessageFn = () => new Promise<Room>((r) => { arrive = r; });
+    const answer = new Promise<Room>((r) => { arrive = r; });
+    server.on.sendMessageFn = () => answer;
     renderWithQueries(<Page />, seed());
     const box = await screen.findByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: "Count me in" } });
