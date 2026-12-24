@@ -209,3 +209,11 @@ export function kindClasses(categories: readonly (string | null | undefined)[], 
 export const kindClass = (category: string | null | undefined, classes: ReadonlyMap<string, string>) => classes.get(category?.trim() ?? "") ?? NEUTRAL;
 /** True when the category has no colour of its own (it shares stone), so its chip has to name it. */
 export const sharesNeutral = (category: string | null | undefined, classes: ReadonlyMap<string, string>) => !!category?.trim() && kindClass(category, classes) === NEUTRAL;
+
+export const calendarEntry = (event: CalEvent, link?: string) => ({
+  // The place and how to join both: a hybrid event's address stays beside the call's link.
+  uid: event.uid, title: event.title, description: event.description,
+  location: [event.location, link ?? event.joinDetails].filter((part, i, all) => part && all.indexOf(part) === i).join(" · ") || null,
+  startTime: event.startTime, endTime: event.endTime,
+  url: typeof window === "undefined" ? undefined : `${window.location.origin}/events/${encodeURIComponent(event.slug)}`,
+});

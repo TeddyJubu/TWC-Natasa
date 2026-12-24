@@ -7,7 +7,7 @@ import { Refusal } from "@/app/refusal";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage } from "@/features/account/helpers";
 import { setRsvpFn } from "@/features/events/fns";
-import { isEnded, isFull } from "./event-state";
+import { calendarEntry, isEnded, isFull } from "./event-state";
 import { CapacityBar, EventAccessFacts, EventLocation } from "./events-ui";
 import { setMemberWaitlistFn } from "./fns";
 import {
@@ -67,14 +67,6 @@ export function WhereToJoin({ link }: { link: string }) {
     </div>
   );
 }
-
-export const calendarEntry = (event: CalEvent, link?: string) => ({
-  // The place and how to join both: a hybrid event's address stays beside the call's link.
-  uid: event.uid, title: event.title, description: event.description,
-  location: [event.location, link ?? event.joinDetails].filter((part, i, all) => part && all.indexOf(part) === i).join(" · ") || null,
-  startTime: event.startTime, endTime: event.endTime,
-  url: typeof window === "undefined" ? undefined : `${window.location.origin}/events/${encodeURIComponent(event.slug)}`,
-});
 
 /**
  * `link`: an online event's call link, shown to a guest who is going or a maybe on her own link's page. `emailed`: her
