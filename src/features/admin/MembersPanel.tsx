@@ -7,6 +7,7 @@ import { askConfirm } from "@/app/layout/confirm";
 import { Card, MailTo } from "@/app/layout/app-ui";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { useNarrow } from "@/app/layout/narrow";
+import { Refusal } from "@/app/refusal";
 import { cn } from "@/index";
 import { Button, Checkbox, Chip, CopyButton, Disclosure, DoneNote, Field, Input, LoadError, QueryGate, Select, Table, TextLink } from "@/ui";
 import { useNeighborhoods } from "@/features/neighborhoods/queries";
@@ -378,7 +379,11 @@ function MemberStanding({ id, name }: { id: string; name: string }) {
   const [doing, setDoing] = React.useState<"source" | "verified" | "cohort" | null>(null);
   if (!s) return standings.isError ? <LoadError message="We couldn’t load her billing standing right now." onRetry={() => standings.refetch()} /> : null;
   const picked = cohort ?? s.cohort ?? "";
-  const change = (what: typeof doing, c: StandingChange) => { save.reset(); setDoing(what); save.mutate(c, { onSuccess: () => setCohort(null) }); };
+  const change = (what: typeof doing, c: StandingChange) => { save.reset();
+    setDoing(what);
+    // Refused because another admin changed it first (409): her pick goes, so the picker shows what is stored now.
+    save.mutate(c, { onSuccess: () => setCohort(null), onError: (error) => { if (error instanceof Refusal && error.status === 409) setCohort(null); } });
+  };
   const busy = (what: typeof doing) => save.isPending && doing === what;
   if (!s.confirmed) {
     return (

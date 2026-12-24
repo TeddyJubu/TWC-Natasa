@@ -93,9 +93,9 @@ const eventChip = (e: AdminCalEvent): [ChipTone, string] =>
   e.status === "CANCELLED" ? ["no", "Cancelled"] : Date.parse(e.endTime) <= Date.now() ? ["muted", "Ended"]
     : !e.rsvp && e.capacity !== null && (e.spotsLeft ?? 1) <= 0 ? ["pending", "Full"] : ["ok", "Scheduled"];
 
-/** A scheduled, upcoming event with people waiting and a seat free: someone should be moved up. */
+/** A scheduled, upcoming event with people waiting and a seat free (or no limit on them any more): someone should be moved up. */
 const spotForWaitlist = (e: AdminCalEvent) =>
-  !e.rsvp && (e.waiting ?? 0) > 0 && e.status === "SCHEDULED" && Date.parse(e.endTime) > Date.now() && e.capacity !== null && (e.spotsLeft ?? 0) > 0;
+  !e.rsvp && (e.waiting ?? 0) > 0 && e.status === "SCHEDULED" && Date.parse(e.endTime) > Date.now() && (e.capacity === null || (e.spotsLeft ?? 0) > 0);
 
 /**
  * A table from 78rem (a date takes two lines); below it each event is a stacked row of a list, its controls at the row's
@@ -687,7 +687,7 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
     <Card title="Waitlist" subtitle={rows.length ? `${rows.length} waiting, first come first` : "Nobody is waiting"}>
       {rows.length > 0 && spotForWaitlist({ ...event, waiting: rows.length }) && (
         <Notice tone="pending" className="mx-4 mt-3 text-sm max-sm:mx-0">
-          {event.spotsLeft === 1 ? "A spot is open." : `${event.spotsLeft} spots are open.`} Add the first in line as going, then let her know.
+          {event.capacity === null ? "This event has no limit on spots now." : event.spotsLeft === 1 ? "A spot is open." : `${event.spotsLeft} spots are open.`} Add the first in line as going, then let her know.
         </Notice>
       )}
       {add.isError && <FormAlert className="mx-4 mt-3">{messageOf(add.error)}</FormAlert>}

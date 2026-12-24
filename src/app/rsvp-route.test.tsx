@@ -50,6 +50,20 @@ describe("/rsvp", () => {
     expect(sent(0)).toEqual({ url: "/api/gatherings/manage", body: { token: "tok-123" } });
   });
 
+  it("offers her calendar while she is coming to an event that is on, and never otherwise", async () => {
+    const saves = () => screen.queryAllByRole("button", { name: /calendar/i }).length + screen.queryAllByRole("link", { name: /calendar/i }).length;
+    for (const [over, shown] of [
+      [{}, true], [{ rsvp: { name: "Vi", email: "vi@x.test", status: "NOT_GOING", plusOnes: 0 }, joinDetails: null }, false],
+      [{ event: { ...event, status: "CANCELLED" } }, false],
+    ] as [Partial<GuestRsvpView>, boolean][]) {
+      answer(200, view(over));
+      renderWithQueries(<Page />);
+      await screen.findByRole("heading", { level: 1, name: "Money talk" });
+      expect(saves() > 0).toBe(shown);
+      cleanup();
+    }
+  });
+
   it("changes her answer once, and says a new link is in her email", async () => {
     answer(200, view());
     answer(200, { status: "NOT_GOING", emailed: true });

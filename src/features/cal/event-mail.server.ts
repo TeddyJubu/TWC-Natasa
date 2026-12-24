@@ -55,7 +55,7 @@ export function changedMail(before: EventFacts, after: EventFacts, to: Recipient
         : stands === "waiting" ? `You’re still on the waitlist, not on the list of who’s going${noPage ? "." : `. The event page: ${page(after)}`}\n`
         : noPage ? "Your answer still stands. If you can't make it now, change it with the link in the email that confirmed your answer.\n"
         : `Your answer still stands. If you can't make it now, change it on the event page: ${page(after)}\n`)
-      + `If you saved it to your calendar, ${(noPage || stands === "invited") && !after.rsvp ? "change it there too" : "add it again from there"} so the time is right.\n\n${FOOTER}`,
+      + `If you saved it to your calendar, ${after.rsvp ? "add it again from there" : "change it there too"} so the time is right.\n\n${FOOTER}`,
   };
 }
 

@@ -966,6 +966,18 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     expect((await manage({ token, status: "MAYBE" })).status).toBe(200);
   });
 
+  it("a guest's own ticket takes her seat back only while nobody else is paying for it", async () => {
+    const token = await answered("NOT_GOING");
+    events = [event("call", { title: "Money talk", location: ZOOM, capacity: 10, spotsLeft: 1 })];
+    setAccess(db, "call", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000, online: true });
+    const ticket = db.prepare("insert into event_tickets (id, purpose, subject, event_uid, email, name, kind, cents, status, created_at, expires_at) values (?, 'ticket', 'call', 'call', ?, 'X', 'guest', 3000, ?, 1, ?)");
+    ticket.run("ticket-of-vi-00001", "vi@x.test", "seated", 2);
+    ticket.run("ticket-of-bo-00001", "bo@x.test", "open", Date.now() + 600_000);
+    expect(await manage({ token, status: "GOING" })).toMatchObject({ status: 409, body: { code: "EVENT_FULL" } });
+    db.prepare("update event_tickets set status = 'expired' where id = 'ticket-of-bo-00001'").run();
+    expect(await manage({ token, status: "GOING" })).toMatchObject({ status: 200, body: { status: "GOING" } });
+  });
+
   it("changes nothing once the event is cancelled, and opens nothing once it is over, without using the link", async () => {
     const token = await answered();
     events = [event("call", { location: ZOOM, status: "CANCELLED" })];
@@ -1524,6 +1536,26 @@ describe("members on the event page, and waitlists (0021)", () => {
     await expect(setMemberRsvp(as(BEA), { eventId: "full", status: "WAITLIST" })).rejects.toThrow();
   });
 
+  it("a ticket bought signed out with her own address is hers, and her seat comes back only while nobody else is paying for it", async () => {
+    answer = calWith([event("full", { capacity: 2, spotsLeft: 1, goingCount: 1 })]);
+    owner = [{ email: `${BEA}@x.test`, status: "NOT_GOING", plusOnes: 0, note: null }];
+    clearCalCache();
+    setAccess(db, "full", { kind: "ticketed", memberPrice: "$15", guestPrice: "$30", memberCents: 1500, guestCents: 3000, online: true });
+    const ticket = db.prepare("insert into event_tickets (id, purpose, subject, event_uid, email, name, kind, cents, status, created_at, expires_at) values (?, 'ticket', 'full', 'full', ?, 'X', 'guest', 3000, ?, 1, ?)");
+    ticket.run("ticket-of-bea-0001", `${BEA}@x.test`, "seated", 2);
+    expect(await memberEventRsvp(as(BEA), { eventId: "full" })).toMatchObject({ ticket: true });
+    ticket.run("ticket-of-bo-00001", "bo@x.test", "open", Date.now() + 600_000);
+    calls = [];
+    await expect(setMemberRsvp(as(BEA), { eventId: "full", status: "GOING" })).rejects.toMatchObject({ status: 409, code: "EVENT_FULL" });
+    db.prepare("update event_tickets set status = 'paid' where id = 'ticket-of-bo-00001'").run();
+    await expect(setMemberRsvp(as(BEA), { eventId: "full", status: "GOING" })).rejects.toMatchObject({ code: "EVENT_FULL" });
+    expect(calls.some((c) => c.body)).toBe(false);
+    // A page left past its time holds nothing.
+    db.prepare("update event_tickets set status = 'open', expires_at = 2 where id = 'ticket-of-bo-00001'").run();
+    await setMemberRsvp(as(BEA), { eventId: "full", status: "GOING" });
+    expect(calls.filter((c) => c.body)).toHaveLength(1);
+  });
+
   it("takes Going on a full event only from someone who has her seat already", async () => {
     owner = [];
     clearCalCache();
@@ -2045,6 +2077,20 @@ describe("who an event is for (SYE-54)", () => {
     const quietly = vi.spyOn(console, "error").mockImplementation(() => undefined);
     await expect(seatTicket(db, "open", { name: "Vera", email: "vera@x.test" }, false)).rejects.toMatchObject({ code: "FORBIDDEN" });
     quietly.mockRestore();
+  });
+
+  it("a paid ticket never seats anyone past the capacity: a last seat gone while she paid is refused, her own is kept", async () => {
+    const list = [event("last", { capacity: 2, spotsLeft: 0, goingCount: 2 })];
+    let status = "NOT_GOING";
+    answer = (c) => (c.url.pathname.endsWith("/rsvps")
+      ? (c.method === "POST" ? ok({ uid: "r1", status: "GOING" }) : ok([{ uid: "r1", name: "Vera", email: "vera@x.test", status, plusOnes: 0, note: null, createdAt: "", updatedAt: "" }]))
+      : eventsApi(list)(c));
+    calls = [];
+    await expect(seatTicket(db, "last", { name: "Vera", email: "vera@x.test" }, false)).rejects.toMatchObject({ status: 409, code: "EVENT_FULL" });
+    await expect(seatTicket(db, "last", { name: "New", email: "new@x.test" }, true)).rejects.toMatchObject({ status: 409, code: "EVENT_FULL" });
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    status = "GOING";
+    expect((await seatTicket(db, "last", { name: "Vera", email: "vera@x.test" }, false)).uid).toBe("last");
   });
 
   it("a refunded ticket's seat (SYE-79): her answer turns Can't go with its name and note kept; nothing to free, nothing written", async () => {

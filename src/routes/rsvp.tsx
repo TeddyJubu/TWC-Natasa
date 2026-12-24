@@ -6,8 +6,9 @@ import { Refusal } from "@/app/refusal";
 import { previewOn } from "@/app/site-preview";
 import { EventDateTime } from "@/features/cal/events-ui";
 import { changeGuestRsvp, keepChangedRsvp, readGuestRsvp } from "@/features/cal/queries";
-import { RsvpStatusSelector, WhereToJoin } from "@/features/cal/rsvp";
+import { calendarEntry, RsvpStatusSelector, WhereToJoin } from "@/features/cal/rsvp";
 import type { GuestRsvpView, RsvpStatus } from "@/features/cal/types";
+import { AddToCalendar } from "@/features/cal/ui";
 import { Button, Loading, Notice, TextLink } from "@/ui";
 
 // A guest's own link to her RSVP (task E-15b; owner's answer to question 10), emailed with each answer she gives, its
@@ -88,6 +89,8 @@ function GuestRsvpPage() {
   React.useEffect(() => { if (state.at === "changed") answer.current?.focus(); }, [state.at]);
 
   const view = state.at === "open" || state.at === "changed" ? state.view : null;
+  const now = state.at === "changed" ? state.status : view?.rsvp?.status;
+  const coming = (now === "GOING" || now === "MAYBE") && view?.event.status !== "CANCELLED";
   return (
     <AppPage trail={false}>
       <AppNav bare />
@@ -119,6 +122,7 @@ function GuestRsvpPage() {
             <p>{state.emailed ? "We’ve emailed you a confirmation with a new link; this one is used." : "Your answer is saved. This link is used."}</p>
           </div>
         )}
+        {view && coming && <AddToCalendar entry={calendarEntry(view.event, view.joinDetails ?? undefined)} />}
         {view && !view.membersOnly && (
           <TextLink look="quiet" to="/events/$slug" reloadDocument={previewOn()} params={{ slug: view.event.slug }} search={view.business ? { business: view.business } : undefined} className="twc-hit w-fit">
             See the event

@@ -68,7 +68,7 @@ export function WhereToJoin({ link }: { link: string }) {
   );
 }
 
-const calendarEntry = (event: CalEvent, link?: string) => ({
+export const calendarEntry = (event: CalEvent, link?: string) => ({
   // The place and how to join both: a hybrid event's address stays beside the call's link.
   uid: event.uid, title: event.title, description: event.description,
   location: [event.location, link ?? event.joinDetails].filter((part, i, all) => part && all.indexOf(part) === i).join(" · ") || null,

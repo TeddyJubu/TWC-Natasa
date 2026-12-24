@@ -551,8 +551,11 @@ describe("manual enrolment and the member picker", () => {
     expect(memberChoices(admin(), { q: "Cy" })).toEqual([{ id: CY, name: "Cy Park" }]);
     expect(memberChoices(admin(), { q: "Pen" })).toEqual([]);
     expect(memberChoices(admin(), { q: "na 50%_" })).toEqual([{ id: id("f1"), name: "Ana 50%_off" }]);
-    expect(memberChoices(admin(), { q: "na _" })).toEqual([]);
+    expect(memberChoices(admin(), { q: "An_" })).toEqual([]);
     expect(memberChoices(admin(), { q: "x.test" })).toEqual([]);
+    // Accents, apostrophes and word order aside, as in the admin's other searches.
+    user(id("f2"), "Zoë O’Brien");
+    for (const q of ["zoe", "obrien", "O'Brien Zoë"]) expect(memberChoices(admin(), { q }), q).toEqual([{ id: id("f2"), name: "Zoë O’Brien" }]);
   });
 
   it("adds approved members to a manual automation that is on, each once, at most 50 at a time", () => {

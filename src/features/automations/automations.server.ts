@@ -12,6 +12,7 @@ import { notify } from "@/server/notify";
 import { retireEmails } from "@/server/outbox";
 import { HttpError, rateLimit } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
+import { matchesSearch } from "@/features/admin/format";
 import { says } from "./story";
 import { automationEmail, enroll, eventTopicOf, MANUAL_SUBJECT, tagValues, topicOf, wakeAfterCommit } from "./engine.server";
 import { LIMITS, emptyGraph, isTriggerKind, parseGraph, problems, triggerOf, unknownTags, type Graph, type Problem, type TriggerKind } from "./graph";
@@ -306,12 +307,11 @@ export function memberChoices({ db, actor }: Ctx, input: unknown): MemberChoice[
   requireAdmin(db, actor);
   const q = str(isObject(input) ? input.q : undefined, "search", 200).trim();
   if ((q.match(/\p{L}/gu) ?? []).length < 2) return [];
-  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  return db.prepare(
+  // Every approved member is read and matched as the admin's other searches are: accents, apostrophes and word order aside.
+  return (db.prepare(
     `select p.id, coalesce(nullif(trim(p.full_name), ''), u.name, '') as name from profiles p join "user" u on u.id = p.id
-     where p.status = 'approved' and (p.full_name like ? escape '\\' or u.name like ? escape '\\')
-     order by name collate nocase, p.id limit ?`,
-  ).all(like, like, CHOICES_MAX) as MemberChoice[];
+     where p.status = 'approved' order by name collate nocase, p.id`,
+  ).all() as MemberChoice[]).filter((m) => matchesSearch(q, [m.name])).slice(0, CHOICES_MAX);
 }
 
 /**

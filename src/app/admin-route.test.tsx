@@ -726,6 +726,19 @@ describe("/admin", () => {
         chooseValue(within(b).getByLabelText("Founding cohort for Rosa Diaz"), "nb50");
         fireEvent.click(within(b).getByRole("button", { name: "Save cohort" }));
       }, ["setFoundingCohortFn", { id: "u1", cohort: "nb50", was: null }]);
+      // Another admin set it first (409): the picker shows what is stored now, so a second Save can't overwrite it.
+      cleanup();
+      fake.reset();
+      const { queryClient } = renderAdmin({ standings: { u1: standing() } });
+      const cohortBox = () => within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" });
+      const cohort = () => within(cohortBox()).getByLabelText("Founding cohort for Rosa Diaz");
+      fake.results = [new Refusal("Someone changed it.", 409, "COHORT_CHANGED")];
+      chooseValue(cohort(), "nb50");
+      fireEvent.click(within(cohortBox()).getByRole("button", { name: "Save cohort" }));
+      await waitFor(() => expect(cohortBox().textContent).toContain("Someone changed it."));
+      act(() => { queryClient.setQueryData(["admin", "standings"], { u1: standing({ cohort: "wq12" }) }); });
+      await waitFor(() => expect(cohort().textContent).toContain("First 12 Western Queens"));
+      expect((within(cohortBox()).getByRole("button", { name: "Save cohort" }) as HTMLButtonElement).disabled).toBe(true);
       cleanup();
       renderAdmin({ standings: { u1: standing({ confirmed: false }) } });
       const unconfirmed = within(card("All members")).getByRole("region", { name: "Billing standing for Rosa Diaz" });

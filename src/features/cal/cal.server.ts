@@ -748,8 +748,15 @@ export async function memberEventRsvp({ db, actor }: Ctx, input: unknown): Promi
 }
 
 /** Whether she has paid for a ticket to it on the site and still holds it (SYE-79): a refunded one is no longer hers. */
+/** One bought signed out is hers too, by her account's own confirmed address. */
 const holdsTicket = (db: DB, uid: string, userId: string) =>
-  !!db.prepare("select 1 from event_tickets where event_uid = ? and user_id = ? and status in ('paid', 'seated')").get(uid, userId);
+  !!db.prepare(`select 1 from event_tickets where event_uid = ? and status in ('paid', 'seated')
+    and (user_id = ? or (user_id is null and email = (select lower(trim(email)) from "user" where id = ? and emailVerified = 1)))`).get(uid, userId, userId);
+
+/** Seats Cal still counts as free that other people are paying for, or have paid for and wait for: not hers to take. */
+const heldByBuyers = (db: DB, uid: string, email: string) =>
+  (db.prepare("select count(*) as n from event_tickets where event_uid = ? and coalesce(email, '') <> ? and (status = 'paid' or (status = 'open' and expires_at > ?))")
+    .get(uid, email.trim().toLowerCase(), Date.now()) as { n: number }).n;
 
 /**
  * A signed-in member answers for herself: always her own email, so she can't change anyone else's RSVP. `going` is
@@ -773,7 +780,7 @@ export async function setMemberRsvp({ db, actor }: Ctx, input: unknown): Promise
   // is one, however old the page she pressed on. An answer already Going keeps its seat.
   if (status === "GOING" && mine?.status !== "GOING") {
     const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-    if (event.capacity != null && event.spotsLeft != null && event.spotsLeft < 1 + (mine?.plusOnes ?? 0)) {
+    if (event.capacity != null && event.spotsLeft != null && event.spotsLeft - heldByBuyers(db, uid, who.email) < 1 + (mine?.plusOnes ?? 0)) {
       invalidate(acc);
       throw new CalError("This event is full.", 409, "EVENT_FULL");
     }
@@ -864,17 +871,19 @@ async function openSpotNews(db: DB, acc: Account, uid: string): Promise<{ subjec
     const waiting = waitingCount(db, uid);
     if (!waiting || outsideRsvps(db).has(uid)) return null;
     const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-    if (event.status !== "SCHEDULED" || isPast(event) || event.capacity == null || event.spotsLeft == null) return null;
+    if (event.status !== "SCHEDULED" || isPast(event)) return null;
+    // No limit any more is room for everyone waiting, news like a spot.
+    const limited = event.capacity != null && event.spotsLeft != null;
     // Seen full again (the open spot was taken): the next spot that opens is news again (audit A-31).
-    if (event.spotsLeft <= 0) {
+    if (limited && event.spotsLeft! <= 0) {
       db.prepare("delete from event_spot_alerts where event_uid = ?").run(uid);
       return null;
     }
     if (!db.prepare("insert into event_spot_alerts (event_uid) values (?) on conflict do nothing").run(uid).changes) return null;
-    const spots = event.spotsLeft === 1 ? "1 spot" : `${event.spotsLeft} spots`;
+    const spots = !limited ? "no limit on spots now" : event.spotsLeft === 1 ? "1 spot open" : `${event.spotsLeft} spots open`;
     return {
       subject: oneLine(`A spot opened: ${event.title}`),
-      text: `${oneLine(event.title)} has ${spots} open and ${waiting} ${waiting === 1 ? "person" : "people"} on the waitlist.
+      text: `${oneLine(event.title)} has ${spots} and ${waiting} ${waiting === 1 ? "person" : "people"} on the waitlist.
 
 `
         + `Add the first in line from the event's page: ${appUrl()}/admin/events/${encodeURIComponent(uid)}
@@ -1482,6 +1491,8 @@ export async function seatTicket(db: DB, eventId: string, who: { name: string; e
   if (event.status !== "SCHEDULED" || isPast(event)) throw new CalError("This event has been cancelled or has ended.", 400, "BAD_REQUEST");
   const mine = await rsvpOf(uid, who.email);
   if (mine && mine.status !== "GOING" && typed) throw new CalError("This address has already answered for this event.", 409, "RSVP_TAKEN");
+  // Cal's owner endpoint takes an answer past the capacity: a last seat someone took back while she paid is refunded here.
+  if (mine?.status !== "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft < 1) throw new CalError("This event is full.", 409, "EVENT_FULL");
   if (mine?.status !== "GOING") {
     await call(acc, "community-events", {
       path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: who.name, email: who.email, status: "GOING", ...(mine?.note ? { note: mine.note } : {}) },
@@ -1956,7 +1967,7 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     if (status !== "NOT_GOING" && !(status === "GOING" && hers)) notTicketed(db, uid);
     const plusOnes = status === "GOING" ? mine?.plusOnes ?? 0 : 0;
     const seats = (mine?.status === "GOING" ? 1 + (mine.plusOnes ?? 0) : 0);
-    if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats < 1 + plusOnes) {
+    if (status === "GOING" && event.capacity != null && event.spotsLeft != null && event.spotsLeft + seats - (seats ? 0 : heldByBuyers(db, uid, link.email)) < 1 + plusOnes) {
       throw new CalError("This event is full.", 409, "EVENT_FULL");
     }
     // Taken before Cal is asked, so two tabs can't both change it; given back when Cal refuses, so she can try again.

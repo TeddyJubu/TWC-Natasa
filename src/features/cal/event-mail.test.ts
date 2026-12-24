@@ -538,6 +538,14 @@ describe("a spot opening on a full event", () => {
     expect(alerts()).toHaveLength(2);
   });
 
+  it("tells them when the limit on spots is taken off with people waiting", async () => {
+    current = stored({ capacity: null, spotsLeft: null });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Cy", email: "cy@x.test", status: "NOT_GOING" } });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Bea", email: "bea@x.test", status: "NOT_GOING" } });
+    expect(alerts()).toHaveLength(1);
+    expect(alerts()[0][0].text).toContain("has no limit on spots now and 2 people on the waitlist");
+  });
+
   it("sends one alert when a spot opens while an earlier check's read, which saw the event full, is still on its way", async () => {
     const fake = vi.mocked(fetch).getMockImplementation()!;
     let release!: () => void;

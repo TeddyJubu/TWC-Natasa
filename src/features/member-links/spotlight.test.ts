@@ -7,7 +7,7 @@ import { openDb, type DB } from "@/server/db";
 import type { Ctx } from "@/server/context.server";
 import { mintReviewLink, openReview, reviewLinkStates, revokeReviewLink } from "./member-links.server";
 import { adminSpotlights, openSpotlight, spotlightRequest, submitSpotlight } from "./spotlight.server";
-import { INVALID_SPOTLIGHT, SPOTLIGHT_QUESTIONS, checkSpotlight, fieldName, spotlightEntries, spotlightLabel } from "./spotlight";
+import { INVALID_SPOTLIGHT, SPOTLIGHT_LIMITS, SPOTLIGHT_QUESTIONS, checkSpotlight, fieldName, spotlightEntries, spotlightLabel } from "./spotlight";
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
 const [ADMIN, BEA] = [id("a"), id("b")];
@@ -107,7 +107,10 @@ describe("Spotlight links", () => {
         method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(length ?? text.length), "cf-connecting-ip": "203.0.113.7" },
       }));
     };
-    expect((await post({ token, ...story() }, 40_000)).status).toBe(413);
+    expect((await post({ token, ...story() }, 128 * 1024 + 1)).status).toBe(413);
+    // Every answer at its full length in a three-byte script is under the cap.
+    const long = Object.fromEntries(SPOTLIGHT_QUESTIONS.map((q) => [fieldName(q.key), "語".repeat(SPOTLIGHT_LIMITS.answer)]));
+    expect(new TextEncoder().encode(JSON.stringify({ token, ...story(), ...long })).length).toBeLessThan(128 * 1024);
     expect((await post({ token: "x".repeat(43), ...story() })).status).toBe(404);
     expect((await post({ token, ...story() })).status).toBe(204);
     expect((await post({ token, ...story() })).status).toBe(404);
