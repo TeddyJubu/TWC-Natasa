@@ -19,10 +19,10 @@ import priya from "./assets/member-priya.jpg";
 const BASE = Date.parse("2026-12-15T15:00:00Z");
 const hoursAgo = (h: number) => new Date(BASE - h * 3_600_000).toISOString();
 
-const ines: FeedAuthor = { name: "Ines Moreau", line: "Ceramicist, Moreau Studio", neighborhood: "Astoria", image: amara, slug: "ines-moreau-31" };
-const marisol: FeedAuthor = { name: "Marisol Vega", line: "Florist, Vega Florals", neighborhood: "Sunnyside", image: elena, slug: "marisol-vega-14" };
-const priyaS: FeedAuthor = { name: "Priya Shah", line: "Bookkeeper", neighborhood: "Long Island City", image: priya, slug: "priya-shah-22" };
-const odette: FeedAuthor = { name: "Odette Lane", line: "", neighborhood: "Greenpoint" };
+const ines: FeedAuthor = { name: "Ines Moreau", line: "Ceramicist, Moreau Studio", area: "Western Queens", image: amara, slug: "ines-moreau-31" };
+const marisol: FeedAuthor = { name: "Marisol Vega", line: "Florist, Vega Florals", area: "Western Queens", image: elena, slug: "marisol-vega-14" };
+const priyaS: FeedAuthor = { name: "Priya Shah", line: "Bookkeeper", area: "Western Queens", image: priya, slug: "priya-shah-22" };
+const odette: FeedAuthor = { name: "Odette Lane", line: "", area: "North Brooklyn" };
 
 const post = (p: Partial<FeedPost> & Pick<FeedPost, "id" | "body" | "author">): FeedPost => ({
   kind: "update", createdAt: hoursAgo(3), photos: [], replies: [], canDelete: false, loves: 0, loved: false, lovedBy: [], ...p,
@@ -50,8 +50,8 @@ export const feedPosts = {
 } satisfies Record<string, FeedPost>;
 
 const answers: WeeklyQuestion["answers"] = [
-  { slug: "marisol-vega-14", name: "Marisol Vega", neighborhood: "Sunnyside", image: elena, answer: "Fresh bread from the corner bakery", answeredAt: hoursAgo(4), removable: false },
-  { slug: "priya-shah-22", name: "Priya Shah", neighborhood: "Long Island City", image: priya, answer: "A long walk along the water", answeredAt: hoursAgo(9), removable: false },
+  { slug: "marisol-vega-14", name: "Marisol Vega", area: "Western Queens", image: elena, answer: "Fresh bread from the corner bakery", answeredAt: hoursAgo(4), removable: false },
+  { slug: "priya-shah-22", name: "Priya Shah", area: "Western Queens", image: priya, answer: "A long walk along the water", answeredAt: hoursAgo(9), removable: false },
 ];
 const week: Omit<WeeklyQuestion, "choices" | "mine" | "canAnswer" | "answers"> = {
   week: "2026-12-14", question: "What makes a Saturday morning perfect?", tab: "fun", revision: "r1", listed: true,
@@ -78,7 +78,7 @@ export const chatRoom = {
     messages: [
       { id: 1, author: ines, body: "Morning! The kiln is warm until four if anyone has greenware.", createdAt: hoursAgo(5), canDelete: false },
       { id: 2, author: priyaS, body: "Bringing two bowls over at noon.", createdAt: hoursAgo(4), canDelete: false },
-      { id: 3, author: { name: "Ada Example", line: "", neighborhood: "Astoria" }, body: "Saving you both a coffee.", createdAt: hoursAgo(1), canDelete: true },
+      { id: 3, author: { name: "Ada Example", line: "", area: "Western Queens" }, body: "Saving you both a coffee.", createdAt: hoursAgo(1), canDelete: true },
     ],
     people: [
       { name: "Ada Example", online: true, me: true }, { name: ines.name, slug: ines.slug, online: true }, { name: priyaS.name, slug: priyaS.slug, online: true },

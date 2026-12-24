@@ -7,7 +7,7 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { AccessError, isAdmin, requireAdmin, requireMember, type SignedIn } from "@/server/guard";
 import { may, readsDirectory } from "@/server/entitlements";
-import { constellationOf, reachOf } from "@/server/reach";
+import { areaNames, constellationOf, reachOf } from "@/server/reach";
 import { lockedWording, tierHas } from "@/features/membership/plans";
 import { bad, isObject, oneOf } from "@/server/validate";
 import { mediaUrl } from "@/server/media";
@@ -81,13 +81,14 @@ function answersSeen(db: DB, me: SignedIn, admin: boolean, q: QuestionRow, own =
   ).all(q.week, me.id, own ? 1 : 0) as (OwnerRow & { answer: string; answered_at: string })[];
   const reader = readerOf(db, me, admin);
   const seen = tabVisibility(db, rows.map((r) => r.id), q.tab);
+  const area = areaNames(db);
   return rows
     // A Guest's page is its cover to everyone but herself, so an answer from when she was a member isn't shown either.
     .filter((r) => (own || r.id === me.id || tierHas(r.tier, "fullProfile")) && seen.get(r.id) !== "hidden" && canSee(reader, { id: r.id, con: constellationOf(db, r.id) }, seen.get(r.id)!))
     .map((r) => ({
       slug: memberSlug({ name: r.full_name, catalogueNumber: r.catalogue_number })!,
       name: r.full_name || "A member",
-      neighborhood: r.neighborhood ?? "",
+      area: area(r.id),
       image: mediaUrl("avatars", r.avatar_path),
       answer: r.answer,
       answeredAt: r.answered_at,

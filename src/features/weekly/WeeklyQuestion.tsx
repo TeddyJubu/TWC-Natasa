@@ -141,7 +141,7 @@ function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
       <Avatar name={a.name} src={a.image} />
       <div className="min-w-0 flex-1">
         {links ? <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link> : <span className="air-entry-name">{a.name}</span>}
-        {a.neighborhood && <span className="air-entry-meta air-answer-meta"><span className="air-sep"> · </span>{a.neighborhood}</span>}
+        {a.area && <span className="air-entry-meta air-answer-meta"><span className="air-sep"> · </span>{a.area}</span>}
         <p className="air-entry-b mt-0.5">{a.answer}</p>
         {remove.isError && <FormAlert className="mt-2">{errorMessage(remove.error)}</FormAlert>}
       </div>

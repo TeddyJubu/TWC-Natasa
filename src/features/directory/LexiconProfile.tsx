@@ -136,7 +136,7 @@ export function LexiconProfile({ profile, month, loadMeToo, actions, bothAction,
             {card.founding && badges && !badges.includes("founding") && <FoundingSaid />}
             {(work || card.logo) && <p className="book-work"><BusinessLogo card={card} />{work}</p>}
             <ul className="book-facts">
-              {card.neighborhood && <li><Icon name="map-pin" />{[card.neighborhood, place].filter(Boolean).join(", ")}</li>}
+              {place && <li><Icon name="map-pin" />{place}</li>}
               {handle && <li><Icon name="instagram" />{handle}</li>}
               {tierHas(card.tier, "goldRibbon") && <li><Flag>{card.tier === "nonprofit" ? "Nonprofit member" : "Business member"}</Flag></li>}
             </ul>

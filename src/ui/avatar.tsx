@@ -35,7 +35,7 @@ export function Portrait({ name, src, tone, className, children }: { name: strin
  *  label-content-name-mismatch); the line under it is its description. The portrait and its number are for the eye. */
 export function Stamp({ member: m, className, ...rest }: { member: MemberProfile } & Omit<React.ComponentProps<"button">, "aria-label" | "aria-labelledby" | "aria-describedby" | "children">) {
   const n = m.catalogueNumber;
-  const line = [m.specialty || m.role, m.neighborhood].filter(Boolean).join(" · ");
+  const line = [m.specialty || m.role, m.area].filter(Boolean).join(" · ");
   const lineId = React.useId();
   return (
     <button {...rest} type="button" aria-describedby={line ? lineId : undefined} className={cn("ui-stamp", className)}>

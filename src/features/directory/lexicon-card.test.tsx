@@ -42,14 +42,14 @@ const hoverOver = (card: HTMLElement) => {
 };
 
 describe("LexiconCard front", () => {
-  it("draws the tab, polaroid, italic name, work, pill, Currently line and stickers from the payload", () => {
+  it("draws the tab, polaroid, italic name, work, Currently line and stickers from the payload", () => {
     const card = cardOf(lexMember);
     const { front } = faces(card);
     expect(card.dataset.con).toBe("wq");
     expect(front.querySelector(".lex-tab")!.textContent).toBe("Western QueensStar #12");
     expect(within(front).getByRole("heading", { level: 3 }).textContent).toBe(lexMember.name);
     expect(within(front).getByText("Ceramic artist · Soft Earth Studio")).toBeTruthy();
-    expect(front.querySelector(".lex-pill")!.textContent).toBe("Astoria");
+    expect(front.textContent).not.toContain("Astoria"); // her constellation is on the tab, never her neighborhood
     expect(front.querySelector(".lex-currently")!.textContent).toBe("Currently: glazing 40 mugs for the spring market");
     expect(within(front).getByRole("list", { name: "Badges" }).textContent).toBe("Founding");
     expect(front.querySelector(".lex-polaroid img")!.getAttribute("alt")).toBe(lexMember.imageAlt);

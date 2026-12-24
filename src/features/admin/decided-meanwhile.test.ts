@@ -128,3 +128,18 @@ describe("a member another admin decided on since the page was read", () => {
       .toBe("This membership is now declined, so this decision wasn’t saved.");
   });
 });
+
+describe("approving every waiting application at once", () => {
+  it("approves the open ones, leaves closed duplicates and queues no welcome, even with the welcome on", async () => {
+    const { approveAllPending } = await import("./approve-welcome.server");
+    const a = apply();
+    const b = (db.prepare("insert into applications (email, full_name) values ('quinn@x.test', 'Quinn Lee') returning id").get() as { id: string }).id;
+    const done = (db.prepare("insert into applications (email, full_name, status) values ('dee@x.test', 'Dee Fox', 'declined') returning id").get() as { id: string }).id;
+    db.prepare("update applications set closed_as = 'duplicate' where id = ?").run(b);
+    expect(approveAllPending(as(ADA))).toEqual({ approved: 1, skipped: 0 });
+    expect([status(a), status(b), status(done)]).toEqual(["approved", "pending", "declined"]);
+    expect(mails()).toEqual([]);
+    expect((db.prepare("select kind from audit_log").all() as { kind: string }[]).map((r) => r.kind)).toContain("application.bulk_approved");
+    expect(() => approveAllPending(as(ROSA))).toThrow();
+  });
+});

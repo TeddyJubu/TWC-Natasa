@@ -5,7 +5,7 @@ import * as React from "react";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 import relief from "@/assets/map/nyc-relief.webp?url";
 import { cn } from "@/index";
-import { CONSTELLATIONS, type ConId } from "./constellations";
+import { CONSTELLATIONS, conName, type ConId } from "./constellations";
 import type { MapPin } from "./DirectoryMap";
 import { CON_IDS, CROSSES, HUB, LABEL, boundsFor, constellationShapes, geo, hoodShapes, leaders, lngLat, sheets, type XY } from "./geo";
 import { Map, MapGeoJSON, MapMarker, MarkerContent, MarkerTooltip, useMap } from "./mapcn";
@@ -117,7 +117,7 @@ export default function ConstellationMap({ placed, con, onCon, onPin, onCentre, 
           <MarkerContent className={cn("mk", `mk--${pin.con}`, zoomed && (pin.con === con ? "is-on" : "is-off"))}>
             <span data-pin={pin.key}>{pin.business ? <Pin /> : <Star />}</span>
           </MarkerContent>
-          <MarkerTooltip className="dmap-tip" offset={pin.business ? 30 : 14}><b>{pin.name}</b>{pin.caption && <span>{pin.caption}</span>}<span>{pin.hood}</span></MarkerTooltip>
+          <MarkerTooltip className="dmap-tip" offset={pin.business ? 30 : 14}><b>{pin.name}</b>{pin.caption && <span>{pin.caption}</span>}<span>{conName(pin.con)}</span></MarkerTooltip>
         </MapMarker>
       ))}
       {zoomed && Object.entries(geo.con[con].hoods).filter(([, h]) => !h.fill).map(([name, h]) => (

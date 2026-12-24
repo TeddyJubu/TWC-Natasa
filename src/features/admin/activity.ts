@@ -93,6 +93,7 @@ function auditSentence(row: AuditRow, names: Names): string {
       return d.awarded === true ? `gave ${person(subject)} ${badge}` : `took ${badge} from ${person(subject)}`;
     }
     case "member.link_emailed": return `emailed ${person(subject)} a personal ${d.purpose === "spotlight" ? "Spotlight" : "review"} link`;
+    case "application.bulk_approved": return `approved ${d.approved ?? 0} waiting application${d.approved === 1 ? "" : "s"} at once, with no welcome email${typeof d.skipped === "number" && d.skipped > 0 ? ` (${d.skipped} skipped)` : ""}`;
     case "member.removed": return `removed ${names(subject) ?? "a member"} for good`;
     case "member.photo_set": return d.replaced === true ? `replaced ${whose(subject)} photo` : `added a photo for ${person(subject)}`;
     case "member.photo_removed": return `removed ${whose(subject)} photo`;

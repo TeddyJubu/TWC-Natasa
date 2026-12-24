@@ -1,15 +1,11 @@
-// The directory's bar (DESIGN.md "Member directory"): the search, the constellation select, a quiet
-// neighborhood select beside it, and the canvas's industry pills. The count is announced as a search or filter changes what it shows.
+// The directory's bar (DESIGN.md "Member directory"): the search, the constellation select (the club's five
+// areas and no neighborhoods: owner's request, 2026-12-24) and the canvas's industry pills. The count is announced as a search or filter changes what it shows.
 import { FilterPills, SearchField, Select } from "@/ui";
 import { CONSTELLATIONS, type ConId } from "./constellations";
 
-export function DirectoryFilters({ query, onQuery, con, onCon, hood, onHood, hoods, industry, onIndustry, industries, shown, total, loading = false }: {
+export function DirectoryFilters({ query, onQuery, con, onCon, industry, onIndustry, industries, shown, total, loading = false }: {
   query: string; onQuery: (query: string) => void;
   con: ConId | "all"; onCon: (con: ConId | "all") => void;
-  /** "" is every neighborhood. */
-  hood: string; onHood: (hood: string) => void;
-  /** The neighborhoods of the chosen constellation, with how many members each holds. */
-  hoods: { name: string; count: number }[];
   /** "All", or one of `industries`: those a listed member has. With none known there are no pills. */
   industry: string; onIndustry: (industry: string) => void;
   industries: readonly string[];
@@ -25,10 +21,6 @@ export function DirectoryFilters({ query, onQuery, con, onCon, hood, onHood, hoo
         <Select compact aria-label="Constellation" className="dir-con" value={con} onValueChange={(next) => onCon(next as ConId | "all")}>
           <option value="all">All five constellations</option>
           {CONSTELLATIONS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </Select>
-        <Select compact aria-label="Neighborhood" className="dir-hood" value={hood || "all"} onValueChange={(next) => onHood(next === "all" ? "" : next)}>
-          <option value="all">All neighborhoods</option>
-          {hoods.map((h) => <option key={h.name} value={h.name}>{`${h.name} (${h.count})`}</option>)}
         </Select>
         {loading ? <div className="dir-pills-wait" aria-hidden /> : industries.length > 0 && (
           <FilterPills label="Industry" size="xs" scrolls className="basis-full" value={industry} onChange={onIndustry} options={["All", ...industries].map((name) => ({ value: name, label: name }))} />
