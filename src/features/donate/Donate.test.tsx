@@ -90,6 +90,9 @@ describe("the amounts", () => {
     expect(fake.calls).toEqual([["donationCheckoutFn", { amount: 25 }]]);
     // It stays busy while the browser leaves, so a second press can't open a second page.
     expect(screen.getByRole("button", { name: /Opening Stripe/ }).getAttribute("aria-busy")).toBe("true");
+    // Back from Stripe's page to this one as she left it: it can be pressed again.
+    fireEvent(window, Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(await screen.findByRole("button", { name: "Donate $25" })).toBeTruthy();
   });
 
   it("takes her own amount: refuses one that is not whole dollars from $5 to $1,000 beside the field, before anything is sent", async () => {

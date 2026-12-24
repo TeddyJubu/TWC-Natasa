@@ -4,17 +4,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { chooseValue, renderWithQueries } from "@/test/dom";
 
-vi.mock("./fns", () => ({}));
+vi.mock("./fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/layout/unsaved-guard", () => ({ useUnsavedGuard: () => undefined }));
 const confirm = vi.hoisted(() => vi.fn<(message: string, label: string, danger?: boolean) => Promise<boolean>>());
 vi.mock("@/app/layout/confirm", async (orig) => ({
   ...(await orig<typeof import("@/app/layout/confirm")>()),
   askConfirm: confirm,
 }));
+import { fake } from "@/test/fake-fns";
 import { WeeklyQuestionPanel } from "./AdminWeekly";
 
 const week = (over: Record<string, unknown> = {}) => ({
-  week: "2026-12-07", question: "Best bagel?", tab: "fun", choices: ["Plain", "Sesame"], answers: 0, current: true, editable: true, ...over,
+  week: "2026-12-07", question: "Best bagel?", tab: "fun", choices: ["Plain", "Sesame"], answers: 0, current: true, editable: true, saved: "s1", ...over,
 });
 const WEEKS = {
   current: "2026-12-07",
@@ -28,7 +29,7 @@ beforeEach(() => {
   confirm.mockReset();
   confirm.mockResolvedValue(true);
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); fake.reset(); });
 
 const question = () => screen.getByLabelText("Question") as HTMLTextAreaElement;
 
@@ -46,6 +47,22 @@ describe("/admin/question", () => {
     expect((screen.getByLabelText("Choice 2") as HTMLInputElement).value).toBe("");
     expect((screen.getByRole("button", { name: "Save question" }) as HTMLButtonElement).disabled).toBe(true);
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("saves over the question it was filled from, and Clear keeps which one that was", async () => {
+    fake.results = [{ ...WEEKS, weeks: [week({ question: "Best pie?", saved: "s2" }), WEEKS.weeks[1]] }];
+    renderWithQueries(<WeeklyQuestionPanel />, [[["weekly", "admin"], WEEKS]]);
+    await screen.findByLabelText("Question");
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    fireEvent.change(question(), { target: { value: "Best pie?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+    await screen.findByText("Saved");
+    expect(fake.calls[0]).toEqual(["setWeeklyQuestionFn", { week: "2026-12-07", question: "Best pie?", tab: "fun", choices: [], was: "s1" }]);
+    // Saved again: over what she has just saved.
+    fake.results = [WEEKS];
+    fireEvent.change(question(), { target: { value: "Best cake?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save question" }));
+    await waitFor(() => expect(fake.calls.filter(([fn]) => fn === "setWeeklyQuestionFn").at(-1)![1]).toMatchObject({ question: "Best cake?", was: "s2" }));
   });
 
   it("asks before switching to another week or Edit drops unsaved changes, and keeps the draft on Cancel", async () => {

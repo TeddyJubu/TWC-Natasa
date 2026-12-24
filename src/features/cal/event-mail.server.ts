@@ -39,7 +39,8 @@ export function cancelledMail(e: EventFacts, to: Recipient, note: string, refund
   };
 }
 
-export function changedMail(before: EventFacts, after: EventFacts, to: Recipient) {
+/** `noPage`: she can't open the event's page (a members-only event's guest), so she is sent to the link in her own confirmation. */
+export function changedMail(before: EventFacts, after: EventFacts, to: Recipient, { noPage = false }: { noPage?: boolean } = {}) {
   const place = (after.location ?? "").trim();
   return {
     kind: "event.changed" as const,
@@ -50,8 +51,9 @@ export function changedMail(before: EventFacts, after: EventFacts, to: Recipient
       + `It was: ${when(before)}${(before.location ?? "").trim() ? `, ${oneLine(before.location!.trim())}` : ""}\n\n`
       + (after.rsvp
         ? `RSVPs for this event are now on ${RSVP_PLACE_NAME[after.rsvp.place]}: ${after.rsvp.url}\n`
+        : noPage ? "Your answer still stands. If you can't make it now, change it with the link in the email that confirmed your answer.\n"
         : `Your answer still stands. If you can't make it now, change it on the event page: ${page(after)}\n`)
-      + `If you saved it to your calendar, add it again from there so the time is right.\n\n${FOOTER}`,
+      + `If you saved it to your calendar, ${noPage && !after.rsvp ? "change it there too" : "add it again from there"} so the time is right.\n\n${FOOTER}`,
   };
 }
 

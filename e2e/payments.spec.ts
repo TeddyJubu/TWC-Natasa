@@ -350,12 +350,15 @@ test("8. a founder whose cohort is cleared before approval pays nothing until sh
   const link = new URL(/https?:\/\/\S+\/join\/pay\?t=\S+/.exec(mail!.body)![0]);
   await go(page, link.pathname + link.search);
   await expect(page.getByText(sentence)).toBeVisible();
+  await expect(page.getByText("If you’re already a member, your plan starts when you save your card.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Do this later: back to your billing page" })).toBeVisible();
   await page.getByRole("button", { name: "Save my card on Stripe" }).click();
   await page.waitForURL((u) => u.pathname.startsWith("/checkout/"));
   await page.getByRole("button", { name: "Save card" }).click();
   await page.waitForURL((u) => u.pathname === "/join/thanks");
   // She is a member already: nothing here waits on an approval.
   await expect(page.getByRole("heading", { level: 1, name: "Your card is saved." })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText("Your billing page shows your plan and when you’re first charged.")).toBeVisible();
   await expect(page.getByRole("link", { name: "See your billing" })).toBeVisible();
   const sub = await subscriptionOf(f);
   expect((stripe().objects.get(sub)!.items as { data: { price: { lookup_key: string } }[] }).data[0]!.price.lookup_key).toBe("business_yearly");

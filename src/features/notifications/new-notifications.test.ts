@@ -12,7 +12,7 @@ import * as texts from "./texts";
 import {
   tellFormAnswer, tellGuestAccepted, tellGuestbookApproved, tellGuestbookWaiting, tellHeadshotDecided, tellHeadshotRequest, tellLove, tellReply,
 } from "./tell.server";
-import { announceWeek, newYork, sendAdminSummary, sendReminders, sendSummaries, sweepNotifications } from "./summaries.server";
+import { announceWeek, morningOf, newYork, sendAdminSummary, sendReminders, sendSummaries, sweepNotifications } from "./summaries.server";
 import { setBookingStatus } from "@/features/admin/admin.server";
 import { nyTomorrow } from "@/features/cal/cal.server";
 import { erasePerson } from "@/server/erase-person";
@@ -159,7 +159,7 @@ describe("once NOTIFY_NEW is on", () => {
 
   it("tells the admins of a headshot request, a guest accepting and a form's answer; a guest's member hears too", () => {
     tellHeadshotRequest(db, ANA);
-    tellGuestAccepted(db, { member_id: BEA, guest_name: "Gia Guest" }, "Supper club");
+    tellGuestAccepted(db, { id: "7", member_id: BEA, guest_name: "Gia Guest" }, "Supper club");
     run("insert into custom_forms (id, slug, name, questions) values ('abcd1234', 'survey', 'Spring survey', '[]')");
     tellFormAnswer(db, "abcd1234");
     expect(outbox().map((m) => [m.recipient, m.subject])).toEqual([
@@ -169,6 +169,7 @@ describe("once NOTIFY_NEW is on", () => {
       [`${ADA}@x.test`, "New answer: Spring survey"],
     ]);
     expect(bell(ADA)).toEqual(["admin.headshot", "admin.guest_accepted", "admin.form_answer"]);
+    expect(outbox().map((m) => m.topic)).toEqual([`headshot-alert:${ANA}`, "guest-accepted:7", "guest-accepted:7", null]); // what erasing either takes back
   });
 
   it("a payment job that gave up is on every admin's bell, never emailed", () => {
@@ -262,9 +263,26 @@ describe("the summaries", () => {
     expect(outbox().map((m) => m.topic)).toEqual(["summary:daily:2026-12-08", "summary:weekly:2026-12-14"]);
   });
 
+  it("a summary sent late holds only what was there at 09:00 that morning; what came after waits for the next (TWCN-19)", async () => {
+    const afternoon = new Date("2026-12-08T20:30:00Z");
+    item(ANA, "replies", "daily", "At noon", Date.parse("2026-12-08T17:00:00Z"));
+    run("insert into applications (email, full_name, created_at) values ('x@x.test', 'X', '2026-12-08T17:00:00.000Z')");
+    await sweepNotifications(db, afternoon);
+    expect(outbox()).toEqual([]);
+    item(BEA, "replies", "daily", "Before nine", Date.parse("2026-12-08T13:59:00Z"));
+    await sweepNotifications(db, afternoon);
+    expect(outbox().map((m) => m.recipient)).toEqual([`${BEA}@x.test`]);
+    await sweepNotifications(db, new Date("2026-12-09T14:20:00Z"));
+    expect(outbox().slice(1).map((m) => m.topic)).toEqual(["summary:daily:2026-12-09", "admin-summary:2026-12-09"]);
+    // Across the clocks' change, and before nine.
+    expect(morningOf(new Date("2026-07-06T20:15:30Z")).toISOString()).toBe("2026-07-06T13:00:00.000Z");
+    expect(morningOf(new Date("2026-12-08T13:00:00Z")).toISOString()).toBe("2026-12-08T13:00:00.000Z");
+  });
+
   it("the admins' morning summary: only when something waits, once a day, to every admin while no club inbox is set", () => {
     expect(sendAdminSummary(db, "2026-12-08", TUESDAY_9)).toBe(false);
     run("insert into applications (email, full_name) values ('x@x.test', 'X')");
+    run("update applications set created_at = '2026-12-07T12:00:00.000Z'");
     expect(sendAdminSummary(db, "2026-12-08", TUESDAY_9)).toBe(true);
     expect(sendAdminSummary(db, "2026-12-08", TUESDAY_9)).toBe(false);
     expect(outbox()).toMatchObject([{ recipient: `${ADA}@x.test`, subject: "What waits at the Collective this morning", topic: "admin-summary:2026-12-08" }]);

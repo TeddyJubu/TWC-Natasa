@@ -116,9 +116,9 @@ export function billingDecision(db: DB, userId: string, env: Env = process.env, 
   });
 }
 
-/** The first charge's date: the founding cohorts' trial to 2028, else at once (PAID_FROM only while that is still ahead). */
+/** The first charge's date: the founding cohorts' trial to 2028 while that is still ahead (Stripe refuses a trial that has ended), else at once (PAID_FROM only while that is still ahead). */
 export function firstChargeAt(cohort: Cohort | null, now: number): number | undefined {
-  if (cohort && FOUNDING_COHORTS.includes(cohort)) return FOUNDING_TRIAL_END;
+  if (cohort && FOUNDING_COHORTS.includes(cohort) && now < FOUNDING_TRIAL_END) return FOUNDING_TRIAL_END;
   return now < PAID_FROM ? PAID_FROM : undefined;
 }
 

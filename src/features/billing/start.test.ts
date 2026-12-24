@@ -116,6 +116,7 @@ describe("approval starts her subscription", () => {
     expect(stripeSubs()[0]).toMatchObject({ trial_end: FOUNDING_TRIAL_END / 1000 });
     expect(firstChargeAt(null, PAID_FROM + 1)).toBeUndefined();
     expect(firstChargeAt("nb50", PAID_FROM + 1)).toBe(FOUNDING_TRIAL_END);
+    expect(firstChargeAt("nb50", FOUNDING_TRIAL_END)).toBeUndefined(); // the free year is over: Stripe refuses a trial that ended
   });
 
   it("applies no coupon to someone registered in 2026: she pays the list price", async () => {

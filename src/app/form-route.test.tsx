@@ -6,6 +6,7 @@ import { isNotFound, isRedirect } from "@tanstack/react-router";
 import { renderWithQueries } from "@/test/dom";
 import { expectNoSkippedHeadings } from "@/test/headings";
 import { fake } from "@/test/fake-fns";
+import { Refusal } from "@/app/refusal";
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@/features/forms/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
@@ -90,6 +91,23 @@ describe("/f/$slug", () => {
     const coming = screen.getByRole("group", { name: "Are you coming?" });
     expect((coming.querySelector("input") as HTMLInputElement).validationMessage).toBe("Choose one option.");
     expect((screen.getByLabelText("Vegetarian") as HTMLInputElement).validationMessage).toBe("");
+  });
+
+  it("draws a question an admin added meanwhile, keeping what she typed, when the answers are refused", async () => {
+    show(rsvp);
+    fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Rosa Diaz" } });
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "rosa@x.test" } });
+    fireEvent.click(screen.getByLabelText("Maybe"));
+    const added = { ...rsvp.questions[0]!, key: "city", label: "Your city" };
+    fake.results = [new Refusal("Please answer “Your city”.", 400, "INVALID"), { ...rsvp, questions: [...rsvp.questions, added] }];
+    fireEvent.submit(screen.getByRole("button", { name: /Send/ }).closest("form")!);
+    fireEvent.change(await screen.findByLabelText("Your city"), { target: { value: "Queens" } });
+    expect(screen.getByRole("alert").textContent).toContain("This form has changed since you opened it. What you wrote is still here");
+    expect((screen.getByLabelText("Your name") as HTMLInputElement).value).toBe("Rosa Diaz");
+    fake.results = [undefined];
+    fireEvent.submit(screen.getByRole("button", { name: /Send/ }).closest("form")!);
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(fake.calls.at(-1)).toMatchObject(["/api/forms/salon-rsvp", { answers: { name: "Rosa Diaz", city: "Queens", coming: "maybe" } }]);
   });
 
   it("labels every question, then sends only the answers and moves on to the thank-you page", async () => {

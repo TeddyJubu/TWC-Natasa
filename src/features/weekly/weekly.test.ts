@@ -89,7 +89,7 @@ describe("setting the question", () => {
     expect(set({ tab: "month" })).toThrow(/tab/);
     expect(set({ author: ANA })).toThrow(/author/);
     const weeks = setWeeklyQuestion(as(ADMIN), { week: NEXT, question: "  Coffee   or tea? ", choices: ["Coffee", " ", "Tea"] });
-    expect(weeks.weeks).toEqual([{ week: NEXT, question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], answers: 0, current: false, editable: true }]);
+    expect(weeks.weeks).toEqual([{ week: NEXT, question: "Coffee or tea?", tab: "fun", choices: ["Coffee", "Tea"], answers: 0, current: false, editable: true, saved: expect.any(String) }]);
     expect(count("select count(*) as n from audit_log where kind = 'weekly.question.set' and subject_id = ?", NEXT)).toBe(1);
   });
   it("can be reworded until someone answers, then not", () => {
@@ -101,6 +101,15 @@ describe("setting the question", () => {
     answerWeekly(as(ANA), { week: WEEK, answer: "Sesame at the corner" });
     expect(() => setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best pizza?" })).toThrow(/answered/);
     expect(adminWeeks(as(ADMIN)).weeks[0]).toMatchObject({ question: "Best bagel in your neighborhood?", answers: 1, current: true, editable: false });
+  });
+  it("never saves over a question another admin has set, changed or removed since the form read it", () => {
+    const shown = setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best bagel?", was: null }).weeks[0]!.saved;
+    expect(() => setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best soup?", was: null })).toThrow(/now “Best bagel\?”/);
+    at("2026-12-09T16:00:00Z", () => run("update weekly_questions set question = 'Best pie?', updated_at = '2026-12-09T16:00:00.000Z'"));
+    expect(() => setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best soup?", was: shown })).toThrow(/now “Best pie\?”/);
+    setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best soup?", was: "2026-12-09T16:00:00.000Z" });
+    run("delete from weekly_questions");
+    expect(() => setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Best tea?", was: shown })).toThrow(/removed/);
   });
   it("removing a week takes its answers, only when confirmed, with an audit_log row", () => {
     setWeeklyQuestion(as(ADMIN), { week: WEEK, question: "Q?" });

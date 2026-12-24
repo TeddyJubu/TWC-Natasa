@@ -8,7 +8,8 @@ import { Button, Honeypot } from "@/ui";
 import { ErrorSummary } from "@/features/applications/error-summary";
 import { useFormErrors } from "@/features/applications/form-errors";
 import { FieldErrors } from "@/features/applications/form-state";
-import { sendFormAnswers, type FormSubmission, type PublicForm } from "./queries";
+import { Refusal } from "@/app/refusal";
+import { readPublicForm, sendFormAnswers, type FormSubmission, type PublicForm } from "./queries";
 import { checkAnswers, choicesOf, MAX_VALUE, type Answers, type Question } from "./schema";
 
 const INPUT: Partial<Record<Question["type"], { type: string; autoComplete?: string; inputMode?: "decimal" }>> = {
@@ -38,9 +39,12 @@ function QuestionField({ q }: { q: Question }) {
   return <Field id={id} label={q.label} optional={optional} hint={q.help}><Input name={q.key} required={q.required} maxLength={MAX_VALUE} {...INPUT[q.type]} /></Field>;
 }
 
-export function CustomForm({ form, onSent, send = sendFormAnswers }: {
-  form: PublicForm; onSent: () => void; send?: (slug: string, input: FormSubmission) => Promise<void>;
+const CHANGED = "This form has changed since you opened it. What you wrote is still here: check the questions below and send it again.";
+
+export function CustomForm({ form: opened, onSent, send = sendFormAnswers, read = readPublicForm }: {
+  form: PublicForm; onSent: () => void; send?: (slug: string, input: FormSubmission) => Promise<void>; read?: (slug: string) => Promise<PublicForm | null>;
 }) {
+  const [form, setForm] = React.useState(opened);
   const [failure, setFailure] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const alert = React.useRef<HTMLDivElement>(null);
@@ -67,6 +71,14 @@ export function CustomForm({ form, onSent, send = sendFormAnswers }: {
       await send(form.slug, { answers: checked.value, honeypot: String(data.get("honeypot") ?? "") });
       onSent();
     } catch (error) {
+      // Answers that passed the check here and not on the server: an admin has changed the questions since. They are
+      // drawn as they are now, each kept with what she typed (a field is its question's key).
+      const now = error instanceof Refusal && error.status === 400 ? await read(form.slug).catch(() => null) : null;
+      if (now && !now.closed && JSON.stringify(now.questions) !== JSON.stringify(form.questions)) {
+        setForm(now);
+        setFailure(CHANGED);
+        return setBusy(false);
+      }
       setFailure((error as Error).message || "We couldn’t send your answers just now. Please try again in a little while.");
       setBusy(false);
     }

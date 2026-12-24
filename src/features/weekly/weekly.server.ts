@@ -176,14 +176,14 @@ export function adminWeeks({ db, actor }: Ctx): AdminWeeks {
   requireAdmin(db, actor);
   const current = mondayOf();
   const rows = db.prepare(
-    `select q.week, q.question, q.tab, q.choices, (select count(*) from weekly_answers w where w.week = q.week) as answers
+    `select q.week, q.question, q.tab, q.choices, q.updated_at as saved, (select count(*) from weekly_answers w where w.week = q.week) as answers
      from weekly_questions q where q.week >= ? order by q.week desc`,
-  ).all(addWeeks(current, -PAST_WEEKS)) as (QuestionRow & { answers: number })[];
+  ).all(addWeeks(current, -PAST_WEEKS)) as (QuestionRow & { answers: number; saved: string })[];
   return {
     current,
     weeks: rows.map((r) => ({
       week: r.week, question: r.question, tab: r.tab, choices: choicesOf(r.choices), answers: r.answers,
-      current: r.week === current, editable: r.week >= current && r.answers === 0,
+      current: r.week === current, editable: r.week >= current && r.answers === 0, saved: r.saved,
     })),
   };
 }
@@ -208,7 +208,7 @@ export function adminWeeklyAnswers({ db, actor }: Ctx, input: unknown): { week: 
 export function setWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminWeeks {
   const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("question");
-  for (const key of Object.keys(input)) if (!["week", "question", "tab", "choices"].includes(key)) throw bad(key);
+  for (const key of Object.keys(input)) if (!["week", "question", "tab", "choices", "was"].includes(key)) throw bad(key);
   const week = typeof input.week === "string" && isMonday(input.week) ? input.week : null;
   if (!week) throw new AccessError("Pick a Monday for the question’s week.", 400);
   if (week < mondayOf()) throw new AccessError("That week has passed. Pick this week or a later one.", 400);
@@ -220,8 +220,13 @@ export function setWeeklyQuestion({ db, actor }: Ctx, input: unknown): AdminWeek
   if (choices.length > WEEKLY_LIMITS.choices) throw new AccessError(`Up to ${WEEKLY_LIMITS.choices} choices.`, 400);
   if (choices.length === 1) throw new AccessError("Give at least two choices, or none for a short written answer.", 400);
   if (new Set(choices.map((x) => x.toLowerCase())).size !== choices.length) throw new AccessError("Each choice must be different.", 400);
+  if (input.was !== undefined && input.was !== null && typeof input.was !== "string") throw bad("was");
   tx(db, () => {
     const existing = questionOf(db, week);
+    const saved = (db.prepare("select updated_at as at from weekly_questions where week = ?").get(week) as { at: string } | undefined)?.at ?? null;
+    if (input.was !== undefined && input.was !== saved) {
+      throw new AccessError(existing ? `This week’s question has changed since you opened it. It is now “${existing.question}”, so yours wasn’t saved. Press Edit on it below to change it.` : "This week’s question has been removed since you opened it, so yours wasn’t saved. Press Clear to write a new one.", 409, "STALE");
+    }
     if (existing && answerCount(db, week) > 0) {
       throw new AccessError("Members have answered this week’s question already, so it can’t change.", 409, "ANSWERED");
     }

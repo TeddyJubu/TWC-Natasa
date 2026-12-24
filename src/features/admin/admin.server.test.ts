@@ -77,6 +77,9 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "requested" });
     setBookingStatus(admin(), { id, status: "confirmed", date: "2027-01-05", time: "10:00" });
     setBookingStatus(admin(), { id, status: "confirmed" });
+    // Another admin confirmed it while this page still showed it as waiting.
+    expect(refusal(() => setBookingStatus(admin(), { id, status: "declined", was: "requested", date: "2027-01-05", time: "10:00" })))
+      .toEqual({ message: "This request is now confirmed, so this decision wasn’t saved.", status: 409 });
     expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "confirmed" });
     db.prepare("delete from headshot_bookings where id = ?").run(id);
   });
@@ -94,6 +97,10 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood Renamed" });
     expect(db.prepare("select name, color, sort_order, active from neighborhoods where slug = 'test-hood'").get())
       .toEqual({ name: "Test Hood Renamed", color: "#654321", sort_order: 90, active: 0 });
+    // The map knows a neighborhood by its name: one that would leave its constellation keeps it, and still takes the rest.
+    expect(refusal(() => updateNeighborhood(admin(), { slug: "astoria", name: "Astoria Village" }))).toMatchObject({ status: 409, message: expect.stringContaining("out of Western Queens") });
+    expect(db.prepare("select name from neighborhoods where slug = 'astoria'").get()).toEqual({ name: "Astoria" });
+    updateNeighborhood(admin(), { slug: "astoria", name: "Astoria", active: true });
     // One sent as the wrong type is refused, never read as its default.
     expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", sort_order: "3" }))).toEqual({ message: "Invalid sort_order.", status: 400 });
     expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", active: null }))).toEqual({ message: "Invalid active.", status: 400 });

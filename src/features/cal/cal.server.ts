@@ -249,7 +249,10 @@ async function slotTaken<T>(acc: Account, run: Promise<T>): Promise<T> {
   try {
     return await run;
   } catch (error) {
-    if (toCalError(error).code === "SLOT_TAKEN") dropSlots(acc);
+    const { code, status } = toCalError(error);
+    if (code === "SLOT_TAKEN") dropSlots(acc);
+    // No answer, or Cal's own failure: the booking may have been made or moved all the same, so the next look asks Cal.
+    else if (status >= 500) invalidate(acc, true);
     throw error;
   }
 }
@@ -460,6 +463,9 @@ const forMembers: Listed = (db) => {
   return (e) => (e.hidden !== true || inner.has(e.uid)) && !drafts.has(e.uid);
 };
 const isInsider = ({ db, actor }: Ctx) => isMember(db, actor?.id) || isAdmin(db, actor);
+/** The addresses `isInsider` lets in: approved members' and admins', lower case. */
+const insiderEmails = (db: DB) => new Set((db.prepare(`select lower(u.email) as email from "user" u left join profiles p on p.id = u.id
+  where p.status = 'approved' or exists (select 1 from user_roles r where r.user_id = u.id and r.role = 'admin')`).all() as { email: string }[]).map((r) => r.email));
 
 export function filterListed(events: RawEvent[], { tab = "upcoming", category, month, after, q, now = Date.now() }: EventFilter, show: (e: RawEvent) => boolean, insider = false, places: ReadonlyMap<string, KeptPlace> = new Map()): RawEvent[] {
   const direction = tab === "past" ? -1 : 1;
@@ -1223,8 +1229,11 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
     const agreedTo = counted && new Set(counted.people.map((p) => p.email.trim().toLowerCase()));
     const people = agreedTo ? fresh.people.filter((p) => agreedTo.has(p.email.trim().toLowerCase())) : fresh.people;
     const { answered } = fresh;
+    // A members-only event's page is a 404 to the guests on it.
+    const inside = membersOnlyUids(db).has(current.uid) ? insiderEmails(db) : null;
+    const reads = (p: Recipient) => ({ noPage: !!inside && !inside.has(p.email.trim().toLowerCase()) });
     const forWaiting = <T extends { joinDetails: string | null }>(facts: T): T => ({ ...facts, joinDetails: null });
-    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p))), moveTopic(current.uid), eventPage(acc, current.uid));
+    notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p, reads(p)) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p, reads(p)))), moveTopic(current.uid), eventPage(acc, current.uid));
   }
   // A guest's link lasts until the event ends, wherever it moved to.
   if (uid) extendGuestLinks(db, uid, Date.parse(readBack.endTime));
@@ -2018,7 +2027,7 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
   const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, 500) : "";
   const unchanged = { uid: booking.uid, seatUid };
   if (input.action === "cancel") {
-    await call(acc, "bookings", { path: `${path}/cancel`, body: { cancellationReason: reason || "Cancelled by the attendee", ...(seatUid ? { seatUid } : {}) } });
+    await slotTaken(acc, call(acc, "bookings", { path: `${path}/cancel`, body: { cancellationReason: reason || "Cancelled by the attendee", ...(seatUid ? { seatUid } : {}) } }));
     invalidate(acc, true);
     return unchanged;
   }

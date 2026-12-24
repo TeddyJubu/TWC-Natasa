@@ -143,6 +143,14 @@ describe("every email in the layout", () => {
     }
   });
 
+  it("breaks a word too long for a phone wherever it stands: the subject, a paragraph, a list, a heading or the footer", () => {
+    const long = "x".repeat(120);
+    const html = emailHtml({ to: `${long}@x.test`, subject: long, text: `Hi ${long},\n\n${long}\n\n- ${long}\n\n— ${long}\n\nEnd.\n` });
+    const holders = [...html.matchAll(/<(h1|h2|p|ul)\b[^>]*style="([^"]*)"[^>]*>(?:(?!<\/\1>).)*x{120}/gs)];
+    expect(new Set(holders.map((m) => m[1]))).toEqual(new Set(["h1", "h2", "p", "ul"]));
+    for (const m of holders) expect(m[2], m[1]).toContain("overflow-wrap:anywhere;word-break:break-word;");
+  });
+
   it("makes every link that stands alone on its line a 44px tap target: a paragraph's, a list item's and the footer's (TWCN-21 EML-4)", () => {
     const tap = "display:inline-block;padding:12px 0;";
     let seenFooter = 0;

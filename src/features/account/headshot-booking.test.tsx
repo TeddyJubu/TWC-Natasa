@@ -1,0 +1,33 @@
+// @vitest-environment jsdom
+// The headshot card's way to Stripe's page and back: the button is busy while the browser leaves, and can be pressed
+// again when Back shows the page as she left it.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { renderWithQueries } from "@/test/dom";
+
+vi.mock("@/features/events/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
+
+import { fake } from "@/test/fake-fns";
+import { HeadshotBooking } from "./HeadshotBooking";
+
+const assign = vi.fn();
+beforeEach(() => {
+  assign.mockReset();
+  vi.stubGlobal("location", { ...window.location, assign, hash: "" });
+});
+afterEach(() => {
+  cleanup();
+  fake.reset();
+  vi.unstubAllGlobals();
+});
+
+it("can be pressed again when Back from Stripe's page shows it as she left it", async () => {
+  fake.results = [{ url: "https://checkout.stripe.test/h" }];
+  renderWithQueries(<HeadshotBooking userId="u1" />, [[["booking", "u1"], null], [["booking", "u1", "payment"], { cents: 2000, confirming: false }]]);
+  fireEvent.change(await screen.findByLabelText("Date"), { target: { value: "2099-01-05" } });
+  fireEvent.click(screen.getByRole("button", { name: /and request/ }));
+  await waitFor(() => expect(assign).toHaveBeenCalledWith("https://checkout.stripe.test/h"));
+  expect(screen.getByRole("button", { name: /Sending/ })).toBeTruthy();
+  fireEvent(window, Object.assign(new Event("pageshow"), { persisted: true }));
+  expect(await screen.findByRole("button", { name: /and request/ })).toBeTruthy();
+});

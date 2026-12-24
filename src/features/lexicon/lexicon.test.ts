@@ -73,6 +73,7 @@ describe("matching is deterministic on normalised answers", () => {
     expect(normalise("The")).toBe("");
   });
   it("keeps the marks that are part of a letter outside Latin, so different words stay different", () => {
+    expect(normalise("Лёд")).toBe(normalise("лед")); // Russian ё, written е as often as not
     for (const [a, b] of [["কি", "কে"], ["मीना", "मोना"], ["が", "か"], ["й", "и"]]) expect(normalise(a!)).not.toBe(normalise(b!));
     expect(normalise("ঢাকা")).toBe("ঢাকা".normalize("NFC"));
     // Vowel points written or left out, and an accent typed as its own character, still match.

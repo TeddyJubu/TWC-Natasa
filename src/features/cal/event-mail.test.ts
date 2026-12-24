@@ -72,6 +72,18 @@ describe("moving an event", () => {
     expect(send.mock.calls[0][0].text).toContain("Where: The garden");
   });
 
+  it("sends no link to a members-only event's page to a guest on it, whose own link changes her answer", async () => {
+    const at = new Date().toISOString();
+    db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values ('bea', 'Bea', 'bea@x.test', 1, ?, ?)`).run(at, at);
+    db.prepare("update profiles set status = 'approved' where id = 'bea'").run();
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { ...input({ startTime: future(3), endTime: future(3.1) }), visibility: "members" } });
+    await settled();
+    const textTo = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(textTo("bea@x.test")).toContain("https://club.test/events/supper");
+    expect(textTo("ana@x.test")).not.toContain("/events/supper");
+    expect(textTo("ana@x.test")).toContain("change it with the link in the email that confirmed your answer");
+  });
+
   it("sends a call's link only to Going and Maybe; someone only on the waitlist reads Online", async () => {
     current = stored({ location: "https://zoom.us/j/1110002222" });
     await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ location: "https://zoom.us/j/5550001111" }) });

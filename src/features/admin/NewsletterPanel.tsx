@@ -14,7 +14,7 @@ export function NewsletterPanel({ query = "" }: { query?: string }) {
   const all = subs.data ?? [];
   const list = all.filter((s) => matchesSearch(query, [s.email, s.full_name, s.source]));
   return (
-    <Card id="newsletter" title="Newsletter" subtitle={subs.data ? `${shownOf(list.length, all.length)}${all.length} sign-ups · website and imported Beehiiv list` : "Newsletter sign-ups"}>
+    <Card id="newsletter" title="Newsletter" subtitle={subs.data ? `${shownOf(list.length, all.length)}${all.length === 1 ? "1 sign-up" : `${all.length} sign-ups`} · website and imported Beehiiv list` : "Newsletter sign-ups"}>
       <QueryGate query={subs} what="newsletter subscribers" rows={4}>
         {list.length === 0
           ? <Empty>{all.length ? "No subscribers match." : "No newsletter sign-ups yet."}</Empty>

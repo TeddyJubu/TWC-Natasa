@@ -367,7 +367,9 @@ describe("neighborhoods", () => {
     expect((await cardFor("create_neighborhood", { slug: "red-hook", name: "Red Hook", color: "#aa3311", sort_order: 9 })).rows).toEqual([
       { label: "Name", after: "Red Hook" }, { label: "Web address", after: "/neighborhoods/red-hook" }, { label: "Colour", after: "#aa3311" }, { label: "Order", after: "9" },
     ]);
-    const hood = db.prepare("select slug, name, color, sort_order from neighborhoods where sort_order > 0 order by sort_order limit 1").get() as { slug: string; name: string; color: string; sort_order: number };
+    // One the constellation map doesn't know: those keep their names.
+    const hood = { slug: "testville", name: "Testville", color: "#aa3311", sort_order: 9 };
+    db.prepare("insert into neighborhoods (slug, name, color, sort_order) values (?, ?, ?, ?)").run(hood.slug, hood.name, hood.color, hood.sort_order);
     db.prepare("update profiles set neighborhood = ? where id = ?").run(hood.name, ROSA);
     db.prepare("update neighborhoods set active = 0 where slug = ?").run(hood.slug);
     // A rename that left out the colour, the order and "active": each stays as stored.

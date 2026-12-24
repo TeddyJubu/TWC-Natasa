@@ -333,7 +333,7 @@ function ComingUp({ userId }: { userId: string }) {
                   {when.weekday}<span className={when.month === thisMonth ? "sr-only" : undefined}>, {when.month} {when.day}</span> {when.time.toLowerCase()}{e.location && ` · ${e.location}`}
                 </p>
                 {going && <Chip tone="ok" className="mt-1.5">You’re going</Chip>}
-                {e.rsvp && <p className="mt-1.5"><OutsideRsvpLink rsvp={e.rsvp} title={e.title} className={cn("air-link", ring)} /></p>}
+                {e.rsvp && !e.ticketed && <p className="mt-1.5"><OutsideRsvpLink rsvp={e.rsvp} title={e.title} className={cn("air-link", ring)} /></p>}
               </div>
             </li>
           );

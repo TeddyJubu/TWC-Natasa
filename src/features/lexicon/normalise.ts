@@ -20,6 +20,7 @@ const OPTIONAL_MARKS = /[\u05b0-\u05bd]|\u05bf|\u05c1|\u05c2|\u05c7|\u0640|[\u06
  */
 export function normalise(text: string): string {
   const plain = text.normalize("NFKD").replace(/([\p{Script=Latin}\p{Script=Greek}])[\u0300-\u036f]+/gu, "$1")
+    .replace(/([\u0435\u0415])\u0308/g, "$1") // Russian ё is written е as often as not
     .replace(OPTIONAL_MARKS, "")
     .toLowerCase().normalize("NFC").replace(/[.'’]/g, "")
     .replace(/&/g, " and ").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim().replace(/^(the|a|an)( |$)/, "");

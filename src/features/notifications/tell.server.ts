@@ -72,16 +72,18 @@ export function tellHeadshotDecided(db: DB, bookingId: string, status: "confirme
 /** A headshot request came in: the admins are told. */
 export function tellHeadshotRequest(db: DB, userId: string, now?: number): void {
   const member = person(db, userId);
-  if (member) notifyAdmins(db, { kind: "admin.headshot", ...adminHeadshotMail(appUrl(), oneLine(member.name) || "A member") }, now);
+  if (member) notifyAdmins(db, { kind: "admin.headshot", topic: `headshot-alert:${userId}`, ...adminHeadshotMail(appUrl(), oneLine(member.name) || "A member") }, now);
 }
 
 /** A member's guest accepted (and signed the waiver): the member and the admins are told. */
-export function tellGuestAccepted(db: DB, invited: { member_id: string; guest_name: string }, title: string, now?: number): void {
+export function tellGuestAccepted(db: DB, invited: { id: string; member_id: string; guest_name: string }, title: string, now?: number): void {
   const member = person(db, invited.member_id);
   if (!member) return;
   const event = oneLine(title);
-  notify(db, { kind: "event.guest_accepted", to: member.email, userId: member.id, person: firstName(invited.guest_name), ...guestAcceptedMail(appUrl(), firstName(member.name), firstName(invited.guest_name), event) }, now);
-  notifyAdmins(db, { kind: "admin.guest_accepted", ...adminGuestAcceptedMail(appUrl(), oneLine(member.name) || "a member", event) }, now);
+  // Under the invitation, so both go when the member or her guest is erased.
+  const topic = `guest-accepted:${invited.id}`;
+  notify(db, { kind: "event.guest_accepted", to: member.email, userId: member.id, person: firstName(invited.guest_name), topic, ...guestAcceptedMail(appUrl(), firstName(member.name), firstName(invited.guest_name), event) }, now);
+  notifyAdmins(db, { kind: "admin.guest_accepted", topic, ...adminGuestAcceptedMail(appUrl(), oneLine(member.name) || "a member", event) }, now);
 }
 
 /** Someone answered a custom form: the admins are told. */

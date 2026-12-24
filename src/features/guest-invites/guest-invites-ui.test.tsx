@@ -134,6 +134,7 @@ describe("the guest's page", () => {
     cleanup();
     open("");
     expect(await screen.findByText(/This link isn’t complete/)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Your invitation" })).toBeTruthy();
   });
 });
 

@@ -30,6 +30,17 @@ export function newYork(now: Date): { day: string; hour: number; monday: boolean
   return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), monday: parts.weekday === "Mon" };
 }
 
+/**
+ * 09:00 in New York on `now`'s day (`now` itself before that): a summary is the morning's, so one sent late, after a
+ * restart or a slow hour, still holds only what was waiting then, and what comes in later waits for the next one.
+ */
+export function morningOf(now: Date): Date {
+  const [hour, minute] = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(now).filter((p) => p.type === "hour" || p.type === "minute").map((p) => Number(p.value)) as [number, number];
+  const since = (hour - SEND_HOUR) * 60 + minute;
+  return since <= 0 ? now : new Date(Math.floor(now.getTime() / 60_000) * 60_000 - since * 60_000);
+}
+
 /** The members a notice may go to by address: approved and confirmed, with a name to greet. */
 type Member = { id: string; email: string; full_name: string | null; neighborhood: string | null };
 const members = (db: DB) => db.prepare(`select u.id, lower(u.email) as email, p.full_name, p.neighborhood from "user" u join profiles p on p.id = u.id
@@ -85,6 +96,8 @@ export async function announceWeek(db: DB, now: Date, week: string): Promise<num
     .all(from, to) as { uid: string }[]).map((r) => r.uid));
   const events = (await upcomingListed(db, uids, now.getTime())).filter((e) => e.constellation);
   let told = 0;
+  // Stored as this morning's, so the weekly summary the same sweep sends holds them.
+  const at = morningOf(now).getTime();
   tx(db, () => {
     for (const m of members(db)) {
       const con = m.neighborhood ? conOf(m.neighborhood) : undefined;
@@ -93,11 +106,11 @@ export async function announceWeek(db: DB, now: Date, week: string): Promise<num
       // New members' names only to one who may read the directory (not the guest tier).
       for (const j of readsDirectory(db, { id: m.id, email: m.email }) ? joined : []) {
         if (j.id === m.id || !j.neighborhood || conOf(j.neighborhood) !== con || !j.full_name) continue;
-        if (notify(db, { kind: "community.new_member", to: m.email, userId: m.id, person: j.full_name, constellation: con, ...newMemberMail(appUrl(), first, j.full_name, conNameOf(con)) }, now.getTime())) told++;
+        if (notify(db, { kind: "community.new_member", to: m.email, userId: m.id, person: j.full_name, constellation: con, ...newMemberMail(appUrl(), first, j.full_name, conNameOf(con)) }, at)) told++;
       }
       for (const e of events) {
         if (conIdOf(e.constellation!) !== con) continue;
-        if (notify(db, { kind: "community.new_event", to: m.email, userId: m.id, constellation: con, ...newEventMail(appUrl(), first, e, e.constellation!) }, now.getTime())) told++;
+        if (notify(db, { kind: "community.new_event", to: m.email, userId: m.id, constellation: con, ...newEventMail(appUrl(), first, e, e.constellation!) }, at)) told++;
       }
     }
     logAudit(db, { actor: null, kind: "notify.community_week", detail: { week, until: now.getTime(), members: joined.length, events: events.length, told } });
@@ -112,15 +125,16 @@ export async function announceWeek(db: DB, now: Date, week: string): Promise<num
  */
 export function sendSummaries(db: DB, mode: "daily" | "weekly", period: string, now: Date): number {
   const topic = `summary:${mode}:${period}`;
+  const until = morningOf(now).getTime();
   const who = db.prepare(`select distinct d.user_id as id, lower(u.email) as email, p.full_name, p.status,
       exists (select 1 from user_roles r where r.user_id = u.id and r.role = 'admin') as admin
     from notification_digest d join "user" u on u.id = d.user_id left join profiles p on p.id = u.id
-    where d.mode = ? and d.created_at <= ?`).all(mode, now.getTime()) as { id: string; email: string; full_name: string | null; status: string | null; admin: number }[];
+    where d.mode = ? and d.created_at <= ?`).all(mode, until) as { id: string; email: string; full_name: string | null; status: string | null; admin: number }[];
   let sent = 0;
   for (const w of who) {
     tx(db, () => {
       const items = db.prepare("select id, grp, subject, body from notification_digest where user_id = ? and mode = ? and created_at <= ? order by created_at, id")
-        .all(w.id, mode, now.getTime()) as { id: number; grp: string; subject: string; body: string }[];
+        .all(w.id, mode, until) as { id: number; grp: string; subject: string; body: string }[];
       const drop = () => db.prepare(`delete from notification_digest where id in (${items.map(() => "?").join(",")})`).run(...items.map((i) => i.id));
       if (w.status !== "approved" && !w.admin) return drop();
       if (db.prepare("select 1 from outbox where topic = ? and recipient = ?").get(topic, w.email)) return;
@@ -137,17 +151,18 @@ export function sendSummaries(db: DB, mode: "daily" | "weekly", period: string, 
   return sent;
 }
 
-/** What waits on the admins this morning. */
+/** What waits on the admins this morning: what came in after 09:00 is tomorrow's. */
 export function waiting(db: DB, now: Date): Waiting {
-  const day = now.getTime() - DAY_MS;
+  const until = morningOf(now).getTime();
+  const [day, iso] = [until - DAY_MS, new Date(until).toISOString()];
   return db.prepare(`select
-    (select count(*) from applications where status = 'pending' and closed_as is null) as applications,
-    (select count(*) from member_reviews r join profiles p on p.id = r.member_id where r.status = 'new') as reviews,
-    (select count(*) from inbox_messages where status = 'new') as inbox,
-    (select count(*) from headshot_bookings where status = 'requested') as bookings,
-    (select count(*) from zoom_hosts where status = 'requested') as zoom,
-    (select count(*) from outbox where status in ('failed', 'capped') and updated_at > ?) as failedMail,
-    (select count(*) from billing_jobs where status = 'failed' and updated_at > ?) as failedJobs`).get(day, day) as Waiting;
+    (select count(*) from applications where status = 'pending' and closed_as is null and created_at <= :iso) as applications,
+    (select count(*) from member_reviews r join profiles p on p.id = r.member_id where r.status = 'new' and r.created_at <= :iso) as reviews,
+    (select count(*) from inbox_messages where status = 'new' and created_at <= :iso) as inbox,
+    (select count(*) from headshot_bookings where status = 'requested' and created_at <= :iso) as bookings,
+    (select count(*) from zoom_hosts where status = 'requested' and created_at <= :until) as zoom,
+    (select count(*) from outbox where status in ('failed', 'capped') and updated_at > :day and updated_at <= :until) as failedMail,
+    (select count(*) from billing_jobs where status = 'failed' and updated_at > :day and updated_at <= :until) as failedJobs`).get({ day, until, iso }) as Waiting;
 }
 
 /** The admins' morning summary, only when something waits; once a day (its outbox topic). */

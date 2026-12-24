@@ -14,6 +14,10 @@ import { payPath, readPayToken } from "./pay-link.server";
 import { accountOf, changedTerms, periodOffers, planOffer, standingOf, termsText } from "./price.server";
 import { changedSentence } from "./reconfirm.server";
 import { startIfOwed } from "./start.server";
+import { LIVE } from "./sync.server";
+
+/** A subscription Stripe has confirmed. While a start is still waiting for its answer she may save another card, and the start takes the newest. */
+const RUNNING_SQL = `(${LIVE.filter((s) => s !== "starting").map((s) => `'${s}'`).join(", ")})`;
 
 type Env = Record<string, string | undefined>;
 
@@ -82,6 +86,8 @@ export async function startSetup(db: DB, input: unknown, env: Env = process.env,
   }
   // Signed out, her plan follows the verified account that owns the address, as her quote does and her approval will.
   const account = accountOf(db, app.user_id, app.email);
+  // A card saved now would wait unseen and start her membership again the day this one ended.
+  if (account && db.prepare(`select 1 from subscriptions where user_id = ? and status in ${RUNNING_SQL}`).get(account)) throw new HttpError("Your membership payment is already set up. To change your card, open Billing in your account.", 409, "ALREADY_SET_UP");
   const profile = standingOf(db, account);
   const plan: PlanKey | null = planFor(link.plan, period, { cohort: profile?.founding_cohort ?? null, nonprofitVerified: !!profile?.nonprofit_verified_at });
   if (!plan) throw new HttpError("That plan isn’t available.", 400, "INVALID");
@@ -129,6 +135,12 @@ export function recordSetup(db: DB, intent: Intent, savedAt = Date.now(), now = 
     { id: number; billing_customer_id: number; saved_at: number | null; stripe_customer_id: string | null } | undefined;
   if (!row || !row.stripe_customer_id || row.stripe_customer_id !== intent.customer) return false;
   if (row.saved_at !== null) return true;
+  // A Checkout left open from before her membership started, finished while it runs: the card counts as one saved when
+  // that subscription was claimed, so it never starts another once this one has ended (`usableSetup`).
+  const live = db.prepare(`select min(sub.created_at) as at from subscriptions sub where sub.status in ${RUNNING_SQL} and sub.user_id = (
+    select coalesce(c.user_id, a.user_id) from billing_setups s join billing_customers c on c.id = s.billing_customer_id
+    left join applications a on a.id = s.application_id where s.id = ?)`).get(setupId) as { at: number | null };
+  if (live.at !== null) savedAt = Math.min(savedAt, live.at);
   const newer = db.prepare(`select 1 from billing_setups where billing_customer_id = ? and id <> ? and saved_at is not null
     and (saved_at > ? or (saved_at = ? and id > ?))`).get(row.billing_customer_id, row.id, savedAt, savedAt, row.id);
   db.prepare("update billing_setups set payment_method_id = ?, saved_at = ?, superseded_at = ? where id = ?").run(card, savedAt, newer ? now : null, row.id);

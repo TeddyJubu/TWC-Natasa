@@ -116,11 +116,12 @@ export function erasePerson(db: DB, { userId, email }: Person, now = Date.now())
       mine(`delete from ${mail} where ${topic} in (select 'coffee:' || id from coffee_requests where :id in (requester_id, member_id))`);
       // A guest invitation's mail names the member and the guest, so it goes with either (SYE-70), and so does the
       // invitation by the guest's address; her inviter's go with her account (`on delete cascade`).
-      mine(`delete from ${mail} where ${topic} in (select 'guest-invite:' || id from guest_invitations
+      mine(`delete from ${mail} where ${topic} in (select t || id from guest_invitations, (select 'guest-invite:' as t union all select 'guest-accepted:')
         where member_id = :id or guest_email = :address)`);
       // A reply's and a Guestbook note's mail name the other member, and their topics carry her id.
       mine(`delete from ${mail} where (${topic} like 'feed-reply:%' or ${topic} like 'guestbook:%') and instr(${topic}, ':' || :id) > 0`);
       // A request to host a Zoom tells the admins her name (the Zoom calendar), so its mail goes with her account.
+      mine(`delete from ${mail} where ${topic} = 'headshot-alert:' || :id`);
       mine(`delete from ${mail} where ${topic} in (select 'zoom-host:' || id from zoom_hosts where user_id = :id)`);
     }
     mine("delete from guest_invitations where guest_email = :address");

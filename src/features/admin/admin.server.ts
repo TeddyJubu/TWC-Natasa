@@ -3,6 +3,8 @@ import type { Ctx } from "@/server/context.server";
 import { welcomeEmailPaused } from "@/server/config";
 import { tx, type DB } from "@/server/db";
 import { AccessError, requireAdmin } from "@/server/guard";
+import { conName } from "@/features/directory/constellations";
+import { conOf } from "@/features/directory/people";
 import { checkImage, removeMedia, writeMedia } from "@/server/media";
 import { bad, isObject, oneOf, str, type Json } from "@/server/validate";
 import { HttpError, checkSize, fileBytes, readForm, respond } from "@/server/request";
@@ -400,9 +402,14 @@ export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
   if (status === "confirmed" && !confirmable(db, id)) throw new HttpError("This request's payment isn't standing, so it can't be confirmed.", 409, "NOT_PAID");
   // The day and time she was looking at, when the page sends them: a request changed meanwhile is read again first.
   const seen = input.date === undefined ? null : { date: str(input.date, "date", 10), time: str(input.time, "time", 100) };
+  // The status it was showing, likewise: another admin's answer is never turned over unseen (and she is told once).
+  const shown = input.was === undefined ? null : oneOf(input.was, ["requested", "confirmed", "declined"] as const, "was");
   tx(db, () => {
     const booking = db.prepare("select status, preferred_date as date, preferred_time as time from headshot_bookings where id = ?").get(id) as { status: string; date: string; time: string } | undefined;
     if (booking && seen && (seen.date !== booking.date || seen.time !== booking.time)) throw new HttpError("This request has changed since you opened it. Reload the page.", 409, "STALE");
+    if (booking && shown && shown !== booking.status) {
+      throw new AccessError(`This request is now ${booking.status}, so this decision wasn’t saved.`, 409, DECIDED_MEANWHILE);
+    }
     const was = booking?.status;
     if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, id).changes === 0) throw noSuch("headshot request");
     // The member hears of a decision (TWCN-19), once: a status saved again tells her nothing new.
@@ -446,6 +453,12 @@ export function updateNeighborhood({ db, actor }: Ctx, input: unknown): void {
   if (!stored) throw noSuch("neighborhood");
   const sent = Object.fromEntries(Object.entries(input).filter(([key, value]) => key !== "slug" && value !== undefined));
   const n = neighborhoodFields({ name: stored.name, color: stored.color, sort_order: stored.sort_order, active: stored.active === 1, ...sent }, false);
+  // The map and the constellations know a neighborhood by its name, so a new one there would take it, its page's members
+  // and what they may read out of theirs.
+  const con = conOf(stored.name);
+  if (con && conOf(n.name) !== con) {
+    throw new AccessError(`“${stored.name}” is on the constellation map under that name. Renamed, it and its members would drop out of ${conName(con)}, so the name wasn’t changed.`, 409, "ON_THE_MAP");
+  }
   const saved = db.prepare("update neighborhoods set name = ?, color = ?, sort_order = ?, active = ? where slug = ?").run(n.name, n.color, n.sort_order, n.active ? 1 : 0, slug);
   if (saved.changes === 0) throw noSuch("neighborhood");
 }

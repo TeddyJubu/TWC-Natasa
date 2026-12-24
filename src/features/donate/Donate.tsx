@@ -5,6 +5,7 @@
 // everyone (the page's rule), so a member's form appears only once the browser knows who is looking.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useShownAgain } from "@/app/shown-again";
 import { errorMessage } from "@/features/account/helpers";
 import { DONATION } from "@/features/billing/plans";
 import type { Viewer } from "@/features/members/queries";
@@ -79,6 +80,7 @@ function Amounts() {
   const [typed, setTyped] = React.useState("");
   const [invalid, setInvalid] = React.useState(false);
   const checkout = useDonationCheckout();
+  useShownAgain(() => checkout.reset());
   const amount = choice === OTHER ? parseDollars(typed) : Number(choice);
   const sending = checkout.isPending || checkout.isSuccess;
   function submit(e: React.FormEvent<HTMLFormElement>) {

@@ -75,7 +75,7 @@ export const PAGE_FIELDS: Record<string, string[]> = {
     ...fields<Sent<typeof cal.saveCalEventTypeFn>>({ eventType: true, business: true }),
     ...under("eventType", fields<EventTypeInput>({ id: true, title: true, slug: true, description: true, lengthInMinutes: true, seatsPerSlot: true, showAttendeeInfo: true, showAvailabilityCount: true })),
   ],
-  set_headshot_request: fields<Sent<typeof admin.setBookingStatusFn>>({ id: true, status: true, date: true, time: true }),
+  set_headshot_request: fields<Sent<typeof admin.setBookingStatusFn>>({ id: true, status: true, was: true, date: true, time: true }),
   save_form: fields<Omit<CreateFormInput, "id">>({
     name: true, slug: true, intro: true, thanks: true, closed_message: true, open: true, one_per_email: true, opens_at: true, closes_at: true, max_responses: true, confirm: true, questions: true,
   }),
@@ -109,7 +109,7 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   pick_monday_highlight: fields<Sent<typeof highlights.pickHighlightFn>>({ week: true, member: true }),
   clear_monday_highlight: fields<Sent<typeof highlights.clearHighlightFn>>({ week: true }),
   remove_market_item: fields<Sent<typeof market.removeMarketItemFn>>({ id: true, confirm: true }),
-  set_weekly_question: fields<SetWeeklyInput>({ week: true, question: true, tab: true, choices: true }),
+  set_weekly_question: fields<SetWeeklyInput>({ week: true, question: true, tab: true, choices: true, was: true }),
   remove_weekly_question: fields<Sent<typeof weekly.removeWeeklyQuestionFn>>({ week: true, confirm: true, answers: true }),
   remove_weekly_answer: fields<Sent<typeof weekly.removeWeeklyAnswerFn>>({ week: true, slug: true, confirm: true }),
   set_zoom_host: fields<Sent<typeof zoom.decideZoomHostFn>>({ id: true, was: true, status: true, date: true, time: true }),

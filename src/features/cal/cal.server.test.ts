@@ -1222,6 +1222,16 @@ describe("the seat-id rule", () => {
     expect(await manageBooking("shared", { action: "reschedule", seatUid: "seat-a", start })).toEqual({ uid: "moved", seatUid: "seat-new" });
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ start, seatUid: "seat-a" });
   });
+  it("reads the booking from Cal again after a move that got no answer, since it may have gone through", async () => {
+    let moved = false;
+    answer = (c) => {
+      if (c.method === "POST") { moved = true; return new Response("{}", { status: 502 }); }
+      return api(moved ? { ...seated, status: "cancelled" } : seated)(c);
+    };
+    expect(await getPublicBooking("shared", "seat-a")).toMatchObject({ status: "accepted" });
+    await expect(manageBooking("shared", { action: "reschedule", seatUid: "seat-a", start: future(5) })).rejects.toMatchObject({ status: expect.any(Number) });
+    expect(await getPublicBooking("shared", "seat-a")).toMatchObject({ status: "cancelled" });
+  });
   it("a group session takes no added guests", async () => {
     answer = api(seated);
     await expect(manageBooking("shared", { action: "guests", seatUid: "seat-a", guests: ["g@x.test"] })).rejects.toMatchObject({ status: 400 });

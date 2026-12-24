@@ -82,6 +82,9 @@ function seedAddress(email: string, legacy: string): Marks {
   const invited = mark(one(`insert into guest_invitations (member_id, event_uid, guest_name, guest_email) values (?, 'uid-1', 'N', ?) returning id`, inviter, email));
   marks.add(`guest-invite:${invited}`);
   run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 4102444800000, 0, 0)`, email, `guest-invite:${invited}`);
+  // The admins' notice that she accepted names her, on an address of theirs.
+  marks.add(`guest-accepted:${invited}`);
+  run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 4102444800000, 0, 0)`, `admin-g-${invited}@club.test`, `guest-accepted:${invited}`);
   return marks;
 }
 
@@ -106,6 +109,7 @@ function seed(id: string, email: string, legacy: string): Marks {
   const event = one<{ id: string }>(`select id from events limit 1`).id;
   run(`insert into event_rsvps (user_id, event_id) values (?, ?)`, id, event);
   run(`insert into headshot_bookings (user_id, preferred_date, preferred_time) values (?, '2026-02-01', 'morning')`, id);
+  run(`insert into outbox (kind, recipient, subject, body, topic, next_at, created_at, updated_at) values ('email', ?, 's', 'b', ?, 4102444800000, 0, 0)`, `admin-h-${id}@club.test`, `headshot-alert:${id}`);
   const link = mark(one(`insert into member_links (member_id, purpose, token_hash, expires_at) values (?, 'review', ?, ?) returning id`, id, hash(`l-${id}`), AT));
   run(`insert into member_reviews (link_id, member_id, answers) values (?, ?, '{}')`, link, id);
   const post = mark(one(`insert into feed_posts (id, author_id, kind, body) values (?, ?, 'update', 'hello') returning id`, `post-${id}`, id));

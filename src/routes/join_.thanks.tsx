@@ -43,7 +43,7 @@ function JoinThanks() {
   const [member, setMember] = React.useState(false);
   if (member) {
     return (
-      <StatusPage bare script="signed & sealed" tilt="-rotate-2" title="Your card is saved." intro="You’re already a member, so your membership payments start now. Your billing page shows your plan and the date of each charge.">
+      <StatusPage bare script="signed & sealed" tilt="-rotate-2" title="Your card is saved." intro="You’re already a member, so there’s nothing to wait for. Your billing page shows your plan and when you’re first charged.">
         <ButtonLink to="/account/billing" className="self-start">See your billing <Icon name="arrow" className="twc-arrow" /></ButtonLink>
       </StatusPage>
     );

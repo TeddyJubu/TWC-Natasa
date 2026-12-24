@@ -274,6 +274,15 @@ describe("cancel now for the Code of Conduct", () => {
     expect(JSON.parse(audits("billing.cancel-now")[0]!.detail)).toEqual({ subscription: expect.any(Number), reason: "conduct" });
   });
 
+  it("can be asked again when an earlier one gave up before her subscription had Stripe's id", async () => {
+    await paying("year");
+    act({ action: "cancel-now", confirm: true });
+    run("update billing_jobs set status = 'failed', payload = json_set(payload, '$.subscription', null) where kind = 'cancel_now'");
+    act({ action: "cancel-now", confirm: true });
+    await settle();
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+  });
+
   it("survives a decision approving her again before it runs", async () => {
     await paying("year");
     act({ action: "cancel-now", confirm: true });
@@ -284,9 +293,10 @@ describe("cancel now for the Code of Conduct", () => {
   });
 
   it("never charges a card saved while the ended subscription was live", async () => {
+    // Opened before her membership started, and finished on Stripe's page while it ran (a new one is refused then).
+    const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period: "year" }, env, Date.now());
     await paying("year");
     vi.setSystemTime(Date.now() + 60_000);
-    const { url } = await startSetup(db, { t: payToken(application, "member", Date.now()), period: "year" }, env, Date.now());
     fake.complete(url.split("/").pop()!, {});
     await settle();
     act({ action: "cancel-now", confirm: true });

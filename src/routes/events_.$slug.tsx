@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { loadedOrUnavailable, loadFailed } from "@/app/loader-outcome";
 import { NotFound } from "@/app/layout/StatusPages";
-import { absoluteHttps, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
+import { NOT_FOUND_TITLE, absoluteHttps, canonicalTags, jsonLdScript, parseSiteUrl } from "@/app/seo";
 import {
   AttendanceSummary, AttendeeList, EventDescription, EventHero, EventsSkeleton, HostCard, ShareButton,
 } from "@/features/cal/events-ui";
@@ -57,7 +57,8 @@ export const Route = createFileRoute("/events_/$slug")({
   },
   head: ({ loaderData, params }) => {
     const e = loaderData?.event;
-    if (!e) return { meta: [{ title: `Event — ${SITE}` }, { name: "robots", content: "noindex" }] };
+    // Nothing loaded: the not-found page's title, unless the calendar is down (`loadFailed`).
+    if (!e) return { meta: [{ title: loaderData ? `Event — ${SITE}` : NOT_FOUND_TITLE }, { name: "robots", content: "noindex" }] };
     const title = `${e.title} — ${SITE}`;
     const when = formatRange(e.startTime, e.endTime, e.timeZone, "en-US");
     const where = placeText(e); // never a call's link, even in a member's copy of the page

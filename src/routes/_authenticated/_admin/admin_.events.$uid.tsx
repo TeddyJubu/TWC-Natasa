@@ -8,7 +8,8 @@ import { useAdminBusiness } from "@/features/cal/admin-state";
 import { CancelEventDialog, EventEditorForm, PublicLinkCopy, PublishBar, RsvpTable, WaitlistCard } from "@/features/cal/admin-ui";
 import { adminCalEventQuery } from "@/features/cal/queries";
 import { TicketsCard } from "@/features/tickets/AdminTickets";
-import { BackLink, ButtonAnchor, ButtonLink, Loading } from "@/ui";
+import { canRetry } from "@/app/refusal";
+import { BackLink, ButtonAnchor, ButtonLink, FormAlert, Loading } from "@/ui";
 
 export const Route = createFileRoute("/_authenticated/_admin/admin_/events/$uid")({
   head: () => ({ meta: [{ title: "Event — Admin — The Women’s Collective" }, { name: "robots", content: "noindex" }] }),
@@ -28,7 +29,9 @@ function EditGathering() {
           <TopBar title={event?.title ?? "Event"} heading />
           <div className="flex max-w-250 flex-col gap-6 px-5 pt-5 pb-14 sm:px-8 sm:pt-8">
             <BackLink to="/admin/$section" params={{ section: "events" }}>Back to events</BackLink>
-            {query.isError ? <div className="air-rows"><InlineError message={(query.error as Error).message || "The calendar isn’t responding."} onRetry={() => query.refetch()} /></div>
+            {query.isError ? <div className="air-rows">{canRetry(query.error)
+              ? <InlineError message={(query.error as Error).message || "The calendar isn’t responding."} onRetry={() => query.refetch()} />
+              : <FormAlert>{(query.error as Error).message}</FormAlert>}</div>
               : !event ? <Loading>Loading the event…</Loading>
               : (
                 <>

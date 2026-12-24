@@ -26,8 +26,8 @@ export type Review =
   | MemberReview
   /** An application only: "Close as duplicate", or Reopen. Not a decision; nothing is sent. */
   | { id: string; closed: boolean };
-/** `date` and `time`: the session she was looking at, so one changed meanwhile is never confirmed unseen. */
-export type BookingReview = { id: string; status: "confirmed" | "declined"; date: string; time: string };
+/** `was`, `date` and `time`: the request she was looking at, so one changed or answered meanwhile is never decided unseen. */
+export type BookingReview = { id: string; status: "confirmed" | "declined"; was: "requested" | "confirmed" | "declined"; date: string; time: string };
 /** Refreshes `keys`, the sidebar's counts and Home's figures, which any admin write may move. */
 const invalidate = (qc: QueryClient, keys: QueryKey[]) =>
   Promise.all([...keys, adminCountsQuery.queryKey, adminHomeQuery.queryKey].map((queryKey) => qc.invalidateQueries({ queryKey })));
@@ -58,7 +58,7 @@ export const reviewApplication = (review: Review): Promise<Decision> => decide("
 /** Admins set the profile status directly; the server gives her newest application the same decision. */
 export const setMemberStatus = (review: MemberReview): Promise<Decision> => decide("member", review);
 
-export const setBookingStatus = ({ id, status, date, time }: BookingReview): Promise<void> => setBookingStatusFn({ data: { id, status, date, time } });
+export const setBookingStatus = ({ id, status, was, date, time }: BookingReview): Promise<void> => setBookingStatusFn({ data: { id, status, was, date, time } });
 
 export type NewNeighborhood = { name: string; slug: string; color: string; sort_order: number; logo?: File };
 export type NeighborhoodEdit = {

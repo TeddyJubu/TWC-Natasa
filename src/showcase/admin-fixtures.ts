@@ -183,8 +183,8 @@ export const adminHighlights: AdminHighlights = {
 export const adminWeeks: AdminWeeks = {
   current: "2026-12-14",
   weeks: [
-    { week: "2026-12-14", question: "What’s the best thing you made this year?", tab: "fun", choices: [], answers: 4, current: true, editable: false },
-    { week: "2026-12-21", question: "Coffee or tea at the studio?", tab: "fun", choices: ["Coffee", "Tea", "Neither"], answers: 0, current: false, editable: true },
+    { week: "2026-12-14", question: "What’s the best thing you made this year?", tab: "fun", choices: [], answers: 4, current: true, editable: false, saved: "2026-12-10T15:00:00.000Z" },
+    { week: "2026-12-21", question: "Coffee or tea at the studio?", tab: "fun", choices: ["Coffee", "Tea", "Neither"], answers: 0, current: false, editable: true, saved: "2026-12-10T15:00:00.000Z" },
   ],
 };
 

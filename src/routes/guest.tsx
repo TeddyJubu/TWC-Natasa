@@ -35,15 +35,17 @@ function GuestInvitePage() {
     <AppPage trail={false}>
       <AppNav />
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
-        <span className="twc-eyebrow">Your invitation</span>
-        {token === null ? <Loading>Opening your invitation…</Loading>
+        {token === null ? <><Title /><Loading>Opening your invitation…</Loading></>
           : token ? <Invitation key={token} token={token} />
-          : <FormAlert>This link isn’t complete. Open the link in your invitation email.</FormAlert>}
+          : <><Title /><FormAlert>This link isn’t complete. Open the link in your invitation email.</FormAlert></>}
       </main>
       <AppFooter />
     </AppPage>
   );
 }
+
+/** The page's heading until there is an event to name. */
+const Title = () => <h1 className="twc-h2">Your invitation</h1>;
 
 function Invitation({ token }: { token: string }) {
   const invite = useQuery(guestInviteQuery(token));
@@ -57,8 +59,8 @@ function Invitation({ token }: { token: string }) {
   // The form and its button are gone once she has accepted: focus goes to the answer as it is drawn.
   const going = React.useRef<HTMLHeadingElement>(null);
   React.useEffect(() => { if (accept.isSuccess) going.current?.focus(); }, [accept.isSuccess]);
-  if (invite.isPending) return <Loading>Opening your invitation…</Loading>;
-  if (invite.isError && !view) return <FormAlert>{errorMessage(invite.error)}</FormAlert>;
+  if (invite.isPending) return <><Title /><Loading>Opening your invitation…</Loading></>;
+  if (invite.isError && !view) return <><Title /><FormAlert>{errorMessage(invite.error)}</FormAlert></>;
   if (accept.isSuccess) {
     return (
       <div role="status" className="flex flex-col gap-3">
@@ -67,7 +69,7 @@ function Invitation({ token }: { token: string }) {
       </div>
     );
   }
-  if (!view) return <FormAlert>{INVALID_INVITE}</FormAlert>;
+  if (!view) return <><Title /><FormAlert>{INVALID_INVITE}</FormAlert></>;
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -77,6 +79,7 @@ function Invitation({ token }: { token: string }) {
   const missing = tried && !agreed;
   return (
     <>
+      <span className="twc-eyebrow">Your invitation</span>
       <h1 className="twc-h2">{view.event.title}</h1>
       <p className="text-[17px]/[1.5]">Hi {view.guestName.trim().split(/\s+/)[0]}, {view.memberName} has invited you as her guest. Your first visit is free.</p>
       <div className="flex flex-col gap-1">

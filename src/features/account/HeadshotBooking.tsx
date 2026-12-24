@@ -5,6 +5,7 @@ import { useBookHeadshot, useHeadshotCheckout } from "@/features/events/mutation
 import { formatCents } from "@/features/cal/types";
 import { POLICY } from "@/features/billing/plans";
 import { localDateISO } from "@/features/events/format";
+import { useShownAgain } from "@/app/shown-again";
 import { useFocusLanding } from "@/app/layout/focus-landing";
 import { Button, DateBlock, Field, FormAlert, Icon, Input, LineField, LoadError, Notice, Section, Select, TextButton } from "@/ui";
 import { dayParts, errorMessage } from "./helpers";
@@ -48,6 +49,7 @@ function Booking({ userId }: { userId: string }) {
   const cents = terms.data?.cents ?? null;
   const book = useBookHeadshot(userId);
   const checkout = useHeadshotCheckout();
+  useShownAgain(() => checkout.reset());
   const sending = book.isPending || checkout.isPending || checkout.isSuccess;
   const failed = book.isError ? book.error : checkout.isError ? checkout.error : null;
   const [changing, setChanging] = React.useState(false);

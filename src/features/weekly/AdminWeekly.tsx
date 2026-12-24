@@ -16,12 +16,14 @@ import { WEEKLY_LIMITS, WEEKLY_TABS, addWeeks, weekLabel, type AdminWeek, type W
 const meta = "text-[13px]/[1.5] text-app-muted";
 /** How many Mondays ahead the form offers. */
 const AHEAD = 8;
-type Draft = { week: string; question: string; tab: WeeklyTab; choices: string[] };
-const blank = (week: string): Draft => ({ week, question: "", tab: "fun", choices: ["", "", "", ""] });
+type Draft = { week: string; question: string; tab: WeeklyTab; choices: string[];
+  /** The week's question as the form took it (`AdminWeek.saved`), null for none: another admin's save since is never overwritten. */
+  was: string | null };
+const blank = (week: string): Draft => ({ was: null, week, question: "", tab: "fun", choices: ["", "", "", ""] });
 /** The form for a week: its saved question when it has one, else an empty one. */
 const draftFor = (week: string, taken: AdminWeek[]): Draft => {
   const w = taken.find((t) => t.week === week);
-  return w ? { week, question: w.question, tab: w.tab, choices: [...w.choices, "", "", "", ""].slice(0, WEEKLY_LIMITS.choices) } : blank(week);
+  return w ? { was: w.saved, week, question: w.question, tab: w.tab, choices: [...w.choices, "", "", "", ""].slice(0, WEEKLY_LIMITS.choices) } : blank(week);
 };
 /** What the server would store: one-spaced lines, empty choices dropped. */
 const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
@@ -78,12 +80,14 @@ function QuestionForm({ draft, setDraft, open, current, taken }: {
   const pickWeek = (week: string) => {
     save.reset();
     if (taken.some((w) => w.week === week)) void open(draftFor(week, taken));
-    else setDraft({ ...draft, week });
+    else setDraft({ ...draft, week, was: null });
   };
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (save.isPending) return;
-    save.mutate({ week: draft.week, question: draft.question, tab: draft.tab, choices });
+    save.mutate({ week: draft.week, question: draft.question, tab: draft.tab, choices, was: draft.was }, {
+      onSuccess: (now) => setDraft({ ...draft, was: now.weeks.find((w) => w.week === draft.week)?.saved ?? null }),
+    });
   }
   return (
     <form onSubmit={submit} className="flex flex-col gap-3 py-3.5 max-sm:gap-4">
@@ -115,7 +119,7 @@ function QuestionForm({ draft, setDraft, open, current, taken }: {
       {locked && <p className={meta}>Members have answered {weekPhrase(locked.week)}’s question, so it can’t change.</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" busy={save.isPending} busyLabel="Saving…" disabled={!!locked || oneChoice || !draft.question.trim()}>Save question</Button>
-        <Button variant="outline" disabled={save.isPending} onClick={() => { save.reset(); setDraft(blank(current)); }}>Clear</Button>
+        <Button variant="outline" disabled={save.isPending} onClick={() => { save.reset(); setDraft({ ...blank(current), was: draftFor(current, taken).was }); }}>Clear</Button>
         <DoneNote show={save.isSuccess}>Saved</DoneNote>
         {save.isError && <FormAlert>{errorMessage(save.error)}</FormAlert>}
       </div>

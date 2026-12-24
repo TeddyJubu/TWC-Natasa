@@ -35,7 +35,7 @@ function liveSubscription(db: DB, id: string): Live {
  * The key for this decision's job: its own the first time, and a new one once its newest job has given up, so the admin
  * can ask again. Null while one is waiting, running or done. `where` narrows the jobs of `kind` to this decision's.
  */
-function nextKey(db: DB, kind: "refund" | "cancel_now", where: string, about: string, key: string): string | null {
+function nextKey(db: DB, kind: "refund" | "cancel_now", where: string, about: string | number, key: string): string | null {
   const jobs = db.prepare(`select status from billing_jobs where kind = ? and ${where} order by id desc`).all(kind, about) as { status: string }[];
   if (!jobs.length) return key;
   return jobs[0]!.status === "failed" ? `${key}:again:${jobs.length}` : null;
@@ -83,7 +83,7 @@ export function cancelForConduct({ db, actor }: Ctx, input: unknown, now = Date.
   return tx(db, () => {
     toChange(db, id);
     const sub = liveSubscription(db, id);
-    const key = nextKey(db, "cancel_now", "json_extract(payload, '$.conduct') is true and json_extract(payload, '$.subscription') = ?", sub.stripe_subscription_id!, `cancel:conduct:${sub.id}`);
+    const key = nextKey(db, "cancel_now", "json_extract(payload, '$.conduct') is true and json_extract(payload, '$.claim') = ?", sub.id, `cancel:conduct:${sub.id}`);
     const queued = key !== null && enqueueJob(db, {
       kind: "cancel_now", userId: id, key,
       payload: { subscription: sub.stripe_subscription_id, customer: sub.stripe_customer_id, claim: sub.id, conduct: true },

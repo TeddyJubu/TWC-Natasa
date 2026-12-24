@@ -2,13 +2,16 @@
 // server), and the public POST.
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { postApi } from "@/app/api";
-import { adminFormResponsesFn, deleteAdminFormFn, formResponsesCsvFn, saveAdminFormFn, setFormOpenFn } from "./fns";
+import { adminFormResponsesFn, deleteAdminFormFn, formResponsesCsvFn, openFormFn, saveAdminFormFn, setFormOpenFn } from "./fns";
 import type { AdminForm } from "./forms.server";
 import { isFormChanged, untouched, type CreateFormInput, type FormFields, type FormPatch } from "./patch";
 import type { Answers } from "./schema";
 
 export type { AdminForm, AdminFormResponse, PublicForm } from "./forms.server";
 export type { CreateFormInput, FormPatch };
+
+/** The form as it is now, for a page whose answers it refused. */
+export const readPublicForm = (slug: string) => openFormFn({ data: { slug } });
 
 /** Every form with its answer count and newest answers. */
 export const adminFormResponsesQuery = queryOptions({ queryKey: ["admin", "form-responses"], queryFn: () => adminFormResponsesFn() });

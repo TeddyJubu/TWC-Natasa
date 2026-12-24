@@ -99,11 +99,12 @@ const constellationBanner = (con: Constellation) =>
 const button = (url: string, label: string) =>
   `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:4px 0 20px"><tr><td class="btn" bgcolor="${C.ink}" style="background:${C.ink};border-radius:999px;mso-padding-alt:13px 26px"><a href="${esc(url)}" class="btn-a" style="display:inline-block;padding:13px 26px;font-family:${SANS};font-size:16px;line-height:18px;font-weight:600;color:${C.paper};text-decoration:none;border-radius:999px">${esc(label)}</a></td></tr></table>`;
 
-const P = `margin:0 0 16px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}`;
+/** Everything written in the mail breaks a word too long for a phone's width, or the whole mail grows past it. */
+const P = `${WRAP}margin:0 0 16px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}`;
 /** A paragraph that is one standalone link: its link's 12px padding stands in for the paragraph's margin below it. */
-const PL = `margin:0 0 4px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}`;
+const PL = `${WRAP}margin:0 0 4px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}`;
 /** Footer text: muted on the plain ground, pale on a constellation mail's black ground (where muted fails contrast). */
-const F = (color: string) => `margin:0 0 8px;font-family:${SANS};font-size:13px;line-height:1.55;color:${color}`;
+const F = (color: string) => `${WRAP}margin:0 0 8px;font-family:${SANS};font-size:13px;line-height:1.55;color:${color}`;
 /** A footer link's paragraph: its link's padding keeps it apart from the next, so the paragraphs touch. */
 const FL = (color: string) => `margin:0;font-family:${SANS};font-size:13px;line-height:1.55;color:${color}`;
 
@@ -131,14 +132,14 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
   const primary = look.reply ? null : buttonOf(blocks, look.button);
   const body = blocks.map((b) => {
     if (b.kind === "section") {
-      return `<h2 class="ink" style="margin:28px 0 10px;padding-top:20px;border-top:1px solid ${C.rule};font-family:${SERIF};font-size:22px;line-height:1.25;font-weight:400;color:${C.ink}">${esc(b.title)}</h2>`;
+      return `<h2 class="ink" style="${WRAP}margin:28px 0 10px;padding-top:20px;border-top:1px solid ${C.rule};font-family:${SERIF};font-size:22px;line-height:1.25;font-weight:400;color:${C.ink}">${esc(b.title)}</h2>`;
     }
     if (b.kind === "list") {
       const items = b.items.map((item) => {
         const m = labelled(item, appUrl());
         return m ? `<li style="margin:0">${link(m.url, esc(m.label), TAP)}</li>` : `<li style="margin:0 0 8px">${inline(item)}</li>`;
       }).join("");
-      return `<ul class="ink" style="margin:0 0 16px;padding:0 0 0 20px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}">${items}</ul>`;
+      return `<ul class="ink" style="${WRAP}margin:0 0 16px;padding:0 0 0 20px;font-family:${SANS};font-size:16px;line-height:1.6;color:${C.ink}">${items}</ul>`;
     }
     // A paragraph: its text lines together, each link line on its own (the button, or its label linked).
     const out: string[] = [];
@@ -172,7 +173,7 @@ export function emailHtml(mail: { to: string; subject: string; text: string; loo
         ? `<p style="margin:0 0 16px"><span class="flag" style="display:inline-block;padding:5px 12px;border:1px dashed ${C.ink};border-radius:999px;font-family:${MONO};font-size:11px;line-height:1.2;letter-spacing:.08em;text-transform:uppercase;color:${C.ink}">${esc(DEFAULTS[group].label)}</span></p>`
         : "";
   const heading = look.reply ? ""
-    : `<h1 class="ink" style="margin:0 0 20px;font-family:${SERIF};font-size:34px;line-height:1.12;font-weight:400;color:${C.ink}">${esc(mail.subject)}</h1>`;
+    : `<h1 class="ink" style="${WRAP}margin:0 0 20px;font-family:${SERIF};font-size:34px;line-height:1.12;font-weight:400;color:${C.ink}">${esc(mail.subject)}</h1>`;
   const why = kind && group && isRequired(kind) ? DEFAULTS[group].required?.reason : undefined;
   const contact = mail.contact || contactAddress();
   // A notice about a constellation wears its colour as the banner and sits on black; any other, the club's black banner on the Programme ground.
