@@ -35,7 +35,7 @@ export function HighlightsPanel() {
   }
   return (
     <Card id="highlights" title="Monday Highlights" subtitle="Pick who is highlighted each Monday. That week her card in the members’ directory says “Featured this week”. Nothing is sent.">
-      {data.isError ? <LoadError message={errorMessage(data.error)} onRetry={() => data.refetch()} />
+      {data.isError ? <LoadError message={errorMessage(data.error)} error={data.error} onRetry={() => data.refetch()} />
         : !h ? <Loading className="px-3.5 py-3.5">Loading Monday Highlights…</Loading>
         : (
           <>

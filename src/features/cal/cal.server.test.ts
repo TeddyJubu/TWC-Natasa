@@ -1289,6 +1289,13 @@ describe("the seat-id rule", () => {
     await expect(getPublicBooking("shared", "seat-b", undefined, "198.51.100.40")).rejects.toMatchObject({ status: 429 });
     await expect(getPublicBooking("shared", "seat-b", undefined, "198.51.100.41")).resolves.toMatchObject({ seatUid: "seat-b" });
   });
+  it("an old link names the booking that replaced it, never for a group session's seat", async () => {
+    const old = { uid: "old", start: future(3), end: future(3), status: "cancelled", rescheduledToUid: "new", attendees: [{ name: "Solo", email: "solo@x.test", timeZone: "UTC" }] };
+    answer = api(old);
+    await expect(getPublicBooking("old")).resolves.toMatchObject({ status: "cancelled", movedTo: "new" });
+    answer = api({ ...seated, rescheduledToUid: "new" });
+    await expect(getPublicBooking("shared", "seat-a")).resolves.toMatchObject({ movedTo: null });
+  });
   /** A booking whose guest list is Cal's: a POST of guests adds them, as Cal does. */
   const withGuests = (guests: string[]) => {
     const booking = { uid: "solo", start: future(3), end: future(3), status: "accepted", attendees: [{ name: "Solo", email: "solo@x.test", timeZone: "UTC" }], guests };
@@ -1707,6 +1714,16 @@ describe("members on the event page, and waitlists (0021)", () => {
   it("refuses a malformed event id before it is counted", async () => {
     for (let i = 0; i < 40; i++) expect((await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), "not/an id")).status).toBe(400);
     expect((await waitlistRequest(db, post({ name: "Vi", email: "vi@x.test" }), "full")).status).toBe(200);
+  });
+
+  it("Add as going from the waitlist is refused, before Cal hears of it, for someone who has left it", async () => {
+    answer = calWith([full]);
+    const rsvp = { name: "Rosa", email: "Rosa@x.test", status: "GOING" };
+    await expect(addAdminRsvp(as(ADMIN), { uid: "full", rsvp, waitlisted: true })).rejects.toMatchObject({ status: 409, code: "NOT_WAITING" });
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    await waitlistRequest(db, post({ name: "Rosa", email: "rosa@x.test" }), "full");
+    await addAdminRsvp(as(ADMIN), { uid: "full", rsvp, waitlisted: true });
+    expect(waiting()).toEqual([]);
   });
 
   it("a seat after all takes her off the waitlist, through any path", async () => {

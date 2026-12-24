@@ -691,7 +691,16 @@ describe("the portal and Business", () => {
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("business_yearly");
   });
 
-  it("refuses an upgrade from Business, or while her membership is ending", async () => {
+  it("pressed again in a tab left open since she moved, says it is done, with nothing asked of Stripe", async () => {
+    vi.setSystemTime(PAID_FROM + 9 * 86_400_000);
+    await member("year");
+    run("update subscriptions set plan = 'business_yearly' where user_id = ?", ROSA);
+    const asked = vi.spyOn(globalThis, "fetch");
+    expect(await upgradeToBusiness(as(ROSA), env)).toEqual({ upgraded: true });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it("refuses an upgrade while her membership is ending", async () => {
     await member();
     await cancelMembership(as(ROSA), env);
     await expect(upgradeToBusiness(as(ROSA), env)).rejects.toMatchObject({ status: 409, code: "NO_UPGRADE" });

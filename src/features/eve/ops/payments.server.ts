@@ -57,7 +57,7 @@ export const PAYMENT_OPS: Record<string, EveOperation> = {
             { label: "Attended an included event since paying", after: i.attended ? "Yes: refunded anyway, as an exception" : "No" },
           ], { emails: null, notes: [
             `Refundable until ${day(new Date(until).toISOString())}.`,
-            "Her yearly payment is refunded in full and she becomes a Guest unless an admin sets her tier.",
+            "Her yearly payment is refunded in full, less anything Stripe’s dashboard already gave back, and she becomes a Guest unless an admin sets her tier.",
             !!s.upgraded && "What she paid since to move to Business isn’t refunded.",
             !!s.refund_failed && (s.refund_failed.startsWith("cancel-")
               ? "The money has already gone back to her: this ends her subscription, and nothing is refunded twice."

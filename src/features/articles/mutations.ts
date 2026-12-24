@@ -32,8 +32,8 @@ export function useSaveArticle() {
       return postApi<ArticleSummary & { body: string }>("/api/articles", form, { "Idempotency-Key": draft.attempt });
     },
     onSuccess: () => refresh(qc),
-    // Changed somewhere else since: her own articles are read again, so the editor takes what she hasn't touched.
-    onError: (error) => { if (error instanceof Refusal && error.status === 409) return qc.invalidateQueries({ queryKey: ["articles", "mine"] }); },
+    // Changed or removed somewhere else since: her own articles are read again, so the editor takes what she hasn't touched.
+    onError: (error) => { if (error instanceof Refusal && (error.status === 409 || error.status === 404)) return qc.invalidateQueries({ queryKey: ["articles", "mine"] }); },
   });
 }
 

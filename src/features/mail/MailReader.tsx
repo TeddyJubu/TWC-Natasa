@@ -51,7 +51,7 @@ export function MailReader({ id, row, draftFor, pendingDraft, onPendingDraft, on
   }, [thread.data, id, pendingDraft, draftFor, onPendingDraft]);
   if (thread.data === undefined) {
     return thread.isError
-      ? <LoadError message={errorWords(thread.error)} onRetry={() => thread.refetch()} className="m-4" />
+      ? <LoadError message={errorWords(thread.error)} error={thread.error} onRetry={() => thread.refetch()} className="m-4" />
       : <Loading className="px-5 py-6">Opening the conversation…</Loading>;
   }
   return <Conversation key={thread.data.threadId} id={id} messages={thread.data.messages} subject={thread.data.subject} link={thread.data.link}

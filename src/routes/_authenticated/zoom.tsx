@@ -63,7 +63,7 @@ function ZoomPage() {
               // The one locked slot, with /join only when she has no application (UX audit LCK-01).
               <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={welcomedInWording("The Zoom calendar")} />
             ) : viewer.isError || (months.isError && !months.data) ? (
-                <InlineError message="We couldn’t load the Zoom calendar right now." onRetry={() => (viewer.isError ? viewer.refetch() : months.refetch())} />
+                <InlineError message="We couldn’t load the Zoom calendar right now." error={viewer.error ?? months.error} onRetry={() => (viewer.isError ? viewer.refetch() : months.refetch())} />
               ) : !months.data ? <p role="status" className="text-sm text-app-muted">Loading the Zoom calendar…</p>
               : Array.isArray(months.data) ? <ZoomCalendar months={months.data} /> : (
                 <>

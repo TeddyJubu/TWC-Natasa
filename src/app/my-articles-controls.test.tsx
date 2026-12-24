@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
+import { Refusal } from "@/app/refusal";
 import { fake } from "@/test/fake-fns";
 
 const navigate = vi.hoisted(() => vi.fn());
@@ -129,6 +130,19 @@ describe("/my-articles controls", () => {
     fireEvent.change(body, { target: { value: `${body.value}\n` } });
     act(() => { queryClient.setQueryData(["articles", "mine"], { ...store.mine, articles: [{ ...a1, body: "Hours of new writing", revision: "r2" }] }); });
     await waitFor(() => expect(body.value).toBe("Hours of new writing"));
+  });
+
+  it("a save refused because an admin removed the article says it was removed, and keeps her words", async () => {
+    search.mockReturnValue({ edit: "a1" } as never);
+    renderWithQueries(<Page />, seed([article({ revision: "r1" })]));
+    const form = within(screen.getByRole("form", { name: "Edit article" }));
+    const body = form.getByLabelText("Your article") as HTMLTextAreaElement;
+    fireEvent.change(body, { target: { value: "My words" } });
+    store.mine = { ...store.mine, articles: [] };
+    fake.results = [new Refusal("That article wasn’t found.", 404, "NOT_FOUND")];
+    fireEvent.click(form.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText(/^This article has been removed, so it can’t be saved/)).toBeTruthy();
+    expect(body.value).toBe("My words");
   });
 
   it("takes the same change saved in another tab as hers, and keeps her words to copy when the article is removed", async () => {

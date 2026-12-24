@@ -97,7 +97,7 @@ function AddMembers({ automation }: { automation: Automation }) {
         </div>
       </form>
       {search.length >= 2 && (
-        found.isError ? <LoadError message="We couldn’t search the members right now." onRetry={() => found.refetch()} className="mx-5 sm:mx-7" />
+        found.isError ? <LoadError message="We couldn’t search the members right now." error={found.error} onRetry={() => found.refetch()} className="mx-5 sm:mx-7" />
           : found.data === undefined ? <Loading className={cn(pad, "py-3")}>Searching…</Loading>
           : found.data.length === 0 ? <p role="status" className={cn(pad, meta, "py-3")}>No approved member matches “{search}”.</p>
           : (

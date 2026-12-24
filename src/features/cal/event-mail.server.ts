@@ -16,7 +16,9 @@ export type Recipient = { name: string; email: string };
 
 const when = (e: EventFacts) => formatRange(e.startTime, e.endTime, e.timeZone, "en-US");
 const page = (e: EventFacts) => `${appUrl()}/events/${encodeURIComponent(e.slug)}`;
-const FOOTER = "You're getting this because you RSVP'd to this event or joined its waitlist.\n\nThe Women's Collective\n";
+/** Why she is written to: an answer or a waitlist place of her own, a friend's invitation, or the invitation she sent. */
+const WHY = { rsvp: "you RSVP'd to this event or joined its waitlist", invited: "a member invited you to this event", inviter: "you invited a guest to this event" } as const;
+const footer = (why: keyof typeof WHY = "rsvp") => `You're getting this because ${WHY[why]}.\n\nThe Women's Collective\n`;
 
 /** An admin's note, kept as written but without control characters, and short. */
 export const cleanNote = (note: unknown) =>
@@ -36,19 +38,19 @@ function refundLine({ cents, price, tickets }: Pick<TicketTold, "cents" | "price
 }
 
 /** `refund`: what the cancel refunds of a ticket she bought here (SYE-79). */
-export function cancelledMail(e: EventFacts, to: Recipient, note: string, refund?: Pick<TicketTold, "cents" | "price" | "tickets">) {
+export function cancelledMail(e: EventFacts, to: Recipient, note: string, refund?: Pick<TicketTold, "cents" | "price" | "tickets">, why?: "invited" | "inviter") {
   return {
     kind: refund !== undefined ? "event.cancelled_paid" as const : "event.cancelled" as const,
     to: to.email,
     subject: oneLine(`Cancelled: ${e.title}`),
     text: `Hi ${firstName(to.name)},\n\n${oneLine(e.title)} (${when(e)}) has been cancelled.\n\n${note ? `${note}\n\n` : ""}`
       + (refund !== undefined ? refundLine(refund) : "")
-      + `Sorry to miss you there. Here's what else is coming up: ${appUrl()}/events\n\n${FOOTER}`,
+      + `Sorry to miss you there. Here's what else is coming up: ${appUrl()}/events\n\n${footer(why)}`,
   };
 }
 
-/** `stands`: she holds no answer, only a place on the waitlist or a friend's invitation still to accept. `noPage`: she can't open the event's page (a members-only event's guest), so she is sent to the link in her own confirmation. */
-export function changedMail(before: EventFacts, after: EventFacts, to: Recipient, { noPage = false, stands }: { noPage?: boolean; stands?: "waiting" | "invited" } = {}) {
+/** `stands`: she holds no answer, only a place on the waitlist or a friend's invitation still to accept. `noPage`: she can't open the event's page (a members-only event's guest), so she is sent to the link in her own confirmation. `ticket`: she paid for her place here, whose answer the event's page doesn't change. */
+export function changedMail(before: EventFacts, after: EventFacts, to: Recipient, { noPage = false, stands, ticket }: { noPage?: boolean; stands?: "waiting" | "invited"; ticket?: "member" | "guest" } = {}) {
   const place = (after.location ?? "").trim();
   return {
     kind: "event.changed" as const,
@@ -61,9 +63,10 @@ export function changedMail(before: EventFacts, after: EventFacts, to: Recipient
         ? `RSVPs for this event are now on ${RSVP_PLACE_NAME[after.rsvp.place]}: ${after.rsvp.url}\n`
         : stands === "invited" ? "Your invitation still stands: accept it with the link in the email that invited you.\n"
         : stands === "waiting" ? `You’re still on the waitlist, not on the list of who’s going${noPage ? "." : `. The event page: ${page(after)}`}\n`
-        : noPage ? "Your answer still stands. If you can't make it now, change it with the link in the email that confirmed your answer.\n"
+        : ticket === "member" ? `Your ticket still stands. If you can't make it now, say so on your account: ${appUrl()}/account\n`
+        : noPage || ticket ? "Your answer still stands. If you can't make it now, change it with the link in the email that confirmed your answer.\n"
         : `Your answer still stands. If you can't make it now, change it on the event page: ${page(after)}\n`)
-      + `If you saved it to your calendar, ${after.rsvp ? "add it again from there" : "change it there too"} so the time is right.\n\n${FOOTER}`,
+      + `If you saved it to your calendar, ${after.rsvp ? "add it again from there" : "change it there too"} so the time is right.\n\n${footer(stands === "invited" ? "invited" : "rsvp")}`,
   };
 }
 

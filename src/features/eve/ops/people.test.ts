@@ -400,7 +400,7 @@ describe("payments", () => {
         { label: "Attended an included event since paying", after: "Yes: refunded anyway, as an exception" },
       ],
     });
-    expect(card.notes).toContain("Her yearly payment is refunded in full and she becomes a Guest unless an admin sets her tier.");
+    expect(card.notes).toContain("Her yearly payment is refunded in full, less anything Stripe’s dashboard already gave back, and she becomes a Guest unless an admin sets her tier.");
     expect(await confirm(card)).toMatchObject({ ok: true, outcome: { ok: true, text: expect.stringContaining("The refund is queued") } });
     expect(get("select kind, idempotency_key as key from billing_jobs")).toEqual({ kind: "refund", key: "refund:in_1" });
     expect(audits("billing.refund")[0]!.detail).toMatchObject({ override: true, cents: 10000, via: "eve" });

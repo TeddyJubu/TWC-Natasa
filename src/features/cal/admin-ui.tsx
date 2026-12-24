@@ -679,9 +679,15 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
   const narrow = useNarrow();
   const add = useMutation({
     mutationFn: (person: { name: string; email: string }) =>
-      addCalRsvpFn({ data: { uid: event.uid, rsvp: { ...person, status: "GOING" }, ...(business ? { business } : {}) } }),
-    onSuccess: () => invalidateCal(queryClient),
+      addCalRsvpFn({ data: { uid: event.uid, rsvp: { ...person, status: "GOING" }, waitlisted: true, ...(business ? { business } : {}) } }),
+    // A refusal too: she may have left the list, which is then read again.
+    onSettled: () => invalidateCal(queryClient),
   });
+  const noRoom = event.capacity !== null && event.spotsLeft !== null && event.spotsLeft < 1;
+  const addAsGoing = async (r: { name: string; email: string }) => {
+    if (noRoom && !(await askConfirm(`This event is full. Add ${r.name} anyway, over its ${event.capacity} spots?`, "Add as going"))) return;
+    add.mutate({ name: r.name, email: r.email });
+  };
   const rows = list.data ?? [];
   return (
     <Card title="Waitlist" subtitle={rows.length ? `${rows.length} waiting, first come first` : "Nobody is waiting"}>
@@ -707,7 +713,7 @@ export function WaitlistCard({ event, business }: { event: AdminCalEvent; busine
                 {!event.rsvp && event.status !== "CANCELLED" && (
                   <Button
                     variant="outline" size="compact" busy={add.isPending && add.variables?.email === r.email} busyLabel="Adding…"
-                    disabled={add.isPending && add.variables?.email !== r.email} onClick={() => add.mutate({ name: r.name, email: r.email })}
+                    disabled={add.isPending && add.variables?.email !== r.email} onClick={() => void addAsGoing(r)}
                   >
                     Add as going<span className="sr-only">: {r.name}</span>
                   </Button>

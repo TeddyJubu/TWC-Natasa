@@ -120,7 +120,7 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
   const pick = (verb: string) => (
     <FileButton
       link="tool" label={verb} aria-label={`${verb} business logo`} accept="image/jpeg,image/png,image/webp" className="min-w-11 shrink-0 text-right"
-      busy={upload.isPending} busyLabel="Uploading…" onFiles={([file]) => upload.mutate(file)}
+      busy={upload.isPending} busyLabel="Uploading…" onFiles={([file]) => { remove.reset(); upload.mutate(file); }}
     />
   );
   return (
@@ -132,7 +132,7 @@ function LogoRow({ userId, path, url, business }: { userId: string; path: string
             {url && <span className="air-logo"><Img src={url} alt={`${business} logo`} /></span>}
             <span className="ml-auto flex items-center gap-5 max-sm:gap-3">
               {pick("Replace")}
-              <TextButton look="tool" disabled={remove.isPending || upload.isPending} aria-busy={remove.isPending || undefined} onClick={() => remove.mutate(path)}>
+              <TextButton look="tool" disabled={remove.isPending || upload.isPending} aria-busy={remove.isPending || undefined} onClick={() => { upload.reset(); remove.mutate(path); }}>
                 {remove.isPending ? "Removing…" : "Remove"}<span className="sr-only"> logo</span>
               </TextButton>
             </span>

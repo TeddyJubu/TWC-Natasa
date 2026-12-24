@@ -9,7 +9,7 @@ import { isAdmin, isMember, requireAdmin, requireMember, type Actor } from "@/se
 import { decide, notify, notifyAdmins, oneLine, type Notice } from "@/server/notify";
 import { logAudit } from "@/server/audit-log";
 import { retireEmails } from "@/server/outbox";
-import { TICKET_HOLDS, TICKET_STANDS, expireTicketCheckouts, refundEventTickets, ticketsToRefund, type TicketRefunds } from "@/features/tickets/queue.server";
+import { TICKET_HOLDS, TICKET_STANDS, closeTicketPages, expireTicketCheckouts, refundEventTickets, ticketHolders, ticketsToRefund, type TicketRefunds } from "@/features/tickets/queue.server";
 import { paymentsEnabled } from "@/server/stripe.server";
 import { extendGuestInvitations, extendGuestLinks, guestLink, invitedGuests, inviters, mintGuestLink, releaseGuestLink, takeGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
@@ -50,7 +50,7 @@ const MAX_PAGES = 10;
 
 /** A refusal the visitor can act on; `code` drives the RSVP form's states. */
 export class CalError extends HttpError {
-  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN" | "ALREADY_BOOKED" | "EVENT_CHANGED" | "RSVP_TAKEN";
+  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN" | "ALREADY_BOOKED" | "EVENT_CHANGED" | "RSVP_TAKEN" | "NOT_WAITING";
   constructor(message: string, status: number, code: CalError["code"]) {
     super(message, status);
     this.code = code;
@@ -1242,7 +1242,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
     })
     : await created(db, acc, body, { members, draft, place, access, rsvp });
   // What is kept here after Cal's answer lands with the admins' log row of the save, in one transaction (SYE-71).
-  tx(db, () => {
+  const pages = tx(db, () => {
     if (!uid || !members) setMembersOnly(db, saved.uid, members);
     if (!uid || !draft) setDraft(db, saved.uid, draft);
     if (uid && !draft && told) keepFactsTold(db, uid, null);
@@ -1261,8 +1261,11 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
       actor: me.id, kind: saveKind(!uid, change, changed), subject: { type: "event", id: saved.uid },
       detail: { calendar: acc.name, fields: changed.join(",") },
     });
+    // Whoever can't open the event any more can't be left paying for it on a page opened before.
+    return uid && draft ? closeTicketPages(db, uid) : uid && members ? closeTicketPages(db, uid, "guest") : [];
   });
   invalidate(acc);
+  await expireTicketCheckouts(pages);
   // Create and update answer without counts, so read the full owner view back.
   // The write stands whatever that read does: without it, what was there and what Cal answered say enough to go on, so
   // the save is never reported as failed, nor its guests left untold.
@@ -1297,7 +1300,8 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
     const { answered, stands } = fresh;
     // A members-only event's page is a 404 to the guests on it.
     const inside = membersOnlyUids(db).has(current.uid) ? insiderEmails(db) : null;
-    const reads = (p: Recipient) => ({ noPage: !!inside && !inside.has(p.email.trim().toLowerCase()), stands: stands.get(p.email.trim().toLowerCase()) });
+    const holders = ticketHolders(db, current.uid);
+    const reads = (p: Recipient) => ({ noPage: !!inside && !inside.has(p.email.trim().toLowerCase()), stands: stands.get(p.email.trim().toLowerCase()), ticket: holders.get(p.email.trim().toLowerCase()) });
     const forWaiting = <T extends EventFacts>(facts: T): T => ({ ...facts, joinDetails: null });
     notified = enqueueAll(db, people.map((p) => (answered.has(p.email) ? changedMail(factsBefore, factsNow, p, reads(p)) : changedMail(forWaiting(factsBefore), forWaiting(factsNow), p, reads(p)))), moveTopic(current.uid), eventPage(acc, current.uid));
   }
@@ -1398,7 +1402,12 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   // An event moved while it was a draft told nobody: its cancel names the plan its people know.
   const told = factsTold(db, uid);
   const known = told ? { ...event, title: told.title, startTime: told.startTime, endTime: told.endTime, timeZone: told.timeZone } : event;
-  const people = toldOfIt(db, uid, ((event.status === "SCHEDULED" || finishing) && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody).people);
+  const on = (event.status === "SCHEDULED" || finishing) && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody;
+  const people = toldOfIt(db, uid, on.people);
+  // Why each is written to: a friend still invited, or the member who invited one, never said she was coming.
+  const listed = new Set(on.people.map((p) => p.email.trim().toLowerCase()));
+  const inviting = new Set(people.map((p) => p.email.trim().toLowerCase()).filter((email) => !listed.has(email)));
+  const reason = (email: string) => (inviting.has(email) ? "inviter" : on.stands.get(email) === "invited" ? "invited" : undefined);
   agreed?.({ event: { ...toAdminEvent(db, acc.name)(event), ...(finishing ? { cancelUnfinished: true as const } : {}) }, emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) });
   if (!finishing) await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} }).catch(async (error: unknown) => {
     // An answer that never came may still be a cancel: Cal says which. A cancel that landed goes on, so its people are
@@ -1423,7 +1432,7 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
     const { told: refunds, sessions, queued } = refundEventTickets(db, uid, me.id, Date.now());
     const reached = new Set(people.map((p) => p.email.trim().toLowerCase()));
     const holders = [...refunds].filter(([email]) => !reached.has(email)).map(([email, t]) => ({ name: t.name, email }));
-    const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(known, p, note, refunds.get(p.email.trim().toLowerCase()))), undefined, eventPage(acc, uid));
+    const mails = enqueueAll(db, [...people, ...holders].map((p) => cancelledMail(known, p, note, refunds.get(p.email.trim().toLowerCase()), reason(p.email.trim().toLowerCase()))), undefined, eventPage(acc, uid));
     logAudit(db, { actor: me.id, kind: "event.cancelled", subject: { type: "event", id: uid }, detail: { calendar: acc.name, emailed: mails, note: mails > 0 && !!note } });
     // An event the club's Notion calendar shows is renamed "Cancelled — …" there; one it never showed is left out.
     if (clubCalendar(acc)) recordEventMirror(db, { uid, title: event.title, startTime: event.startTime, endTime: event.endTime, timeZone: event.timeZone, state: "cancelled" });
@@ -1472,6 +1481,10 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   const uid = uidOf(input.uid);
   const { rsvpUid: _ignored, ...body } = checked(checkRsvp(input.rsvp));
   takenHere(db, uid);
+  // The waitlist's own "Add as going": someone who has left it since the page was drawn is no longer asking for a place.
+  if (input.waitlisted === true && !db.prepare("select 1 from event_waitlist where event_uid = ? and email = ?").get(uid, body.email.trim().toLowerCase())) {
+    throw new CalError("She’s no longer on the waitlist, so she wasn’t added.", 409, "NOT_WAITING");
+  }
   const acc = account(businessOf(input));
   if (body.status !== "NOT_GOING" && (await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` })).status === "CANCELLED") {
     throw new CalError("This event has been cancelled, so nobody can be added to it.", 400, "BAD_REQUEST");
@@ -1631,7 +1644,7 @@ type RawAttendee = { name?: string; email?: string; timeZone?: string; seatUid?:
 type RawBooking = {
   uid: string; title?: string; start: string; end: string; duration?: number; status: string; location?: string | null; meetingUrl?: string | null;
   eventTypeId?: number; eventType?: { id?: number; slug?: string }; hosts?: { name?: string }[]; attendees?: RawAttendee[];
-  guests?: string[]; cancellationReason?: string | null; seatUid?: string;
+  guests?: string[]; cancellationReason?: string | null; seatUid?: string; rescheduledToUid?: string | null;
 };
 /** A readable place: Cal's internal `integrations:*` values mean nothing to a guest. */
 const placeOf = (b: RawBooking) => [b.meetingUrl, b.location].find((v) => v && !v.startsWith("integrations:")) ?? null;
@@ -1822,6 +1835,8 @@ export function toPublicBooking(b: RawBooking, attendee: RawAttendee | undefined
   return {
     uid: b.uid, seatUid, title: type?.title ?? "Your appointment", eventTypeId: b.eventTypeId ?? b.eventType?.id ?? 0, eventTypeSlug: b.eventType?.slug ?? null,
     start: b.start, end: b.end, duration: b.duration ?? Math.round((Date.parse(b.end) - Date.parse(b.start)) / 60_000), status: b.status,
+    // A group session's seat moves on its own, so only a booking of her own names the one that replaced it.
+    movedTo: seatUid === null && typeof b.rescheduledToUid === "string" && b.rescheduledToUid ? b.rescheduledToUid : null,
     location: placeOf(b), hostName: b.hosts?.[0]?.name ?? null, attendeeName: attendee?.name ?? null, timeZone: attendee?.timeZone ?? "America/New_York",
     guestsAllowed: seatUid === null && type?.disableGuests !== true,
   };

@@ -22,7 +22,7 @@ export function WeeklyFeedItem() {
   const query = useQuery(weeklyQuestionQuery);
   const answer = useAnswerWeekly();
   const [unsent, setUnsent] = React.useState("");
-  if (query.isError && !query.data) return <LoadError message="We couldn’t load this week’s question." onRetry={() => query.refetch()} />;
+  if (query.isError && !query.data) return <LoadError message="We couldn’t load this week’s question." error={query.error} onRetry={() => query.refetch()} />;
   const q = query.data;
   if (!q) return answer.isError || unsent ? <Removed words={unsent || answer.variables?.answer} pressed={answer.isError} /> : null;
   return (
@@ -77,7 +77,7 @@ export function WeeklySection({ adminOnly = false, locked }: { adminOnly?: boole
 export function MondayEmail() {
   const setting = useQuery(weeklyEmailQuery);
   const change = useSetWeeklyEmail();
-  if (setting.isError && !setting.data) return <div className="mt-4"><LoadError message="We couldn’t load your Monday email setting." onRetry={() => setting.refetch()} /></div>;
+  if (setting.isError && !setting.data) return <div className="mt-4"><LoadError message="We couldn’t load your Monday email setting." error={setting.error} onRetry={() => setting.refetch()} /></div>;
   if (!setting.data?.offered) return null;
   const on = change.isPending ? change.variables : setting.data.on;
   return (
@@ -103,14 +103,23 @@ function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false 
   const begun = React.useRef<string | undefined>(undefined);
   // Next week's question took this one's place while she wrote: her words are shown back, never dropped or moved to it.
   const [lost, setLost] = React.useState("");
+  const [why, setWhy] = React.useState("");
   const week = React.useRef(q.week);
   React.useEffect(() => {
-    if (week.current !== q.week) setLost(unsent);
+    if (week.current !== q.week) { setLost(unsent); setWhy("This is a new week’s question"); }
     week.current = q.week;
     begun.current = undefined;
     setDraft(q.mine ?? "");
     setEditing(q.mine === null);
   }, [q.week, q.mine]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The same week's question now takes one tap: there is no field left for the words she was writing.
+  const oneTap = q.choices.length > 0;
+  React.useEffect(() => {
+    if (!oneTap || !unsent) return;
+    setLost(unsent);
+    setWhy("This question is now answered with one of the choices above");
+    setDraft(q.mine ?? "");
+  }, [oneTap]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => { onUnsent(unsent); }, [unsent, onUnsent]);
   // The form gives way to her answer, and back: focus goes to what took its place (MEM-1).
   const land = useFocusLanding();
@@ -127,7 +136,7 @@ function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false 
       <H id={headingId} className="font-serif text-[26px]/[1.15]">{q.question}</H>
       {!q.canAnswer && q.mine === null ? (
         <p className="text-[13px]/[1.5] text-app-muted"><LockedWording text={lockedWording("member", "weeklyAnswer")} /></p>
-      ) : q.choices.length > 0 ? (
+      ) : oneTap ? (
         <FilterPills labelledBy={headingId} size="sm" value={q.mine ?? undefined} onChange={(c) => send(q.mine === c ? null : c ?? null)}
           options={q.choices.map((c) => ({ value: c, label: c, disabled: !q.canAnswer && q.mine !== c }))} />
       ) : editing ? (
@@ -151,7 +160,7 @@ function Answer({ q, answer, onUnsent, headingId, heading: H, adminOnly = false 
           {" "}(<TextLink to="/account" hash="lexicon">change who</TextLink>).
         </> : !adminOnly && "Only you see it: others do once your card is listed in the directory."}
       </p>}
-      {lost && <FormAlert className="wrap-anywhere">This is a new week’s question, so the answer you were writing wasn’t saved. You wrote: “{lost}”</FormAlert>}
+      {lost && <FormAlert className="wrap-anywhere">{why}, so the answer you were writing wasn’t saved. You wrote: “{lost}”</FormAlert>}
       {answer.isError && <FormAlert>{errorMessage(answer.error)}</FormAlert>}
     </div>
   );

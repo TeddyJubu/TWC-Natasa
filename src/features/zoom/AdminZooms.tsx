@@ -47,7 +47,7 @@ export function ZoomHostsPanel() {
   ] : [];
   return (
     <Card id="zoom" title="Zoom hosts" subtitle={<>Confirming doesn’t add an event. <TextLink to="/admin/events/new">Add the event in Events</TextLink> when you’re ready.</>}>
-      {query.isError && <LoadError message={list ? "We couldn’t load the latest Zoom requests right now." : "We couldn’t load Zoom requests right now."} onRetry={() => query.refetch()} />}
+      {query.isError && <LoadError message={list ? "We couldn’t load the latest Zoom requests right now." : "We couldn’t load Zoom requests right now."} error={query.error} onRetry={() => query.refetch()} />}
       {refused && !list?.some((z) => z.id === refused.id) && <FormAlert className="mt-4">{refused.message}</FormAlert>}
       {!list ? (query.isError ? null : <Loading className="py-4">Loading Zoom requests…</Loading>)
         : list.length === 0 ? <p className="py-4 text-[15px] text-app-muted">No one has asked to host a Zoom yet. Members ask on <TextLink to="/zoom">the Zoom calendar</TextLink>.</p>

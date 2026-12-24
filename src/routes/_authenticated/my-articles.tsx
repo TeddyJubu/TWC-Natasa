@@ -74,9 +74,9 @@ function MyArticlesPage() {
           </section>
           <section className="air-sec flex flex-col gap-8">
             {viewer.isPending || (member && mine.isPending) ? <Loading />
-              : viewer.isError && !viewer.data ? <LoadError message="We couldn’t check your membership right now." onRetry={() => viewer.refetch()} />
+              : viewer.isError && !viewer.data ? <LoadError message="We couldn’t check your membership right now." error={viewer.error} onRetry={() => viewer.refetch()} />
               : !member ? <Locked applied={own?.hasApplication !== false} declined={viewer.data.declined} line={lockedWording("none", "articles")} />
-              : mine.isError && !mine.data ? <LoadError message="We couldn’t load your articles right now." onRetry={() => mine.refetch()} />
+              : mine.isError && !mine.data ? <LoadError message="We couldn’t load your articles right now." error={mine.error} onRetry={() => mine.refetch()} />
               : edit && edit !== "new" && !editing ? <p>That article isn’t there. <TextLink to="/my-articles">Back to my articles</TextLink></p>
               : edit ? <Editor key={edit} article={editing} gone={!!editing && !found} onDone={() => close(true)} onClose={() => close(false)} />
               : (

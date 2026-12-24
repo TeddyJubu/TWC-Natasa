@@ -103,7 +103,7 @@ export const adminCalRsvpsFn = createServerFn()
   });
 
 export const addCalRsvpFn = createServerFn({ method: "POST" })
-  .validator(pass<{ uid: string; rsvp: unknown } & Business>)
+  .validator(pass<{ uid: string; rsvp: unknown; /** From the waitlist: refused once she has left it. */ waitlisted?: true } & Business>)
   .handler(async ({ data }) => {
     const [{ serve }, m] = await load();
     return serve((c) => m.addAdminRsvp(c, data));

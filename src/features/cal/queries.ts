@@ -80,6 +80,7 @@ export function useGridEvents(month: string | undefined, filters: MonthFilters, 
     data: own?.data,
     isPending: !own || own.isPending,
     isError: !!own?.isError,
+    error: own?.error ?? null,
     refetch: () => results.forEach((r) => void r.refetch()),
   };
 }

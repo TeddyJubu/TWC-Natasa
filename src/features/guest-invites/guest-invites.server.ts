@@ -235,7 +235,8 @@ async function accept({ db }: Ctx, input: Record<string, unknown>): Promise<{ em
   }
   const event = await eventOf(db, invited.event_uid);
   if (!event || !welcomes(event, "business")) throw invalid();
-  if (full(event)) throw new HttpError("This event is full now. Ask the member who invited you about the next one.", 409, "EVENT_FULL");
+  // A seat she already holds (an RSVP of her own) is hers to keep, however full it is.
+  if (full(event) && !(await invitedGuestComing(invited.event_uid, invited.guest_email).catch(() => false))) throw new HttpError("This event is full now. Ask the member who invited you about the next one.", 409, "EVENT_FULL");
   const at = now();
   // Everything checked before Cal was read is checked again here, where nothing can land between check and write:
   // the waiver she read, her member still approved (activeLink), and no first visit taken meanwhile by another link.

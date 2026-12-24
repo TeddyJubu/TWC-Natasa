@@ -29,7 +29,7 @@ export function MarketTab({ slug, className, heading: H = "h2" }: { slug: string
   const tab = query.data;
   if (query.isError && tab === undefined) {
     return (
-      <LoadError className={className} message="We couldn’t load this market." onRetry={() => query.refetch()} />
+      <LoadError className={className} message="We couldn’t load this market." error={query.error} onRetry={() => query.refetch()} />
     );
   }
   if (!tab) return null;

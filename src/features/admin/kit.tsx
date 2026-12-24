@@ -22,11 +22,11 @@ import { formatDate, humanizeKey, LOGGED_ACTION_KINDS, LOGGED_ACTION_LABELS, typ
 
 // ---------- Shared states ----------
 
-type Loadable = { data: unknown; isError: boolean; refetch: () => unknown };
+type Loadable = { data: unknown; isError: boolean; error?: unknown; refetch: () => unknown };
 
 /** Names come from the members list; say so (with Try again) when it fails, rather than guessing. */
 export function NamesError({ members }: { members: Loadable }) {
-  return members.isError ? <LoadError message="We couldn’t load member names right now." onRetry={() => members.refetch()} /> : null;
+  return members.isError ? <LoadError message="We couldn’t load member names right now." error={members.error} onRetry={() => members.refetch()} /> : null;
 }
 
 /** What a change refused, in one line where it was asked: announced once, its words in wine. */
@@ -167,8 +167,8 @@ export function DecisionMails({ name, welcome, decline, resendable = true }: Per
 }
 
 /** Without the delivery states a row would look as if no email was ever queued: say they didn't load instead. */
-export function MailsError({ query }: { query: { isError: boolean; refetch: () => unknown } }) {
-  return query.isError ? <LoadError message="We couldn’t load the decision emails’ delivery states right now." onRetry={() => query.refetch()} /> : null;
+export function MailsError({ query }: { query: { isError: boolean; error?: unknown; refetch: () => unknown } }) {
+  return query.isError ? <LoadError message="We couldn’t load the decision emails’ delivery states right now." error={query.error} onRetry={() => query.refetch()} /> : null;
 }
 
 

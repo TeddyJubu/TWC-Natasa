@@ -152,7 +152,7 @@ function FeedPage() {
           {items}
         </div>
       </QueryGate>
-      {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." onRetry={() => feed.fetchNextPage()} />}
+      {feed.isFetchNextPageError && <LoadError className="mt-4" message="We couldn’t load older posts." error={feed.error} onRetry={() => feed.fetchNextPage()} />}
       {feed.hasNextPage ? (
         <ShowMore size="compact" className="mt-6" busy={feed.isFetchingNextPage} onClick={() => void feed.fetchNextPage()}><Icon name="arrow-down" />Older posts</ShowMore>
       ) : listed.length > 0 && <p className="air-feed-end">You’re all caught up</p>}
@@ -178,7 +178,7 @@ function FeedPage() {
           <div className="air-two">
           <div className="min-w-0">
             {viewer.isError && !viewer.data ? (
-              <LoadError message="We couldn’t load the feed right now." onRetry={() => viewer.refetch()} />
+              <LoadError message="We couldn’t load the feed right now." error={viewer.error} onRetry={() => viewer.refetch()} />
             ) : viewer.isPending ? (
               <Loading className="air-feed-status">Loading the feed…</Loading>
             ) : !member ? (
@@ -254,7 +254,7 @@ function SharedPost({ query, children }: { query: { data?: Post; isError: boolea
       <p className="air-feed-shared-h"><span className="twc-eyebrow">The post you opened</span><TextLink look="tool" to="/feed">Just the feed →</TextLink></p>
       {gone ? <Empty icon="newspaper" title="We couldn’t find that post">It may have been taken down, or it belongs to another constellation.</Empty>
         : query.data ? children(query.data)
-          : query.isError ? <LoadError message="We couldn’t load that post right now." onRetry={() => query.refetch()} />
+          : query.isError ? <LoadError message="We couldn’t load that post right now." error={query.error} onRetry={() => query.refetch()} />
             : <Skeleton shape="post" count={1} label="Loading the post…" />}
     </section>
   );

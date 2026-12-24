@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { askConfirm } from "@/app/layout/confirm";
 import { Button, Field, Icon, IconButton, Input, QueryGate, TextAnchor } from "@/ui";
-import { copyName, copyOf, slugFrom, starterQuestions, type FormSource } from "@/features/forms/form-draft";
+import { copyName, copyOf, freeSlug, slugFrom, starterQuestions, type FormSource } from "@/features/forms/form-draft";
 import { BUILT_IN_COPIES } from "@/features/forms/built-in-copies";
 import { adminFormResponsesQuery, useCreateAdminForm, useDeleteAdminForm, type AdminForm } from "@/features/forms/queries";
 import { BUILT_IN, BUILT_IN_INFO, isCopyForm, type BuiltIn } from "@/features/form-copy/manifest";
@@ -142,7 +142,8 @@ export function NewFormPanel({ id, from, onClose }: { /** For the button that op
   const navigate = useNavigate();
   const [name, setName] = React.useState(from ? copyName(from) : "");
   const [slug, setSlug] = React.useState<string | null>(null);
-  const address = slug ?? slugFrom(name);
+  const forms = useQuery(adminFormResponsesQuery);
+  const address = slug ?? freeSlug(slugFrom(name), (forms.data ?? []).map((f) => f.slug));
   const first = React.useRef<HTMLInputElement>(null);
   React.useEffect(() => { first.current?.focus(); }, []);
   const submit = (e: React.FormEvent) => {

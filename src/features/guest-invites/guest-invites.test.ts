@@ -219,6 +219,14 @@ describe("the guest's link", () => {
     expect(db.prepare("select accepted_at, waiver from guest_invitations").get()).toEqual({ accepted_at: null, waiver: null });
     await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-3")).resolves.toEqual({ emailed: true });
   });
+  it("a full event takes her when she already holds a seat on it, and nobody else", async () => {
+    await invite(MAYA);
+    const token = tokenOf(mails()[0]!.body);
+    cal.invitedEvent.mockResolvedValue(event({ spotsLeft: 0 }));
+    await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-21")).rejects.toMatchObject({ code: "EVENT_FULL" });
+    cal.invitedGuestComing.mockResolvedValueOnce(true);
+    await expect(acceptGuestInvite(as(null), { token, waiver: WAIVER }, "ip-21")).resolves.toEqual({ emailed: true });
+  });
   it("keeps her acceptance when the RSVP failed but Cal has her after all (a timeout that landed)", async () => {
     await invite(MAYA);
     const token = tokenOf(mails()[0]!.body);

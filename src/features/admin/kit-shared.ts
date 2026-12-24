@@ -142,3 +142,9 @@ export const formPath = (slug: string) => `/f/${slug}`;
 
 /** A card that lifts under the pointer (a hard ink shadow) and rings when its link has the keyboard. */
 export const liftCard = "group relative transition-shadow duration-(--ui-dur-fast) hover:shadow-[6px_6px_0_var(--color-ink)] has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-app-accent motion-reduce:transition-none";
+
+/**
+ * Where focus lands once a row that removed itself has gone: the panel that stays holds the landing (`useFocusLanding`)
+ * and says where; the row's own button calls it when the answer is in, after which the row is no longer drawn.
+ */
+export const RowGone = React.createContext<(id: string) => void>(() => {});

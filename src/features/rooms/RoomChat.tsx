@@ -26,7 +26,7 @@ export function RoomChat({ place, channel, onLeave }: { place: RoomRef; channel:
   const room = useQuery(roomQuery(place));
   // Refused: she left it, or changed plan, in another tab. What was read here goes, and the channels are asked for again.
   if (room.error && !canRetry(room.error)) {
-    return <LoadError message={errorMessage(room.error)} onRetry={() => Promise.all([qc.invalidateQueries({ queryKey: ["rooms"] }), room.refetch()])} />;
+    return <LoadError message={errorMessage(room.error)} error={room.error} onRetry={() => Promise.all([qc.invalidateQueries({ queryKey: ["rooms"] }), room.refetch()])} />;
   }
   return <QueryGate query={room} what="this room" rows={4}>{(data) => <><RoomDots people={data.people} more={data.more} online={data.online} /><Chat place={place} channel={channel} room={data} onLeave={onLeave} /></>}</QueryGate>;
 }

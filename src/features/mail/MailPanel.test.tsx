@@ -789,6 +789,26 @@ describe("Reply by email on the Inbox", () => {
     fireEvent.change(box(), { target: { value: greeting("Rosa Diaz") } });
   });
 
+  it("a row brought back while its reply is still going can't send it again, and empties once it has gone", async () => {
+    const message = { ...inboxMessage, id: "m-going" };
+    renderWithQueries(<InboxPanel />, [[["admin", "inbox"], [message]], [["admin", "counts"], counts(true)]]);
+    const row = () => within(screen.getByRole("article", { name: "Rosa Diaz" }));
+    const box = () => row().getByLabelText("Your reply to rosa@x.test") as HTMLTextAreaElement;
+    let answered!: (value: unknown) => void;
+    fake.results = [new Promise((done) => { answered = done; }), [message]];
+    fireEvent.change(box(), { target: { value: "Hi Rosa,\n\nSee you there" } });
+    fireEvent.click(row().getByRole("button", { name: "Send reply" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Archived/ }));
+    await waitFor(() => expect(screen.queryByRole("article", { name: "Rosa Diaz" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: /^Needs attention/ }));
+    await waitFor(() => expect(box().value).toContain("See you there"));
+    expect(box().readOnly).toBe(true);
+    fireEvent.submit(box().closest("form")!);
+    answered({ sent: true, copied: true });
+    await waitFor(() => expect(box().value).toBe(greeting("Rosa Diaz")));
+    expect(fake.calls.filter(([name]) => name === "replyToInboxFn")).toHaveLength(1);
+  });
+
   it("greets a plain first name, and says a reply's outcome", () => {
     expect(greeting("Rosa Diaz")).toBe("Hi Rosa,\n\n");
     expect(greeting("http://spam.test")).toBe("Hi,\n\n");

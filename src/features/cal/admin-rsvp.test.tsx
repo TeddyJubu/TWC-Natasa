@@ -15,6 +15,7 @@ vi.mock("@tanstack/react-router", async (original) => ({
   Link: (await import("@/test/dom")).routerStubs.Link,
 }));
 
+import { ConfirmHost } from "@/app/layout/ConfirmHost";
 import { UNREACHABLE } from "@/app/api";
 import { AddRsvpDialog, RsvpTable, WaitlistCard } from "./admin-ui";
 import type { AdminCalEvent } from "./types";
@@ -110,7 +111,22 @@ describe("Waitlist", () => {
     expect(await screen.findByText(/A spot is open\./)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Add as going/ }));
     await waitFor(() => expect(add).toHaveBeenCalledWith({
-      data: { uid: "evt1", rsvp: { name: "Rosa Diaz", email: "rosa@x.test", status: "GOING" } },
+      data: { uid: "evt1", rsvp: { name: "Rosa Diaz", email: "rosa@x.test", status: "GOING" }, waitlisted: true },
     }));
+  });
+
+  it("on a full event asks before adding someone over its spots, and reads the list again when she has left it", async () => {
+    const rosa = { id: 1, name: "Rosa Diaz", email: "rosa@x.test", member: false, createdAt: "2026-12-01T00:00:00Z" };
+    waitlist.mockResolvedValue([rosa]);
+    add.mockReset().mockRejectedValue(new Error("She’s no longer on the waitlist, so she wasn’t added."));
+    renderWithQueries(<><ConfirmHost /><WaitlistCard event={{ ...event, capacity: 2, spotsLeft: 0, waiting: 1 }} /></>);
+    fireEvent.click(await screen.findByRole("button", { name: /Add as going/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("This event is full. Add Rosa Diaz anyway, over its 2 spots?");
+    expect(add).not.toHaveBeenCalled();
+    waitlist.mockResolvedValue([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add as going" }));
+    expect(await screen.findByText(/She’s no longer on the waitlist/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Add as going/ })).toBeNull());
   });
 });

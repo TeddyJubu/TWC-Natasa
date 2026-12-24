@@ -9,7 +9,7 @@ import { setAccess } from "@/features/cal/event-settings.server";
 import { replayHeldEvents, stripeWebhook } from "@/features/billing/webhook.server";
 import { createRefund } from "@/server/stripe.server";
 import { CHECKOUT_MS, EXPIRY_MARGIN_MS, REFUND_CHECK_FOR_MS, REFUND_CHECK_MS, TICKET_MAX_TRIES, TICKET_RETRY_MS, adminRefundTicket, adminTickets, openTicketCheckout, runTicketWork, ticketPrice, ticketStatus } from "./tickets.server";
-import { expireTicketCheckouts, refundEventTickets } from "./queue.server";
+import { closeTicketPages, expireTicketCheckouts, refundEventTickets } from "./queue.server";
 import { HOLDS_PER_EVENT, checkoutRequest } from "./routes.server";
 
 const fresh = vi.hoisted(() => ({ event: null as unknown, answer: null as string | null, read: () => {} }));
@@ -982,6 +982,18 @@ describe("refunds after the seat (slice T3)", () => {
     // The worker asked Stripe only for the $20 left: $30 back in all.
     expect(fake.objects.get(intent)!.amount_refunded).toBe(3000);
     expect(tickets()[0]).toMatchObject({ status: "refunded" });
+  });
+
+  it("refunds a payment made on a page closed because the event was hidden from her, and tells her once, never seating her", async () => {
+    const ticket = (await buy()).ticket;
+    expect(closeTicketPages(db, "panel", "guest", clock)).toEqual([sessionOf(ticket)]);
+    fake.complete(sessionOf(ticket));
+    await deliver();
+    expect(tickets()[0]).toMatchObject({ status: "refunding", refund_reason: "seat_failed" });
+    await run();
+    expect(seat).not.toHaveBeenCalled();
+    expect(tickets()[0]).toMatchObject({ status: "refunded" });
+    expect(outbox().map((m) => (m as { subject: string }).subject).filter((s) => /ticket/i.test(s))).toEqual(["Your ticket was refunded"]);
   });
 
   it("closes a cancelled event's open payment pages at Stripe, and refunds one paid before it closed, telling her", async () => {

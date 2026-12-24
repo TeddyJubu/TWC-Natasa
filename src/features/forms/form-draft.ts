@@ -89,6 +89,16 @@ export function slugFrom(name: string): string {
   return whole.length > 40 && whole.endsWith("-copy") ? `${cut(35)}-copy` : cut(40);
 }
 
+/** The first address nobody has: the one asked for, else with -2, -3 … after it, held to 40 characters. */
+export function freeSlug(slug: string, taken: Iterable<string>): string {
+  const held = new Set(taken);
+  if (!slug || !held.has(slug)) return slug;
+  for (let n = 2; ; n++) {
+    const next = `${slug.slice(0, 39 - String(n).length).replace(/-+$/, "")}-${n}`;
+    if (!held.has(next)) return next;
+  }
+}
+
 /** What a copy is made from: a custom form, or a built-in form's template (`built-in-copies.ts`). */
 export type FormSource = Pick<FormFields, "name" | "intro" | "thanks" | "questions"> & Partial<Pick<FormFields, "closed_message" | "one_per_email" | "max_responses" | "confirm">>;
 export const copyName = (from: FormSource) => `${from.name.slice(0, 73).trimEnd()} (copy)`;

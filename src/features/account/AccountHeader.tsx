@@ -85,7 +85,7 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
           {/* Its camera is always there, not only on hover: a touch screen has no hover to say the portrait can be changed. */}
           <PhotoPicker
             ref={picker} id={PORTRAIT_ID} src={avatar} fallback={initials(profile.full_name)} accept="image/jpeg,image/png,image/webp" busy={upload.isPending}
-            label={`${avatar ? "Replace" : "Upload"} a portrait (JPG, PNG or WebP, up to 5 MB)`} onFiles={([file]) => upload.mutate(file!)}
+            label={`${avatar ? "Replace" : "Upload"} a portrait (JPG, PNG or WebP, up to 5 MB)`} onFiles={([file]) => { remove.reset(); upload.mutate(file!); }}
           />
           <div className="me-id__standing">
             <p className="me-id__flags">{flags.map((f) => <Flag key={f} look={adminOnly ? "solid" : "dashed"}>{f}</Flag>)}</p>
@@ -93,7 +93,7 @@ export function AccountHeader({ userId, profile, avatar, applied, appliedAt, adm
             {/* An admin may have added it for her (/admin/photos), so taking it off is hers too. */}
             {avatar && (
               <TextButton look="tool" className="me-id__off" disabled={upload.isPending} aria-busy={remove.isPending || undefined}
-                onClick={() => { if (!remove.isPending) void askConfirm("Remove your portrait? Your initials show instead until you add another.", "Remove", true).then((yes) => { if (yes) remove.mutate(undefined, { onSuccess: () => picker.current?.focus() }); }); }}>
+                onClick={() => { if (!remove.isPending) void askConfirm("Remove your portrait? Your initials show instead until you add another.", "Remove", true).then((yes) => { if (yes) { upload.reset(); remove.mutate(undefined, { onSuccess: () => picker.current?.focus() }); } }); }}>
                 {remove.isPending ? "Removing…" : "Remove portrait"}
               </TextButton>
             )}

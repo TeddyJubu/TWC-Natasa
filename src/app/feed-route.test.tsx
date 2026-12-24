@@ -542,6 +542,13 @@ describe("/feed", () => {
       expect(await screen.findByText(/^This is a new week’s question.*You wrote: “Matcha”$/)).toBeTruthy();
       expect((within(item()).getByRole("textbox", { name: "Your answer" }) as HTMLInputElement).value).toBe("");
     });
+    it("shows her words back when the question becomes a one-tap one while she writes", async () => {
+      const { queryClient } = renderWithQueries(<Page />, withQuestion({ ...question, choices: [] }));
+      fireEvent.change(within(item()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Matcha" } });
+      act(() => { queryClient.setQueryData(["weekly", "question"], { ...question, choices: ["Tea", "Coffee"], revision: "r9" }); });
+      expect(await screen.findByText(/^This question is now answered with one of the choices above.*You wrote: “Matcha”$/)).toBeTruthy();
+      expect(within(item()).getByRole("button", { name: "Tea" })).toBeTruthy();
+    });
     it("says so, with Try again, when the question can't be read", async () => {
       fake.results = [new Error("down"), new Error("down")]; // the read and its one retry
       renderWithQueries(<Page />, seed().filter(([k]) => k[0] !== "weekly"));

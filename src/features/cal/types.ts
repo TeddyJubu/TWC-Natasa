@@ -178,6 +178,8 @@ export type PublicBooking = {
   uid: string; seatUid: string | null; title: string; eventTypeId: number; eventTypeSlug: string | null;
   start: string; end: string; duration: number; status: string; location: string | null; hostName: string | null;
   attendeeName: string | null; timeZone: string; guestsAllowed: boolean;
+  /** The booking that replaced this one when it was moved; its own status is then "cancelled". */
+  movedTo?: string | null;
 };
 export type BookingStatusFilter = "upcoming" | "past" | "cancelled" | "unconfirmed";
 export type AdminBooking = {

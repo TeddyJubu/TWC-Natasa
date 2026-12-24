@@ -168,6 +168,13 @@ function recordPayment(db: DB, row: Row, intent: string, now: number) {
     }
     return;
   }
+  // Paid on a page still open when the event was hidden from her (closeTicketPages marks those): refunded in full, and
+  // told once the refund is made. Never a seat at an event whose page is a 404 to her.
+  if (row.last_error === "event_closed") {
+    db.prepare("update event_tickets set status = 'refunding', refund_reason = 'seat_failed', payment_intent_id = ?, paid_at = ?, next_at = ?, tries = 0, lease_until = null, last_error = null where id = ?").run(intent, now, now, id);
+    logAudit(db, { actor: null, kind: "ticket.refund_queued", subject: { type: "event", id: row.event_uid }, detail: { ticket: id, cents: row.cents, reason: "seat_failed" } });
+    return;
+  }
   // Paid late, after its page had expired and she opened another that holds her place: the money is recorded and
   // refunded in full, never a second seat (and never a second live ticket, which the database refuses).
   // A page whose 30 minutes are up holds nothing, whether or not Stripe's own expiry has arrived yet.

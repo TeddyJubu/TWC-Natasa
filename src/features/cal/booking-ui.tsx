@@ -7,11 +7,11 @@ import { NeedsScript } from "@/app/layout/NeedsScript";
 import { Refusal } from "@/app/refusal";
 import { errorMessage as messageOf } from "@/features/account/helpers";
 import { calBookingQuery, calSlotsQuery, invalidateCal, manageBooking, newAttempt, sendBooking } from "./queries";
-import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
+import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones, zoneLabel } from "./time";
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
 import { useVisitorLocale } from "./locale";
 import {
-  ArrowButton, Button, Checkbox, Chip, Choices, ConfirmDialog, Field, FieldError, FilterPill, FormAlert, Input, Loading, MultiSelect, Notice, Select, Textarea,
+  ArrowButton, Button, Checkbox, Chip, Choices, ConfirmDialog, Field, FieldError, FilterPill, FormAlert, Input, Loading, MultiSelect, Notice, Select, Textarea, TextLink,
 } from "@/ui";
 import { AddToCalendar, ErrorBanner, StatusBadge } from "./ui";
 
@@ -95,13 +95,16 @@ export function SlotPicker({ slots, timeZone, selected, onSelect, locale: locale
   const visitor = useVisitorLocale();
   const locale = localeProp ?? visitor;
   if (!slots.length) return <p className="text-sb-muted">Pick a day to see its times.</p>;
+  // The hour a clock change repeats: two slots would both read "1:00 AM", so each says its zone's name for it (EDT, EST).
+  const times = slots.map((s) => formatTime({ iso: s.start, timeZone, locale }));
+  const label = (iso: string, i: number) => (times.indexOf(times[i]!) === times.lastIndexOf(times[i]!) ? times[i] : `${times[i]} ${zoneLabel({ iso, timeZone, locale })}`);
   return (
     <ul aria-label="Available times" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-      {slots.map((s) => (
+      {slots.map((s, i) => (
         <li key={s.start}>
           <FilterPill pressed={selected === s.start} onClick={() => onSelect(s.start)} className={cn("w-full", s.seatsRemaining !== null && "flex-col gap-0 py-0 leading-tight")}>
             {/* The seats left go under the time, never beside it: three to a row, the two would wrap into each other. */}
-            <span className="whitespace-nowrap">{formatTime({ iso: s.start, timeZone, locale })}</span>
+            <span className="whitespace-nowrap">{label(s.start, i)}</span>
             {s.seatsRemaining !== null && <span className="text-xs whitespace-nowrap"><span className="sr-only">, </span>{s.seatsRemaining} left</span>}
           </FilterPill>
         </li>
@@ -471,7 +474,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-2">
-        {kind && <StatusBadge kind={kind} />}
+        {kind && !booking.movedTo && <StatusBadge kind={kind} />}
         {ended && !cancelled && <StatusBadge kind="ended" />}
       </div>
       <BookingSummary title={booking.title} lengthInMinutes={booking.duration} start={booking.start} end={booking.end} timeZone={booking.timeZone} />
@@ -483,7 +486,9 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
       {/* Always on the page, so what changed is read out as it lands. */}
       <Notice ref={news} tabIndex={-1} tone="ok" aria-live="polite" className={done ? "outline-none" : "sr-only"}>{done}</Notice>
       {problem && !confirmCancel && <Notice tone="danger">{problem}</Notice>}
-      {cancelled ? <p>This booking has been cancelled.</p> : ended ? <p>This appointment has passed.</p> : (
+      {booking.movedTo ? (
+        <p>This booking was moved to another time. <TextLink to="/booking/$uid" params={{ uid: booking.movedTo }} search={business ? { business } : {}}>Open the new booking</TextLink></p>
+      ) : cancelled ? <p>This booking has been cancelled.</p> : ended ? <p>This appointment has passed.</p> : (
         <>
           <div className={PILLS}>
             <Button variant={panel === "reschedule" ? "primary" : "outline"} size="caps" aria-expanded={panel === "reschedule"} onClick={() => setPanel(panel === "reschedule" ? "none" : "reschedule")}>Reschedule</Button>

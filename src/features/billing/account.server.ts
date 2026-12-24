@@ -275,6 +275,8 @@ export async function billingPortal(c: Ctx, env: Env = process.env, now = Date.n
  */
 export async function upgradeToBusiness(c: Ctx, env: Env = process.env): Promise<{ upgraded: true }> {
   const { userId, sub } = actOn(c, env);
+  // Pressed in a tab left open since she moved: it is done already.
+  if (isPlanKey(sub.plan) && PLANS[sub.plan].tier === "business") return { upgraded: true };
   const plan = upgradePlan(c.db, userId, sub);
   if (!plan) throw new HttpError("Your membership can’t move to Business from here. Write to us and we’ll help.", 409, "NO_UPGRADE");
   const current = await retrieveSubscription(sub.stripe_subscription_id, { env });

@@ -37,6 +37,7 @@ export function GatheringsList({ userId }: { userId: string }) {
       {(eventsState.isError || plansState.isError) && (
         <LoadError
           message="We couldn’t load upcoming events."
+          error={eventsState.error ?? plansState.error}
           onRetry={() => Promise.all([eventsState, plansState].filter((s) => s.isError).map((s) => s.refetch()))}
         />
       )}

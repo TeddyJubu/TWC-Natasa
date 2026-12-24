@@ -75,7 +75,7 @@ function Booking({ userId }: { userId: string }) {
     book.mutate(request, { onSuccess: () => { setChanging(false); land(() => document.getElementById(STANDING_ID)); } });
   }
 
-  if (bookingState.isError) return <LoadError message="We couldn’t load your headshot request." onRetry={() => bookingState.refetch()} />;
+  if (bookingState.isError) return <LoadError message="We couldn’t load your headshot request." error={bookingState.error} onRetry={() => bookingState.refetch()} />;
 
   if (booking) {
     // A confirmed session whose day has gone is over: what comes next is another one, never a change to it.

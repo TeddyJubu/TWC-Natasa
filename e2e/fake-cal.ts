@@ -120,6 +120,7 @@ function appointments(now: number) {
     const session = seat.length ? held(booking.eventTypeId, start)[0] : undefined;
     if (session) session.attendees.push(...seat);
     const moved = session ?? make(booking.eventTypeId, start, { attendees: seat.length ? seat : booking.attendees, guests: booking.guests });
+    if (!leaves) Object.assign(booking, { rescheduledToUid: moved.uid });
     return { data: seat.length ? { ...moved, seatUid: body.seatUid } : moved };
   };
 }

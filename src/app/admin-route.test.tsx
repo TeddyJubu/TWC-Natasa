@@ -1942,6 +1942,18 @@ describe("/admin", () => {
       expect(fake.calls.map((c) => c[0])).toEqual(["saveAdminFormFn", "adminFormResponsesFn"]);
     });
 
+    it("your own form: another admin's change to one setting keeps what is being changed in the others", async () => {
+      const { queryClient } = renderFormPage("demo0001", { "form-responses": [rsvp()] }, undefined, "settings");
+      const details = within(screen.getByRole("form", { name: "Link" }));
+      const limit = within(screen.getByRole("form", { name: "Schedule and limit" })).getByLabelText("Answer limit") as HTMLInputElement;
+      fireEvent.change(details.getByLabelText("Web address"), { target: { value: "salon" } });
+      fireEvent.change(limit, { target: { value: "30" } });
+      act(() => { queryClient.setQueryData(["admin", "form-responses"], [rsvp({ version: 2, confirm: true, opens_at: "2026-12-30T15:00:00.000Z" })]); });
+      await waitFor(() => expect(details.getByRole("switch", { name: /Email a confirmation/ }).getAttribute("aria-checked")).toBe("true"));
+      expect((details.getByLabelText("Web address") as HTMLInputElement).value).toBe("salon");
+      expect(limit.value).toBe("30");
+    });
+
     it("your own form: Schedule saves its times as UTC and its limit as a number, keeping everything else", async () => {
       renderFormPage("demo0001", { "form-responses": [rsvp({ open: false, closed_message: "Shut.", total: 3 })] }, undefined, "settings");
       const schedule = within(screen.getByRole("form", { name: "Schedule and limit" }));

@@ -83,6 +83,16 @@ describe("destructive admin confirms", () => {
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
+  it("a removed application hands focus to the next one, not to nothing", async () => {
+    renderPanel(<ApplicationsPanel />, { applications: [application("a1", "Pia Baker", { created_at: "2026-11-02T15:00:00Z" }), application("a2", "Lena Ortiz")] });
+    const remove = within(card("Applications")).getByRole("button", { name: "Remove Pia Baker’s application" });
+    remove.focus();
+    fake.results = [null, [application("a2", "Lena Ortiz")]];
+    fireEvent.click(remove);
+    await waitFor(() => expect(screen.queryByText("Pia Baker")).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe("application-a2"));
+  });
+
   it("Remove member names what she has paid for besides her membership, which isn't refunded", async () => {
     renderPanel(<MembersPanel />, { standings: { u1: { ...STANDING, bought: { tickets: 2, ticketCents: 6000, headshotCents: 2000 } } } });
     const details = within(memberRow(/Rosa Diaz/)).getByText("Details").closest("details")!;

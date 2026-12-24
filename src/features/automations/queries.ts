@@ -106,7 +106,8 @@ export function useStopRun(automationId: string) {
   const refresh = useRefresh();
   return useMutation({
     mutationFn: (runId: string) => stopRunFn({ data: { runId } }),
-    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ["admin", "automation-runs", automationId] }), refresh(automationId)]),
+    // A refusal too: the run may have finished, or been stopped, since the list was drawn.
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: ["admin", "automation-runs", automationId] }), refresh(automationId)]),
   });
 }
 

@@ -207,7 +207,18 @@ export function setupStatus(db: DB, sessionId: unknown): "saved" | "member" | "p
   return !row ? "unknown" : row.saved_at === null ? "pending" : row.status === "approved" ? "member" : "saved";
 }
 
-/** The applications with a card saved and not superseded: the admin's list says "card saved" beside them. */
+/**
+ * The applications whose approval has a card to charge: the admin's list says "card saved" beside them. One not
+ * superseded, or one the start would take all the same (`usableSetup`: superseding is only about which card is newest):
+ * a card on this application, or on another open one of hers for the same plan, saved since her last subscription.
+ */
 export function savedCards(db: DB): Set<string> {
-  return new Set((db.prepare("select distinct application_id from billing_setups where saved_at is not null and superseded_at is null").all() as { application_id: string }[]).map((r) => r.application_id));
+  return new Set((db.prepare(`select application_id from billing_setups where saved_at is not null and superseded_at is null
+    union select a.id from billing_setups s join applications b on b.id = s.application_id
+      join applications a on a.id = b.id or (b.status <> 'declined' and b.closed_as is null
+        and json_extract(a.answers, '$.plan') = json_extract(b.answers, '$.plan')
+        and (a.user_id = b.user_id or (a.user_id is null and b.user_id is null and lower(trim(a.email)) = lower(trim(b.email)))))
+      where s.saved_at is not null
+        and s.saved_at > coalesce((select max(sub.created_at) from subscriptions sub where sub.user_id = a.user_id and sub.stripe_subscription_id is not null), -1)`)
+    .all() as { application_id: string }[]).map((r) => r.application_id));
 }

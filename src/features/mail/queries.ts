@@ -1,5 +1,5 @@
 // Admin Mail's queries and mutations (design TWCN-17 §6). Every change asks the list again, since Gmail now holds it.
-import { keepPreviousData, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, keepPreviousData, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   changeMailFn, composeMailFn, connectGmailFn, disconnectGmailFn, forwardMailFn, mailOverviewFn, openMailFn, openThreadFn, replyMailFn, replyToInboxFn,
 } from "./fns";
@@ -84,17 +84,26 @@ export const useForwardMail = () => {
   return useMutation({ ...sending, mutationFn: (data: { id: string; to: string; cc?: string; text: string }) => forwardMailFn({ data }), onSuccess: refresh });
 };
 
-/** A reply from the Inbox shows on its row (Replied … by …), and in Gmail's Sent. */
-export const useReplyToInbox = () => {
+/**
+ * A reply from the Inbox shows on its row (Replied … by …), and in Gmail's Sent. `sending` is by message, not by box: a
+ * row taken away by a search and brought back while its reply goes still says so, so the reply can't be sent twice.
+ */
+export const useReplyToInbox = (id: string, onSent: () => void) => {
   const qc = useQueryClient();
-  return useMutation({
+  const mutationKey = ["inbox-reply", id];
+  const reply = useMutation({
+    mutationKey,
     mutationFn: (data: { id: string; text: string }) => replyToInboxFn({ data }),
-    onSuccess: () => Promise.all([
-      qc.invalidateQueries({ queryKey: ["admin", "inbox"] }),
-      qc.invalidateQueries({ queryKey: ["admin", "mail"], predicate: (q) => q.queryKey[2] !== "open" }),
-      qc.invalidateQueries({ queryKey: ["admin", "actions"] }),
-    ]),
+    onSuccess: () => {
+      onSent();
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: ["admin", "inbox"] }),
+        qc.invalidateQueries({ queryKey: ["admin", "mail"], predicate: (q) => q.queryKey[2] !== "open" }),
+        qc.invalidateQueries({ queryKey: ["admin", "actions"] }),
+      ]);
+    },
   });
+  return { reply, sending: useIsMutating({ mutationKey }) > 0 };
 };
 
 /** Connect Gmail: the page goes to Google's consent and comes back to /admin/mail. */

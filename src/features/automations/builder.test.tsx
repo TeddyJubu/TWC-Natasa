@@ -471,6 +471,17 @@ describe("the People tab", () => {
     expect(server.calls.find(([n]) => n === "stopRunFn")![1]).toEqual({ runId: "r1" });
   });
 
+  it("a Stop refused because the run has finished reads the list again", async () => {
+    const page: RunsPage = { runs: [run()], total: 1 };
+    let asked = false;
+    server.answer.stopRunFn = () => { asked = true; throw new Error("That run has already finished."); };
+    server.answer.listAutomationsFn = () => [];
+    renderBuilder(automation({ graph: READY, status: "on", active: 1 }), page, "runs");
+    server.answer.automationRunsFn = () => (asked ? { runs: [run({ status: "done", node: null, dueAt: null })], total: 1 } : page);
+    fireEvent.click(screen.getByRole("button", { name: "Stop the emails for Rosa Diaz" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop the emails for Rosa Diaz" })).toBeNull());
+  });
+
   it("names every step outcome the engine writes, stopped and failed included", async () => {
     const at = Date.UTC(2026, 11, 14, 15);
     const steps = (["started", "sent", "skipped", "waited", "yes", "no", "stopped", "failed"] as const).map((outcome) => ({ node: "email-1", says: "Welcome, (her first name)", outcome, at }));
