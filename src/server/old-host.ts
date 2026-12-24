@@ -15,9 +15,9 @@ type Env = Record<string, string | undefined>;
  * a page keeps and fetches without following a redirect (the one-click unsubscribe in sent mail, calendar feeds, Stripe's
  * webhook, the service worker and manifest, the health checks Better Stack and the deploy read), and what a tab opened
  * on the old host before the move still loads (its lazy chunks under /assets, which a cross-origin redirect would break
- * as module scripts; its images under /media, which need the old host's cookies; the icons).
+ * as module scripts; its images under /media, which need the old host's cookies; the automation emails' pictures under /email, which mails already sent still fetch; the icons).
  */
-const KEPT = /^\/(api\/unsubscribe|api\/calendar\/.+|api\/stripe\/webhook|calendar\.ics|sw\.js|manifest\.webmanifest|healthz|status\/mail|favicon\.ico|favicon\.png|apple-touch-icon\.png|(assets|media)\/.+)\/*$/i;
+const KEPT = /^\/(api\/unsubscribe|api\/calendar\/.+|api\/stripe\/webhook|calendar\.ics|sw\.js|manifest\.webmanifest|healthz|status\/mail|favicon\.ico|favicon\.png|apple-touch-icon\.png|(assets|media|email)\/.+)\/*$/i;
 const CALL = /^\/(api|_serverFn)(\/|$)/i;
 /**
  * The apex pages the old static site sent to the same path on new.* with a permanent 301 (2026-11-09 to 11-29,
