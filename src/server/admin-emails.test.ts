@@ -119,3 +119,24 @@ describe("an admin is a member", () => {
     expect(profile(db, "member")).toMatchObject({ status: "pending", listed: 0, n: null });
   });
 });
+
+describe("an admin's membership after the grant", () => {
+  const env = { ADMIN_EMAILS: "natasa@example.com" };
+  it("is not brought back at the next startup once someone has declined it", () => {
+    const db = openDb(":memory:");
+    account(db, "natasa", "natasa@example.com");
+    grantListedAdmins(db, env);
+    db.prepare("update profiles set status = 'declined' where id = 'natasa'").run();
+    grantListedAdmins(db, env);
+    expect(db.prepare("select status from profiles where id = 'natasa'").get()).toEqual({ status: "declined" });
+  });
+  it("writes one audit row saying how many, never who", () => {
+    const db = openDb(":memory:");
+    account(db, "natasa", "natasa@example.com");
+    grantListedAdmins(db, env);
+    const rows = db.prepare("select kind, detail from audit_log where kind = 'member.admins_approved'").all() as { kind: string; detail: string }[];
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0]!.detail)).toEqual({ profiles: 1 });
+  });
+});
+
