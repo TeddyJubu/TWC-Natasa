@@ -89,6 +89,31 @@ describe("/events/<slug> gaps", () => {
     expect(band.queryByRole("button", { name: "Join the waitlist" })).toBeNull();
   });
 
+  it("counts guests with a button either side, never past the ends, and sends the number", async () => {
+    replies = [saved("GOING")];
+    loaderData = { event: detail(), viewer: signedOut };
+    renderPage();
+    const box = screen.getByLabelText<HTMLInputElement>("Guests you’re bringing");
+    const [fewer, more] = ["One fewer", "One more"].map((name) => screen.getByRole("button", { name }));
+    expect(fewer.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(fewer);
+    expect(box.value).toBe("0");
+    for (let i = 0; i < Number(box.max) + 2; i++) fireEvent.click(more);
+    expect(box.value).toBe(box.max);
+    fireEvent.click(fewer);
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "Send my RSVP" }));
+    await screen.findByText("You’re going. See you there!", { selector: "p.font-display" });
+    expect(posts[0].body.plusOnes).toBe(Number(box.max) - 1);
+  });
+
+  it("sets the description around the poster: its first line the caption, a titled part under a heading of its own", () => {
+    loaderData = { event: detail({ coverSrc: "/media/covers/e1?v=1", description: `A Tree Grows in Brooklyn\n\n${"We read together and talk it over. ".repeat(12).trim()}\n\nWhere we meet\nNear 702 Grand Street.` }), viewer: signedOut };
+    renderPage();
+    expect(document.querySelector("figure figcaption")!.textContent).toBe("A Tree Grows in Brooklyn");
+    expect(screen.getByRole("heading", { level: 2, name: "Where we meet" }).nextElementSibling!.textContent).toBe("Near 702 Grand Street.");
+  });
+
   it("Share copies the event's link and says so", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

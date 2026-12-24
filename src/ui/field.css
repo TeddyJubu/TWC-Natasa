@@ -1,7 +1,7 @@
-/* Field, FieldError, Counter (src/ui/field.tsx). One set of rules for both grounds: the signed-in pages change only the
-   three label variables. `.twc-field`, `.twc-label`, `.twc-hint` and `.twc-error` are also worn by the pages' own markup. */
+/* Field, FieldError, Counter (src/ui/field.tsx). One set of rules for both grounds: the signed-in pages and the RSVP
+   card change only the label variables. `.twc-field`, `.twc-label`, `.twc-hint` and `.twc-error` are also worn by the pages' own markup. */
 @layer components {
-:root { --field-label: 600 12px/16px var(--font-sans); --field-label-track: 0.12em; --field-label-ink: var(--color-sb-ink); --field-gap: 8px; }
+:root { --field-label: 600 12px/16px var(--font-sans); --field-label-track: 0.12em; --field-label-case: uppercase; --field-label-ink: var(--color-sb-ink); --field-gap: 8px; }
 .air { --field-label: 500 10.5px/1.25 var(--font-plex); --field-label-track: 0.1em; --field-label-ink: var(--color-sb-muted); }
 /* On the two dark fields everything around a control is paper: its words, the edge of a chosen one, its ring. The controls
    stay paper with ink text; a chosen pill's fill stops inside its edge, so the paper edge shows. */
@@ -9,7 +9,7 @@
 
 .twc-field { display: flex; flex-direction: column; gap: var(--field-gap); min-width: 0; }
 /* A field's name is set in capitals; a tick box's label is a sentence, wherever it sits (`:where` adds no weight). */
-.twc-field > label:where(:not(.twc-check)), .twc-label { font: var(--field-label); letter-spacing: var(--field-label-track); text-transform: uppercase; color: var(--field-label-ink); transition: color var(--ui-dur-fast) var(--ui-ease); }
+.twc-field > label:where(:not(.twc-check)), .twc-label { font: var(--field-label); letter-spacing: var(--field-label-track); text-transform: var(--field-label-case); color: var(--field-label-ink); transition: color var(--ui-dur-fast) var(--ui-ease); }
 /* The name answers the field: ink while she is in it (it is muted on the signed-in pages), wine while it needs fixing. */
 .twc-field:focus-within > :is(label:not(.twc-check), .ui-field__head) { --field-label-ink: var(--field-ink, var(--color-sb-ink)); color: var(--field-label-ink); }
 .twc-field:has([aria-invalid="true"]) > :is(label:not(.twc-check), .ui-field__head) { --field-label-ink: var(--field-bad, var(--color-sb-danger)); color: var(--field-label-ink); }

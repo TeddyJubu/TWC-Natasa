@@ -321,4 +321,65 @@
   .twc-dict { grid-template-columns: minmax(0, 1fr); }
   .twc-dict__list--words > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
+/* ---- The event page, set as a magazine cover (EventHero, EventCover; owner's choice, 2026-12-25): the title across the
+   page in the event's field, the day and the place under it, the poster rising between them, the story on its left and
+   the RSVP on its right. Three columns from 1200px, two from 1024px (the page's `lg`), one below. ---- */
+.twc-evtop { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0 var(--twc-space-16); padding: 12px var(--twc-gut) 0; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
+.twc-evtop > .ui-back { font-size: 15px; }
+.twc-evtop > .twc-eyebrow { margin: 0; text-align: center; }
+.twc-evtop__share { grid-column: 3; justify-self: end; }
+.twc-evshare { display: inline-flex; align-items: center; gap: 8px; min-height: var(--ui-control-h); font-size: 15px; font-weight: 500; }
+.twc-evband { display: block; border-top: 0; padding-top: 8px; }
+.twc-evtitle { text-align: center; text-wrap: balance; overflow-wrap: break-word; }
+.twc-evtitle.twc-h2 { font-size: clamp(2.4rem, 6vw, 88px); }
+.twc-evtitle.twc-evtitle--line { font-size: clamp(3.4rem, 15.1vw, 218px); line-height: 0.95; letter-spacing: -0.03em; }
+.twc-evlines { display: grid; gap: var(--twc-space-16); margin-top: var(--twc-space-28); }
+.twc-evlines__big, .twc-evlines__small { display: block; }
+.twc-evlines__big { font: 400 clamp(26px, 2.5vw, 36px)/1.08 var(--font-serif); text-wrap: balance; }
+.twc-evlines__small { margin-top: 6px; font: 400 17px/26px var(--font-sans); }
+.twc-evlines__where { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+
+.twc-evgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--twc-space-40); padding: var(--twc-space-40) var(--twc-gut) 72px; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
+.twc-evposter { margin: 0; }
+.twc-evposter > img { display: block; width: auto; max-width: 100%; height: auto; margin-inline: auto; background: var(--color-sb-paper); box-shadow: 0 2px 4px rgb(21 20 20 / 0.12), 0 28px 48px -12px rgb(21 20 20 / 0.32); }
+.twc-evposter > figcaption { font: italic 400 clamp(22px, 2vw, 28px)/1.15 var(--font-serif); text-align: center; text-wrap: balance; }
+.twc-evposter > img + figcaption { margin-top: var(--twc-space-30); }
+.twc-evstory { display: flex; flex-direction: column; gap: var(--twc-space-24); min-width: 0; max-width: 62ch; }
+.twc-evstory__lead { margin: 0; font: 400 clamp(24px, 2.1vw, 30px)/1.2 var(--font-serif); letter-spacing: -0.005em; overflow-wrap: break-word; }
+:is(.twc-evstory, .twc-evmore) section > p { margin: 0; font-size: 17px; line-height: 1.65; overflow-wrap: break-word; white-space: pre-line; }
+:is(.twc-evstory, .twc-evmore) section > h2 { margin-bottom: 12px; text-wrap: balance; }
+.twc-evgrid__facts { display: flex; flex-direction: column; gap: var(--twc-space-24); width: 100%; max-width: 340px; margin-inline: auto; }
+.twc-evfacts { margin: 0; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); }
+.twc-evfacts > div { display: flex; align-items: baseline; justify-content: space-between; gap: var(--twc-space-16); padding: 12px 0; border-bottom: var(--twc-border-hairline) solid var(--color-sb-stone-rule); font-size: 15px; line-height: 22px; }
+.twc-evfacts dd { margin: 0; font-weight: 600; text-align: right; }
+/* The rest of a long description, under the three columns */
+.twc-evmore { margin-inline: var(--twc-gut); padding: 32px 0 64px; border-top: var(--twc-border-hairline) solid var(--color-sb-ink); columns: 3 300px; column-gap: 51px; }
+.twc-evmore > section { break-inside: avoid; padding-bottom: 32px; }
+.twc-evmore .twc-s3 { font-size: clamp(26px, 2.2vw, 32px); }
+/* The RSVP card's labels are sentences, not capitals */
+.twc-rsvp { --field-label: 600 14px/20px var(--font-sans); --field-label-track: 0; --field-label-case: none; }
+@media (max-width: 1023px) { .twc-evgrid__facts { max-width: none; } .twc-evposter + .twc-evstory { margin-top: 0; } }
+@media (min-width: 1024px) {
+  .twc-evlines { grid-template-columns: minmax(0, 1fr) 400px; column-gap: var(--twc-space-40); }
+  .twc-evgrid { grid-template: "cover rsvp" auto "story rsvp" auto "facts rsvp" 1fr / minmax(0, 1fr) 400px; }
+  .twc-evposter { grid-area: cover; } .twc-evstory { grid-area: story; } .twc-evgrid__facts { grid-area: facts; margin-inline: 0; } .twc-evgrid__rsvp { grid-area: rsvp; }
+}
+@media (min-width: 1200px) {
+  .twc-evlines, .twc-evgrid { column-gap: 51px; }
+  .twc-evband { padding-bottom: 0; }
+  .twc-evlines { grid-template-columns: 420fr 418fr 420fr; min-height: 196px; margin-top: 36px; padding-bottom: var(--twc-space-28); }
+  .twc-evlines__where { grid-column: 3; }
+  .twc-evgrid { grid-template: "story cover rsvp" auto "story facts rsvp" 1fr / 420fr 418fr 420fr; row-gap: 32px; padding-top: 0; }
+  .twc-evstory, .twc-evposter { padding-top: 56px; }
+  .twc-evposter:has(> img) { position: relative; margin-top: -196px; padding-top: 0; }
+  .twc-evgrid__facts { margin-inline: auto; }
+  .twc-evgrid__facts:nth-child(-n + 2) { padding-top: 56px; }
+  .twc-evgrid__rsvp { z-index: 1; margin-top: -88px; }
+}
+@media (max-width: 640px) {
+  .twc-evtop > .twc-eyebrow { grid-column: 1 / -1; grid-row: 2; padding-top: 8px; }
+  .twc-evtitle.twc-evtitle--line { font-size: 17vw; }
+  .twc-evgrid { gap: var(--twc-space-28); padding-block: var(--twc-space-28) var(--twc-space-40); }
+  .twc-evmore { padding-bottom: 8px; }
+}
 }

@@ -72,6 +72,10 @@
   .ui-choices__pills--fills { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
   .ui-choices__pills--fills > .twc-choice { justify-content: center; padding-inline: 4px; }
 }
+/* Two or three short answers in one track, each an equal part of it; the ink fills the chosen one. */
+.ui-choices__pills--switch { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 0; padding: 4px; border-radius: var(--ui-radius-control); background: var(--ui-tint); }
+.ui-choices__pills--switch > .twc-choice { justify-content: center; padding-inline: 4px; border-color: transparent; background: transparent; }
+@media (hover: hover) { .ui-choices__pills--switch > .twc-choice:hover:not(:has(input:is(:checked, :disabled))) { background: color-mix(in srgb, var(--color-sb-ink) 8%, transparent); } }
 /* One to a line on hairlines, for answers that are sentences or need a word under them. */
 .ui-choices__rows { display: grid; }
 .ui-choices__rows > .twc-check { padding-block: 11px; border-top: 1px solid var(--color-sb-stone-rule); }

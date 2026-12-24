@@ -8,7 +8,7 @@ import { useFocusLanding } from "@/app/layout/focus-landing";
 import { errorMessage } from "@/features/account/helpers";
 import { setRsvpFn } from "@/features/events/fns";
 import { calendarEntry, isEnded, isFull } from "./event-state";
-import { CapacityBar, EventAccessFacts, EventLocation } from "./events-ui";
+import { EventAccessFacts, EventLocation } from "./events-ui";
 import { setMemberWaitlistFn } from "./fns";
 import {
   eventOf, forgetCount, forgetEndedRsvps, forgetRsvp, invalidateCal, noteForgotten, joinWaitlist, keepUntil, lastRsvp, memberEventRsvpQuery, refreshKeep,
@@ -17,7 +17,7 @@ import {
 import { GetTickets, TicketReturn } from "@/features/tickets/GetTickets";
 import { checkRsvp, guestsWelcome, ticketsOnSale, ticketsSoon, MAX_PLUS_ONES, RSVP_PLACE_NAME, RSVP_STATUSES, type CalEvent, type OutsideRsvp, type RsvpStatus } from "./types";
 import { AddToCalendar, OutsideRsvpLink } from "./ui";
-import { Button, buttonClass, Changing, Choices, Field, Input, Loading, Notice, QueryGate, TextButton, TextLink, Textarea } from "@/ui";
+import { Button, buttonClass, Changing, Choices, Field, Input, Loading, Notice, QueryGate, Stepper, TextButton, TextLink, Textarea } from "@/ui";
 
 const STATUS_LABEL: Record<RsvpStatus, string> = { GOING: "Going", MAYBE: "Maybe", NOT_GOING: "Can’t go" };
 const CONFIRMED: Record<RsvpStatus, string> = {
@@ -36,7 +36,7 @@ export function RsvpStatusSelector({ value, onChange, disabled, closed = [] }: {
   const name = React.useId();
   return (
     <Choices
-      name={name} type="radio" legend="Your answer" fills disabled={disabled} value={[value]}
+      name={name} type="radio" look="switch" legend="Your answer" disabled={disabled} value={[value]}
       options={RSVP_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s], disabled: closed.includes(s) }))}
       onValueChange={([s]) => { if (s) onChange(s as RsvpStatus); }}
     />
@@ -259,8 +259,8 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
         />
       </Field>
       {status === "GOING" && (
-        <Field label="Guests you’re bringing" error={errors.plusOnes} announce={false}>
-          <Input type="number" inputMode="numeric" min={0} max={MAX_PLUS_ONES} value={plusOnes} onChange={(e) => setPlusOnes(e.target.value)} />
+        <Field label="Guests you’re bringing" error={errors.plusOnes} announce={false} className="flex-row flex-wrap items-center justify-between [&>.ui-line]:basis-full">
+          <Stepper min={0} max={MAX_PLUS_ONES} value={plusOnes} onValue={setPlusOnes} />
         </Field>
       )}
       <Field label="Note for the host" error={errors.note} announce={false}>
@@ -294,7 +294,7 @@ export function RsvpForm({ event, initial, business, onSaved, onWaitlisted }: {
             <Button busy={busy && pending === "waitlist"} busyLabel="Joining…" disabled={busy && pending !== "waitlist"} onClick={() => void waitlist()}>Join the waitlist</Button>
             <Button type="submit" variant="outline" busy={busy && pending !== "waitlist"} busyLabel="Sending…" disabled={busy && pending === "waitlist"}>{sendLabel}</Button>
           </>
-        ) : <Button type="submit" busy={busy} busyLabel={pending === "waitlist" ? "Joining…" : "Sending…"}>{sendLabel}</Button>}
+        ) : <Button type="submit" className="grow" busy={busy} busyLabel={pending === "waitlist" ? "Joining…" : "Sending…"}>{sendLabel}</Button>}
       </div>
       {/* Says it is on its way without moving focus; the outcome is the notice above, or the confirmation that replaces the form. */}
       <p role="status" aria-live="polite" className="sr-only">{busy ? "Sending your RSVP" : ""}</p>
@@ -328,9 +328,8 @@ export function RsvpPanel({ event, business, member = false, checking = false, s
   }, [elsewhere]);
   return (
     // tabIndex: the page's early "RSVP" button on small screens moves focus here.
-    <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card flex w-full flex-col gap-5 self-start bg-sb-cream outline-none lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
+    <aside ref={panel} id="rsvp" tabIndex={-1} aria-labelledby="rsvp-title" className="twc-card twc-rsvp flex w-full flex-col gap-5 self-start outline-none lg:sticky lg:top-[calc(var(--twc-header-h)_+_16px)]">
       <h2 id="rsvp-title" className="twc-h3">{event.status === "CANCELLED" ? "Cancelled" : isEnded(event) ? "Ended" : "Are you coming?"}</h2>
-      {event.status !== "CANCELLED" && !isEnded(event) && <CapacityBar event={event} />}
       {!closed && <EventAccessFacts event={event} visitor={!checking && !insider} />}
       {/* Members answer through her account on the club's own calendar; another business's event takes the form. */}
       {/* Back from Stripe's page (SYE-79): how her ticket stands, even once sales have closed or the event has ended. */}

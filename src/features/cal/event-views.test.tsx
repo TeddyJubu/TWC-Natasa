@@ -7,7 +7,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
 
 import { eventField, programRow } from "@/app/canvas/program";
-import { EventHero, EventList, EventsSkeleton, EventsWidget, KindLegend, LONG_TITLE } from "./events-ui";
+import { EventCover, EventFacts, EventHero, EventList, EventsSkeleton, EventsWidget, KindLegend, LONG_TITLE } from "./events-ui";
 import { gridKinds, kindClass } from "./event-state";
 import type { CalEvent } from "./types";
 
@@ -100,8 +100,9 @@ describe("the embed widget", () => {
 });
 
 describe("the event page's head", () => {
-  it("holds the date and the place in the title band, above a cover no taller than 40vh shown whole", () => {
-    const { container } = render(<EventHero event={event({ coverSrc: "/media/covers/e1?v=1" })}><button type="button">RSVP</button></EventHero>);
+  it("holds the date and the place in the title band, above a cover shown whole, no taller than 40vh until there is room beside it", () => {
+    const e = event({ coverSrc: "/media/covers/e1?v=1" });
+    const { container } = render(<><EventHero event={e}><button type="button">RSVP</button></EventHero><EventCover event={e} /></>);
     const band = container.querySelector<HTMLElement>(".twc-phd")!;
     expect(within(band).getByRole("heading", { level: 1 }).textContent).toBe("North Brooklyn coffee introductions");
     expect(band.querySelector("time")!.getAttribute("datetime")).toBeTruthy();
@@ -123,6 +124,28 @@ describe("the event page's head", () => {
     first.unmount();
     render(<EventHero event={event({ title: "x".repeat(LONG_TITLE) })} />);
     expect(screen.getByRole("heading", { level: 1 }).className).toMatch(/\btwc-display\b/);
+  });
+
+  it("says whose event it is over the title, and drops the initials that say it again", () => {
+    render(<EventHero event={event({ title: "NBWC | January Book Club", category: "Social", location: "Williamsburg, Brooklyn" })} />);
+    expect(screen.getByText("North Brooklyn · Social")).toBeTruthy();
+    const title = screen.getByRole("heading", { level: 1, name: "January Book Club" });
+    expect(title.className).toContain("twc-evtitle--line");
+    expect(screen.getByRole("link", { name: "Williamsburg, Brooklyn (opens map)" })).toBeTruthy();
+  });
+
+  it("rules what is left under the poster, and leaves out a number it doesn't have", () => {
+    const facts = (over: Parameters<typeof event>[0]) => {
+      const { container, unmount } = render(<EventFacts event={event(over)} />);
+      const rows = [...container.querySelectorAll("dl > div")].map((r) => `${r.querySelector("dt")!.textContent}: ${r.querySelector("dd")!.textContent}`);
+      unmount();
+      return rows;
+    };
+    const host = { name: "The Women’s Collective", username: "twc" };
+    expect(facts({ host, capacity: 15, spotsLeft: 13, goingCount: 2, maybeCount: 1 })).toEqual(["Spots left: 13 of 15", "Going: 2", "Maybe: 1", "Host: The Women’s Collective"]);
+    expect(facts({ host, capacity: 15, spotsLeft: 0, goingCount: 15, maybeCount: 0 })[0]).toBe("Spots left: None");
+    expect(facts({ host, capacity: null, spotsLeft: null, goingCount: 0, maybeCount: 0 })).toEqual(["Host: The Women’s Collective"]);
+    expect(facts({ host, status: "CANCELLED", capacity: 15, spotsLeft: 13, goingCount: 2, maybeCount: 0 })).toEqual(["Host: The Women’s Collective"]);
   });
 
   it("a visitor's online event reads Online, with nothing to open", () => {
