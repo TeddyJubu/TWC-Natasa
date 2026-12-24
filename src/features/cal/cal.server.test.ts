@@ -7,7 +7,7 @@ import type { Ctx } from "@/server/context.server";
 import { enqueueEmail } from "@/server/outbox";
 import { openDb, type DB } from "@/server/db";
 import {
-  addAdminRsvp, adminEvent, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPassport, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
+  addAdminRsvp, adminEvent, eventsTomorrow, memberFeedEvents, publicFeedEvents, adminEvents, adminWaitlist, CalError, memberEventRsvp, memberGatherings, memberPassport, memberPlans, memberRsvps, rsvpRequest, guestLinkAgainRequest, guestRsvpRequest, setMemberRsvp, setMemberWaitlist, waitlistRequest, clearCalCache, coverSource, createBooking, filterListed, getPublicBooking, getPublicEvent, getSlots, listMemberEvents, listPublicEvents,
   businesses, manageBooking, publicGatherings, saveAdminEvent, sendRsvp, sitemapEvents, toAdminBooking, toCalError, toPublicEvent, toPublicEventType, type RawEvent,
   releaseTicketSeat, seatTicket, ticketEvent,
 } from "./cal.server";
@@ -1920,6 +1920,16 @@ describe("RSVPs on Partiful or Luma (0024)", () => {
     "javascript:alert(1)//luma.com/a", "//luma.com/abc", "luma.com/abc", "", `https://luma.com/${"a".repeat(500)}`,
   ])("refuses %s", (value) => {
     expect(outsideLink(value)).toBeNull();
+  });
+
+  it("tells the day-before reminder where an event's RSVPs moved, and nothing for one that takes its own", async () => {
+    const start = Date.parse("2027-01-12T23:00:00Z"); // 6 pm in New York
+    const at = { startTime: new Date(start).toISOString(), endTime: new Date(start + 7_200_000).toISOString() };
+    answer = (c) => (c.url.pathname.endsWith("/rsvps") ? ok([]) : eventsApi([event("moved", at), event("ours", at)])(c));
+    clearCalCache();
+    setOutsideRsvp(db, "moved", { place: "partiful", url: "https://partiful.com/e/abc", lumaId: null });
+    const due = await eventsTomorrow(db, start - 86_400_000);
+    expect(due.map((e) => [e.uid, e.elsewhere])).toEqual([["moved", { name: "Partiful", url: "https://partiful.com/e/abc" }], ["ours", undefined]]);
   });
 
   it("the editor's check: the link must be that place's, and only Luma's id is kept from its embed code", () => {
