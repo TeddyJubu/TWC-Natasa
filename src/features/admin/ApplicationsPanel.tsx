@@ -48,14 +48,15 @@ export function ApplicationsPanel({ query = "" }: { query?: string }) {
   const waiting = all.filter((a) => isWaiting(a)).length;
   return (
     <Card id="applications" title="Applications" action={<div className="flex flex-wrap items-start justify-end gap-2">
-      {waiting > 0 && (
+      {(waiting > 0 || approveAll.data) && (
         <div className="flex flex-col items-end gap-1">
-          <Button variant="outline" size="compact" busy={approveAll.isPending}
+          {waiting > 0 && <Button variant="outline" size="compact" busy={approveAll.isPending}
             onClick={() => void askConfirm(`Approve all ${waiting} waiting applications at once? Nobody gets a welcome email. Closed duplicates are left out.`, "Approve all")
               .then((yes) => { if (yes) approveAll.mutate(); })}>
             Approve all waiting
-          </Button>
+          </Button>}
           <MutationError mutation={approveAll} />
+          {approveAll.data && <p role="status" className="text-sm">Approved {approveAll.data.approved}{approveAll.data.skipped > 0 ? `, skipped ${approveAll.data.skipped} (already members or decided meanwhile)` : ""}. No welcome emails were queued.</p>}
         </div>
       )}
       <CsvButton kind="applications" />

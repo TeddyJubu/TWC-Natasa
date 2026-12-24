@@ -88,6 +88,7 @@ export function approveAllPending(c: Ctx): ApproveAllResult {
       approved++;
     } catch { skipped++; }
   }
-  tx(c.db, () => logAudit(c.db, { actor: me.id, kind: "application.bulk_approved", detail: { approved, skipped } }));
+  // Nothing decided, nothing to record (a stale tab after another admin cleared the list).
+  if (approved > 0) tx(c.db, () => logAudit(c.db, { actor: me.id, kind: "application.bulk_approved", detail: { approved, skipped } }));
   return { approved, skipped };
 }
