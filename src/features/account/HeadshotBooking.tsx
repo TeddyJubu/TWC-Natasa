@@ -76,7 +76,9 @@ function Booking({ userId }: { userId: string }) {
   if (bookingState.isError) return <LoadError message="We couldn’t load your headshot request." onRetry={() => bookingState.refetch()} />;
 
   if (booking) {
-    const copy = bookingCopy(booking.status);
+    // A confirmed session whose day has gone is over: what comes next is another one, never a change to it.
+    const over = booking.status === "confirmed" && booking.preferred_date < localDateISO();
+    const copy = over ? { title: "Your last session", body: "Book another whenever you need a new portrait.", tone: "grey" as const } : bookingCopy(booking.status);
     return (
       <div className="me-sitting">
         <DateBlock when={dayParts(booking.preferred_date)} tone={copy.tone} />
@@ -88,12 +90,13 @@ function Booking({ userId }: { userId: string }) {
             onClick={() => {
               book.reset();
               checkout.reset();
-              setRequest({ preferred_date: booking.preferred_date, preferred_time: booking.preferred_time, notes: booking.notes ?? "" });
+              setRequest(over ? { preferred_date: "", preferred_time: "Morning", notes: "" }
+                : { preferred_date: booking.preferred_date < localDateISO() ? "" : booking.preferred_date, preferred_time: booking.preferred_time, notes: booking.notes ?? "" });
               setChanging(true);
               setFocus(DATE_ID);
             }}
           >
-            Change request
+            {over ? "Book another session" : "Change request"}
           </TextButton>
         </div>
       </div>

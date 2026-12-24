@@ -1,4 +1,5 @@
 import * as React from "react";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { UNREACHABLE_TEXT } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
@@ -83,7 +84,7 @@ function ConfirmEmail() {
       <div className={authCard}>
         <span className={authEyebrow}>Account</span>
         <h1 className={authH}>{status === "reset" ? "Check your email." : "Confirm your email."}</h1>
-        {status === "checking" && <p role="status" className="text-sb-muted">Opening your confirmation link…</p>}
+        {status === "checking" && <><p role="status" className="air-wait text-sb-muted">Opening your confirmation link…</p><NeedsScript /></>}
         {status === "bad" && (
           <>
             <FormAlert>This link isn’t complete. Open the newest confirmation link from your email, or ask for a fresh one.</FormAlert>

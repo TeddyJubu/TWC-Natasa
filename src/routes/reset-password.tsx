@@ -1,4 +1,5 @@
 import * as React from "react";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { UNREACHABLE_TEXT, authCall, unreachable } from "@/app/auth-call";
 import { emitAuthEvent } from "@/app/auth-events";
@@ -67,7 +68,7 @@ function ResetPassword() {
       <div className={authCard}>
         <span className={authEyebrow}>Account</span>
         <h1 className={authH}>Choose a new password.</h1>
-        {status === "checking" && <p role="status" className="text-sb-muted">Checking your reset link…</p>}
+        {status === "checking" && <><p role="status" className="air-wait text-sb-muted">Checking your reset link…</p><NeedsScript /></>}
         {bad && (
           <>
             <FormAlert ref={news} tabIndex={-1}>

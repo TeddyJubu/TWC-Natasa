@@ -11,6 +11,7 @@
 // link it follows, never a page the router draws past it.
 // Kept light: a pendingComponent stays in the route tree every page loads, so this imports nothing AirShell brings in.
 import { Link, useLocation, useMatches } from "@tanstack/react-router";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { LOCKUP, cn } from "@/index";
 import { Icon, Img, NavAnchor, NavLink } from "@/ui";
 import { AppFooter, AppPage } from "@/app/layout/AppLayout";
@@ -34,9 +35,7 @@ const isAdminPath = (pathname: string) => pathname === "/admin" || pathname.star
 export const MISSING_LINE = "We couldn’t find that page.";
 
 /**
- * The one line in <main>, drawn as the page's own loading lines are (`Loading`), but shown at once. Without JavaScript a
- * waiting line would wait for ever, so it is hidden (`.air-wait`, `@media (scripting: none)`) and the <noscript> line says
- * what is true: the page needs JavaScript. At a missing address the line is the 404's own words, true either way, and
+ * The one line in <main>, drawn as the page's own loading lines are (`Loading`), but shown at once. At a missing address the line is the 404's own words, true either way, and
  * stays (UX audit GLB-02, #345's review).
  */
 function Waiting({ label, missing }: { label: string; missing: boolean }) {
@@ -44,7 +43,7 @@ function Waiting({ label, missing }: { label: string; missing: boolean }) {
   return (
     <>
       <p role="status" className="ui-loading air-wait">{label}</p>
-      <noscript><p className="ui-loading">This page needs JavaScript. Turn it on, then reload.</p></noscript>
+      <NeedsScript />
     </>
   );
 }

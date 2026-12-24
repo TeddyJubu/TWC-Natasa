@@ -179,6 +179,24 @@ describe("refund within 14 days", () => {
     expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
   });
 
+  it("says the money went back when only ending her subscription failed, and a second Refund ends it", async () => {
+    await paying("year");
+    const real = globalThis.fetch;
+    const lost = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => (init?.method === "DELETE"
+      ? new Response(JSON.stringify({ error: { type: "invalid_request_error", code: "lost" } }), { status: 400, headers: { "content-type": "application/json" } })
+      : real(input, init)));
+    act({ action: "refund", confirm: true, attended: false });
+    await runBillingJobs(db);
+    lost.mockRestore();
+    expect(stripeOf("refund")).toHaveLength(1);
+    expect(standing().subscription).toMatchObject({ refundMade: true });
+    expect(standing().subscription).not.toHaveProperty("refundFailed");
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    expect(stripeOf("refund")).toHaveLength(1);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+  });
+
   it("ends her subscription when the payment was already refunded in Stripe's dashboard, refunding nothing twice", async () => {
     await paying("year");
     const paid = stripeOf("invoice").find((i) => i.billing_reason === "subscription_create")!;

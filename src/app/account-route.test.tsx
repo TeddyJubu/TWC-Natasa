@@ -1598,7 +1598,7 @@ describe("/account", () => {
       ["confirmed", /session confirmed/i, /changing it sends it back/i],
       ["declined", /we couldn’t fit this one in/i, /choose another date/i],
     ])("shows a %s headshot request's status", (status, title, body) => {
-      const booking = { id: "b1", user_id: "u1", preferred_date: "2026-12-03", preferred_time: "Morning", notes: "", status, created_at: "" };
+      const booking = { id: "b1", user_id: "u1", preferred_date: "2099-12-03", preferred_time: "Morning", notes: "", status, created_at: "" };
       renderWithQueries(<Page />, [
         viewer(),
         [["profile", "u1"], { profile: base, avatarUrl: undefined }],

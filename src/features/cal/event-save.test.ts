@@ -348,6 +348,19 @@ describe("a change names the version it was loaded at", () => {
     expect(db.prepare("select mode, join_details from event_settings where event_uid = 'fresh'").get()).toEqual({ mode: "online", join_details: "Dial in 646-555-0100" });
   });
 
+  it("a new event Cal made without answering keeps who it is for and its outside RSVP link", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const response = await real(input, init);
+      return init?.method === "POST" ? new Response("down", { status: 502 }) : response;
+    }));
+    current = { ...stored(), uid: "old" };
+    const fresh = { title: "Call", startTime: future(5), endTime: future(5.1), timeZone: "America/New_York", visibility: "public", access: { kind: "members" }, rsvp: { place: "partiful", url: "https://partiful.com/e/abc" } };
+    await expect(saveAdminEvent(ctx(), { event: fresh })).rejects.toMatchObject({ status: 503 });
+    expect(db.prepare("select access, rsvp_url from event_settings where event_uid = 'fresh'").get()).toEqual({ access: "members", rsvp_url: "https://partiful.com/e/abc" });
+  });
+
   it("the admin's list and the event's page both carry it", async () => {
     expect((await adminEvents(ctx(), { tab: "upcoming" })).events[0].version).toBe(0);
     await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: { title: "Renamed" } });

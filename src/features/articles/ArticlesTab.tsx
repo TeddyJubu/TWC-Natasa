@@ -19,7 +19,7 @@ export function ArticlesTab({ slug, name, own = false }: { slug: string; name: s
   return (
     <ul className="flex flex-col">
       {list.data.map((a) => (
-        <li key={a.id} className="flex flex-col gap-1 border-t border-sb-ink py-4">
+        <li key={a.id} className="flex flex-col gap-1 border-t border-sb-ink py-4 [overflow-wrap:anywhere]">
           <Link to="/articles/$slug" params={{ slug: a.slug }} className="twc-link twc-hit font-serif text-2xl leading-tight">{a.title}</Link>
           {a.publishedAt && <time dateTime={a.publishedAt} className="text-sm">{day(a.publishedAt)}</time>}
           {a.excerpt && <p className="twc-measure text-[15px]/[1.5]">{a.excerpt}</p>}

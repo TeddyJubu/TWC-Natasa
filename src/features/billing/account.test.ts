@@ -158,6 +158,13 @@ describe("choosing a plan (a member let in before plans existed)", () => {
     expect(tier()).toEqual({ tier: "member", tier_source: "admin" });
   });
 
+  it("says a founding member's plans as she would be charged for them", () => {
+    run("update profiles set founding_cohort = 'nb50' where id = ?", ROSA);
+    expect(view().choices).toEqual([
+      { plan: "member", price: `Free until January 1, 2028, then ${M}` }, { plan: "business", price: `Free until January 1, 2028, then ${B}` },
+    ]);
+  });
+
   it("offers the other plan while the chosen one has no card", () => {
     choosePlan(as(ROSA), { plan: "member" }, env);
     expect(view()).toMatchObject({ choices: [{ plan: "business", price: B }] });

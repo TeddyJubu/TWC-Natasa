@@ -84,7 +84,7 @@ export function openForm({ db }: Ctx, input: unknown): PublicForm | null {
   if (!found) return null;
   const { row, moved } = found;
   const closed = availability(row, () => countAnswers(db, row.id)).message;
-  return { slug: row.slug, name: row.name, intro: row.intro, thanks: row.thanks || THANKS, closed, questions: closed ? [] : JSON.parse(row.questions), moved };
+  return { slug: row.slug, name: row.name, intro: row.intro, thanks: row.thanks || THANKS, closed, questions: closed ? [] : (JSON.parse(row.questions) as Question[]).map(({ retired: _retired, ...q }) => q), moved };
 }
 
 const isBot = (input: Record<string, unknown>) => input.honeypot !== undefined && input.honeypot !== "" && input.honeypot !== null;
@@ -165,7 +165,7 @@ export function formRequest(c: Ctx, request: Request, slug: string): Promise<Res
 /** Stored answers as label/value rows in question order (choice values shown by their labels), then any keys from older versions. */
 export function responseEntries(questions: Question[], answers: Answers): AnswerEntry[] {
   const known = new Set(questions.map((q) => q.key));
-  const label = (q: Question, v: string) => choicesOf(q).find((c) => c.value === v)?.label ?? v;
+  const label = (q: Question, v: string) => [...choicesOf(q), ...(q.retired ?? [])].find((c) => c.value === v)?.label ?? v;
   return [
     ...questions.filter((q) => answers[q.key] !== undefined).map((q) => {
       const v = answers[q.key]!;

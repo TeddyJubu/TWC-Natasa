@@ -448,6 +448,10 @@ describe("events and appointments", () => {
     event = { ...event, status: "CANCELLED" };
     // Its page has no Cancel button then.
     await expect(propose(ctx(), "cancel_event", { uid: "e1" })).rejects.toThrow("This event is already cancelled.");
+    await expect(propose(ctx(), "add_event_rsvp", { uid: "e1", rsvp: { name: "Ana", email: "ana@x.test", status: "GOING" } })).rejects.toThrow("nobody can be added");
+    // One whose people were never told can be finished, as its page's Finish cancelling does.
+    event = { ...event, startTime: future(2), endTime: future(2.1) };
+    expect((await cardFor("cancel_event", { uid: "e1" })).rows).toContainEqual({ label: "Status", before: "Cancelled, its people not told", after: "Cancelled" });
     await expect(propose(ctx(), "cancel_event", { uid: "nope" })).rejects.toMatchObject({ status: 404 });
   });
 

@@ -1190,7 +1190,7 @@ export async function saveAdminEvent({ db, actor }: Ctx, sent: unknown, agreed?:
       if (landed) return landed;
       throw error;
     })
-    : await created(db, acc, body, { members, draft, place });
+    : await created(db, acc, body, { members, draft, place, access, rsvp });
   // What is kept here after Cal's answer lands with the admins' log row of the save, in one transaction (SYE-71).
   tx(db, () => {
     if (!uid || !members) setMembersOnly(db, saved.uid, members);
@@ -1289,13 +1289,13 @@ async function afterFailure(
 /**
  * Creates an event in Cal. When the answer never comes (Cal may have made it all the same), an event Cal now holds
  * under this title and start that it did not hold just before the create, with nothing kept about it here, is marked
- * draft or members-only before the error goes on: an event the admin meant to keep closed is never left open to anyone
+ * draft, members-only, for whom it is and with its outside RSVP link before the error goes on: an event the admin meant to keep closed is never left open to anyone
  * with its link, and no event that was already there changes. Without that first list (Cal down) nothing is marked.
  */
-async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean; place?: KeptPlace }): Promise<RawEvent> {
+async function created(db: DB, acc: Account, body: { title: string; startTime: string }, restrict: { members: boolean; draft: boolean; place?: KeptPlace; access?: EventInput["access"]; rsvp?: EventInput["rsvp"] }): Promise<RawEvent> {
   let before: ReadonlySet<string> | null = null;
   // A call's details live only here, so an event Cal made without answering is found for them too.
-  if (restrict.members || restrict.draft || restrict.place?.joinDetails) {
+  if (restrict.members || restrict.draft || restrict.place?.joinDetails || restrict.rsvp || (restrict.access && !guestsWelcome(restrict.access))) {
     invalidate(acc, true);
     before = await allEvents(acc).then((events) => new Set(events.map((e) => e.uid)), () => null);
   }
@@ -1312,6 +1312,8 @@ async function created(db: DB, acc: Account, body: { title: string; startTime: s
         if (restrict.members) setMembersOnly(db, e.uid, true);
         if (restrict.draft) setDraft(db, e.uid, true);
         if (restrict.place) setPlace(db, e.uid, restrict.place);
+        if (restrict.access) setAccess(db, e.uid, restrict.access);
+        if (restrict.rsvp) setOutsideRsvp(db, e.uid, restrict.rsvp);
       }
     }
     throw error;
@@ -1343,7 +1345,7 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   // Who to tell is read first: a cancel that couldn't tell anyone is refused, never sent to nobody (audit A-06).
   const finishing = cancelUnfinished(db, event);
   const people = toldOfIt(db, uid, ((event.status === "SCHEDULED" || finishing) && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody).people);
-  agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) });
+  agreed?.({ event: { ...toAdminEvent(db, acc.name)(event), ...(finishing ? { cancelUnfinished: true as const } : {}) }, emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) });
   if (!finishing) await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} }).catch(async (error: unknown) => {
     // An answer that never came may still be a cancel: Cal says which. A cancel that landed goes on, so its people are
     // told, its waitlist cleared and its tickets refunded; a second press would find it cancelled and tell nobody.
@@ -1400,7 +1402,7 @@ export async function cancelPreview({ db, actor }: Ctx, input: unknown): Promise
   const acc = account(businessOf(input));
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   const people = toldOfIt(db, uid, ((event.status === "SCHEDULED" || cancelUnfinished(db, event)) && !isPast(event) ? await peopleOn(db, acc, uid) : nobody).people);
-  return { event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) };
+  return { event: { ...toAdminEvent(db, acc.name)(event), ...(cancelUnfinished(db, event) ? { cancelUnfinished: true as const } : {}) }, emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) };
 }
 
 export async function adminRsvps({ db, actor }: Ctx, input: unknown): Promise<OwnerRsvp[]> {

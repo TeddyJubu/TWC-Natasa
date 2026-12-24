@@ -1,7 +1,7 @@
 // Server-only: writes a custom form's definition (migration 0005). Relative imports only, so scripts/seed-forms.ts runs
 // it under plain Node; the CRM importer and, later, the form builder write through here too.
 import { tx, type DB } from "../../server/db.ts";
-import { checkQuestions } from "./schema.ts";
+import { checkQuestions, choicesOf, type Question } from "./schema.ts";
 
 export type FormDefinition = {
   /** The CRM's 8-character id ([a-z0-9]). */
@@ -29,6 +29,15 @@ export type FormDefinition = {
 export function saveForm(db: DB, def: FormDefinition): void {
   const questions = checkQuestions(def.questions);
   tx(db, () => {
+    // A choice taken off a question keeps its label here, so answers that picked it still read as they did.
+    const stored = db.prepare("select questions from custom_forms where id = ?").get(def.id) as { questions: string } | undefined;
+    const was = new Map((stored ? JSON.parse(stored.questions) as Question[] : []).map((q) => [q.key, q]));
+    for (const q of questions) {
+      const old = was.get(q.key);
+      const now = new Set(choicesOf(q).map((c) => c.value));
+      const gone = old ? [...choicesOf(old), ...(old.retired ?? []).filter((r) => !choicesOf(old).some((c) => c.value === r.value))].filter((c) => !now.has(c.value)) : [];
+      if (gone.length) q.retired = gone;
+    }
     db.prepare(`insert into custom_forms (id, slug, name, intro, thanks, closed_message, questions, version, open, one_per_email,
         opens_at, closes_at, max_responses, confirm)
       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

@@ -447,15 +447,15 @@ function cancelNote(input: unknown): void {
 
 /**
  * The cancel card, from what cancelling would do: made for the list, and again from what cancelAdminEvent is about to
- * do. An event already cancelled has none, as its page has no Cancel button then.
+ * do. An event already cancelled has none, as its page has no Cancel button then, unless its cancel stopped midway.
  */
 export function cancelCard(i: In, { event, emailed, past, refunds }: cal.CancelPreview): EveCard {
-  if (event.status === "CANCELLED") throw new AccessError("This event is already cancelled.", 409);
+  if (event.status === "CANCELLED" && !event.cancelUnfinished) throw new AccessError("This event is already cancelled.", 409);
   // As the mail will carry it, word for word.
   const note = cleanNote(i.note);
   const tickets = plural(refunds.tickets, "ticket");
   return card(eventLabel(event), [
-    { label: "Status", before: "Scheduled", after: "Cancelled" },
+    { label: "Status", before: event.cancelUnfinished ? "Cancelled, its people not told" : "Scheduled", after: "Cancelled" },
     ...(refunds.tickets ? [{ label: "Tickets paid online", after: tickets }, { label: "Refunded in full", after: formatCents(refunds.cents) }] : []),
     ...(note ? [{ label: "Note in the email", after: note }] : []),
     ...business(i),
@@ -790,6 +790,8 @@ export const CARDS = {
       const r = ok(checkRsvp(i.rsvp));
       const lookup = { uid: i.uid, ...(i.business === undefined ? {} : { business: i.business }) };
       const event = await cal.adminEvent(c, lookup);
+      // As addAdminRsvp refuses it: nobody joins a cancelled event.
+      if (event.status === "CANCELLED" && r.status !== "NOT_GOING") throw new AccessError("This event has been cancelled, so nobody can be added to it.", 400);
       const mine = (await cal.adminRsvps(c, lookup)).find((x) => x.email.trim().toLowerCase() === r.email.trim().toLowerCase());
       // As confirmGuest decides: nothing goes out for a draft, or an event that is over or cancelled.
       const silent = event.rsvp ? "RSVPs aren’t taken here" : event.visibility === "draft" ? "It is a draft" : event.status !== "SCHEDULED" ? "It is cancelled" : cal.isPast(event) ? "It has ended" : null;

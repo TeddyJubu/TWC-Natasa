@@ -232,6 +232,23 @@ describe("/join", () => {
     expect(second[2]["Idempotency-Key"]).toBe(first[2]["Idempotency-Key"]);
   });
 
+  it("a reload after a lost answer sends again under the same key", async () => {
+    fake.results = [new Error("network"), ok];
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await screen.findByRole("alert");
+    cleanup();
+    localStorage.removeItem("twc-join-draft"); // filled in again below, not restored: a box ticked twice is unticked
+    renderSignedOut();
+    fillMinimum();
+    fireEvent.click(submitButton());
+    await sentToThanks();
+    const [first, second] = inserts() as [string, unknown, Record<string, string>][];
+    expect(second[2]["Idempotency-Key"]).toBe(first[2]["Idempotency-Key"]);
+    expect(localStorage.getItem("twc-join-sends")).toBeNull();
+  });
+
   it("a retry under another email is another application, under a new key, and /join/thanks gets that email", async () => {
     fake.results = [new Error("network"), ok];
     renderSignedOut();

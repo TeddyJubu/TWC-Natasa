@@ -1,4 +1,5 @@
 import * as React from "react";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
@@ -36,7 +37,7 @@ function GuestInvitePage() {
     <AppPage trail={false}>
       <AppNav bare />
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
-        {token === null ? <><Title /><Loading>Opening your invitation…</Loading></>
+        {token === null ? <><Title /><Loading className="air-wait">Opening your invitation…</Loading><NeedsScript /></>
           : token ? <Invitation key={token} token={token} />
           : <><Title /><FormAlert>This link isn’t complete. Open the link in your invitation email.</FormAlert></>}
       </main>

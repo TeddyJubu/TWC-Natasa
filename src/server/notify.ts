@@ -21,13 +21,13 @@ import { unsubscribeFooter, unsubscribeHeaders } from "./unsubscribe";
 export const oneLine = (s: string) => s.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
 
 /**
- * First word of a name for "Hi …," — only when it looks like a plain name (letters / apostrophe / hyphen / period,
+ * First word of a name for "Hi …," — only when it looks like a plain name (letters and their marks / apostrophe / hyphen / period,
  * ≤ 60 chars, no URL-ish or address-ish text). Otherwise "there", so a forged name can't inject a link into the greeting.
  */
 export function firstName(name: string): string {
   const word = oneLine(name).split(/\s+/).find(Boolean) ?? "";
   if (!word || word.length > 60 || /[@/\\<>]|https?:|www\./i.test(word)) return "there";
-  if (!/^[\p{L}][\p{L}'’.-]*$/u.test(word)) return "there";
+  if (!/^\p{L}[\p{L}\p{M}'’.-]*$/u.test(word)) return "there";
   return word;
 }
 

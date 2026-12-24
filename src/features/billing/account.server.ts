@@ -18,7 +18,7 @@ import { isAppliedPlan, type AppliedPlan } from "@/features/membership/plans";
 import { isObject } from "@/server/validate";
 import { PLANS, POLICY, isPlanKey, planFor, type Cohort, type PlanKey, type Tier } from "./plans";
 import { formatPrice, priceWording } from "./price";
-import { changedTerms, subscriptionOffer, subscriptionPrice } from "./price.server";
+import { changedTerms, planOffer, subscriptionOffer, subscriptionPrice } from "./price.server";
 import { appliedPlan, usableSetup } from "./start.server";
 import type { BillingStatus, BillingView } from "./billing-view";
 import { LIVE, applySubscription, upgradeLogged } from "./sync.server";
@@ -122,7 +122,7 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
     cancelFrom,
     payLink,
     choices: !sub && !card && p.status !== "declined" && ownApplication(db, me.id) ? (Object.keys(CHOICES) as AppliedPlan[]).filter((plan) => plan !== applied)
-      .map((plan) => ({ plan, price: formatPrice({ cents: PLANS[CHOICES[plan]].cents, currency: "usd", period: "year" }) })) : [],
+      .map((plan) => ({ plan, price: priceWording({ cents: PLANS[CHOICES[plan]].cents, currency: "usd", period: "year" }, planOffer(p, CHOICES[plan], now)) })) : [],
     cardSaved: card,
     ...(why ? { why } : {}),
     upgrade: up ? { price: formatPrice({ cents: PLANS[up].cents, currency: "usd", period: PLANS[up].period }) } : null,

@@ -57,7 +57,8 @@ export async function refundJob(db: DB, job: Job): Promise<JobResult> {
   }
   if (made.status !== "succeeded") return fail("refund-failed", false);
   const ended = await cancelSubscription(subscription, `${root}:cancel`);
-  if (!ended.ok) return fail(ended.code, retryable(ended.code));
+  // Its own code: the money went back, and only her subscription is still to end (`refundMade` in standing.server.ts).
+  if (!ended.ok) return fail(`cancel-${ended.code}`, retryable(ended.code));
   applySubscription(db, ended.data, Date.now());
   return { done: true };
 }

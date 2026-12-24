@@ -27,6 +27,33 @@ export function tierFor(status: string, plan: PlanKey): Tier {
   return "guest";
 }
 
+/**
+ * A subscription she pays for sets her tier. A member let in before payments holds the default tier with source `admin`
+ * that no admin chose, so it becomes payment's here; one an admin did choose stays, unless she has paid for more. A
+ * Business trial month ends when it is Business she pays for. Called by
+ * `applySubscription` as her subscription starts to count, just before it writes the tier: at the start, or later for a
+ * first charge that failed or waited on her bank and was paid afterwards.
+ */
+function tierFromPayment(db: DB, userId: string, plan: PlanKey) {
+  const rank = { guest: 0, member: 1, business: 2, nonprofit: 2 } as const;
+  const p = db.prepare("select tier, tier_source, business_trial_return as back from profiles where id = ?").get(userId) as { tier: keyof typeof rank; tier_source: string; back: string | null } | undefined;
+  if (!p || p.tier_source === "payment") return;
+  // A trial month only lends her Business: what she pays for is weighed against the tier she goes back to. Paying for
+  // less than Business leaves the month running, and what it gives back is then her payment's.
+  const lent = p.back !== null && p.tier === "business" && rank[PLANS[plan].tier] < rank.business;
+  if (lent && p.back === "payment") return;
+  const chosen = db.prepare(`select 1 from audit_log where subject_type = 'member' and subject_id = ? and (kind = 'member.tier-source'
+    or (kind = 'member.tier' and json_extract(detail, '$.from_tier') is not json_extract(detail, '$.tier')))`).get(userId);
+  const [paid, held] = [rank[PLANS[plan].tier], rank[lent && p.back! in rank ? (p.back as keyof typeof rank) : p.tier]];
+  if (paid < held || (chosen && paid === held)) return;
+  if (lent) return void db.prepare("update profiles set business_trial_return = 'payment' where id = ?").run(userId);
+  db.prepare("update profiles set tier_source = 'payment', business_trial_until = null, business_trial_return = null where id = ?").run(userId);
+  logAudit(db, { actor: null, kind: "billing.tier_source", subject: { type: "member", id: userId }, detail: { from: "admin", to: "payment" } });
+}
+
+/** A live subscription whose first payment is settled, or not due yet: neither one being started nor one still unpaid. */
+const counts = (status: string) => (LIVE as readonly string[]).includes(status) && status !== "starting" && status !== "incomplete";
+
 type Row = { id: number; user_id: string | null; plan: PlanKey; status: string };
 /** The invoices that pay for a period of her plan, which `latest_paid_*` and the admin's Refund are about. */
 const PAYMENTS = new Set(["subscription_create", "subscription_cycle"]);
@@ -89,6 +116,7 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
     const otherLive = db.prepare(`select 1 from subscriptions where user_id = ? and id <> ? and status in ${LIVE_SQL}`).get(row.user_id, row.id);
     // An ended subscription sets her tier only when she has no live one: an old or expired attempt never does.
     if (!live && otherLive) return "applied";
+    if (known && counts(sub.status) && !counts(row.status)) tierFromPayment(db, row.user_id, plan);
     const tier = live && known ? tierFor(sub.status, plan) : "guest";
     const before = db.prepare("select tier from profiles where id = ? and tier_source = 'payment'").get(row.user_id) as { tier: Tier } | undefined;
     if (before && before.tier !== tier) {

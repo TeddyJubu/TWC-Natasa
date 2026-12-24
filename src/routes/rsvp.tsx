@@ -1,4 +1,5 @@
 import * as React from "react";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { Refusal } from "@/app/refusal";
@@ -93,7 +94,7 @@ function GuestRsvpPage() {
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
         <span className="twc-eyebrow">Your RSVP</span>
         <h1 className="twc-h2">{view ? view.event.title : "Your RSVP"}</h1>
-        {state.at === "checking" && <Loading>Opening your link…</Loading>}
+        {state.at === "checking" && <><Loading className="air-wait">Opening your link…</Loading><NeedsScript /></>}
         {state.at === "gone" && <Notice tone="danger">{state.message}</Notice>}
         {view && <EventDateTime event={view.event} />}
         {state.at === "open" && (

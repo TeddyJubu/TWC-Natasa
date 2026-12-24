@@ -1,4 +1,5 @@
 import * as React from "react";
+import { NeedsScript } from "@/app/layout/NeedsScript";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { AppFooter, AppNav, AppPage } from "@/app/layout/AppLayout";
 import { postApi } from "@/app/api";
@@ -69,7 +70,7 @@ function UnsubscribePage() {
       <main id="main" tabIndex={-1} className="twc-sec flex max-w-[640px] flex-col gap-6 outline-none">
         <span className="twc-eyebrow">Email</span>
         <h1 className="twc-h2">Stop these emails</h1>
-        {token === null && <Loading>Opening your link…</Loading>}
+        {token === null && <><Loading className="air-wait">Opening your link…</Loading><NeedsScript /></>}
         {token !== null && !label && <FormAlert>This link isn’t complete. Open it again from your email.</FormAlert>}
         {label && state.at !== "done" && (
           <>

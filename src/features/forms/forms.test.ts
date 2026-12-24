@@ -408,6 +408,19 @@ describe("formResponsesCsv", () => {
     ));
   });
 
+  it("keeps the label of a choice since removed, in the sheet but not on the public page", () => {
+    const choices = [{ value: "vegan", label: "Vegan" }, { value: "vegetarian-ll264", label: "Vegetarian" }];
+    const save = (list: typeof choices) => saveForm(db, { id: "demo0005", slug: "supper", name: "Supper", questions: [{ key: "diet", type: "radio", label: "Diet", choices: list }] });
+    save(choices);
+    db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values ('demo0005', 1, ?, null)").run(JSON.stringify({ diet: "vegetarian-ll264" }));
+    save(choices.slice(0, 1));
+    save(choices.slice(0, 1)); // a later save keeps it too
+    expect(formResponsesCsv(admin(), { id: "demo0005" }).csv).toContain('"Vegetarian"');
+    expect(openForm(ctx(), { slug: "supper" })!.questions).toEqual([{ key: "diet", type: "radio", label: "Diet", required: false, choices: choices.slice(0, 1) }]);
+    save(choices);
+    expect(db.prepare("select questions from custom_forms where id = 'demo0005'").get()).toEqual({ questions: expect.not.stringContaining("retired") });
+  });
+
   it("keeps the answers to a question since removed, under its key", async () => {
     saveForm(db, { id: "demo0004", slug: "trimmed", name: "Trimmed", questions: [{ key: "name", type: "short", label: "Your name" }] });
     const put = (answers: unknown) => db.prepare("insert into custom_form_responses (form_id, form_version, answers, email) values ('demo0004', 1, ?, null)").run(JSON.stringify(answers));

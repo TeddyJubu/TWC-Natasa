@@ -31,3 +31,13 @@ it("can be pressed again when Back from Stripe's page shows it as she left it", 
   fireEvent(window, Object.assign(new Event("pageshow"), { persisted: true }));
   expect(await screen.findByRole("button", { name: /and request/ })).toBeTruthy();
 });
+
+it("a confirmed session whose day has gone is over: another starts from a blank form", async () => {
+  const booking = { preferred_date: "2026-01-05", preferred_time: "Evening", notes: "Two of us", status: "confirmed" };
+  renderWithQueries(<HeadshotBooking userId="u1" />, [[["booking", "u1"], booking], [["booking", "u1", "payment"], { cents: null, confirming: false }]]);
+  expect(await screen.findByText("Your last session")).toBeTruthy();
+  expect(screen.queryByText(/See you then/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Book another session" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("Date")).value).toBe("");
+  expect(screen.queryByText("Choose today or a later day.")).toBeNull();
+});

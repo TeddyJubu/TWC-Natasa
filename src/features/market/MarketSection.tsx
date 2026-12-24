@@ -94,7 +94,7 @@ function Market({ userId, items, visibility, limit, offers, onlyHers, adminTier 
         <ul className="air-rows" aria-label="Your listings">
           {items.map((item) => (
             <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-3">
-              <div className="min-w-0 flex-1 max-sm:basis-full">
+              <div className="min-w-0 flex-[1_1_14rem] [overflow-wrap:anywhere]">
                 <p className="air-lbl">{KIND_LABELS[item.kind]}{item.price && ` · ${item.price}`}{item.expired && " · Ended"}</p>
                 <p className="font-medium">{item.title}</p>
                 {item.details && <p className="whitespace-pre-line text-sm text-app-muted">{item.details}</p>}
