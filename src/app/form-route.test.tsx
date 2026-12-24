@@ -102,7 +102,9 @@ describe("/f/$slug", () => {
     chooseValue(select(), "sunday");
     fake.results = [new Refusal("Refused.", 400, "INVALID"), { ...form, questions: [day(["Friday", "Sunday", "Monday"])] }];
     submit();
-    await waitFor(() => expect(selectOptions(select()).map((o) => o.textContent)).toContain("Monday"));
+    // Waits on the notice, never on the list: opening it changes the page, which would run the wait again without end.
+    await screen.findByText(/This form has changed since you opened it/);
+    expect(selectOptions(select()).map((o) => o.textContent)).toContain("Monday");
     expect(select().textContent).toContain("Sunday");
     fake.results = [new Refusal("Refused.", 400, "INVALID"), { ...form, questions: [day(["Friday", "Monday"])] }];
     submit();
