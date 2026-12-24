@@ -99,12 +99,13 @@ const writtenBy = (db: DB, id: string): WrittenNote[] => (db.prepare(`select n.i
 
 /**
  * Her own Guestbook: who may read it, every note left for her, by state, and those she has left. An approved member's own
- * only; on the guest tier hers is closed and lists none left for her.
+ * only; on the guest tier hers is closed and lists none left for her. A note whose writer is no longer a member is left
+ * out, as her page leaves it out: there is nothing to approve that could show.
  */
 export function ownGuestbook({ db, actor }: Ctx): OwnGuestbook {
   const { me, tier, visibility } = ownerOf(db, actor);
   if (!tierHas(tier, "guestbook")) return { visibility, open: false, pending: [], approved: [], declined: [], written: writtenBy(db, me.id) };
-  const all = db.prepare(`${NOTES} where n.owner_id = ? order by n.created_at desc, n.id desc`).all(me.id) as NoteRow[];
+  const all = db.prepare(`${NOTES} where n.owner_id = ? and p.status = 'approved' order by n.created_at desc, n.id desc`).all(me.id) as NoteRow[];
   const reach = reachOf(db, me);
   const by = (status: string) => all.filter((r) => r.status === status).map((r) => note(r, reach));
   return { visibility, open: true, pending: by("pending"), approved: by("approved"), declined: by("declined"), written: writtenBy(db, me.id) };

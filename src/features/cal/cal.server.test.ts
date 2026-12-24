@@ -1017,6 +1017,12 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     expect(waiting()).toBe(1);
     await addAdminRsvp(admin, { uid: "call", rsvp: { name: "Vi", email: "vi@x.test", status: "NOT_GOING" } });
     expect(waiting()).toBe(0);
+    // A refunded ticket's seat goes back the same way, whatever her answer in Cal is by then.
+    db.prepare("delete from automation_runs").run();
+    going();
+    expect(waiting()).toBe(1);
+    await releaseTicketSeat(db, "call", "vi@x.test");
+    expect(waiting()).toBe(0);
   });
 
   it("gives the link back when Cal refuses the change, so she can try again", async () => {

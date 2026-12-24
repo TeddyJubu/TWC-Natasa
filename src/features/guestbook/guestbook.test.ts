@@ -89,6 +89,14 @@ describe("guestbook", () => {
     expect(guestbook(as(far), slug(o))).toBeNull();
   });
 
+  it("leaves out of her own list what a writer who is no longer a member left: it could never show", () => {
+    const [o, a, b] = [member(1, "Olive"), member(2, "Ada"), member(3, "Bea")];
+    for (const w of [a, b]) writeGuestbookNote(as(w), { slug: slug(o), body: `From ${w === a ? "Ada" : "Bea"}` });
+    decideGuestbookNote(as(o), { id: ownGuestbook(as(o)).pending.find((n) => n.body === "From Ada")!.id, decision: "approve" });
+    db.prepare("update profiles set status = 'declined' where id in (?, ?)").run(a, b);
+    expect(ownGuestbook(as(o))).toMatchObject({ open: true, pending: [], approved: [], declined: [] });
+  });
+
   it("closes a Guestbook whose owner moves to the guest tier: she reads no notes and decides none", () => {
     const [o, w] = [member(1, "Olive"), member(2, "Wren")];
     writeGuestbookNote(as(w), { slug: slug(o), body: "Hello" });

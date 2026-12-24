@@ -27,9 +27,9 @@ const as = (who: string | null): Ctx => ({ db, actor: who ? { id: who, email: `$
 const addUser = (who: string, email: string) =>
   db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, '', ?, 1, ?, ?)`).run(who, email, "2026-01-01", "2026-01-01");
 /** Posts, then runs the outbox worker once: the mails are outbox rows (task M-7a), sent through the mocked sendEmail. */
-const post = async (body: unknown, ip = "203.0.113.9", { deliver = true } = {}) => {
+const post = async (body: unknown, ip = "203.0.113.9", { deliver = true, who = null as string | null } = {}) => {
   const text = JSON.stringify(body);
-  const res = await submitApplicationRequest(as(null), new Request("https://new.example/api/applications", {
+  const res = await submitApplicationRequest(as(who), new Request("https://new.example/api/applications", {
     method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": ip },
   }));
   if (deliver) await runOutbox(db);
@@ -186,6 +186,16 @@ describe("application confirmation to the applicant", () => {
     expect(text).not.toMatch(/bea%40|bea@x\.test|email=/);
     // Nothing undecided: no review time, price or payment.
     expect(text).not.toMatch(/\bdays?\b|\bweeks?\b|\$|\bpa(y|id)|\bfees?\b|\bprices?\b/i);
+  });
+
+  it("sent from her account, points to that account and never to a second sign-up", async () => {
+    const VERA = id("7");
+    addUser(VERA, "vera@x.test");
+    await post(apply({ email: "studio@x.test" }), "203.0.113.16", { who: VERA });
+    const mail = sent.mails.find((m) => m.to === "studio@x.test")!;
+    expect(mail.text).toContain("3. This application is linked to the account you sent it from. You can see where it stands there:\nhttps://new.example/account\n");
+    expect(mail.text).not.toContain("mode=signup");
+    expect(mail.look).toEqual({ kind: "application.received", button: "Open your account" });
   });
 
   it("uses 'there' when the name is not a plain greeting", async () => {

@@ -434,9 +434,17 @@ function neighborhoodFields(input: unknown, withSlug: boolean) {
   return fields;
 }
 
+/** A name that differs from another's only in capitals is the same neighborhood: both would stand in every picker. */
+function refuseSameName(db: Ctx["db"], name: string, slug: string) {
+  if (db.prepare("select 1 from neighborhoods where lower(name) = lower(?) and slug <> ?").get(name, slug)) {
+    throw new AccessError("That already exists.", 400, "DUPLICATE");
+  }
+}
+
 export function createNeighborhood({ db, actor }: Ctx, input: unknown): void {
   requireAdmin(db, actor);
   const n = neighborhoodFields(input, true);
+  refuseSameName(db, n.name, n.slug!);
   db.prepare("insert into neighborhoods (slug, name, color, sort_order, active) values (?, ?, ?, ?, ?)").run(n.slug!, n.name, n.color, n.sort_order, n.active ? 1 : 0);
 }
 
@@ -459,6 +467,7 @@ export function updateNeighborhood({ db, actor }: Ctx, input: unknown): void {
   if (con && conOf(n.name) !== con) {
     throw new AccessError(`“${stored.name}” is on the constellation map under that name. Renamed, it and its members would drop out of ${conName(con)}, so the name wasn’t changed.`, 409, "ON_THE_MAP");
   }
+  refuseSameName(db, n.name, slug);
   const saved = db.prepare("update neighborhoods set name = ?, color = ?, sort_order = ?, active = ? where slug = ?").run(n.name, n.color, n.sort_order, n.active ? 1 : 0, slug);
   if (saved.changes === 0) throw noSuch("neighborhood");
 }

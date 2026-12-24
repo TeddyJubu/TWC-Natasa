@@ -194,6 +194,23 @@ describe("/account", () => {
     expect(screen.getByText(/weren’t able to offer you a membership/i)).toBeTruthy();
   });
 
+  it("says a declined member's new application is under review", () => {
+    const profile = { ...base, status: "declined", catalogue_number: null } as Profile;
+    renderAccount({ status: "declined", catalogue_number: null }, [], [], false, [[["profile", "u1"], { profile, avatarUrl: undefined, hasApplication: true, appliedAt: "2026-12-20T12:00:00Z" }]]);
+    expect(screen.getByText("Application under review")).toBeTruthy();
+    expect(screen.getByText(/We have your new application/)).toBeTruthy();
+    expect(screen.queryByText(/not approved|weren’t able to offer/i)).toBeNull();
+  });
+
+  it("a guest-tier member is told other members are locked, never that nobody lives near her", () => {
+    const locked = { directory: "Members only. Upgrade to Member." };
+    renderAccount({ tier: "guest" }, [], [], false, [[["viewer"], { signedIn: true, member: true, admin: false, locked }]]);
+    const main = screen.getByRole("main");
+    expect(main.textContent).not.toMatch(/Just you, for now|No introductions yet/);
+    expect(document.getElementById("introductions")!.textContent).toContain("Members only.");
+    expect(document.querySelector('.me-counts a[href="#introductions"]')).toBeNull();
+  });
+
   it("a declined account sees only the head and Account settings: nothing to fill in, nothing promised", () => {
     renderAccount({ status: "declined", catalogue_number: null, neighborhood: null });
     const main = screen.getByRole("main");
@@ -1043,6 +1060,21 @@ describe("/account", () => {
       expect((document.getElementById("lexicon-book") as HTMLTextAreaElement).value).toBe("");
       expect(document.activeElement).toBe(await row("currently"));
       expect((await field("currently")).value).toBe("");
+    });
+
+    it("Discard pressed from the row being typed in throws the change away, never saves it on the way", async () => {
+      renderAccount();
+      const currently = await field("currently");
+      currently.focus();
+      fireEvent.change(currently, { target: { value: "a typo" } });
+      const discard = screen.getByRole("button", { name: "Discard lexicon changes" });
+      // A mouse press leaves the focus where it is; Tab moves it to Discard, which is no leaving of the row either.
+      expect(fireEvent.mouseDown(discard)).toBe(false);
+      const before = lexiconSaves.length;
+      act(() => discard.focus());
+      fireEvent.click(discard);
+      expect((await field("currently")).value).toBe("");
+      expect(lexiconSaves).toHaveLength(before);
     });
 
     it("a changed Show on my card lands on its question", async () => {

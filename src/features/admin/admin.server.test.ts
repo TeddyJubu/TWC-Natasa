@@ -97,6 +97,12 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood Renamed" });
     expect(db.prepare("select name, color, sort_order, active from neighborhoods where slug = 'test-hood'").get())
       .toEqual({ name: "Test Hood Renamed", color: "#654321", sort_order: 90, active: 0 });
+    // Another's name in other capitals is that neighborhood; her own in other capitals is a rename.
+    const taken = { message: "That already exists.", status: 400 };
+    expect(refusal(() => createNeighborhood(admin(), { slug: "astoria-3", name: "astoria", color: "#123456", sort_order: 91 }))).toMatchObject(taken);
+    expect(refusal(() => updateNeighborhood(admin(), { slug: "test-hood", name: "ASTORIA" }))).toMatchObject(taken);
+    updateNeighborhood(admin(), { slug: "test-hood", name: "test hood renamed" });
+    updateNeighborhood(admin(), { slug: "test-hood", name: "Test Hood Renamed" });
     // The map knows a neighborhood by its name: one that would leave its constellation keeps it, and still takes the rest.
     expect(refusal(() => updateNeighborhood(admin(), { slug: "astoria", name: "Astoria Village" }))).toMatchObject({ status: 409, message: expect.stringContaining("out of Western Queens") });
     expect(db.prepare("select name from neighborhoods where slug = 'astoria'").get()).toEqual({ name: "Astoria" });

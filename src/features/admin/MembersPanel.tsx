@@ -528,7 +528,7 @@ function Registered2026Card({ query = "" }: { query?: string }) {
   };
   return (
     <Card id="registered-2026" title="Registered by 31 December 2026"
-      subtitle={list.data ? `${rows.length} approved members with an account or application from before 1 January 2027` : "Approved members who registered in 2026"}>
+      subtitle={list.data ? `${rows.length} approved member${rows.length === 1 ? "" : "s"} with an account or application from before 1 January 2027` : "Approved members who registered in 2026"}>
       <QueryGate query={list} what="the registered-by-2026 list">
         <MutationError mutation={save} />
         {rows.length === 0 ? <Empty>No approved member registered before 1 January 2027.</Empty> : narrow ? (

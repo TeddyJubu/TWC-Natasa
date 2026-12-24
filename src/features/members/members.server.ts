@@ -6,6 +6,7 @@ import { afterCommit, tx, type DB } from "@/server/db";
 import { storeUploadedCover } from "@/server/covers";
 import { AccessError, requireAdmin, requireSession } from "@/server/guard";
 import { readsDirectory } from "@/server/entitlements";
+import { tierHas } from "@/features/membership/plans";
 import { reachOf, readsMember } from "@/server/reach";
 import { checkImage, mediaUrl, removeMedia, writeMedia } from "@/server/media";
 import { bad, isObject, str } from "@/server/validate";
@@ -55,10 +56,14 @@ const card = (row: ProfileRow, withLogo = false): MemberProfile =>
 
 const LISTED = "status = 'approved' and directory_visible = 1";
 
-/** Her Looking for line only where her Lexicon's Looking for tab lets this reader see it (0042). */
-function withLookingFor(c: Ctx, rows: ProfileRow[]): ProfileRow[] {
+/** What this reader may see of each: her Looking for line only where her Lexicon's Looking for tab lets them (0042). */
+function asSeen(c: Ctx, rows: ProfileRow[]): ProfileRow[] {
   const readable = lookingForReadable(c, rows);
-  return rows.map((r) => (readable.has(r.id) ? r : { ...r, looking_for: "" }));
+  return rows.map((r) => {
+    const seen = readable.has(r.id) ? r : { ...r, looking_for: "" };
+    // A Guest is the basic card alone: her specialty, bio and website are never sent (Lexicon §8).
+    return tierHas(r.tier, "fullProfile") ? seen : { ...seen, specialty: "", bio: "", website: "" };
+  });
 }
 
 /** Approved, listed members within the reader's reach (reach.ts), for approved members not on the guest tier and admins only (public_directory(); Tiers §2); others get an empty list. */
@@ -67,7 +72,7 @@ export function directory({ db, actor }: Ctx): MemberProfile[] {
   if (!readsDirectory(db, me)) return [];
   const reach = reachOf(db, me);
   const rows = (db.prepare(`select * from profiles where ${LISTED} order by catalogue_number`).all() as ProfileRow[]).filter((r) => reach(r.id));
-  return withLookingFor({ db, actor }, rows).map((row) => card(row, true));
+  return asSeen({ db, actor }, rows).map((row) => card(row, true));
 }
 
 /** A member page: always members-only (owner decision, 2026-11-24), so there is no audience left to tell apart. */
@@ -88,7 +93,7 @@ export function memberPage({ db, actor }: Ctx, catalogueNumber: number): MemberP
     ? db.prepare(`select * from profiles where ${LISTED} and neighborhood = ? and id <> ? order by catalogue_number limit ${NEIGHBORS}`)
       .all(row.neighborhood, row.id) as ProfileRow[]
     : [];
-  const [member, ...rest] = withLookingFor({ db, actor }, [row, ...neighbors]);
+  const [member, ...rest] = asSeen({ db, actor }, [row, ...neighbors]);
   return { member: show(member!), neighbors: rest.map(show) };
 }
 
@@ -129,7 +134,7 @@ export function intros({ db, actor }: Ctx, neighborhood: string | null): MemberP
     `select * from profiles where id <> ? and ${LISTED}
      order by (case when ? is not null and neighborhood = ? then 0 else 1 end), catalogue_number`,
   ).all(me.id, neighborhood, neighborhood) as ProfileRow[]).filter((r) => reach(r.id)).slice(0, INTROS);
-  return withLookingFor({ db, actor: me }, rows).map((row) => card(row));
+  return asSeen({ db, actor: me }, rows).map((row) => card(row));
 }
 
 // What a member may change on her own card. status, catalogue_number, member_since (and roles) are admin-only

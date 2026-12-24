@@ -1478,14 +1478,16 @@ export async function seatTicket(db: DB, eventId: string, who: { name: string; e
 
 /**
  * A refunded ticket's seat goes back (an admin's refund, or one made in Stripe's dashboard): her Cal answer turns to
- * Can't go, its name and note kept, and a move mail not yet sent (the call's details) never goes, as for any Can't go.
+ * Can't go, its name and note kept, a move mail not yet sent (the call's details) never goes and a member's event emails
+ * stop, as for any Can't go.
  * No answer, one already Can't go, or a cancelled or ended event leave nothing to give back.
  */
 export async function releaseTicketSeat(db: DB, eventId: string, email: string): Promise<void> {
   const uid = uidOf(eventId);
   const acc = account();
+  const release = () => tx(db, () => { withdrawn(db, uid, email); stopGoing(db, uid, email); });
   const mine = await rsvpOf(uid, email);
-  if (!mine || mine.status === "NOT_GOING") return tx(db, () => withdrawn(db, uid, email));
+  if (!mine || mine.status === "NOT_GOING") return release();
   await call(acc, "community-events", {
     path: `/${encodeURIComponent(uid)}/rsvps`, body: { name: mine.name, email: mine.email, status: "NOT_GOING", ...(mine.note ? { note: mine.note } : {}) },
   }).catch((error: unknown) => {
@@ -1493,7 +1495,7 @@ export async function releaseTicketSeat(db: DB, eventId: string, email: string):
     if (failure.code !== "BAD_REQUEST" && failure.code !== "NOT_FOUND") throw failure;
   });
   invalidate(acc);
-  tx(db, () => withdrawn(db, uid, email));
+  release();
 }
 
 // ---- Bring a guest (task SYE-70, src/features/guest-invites/) ----

@@ -303,7 +303,7 @@ export function notifyAdmins(db: DB, alert: Pick<Email, "subject" | "text"> & { 
   // Each admin's bell, as she chose (on by default, with or without the club inbox). Never fails the alert.
   for (const a of admins) {
     try {
-      ring(db, a.id, alert.kind, now ?? Date.now(), inbox.length > 0);
+      ring(db, a.id, alert.kind, now ?? Date.now(), inbox.length > 0, { ref: alert.topic });
     } catch (error) {
       console.warn(`[notify] admin bell not stored: ${(error as Error | null)?.name ?? "error"}`);
     }

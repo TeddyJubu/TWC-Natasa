@@ -11,6 +11,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { handleAuthEvent, onAuthEvent } from "@/app/auth-events";
 import { NOT_FOUND_TITLE, OG_IMAGE, currentPathname, isNotFound, siteSeo } from "@/app/seo";
 import { useRouteFocus } from "@/app/layout/route-focus";
+import { useHashLanding } from "@/app/layout/hash-landing";
 import { pinGateNavigation } from "@/app/site-preview";
 import { PendingLine } from "@/app/layout/PendingLine";
 
@@ -79,6 +80,19 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+/** After the first paint, when the browser is idle: the lower sections are laid out for good (twc-sections.css). */
+function useDrawn() {
+  useEffect(() => {
+    const mark = () => { document.documentElement.dataset.drawn = ""; };
+    if (typeof window.requestIdleCallback !== "function") {
+      const later = setTimeout(mark, 500); // Safari
+      return () => clearTimeout(later);
+    }
+    const idle = window.requestIdleCallback(mark, { timeout: 2000 });
+    return () => window.cancelIdleCallback(idle);
+  }, []);
+}
+
 // Keep this root providers-only: every page brings its own chrome.
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
@@ -87,6 +101,8 @@ function RootComponent() {
   // page (lazy chunk, loaders) has rendered; location changes at navigation start, while the old page is still up.
   const resolvedPathname = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname });
   useRouteFocus(resolvedPathname);
+  useDrawn();
+  useHashLanding(resolvedPathname);
   // The page drawn: the committed leaf match, which changes only when the next page's loaders have answered (audit
   // A-41). The address changes when a navigation starts, so keying on it tore down the page being left and drew it
   // again, empty, while the next one loaded.

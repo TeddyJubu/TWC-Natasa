@@ -21,6 +21,8 @@ const COHORTS: Record<string, string> = {
 };
 const MARKET: Record<string, string> = { sell: "for sale", swap: "to swap", give: "to give away", offer: "a member offer" };
 export const REMOVED_ACCOUNT = "a removed account";
+/** The same, where it starts the line: whoever acted may have been a member as well as an admin. */
+export const REMOVED_ACTOR = "A removed account";
 const tier = (t: unknown) => (typeof t === "string" ? TIERS[t] ?? t : "an unknown tier");
 const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
 const num = (n: unknown) => (typeof n === "number" ? n : 0);
@@ -205,7 +207,7 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "ticket.release_failed": return `couldn’t turn a refunded ticket’s RSVP to Can’t go (${String(d.code)}), and told the admins`;
     case "ticket.refund_failed": return `couldn’t refund a ${money(num(d.cents))} event ticket (${String(d.code)})`;
     case "headshot.paid": return `saw ${whose(subject)} ${money(num(d.cents))} headshot session paid at Stripe, and put her request in`;
-    case "headshot.included": return `put ${whose(subject)} headshot request in as her included Business session`;
+    case "headshot.included": return `put ${whose(subject)} headshot request in as her included session`;
     case "headshot.duplicate": return `saw a ${money(num(d.cents))} headshot session paid that ${subject ? `${whose(subject)} request` : "no account"} doesn’t need, and queued its refund`;
     case "headshot.unmatched": return `saw a paid headshot Checkout that matches no payment${typeof d.cents === "number" ? ` (${money(d.cents)})` : ""}, and told the admins`;
     case "headshot.refund_asked": return `refunded ${whose(subject)} ${money(num(d.cents))} headshot session and declined her request`;

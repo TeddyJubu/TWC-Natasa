@@ -41,7 +41,7 @@ const FAQ_GROUPS: Group[] = [
     id: "events",
     title: "Events",
     items: [
-      { q: "Who can come to events?", a: "Approved members save a seat from their account." },
+      { q: "Who can come to events?", a: "Approved members save a seat from their account. Public events on the calendar take an RSVP from anyone." },
       { q: "Can I host or sponsor one?", a: "We’d love that. Tell us on your application, or ", link: { text: "get in touch", to: "/contact", after: "." } },
     ],
   },

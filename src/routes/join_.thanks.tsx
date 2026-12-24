@@ -1,8 +1,10 @@
 import * as React from "react";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { StatusPage } from "@/app/layout/StatusPages";
 import { Icon } from "@/app/layout/twc";
 import { handoffState, readHandoffEmail, readHandoffName, readPayLinkEmailed } from "@/features/applications/handoff";
+import { applicantQuery } from "@/features/applications/queries";
 import { ButtonLink } from "@/ui";
 
 /** /join/thanks: where a sent application lands. `join_` keeps it off /join's page; the PIN leaves it open (pin-open.ts). */
@@ -21,8 +23,9 @@ export const Route = createFileRoute("/join_/thanks")({
 const NEXT = [
   "The collective reads every application and replies by email.",
   "Once you’re approved, we send a welcome email, and your member card, events and the members’ directory open to you.",
-  "You can create your login now, with the email you applied with.",
 ];
+const LOGIN = "You can create your login now, with the email you applied with.";
+const LINKED = "Your application is linked to your account, where you can see how it stands.";
 
 function JoinThanks() {
   // Handed on from /join in the history state, never the URL; read after hydration, so the server's HTML matches.
@@ -40,6 +43,8 @@ function JoinThanks() {
     const session = new URLSearchParams(window.location.search).get("setup");
     if (session && /^cs_\w{1,250}$/.test(session)) setSetup(session);
   }, []);
+  // Sent from her account: she has a login already, so the last step is her account, never another sign-up.
+  const signedIn = !!useQuery(applicantQuery).data;
   const [member, setMember] = React.useState(false);
   if (member) {
     return (
@@ -59,13 +64,17 @@ function JoinThanks() {
       <section aria-labelledby="next-title" className="flex w-full max-w-[62ch] flex-col gap-4">
         <h2 id="next-title" className="twc-label">What happens next</h2>
         <ol className="twc-next">
-          {NEXT.map((step, i) => (
+          {[...NEXT, signedIn ? LINKED : LOGIN].map((step, i) => (
             <li key={step}><span className="twc-index" aria-hidden>{String(i + 1).padStart(2, "0")}</span><p>{step}</p></li>
           ))}
         </ol>
-        <ButtonLink to="/auth" search={{ mode: "signup" }} state={handoffState(email, name)} className="self-start">
-          Create your login <Icon name="arrow" className="twc-arrow" />
-        </ButtonLink>
+        {signedIn ? (
+          <ButtonLink to="/account" className="self-start">Go to your account <Icon name="arrow" className="twc-arrow" /></ButtonLink>
+        ) : (
+          <ButtonLink to="/auth" search={{ mode: "signup" }} state={handoffState(email, name)} className="self-start">
+            Create your login <Icon name="arrow" className="twc-arrow" />
+          </ButtonLink>
+        )}
       </section>
     </StatusPage>
   );

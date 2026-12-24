@@ -400,7 +400,7 @@ function EarlierAnswer({ event, children }: { event: CalEvent; children?: React.
       {status && <RsvpOutcome>{coming ? CONFIRMED[status] : "You said you can’t go."}</RsvpOutcome>}
       {coming && (
         <>
-          <p className="text-sm">You answered before this event had tickets, and your answer stands.</p>
+          <p className="text-sm">You’re on the list without a ticket, and your answer stands.</p>
           <Button variant="outline" className="w-fit" busy={out.isPending} busyLabel="Saving…" onClick={() => out.mutate()}>I can’t go</Button>
           <AddToCalendar entry={calendarEntry(event)} />
         </>

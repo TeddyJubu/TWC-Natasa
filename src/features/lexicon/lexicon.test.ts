@@ -340,17 +340,24 @@ describe("tiers on the card and page (§8)", () => {
     save(BEA, { answers: { promotion: null } });
   });
   it("draws a Guest's basic card and her page's cover only: no back, no Currently, no tabs, no You both", () => {
-    run("update profiles set tier = 'guest' where id = ?", ANA);
+    run("update profiles set tier = 'guest', bio = 'Call me', website = 'https://ana.test', specialty = 'Candles' where id = ?", ANA);
     const card = lexiconDirectory(as(ADMIN)).find((c) => c.name === "Ana")!;
     expect(card.basic).toBe(true);
+    // The older reads keep to the same card.
+    for (const m of [directory(as(BEA)).find((c) => c.name === "Ana")!, memberPage(as(BEA), num(ANA))!.member, intros(as(BEA), null).find((c) => c.name === "Ana")!]) {
+      expect(m).toMatchObject({ bio: "", specialty: "" });
+      expect(JSON.stringify(m)).not.toContain("ana.test");
+    }
     expect(card.back).toEqual({ answers: [] });
     expect(card.currently).toBeUndefined();
     const page = lexiconProfile(as(BEA), slug(ANA))!;
     expect(page.tabs).toEqual([]);
     expect(page.youBoth).toBeNull();
     expect(page.socials).toBeUndefined();
+    expect([page.bio, page.website]).toEqual([undefined, undefined]);
     const own = lexiconProfile(as(ANA), slug(ANA))!;
     expect(own.card.basic).toBe(true);
+    expect([own.bio, own.website]).toEqual(["Call me", "https://ana.test"]);
     expect(own.tabs.map((t) => t.id)).toContain("favorites"); // her own page keeps what she has written, for her alone
     expect(lexiconDirectory(as(ADMIN)).find((c) => c.name === "Bea")!.basic).toBeUndefined();
   });

@@ -103,7 +103,7 @@ export function alertApplication(db: DB, { id, fullName, email, neighborhood, an
  * /join/thanks: no review time, price or payment) and the Create account link. No admin links. Never throws: the row is
  * already stored.
  */
-export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: string, offers: string[] = []): void {
+export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: string, offers: string[] = [], signedIn = false): void {
   const hi = firstName(fullName);
   const text = [
     `Hi ${hi},`, "",
@@ -111,8 +111,9 @@ export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: st
     "What happens next:",
     "1. The collective reads every application and replies by email.",
     "2. Once you're approved, we send a welcome email, and your member card, events and the members' directory open to you.",
-    "3. You can create your login now, with this email address:",
-    signupUrl(), "",
+    // Sent from her account: the application is that account's already, whatever address she typed on it.
+    ...(signedIn ? ["3. This application is linked to the account you sent it from. You can see where it stands there:", `${appUrl()}/account`, ""]
+      : ["3. You can create your login now, with this email address:", signupUrl(), ""]),
     // Membership payments (slice B3): step 5's link, for a card not saved yet. Nothing is charged until she is approved.
     ...(pay ? ["Finish your payment details: save your card for your plan. Your first payment is taken when you're approved.", `${appUrl()}${pay}`, ""] : []),
     // What she would actually pay, where it differs from the list price (the founding free year).
@@ -120,7 +121,7 @@ export function confirmApplication(db: DB, { email, fullName }: Stored, pay?: st
     confirmFooter("membership application"),
   ].join("\n");
   // The login is her one action unless a payment link follows it; then neither is the button.
-  confirmSubmitter(db, { kind: "application.received", to: email, subject: "We got your application", text, ...(pay ? {} : { button: "Create your login" }) }, "[application]");
+  confirmSubmitter(db, { kind: "application.received", to: email, subject: "We got your application", text, ...(pay ? {} : { button: signedIn ? "Open your account" : "Create your login" }) }, "[application]");
 }
 
 /**
@@ -203,7 +204,7 @@ export function submitApplicationRequest(c: Ctx, request: Request): Promise<Resp
       const row = c.db.prepare("select id, answers, user_id, created_at from applications where id = ?").get(stored.id!) as Sent;
       optInApplicant(c.db, stored);
       alertApplication(c.db, stored);
-      confirmApplication(c.db, stored, payLinkFor(row), payOffers(c.db, row));
+      confirmApplication(c.db, stored, payLinkFor(row), payOffers(c.db, row), row.user_id !== null);
       return payAnswer(c, row);
     });
   });

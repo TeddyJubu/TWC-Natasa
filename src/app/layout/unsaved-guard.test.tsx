@@ -53,6 +53,21 @@ describe("useUnsavedGuard", () => {
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
+  it("waits for a save already on its way, and asks only when something is still unsaved after it", async () => {
+    let land = () => {};
+    const out = new Promise<void>((done) => { land = done; });
+    const { rerender } = renderHook(({ dirty }) => useUnsavedGuard(dirty, "your lexicon", undefined, () => out), { initialProps: { dirty: true } });
+    const first = blocker.opts!.shouldBlockFn(away);
+    rerender({ dirty: false });
+    land();
+    await expect(first).resolves.toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+    rerender({ dirty: true }); // the save failed, or another field is still waiting
+    ask.mockResolvedValueOnce(false);
+    await expect(blocker.opts!.shouldBlockFn(away)).resolves.toBe(true);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
   it("never asks for a move that keeps the pathname (a page's own tabs, search or hash change only those)", async () => {
     renderHook(() => useUnsavedGuard(true, "this event"));
     await expect(blocker.opts!.shouldBlockFn({ current: away.current, next: away.current })).resolves.toBe(false);

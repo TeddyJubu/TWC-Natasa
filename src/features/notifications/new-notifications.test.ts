@@ -172,6 +172,14 @@ describe("once NOTIFY_NEW is on", () => {
     expect(outbox().map((m) => m.topic)).toEqual([`headshot-alert:${ANA}`, "guest-accepted:7", "guest-accepted:7", null]); // what erasing either takes back
   });
 
+  it("asks an admin once about one request: a changed headshot date moves its unread notice, another member's is its own", () => {
+    tellHeadshotRequest(db, ANA);
+    tellHeadshotRequest(db, ANA);
+    expect(bell(ADA)).toEqual(["admin.headshot"]);
+    tellHeadshotRequest(db, BEA);
+    expect(bell(ADA)).toEqual(["admin.headshot", "admin.headshot"]);
+  });
+
   it("a payment job that gave up is on every admin's bell, never emailed", () => {
     ringAdmins(db, "admin.job_failed");
     expect(bell(ADA)).toEqual(["admin.job_failed"]);
