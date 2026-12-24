@@ -1,4 +1,5 @@
 // Admins from ADMIN_EMAILS (owner's decision, 2026-12-15): only a confirmed account on the list, never taken away here.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { openDb, type DB } from "./db";
 import { adminEmails, grantListedAdmin, grantListedAdmins } from "./admin-emails";
@@ -85,6 +86,26 @@ describe("an admin is a member", () => {
     expect(grantListedAdmin(db, "second", { ADMIN_EMAILS: "second@example.com" })).toBe(true);
     expect(profile(db, "second")).toMatchObject({ status: "approved", listed: 1 });
     expect(profile(db, "second").n).not.toBe(profile(db, "natasa").n);
+  });
+
+  it("keeps the club's own mailbox an admin with no number and no listing, at startup and at sign-in", () => {
+    const db = openDb(":memory:");
+    const club = { ADMIN_EMAILS: "Support@TheWomensCollective.club" };
+    account(db, "support", "Support@TheWomensCollective.club");
+    expect(grantListedAdmin(db, "support", club)).toBe(true);
+    grantListedAdmins(db, club);
+    expect(hasAdminRole(db, "support")).toBe(true);
+    expect(profile(db, "support")).toMatchObject({ status: "pending", listed: 0, n: null });
+  });
+
+  it("migration 0092 lists the admins already there, bar the club's own mailbox", () => {
+    const db = openDb(":memory:");
+    const sql = readFileSync("db/migrations/0092_admins_are_members.sql", "utf8");
+    for (const [id, email] of [["natasa", "natasa@example.com"], ["support", "support@thewomenscollective.club"], ["member", "member@example.com"]] as const) account(db, id, email);
+    db.exec("insert into user_roles (user_id, role) values ('natasa', 'admin'), ('support', 'admin'); create table twoFactor (id text)");
+    db.exec(sql);
+    expect(profile(db, "natasa")).toMatchObject({ status: "approved", listed: 1 });
+    for (const id of ["support", "member"]) expect(profile(db, id), id).toMatchObject({ status: "pending", listed: 0, n: null });
   });
 
   it("leaves an approved admin's own choice to hide her card alone, and every member who is not an admin pending", () => {

@@ -15,14 +15,20 @@ export function adminEmails(env: Record<string, string | undefined> = process.en
 const GRANT = `insert or ignore into user_roles (user_id, role)
   select id, 'admin' from "user" where emailVerified = 1 and lower(email) in (select value from json_each(?))`;
 
+/** The club's own mailboxes, as a LIKE pattern: an account there is the club's, never a person's. */
+const CLUB_MAILBOX = "%@thewomenscollective.club";
+
 /**
  * An admin is a member too (owner's decision, 2026-12-21): her profile is approved, which the database answers with her
  * catalogue number, and listed in the directory. Only a profile that was not approved is touched, so an admin who later
- * hides her card keeps that choice. Runs after each grant and for admins already there (migration 0092 did the same once).
+ * hides her card keeps that choice. An account at the club's own address (its support mailbox) is no member (owner's
+ * answer, 2026-12-24): it is an admin with no number and no listing. Runs after each grant and for admins already there
+ * (migration 0092 did the same once).
  */
 export function approveAdminProfiles(db: DB): number {
   return Number(db.prepare(`update profiles set status = 'approved', directory_visible = 1
-    where status <> 'approved' and id in (select user_id from user_roles where role = 'admin')`).run().changes);
+    where status <> 'approved' and id in (select r.user_id from user_roles r join "user" u on u.id = r.user_id
+      where r.role = 'admin' and lower(u.email) not like ?)`).run(CLUB_MAILBOX).changes);
 }
 
 /** Gives every confirmed account on the list the admin role; the number of accounts that just got it. */
