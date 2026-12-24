@@ -6,8 +6,8 @@
 //
 // - `subject`: the constellation is the fact the mail is about (an application's, an event request's), and every admin
 //   who gets the alert reads it at a glance, whatever she may read herself: the colour is what the alert says.
-// - `own`: a member's mail about her own constellation (a new member or event in it). A reader who sees all of New York
-//   (Business, Nonprofit, an admin: `citywideDirectory`, docs/agents/accounts.md) has no one constellation, so hers is the
+// - `own`: a member's mail about her own constellation (a new member or event in it). A reader who belongs to all of New
+//   York (Business, Nonprofit, an admin: `citywideRooms`, docs/agents/accounts.md) has no one constellation, so hers is the
 //   club's banner; so is one whose reach is unknown (an address with no account).
 // Every other kind is the club's: account, money, security, decisions, replies, summaries, an event's mails (an event's
 // constellation is only read from its title and place by the canvas, never recorded) and an admin's automation.

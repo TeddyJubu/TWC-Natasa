@@ -1,14 +1,13 @@
 // The feed's post, with fictional posts (src/showcase/community-fixtures.ts). Every change stops at Seeded, so a Like
 // shows its press, then the error a failed love shows.
 import { FeedPost } from "@/features/feed/FeedPost";
-import { ProfileLinks } from "@/features/feed/profile-links";
 import { feedPosts } from "@/showcase/community-fixtures";
 import { Seeded } from "@/showcase/Seeded";
 import { Stage, State, type Entry } from "@/showcase/library-kit";
 
-const Post = ({ name, post, canReply, links = true }: { name: string; post: (typeof feedPosts)[keyof typeof feedPosts]; canReply?: boolean; links?: boolean }) => (
+const Post = ({ name, post, canReply }: { name: string; post: (typeof feedPosts)[keyof typeof feedPosts]; canReply?: boolean }) => (
   <State name={name} className="w-full items-stretch max-w-[640px] [&>article]:w-full">
-    <ProfileLinks.Provider value={links}><FeedPost post={post} canReply={canReply} /></ProfileLinks.Provider>
+    <FeedPost post={post} canReply={canReply} />
   </State>
 );
 
@@ -31,7 +30,7 @@ const entry: Entry = {
       </Stage>
       <Stage title="Thread" on="app" className="flex-col">
         <Post name="three replies, two shown; press Comment to write" post={feedPosts.thread} />
-        <Post name="a Guest: reads, no Comment, names unlinked" post={feedPosts.thread} canReply={false} links={false} />
+        <Post name="a Guest: reads, no Comment" post={feedPosts.thread} canReply={false} />
       </Stage>
     </Seeded>
   ),

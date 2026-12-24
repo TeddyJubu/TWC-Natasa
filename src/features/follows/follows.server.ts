@@ -8,7 +8,7 @@
 // tab asks the feed's own reach (`feedWriters`) every time. Both ids cascade from their account (erasePerson).
 import type { Ctx } from "@/server/context.server";
 import { AccessError, isMember, requireMember } from "@/server/guard";
-import { readsDirectory, requireFeature } from "@/server/entitlements";
+import { may, requireFeature } from "@/server/entitlements";
 import { constellationOf, readsMember, reachOf } from "@/server/reach";
 import { bad, isObject } from "@/server/validate";
 
@@ -25,7 +25,7 @@ function numberOf(v: unknown): number {
 
 /**
  * Follows (`on`) or stops following a member, by her catalogue number; idempotent either way. Returns whether she
- * follows her now. Following is refused for anyone but an approved member whose plan reads the directory (an admin with
+ * follows her now. Following is refused for anyone but an approved member whose plan has `follow` (never the guest tier; an admin with
  * no membership has no constellation to follow in), for a member she can't read, for herself, and for a member of
  * another constellation (409 `OTHER_CONSTELLATION`). Stopping is never refused to a member: it only takes her own row
  * away, whoever the member has become and whatever her plan is now.
@@ -38,7 +38,7 @@ export function setFollow(c: Ctx, input: unknown): { following: boolean } {
     c.db.prepare("delete from follows where follower_id = ? and followed_id = (select id from profiles where catalogue_number = ?)").run(me.id, n);
     return { following: false };
   }
-  requireFeature(c.db, c.actor, "directory");
+  requireFeature(c.db, c.actor, "follow");
   if (!isMember(c.db, me.id)) throw new AccessError("Only members follow members.");
   const own = c.db.prepare("select catalogue_number as n from profiles where id = ?").get(me.id) as { n: number | null } | undefined;
   if (own?.n === n) throw new AccessError("That’s your own profile.", 400);
@@ -59,7 +59,7 @@ export function setFollow(c: Ctx, input: unknown): { following: boolean } {
  */
 export function myFollows(c: Ctx): number[] {
   const me = requireMember(c.db, c.actor);
-  const mine = readsDirectory(c.db, me) ? constellationOf(c.db, me.id) : undefined;
+  const mine = may(c.db, me, "follow") ? constellationOf(c.db, me.id) : undefined;
   if (!mine) return [];
   const reach = reachOf(c.db, me);
   const rows = c.db.prepare(

@@ -97,7 +97,7 @@ export function readArticle(c: Ctx, slug: unknown): ArticleRead {
     // A visitor gets no cover: the feed bucket serves members only.
     ...summary(row, insider(c.db, c.actor) || mine),
     body: row.body,
-    // Member pages are members' only, and a Member opens her own constellation's: anyone else gets her name without the link.
+    // Member pages are members' only, and a Guest opens her own constellation's: anyone else gets her name without the link.
     author: { name: a?.full_name || "A member", slug: listed(a) && (mine || (insider(c.db, c.actor) && reachOf(c.db, c.actor)(row.author_id))) ? memberSlug({ name: a!.full_name, catalogueNumber: a!.catalogue_number! }) : undefined },
     mine, admin, indexable: lexiconEveryoneOn() && listed(a) && row.status === "published",
     ...(admin ? { authorId: row.author_id } : {}),

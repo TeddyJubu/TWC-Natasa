@@ -112,7 +112,7 @@ describe("in the member frame", () => {
   });
 
   it("the guest tier: Guest is hers, and both others lead to us", () => {
-    renderWithQueries(<Page />, seed("guest").map(([key, data]) => [key, key[0] === "viewer" ? { ...(data as object), locked: { directory: { title: "t", text: "x" } } } : data] as [unknown[], unknown]));
+    renderWithQueries(<Page />, seed("guest").map(([key, data]) => [key, key[0] === "viewer" ? { ...(data as object), locked: { citywideDirectory: "x" } } : data] as [unknown[], unknown]));
     expect(screen.getByRole("button", { name: "Rosa Diaz, Guest, account menu" })).toBeTruthy();
     expect(badge()).toEqual([["Your plan", "Guest"], ["Most promotion", "Business"]]);
     expect(foot("Member")).toEqual(["Become a Member", "/contact"]);

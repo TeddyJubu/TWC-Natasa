@@ -20,6 +20,7 @@ const LINES: Record<string, [line: string, links: [words: string, href: string][
   Guest: [
     ["Newsletter and public calendar", [["the letter", "#letter"], ["the calendar", "/events"]]],
     ["Basic profile: name, photo, business", [["your account", "/account"]]],
+    ["Your constellation’s members in the directory", [["the directory", "/directory"]]],
     ["One free Coffee Connection or happy hour, by member invite", [["what’s coming up", "/events"]]],
     ["Workshops and panels at guest price", [["any panel or workshop", "/events"]]],
     ["Headshot at 67 West, $20", [["ask us", "/contact"]]], // a newsletter-only Guest has no approved account to book from
@@ -27,7 +28,7 @@ const LINES: Record<string, [line: string, links: [words: string, href: string][
   Member: [
     ["Full profile and card in the directory", [["fill in your profile", "/account"]]],
     ["Professional headshot included", [["ask for it", "/account#headshot"]]],
-    ["Your constellation’s directory, chat rooms and feed", [["directory", "/directory"], ["the chat rooms", "/rooms"], ["the news feed", "/feed"]]],
+    ["The whole directory, and your constellation’s chat rooms and feed", [["directory", "/directory"], ["the chat rooms", "/rooms"], ["the news feed", "/feed"]]],
     ["Monthly Constellation Zoom, complimentary", [["ask to host", "/zoom"]]],
     ["Coffee Connections, happy hours and meetups included", [["Every social", "/events"], ["ask to host one", "/events/host"]]],
     ["One shareable article a month", [["an article", "/my-articles?edit=new"]]],
@@ -39,7 +40,7 @@ const LINES: Record<string, [line: string, links: [words: string, href: string][
   ],
   Business: [
     ["Everything in Member, in every constellation", [["see what’s on", "/events"]]],
-    ["Citywide directory search and all chat rooms", [["the whole directory", "/directory"], ["the chat rooms", "/rooms"]]],
+    ["The chat rooms of every constellation", [["the chat rooms", "/rooms"]]],
     ["Gold ribbon, placed first in search, lead form, profile stats", [["your account", "/account#leads"]]],
     ["Quarterly All-Constellation Zoom", [["the members’ calendar", "/calendar"]]],
     ["Two articles a month, plus one newsletter feature each quarter", [["two articles", "/my-articles?edit=new"]]],

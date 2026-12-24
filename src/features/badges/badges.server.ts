@@ -19,7 +19,7 @@ const FACTS = `select p.id, p.catalogue_number, p.founding, p.ambassador, p.stat
       (select count(*) from articles a where a.author_id = p.id and a.status = 'published') as articles
     from profiles p`;
 
-/** The badges of every listed member within her reach (a Member's own constellation), by card key; {} for a signed-in account that may not read members, and only her own for a tier without the directory (Guest). */
+/** The badges of every listed member within her reach (a Guest's own constellation), by card key; {} for a signed-in account that may not read members. */
 export function memberBadges({ db, actor }: Ctx, at: Date = new Date()): BadgesByCard {
   const me = requireSession(actor);
   if (!isAdmin(db, me) && !isMember(db, me.id)) return {};

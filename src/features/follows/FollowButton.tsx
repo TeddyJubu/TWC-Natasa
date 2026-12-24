@@ -1,6 +1,6 @@
 // Follow / Following (owner's decision, 2026-12-21; migration 0087): one button for another member's profile and her card
 // in the directory. It draws only when the server could take the follow, as far as the browser knows: a member whose plan
-// reads the directory, in the same constellation as the member (a post stays in its writer's constellation, so only
+// has it (`follow`), in the same constellation as the member (a post stays in its writer's constellation, so only
 // those can be followed). The server decides again and refuses the rest. Following is private: nothing tells the member.
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,7 +19,7 @@ export function FollowButton({ member, className }: {
 }) {
   const qc = useQueryClient();
   const viewer = useQuery(viewerQuery).data;
-  const can = !!viewer && viewer.member && !viewer.locked?.directory && !!viewer.constellation && viewer.constellation === member.constellation;
+  const can = !!viewer && viewer.member && !viewer.locked?.follow && !!viewer.constellation && viewer.constellation === member.constellation;
   const follows = useQuery({ ...followsQuery, ...(can ? {} : { enabled: false }) });
   const [said, setSaid] = React.useState("");
   const change = useMutation({

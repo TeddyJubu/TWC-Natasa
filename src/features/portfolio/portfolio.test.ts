@@ -77,7 +77,10 @@ describe("portfolio", () => {
     expect(lexiconProfile(as(LENA), slug(ROSA))!.photos).toEqual([photo]); // her page brings them in its one read
     expect(memberPortfolio(as(ROSA), slug(ROSA))).toEqual({ own: true, photos: [photo] });
     expect([opens(LENA), opens(ROSA), opens(null), opens(PENDING)]).toEqual([200, 200, 404, 404]);
-    for (const who of [null, PENDING, GUEST]) expect(memberPortfolio(as(who), slug(ROSA))).toBeNull();
+    for (const who of [null, PENDING]) expect(memberPortfolio(as(who), slug(ROSA))).toBeNull();
+    expect(memberPortfolio(as(GUEST), slug(ROSA))).toEqual({ own: false, photos: [photo] }); // the guest tier reads her own constellation
+    set(GUEST, "neighborhood = 'Greenpoint'");
+    expect(memberPortfolio(as(GUEST), slug(ROSA))).toBeNull();
     expect(memberPortfolio(as(ROSA), slug(LENA))).toBeNull(); // no photos, no tab
     set(ROSA, "directory_visible = 0");
     expect(memberPortfolio(as(LENA), slug(ROSA))).toBeNull();

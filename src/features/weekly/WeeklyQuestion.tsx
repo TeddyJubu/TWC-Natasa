@@ -8,7 +8,6 @@ import { askConfirm } from "@/app/layout/confirm";
 import { cn } from "@/index";
 import { ring } from "@/app/layout/app-classes";
 import { errorMessage } from "@/features/account/helpers";
-import { ProfileLinks } from "@/features/feed/profile-links";
 import { tabLabel } from "@/features/lexicon/prompts";
 import { lockedWording } from "@/features/membership/plans";
 import { LockedWording } from "@/features/membership/LockedWording";
@@ -131,7 +130,6 @@ function Answers({ q }: { q: WeeklyQuestion }) {
 
 function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
   const remove = useRemoveWeeklyAnswer();
-  const links = React.useContext(ProfileLinks);
   async function drop() {
     if (!(await askConfirm(`Remove ${a.name}’s answer? She can answer again this week.`, "Remove answer", true))) return;
     remove.mutate({ week, slug: a.slug });
@@ -140,7 +138,7 @@ function AnswerRow({ week, a }: { week: string; a: WeeklyAnswerView }) {
     <li className="flex items-start gap-3">
       <Avatar name={a.name} src={a.image} />
       <div className="min-w-0 flex-1">
-        {links ? <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link> : <span className="air-entry-name">{a.name}</span>}
+        <Link to="/members/$slug" params={{ slug: a.slug }} className={cn("air-entry-name", ring)}>{a.name}</Link>
         {a.area && <span className="air-entry-meta air-answer-meta"><span className="air-sep"> · </span>{a.area}</span>}
         <p className="air-entry-b mt-0.5">{a.answer}</p>
         {remove.isError && <FormAlert className="mt-2">{errorMessage(remove.error)}</FormAlert>}

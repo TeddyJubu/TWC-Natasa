@@ -1056,8 +1056,6 @@ describe("guestbook", () => {
     run("update profiles set tier = 'member' where id = ?", O);
     run("update profiles set tier = 'guest' where id = ?", X);
     expect(() => writeGuestbookNote(as(X), { slug: slugOf(O), body: "Hello" })).toThrow(/paid membership/);
-    // Nor does she read another member's Guestbook: the guest tier reads no other member (Tiers §2, SYE-67).
-    expect(guestbook(as(X), slugOf(O))).toBeNull();
     run("update profiles set tier = 'member' where id = ?", X);
   });
   it("nobody writes on her own page, and a note is plain text of at most 280 characters", () => {
@@ -1188,7 +1186,7 @@ describe("following", () => {
     expect(setFollow(as(X), { member: cat(Y), on: true })).toEqual({ following: true });
     expect(myFollows(as(X))).toEqual([cat(Y)]);
     for (const who of [Y, Z, A]) expect(myFollows(as(who))).toEqual([]);
-    expect(() => setFollow(as(X), { member: cat(Z), on: true })).toThrow(/couldn’t find/); // another constellation's page is no page to a Member
+    expect(() => setFollow(as(X), { member: cat(Z), on: true })).toThrow(/your own constellation/); // she reads her page, never her posts
     expect(get<{ n: number }>("select count(*) as n from follows").n).toBe(1);
   });
 });
@@ -1332,13 +1330,14 @@ describe("entitlements by tier", () => {
   it("the read model: guest, member, business and nonprofit get their tier's row; an admin is not limited", () => {
     const g = myEntitlements(as(Gu));
     expect([g.standing, g.tier, g.benefits]).toEqual(["member", "guest", "guest"]);
-    expect(Object.values(g.features).some((f) => f.allowed)).toBe(false);
+    // Reading the directory is every approved member's (owner, 2026-12-24); whose members is reach.ts's.
+    expect(Object.entries(g.features).filter(([, f]) => f.allowed).map(([name]) => name)).toEqual(["directory"]);
     expect(g.features.guestbook.locked).toBe("Guestbook comes with Member. Become a Member.");
     expect(g.limits).toEqual({ introductionsPerDay: 0, articlesPerMonth: 0, featuredArticlesPerQuarter: 0, freeWorkshopTicketsPerYear: 0, headshotRefreshesPerYear: 0, coffeeRequestsPerDay: 0, aiDraftsPerDay: 0, aiSummariesPerDay: 0 });
     const m = myEntitlements(as(Me));
-    for (const f of ["guestbook", "meToo", "introductions", "bookCoffee", "share", "weeklyAnswer", "articles", "marketSell", "directory"] as const) expect(m.features[f].allowed).toBe(true);
-    for (const f of ["citywideDirectory", "marketOffers", "leadForm", "profileStats", "goldRibbon", "featuredArticles"] as const) expect(m.features[f].allowed).toBe(false);
-    expect(m.features.citywideDirectory.locked).toBe("See all constellations comes with Business. Upgrade to Business.");
+    for (const f of ["guestbook", "meToo", "introductions", "bookCoffee", "share", "weeklyAnswer", "articles", "marketSell", "directory", "citywideDirectory", "chatRooms", "follow", "enquire"] as const) expect(m.features[f].allowed).toBe(true);
+    for (const f of ["citywideRooms", "marketOffers", "leadForm", "profileStats", "goldRibbon", "featuredArticles"] as const) expect(m.features[f].allowed).toBe(false);
+    expect(m.features.citywideRooms.locked).toBe("Chat rooms in other constellations come with Business. Upgrade to Business.");
     expect([m.limits.introductionsPerDay, m.limits.articlesPerMonth]).toEqual([5, 1]);
     for (const who of [Bu, Np]) {
       const b = myEntitlements(as(who));
@@ -1359,35 +1358,41 @@ describe("entitlements by tier", () => {
     for (const b of extra.slice(1)) introduce(as(A), { a: cat(extra[0]), b: cat(b) });
     expect(get<{ n: number }>("select count(*) as n from referrals where introducer_id = ?", A).n).toBe(6);
   });
-  // SYE-67, the Captain's ruling: Tiers §2 "Directory and chat rooms: No" and "News feed posts: No" for the guest tier.
-  it("the guest tier reads no other member (directory, cards, profiles and their tabs) and keeps her own page", () => {
+  // Owner's request, 2026-12-24, over SYE-67's ruling (Tiers §2 "Directory and chat rooms: No"): "free members should be
+  // only allowed to see members on their own constellation. paid member can see all".
+  it("the guest tier reads the members of her own constellation (directory, cards, profiles and their tabs), and nobody elsewhere", () => {
     saveLexicon(as(Me), { answers: { book: { kind: "title", title: "Guest-check book" } } });
     setGuestbookVisibility(as(Me), { visibility: "members" });
-    expect(directory(as(Gu))).toEqual([]);
-    expect(lexiconDirectory(as(Gu))).toEqual([]);
-    expect(intros(as(Gu), null)).toEqual([]);
-    expect(memberPage(as(Gu), cat(Me))).toBeNull();
-    expect(lexiconProfile(as(Gu), slugOf(Me))).toBeNull();
-    expect(tabVisibleTo(db, as(Gu).actor, Me, "favorites")).toBe(false);
-    expect(guestbook(as(Gu), slugOf(Me))).toBeNull();
     run("insert into weekly_questions (week, question) values ('2026-11-30', 'Guest-check question?') on conflict do nothing");
     run("insert into weekly_answers (week, user_id, answer) values ('2026-11-30', ?, 'Member answer')", Me);
-    expect(profileWeekly(as(Bu), slugOf(Me)).map((a) => a.answer)).toContain("Member answer");
-    expect(profileWeekly(as(Gu), slugOf(Me))).toEqual([]);
     saveMarketItem(as(Me), { kind: "give", title: "Guest-check lamp" });
-    expect(marketTab(as(Bu), slugOf(Me))!.items.map((i) => i.title)).toContain("Guest-check lamp");
-    expect(marketTab(as(Gu), slugOf(Me))).toBeNull();
-    run("update profiles set neighborhood = (select name from neighborhoods order by sort_order limit 1) where id in (?, ?)", Me, Gu);
-    const ownPage = lexiconProfile(as(Gu), slugOf(Gu))!;
-    expect(ownPage.card.name).toBe("Tier guest");
-    expect(ownPage.neighbors).toEqual([]);
-    expect(lexiconProfile(as(Bu), slugOf(Gu))!.neighbors.length).toBeGreaterThan(0);
+    const slug = slugOf(Me);
+    const reads = (who: string) => [
+      directory(as(who)).some((m) => m.name === "Tier member"), lexiconDirectory(as(who)).some((c) => c.name === "Tier member"), memberPage(as(who), cat(Me)) !== null,
+      lexiconProfile(as(who), slug) !== null, tabVisibleTo(db, as(who).actor, Me, "favorites"), guestbook(as(who), slug) !== null,
+      profileWeekly(as(who), slug).some((x) => x.answer === "Member answer"), marketTab(as(who), slug)?.items.some((i) => i.title === "Guest-check lamp") === true,
+    ];
+    const all = Array(8).fill(true) as boolean[], none = Array(8).fill(false) as boolean[];
+    const move = (hood: string) => run("update profiles set neighborhood = ? where id = ?", hood, Me);
+    expect([reads(Gu), reads(Bu)]).toEqual([all, all]); // both in Western Queens
+    expect(guestbook(as(Gu), slug)!.canWrite).toBe(false);
+    move("Greenpoint");
+    expect([reads(Gu), reads(Bu), reads(Np), reads(A)]).toEqual([none, all, all, all]);
+    expect(intros(as(Gu), null).map((m) => m.name)).not.toContain("Tier member");
+    move("Astoria");
+    expect(lexiconProfile(as(Gu), slugOf(Gu))!.card.name).toBe("Tier guest");
+    expect(lexiconProfile(as(Gu), slugOf(Gu))!.neighbors.length).toBeGreaterThan(0);
     expect(tabVisibleTo(db, as(Gu).actor, Gu, "favorites")).toBe(true);
     for (const who of [Me, Bu, Np, A]) {
       expect(directory(as(who)).length).toBeGreaterThan(0);
       expect(lexiconProfile(as(who), slugOf(Me))).not.toBeNull();
     }
-    expect(viewer(as(Gu)).locked).toEqual({ directory: "Directory and chat rooms come with Member. Become a Member.", feedPosts: "News feed posts come with Member. Become a Member." });
+    expect(viewer(as(Gu)).locked).toEqual({
+      citywideDirectory: "The directory of all five constellations comes with Member. Become a Member.", chatRooms: "Chat rooms come with Member. Become a Member.",
+      follow: "Following members comes with Member. Become a Member.", bookCoffee: "Book a coffee comes with Member. Become a Member.",
+      introductions: "Introduce me comes with Member. Become a Member.", share: "Share (link and QR code) comes with Member. Become a Member.",
+      feedPosts: "News feed posts come with Member. Become a Member.",
+    });
     for (const who of [Me, Bu, A, Pe]) expect(viewer(as(who)).locked).toBeUndefined();
     // What her flag and the member nav say: Business benefits (Nonprofit has them), only as a member.
     for (const who of [Bu, Np]) expect(viewer(as(who)).business).toBe(true);
@@ -1417,7 +1422,7 @@ describe("entitlements by tier", () => {
     expect(meToo(as(Gu), { slug: slugOf(Me), prompt: "book" })).toEqual([]);
     const counts = (who: string) => lexiconProfile(as(who), slugOf(Me))!.tabs.flatMap((t) => t.answers).filter((x) => "meToo" in x && x.meToo);
     expect(counts(Np).length).toBeGreaterThan(0);
-    expect(lexiconProfile(as(Gu), slugOf(Me))).toBeNull();
+    expect(counts(Gu)).toEqual([]);
   });
   describe("this week's question", () => {
     beforeAll(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-16T15:00:00Z")); });
