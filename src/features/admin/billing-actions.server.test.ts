@@ -10,6 +10,7 @@ import { submitApplication } from "@/features/applications/applications.server";
 import { sampleApplication } from "@/features/applications/fixtures";
 import { runBillingJobs } from "@/features/billing/jobs.server";
 import { CHECK_MS } from "@/features/billing/refund.server";
+import { createRefund } from "@/server/stripe.server";
 import { billingDecision, startIfOwed } from "@/features/billing/start.server";
 import { upgradeToBusiness } from "@/features/billing/account.server";
 import { payToken } from "@/features/billing/pay-link.server";
@@ -177,6 +178,17 @@ describe("refund within 14 days", () => {
     expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
   });
 
+  it("ends her subscription when the payment was already refunded in Stripe's dashboard, refunding nothing twice", async () => {
+    await paying("year");
+    const paid = stripeOf("invoice").find((i) => i.billing_reason === "subscription_create")!;
+    expect((await createRefund({ paymentIntent: String(paid.payment_intent), amount: Number(paid.amount_paid) }, "dashboard")).ok).toBe(true);
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    expect(one("select status from billing_jobs where kind = 'refund'")).toEqual({ status: "done" });
+    expect(stripeOf("refund")).toHaveLength(1);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+  });
+
   it("makes a new refund when the first one failed at Stripe", async () => {
     await paying("year");
     fake.refundsPending(true);
@@ -253,6 +265,10 @@ describe("which payment a refund gives back (MEM-1, MEM-2)", () => {
     await settle();
     expect(stripeOf("invoice").filter((i) => i.billing_reason === "subscription_update")).toEqual([expect.objectContaining({ status: "paid" })]);
     expect(standing().subscription).toMatchObject({ plan: "business_yearly", paidAt: paid.paidAt, paidCents: paid.paidCents });
+    // SQLite stamps the log with the real clock, not this test's: the same row, dated in its time.
+    db.prepare("insert into audit_log (kind, subject_type, subject_id, detail, at) select kind, subject_type, subject_id, detail, ? from audit_log where kind = 'billing.upgraded'")
+      .run(new Date(paid.paidAt! + DAY).toISOString());
+    expect(standing().subscription).toMatchObject({ upgradedSince: true });
     act({ action: "refund", confirm: true, attended: false });
     await settle();
     expect(stripeOf("refund")).toEqual([expect.objectContaining({ amount: paid.paidCents, payment_intent: first.payment_intent, status: "succeeded" })]);

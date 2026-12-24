@@ -57,7 +57,26 @@ const input = (over: Partial<RawEvent>) => {
   return checked.value;
 };
 
+/** Mia, a member not on the event, has invited Fran, who hasn't accepted. */
+const invited = () => {
+  const [mia, at] = ["00000000-0000-4000-8000-0000000000a1", new Date().toISOString()];
+  db.prepare(`insert into "user" (id, name, email, emailVerified, createdAt, updatedAt) values (?, 'Mia', 'mia@x.test', 1, ?, ?)`).run(mia, at, at);
+  db.prepare("update profiles set status = 'approved', full_name = 'Mia May' where id = ?").run(mia);
+  db.prepare("insert into guest_invitations (member_id, event_uid, guest_name, guest_email, created_at) values (?, 'e1', 'Fran Friend', 'fran@x.test', ?)").run(mia, at);
+};
+
 describe("moving an event", () => {
+  it("tells the waitlist it is still waiting, and an invited friend that her invitation stands, never that an answer does", async () => {
+    invited();
+    await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
+    await settled();
+    const text = (to: string) => send.mock.calls.find((c) => c[0].to === to)![0].text as string;
+    expect(text("ana@x.test")).toContain("Your answer still stands.");
+    expect(text("dee@x.test")).toContain("You’re still on the waitlist, not on the list of who’s going");
+    expect(text("fran@x.test")).toContain("Your invitation still stands: accept it with the link in the email that invited you.");
+    for (const to of ["dee@x.test", "fran@x.test"]) expect(text(to)).not.toContain("Your answer still stands");
+  });
+
   it("emails Going, Maybe and the waitlist once each, never Can't go", async () => {
     const result = await saveAdminEvent(ctx(), { uid: "e1", version: 0, event: input({ startTime: future(3), endTime: future(3.1) }) });
     await settled();
@@ -386,6 +405,14 @@ describe("cancelling an event", () => {
     expect(send.mock.calls[0][0].subject).toBe("Cancelled: Supper club");
     expect(send.mock.calls[0][0].text).toContain("Rain — see you next week.");
     expect(db.prepare("select count(*) n from event_waitlist where event_uid = 'e1'").get()).toEqual({ n: 0 });
+  });
+
+  it("tells a friend whose invitation still waits, and the member who invited her, and counts them", async () => {
+    invited();
+    expect((await cancelPreview(ctx(), { uid: "e1" })).emailed).toBe(5);
+    expect((await cancelAdminEvent(ctx(), { uid: "e1" })).notified).toBe(5);
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test", "fran@x.test", "mia@x.test"]);
   });
 
   it("emails nobody when the event had already ended", async () => {

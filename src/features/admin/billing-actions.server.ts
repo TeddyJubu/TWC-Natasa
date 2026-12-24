@@ -45,7 +45,7 @@ function nextKey(db: DB, kind: "refund" | "cancel_now", where: string, about: st
  * Refunds her yearly payment in full and ends her subscription now, while the payment is inside REFUND_DAYS. Whether
  * she has attended an included event since is the admin's to say (the app keeps no attendance): `attended: true` is the
  * admin's exception, refunded anyway and logged as an override. The `refund` job checks the invoice against Stripe's
- * before refunding, and is one job per invoice, until it gives up: asking again then looks for a refund already made.
+ * before refunding, and is one job per invoice, until it gives up. A refund already made of that payment is gone on from, not made twice.
  */
 export function refundPayment({ db, actor }: Ctx, input: unknown, now = Date.now()): BillingStanding {
   const me = requireAdmin(db, actor);
@@ -64,7 +64,6 @@ export function refundPayment({ db, actor }: Ctx, input: unknown, now = Date.now
     const key = nextKey(db, "refund", "json_extract(payload, '$.invoice') = ?", sub.latest_invoice_id ?? "", first);
     const payload = {
       subscription: sub.stripe_subscription_id, customer: sub.stripe_customer_id, invoice: sub.latest_invoice_id, paid_at: sub.latest_paid_at, cents: sub.latest_paid_cents,
-      ...(key !== first ? { again: true } : {}),
     };
     if (!key || !enqueueJob(db, { kind: "refund", userId: id, payload, key }, now)) {
       throw new AccessError("That payment has already been refunded.", 409, "ALREADY_REFUNDED");

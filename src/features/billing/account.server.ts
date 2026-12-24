@@ -37,8 +37,8 @@ type Sub = {
 const mine = (db: DB, userId: string) => db.prepare(`select id, stripe_subscription_id, stripe_customer_id, plan, status, current_period_end, trial_end,
   cancel_at, minimum_until from subscriptions where user_id = ? and status in ${LIVE_SQL} order by id desc limit 1`).get(userId) as Sub | undefined;
 
-const standing = (db: DB, userId: string) => db.prepare("select status, tier, founding_cohort, nonprofit_verified_at from profiles where id = ?").get(userId) as
-  { status: string; tier: Tier; founding_cohort: Cohort | null; nonprofit_verified_at: string | null } | undefined;
+const standing = (db: DB, userId: string) => db.prepare("select status, tier, founding_cohort, nonprofit_verified_at, business_trial_until from profiles where id = ?").get(userId) as
+  { status: string; tier: Tier; founding_cohort: Cohort | null; nonprofit_verified_at: string | null; business_trial_until: string | null } | undefined;
 
 /** The end she can ask for now: the period's end (a trial's end while trialing), never inside the minimum. */
 const earliestEnd = (sub: Sub) => {
@@ -115,6 +115,7 @@ export function billingView({ db, actor }: Ctx, env: Env = process.env, now = Da
     enabled: true,
     status: sub ? (sub.status as BillingStatus) : "none",
     tier: p.tier,
+    ...(p.business_trial_until ? { trialUntil: Date.parse(p.business_trial_until) } : {}),
     price: price && sub && price.plan === sub.plan ? priceWording(price, subscriptionOffer(db, me.id)) : null,
     nextChargeAt: holding ? nextCharge(sub!) : null,
     endsAt: holding ? sub!.cancel_at : null,

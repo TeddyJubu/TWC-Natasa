@@ -24,6 +24,8 @@ export const REMOVED_ACCOUNT = "a removed account";
 /** The same, where it starts the line: whoever acted may have been a member as well as an admin. */
 export const REMOVED_ACTOR = "A removed account";
 const tier = (t: unknown) => (typeof t === "string" ? TIERS[t] ?? t : "an unknown tier");
+/** A membership plan's key (`business_yearly`) as its tier; the raw word for a plan no longer sold. */
+const planTier = (p: unknown) => (typeof p === "string" ? tier(p.replace(/_(yearly|monthly)$/, "")) : tier(p));
 const cohort = (c: unknown) => (typeof c === "string" ? COHORTS[c] ?? c : "no");
 const num = (n: unknown) => (typeof n === "number" ? n : 0);
 const money = (cents: number) => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
@@ -192,8 +194,8 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "billing.start_failed": return `couldn’t start ${whose(subject)} subscription (${String(d.code)})`;
     case "billing.cancel_requested": return `asked to end ${whose(subject)} membership at the end of what she has paid for`;
     case "billing.cancel_withdrawn": return `kept ${whose(subject)} membership after asking to end it`;
-    case "billing.upgrade_pending": return `tried to move ${whose(subject)} membership from ${String(d.from)} to ${String(d.to)}, waiting on her payment`;
-    case "billing.upgraded": return `moved ${whose(subject)} membership from ${String(d.from)} to ${String(d.to)}`;
+    case "billing.upgrade_pending": return `tried to move ${whose(subject)} membership from ${planTier(d.from)} to ${planTier(d.to)}, waiting on her payment`;
+    case "billing.upgraded": return `moved ${whose(subject)} membership from ${planTier(d.from)} to ${planTier(d.to)}`;
     case "billing.first_payment_expired": return "saw a first membership payment expire at Stripe";
     case "billing.coupon_dropped": return "took the first-year coupon off a subscription that moved off Member yearly";
     case "ticket.paid": return `saw a ${money(num(d.cents))} event ticket paid at Stripe`;
@@ -206,6 +208,7 @@ function auditSentence(row: AuditRow, names: Names): string {
     case "ticket.partly_refunded": return `saw ${money(num(d.refunded))} of a ${money(num(d.cents))} event ticket refunded in Stripe; the ticket stands`;
     case "ticket.release_failed": return `couldn’t turn a refunded ticket’s RSVP to Can’t go (${String(d.code)}), and told the admins`;
     case "ticket.refund_failed": return `couldn’t refund a ${money(num(d.cents))} event ticket (${String(d.code)})`;
+    case "headshot.decided": return d.status === "requested" ? `put ${whose(subject)} headshot request back to waiting` : `${d.status === "confirmed" ? "confirmed" : "declined"} ${whose(subject)} headshot request`;
     case "headshot.paid": return `saw ${whose(subject)} ${money(num(d.cents))} headshot session paid at Stripe, and put her request in`;
     case "headshot.included": return `put ${whose(subject)} headshot request in as her included session`;
     case "headshot.duplicate": return `saw a ${money(num(d.cents))} headshot session paid that ${subject ? `${whose(subject)} request` : "no account"} doesn’t need, and queued its refund`;

@@ -181,9 +181,13 @@ describe("/account Guestbook owner controls", () => {
     cleanup();
 
     await renderOwn();
-    fake.results = [new Error("We couldn’t save that decision.")];
+    // Refused because its writer has deleted it: the list is read again, and the note is gone from it.
+    const gone = { ...own, pending: [] };
+    fake.results = [new Error("We couldn’t save that decision."), gone, gone];
     fireEvent.click(screen.getByRole("button", { name: "Decline: the note from Wren" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t save that decision/);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Decline: the note from Wren" })).toBeNull());
+    expect(screen.getByRole("alert")).toBeTruthy();
   });
 
   it("lists the notes she has left herself and deletes one after asking", async () => {

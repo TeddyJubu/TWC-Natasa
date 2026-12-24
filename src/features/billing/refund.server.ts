@@ -2,11 +2,11 @@
 // Refund (src/features/admin/billing-actions.server.ts). Its payload snapshots the invoice it refunds: its id, when it
 // was paid and how much. The job reads that invoice from Stripe and refuses one that no longer matches (another
 // payment since, a different amount), then refunds it in full and ends the subscription now, each call under the job's
-// own idempotency key, so a retry never refunds twice. The subscription ends only once Stripe says the refund
+// own idempotency key, so a retry never refunds twice. One already made of that payment, by a job that gave up or in
+// Stripe's own dashboard, is found first and gone on from, so her subscription still ends. The subscription ends only once Stripe says the refund
 // succeeded; one that failed leaves her subscription as it was. A refund still pending (a bank that settles later) is
 // looked at again every CHECK_MS for up to MAX_CHECKS times by a follow-up `refund` job carrying the refund's id, so
-// the worker's own retries are never spent waiting on Stripe. A refund asked for again after a job gave up (`again`)
-// first looks for one Stripe already made of that payment, and goes on from it instead of making another. The sync of the ended subscription sets her tier.
+// the worker's own retries are never spent waiting on Stripe. The sync of the ended subscription sets her tier.
 import type { DB } from "@/server/db";
 import { cancelSubscription, createRefund, fromStripeTime, listRefunds, retrieveInvoice, retrieveRefund, retryable } from "@/server/stripe.server";
 import { applySubscription } from "./sync.server";
@@ -19,8 +19,8 @@ export const MAX_CHECKS = 184;
 const fail = (code: string, retry: boolean): JobResult => ({ done: false, code, retry });
 
 export async function refundJob(db: DB, job: Job): Promise<JobResult> {
-  const { subscription, invoice, paid_at: paidAt, cents, refund, again, checks = 0, root = job.key } = job.payload as
-    { subscription?: unknown; invoice?: unknown; paid_at?: unknown; cents?: unknown; refund?: unknown; again?: unknown; checks?: unknown; root?: unknown };
+  const { subscription, invoice, paid_at: paidAt, cents, refund, checks = 0, root = job.key } = job.payload as
+    { subscription?: unknown; invoice?: unknown; paid_at?: unknown; cents?: unknown; refund?: unknown; checks?: unknown; root?: unknown };
   if (typeof subscription !== "string" || !subscription.startsWith("sub_") || typeof invoice !== "string" || !invoice.startsWith("in_")
     || typeof paidAt !== "number" || typeof cents !== "number" || !(cents > 0) || typeof checks !== "number" || typeof root !== "string"
     || (refund !== undefined && (typeof refund !== "string" || !refund.startsWith("re_")))) return fail("bad-payload", false);
@@ -31,9 +31,9 @@ export async function refundJob(db: DB, job: Job): Promise<JobResult> {
     const inv = found.data;
     if (inv.status !== "paid" || inv.subscription !== subscription || fromStripeTime(inv.status_transitions?.paid_at) !== paidAt
       || inv.amount_paid !== cents || !inv.payment_intent) return fail("invoice-changed", false);
-    const listed = again === true ? await listRefunds(inv.payment_intent) : undefined;
-    if (listed && !listed.ok) return fail(listed.code, retryable(listed.code));
-    const already = listed?.data.data.find((r) => r.amount === cents && r.status !== "failed" && r.status !== "canceled");
+    const listed = await listRefunds(inv.payment_intent);
+    if (!listed.ok) return fail(listed.code, retryable(listed.code));
+    const already = listed.data.data.find((r) => r.amount === cents && r.status !== "failed" && r.status !== "canceled");
     if (already) made = already;
     else {
       const refunded = await createRefund({ paymentIntent: inv.payment_intent, amount: cents }, `${root}:refund`);

@@ -80,12 +80,13 @@ export function zoneLabel({ iso, timeZone, locale }: Zoned) {
   return part?.value ?? timeZone;
 }
 
-/** "Sat, Nov 28, 2026 · 6:00 – 8:00 PM EST", with the end's date when it runs past midnight. */
+/** "Sat, Nov 28, 2026 · 6:00 – 8:00 PM EST", with the end's date when it runs past midnight, and each end's own zone when the clocks change between them. */
 export function formatRange(start: string, end: string, timeZone: string, locale?: string) {
   const sameDay = dayKey(start, timeZone) === dayKey(end, timeZone);
   const from = `${formatDay({ iso: start, timeZone, locale })} · ${formatTime({ iso: start, timeZone, locale })}`;
   const to = sameDay ? formatTime({ iso: end, timeZone, locale }) : `${formatDay({ iso: end, timeZone, locale })} · ${formatTime({ iso: end, timeZone, locale })}`;
-  return `${from} – ${to} ${zoneLabel({ iso: start, timeZone, locale })}`;
+  const [zone, endZone] = [zoneLabel({ iso: start, timeZone, locale }), zoneLabel({ iso: end, timeZone, locale })];
+  return zone === endZone ? `${from} – ${to} ${zone}` : `${from} ${zone} – ${to} ${endZone}`;
 }
 
 /** 0 = Sunday … 6 = Saturday: the first day of the week in this locale (Sunday where the browser can't say). */

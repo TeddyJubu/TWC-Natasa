@@ -39,8 +39,8 @@ export function cancelledMail(e: EventFacts, to: Recipient, note: string, refund
   };
 }
 
-/** `noPage`: she can't open the event's page (a members-only event's guest), so she is sent to the link in her own confirmation. */
-export function changedMail(before: EventFacts, after: EventFacts, to: Recipient, { noPage = false }: { noPage?: boolean } = {}) {
+/** `stands`: she holds no answer, only a place on the waitlist or a friend's invitation still to accept. `noPage`: she can't open the event's page (a members-only event's guest), so she is sent to the link in her own confirmation. */
+export function changedMail(before: EventFacts, after: EventFacts, to: Recipient, { noPage = false, stands }: { noPage?: boolean; stands?: "waiting" | "invited" } = {}) {
   const place = (after.location ?? "").trim();
   return {
     kind: "event.changed" as const,
@@ -51,9 +51,11 @@ export function changedMail(before: EventFacts, after: EventFacts, to: Recipient
       + `It was: ${when(before)}${(before.location ?? "").trim() ? `, ${oneLine(before.location!.trim())}` : ""}\n\n`
       + (after.rsvp
         ? `RSVPs for this event are now on ${RSVP_PLACE_NAME[after.rsvp.place]}: ${after.rsvp.url}\n`
+        : stands === "invited" ? "Your invitation still stands: accept it with the link in the email that invited you.\n"
+        : stands === "waiting" ? `You’re still on the waitlist, not on the list of who’s going${noPage ? "." : `. The event page: ${page(after)}`}\n`
         : noPage ? "Your answer still stands. If you can't make it now, change it with the link in the email that confirmed your answer.\n"
         : `Your answer still stands. If you can't make it now, change it on the event page: ${page(after)}\n`)
-      + `If you saved it to your calendar, ${noPage && !after.rsvp ? "change it there too" : "add it again from there"} so the time is right.\n\n${FOOTER}`,
+      + `If you saved it to your calendar, ${(noPage || stands === "invited") && !after.rsvp ? "change it there too" : "add it again from there"} so the time is right.\n\n${FOOTER}`,
   };
 }
 

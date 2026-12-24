@@ -102,7 +102,7 @@ function RootComponent() {
   const resolvedPathname = useRouterState({ select: (s) => (s.resolvedLocation ?? s.location).pathname });
   useRouteFocus(resolvedPathname);
   useDrawn();
-  useHashLanding(resolvedPathname);
+  useHashLanding(resolvedPathname, router.history);
   // The page drawn: the committed leaf match, which changes only when the next page's loaders have answered (audit
   // A-41). The address changes when a navigation starts, so keying on it tore down the page being left and drew it
   // again, empty, while the next one loaded.

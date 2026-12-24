@@ -4,7 +4,7 @@ import type { MemberProfile } from "@/index";
 import type { Ctx } from "@/server/context.server";
 import { afterCommit, tx, type DB } from "@/server/db";
 import { storeUploadedCover } from "@/server/covers";
-import { AccessError, requireAdmin, requireSession } from "@/server/guard";
+import { AccessError, applicationWaiting, requireAdmin, requireSession } from "@/server/guard";
 import { readsDirectory } from "@/server/entitlements";
 import { tierHas } from "@/features/membership/plans";
 import { reachOf, readsMember } from "@/server/reach";
@@ -112,11 +112,9 @@ export function ownProfile({ db, actor }: Ctx): ProfileData | null {
     row = db.prepare("select * from profiles where id = ?").get(me.id) as ProfileRow;
   }
   const hasApplication = !!db.prepare("select 1 from applications where user_id = ? limit 1").get(me.id);
-  const waiting = db.prepare("select created_at from applications where user_id = ? and status = 'pending' and closed_as is null order by created_at desc, id desc limit 1")
-    .get(me.id) as { created_at: string } | undefined;
   return {
     profile: toProfile(row), avatarUrl: avatar(row.avatar_path), logoUrl: avatar(row.business_logo_url), coverUrl: avatar(row.cover_path),
-    hasApplication, appliedAt: waiting?.created_at, waitingPhoto: waitingPhoto(db, me.id) ?? undefined,
+    hasApplication, appliedAt: applicationWaiting(db, me.id), waitingPhoto: waitingPhoto(db, me.id) ?? undefined,
   };
 }
 

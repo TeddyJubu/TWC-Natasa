@@ -3,6 +3,7 @@ import type { Ctx } from "@/server/context.server";
 import { welcomeEmailPaused } from "@/server/config";
 import { tx, type DB } from "@/server/db";
 import { AccessError, requireAdmin } from "@/server/guard";
+import { logAudit } from "@/server/audit-log";
 import { conName } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
 import { checkImage, removeMedia, writeMedia } from "@/server/media";
@@ -394,7 +395,7 @@ export function decisionMails({ db, actor }: Ctx): Record<string, MailState> {
 }
 
 export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
-  requireAdmin(db, actor);
+  const me = requireAdmin(db, actor);
   if (!isObject(input)) throw bad("booking");
   const status = oneOf(input.status, ["requested", "confirmed", "declined"] as const, "status");
   const id = str(input.id, "booking", 64);
@@ -405,7 +406,7 @@ export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
   // The status it was showing, likewise: another admin's answer is never turned over unseen (and she is told once).
   const shown = input.was === undefined ? null : oneOf(input.was, ["requested", "confirmed", "declined"] as const, "was");
   tx(db, () => {
-    const booking = db.prepare("select status, preferred_date as date, preferred_time as time from headshot_bookings where id = ?").get(id) as { status: string; date: string; time: string } | undefined;
+    const booking = db.prepare("select user_id, status, preferred_date as date, preferred_time as time from headshot_bookings where id = ?").get(id) as { user_id: string; status: string; date: string; time: string } | undefined;
     if (booking && seen && (seen.date !== booking.date || seen.time !== booking.time)) throw new HttpError("This request has changed since you opened it. Reload the page.", 409, "STALE");
     if (booking && shown && shown !== booking.status) {
       throw new AccessError(`This request is now ${booking.status}, so this decision wasn’t saved.`, 409, DECIDED_MEANWHILE);
@@ -414,6 +415,7 @@ export function setBookingStatus({ db, actor }: Ctx, input: unknown): void {
     if (db.prepare("update headshot_bookings set status = ? where id = ?").run(status, id).changes === 0) throw noSuch("headshot request");
     // The member hears of a decision (TWCN-19), once: a status saved again tells her nothing new.
     if (status !== "requested" && was !== status) tellHeadshotDecided(db, id, status);
+    if (was !== status) logAudit(db, { actor: me.id, kind: "headshot.decided", subject: { type: "member", id: booking!.user_id }, detail: { booking: id, status } });
   });
 }
 

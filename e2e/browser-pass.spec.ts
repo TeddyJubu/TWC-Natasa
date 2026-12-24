@@ -324,6 +324,19 @@ test("on a phone /#letter opens on the sign-up card, and Back returns to the lin
   await expect.poll(() => page.locator("#letter").evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBeGreaterThanOrEqual(0);
   await expect.poll(() => page.locator("#letter").evaluate((el) => Math.round(el.getBoundingClientRect().top))).toBeLessThan(200);
 
+  // She scrolls away from it: a reload, and Back to it from another page, keep her place.
+  await expect(page.locator("html[data-drawn]")).toHaveCount(1);
+  await page.mouse.wheel(0, 1);
+  await page.evaluate(() => window.scrollTo({ top: 900, behavior: "instant" }));
+  const off = () => page.evaluate(() => Math.abs(window.scrollY - 900));
+  await page.reload();
+  await expect(page.locator("html[data-drawn]")).toHaveCount(1);
+  await expect.poll(off).toBeLessThan(5);
+  await open(page, "/about");
+  await page.goBack();
+  await expect(page).toHaveURL(/#letter$/);
+  await expect.poll(off).toBeLessThan(5);
+
   await open(page, "/about");
   await expect(page.locator("html[data-drawn]")).toHaveCount(1);
   const link = page.locator(".twc-footer").getByRole("link", { name: "Fellowship" });

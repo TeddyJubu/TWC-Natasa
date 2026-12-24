@@ -8,7 +8,7 @@ import {
   AttendanceSummary, AttendeeList, EventDescription, EventHero, EventsSkeleton, HostCard, ShareButton,
 } from "@/features/cal/events-ui";
 import { businessParam, isEnded, isFull, placeText, publicLocation, spotsLeft } from "@/features/cal/event-state";
-import { calEventQuery, isEventNotFound } from "@/features/cal/queries";
+import { calEventQuery, isEventNotFound, memberEventRsvpQuery } from "@/features/cal/queries";
 import { RsvpPanel } from "@/features/cal/rsvp";
 import { formatRange } from "@/features/cal/time";
 import { ticketsOnSale, ticketsSoon, type CalEventDetail } from "@/features/cal/types";
@@ -125,7 +125,7 @@ function GatheringPage() {
           </div>
         ) : (
           <>
-            <EventHero event={event} membersOnly={first?.membersOnly}><EarlyRsvp event={event} business={business} visitor={!(!who && viewer.isPending) && !(member && !business)} /></EventHero>
+            <EventHero event={event} membersOnly={first?.membersOnly}><EarlyRsvp event={event} business={business} visitor={!(!who && viewer.isPending) && !(member && !business)} insider={member && !business} /></EventHero>
             <div className="twc-sec grid grid-cols-1 gap-10 max-sm:gap-8 max-sm:py-10 lg:grid-cols-[minmax(0,1fr)_420px]">
               <div className="flex min-w-0 flex-col gap-6">
                 <EventDescription text={event.description} />
@@ -161,7 +161,9 @@ function ticketParam(value: unknown): string | undefined {
   return typeof value === "string" && /^[\w-]{16,64}$/.test(value) ? value : undefined;
 }
 
-function EarlyRsvp({ event, business, visitor }: { event: CalEventDetail; business?: string; visitor: boolean }) {
+function EarlyRsvp({ event, business, visitor, insider }: { event: CalEventDetail; business?: string; visitor: boolean; insider: boolean }) {
+  const mine = useQuery({ ...memberEventRsvpQuery(event.uid), enabled: insider && !ticketsOnSale(event.access) && !event.rsvp }).data;
+  const answered = insider && !!mine && (mine.status === "GOING" || mine.status === "MAYBE" || mine.waitlisted);
   if (event.status === "CANCELLED" || isEnded(event)) return null;
   const left = spotsLeft(event);
   const go = () => {
@@ -173,7 +175,7 @@ function EarlyRsvp({ event, business, visitor }: { event: CalEventDetail; busine
   };
   return (
     <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 lg:hidden">
-      <Button onClick={go}>{ticketsOnSale(event.access) && !business ? "Get tickets" : ticketsSoon(event.access) ? "See prices" : visitor && event.access?.kind === "members" ? "Join to attend" : isFull(event) ? "Join the waitlist" : visitor && event.access?.kind === "guests" ? "Come as a guest" : "RSVP"}</Button>
+      <Button onClick={go}>{answered ? "Your answer" : ticketsOnSale(event.access) && !business ? "Get tickets" : ticketsSoon(event.access) ? "See prices" : visitor && event.access?.kind === "members" ? "Join to attend" : isFull(event) ? "Join the waitlist" : visitor && event.access?.kind === "guests" ? "Come as a guest" : "RSVP"}</Button>
       {left !== null && <span className="text-sm">{left === 1 ? "1 spot left" : `${left} spots left`}</span>}
     </div>
   );

@@ -40,6 +40,14 @@ describe("Activity's sentences", () => {
       .toBe("changed Rosa Diaz’s tier from Guest to Member; took her tier over from payment");
   });
 
+  it("names the plans of a move to Business, and a headshot decision, in plain words", () => {
+    expect(say("billing.upgraded", { subscription: 1, from: "member_yearly", to: "business_yearly" })).toBe("moved Rosa Diaz’s membership from Member to Business");
+    expect(say("billing.upgrade_pending", { subscription: 1, from: "member_monthly", to: "business_yearly" }))
+      .toBe("tried to move Rosa Diaz’s membership from Member to Business, waiting on her payment");
+    expect(say("headshot.decided", { status: "confirmed" })).toBe("confirmed Rosa Diaz’s headshot request");
+    expect(say("headshot.decided", { status: "requested" })).toBe("put Rosa Diaz’s headshot request back to waiting");
+  });
+
   it("names cohorts, nonprofit status and the tier source plainly", () => {
     expect(say("member.cohort", { from: null, to: "nb50" })).toBe("put Rosa Diaz in the North Brooklyn Founding 50 cohort");
     expect(say("member.cohort", { from: "wq12", to: null })).toBe("took Rosa Diaz out of the first 12 Western Queens cohort");

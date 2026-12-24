@@ -2,7 +2,7 @@
 // /admin/appointments through the app's real router, guards and page: the bookings list (filter pills and pager), the
 // business switcher, and creating, editing and closing an appointment type (EventTypeEditor -> Cal).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { chooseValue } from "@/test/dom";
 import { closeApp, openApp, quietConsole, server } from "@/test/app-router";
 import type { AdminBooking, EditableEventType } from "@/features/cal/types";
@@ -126,21 +126,27 @@ describe("/admin/appointments", () => {
     }]);
   });
 
-  it("closes the type editor with Close without saving", async () => {
-    server.handle("adminCalEventTypesFn", () => [eventType()]);
+  it("closes the type editor with Close without saving, asking before what she typed is dropped", async () => {
+    server.handle("adminCalEventTypesFn", () => [eventType(), eventType({ id: 2, slug: "tour", title: "Studio tour" })]);
     await openApp("/admin/appointments");
     expect(await screen.findByText("Intro call")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Edit Intro call" }));
     const edit = screen.getByRole("form", { name: "Edit Intro call" });
     fireEvent.change(within(edit).getByLabelText(/^Title/), { target: { value: "Never saved" } });
+    // Another type, or Close: kept while she says so.
+    fireEvent.click(screen.getByRole("button", { name: "Edit Studio tour" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect((within(edit).getByLabelText(/^Title/) as HTMLInputElement).value).toBe("Never saved");
     fireEvent.click(within(edit).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("form", { name: "Edit Intro call" })).toBeNull();
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Drop them" }));
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Edit Intro call" })).toBeNull());
     expect(callsTo("saveCalEventTypeFn")).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: "New type" }));
-    const fresh = screen.getByRole("form", { name: "New appointment type" });
+    const fresh = await screen.findByRole("form", { name: "New appointment type" });
     fireEvent.click(within(fresh).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("form", { name: "New appointment type" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("form", { name: "New appointment type" })).toBeNull());
     expect(callsTo("saveCalEventTypeFn")).toEqual([]);
   });
 

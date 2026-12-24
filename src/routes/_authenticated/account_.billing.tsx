@@ -74,7 +74,7 @@ function BillingPage() {
     // In her trial there is no period to share out: nothing is charged until it ends, then Business's own price.
     const charges = b.status !== "trialing" ? "The difference for the rest of this period is charged now."
       : `Nothing is charged now.${b.nextChargeAt ? ` Your first payment, at the Business price, is on ${day(b.nextChargeAt)}.` : ""}`;
-    if (!(await askConfirm(`Move to Business at ${b.upgrade.price}? ${charges}`, "Move to Business"))) return;
+    if (!(await askConfirm(`Move to Business at ${b.upgrade.price}? ${charges}${b.trialUntil ? ` Your free month of Business runs until ${day(b.trialUntil)}, so you can also wait until then.` : ""}`, "Move to Business"))) return;
     landing();
     act.upgrade.mutate();
   };
@@ -100,7 +100,7 @@ function BillingPage() {
                   <>
                     <dl className="air-rule">
                       <div className="air-mrow"><dt className="air-lbl">Standing</dt><dd id="billing-standing" tabIndex={-1} className="outline-none">{standing(b)}</dd></div>
-                      <div className="air-mrow"><dt className="air-lbl">Tier</dt><dd>{TIER[b.tier]}</dd></div>
+                      <div className="air-mrow"><dt className="air-lbl">Tier</dt><dd>{TIER[b.tier]}{b.trialUntil ? `, free until ${day(b.trialUntil)}` : ""}</dd></div>
                       {b.price && <div className="air-mrow"><dt className="air-lbl">Price</dt><dd>{b.price}</dd></div>}
                       {b.nextChargeAt && <div className="air-mrow"><dt className="air-lbl">Next charge</dt><dd>{day(b.nextChargeAt)}</dd></div>}
                     </dl>

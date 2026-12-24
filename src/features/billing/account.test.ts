@@ -565,6 +565,17 @@ describe("the portal and Business", () => {
     await settle();
     expect((sub().items as { data: { price: { lookup_key: string } }[] }).data[0].price.lookup_key).toBe("member_yearly");
     expect(tier().tier).toBe("member");
+    // Her membership is paid: the mail is about the move, and promises no other try.
+    const { subject, body } = one<{ subject: string; body: string }>("select subject, body from outbox where topic like 'payment:%' order by id desc limit 1");
+    expect(subject).toBe("Your move to Business didn’t go through");
+    expect(body).toContain("Your membership goes on as it is.");
+    expect(body).not.toMatch(/try again/);
+  });
+
+  it("says a free month of Business runs, and until when", async () => {
+    await member("year");
+    run("update profiles set tier = 'business', tier_source = 'admin', business_trial_until = '2027-02-01T00:00:00.000Z', business_trial_return = 'payment' where id = ?", ROSA);
+    expect(view()).toMatchObject({ tier: "business", trialUntil: Date.parse("2027-02-01T00:00:00Z") });
   });
 
   it("tries again with a new request once her card is fixed, voiding the failed try's invoice so it's paid once", async () => {

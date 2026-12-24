@@ -77,6 +77,9 @@ describe("a write to an id that matches no row says so (404) and changes nothing
     expect(db.prepare("select status from headshot_bookings where id = ?").get(id)).toEqual({ status: "requested" });
     setBookingStatus(admin(), { id, status: "confirmed", date: "2027-01-05", time: "10:00" });
     setBookingStatus(admin(), { id, status: "confirmed" });
+    // Each decision is one row in the admins' log; saving the same one again is none.
+    expect(db.prepare("select actor_id, subject_id, json_extract(detail, '$.status') as status from audit_log where kind = 'headshot.decided'").all())
+      .toEqual([{ actor_id: ADMIN, subject_id: ADMIN, status: "confirmed" }]);
     // Another admin confirmed it while this page still showed it as waiting.
     expect(refusal(() => setBookingStatus(admin(), { id, status: "declined", was: "requested", date: "2027-01-05", time: "10:00" })))
       .toEqual({ message: "This request is now confirmed, so this decision wasn’t saved.", status: 409 });

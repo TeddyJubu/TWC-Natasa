@@ -3,7 +3,7 @@
 // empty, Bring a guest is off everywhere and says nothing; emptying it asks first.
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, DoneNote, Field, FormAlert, LoadError, Loading, Textarea } from "@/ui";
+import { Button, DoneNote, Field, FormAlert, LoadError, Loading, Notice, Textarea } from "@/ui";
 import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { Card } from "@/app/layout/app-ui";
@@ -30,11 +30,14 @@ export function GuestWaiverPanel() {
 
 function WaiverForm({ saved, save }: { saved: { body: string; invited: number; accepted: number }; save: ReturnType<typeof useSetGuestWaiver> }) {
   const [body, setBody] = React.useState(saved.body);
-  // New saved words (hers, or another admin's seen on a refetch) replace the field only while it holds no edit of hers.
+  // New saved words (hers, or another admin's seen on a refetch) replace the field only while it holds no edit of hers;
+  // over an edit they are shown beside it, so saving hers over them is her choice.
+  const [theirs, setTheirs] = React.useState(false);
   const [base, setBase] = React.useState(saved.body);
   if (saved.body !== base) {
     setBase(saved.body);
     if (tidy(body) === base) setBody(saved.body);
+    else setTheirs(tidy(body) !== saved.body);
   }
   const id = React.useId();
   const dirty = tidy(body) !== saved.body;
@@ -44,7 +47,7 @@ function WaiverForm({ saved, save }: { saved: { body: string; invited: number; a
     e.preventDefault();
     if (!dirty || save.isPending) return;
     if (on && !tidy(body) && !(await askConfirm("Empty the waiver? Bring a guest turns off: no member can invite a guest, and invitations already sent can’t be accepted until a waiver is saved again.", "Empty it", true))) return;
-    save.mutate(body);
+    save.mutate({ body, was: base }, { onSuccess: () => setTheirs(false) });
   }
   return (
     <form className="grid gap-3 py-3" onSubmit={(e) => void submit(e)}>
@@ -57,6 +60,12 @@ function WaiverForm({ saved, save }: { saved: { body: string; invited: number; a
           onChange={(e) => { save.reset(); setBody(e.target.value); }} />
       </Field>
       <p className={meta}>A guest who has already accepted keeps the words she accepted. Changing it asks anyone who opens her invitation to read the new one.</p>
+      {theirs && dirty && (
+        <Notice tone="pending" action={<Button variant="outline" size="compact" onClick={() => { setBody(saved.body); setTheirs(false); save.reset(); }}>Use the saved words</Button>}>
+          <p className="text-sm"><strong>Another admin has changed the waiver since you opened it.</strong> Saving yours replaces hers, which now reads:</p>
+          <p className="mt-2 text-sm wrap-anywhere whitespace-pre-line">{saved.body || "(empty)"}</p>
+        </Notice>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" busy={save.isPending} busyLabel="Saving…" disabled={!dirty}>Save waiver</Button>
         <DoneNote show={save.isSuccess && !dirty}>Saved</DoneNote>

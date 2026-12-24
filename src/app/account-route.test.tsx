@@ -122,6 +122,12 @@ const save = () => saveBar().getByRole("button", { name: /save changes/i }) as H
 const noSave = () => saveBar().queryByRole("button", { name: /save changes/i }) === null;
 /** The save bar's own words (other parts of the page have theirs: a loading line, a field's counter, "Password changed"). */
 const status = () => saveBar().getByRole("status").textContent;
+/** The page's error line, found by its attribute for the same reason. */
+const alertShown = () => waitFor(() => {
+  const line = document.querySelector<HTMLElement>('[role="alert"]');
+  expect(line).not.toBeNull();
+  return line!;
+});
 /** Her directory card's part of the page; its button and fields are read inside it, for the save bar's reason. */
 const directoryCard = () => within(document.getElementById("directory-card")!);
 const editDirectoryCard = () => fireEvent.click(directoryCard().getByRole("button", { name: "Edit directory card" }));
@@ -144,7 +150,7 @@ describe("/account", () => {
       renderAccount();
       const input = screen.getByLabelText(/add business logo/i);
       fireEvent.change(input, { target: { files: [new File(["x"], "a.gif", { type: "image/gif" })] } });
-      expect((await screen.findByRole("alert")).textContent).toMatch(/JPG, PNG or WebP/);
+      expect((await alertShown()).textContent).toMatch(/JPG, PNG or WebP/);
       const big = new File(["x"], "big.png", { type: "image/png" });
       Object.defineProperty(big, "size", { value: 5 * 1024 * 1024 + 1 });
       fireEvent.change(input, { target: { files: [big] } });
@@ -798,7 +804,7 @@ describe("/account", () => {
       fireEvent.change(screen.getByLabelText(/^role/i), { target: { value: "Owner" } });
       fake.results = [new Error("We couldn’t save that.")];
       fireEvent.click(save());
-      expect((await screen.findByRole("alert")).textContent).toMatch(/couldn’t save that/);
+      expect((await alertShown()).textContent).toMatch(/couldn’t save that/);
       expect(save().disabled).toBe(false);
     });
 
@@ -1491,7 +1497,7 @@ describe("/account", () => {
       withPlans([ev("full", { full: true })], []);
       fake.results = [new Error("There are still spots open, so you can RSVP instead.")];
       fireEvent.click(button("Full · Join the waitlist for Event full"));
-      expect((await screen.findByRole("alert")).textContent).toMatch(/still spots open/);
+      expect((await alertShown()).textContent).toMatch(/still spots open/);
     });
 
     it("a full event offers its waitlist, not a seat it can't take", () => {
@@ -1614,7 +1620,7 @@ describe("/account", () => {
     await act(async () => {
       fireEvent.change(input, { target: { files: [big] } });
     });
-    expect((await screen.findByRole("alert")).textContent).toMatch(/5 MB/);
+    expect((await alertShown()).textContent).toMatch(/5 MB/);
     expect(fake.calls.some((c) => c[0] === "/api/images")).toBe(false);
   });
 

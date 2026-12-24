@@ -255,6 +255,12 @@ test("6. the admin's payment actions: a refund, a Code of Conduct cancel, a Busi
   await trial.getByRole("button", { name: "Give a free month of Business" }).click();
   await confirm(admin, "Give the month");
   await expect(trial.getByText(/^Business trial month until /)).toBeVisible();
+  // Someone with a billing page reads there that the month is free, and its last day.
+  const month = await details(yearly.who);
+  await month.getByRole("button", { name: "Give a free month of Business" }).click();
+  await confirm(admin, "Give the month");
+  await expect(month.getByText(/^Business trial month until /)).toBeVisible();
+  await billing(yearly.page, "Tier", /^Business, free until [A-Z][a-z]+ \d{1,2}, \d{4}$/);
 
   await go(admin, "/admin/activity");
   const list = admin.getByRole("region", { name: "Admin activity" });

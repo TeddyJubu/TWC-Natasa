@@ -113,7 +113,7 @@ export const PAGE_FIELDS: Record<string, string[]> = {
   remove_weekly_question: fields<Sent<typeof weekly.removeWeeklyQuestionFn>>({ week: true, confirm: true, answers: true }),
   remove_weekly_answer: fields<Sent<typeof weekly.removeWeeklyAnswerFn>>({ week: true, slug: true, confirm: true }),
   set_zoom_host: fields<Sent<typeof zoom.decideZoomHostFn>>({ id: true, was: true, status: true, date: true, time: true }),
-  set_guest_waiver: fields<Sent<typeof guests.setGuestWaiverFn>>({ body: true }),
+  set_guest_waiver: fields<Sent<typeof guests.setGuestWaiverFn>>({ body: true, was: true }),
   refund_ticket: fields<Sent<typeof tickets.adminRefundTicketFn>>({ ticket: true, why: true }),
   refund_headshot: fields<Sent<typeof admin.refundHeadshotFn>>({ id: true, payment: true, reason: true, confirm: true }),
   change_mail: fields<Sent<typeof mail.changeMailFn>>({ id: true, action: true, thread: true }),

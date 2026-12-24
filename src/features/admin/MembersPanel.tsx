@@ -472,7 +472,7 @@ function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingS
           <div>
             <Button variant="outline" size="compact" busy={busy("refund")} disabled={act.isPending && !busy("refund")}
               onClick={() => run({ action: "refund", id, confirm: true, attended },
-                `Refund ${name}’s ${dollars(sub.paidCents!)} and end her subscription now? Her yearly payment is refunded in full and she becomes a Guest unless an admin sets her tier.`, "Refund")}>
+                `Refund ${name}’s ${dollars(sub.paidCents!)} and end her subscription now? Her yearly payment is refunded in full and she becomes a Guest unless an admin sets her tier.${sub.upgradedSince ? " What she paid since to move to Business isn’t part of it: refund that in Stripe’s dashboard if she should have it back." : ""}`, "Refund")}>
               Refund {dollars(sub.paidCents)} · until {onDay(sub.refundableUntil)}
             </Button>
           </div>

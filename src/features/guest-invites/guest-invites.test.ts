@@ -160,6 +160,21 @@ describe("inviting", () => {
   });
 });
 
+describe("an invitation that can't be used any more", () => {
+  it("from a member no longer approved doesn't keep her friend from another's invitation", async () => {
+    await invite(MAYA);
+    run("update profiles set status = 'declined' where id = ?", MAYA);
+    expect(await invite(BIZ)).toMatchObject({ state: "invited" });
+    expect(db.prepare("select member_id from guest_invitations").all()).toEqual([{ member_id: BIZ }]);
+    expect(mails()).toHaveLength(1);
+  });
+  it("says so on her page once the event is cancelled", async () => {
+    await invite(MAYA);
+    cal.invitedEvent.mockResolvedValueOnce(event({ status: "CANCELLED" }));
+    expect(await bringGuestView(as(MAYA), { eventUid: "ev-1" })).toMatchObject({ state: "invited", cancelled: true });
+  });
+});
+
 describe("the guest's link", () => {
   it("opens the invitation and the waiver, and accepting stores when and the words, then RSVPs her", async () => {
     await invite(MAYA);
@@ -298,6 +313,11 @@ describe("withdrawing", () => {
 });
 
 describe("the admin's waiver", () => {
+  it("refuses a save made over words another admin has changed since", () => {
+    setGuestWaiver(as(ADMIN), { body: "Theirs", was: WAIVER });
+    expect(() => setGuestWaiver(as(ADMIN), { body: "Mine", was: WAIVER })).toThrow(expect.objectContaining({ status: 409, code: "STALE" }));
+    expect(setGuestWaiver(as(ADMIN), { body: "Mine", was: "Theirs" }).body).toBe("Mine");
+  });
   it("only an admin reads or saves it; saving is logged and line breaks kept", () => {
     expect(() => adminGuestWaiver(as(MAYA))).toThrow();
     expect(() => setGuestWaiver(as(MAYA), { body: "x" })).toThrow();

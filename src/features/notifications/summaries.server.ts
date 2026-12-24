@@ -154,7 +154,8 @@ export function sendSummaries(db: DB, mode: "daily" | "weekly", period: string, 
 /** What waits on the admins this morning: what came in after 09:00 is tomorrow's. */
 export function waiting(db: DB, now: Date): Waiting {
   const until = morningOf(now).getTime();
-  const [day, iso] = [until - DAY_MS, new Date(until).toISOString()];
+  // From yesterday's 09:00, not 24 hours ago: the day the clocks go back is 25 hours long.
+  const [day, iso] = [morningOf(new Date(until - DAY_MS / 2)).getTime(), new Date(until).toISOString()];
   return db.prepare(`select
     (select count(*) from applications where status = 'pending' and closed_as is null and created_at <= :iso) as applications,
     (select count(*) from member_reviews r join profiles p on p.id = r.member_id where r.status = 'new' and r.created_at <= :iso) as reviews,
@@ -174,22 +175,29 @@ export function sendAdminSummary(db: DB, day: string, now: Date): boolean {
   return tx(db, () => notifyAdmins(db, { kind: "admin.summary", ...adminSummaryMail(appUrl(), w), topic }, now.getTime()));
 }
 
+/** When Monday's summaries stop waiting for the week's news, New York time. */
+const WEEK_HOUR = 15;
+
 /** One run: each part once it is SEND_HOUR in New York; nothing while NOTIFY_NEW is off. */
 export async function sweepNotifications(db: DB, now = new Date(), env: Env = process.env): Promise<void> {
   if (!newNotificationsOn(env)) return;
   const ny = newYork(now);
   if (ny.hour < SEND_HOUR) return;
-  const part = async (name: string, run: () => unknown) => {
+  const part = async (name: string, run: () => unknown): Promise<boolean> => {
     try {
       await run();
+      return true;
     } catch (error) {
       console.error(`[notify] ${name} failed:`, (error as Error | null)?.name ?? "error");
+      return false;
     }
   };
   await part("reminders", () => sendReminders(db, now));
-  if (ny.monday) await part("community week", () => announceWeek(db, now, ny.day));
+  // The week's news goes in the weekly summary, so a look back that failed (Cal down) holds the summary for the next
+  // hour's try; from WEEK_HOUR on it goes without.
+  const looked = !ny.monday || await part("community week", () => announceWeek(db, now, ny.day));
   await part("daily summaries", () => sendSummaries(db, "daily", ny.day, now));
-  if (ny.monday) await part("weekly summaries", () => sendSummaries(db, "weekly", ny.day, now));
+  if (ny.monday && (looked || ny.hour >= WEEK_HOUR)) await part("weekly summaries", () => sendSummaries(db, "weekly", ny.day, now));
   await part("admin summary", () => sendAdminSummary(db, ny.day, now));
 }
 

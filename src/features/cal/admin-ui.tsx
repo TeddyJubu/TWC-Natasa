@@ -8,6 +8,7 @@ import { FEED_RESIZE, resizeImage } from "@/app/resize-image";
 import { linkClass, ring } from "@/app/layout/app-classes";
 import { Card, Chip, EmptySlot, Toggle, type ChipTone } from "@/app/layout/app-ui";
 import { useNarrow } from "@/app/layout/narrow";
+import { askConfirm } from "@/app/layout/confirm";
 import { useUnsavedGuard } from "@/app/layout/unsaved-guard";
 import { copySlug, placeFields } from "./event-copy";
 import { matchCategory, nextWeekly, rsvpCsv, rsvpTotals, STATUS_LABEL, useAdminBusiness } from "./admin-state";
@@ -540,7 +541,7 @@ export function CancelEventDialog({ event, business }: { event: AdminCalEvent; b
         form open={open} title={`Cancel ${event.title}?`} confirmLabel={emails ? "Cancel and email" : "Cancel event"} cancelLabel="Keep it" danger busy={cancel.isPending}
         onClose={() => setOpen(false)} onConfirm={() => cancel.mutate()} error={cancel.isError && messageOf(cancel.error)}
       >
-        <p>It stays on the calendar marked cancelled, and no one can RSVP. {event.goingCount} {event.goingCount === 1 ? "person is" : "people are"} going.</p>
+        <p>It stays on the calendar marked cancelled, and no one can RSVP. {event.goingCount} {event.goingCount === 1 ? "person is" : "people are"} going. A friend a member has invited who hasn’t accepted yet is told by email, and so is the member.</p>
         {event.rsvp && <p>Guests on {RSVP_PLACE_NAME[event.rsvp.place]} must be told there.</p>}
         {event.access?.online && <p>Every ticket paid online is refunded in full, and its email says so.</p>}
         {emails && (
@@ -759,12 +760,18 @@ export function AdminBookingsTable({ business }: { business?: string }) {
   );
 }
 
-export function EventTypeEditor({ type, business, onDone }: { type?: EditableEventType; business?: string; onDone: () => void }) {
+export function EventTypeEditor({ type, business, onDone, onClose = onDone, onDirty }: {
+  type?: EditableEventType; business?: string; onDone: () => void; onClose?: () => void; onDirty?: (dirty: boolean) => void;
+}) {
   const queryClient = useQueryClient();
-  const [v, setV] = React.useState({
+  const [stored] = React.useState({
     title: type?.title ?? "", slug: type?.slug ?? "", description: type?.description ?? "", lengthInMinutes: String(type?.lengthInMinutes ?? 30),
     seatsPerSlot: type?.seatsPerSlot ? String(type.seatsPerSlot) : "", showAttendeeInfo: type?.showAttendeeInfo ?? false, showAvailabilityCount: type?.showAvailabilityCount ?? true,
   });
+  const [v, setV] = React.useState(stored);
+  const dirty = JSON.stringify(v) !== JSON.stringify(stored);
+  useUnsavedGuard(dirty, "this appointment type");
+  React.useEffect(() => { onDirty?.(dirty); return () => onDirty?.(false); }, [dirty, onDirty]);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const invalid = useFirstInvalid();
   // It opens under the list of types, out of sight on a phone and under a long list: bring it, and the focus, into view.
@@ -798,7 +805,7 @@ export function EventTypeEditor({ type, business, onDone }: { type?: EditableEve
       {save.isError && <FormAlert>{messageOf(save.error)}</FormAlert>}
       <div className="flex gap-2">
         <Button type="submit" size="compact" busy={save.isPending} busyLabel="Saving…">Save</Button>
-        <Button variant="outline" size="compact" onClick={onDone}>Close</Button>
+        <Button variant="outline" size="compact" onClick={onClose}>Close</Button>
       </div>
     </form>
   );
@@ -810,8 +817,15 @@ const unbookable = (t: EditableEventType) => t.fields.some((f) => f.type === "nu
 function EventTypesCard({ business }: { business?: string }) {
   const types = useQuery({ ...adminCalEventTypesQuery(business), retry: false });
   const [editing, setEditing] = React.useState<EditableEventType | "new" | null>(null);
+  const [dirty, setDirty] = React.useState(false);
+  // Another type, or Close, drops what she typed in this one: asked first.
+  const open = async (next: EditableEventType | "new" | null) => {
+    const same = next !== null && editing !== null && (next === "new" ? editing === "new" : editing !== "new" && next.id === editing.id);
+    if (same || (dirty && !(await askConfirm("Drop your changes to this appointment type? They haven’t been saved.", "Drop them", true, "Keep editing")))) return;
+    setEditing(next);
+  };
   return (
-    <Card title="Appointment types" subtitle={"What people can book at\u00a0/book"} action={<Button size="compact" onClick={() => setEditing("new")}>New type</Button>}>
+    <Card title="Appointment types" subtitle={"What people can book at\u00a0/book"} action={<Button size="compact" onClick={() => void open("new")}>New type</Button>}>
       <QueryGate query={types} what="appointment types" problem={messageOf(types.error)}>{(list) => !list.length ? <div className="p-4"><EmptySlot icon="calendar">No appointment types yet.</EmptySlot></div>
         : (
           <ul>
@@ -820,14 +834,14 @@ function EventTypesCard({ business }: { business?: string }) {
                 <span className="min-w-0"><span className="font-display text-lg">{t.title}</span> <span className="text-sm wrap-anywhere text-app-muted max-lg:block">/book/{t.slug} · {t.lengthInMinutes} min{t.seatsPerSlot ? ` · ${t.seatsPerSlot} seats` : ""}</span></span>
                 <span className="flex items-center gap-2 max-lg:flex-col max-lg:items-start max-lg:gap-3">
                   {(unbookable(t) || t.hidden) && <span className="flex flex-wrap gap-2">{unbookable(t) && <Chip tone="no">Required number field can’t be booked</Chip>}{t.hidden && <Chip>Hidden</Chip>}</span>}
-                  <Button variant="outline" size="compact" aria-label={`Edit ${t.title}`} onClick={() => setEditing(t)}>Edit</Button>
+                  <Button variant="outline" size="compact" aria-label={`Edit ${t.title}`} onClick={() => void open(t)}>Edit</Button>
                 </span>
               </li>
             ))}
           </ul>
         )}
       </QueryGate>
-      {editing && <EventTypeEditor key={editing === "new" ? "new" : editing.id} type={editing === "new" ? undefined : editing} business={business} onDone={() => setEditing(null)} />}
+      {editing && <EventTypeEditor key={editing === "new" ? "new" : editing.id} type={editing === "new" ? undefined : editing} business={business} onDone={() => setEditing(null)} onClose={() => void open(null)} onDirty={setDirty} />}
     </Card>
   );
 }

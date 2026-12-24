@@ -12,18 +12,18 @@ import * as texts from "./texts";
 import {
   tellFormAnswer, tellGuestAccepted, tellGuestbookApproved, tellGuestbookWaiting, tellHeadshotDecided, tellHeadshotRequest, tellLove, tellReply,
 } from "./tell.server";
-import { announceWeek, morningOf, newYork, sendAdminSummary, sendReminders, sendSummaries, sweepNotifications } from "./summaries.server";
+import { announceWeek, morningOf, newYork, sendAdminSummary, sendReminders, sendSummaries, sweepNotifications, waiting } from "./summaries.server";
 import { setBookingStatus } from "@/features/admin/admin.server";
 import { nyTomorrow } from "@/features/cal/cal.server";
 import { erasePerson } from "@/server/erase-person";
 import { retireEmails } from "@/server/outbox";
 import { deleteOwnGuestbookNote } from "@/features/guestbook/guestbook.server";
 
-const cal = vi.hoisted(() => ({ tomorrow: [] as unknown[], listed: [] as unknown[] }));
+const cal = vi.hoisted(() => ({ tomorrow: [] as unknown[], listed: [] as unknown[], down: false }));
 vi.mock("@/features/cal/cal.server", async (orig) => ({
   ...(await orig<typeof import("@/features/cal/cal.server")>()),
   eventsTomorrow: async () => cal.tomorrow,
-  upcomingListed: async () => cal.listed,
+  upcomingListed: async () => { if (cal.down) throw new Error("Cal is down"); return cal.listed; },
 }));
 
 const id = (n: string) => `00000000-0000-4000-8000-${n.padStart(12, "0")}`;
@@ -56,6 +56,7 @@ beforeEach(() => {
   run("insert into feed_posts (id, author_id, kind, body) values ('p1', ?, 'update', 'Hello')", ANA);
   cal.tomorrow = [];
   cal.listed = [];
+  cal.down = false;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -285,6 +286,27 @@ describe("the summaries", () => {
     // Across the clocks' change, and before nine.
     expect(morningOf(new Date("2026-07-06T20:15:30Z")).toISOString()).toBe("2026-07-06T13:00:00.000Z");
     expect(morningOf(new Date("2026-12-08T13:00:00Z")).toISOString()).toBe("2026-12-08T13:00:00.000Z");
+  });
+
+  it("a Monday whose look back failed (Cal down) holds the weekly summary for the next hour's try, until the afternoon", async () => {
+    item(BEA, "community", "weekly", "w");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    cal.down = true;
+    await sweepNotifications(db, new Date("2026-12-14T14:00:00Z"));
+    expect(outbox()).toEqual([]);
+    cal.down = false;
+    await sweepNotifications(db, new Date("2026-12-14T15:00:00Z"));
+    expect(outbox().map((m) => m.topic)).toEqual(["summary:weekly:2026-12-14"]);
+    item(BEA, "community", "weekly", "w2", Date.parse("2026-12-21T13:00:00Z"));
+    cal.down = true;
+    await sweepNotifications(db, new Date("2026-12-21T20:00:00Z"));
+    expect(outbox().map((m) => m.topic)).toEqual(["summary:weekly:2026-12-14", "summary:weekly:2026-12-21"]);
+  });
+
+  it("the morning after the clocks go back counts the whole 25 hours since the last one", () => {
+    run("insert into outbox (kind, recipient, subject, body, status, created_at, updated_at, next_at) values ('email', 'x@x.test', 's', 'b', 'failed', 0, ?, 0)", Date.parse("2026-10-31T13:30:00Z"));
+    expect(waiting(db, new Date("2026-10-31T13:05:00Z")).failedMail).toBe(0);
+    expect(waiting(db, new Date("2026-11-01T14:05:00Z")).failedMail).toBe(1);
   });
 
   it("the admins' morning summary: only when something waits, once a day, to every admin while no club inbox is set", () => {

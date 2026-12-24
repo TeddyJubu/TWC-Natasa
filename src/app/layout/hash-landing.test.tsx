@@ -5,6 +5,8 @@ import { cleanup, renderHook } from "@testing-library/react";
 import { useHashLanding } from "./hash-landing";
 
 let grow: () => void = () => {};
+let moved: (type: string) => void = () => {};
+const history = { subscribe: (cb: (m: { location: never; action: { type: never } }) => void) => { moved = (type) => cb({ location: {} as never, action: { type: type as never } }); return () => {}; } };
 const watching = vi.fn();
 const landed = vi.fn();
 beforeEach(() => {
@@ -20,7 +22,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks(); window.l
 
 it("brings the section back as the page grows, and stops once she scrolls", () => {
   window.location.hash = "#letter";
-  renderHook(() => useHashLanding("/"));
+  renderHook(() => useHashLanding("/", history));
   grow();
   grow();
   expect(landed).toHaveBeenCalledTimes(2);
@@ -30,9 +32,23 @@ it("brings the section back as the page grows, and stops once she scrolls", () =
   expect(watching).toHaveBeenLastCalledWith(false);
 });
 
+it("leaves a reload, Back and Forward where she had scrolled, and lands again on a link followed after them", () => {
+  window.location.hash = "#letter";
+  const entries = vi.spyOn(performance, "getEntriesByType").mockReturnValue([{ type: "reload" } as unknown as PerformanceEntry]);
+  const { rerender } = renderHook(({ path }) => useHashLanding(path, history), { initialProps: { path: "/" } });
+  expect(watching).not.toHaveBeenCalled();
+  moved("BACK");
+  rerender({ path: "/partnerships" });
+  expect(watching).not.toHaveBeenCalled();
+  moved("PUSH");
+  rerender({ path: "/about" });
+  expect(watching).toHaveBeenLastCalledWith(true);
+  entries.mockRestore();
+});
+
 it("watches nothing on a page opened at its top, or at a name that can't be read", () => {
-  renderHook(() => useHashLanding("/"));
+  renderHook(() => useHashLanding("/", history));
   window.location.hash = "#%E0%A4%A";
-  renderHook(() => useHashLanding("/about"));
+  renderHook(() => useHashLanding("/about", history));
   expect(watching).not.toHaveBeenCalled();
 });
