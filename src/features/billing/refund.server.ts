@@ -1,7 +1,7 @@
 // Server-only: the `refund` billing job (payments design B7, "Refunds within 14 days"; SYE-75), queued by an admin's
 // Refund (src/features/admin/billing-actions.server.ts). Its payload snapshots the invoice it refunds: its id, when it
 // was paid and how much. The job reads that invoice from Stripe and refuses one that no longer matches (another
-// payment since, a different amount), then refunds it in full and ends the subscription now, each call under the job's
+// payment since, a different amount), then refunds what is left of it and ends the subscription now, each call under the job's
 // own idempotency key, so a retry never refunds twice. One already made of that payment, by a job that gave up or in
 // Stripe's own dashboard, is found first and gone on from, so her subscription still ends. The subscription ends only once Stripe says the refund
 // succeeded; one that failed leaves her subscription as it was. A refund still pending (a bank that settles later) is
@@ -33,10 +33,12 @@ export async function refundJob(db: DB, job: Job): Promise<JobResult> {
       || inv.amount_paid !== cents || !inv.payment_intent) return fail("invoice-changed", false);
     const listed = await listRefunds(inv.payment_intent);
     if (!listed.ok) return fail(listed.code, retryable(listed.code));
-    const already = listed.data.data.find((r) => r.amount === cents && r.status !== "failed" && r.status !== "canceled");
-    if (already) made = already;
+    // What is left of the payment: part of it may have been given back in Stripe's dashboard.
+    const already = listed.data.data.filter((r) => r.status !== "failed" && r.status !== "canceled");
+    const left = cents - already.reduce((sum, r) => sum + r.amount, 0);
+    if (left <= 0) made = already.find((r) => r.status !== "succeeded") ?? already[0]!;
     else {
-      const refunded = await createRefund({ paymentIntent: inv.payment_intent, amount: cents }, `${root}:refund`);
+      const refunded = await createRefund({ paymentIntent: inv.payment_intent, amount: left }, left === cents ? `${root}:refund` : `${root}:refund:${left}`);
       if (!refunded.ok) return fail(refunded.code, retryable(refunded.code));
       made = refunded.data;
     }

@@ -168,6 +168,7 @@ describe("refund within 14 days", () => {
     await runBillingJobs(db);
     lost.mockRestore();
     expect(one("select status from billing_jobs where kind = 'refund'")).toEqual({ status: "failed" });
+    expect(standing().subscription).toMatchObject({ refundFailed: true });
     expect(stripeOf("refund")).toHaveLength(1);
     expect(stripeOf("subscription")[0]).toMatchObject({ status: "active" });
     act({ action: "refund", confirm: true, attended: false });
@@ -187,6 +188,18 @@ describe("refund within 14 days", () => {
     expect(one("select status from billing_jobs where kind = 'refund'")).toEqual({ status: "done" });
     expect(stripeOf("refund")).toHaveLength(1);
     expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+  });
+
+  it("gives back only what is left when part of it was refunded in Stripe's dashboard", async () => {
+    await paying("year");
+    const paid = stripeOf("invoice").find((i) => i.billing_reason === "subscription_create")!;
+    const cents = Number(paid.amount_paid);
+    expect((await createRefund({ paymentIntent: String(paid.payment_intent), amount: 1000 }, "dashboard")).ok).toBe(true);
+    act({ action: "refund", confirm: true, attended: false });
+    await settle();
+    expect(stripeOf("refund").map((r) => r.amount)).toEqual([1000, cents - 1000]);
+    expect(stripeOf("subscription")[0]).toMatchObject({ status: "canceled" });
+    expect(tier()).toEqual({ tier: "guest", tier_source: "payment" });
   });
 
   it("makes a new refund when the first one failed at Stripe", async () => {
@@ -414,5 +427,8 @@ describe("who may", () => {
   it("counts the month to the same day, held to a short month's last", () => {
     expect(new Date(monthAfter(Date.parse("2027-01-31T10:00:00Z"))).toISOString()).toBe("2027-02-28T10:00:00.000Z");
     expect(new Date(monthAfter(Date.parse("2027-12-15T10:00:00Z"))).toISOString()).toBe("2028-01-15T10:00:00.000Z");
+    // By New York's date and clock: the evening of 31 January there is 1 February in UTC, and March's clocks move an hour.
+    expect(new Date(monthAfter(Date.parse("2027-02-01T01:00:00Z"))).toISOString()).toBe("2027-03-01T01:00:00.000Z");
+    expect(new Date(monthAfter(Date.parse("2027-03-01T15:00:00Z"))).toISOString()).toBe("2027-04-01T14:00:00.000Z");
   });
 });

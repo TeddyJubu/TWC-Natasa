@@ -5,7 +5,7 @@ import { AppShell, TopBar } from "@/app/layout/AppShell";
 import { cn } from "@/index";
 import { Card, InlineError } from "@/app/layout/app-ui";
 import { useAdminBusiness } from "@/features/cal/admin-state";
-import { CancelEventDialog, EventEditorForm, PublicLinkCopy, PublishBar, RsvpTable, WaitlistCard } from "@/features/cal/admin-ui";
+import { CancelEventDialog, CancelledBar, EventEditorForm, PublicLinkCopy, PublishBar, RsvpTable, WaitlistCard } from "@/features/cal/admin-ui";
 import { adminCalEventQuery } from "@/features/cal/queries";
 import { TicketsCard } from "@/features/tickets/AdminTickets";
 import { canRetry, refusedWords } from "@/app/refusal";
@@ -35,12 +35,13 @@ function EditGathering() {
               : !event ? <Loading>Loading the event…</Loading>
               : (
                 <>
+                  <CancelledBar event={event} />
                   <PublishBar event={event} business={business} />
                   {/* Two by two on phones, with a way past the RSVPs to the form and its Save. */}
                   <div className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-2">
                     <PublicLinkCopy slug={event.slug} />
                     <ButtonLink variant="outline" size="compact" to="/admin/events/new" search={{ from: event.uid }}>Duplicate</ButtonLink>
-                    <ButtonAnchor variant="outline" size="compact" href="#details" className={cn("sm:hidden", event.status === "CANCELLED" && "col-span-2")}>Edit details</ButtonAnchor>
+                    <ButtonAnchor variant="outline" size="compact" href="#details" className={cn("sm:hidden", event.status === "CANCELLED" && !event.cancelUnfinished && "col-span-2")}>Edit details</ButtonAnchor>
                     <CancelEventDialog event={event} business={business} />
                   </div>
                   <RsvpTable event={event} business={business} />

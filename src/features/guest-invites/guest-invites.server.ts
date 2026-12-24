@@ -192,13 +192,19 @@ const limited = (client: string) => {
   if (!linkLimit(client)) throw new HttpError("Too many tries from here. Please try again later.", 429);
 };
 
+/** The event, or null when Cal has none by that uid. A Cal that isn't answering says so: the invitation is still good. */
+const eventOf = (db: DB, uid: string) => invitedEvent(db, uid).catch((error: unknown) => {
+  if (error instanceof HttpError && error.status === 404) return null;
+  throw error;
+});
+
 /** What a guest's link opens (no session; the link is the credential): null for anything that doesn't open. */
 export async function openGuestInvite({ db }: Ctx, input: unknown, client: string): Promise<GuestInviteView | null> {
   limited(client);
   const invited = waiting(db, isObject(input) ? input.token : undefined);
   const waiver = guestWaiver(db);
   if (!invited || !waiver) return null;
-  const event = await invitedEvent(db, invited.event_uid).catch(() => null);
+  const event = await eventOf(db, invited.event_uid);
   // An event that has since moved its RSVPs elsewhere, or turned ticketed, takes no invited guest here either.
   if (!event || !welcomes(event, "business")) return null;
   const member = (db.prepare("select full_name from profiles where id = ?").get(invited.member_id) as { full_name: string }).full_name;
@@ -219,7 +225,7 @@ export async function acceptGuestInvite({ db }: Ctx, input: unknown, client: str
   if (typeof input.waiver !== "string" || input.waiver.trim() !== waiver) {
     throw new HttpError("The waiver has changed since you opened it. Read it again, then accept.", 409, "WAIVER_CHANGED");
   }
-  const event = await invitedEvent(db, invited.event_uid).catch(() => null);
+  const event = await eventOf(db, invited.event_uid);
   if (!event || !welcomes(event, "business")) throw invalid();
   if (full(event)) throw new HttpError("This event is full now. Ask the member who invited you about the next one.", 409, "EVENT_FULL");
   const at = now();

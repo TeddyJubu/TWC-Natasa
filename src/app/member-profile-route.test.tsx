@@ -146,6 +146,12 @@ describe("/members/:slug page", () => {
     expect(within(section).getByRole("link", { name: /Learn more/ }).getAttribute("href")).toBe("/members/amara-singh-12");
   });
 
+  it("offers no Share to the guest tier, whose plan has none", () => {
+    vi.spyOn(Route, "useLoaderData").mockReturnValue(page() as never);
+    renderWithQueries(<Page />, [[["viewer"], { signedIn: true, member: true, admin: false, declined: false, locked: { directory: { title: "t", text: "x" } } }]]);
+    expect(screen.queryByRole("button", { name: /Share/ })).toBeNull();
+  });
+
   it("offers Share on every page, and I know someone only on another member's", () => {
     fake.results = [[]];
     show(page());

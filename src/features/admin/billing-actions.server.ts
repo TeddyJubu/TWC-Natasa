@@ -9,6 +9,7 @@ import { logAudit } from "@/server/audit-log";
 import { tx, type DB } from "@/server/db";
 import { AccessError, requireAdmin } from "@/server/guard";
 import { paymentsEnabled } from "@/server/stripe.server";
+import { isoToWall, wallToIso } from "@/features/cal/time";
 import { REFUND_DAYS } from "@/features/billing/plans";
 import { enqueueJob } from "@/features/billing/jobs.server";
 import { LIVE } from "@/features/billing/sync.server";
@@ -93,15 +94,14 @@ export function cancelForConduct({ db, actor }: Ctx, input: unknown, now = Date.
   });
 }
 
-/** One calendar month on, the day held to the month's last (31 January gives 28 or 29 February). */
+const NEW_YORK = "America/New_York";
+/** One calendar month on by New York's dates, at the same time of day, the day held to the month's last (31 January gives 28 or 29 February). */
 export function monthAfter(at: number): number {
-  const d = new Date(at);
-  const day = d.getUTCDate();
-  d.setUTCDate(1);
-  d.setUTCMonth(d.getUTCMonth() + 1);
-  const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-  d.setUTCDate(Math.min(day, last));
-  return d.getTime();
+  const [date, time] = isoToWall(new Date(at).toISOString(), NEW_YORK).split("T") as [string, string];
+  const [y, m, day] = date.split("-").map(Number) as [number, number, number];
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const next = new Date(Date.UTC(y, m, Math.min(day, last))).toISOString().slice(0, 10);
+  return Date.parse(wallToIso(`${next}T${time}`, NEW_YORK)!) + (at % 60_000);
 }
 
 /**

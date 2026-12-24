@@ -200,6 +200,11 @@ const sends = rateLimit(30, 10 * 60 * 1000);
 
 /** Says it in the room as her; returns the room as it now stands. */
 export function sendMessage(c: Ctx, input: unknown, now = Date.now()): Room {
+  // Written in a room she had open when she moved, or changed plan: said as that, not as an offer of a plan.
+  const a = access(c);
+  if (a.own && isObject(input) && CON_IDS.some((con) => con === input.con) && !a.cons.includes(input.con as ConId)) {
+    throw new AccessError("This room is no longer in your constellation, so nothing was posted. Reload the page to see your rooms.", 409, "ROOM_CHANGED");
+  }
   const place = enter(c, input);
   const body = messageText((input as Record<string, unknown>).body);
   if (!sends(place.me.id)) throw new HttpError("That’s a lot of messages at once. Please wait a few minutes.", 429);

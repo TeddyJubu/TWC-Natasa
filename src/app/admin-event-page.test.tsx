@@ -10,6 +10,7 @@ vi.mock("@/features/auth/fns", async (orig) => (await import("@/test/fake-fns"))
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs, useBlocker: () => ({ status: "idle" }) }));
 
 import { fake } from "@/test/fake-fns";
+import { adminCalEventQuery } from "@/features/cal/queries";
 import { Refusal } from "@/app/refusal";
 import { Route } from "@/routes/_authenticated/_admin/admin_.events.$uid";
 
@@ -18,6 +19,25 @@ vi.spyOn(Route, "useRouteContext").mockReturnValue({ user: { id: "a1", name: "Ad
 vi.spyOn(Route, "useSearch").mockReturnValue({} as never);
 const Page = Route.options.component as React.ComponentType;
 afterEach(() => { cleanup(); fake.reset(); });
+
+describe("/admin/events/<uid> once cancelled", () => {
+  const cancelled = {
+    uid: "e1", slug: "supper", title: "Supper club", description: null, category: null, coverImageUrl: null, startTime: "2099-01-01T18:00:00.000Z", endTime: "2099-01-01T20:00:00.000Z",
+    timeZone: "America/New_York", location: "The loft", capacity: 10, status: "CANCELLED", host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: 10, attendees: [],
+    access: null, visibility: "public", showAttendees: true, version: 1, rsvp: null, waiting: 0,
+  };
+  it.each([
+    [{}, null, /changes here email nobody/],
+    [{ cancelUnfinished: true }, "Finish cancelling", /no record of telling the people on it/],
+  ])("says so, takes nobody new, and offers to finish only one whose people were never told", async (over, button, words) => {
+    fake.results = Array.from({ length: 12 }, () => []);
+    renderWithQueries(<Page />, [[adminCalEventQuery("e1").queryKey as unknown[], { ...cancelled, ...over }]]);
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Add an RSVP|Cancel event/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Finish cancelling" }) !== null).toBe(button !== null);
+    await act(async () => {});
+  });
+});
 
 describe("/admin/events/<uid> when the read fails", () => {
   it.each([

@@ -57,9 +57,10 @@ export function extendGuestInvitations(db: DB, eventUid: string, startsAt: numbe
     and id in (select link_id from guest_invitations where event_uid = ? and accepted_at is null)`).run(new Date(startsAt).toISOString(), at, eventUid);
 }
 
-/** The friends invited to an event who haven't accepted yet (Bring a guest): each hears of its move or its cancel. */
+/** The friends invited to an event who haven't accepted yet (Bring a guest), while their member is approved (else the link opens nothing): each hears of its move or its cancel. */
 export const invitedGuests = (db: DB, eventUid: string) =>
-  db.prepare("select id, guest_name as name, guest_email as email from guest_invitations where event_uid = ? and accepted_at is null order by created_at, id")
+  db.prepare(`select g.id, g.guest_name as name, g.guest_email as email from guest_invitations g join profiles p on p.id = g.member_id
+    where g.event_uid = ? and g.accepted_at is null and p.status = 'approved' order by g.created_at, g.id`)
     .all(eventUid) as { id: string; name: string; email: string }[];
 /** The members whose friend's invitation to an event still waits: a cancel tells them too, on its list or not. */
 export const inviters = (db: DB, eventUid: string) =>

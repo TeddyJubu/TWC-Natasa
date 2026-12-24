@@ -21,7 +21,7 @@ import { formatPrice, priceWording } from "./price";
 import { changedTerms, subscriptionOffer, subscriptionPrice } from "./price.server";
 import { appliedPlan, usableSetup } from "./start.server";
 import type { BillingStatus, BillingView } from "./billing-view";
-import { LIVE, applySubscription } from "./sync.server";
+import { LIVE, applySubscription, upgradeLogged } from "./sync.server";
 
 type Env = Record<string, string | undefined>;
 const LIVE_SQL = `(${LIVE.map((s) => `'${s}'`).join(", ")})`;
@@ -188,7 +188,8 @@ const day = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "l
 function record(db: DB, userId: string, sub: StripeSubscription, kind: string, detail: Record<string, string | number | null>, email?: { subject: string; text: string; topic: string }) {
   tx(db, () => {
     applySubscription(db, sub);
-    logAudit(db, { actor: userId, kind, subject: { type: "member", id: userId }, detail });
+    // Her move to Business is one row, though Stripe's sync may have heard of it first (sync.server.ts).
+    if (kind !== "billing.upgraded" || !upgradeLogged(db, Number(detail.subscription))) logAudit(db, { actor: userId, kind, subject: { type: "member", id: userId }, detail });
     if (email) {
       const to = (db.prepare(`select email from "user" where id = ?`).get(userId) as { email: string } | undefined)?.email;
       if (to) notify(db, { kind: "payment.cancel_confirmed", to, userId, ...email });

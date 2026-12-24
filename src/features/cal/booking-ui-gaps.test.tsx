@@ -175,6 +175,28 @@ describe("ManageBooking on /booking/<uid>", () => {
     }));
   });
 
+  it("drops a picked time when the panel closes, and one that was just taken, reading the open times again", async () => {
+    const day = todayIn("UTC");
+    slotsFn.mockResolvedValue({ [day]: [slot(`${day}T15:00:00.000Z`)] });
+    stubPosts(() => Response.json({ error: "That time was just taken.", code: "SLOT_TAKEN" }, { status: 409 }));
+    const move = () => screen.getByRole("button", { name: "Move my booking" }) as HTMLButtonElement;
+    renderWithQueries(<ManageBooking booking={booking()} onChanged={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reschedule" }));
+    await openDay();
+    fireEvent.click(times()[0]!);
+    expect(move().disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Reschedule" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reschedule" }));
+    expect(move().disabled).toBe(true);
+    await openDay();
+    fireEvent.click(times()[0]!);
+    const reads = slotsFn.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Move my booking" }));
+    expect(await screen.findByText("That time was just taken.")).toBeTruthy();
+    await waitFor(() => expect(slotsFn.mock.calls.length).toBeGreaterThan(reads));
+    expect(move().disabled).toBe(true);
+  });
+
   it("after a cancel, puts focus on the line that says so, not on whatever is left of the page", async () => {
     stubPosts();
     function Held() {

@@ -263,6 +263,15 @@ describe("the guest's link", () => {
     run("update profiles set status = 'declined' where id = ?", MAYA);
     expect(await openGuestInvite(as(null), { token }, "ip-4")).toBeNull();
   });
+  it("says the calendar isn't answering, never that the link is no good, when Cal is down", async () => {
+    await invite(MAYA);
+    const token = tokenOf(mails()[0]!.body);
+    const down = new HttpError("The calendar isn’t responding right now.", 503);
+    cal.invitedEvent.mockRejectedValueOnce(down);
+    await expect(openGuestInvite(as(null), { token }, "ip-down")).rejects.toBe(down);
+    cal.invitedEvent.mockRejectedValueOnce(new HttpError("That event wasn’t found.", 404));
+    expect(await openGuestInvite(as(null), { token }, "ip-down")).toBeNull();
+  });
   it("limits tries per client", async () => {
     for (let i = 0; i < 30; i++) await openGuestInvite(as(null), { token: "nope" }, "ip-burst");
     await expect(openGuestInvite(as(null), { token: "nope" }, "ip-burst")).rejects.toMatchObject({ status: 429 });

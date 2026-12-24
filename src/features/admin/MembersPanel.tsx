@@ -464,6 +464,7 @@ function MemberPayments({ id, name, s }: { id: string; name: string; s: BillingS
         {sub?.cancelAt != null ? ` · ends ${onDay(sub.cancelAt)}` : sub?.periodEnd != null && ` · renews ${onDay(sub.periodEnd)}`}
       </p>
       {sub?.refundPending && <p className={meta}>A refund is under way; her subscription ends once it has gone through.</p>}
+      {sub?.refundFailed && <p className={meta}>The last refund didn’t go through, and her subscription goes on. Look at the payment in Stripe’s dashboard, then try again.</p>}
       {sub?.cancelPending && <p className={meta}>Her subscription is being cancelled now.</p>}
       {sub?.refundableUntil != null && sub.paidCents != null && (
         <div className="flex flex-col gap-2">

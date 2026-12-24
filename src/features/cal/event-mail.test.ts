@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb, type DB } from "@/server/db";
 import { runOutbox } from "@/server/outbox";
-import { addAdminRsvp, adminEvents, cancelAdminEvent, cancelPreview, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
+import { addAdminRsvp, adminEvent, adminEvents, cancelAdminEvent, cancelPreview, changePreview, clearCalCache, saveAdminEvent, type RawEvent } from "./cal.server";
 import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients } from "./event-mail.server";
 import { setOutsideRsvp, setPlace } from "./event-settings.server";
 import { formatRange } from "./time";
@@ -441,6 +441,31 @@ describe("cancelling an event", () => {
     expect(db.prepare("select count(*) n from event_waitlist where event_uid = 'e1'").get()).toEqual({ n: 0 });
   });
 
+  it("a cancel the site stopped in the middle of can be finished: everyone is told, once, and Cal isn't asked to cancel again", async () => {
+    invited();
+    current = stored({ status: "CANCELLED" });
+    expect(await adminEvent(ctx(), { uid: "e1" })).toMatchObject({ cancelUnfinished: true });
+    expect((await cancelPreview(ctx(), { uid: "e1" })).emailed).toBe(5);
+    expect((await cancelAdminEvent(ctx(), { uid: "e1" })).notified).toBe(5);
+    await settled();
+    expect(recipients()).toEqual(["ana@x.test", "bea@x.test", "dee@x.test", "fran@x.test", "mia@x.test"]);
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/cancel"))).toBe(false);
+    expect(await adminEvent(ctx(), { uid: "e1" })).not.toHaveProperty("cancelUnfinished");
+    expect((await cancelAdminEvent(ctx(), { uid: "e1" })).notified).toBe(0);
+  });
+
+  it("nobody is added to a cancelled event, though an answer can still be turned to Can't go", async () => {
+    current = stored({ status: "CANCELLED" });
+    await expect(addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Flo", email: "flo@x.test", status: "GOING" } })).rejects.toMatchObject({ status: 400, message: "This event has been cancelled, so nobody can be added to it." });
+    await addAdminRsvp(ctx(), { uid: "e1", rsvp: { name: "Ana", email: "ana@x.test", status: "NOT_GOING" } });
+  });
+
+  it("tells nobody of an invitation whose member is no longer in the club", async () => {
+    invited();
+    db.prepare("update profiles set status = 'declined' where full_name = 'Mia May'").run();
+    expect((await cancelAdminEvent(ctx(), { uid: "e1" })).notified).toBe(3);
+  });
+
   it("a failed send never undoes the cancel, and is kept to retry", async () => {
     send.mockResolvedValue({ sent: false, reason: "send-failed" });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -518,9 +543,12 @@ describe("a spot opening on a full event", () => {
     let release!: () => void;
     const slow = new Promise<void>((r) => { release = r; });
     const reads: string[] = [];
+    let asked = 0;
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
       const seen = current;
       if ((init?.method ?? "GET") !== "GET" || !new URL(String(input)).pathname.endsWith("/e1")) return fake(input, init);
+      // The first is the add's own look at whether the event is cancelled, before the seat is taken.
+      if ((asked += 1) === 1) return fake(input, init);
       reads.push(`read ${seen.spotsLeft}`);
       if (reads.length === 1) await slow;
       reads.push(`answer ${seen.spotsLeft}`);

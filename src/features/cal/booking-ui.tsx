@@ -407,7 +407,9 @@ const STATUS_KIND = { accepted: "accepted", pending: "pending", cancelled: "canc
 export function ManageBooking({ booking, business, moved, onChanged }: { booking: PublicBooking; business?: string; moved?: boolean; onChanged: () => void }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [panel, setPanel] = React.useState<"none" | "reschedule" | "guests">("none");
+  const [panel, setPanelNow] = React.useState<"none" | "reschedule" | "guests">("none");
+  // A time picked in a panel since closed isn't shown when it opens again, so it isn't kept either.
+  const setPanel = (next: typeof panel) => { setPanelNow(next); setSlot(null); };
   const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [reason, setReason] = React.useState("");
   const [timeZone, setTimeZone] = React.useState(booking.timeZone);
@@ -429,6 +431,10 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
       after(result);
     } catch (error) {
       setProblem(messageOf(error));
+      if (error instanceof Refusal && error.code === "SLOT_TAKEN") {
+        setSlot(null);
+        void queryClient.invalidateQueries({ queryKey: ["cal", "slots"] });
+      }
     } finally {
       setBusy(false);
     }

@@ -45,6 +45,8 @@ export type SubscriptionView = {
   paidAt: number | null; paidCents: number | null; refundableUntil: number | null; refundPending: boolean; cancelPending: boolean;
   /** She moved to Business after that payment: the difference she paid then isn't in `paidCents`, nor in its refund. */
   upgradedSince?: true;
+  /** The last refund asked for of that payment gave up: nothing says so to the admin who pressed it but this. */
+  refundFailed?: true;
 };
 /** One row of the registered-by-2026 list: an approved member who registered before the cutoff. */
 export type Registered2026 = { id: string; name: string; email: string | null; business: string; cohort: Cohort | null } & BillingStanding["registeredBy2026"];
@@ -56,7 +58,7 @@ type Row = {
   account_at: string | null; applied_at: string | null; verified: number | null; sync_pending: number;
   business_trial_until: string | null; business_trial_return: string | null;
   sub_plan: string | null; sub_status: string | null; sub_period_end: number | null; sub_cancel_at: number | null;
-  sub_paid_at: number | null; sub_paid_cents: number | null; sub_invoice: string | null; refund_pending: number; cancel_pending: number; upgraded: number;
+  sub_paid_at: number | null; sub_paid_cents: number | null; sub_invoice: string | null; refund_pending: number; cancel_pending: number; upgraded: number; refund_failed: number;
 };
 const JOB_FOR_SUB = (kind: string) => `exists (select 1 from billing_jobs j where j.kind = '${kind}' and j.status in ('queued', 'running')
       and json_extract(j.payload, '$.subscription') = s.stripe_subscription_id)`;
@@ -70,6 +72,7 @@ const ROWS = `select p.id, p.full_name, p.business, p.status, p.tier, p.tier_sou
     s.plan as sub_plan, s.status as sub_status, s.current_period_end as sub_period_end, s.cancel_at as sub_cancel_at,
     s.latest_paid_at as sub_paid_at, s.latest_paid_cents as sub_paid_cents, s.latest_invoice_id as sub_invoice,
     ${JOB_FOR_SUB("refund")} as refund_pending, ${JOB_FOR_SUB("cancel_now")} as cancel_pending,
+    coalesce((select j.status = 'failed' from billing_jobs j where j.kind = 'refund' and json_extract(j.payload, '$.invoice') = s.latest_invoice_id order by j.id desc limit 1), 0) as refund_failed,
     exists (select 1 from audit_log l where l.kind = 'billing.upgraded' and json_extract(l.detail, '$.subscription') = s.id
       and l.at > strftime('%Y-%m-%dT%H:%M:%fZ', s.latest_paid_at / 1000.0, 'unixepoch')) as upgraded,
     exists (select 1 from billing_jobs j where j.kind = 'sync_subscription' and j.status in ('queued', 'running') and (j.user_id = p.id
@@ -99,7 +102,7 @@ export const standing = (db: Ctx["db"], r: Row, now = Date.now()): BillingStandi
   subscription: isPlanKey(r.sub_plan) && r.sub_status ? {
     plan: r.sub_plan, status: r.sub_status, periodEnd: r.sub_period_end, cancelAt: r.sub_cancel_at,
     paidAt: r.sub_paid_at, paidCents: r.sub_paid_cents, refundableUntil: refundableUntil(r, now),
-    refundPending: r.refund_pending === 1, cancelPending: r.cancel_pending === 1, ...(r.upgraded ? { upgradedSince: true as const } : {}),
+    refundPending: r.refund_pending === 1, cancelPending: r.cancel_pending === 1, ...(r.upgraded ? { upgradedSince: true as const } : {}), ...(r.refund_failed ? { refundFailed: true as const } : {}),
   } : null,
   price: subscriptionPrice(db, r.id),
   trial: r.business_trial_until && r.business_trial_return ? { until: r.business_trial_until, returnTo: r.business_trial_return } : null,

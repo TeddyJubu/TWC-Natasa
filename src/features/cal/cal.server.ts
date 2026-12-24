@@ -990,7 +990,7 @@ export async function adminEvent({ db, actor }: Ctx, input: unknown): Promise<Ad
   await landing.get(landingKey(acc, uid));
   const view = toAdminEvent(db, acc.name);
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-  return { ...view(event), waiting: waitingCount(db, uid) };
+  return { ...view(event), waiting: waitingCount(db, uid), ...(cancelUnfinished(db, event) ? { cancelUnfinished: true as const } : {}) };
 }
 
 type Stands = ReadonlyMap<string, "waiting" | "invited">;
@@ -1318,6 +1318,14 @@ async function created(db: DB, acc: Account, body: { title: string; startTime: s
   }
 }
 
+/**
+ * An event Cal has cancelled with no cancel of it in the log: the site stopped between Cal's yes and its own part, or it
+ * was cancelled in Cal itself. Cancelling it again does that part. A past one matters only for its paid tickets.
+ */
+const cancelUnfinished = (db: DB, event: RawEvent): boolean => event.status === "CANCELLED"
+  && !db.prepare("select 1 from audit_log where kind = 'event.cancelled' and subject_id = ?").get(event.uid)
+  && (!isPast(event) || ticketsToRefund(db, event.uid).tickets > 0);
+
 /** `refunds`: the tickets paid online that the cancel refunds. */
 export type CancelPreview = { event: AdminCalEvent; emailed: number; past: boolean; refunds: TicketRefunds };
 
@@ -1333,9 +1341,10 @@ export async function cancelAdminEvent({ db, actor }: Ctx, input: unknown, agree
   const acc = account(businessOf(input));
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
   // Who to tell is read first: a cancel that couldn't tell anyone is refused, never sent to nobody (audit A-06).
-  const people = toldOfIt(db, uid, (event.status === "SCHEDULED" && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody).people);
+  const finishing = cancelUnfinished(db, event);
+  const people = toldOfIt(db, uid, ((event.status === "SCHEDULED" || finishing) && !isPast(event) ? await peopleToTell(db, acc, uid) : nobody).people);
   agreed?.({ event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) });
-  await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} }).catch(async (error: unknown) => {
+  if (!finishing) await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/cancel`, method: "POST", body: {} }).catch(async (error: unknown) => {
     // An answer that never came may still be a cancel: Cal says which. A cancel that landed goes on, so its people are
     // told, its waitlist cleared and its tickets refunded; a second press would find it cancelled and tell nobody.
     const lost = toCalError(error).status >= 500 && event.status === "SCHEDULED";
@@ -1390,7 +1399,7 @@ export async function cancelPreview({ db, actor }: Ctx, input: unknown): Promise
   const uid = uidOf(isObject(input) ? input.uid : undefined);
   const acc = account(businessOf(input));
   const event = await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` });
-  const people = toldOfIt(db, uid, (event.status === "SCHEDULED" && !isPast(event) ? await peopleOn(db, acc, uid) : nobody).people);
+  const people = toldOfIt(db, uid, ((event.status === "SCHEDULED" || cancelUnfinished(db, event)) && !isPast(event) ? await peopleOn(db, acc, uid) : nobody).people);
   return { event: toAdminEvent(db, acc.name)(event), emailed: toldOfCancel(db, uid, people), past: isPast(event), refunds: ticketsToRefund(db, uid) };
 }
 
@@ -1408,6 +1417,9 @@ export async function addAdminRsvp({ db, actor }: Ctx, input: unknown): Promise<
   const { rsvpUid: _ignored, ...body } = checked(checkRsvp(input.rsvp));
   takenHere(db, uid);
   const acc = account(businessOf(input));
+  if (body.status !== "NOT_GOING" && (await call<RawEvent>(acc, "community-events", { path: `/${encodeURIComponent(uid)}` })).status === "CANCELLED") {
+    throw new CalError("This event has been cancelled, so nobody can be added to it.", 400, "BAD_REQUEST");
+  }
   await call(acc, "community-events", { path: `/${encodeURIComponent(uid)}/rsvps`, body });
   invalidate(acc);
   // No local write says what Cal now holds, so the log row follows Cal's answer: the answer given, never who.

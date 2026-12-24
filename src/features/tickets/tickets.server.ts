@@ -334,7 +334,7 @@ export function runTicketWork(db: DB, { seat: seatFn, release: releaseFn, ...dep
 
 // ---- The admin's view and Refund ticket (slice T3) ----
 
-export type AdminTicket = { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; status: TicketStatus; refundReason: string | null; paidAt: number | null };
+export type AdminTicket = { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; /** Already given back, in Stripe's dashboard. */ refundedCents: number; status: TicketStatus; refundReason: string | null; paidAt: number | null };
 /** Why an admin refunds a ticket: a short code for the log, never her words. */
 export const ADMIN_REFUND_WHY = ["cant_come", "host", "error", "other"] as const;
 export type AdminRefundWhy = (typeof ADMIN_REFUND_WHY)[number];
@@ -344,9 +344,9 @@ export function adminTickets({ db, actor }: Ctx, input: unknown): AdminTicket[] 
   requireAdmin(db, actor);
   const uid = typeof (input as { uid?: unknown } | null)?.uid === "string" ? (input as { uid: string }).uid : "";
   if (!uid) throw refused("Which event?", 400, "BAD_REQUEST");
-  return (db.prepare("select id, name, email, kind, cents, status, refund_reason, paid_at from event_tickets where event_uid = ? and paid_at is not null order by paid_at desc").all(uid) as
-    { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; status: TicketStatus; refund_reason: string | null; paid_at: number | null }[])
-    .map((r) => ({ id: r.id, name: r.name, email: r.email, kind: r.kind, cents: r.cents, status: r.status, refundReason: r.refund_reason, paidAt: r.paid_at }));
+  return (db.prepare("select id, name, email, kind, cents, refunded_cents, status, refund_reason, paid_at from event_tickets where event_uid = ? and paid_at is not null order by paid_at desc").all(uid) as
+    { id: string; name: string | null; email: string | null; kind: TicketKind; cents: number; refunded_cents: number; status: TicketStatus; refund_reason: string | null; paid_at: number | null }[])
+    .map((r) => ({ id: r.id, name: r.name, email: r.email, kind: r.kind, cents: r.cents, refundedCents: r.refunded_cents, status: r.status, refundReason: r.refund_reason, paidAt: r.paid_at }));
 }
 
 export type FoundTicket = AdminTicket & { eventUid: string; eventTitle: string | null; eventStart: string | null };

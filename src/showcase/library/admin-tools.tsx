@@ -10,9 +10,9 @@ import { Seeded, type Seed } from "@/showcase/Seeded";
 import { Stage, type Entry } from "@/showcase/library-kit";
 
 const tickets: AdminTicket[] = [
-  { id: "t1", name: "Rosa Lind", email: "rosa@example.com", kind: "member", cents: 2500, status: "paid", refundReason: null, paidAt: Date.parse("2026-12-01T15:00:00Z") },
-  { id: "t2", name: "Theo Brandt", email: "theo@example.com", kind: "guest", cents: 4000, status: "refunding", refundReason: "cant_come", paidAt: Date.parse("2026-12-02T15:00:00Z") },
-  { id: "t3", name: null, email: "guest@example.com", kind: "guest", cents: 4000, status: "refunded", refundReason: "host", paidAt: Date.parse("2026-11-28T15:00:00Z") },
+  { id: "t1", name: "Rosa Lind", email: "rosa@example.com", kind: "member", cents: 2500, refundedCents: 0, status: "paid", refundReason: null, paidAt: Date.parse("2026-12-01T15:00:00Z") },
+  { id: "t2", name: "Theo Brandt", email: "theo@example.com", kind: "guest", cents: 4000, refundedCents: 0, status: "refunding", refundReason: "cant_come", paidAt: Date.parse("2026-12-02T15:00:00Z") },
+  { id: "t3", name: null, email: "guest@example.com", kind: "guest", cents: 4000, refundedCents: 0, status: "refunded", refundReason: "host", paidAt: Date.parse("2026-11-28T15:00:00Z") },
 ];
 const seeds: Seed[] = [...adminSeeds, [["cal", "admin", "tickets", "u-salon"], tickets]];
 

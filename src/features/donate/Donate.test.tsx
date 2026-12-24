@@ -173,7 +173,18 @@ describe("back from Stripe", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("still thanks her when the page changes to the member frame, which draws the section again", () => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, "", "/membership#donate-thanks");
+    renderWithQueries(<Donate who={member} userId={ME} />, open()).unmount();
+    renderWithQueries(<Donate who={member} userId={ME} />, open());
+    expect(screen.getByRole("status").textContent).toContain("Thank you for supporting");
+    window.history.replaceState(null, "", "/");
+  });
+
   it("says nothing of thanks otherwise", () => {
+    const later = Date.now() + 60_000;
+    vi.spyOn(Date, "now").mockReturnValue(later);
     renderWithQueries(<Donate who={member} userId={ME} />, open());
     expect(screen.queryByRole("status")).toBeNull();
   });

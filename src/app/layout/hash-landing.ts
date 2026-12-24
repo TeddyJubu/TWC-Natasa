@@ -17,9 +17,13 @@ function openedAgain() {
  * the page is still growing the section is brought back, until she scrolls, taps or types herself. Only as she arrives:
  * a reload, Back or Forward returns to where she had scrolled, which the browser restores.
  */
+let byHistory = false;
+/** Whether the last move was Back or Forward, for a page that lands on its own cards (/account): her place is the browser's to restore. */
+export const cameBack = () => byHistory;
+
 export function useHashLanding(pathname: string, history: Pick<RouterHistory, "subscribe">) {
   const returning = React.useRef<boolean | null>(null);
-  React.useEffect(() => history.subscribe(({ action }) => { returning.current = action.type !== "PUSH" && action.type !== "REPLACE"; }), [history]);
+  React.useEffect(() => history.subscribe(({ action }) => { byHistory = returning.current = action.type !== "PUSH" && action.type !== "REPLACE"; }), [history]);
   React.useEffect(() => {
     returning.current ??= openedAgain();
     if (returning.current) return;

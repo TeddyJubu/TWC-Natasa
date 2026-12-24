@@ -557,6 +557,21 @@ describe("the portal and Business", () => {
     expect(tier().tier).toBe("business");
   });
 
+  it("a move to Business paid later on Stripe's page is logged once, from its event", async () => {
+    vi.setSystemTime(PAID_FROM + 5 * 86_400_000);
+    await member("year");
+    // Stripe changed the plan after the invoice was paid there: nothing on the site was pressed.
+    const business = [...fake.objects.values()].find((o) => o.object === "price" && o.lookup_key === "business_yearly")!;
+    (sub().items as { data: { price: unknown }[] }).data[0]!.price = business;
+    const event = (id: string) => fake.events.push({ id, type: "customer.subscription.updated", created: Math.floor(Date.now() / 1000), data: { object: structuredClone(sub()) } } as never);
+    event("evt_later_1");
+    await settle();
+    event("evt_later_2");
+    await settle();
+    expect(tier().tier).toBe("business");
+    expect(one("select count(*) as n from audit_log where kind = 'billing.upgraded'")).toEqual({ n: 1 });
+  });
+
   it("leaves her on Member when Stripe can't collect the upgrade", async () => {
     vi.setSystemTime(PAID_FROM + 86_400_000);
     await member("year");

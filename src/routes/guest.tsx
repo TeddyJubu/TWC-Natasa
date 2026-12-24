@@ -6,7 +6,8 @@ import { errorMessage } from "@/features/account/helpers";
 import { EventDateTime, EventLocation } from "@/features/cal/events-ui";
 import { INVALID_INVITE } from "@/features/guest-invites/guest-invites";
 import { guestInviteQuery, useAcceptGuestInvite } from "@/features/guest-invites/queries";
-import { Button, Checkbox, FormAlert, Loading } from "@/ui";
+import { Button, Checkbox, FormAlert, LoadError, Loading } from "@/ui";
+import { canRetry } from "@/app/refusal";
 
 // A guest's invitation (task SYE-70), from the email a member's Bring a guest sent, its token in the fragment so it
 // reaches no log. It shows who invited her to what, and the guest waiver; accepting it (an unticked box first) records
@@ -60,7 +61,7 @@ function Invitation({ token }: { token: string }) {
   const going = React.useRef<HTMLHeadingElement>(null);
   React.useEffect(() => { if (accept.isSuccess) going.current?.focus(); }, [accept.isSuccess]);
   if (invite.isPending) return <><Title /><Loading>Opening your invitation…</Loading></>;
-  if (invite.isError && !view) return <><Title /><FormAlert>{errorMessage(invite.error)}</FormAlert></>;
+  if (invite.isError && !view) return <><Title />{canRetry(invite.error) ? <LoadError message={errorMessage(invite.error)} onRetry={() => invite.refetch()} /> : <FormAlert>{errorMessage(invite.error)}</FormAlert>}</>;
   if (accept.isSuccess) {
     return (
       <div role="status" className="flex flex-col gap-3">

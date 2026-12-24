@@ -785,6 +785,13 @@ describe("tickets sold here (SYE-79)", () => {
     expect(screen.getByRole("button", { name: "Get tickets" })).toBeTruthy();
   });
 
+  it("shows her ticket, and its way back, once online sales are switched off", async () => {
+    const soon = { ...event, access: { kind: "ticketed" as const, memberPrice: "$30", guestPrice: null } };
+    renderWithQueries(<RsvpPanel event={soon} member signedIn />, [holding({ status: "NOT_GOING", ticket: true })]);
+    fireEvent.click(screen.getByRole("button", { name: "I can go after all" }));
+    await waitFor(() => expect(fake.calls).toContainEqual(["setRsvpFn", { eventId: "evt1", status: "GOING" }]));
+  });
+
   it("a member who was going before the tickets keeps her answer and its way out, and is sold nothing on top", async () => {
     renderWithQueries(<RsvpPanel event={onSale} member signedIn />, [holding({ status: "GOING" })]);
     expect(screen.getByText("You’re going. See you there!", { selector: "p.font-display" })).toBeTruthy();

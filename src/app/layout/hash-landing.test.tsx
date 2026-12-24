@@ -2,7 +2,7 @@
 // A page opened at a section keeps to it while the page grows, until she moves herself (the real scroll: e2e/browser-pass.spec.ts).
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, renderHook } from "@testing-library/react";
-import { useHashLanding } from "./hash-landing";
+import { cameBack, useHashLanding } from "./hash-landing";
 
 let grow: () => void = () => {};
 let moved: (type: string) => void = () => {};
@@ -38,9 +38,11 @@ it("leaves a reload, Back and Forward where she had scrolled, and lands again on
   const { rerender } = renderHook(({ path }) => useHashLanding(path, history), { initialProps: { path: "/" } });
   expect(watching).not.toHaveBeenCalled();
   moved("BACK");
+  expect(cameBack()).toBe(true);
   rerender({ path: "/partnerships" });
   expect(watching).not.toHaveBeenCalled();
   moved("PUSH");
+  expect(cameBack()).toBe(false);
   rerender({ path: "/about" });
   expect(watching).toHaveBeenLastCalledWith(true);
   entries.mockRestore();

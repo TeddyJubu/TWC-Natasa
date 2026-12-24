@@ -393,6 +393,8 @@ function EarlierAnswer({ event, children }: { event: CalEvent; children?: React.
     onSuccess: () => land(() => box.current),
     onSettled: () => invalidateCal(queryClient),
   });
+  // A ticket she paid for stays hers when online sales are switched off.
+  if (!children && mine.data?.ticket) return <MemberTicket event={event} />;
   const status = mine.data?.status;
   const coming = status === "GOING" || status === "MAYBE";
   return (

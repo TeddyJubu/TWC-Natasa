@@ -99,6 +99,11 @@ export function applySubscription(db: DB, sub: StripeSubscription, at = Date.now
   });
 }
 
+const tierOf = (plan: string) => (isPlanKey(plan) ? PLANS[plan].tier : null);
+/** Whether this subscription's move to Business is in the log: it is written once. */
+export const upgradeLogged = (db: DB, subscription: number): boolean =>
+  !!db.prepare("select 1 from audit_log where kind = 'billing.upgraded' and json_extract(detail, '$.subscription') = ?").get(subscription);
+
 /** The `sync_subscription` job: retrieve the subscription as it is now, then apply it. */
 export async function syncSubscription(db: DB, job: Job): Promise<JobResult> {
   const id = job.payload.subscription;
@@ -107,6 +112,15 @@ export async function syncSubscription(db: DB, job: Job): Promise<JobResult> {
   if (!read.ok) return { done: false, code: read.code, retry: retryable(read.code) };
   const invoices = await listPaidInvoices(id);
   if (!invoices.ok) return { done: false, code: invoices.code, retry: retryable(invoices.code) };
-  applySubscription(db, read.data, Date.now(), invoices.data.data);
+  tx(db, () => {
+    const stored = () => db.prepare("select id, user_id, plan from subscriptions where stripe_subscription_id = ?").get(id) as Pick<Row, "id" | "user_id" | "plan"> | undefined;
+    const before = stored();
+    applySubscription(db, read.data, Date.now(), invoices.data.data);
+    const now = stored();
+    // A move to Business paid later, on Stripe's page: no press of hers is left to record it.
+    if (before?.user_id && now && tierOf(before.plan) === "member" && tierOf(now.plan) === "business" && !upgradeLogged(db, now.id)) {
+      logAudit(db, { actor: null, kind: "billing.upgraded", subject: { type: "member", id: before.user_id }, detail: { subscription: now.id, from: before.plan, to: now.plan } });
+    }
+  });
   return { done: true };
 }

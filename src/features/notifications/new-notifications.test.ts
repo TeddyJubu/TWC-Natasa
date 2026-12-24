@@ -358,6 +358,9 @@ describe("reminders and Monday's look back", () => {
     expect(digest(CY)).toEqual([{ kind: "community.new_event", mode: "weekly", grp: "community" }]);
     expect(digest(id("f1")).map((d) => d.kind)).toEqual(["community.new_event"]);
     expect(await announceWeek(db, MONDAY_9, "2026-12-07")).toBe(0);
+    // Gone before the summary is sent: it no longer names her.
+    erasePerson(db, { userId: id("f1"), email: `${id("f1")}@x.test` });
+    expect(digest(ANA).map((d) => d.kind)).toEqual(["community.new_event"]);
   });
 
   it("never names new members to the guest tier, which can't read the directory; their events still reach her", async () => {
