@@ -48,7 +48,7 @@ export async function fakeFns(importOriginal: () => Promise<unknown>) {
  * `vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi)`: records [path, body], or
  * [path, body, headers] when a call adds headers, in the same queue.
  */
-export const fakeApi = {
+export const fakeApi: { postApi: (path: string, body: unknown, headers?: Record<string, string>) => Promise<unknown>; postOnce: (path: string, body: unknown) => Promise<unknown>; newAttempt: () => string } = {
   postApi: async (path: string, body: unknown, headers?: Record<string, string>) => {
     fake.calls.push(headers ? [path, body, headers] : [path, body]);
     const next = fake.results.shift();
@@ -57,4 +57,7 @@ export const fakeApi = {
     if (result instanceof Error) throw result;
     return result ?? undefined;
   },
+  /** Recorded as `postApi`; its Idempotency-Key is src/app/api.test.ts's. */
+  postOnce: (path: string, body: unknown) => fakeApi.postApi(path, body),
+  newAttempt: () => "0".repeat(32),
 };

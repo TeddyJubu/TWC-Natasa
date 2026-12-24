@@ -1,4 +1,4 @@
-import { Refusal } from "@/app/refusal";
+import { Refusal, canRetry } from "@/app/refusal";
 import { codeFor } from "@/server/errors";
 
 /** What a post that never got an answer (offline, the connection dropped) says, as the `NETWORK` refusal. */
@@ -33,4 +33,25 @@ export async function postApi<T>(path: string, body: FormData | object, headers?
     );
   }
   return data as T;
+}
+
+/** A send's own mark, random and known to her page alone: 32 hex digits. */
+export const newAttempt = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+
+/** The marks of posts that never got their answer, by path: the next try is the same send. */
+const unanswered = new Map<string, string>();
+
+/**
+ * `postApi` for a form that must not be stored twice: when no answer came (or the server failed), the first try may have
+ * landed, so the next one carries the same Idempotency-Key and the server gives the first one's answer (replays.ts).
+ */
+export async function postOnce<T>(path: string, body: object): Promise<T> {
+  const key = unanswered.get(path) ?? newAttempt();
+  unanswered.delete(path);
+  try {
+    return await postApi<T>(path, body, { "Idempotency-Key": key });
+  } catch (error) {
+    if (canRetry(error)) unanswered.set(path, key);
+    throw error;
+  }
 }

@@ -26,7 +26,9 @@ function BookingPage() {
   const { uid } = Route.useParams();
   const { seat, confirmed, moved, business } = Route.useSearch();
   const query = useQuery(calBookingQuery(uid, seat, business));
-  const missing = query.isError && /wasn.t found/i.test(query.error.message);
+  // A seat she gave up in a group session is gone from Cal at once: the page keeps saying it was cancelled.
+  const cancelled = query.data?.status === "cancelled";
+  const missing = !cancelled && query.isError && /wasn.t found/i.test(query.error.message);
   return (
     <AppPage>
       <AppNav />
@@ -43,7 +45,7 @@ function BookingPage() {
               <p>We couldn’t find this booking. The link may be incomplete, or the booking may have been moved or cancelled.</p>
               <ButtonLink variant="outline" size="caps" to="/book">Book a time</ButtonLink>
             </div>
-          ) : query.isError ? <ErrorBanner message="We couldn’t load your booking right now." onRetry={() => query.refetch()} />
+          ) : query.isError && !cancelled ? <ErrorBanner message="We couldn’t load your booking right now." onRetry={() => query.refetch()} />
             : !query.data ? <Loading>Loading your booking…</Loading>
             : (
               <>

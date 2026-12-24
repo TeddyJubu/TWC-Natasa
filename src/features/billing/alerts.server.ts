@@ -70,16 +70,27 @@ export function disputeAlert(db: DB, dispute: StripeObject): boolean {
   return true;
 }
 
-/** A refund Stripe had called done failed afterwards, on a payment with no one-off row: the money is back in the balance. */
+/**
+ * A refund failed at Stripe: one it had called done, on a payment with no one-off row, or a part refunded in its
+ * dashboard on a one-off payment here. The money is back in the balance. A membership refund still on its way when it
+ * failed ended nothing, so the mail says her membership goes on.
+ */
 export function refundFailedAlert(db: DB, refund: StripeObject): boolean {
   const id = idOf(refund.id);
-  if (!id || (refund.metadata as Record<string, unknown> | null | undefined)?.twc !== CLUB_METADATA.twc) return false;
+  const intent = idOf(refund.payment_intent);
+  const row = !!intent && !!db.prepare("select 1 from event_tickets where payment_intent_id = ?").get(intent);
+  if (!id || (!row && (refund.metadata as Record<string, unknown> | null | undefined)?.twc !== CLUB_METADATA.twc)) return false;
+  const waiting = !!db.prepare("select 1 from billing_jobs where kind = 'refund' and status in ('queued', 'running') and json_extract(payload, '$.refund') = ?").get(id);
+  const what = `${money(refund).replace("payment", "refund")}${paidFor(db, intent)}`;
   logAudit(db, { actor: null, kind: "billing.refund_failed_later", subject: { type: "stripe_refund", id }, detail: { cents: centsOf(refund.amount) } });
   notifyAdmins(db, {
     kind: "admin.money",
     subject: "A refund didn't go through after all",
-    text: [
-      `${money(refund).replace("payment", "refund")} that Stripe had reported done has failed (a closed card, say), so the money is back in the club's balance.`,
+    text: waiting ? [
+      `${what} that Stripe was still sending has failed (a closed card, say), so the money is back in the club's balance.`,
+      `Her membership wasn't ended: it goes on, and renews, as before. Find the refund in Stripe's dashboard (it is ${id}) and refund her there, or cancel her membership too if you pay her another way.`,
+    ].join("\n") : [
+      `${what} ${row ? "made in Stripe's dashboard" : "that Stripe had reported done"} has failed (a closed card, say), so the money is back in the club's balance.`,
       `Find it in Stripe's dashboard (the refund is ${id}) and pay her another way, or refund again once her card is updated.`,
     ].join("\n"),
   });

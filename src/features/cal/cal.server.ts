@@ -13,6 +13,7 @@ import { TICKET_STANDS, expireTicketCheckouts, refundEventTickets, ticketsToRefu
 import { paymentsEnabled } from "@/server/stripe.server";
 import { extendGuestInvitations, extendGuestLinks, guestLink, invitedGuests, inviters, mintGuestLink, releaseGuestLink, useGuestLink } from "./guest-links.server";
 import { getRequestHeaders } from "@tanstack/react-start/server";
+import { replays } from "@/server/replays";
 import { checkSize, clientIp, HttpError, rateLimit, refusal } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { cancelledMail, changedFacts, changedMail, cleanNote, rsvpMail, uniqueRecipients, type EventFacts, type Recipient } from "./event-mail.server";
@@ -48,7 +49,7 @@ const MAX_PAGES = 10;
 
 /** A refusal the visitor can act on; `code` drives the RSVP form's states. */
 export class CalError extends HttpError {
-  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN" | "EVENT_CHANGED" | "RSVP_TAKEN";
+  readonly code: RsvpCode | "FORBIDDEN" | "SLOT_TAKEN" | "ALREADY_BOOKED" | "EVENT_CHANGED" | "RSVP_TAKEN";
   constructor(message: string, status: number, code: CalError["code"]) {
     super(message, status);
     this.code = code;
@@ -269,19 +270,7 @@ function oneAtATime<T>(key: string, run: () => Promise<T>): Promise<T> {
  * because the answer was lost on its way back gets that answer, never a second booking or "That time was just taken".
  * The mark is random and known to her page alone, so an email and a time open nothing. In memory: a restart forgets them.
  */
-const attempts = new Map<string, Promise<{ uid: string; seatUid: string | null }>>();
-const MAX_ATTEMPTS = 1000;
-function once(attempt: unknown, asked: (string | number)[], run: () => Promise<{ uid: string; seatUid: string | null }>) {
-  if (typeof attempt !== "string" || !/^[0-9a-f]{32}$/.test(attempt)) return run();
-  const key = JSON.stringify([attempt, ...asked]);
-  const made = attempts.get(key);
-  if (made) return made;
-  const now = run();
-  attempts.set(key, now);
-  if (attempts.size > MAX_ATTEMPTS) attempts.delete(attempts.keys().next().value!);
-  now.catch(() => attempts.delete(key)); // refused: the next press asks Cal afresh
-  return now;
-}
+const once = replays<Promise<{ uid: string; seatUid: string | null }>>();
 /** One guest however Cal reads her address: case and a +tag in the local part don't make a second guest. */
 const guestKey = (email: string) => email.trim().toLowerCase().replace(/\+[^@]*@/, "@");
 /**
@@ -1050,7 +1039,7 @@ const toldOfChange = (db: DB, people: Recipient[]) => people.filter((p) => decid
  */
 function toldOfCancel(db: DB, uid: string, people: Recipient[]): number {
   const paid = new Set((db.prepare(`select distinct lower(trim(email)) as email from event_tickets
-    where event_uid = ? and status in ('paid', 'seated') and email is not null and cents > refunded_cents`).all(uid) as { email: string }[]).map((t) => t.email));
+    where event_uid = ? and ${TICKET_STANDS} and email is not null and cents > refunded_cents`).all(uid) as { email: string }[]).map((t) => t.email));
   const on = new Set(people.map((p) => p.email.trim().toLowerCase()));
   return people.filter((p) => paid.has(p.email.trim().toLowerCase()) || decide(db, { kind: "event.cancelled", to: p.email }).send).length
     + [...paid].filter((e) => !on.has(e)).length;
@@ -1990,7 +1979,7 @@ export function guestRsvpRequest(request: Request, db: DB): Promise<Response> {
     if (outsideRsvps(db).has(uid)) throw new CalError("RSVPs for this event are taken elsewhere now.", 409, "RSVP_ELSEWHERE");
     // Ticketed since she answered: the seat she has (or her paid ticket's) stays hers, but no link takes a new free one.
     const hers = mine?.status === "GOING"
-      || !!db.prepare("select 1 from event_tickets where event_uid = ? and email = ? and status in ('paid', 'seated')").get(uid, link.email);
+      || !!db.prepare(`select 1 from event_tickets where event_uid = ? and email = ? and ${TICKET_STANDS}`).get(uid, link.email);
     if (status !== "NOT_GOING" && !(status === "GOING" && hers)) notTicketed(db, uid);
     const plusOnes = status === "GOING" ? mine?.plusOnes ?? 0 : 0;
     const seats = (mine?.status === "GOING" ? 1 + (mine.plusOnes ?? 0) : 0);
@@ -2079,7 +2068,7 @@ export async function createBooking(input: unknown, business?: string): Promise<
   }
   const allNotes = [notes, ...numbers].filter(Boolean).join("\n");
   const useGuests = guests.length > 0 && toPublicEventType(type).guestsAllowed;
-  return once(isObject(input) ? input.attempt : undefined, [acc.name ?? "", eventTypeId, start, email], async () => {
+  return once(isObject(input) ? input.attempt : undefined, [acc.name ?? "", eventTypeId, start, email], [name, timeZone, allNotes, guests, answers], async () => {
     const booking = await slotTaken(acc, call<RawBooking>(acc, "bookings", {
       body: {
         eventTypeId, start, attendee: { name, email, timeZone },
@@ -2089,6 +2078,10 @@ export async function createBooking(input: unknown, business?: string): Promise<
     }));
     invalidate(acc, true);
     return { uid: booking.uid, seatUid: booking.seatUid ?? null };
+  }, async (first) => {
+    // The same time and address with other details: the booking stands as first sent, and she is told so, not shown it as if they were in it.
+    await first;
+    throw new CalError("You’re booked for this time already: your first try went through, without what you’ve changed since. Your confirmation email has a link to the booking.", 409, "ALREADY_BOOKED");
   });
 }
 
@@ -2108,7 +2101,7 @@ export async function manageBooking(uid: string, input: unknown, business?: stri
   // Before her booking is read: a move already made has closed the one she holds the link to.
   if (input.action === "reschedule" && input.attempt !== undefined) {
     const { attempt, ...rest } = input;
-    return once(attempt, [acc.name ?? "", uid, seat ?? "", String(input.start)], () => manageBooking(uid, rest, business));
+    return once(attempt, [acc.name ?? "", uid, seat ?? "", String(input.start)], null, () => manageBooking(uid, rest, business));
   }
   const { booking, seatUid } = await ownBooking(acc, uid, seat);
   const path = `/${encodeURIComponent(booking.uid)}`;

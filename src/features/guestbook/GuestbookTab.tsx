@@ -26,7 +26,7 @@ export function GuestbookTab({ slug, name }: { slug: string; /** Her first name,
   const mine = React.useRef<HTMLDivElement>(null);
   // A deleted note takes its button with it: focus goes to the Guestbook's heading.
   const heading = React.useRef<HTMLHeadingElement>(null);
-  const landed = { onSuccess: () => land(() => heading.current) };
+  const landed = { onSettled: () => land(() => heading.current) };
   const view = state.data;
   const length = [...body].length;
 

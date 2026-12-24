@@ -119,6 +119,12 @@ describe("TicketsCard refund flow", () => {
     expect(button.disabled).toBe(false);
   });
 
+  it("offers a refund where one made in Stripe's dashboard failed, and none where ours did", () => {
+    renderCard([ticket("t5", "Eve Sample", "refund_failed", { refundReason: "dashboard" }), ticket("t6", "Fay Sample", "refund_failed", { refundReason: "admin" })]);
+    expect(within(row("Eve Sample")).getByRole("button", { name: /^Refund ticket/ })).toBeTruthy();
+    expect(within(row("Fay Sample")).queryByRole("button")).toBeNull();
+  });
+
   it("promises no RSVP change or email for a ticket whose account is gone", async () => {
     ask.confirm.mockReturnValueOnce(false);
     renderCard([{ ...list[0]!, name: null, email: null }]);

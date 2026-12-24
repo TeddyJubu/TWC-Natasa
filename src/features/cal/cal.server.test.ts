@@ -1008,6 +1008,9 @@ describe("a guest's own link to her RSVP (audit A-34, task E-15b; owner's answer
     expect((await manage({ token: next, status: "NOT_GOING" })).status).toBe(200);
     owner = [{ email: "vi@x.test", name: "Vi", status: "NOT_GOING", plusOnes: 0, note: null }];
     expect(await manage({ token: tokenIn(mails().at(-1)!.body), status: "GOING" })).toMatchObject({ status: 409, body: { code: "TICKETS_SOON" } });
+    // A ticket whose refund in Stripe's dashboard failed is still paid for: her seat can be taken back up.
+    db.prepare("insert into event_tickets (id, purpose, subject, event_uid, email, name, kind, cents, status, refund_reason, created_at, expires_at) values ('ticket-of-vi-00001', 'ticket', 'call', 'call', 'vi@x.test', 'Vi', 'guest', 3000, 'refund_failed', 'dashboard', 1, 2)").run();
+    expect((await manage({ token: tokenIn(mails().at(-1)!.body), status: "GOING" })).status).toBe(200);
   });
 
   it("a member's event emails stop when she says she can't go through a guest's link, or an admin sets it", async () => {
@@ -1404,6 +1407,13 @@ describe("slots and booking", () => {
     for (const other of [{ attempt: "b".repeat(32) }, { email: "bea@x.test" }, { attempt: undefined }]) {
       await expect(createBooking({ ...sent, ...other })).rejects.toMatchObject({ code: "SLOT_TAKEN" });
     }
+  });
+  it("says a changed press came too late, never that its changes were booked", async () => {
+    answer = api;
+    const sent = { ...form, responses: { topic: "Hi" }, attempt: "8".repeat(32) };
+    await createBooking(sent);
+    await expect(createBooking({ ...sent, notes: "Wheelchair access please" })).rejects.toMatchObject({ status: 409, code: "ALREADY_BOOKED" });
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });
   it("asks Cal again for a press that was refused before", async () => {
     let taken = true;

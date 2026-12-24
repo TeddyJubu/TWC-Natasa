@@ -658,6 +658,19 @@ describe("/feed", () => {
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await opened().findByText("From last spring.")).toBeTruthy();
     });
+    it("says so when a post was removed while she wrote on it, and takes the focus", async () => {
+      renderWithQueries(<Page />, seed());
+      fireEvent.click(within(post(/Yuna Park/)).getByRole("button", { name: "Comment" }));
+      const box = await screen.findByLabelText("Reply to Yuna Park");
+      fireEvent.change(box, { target: { value: "Count me in" } });
+      const button = screen.getByRole("button", { name: "Send reply" });
+      button.focus();
+      fake.results = [new Refusal("That post has been removed.", 404, "NOT_FOUND"), { ...page, posts: [POSTS[1]] }];
+      fireEvent.click(button);
+      const alert = (await screen.findByText("That post has been removed, so your comment wasn’t sent.")).closest<HTMLElement>("[role=alert]")!;
+      await waitFor(() => expect(screen.queryByRole("article", { name: /Yuna Park/ })).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(alert));
+    });
     it("stays in the list while it can't be read on its own", async () => {
       fake.results = [new Error("down"), new Error("down")];
       at("p1");

@@ -1,11 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { postApi, UNREACHABLE } from "./api";
+import { postApi, postOnce, UNREACHABLE } from "./api";
 import { Refusal } from "./refusal";
 
 const fetchMock = vi.fn();
 afterEach(() => {
   vi.unstubAllGlobals();
   fetchMock.mockReset();
+});
+
+describe("postOnce", () => {
+  it("sends the same key again after no answer or a server's failure, and a new one after any other answer", async () => {
+    vi.stubGlobal("fetch", fetchMock);
+    const done = () => new Response(null, { status: 204 });
+    fetchMock.mockRejectedValueOnce(new TypeError("offline")).mockResolvedValueOnce(new Response("", { status: 502 })).mockResolvedValueOnce(done())
+      .mockResolvedValueOnce(Response.json({ error: "No." }, { status: 400 })).mockResolvedValueOnce(done());
+    for (let i = 0; i < 5; i++) await postOnce("/api/contact", { a: 1 }).catch(() => undefined);
+    const keys = fetchMock.mock.calls.map((c) => (c[1] as { headers: Record<string, string> }).headers["Idempotency-Key"]);
+    expect(keys[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(keys.slice(1, 3)).toEqual([keys[0], keys[0]]);
+    expect(new Set(keys).size).toBe(3);
+  });
 });
 
 describe("postApi", () => {

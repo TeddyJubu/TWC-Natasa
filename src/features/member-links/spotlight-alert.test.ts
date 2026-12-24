@@ -53,6 +53,25 @@ beforeEach(() => {
 });
 afterAll(() => vi.unstubAllEnvs());
 
+describe("answers sent again because the first answer was lost", () => {
+  const send = async (body: unknown) => {
+    const text = JSON.stringify(body);
+    const res = await spotlightRequest(as(null), new Request("https://new.example/api/spotlight", {
+      method: "POST", body: text, headers: { "content-type": "application/json", "content-length": String(text.length), "cf-connecting-ip": "203.0.113.99", "idempotency-key": "e".repeat(32) },
+    }));
+    return { status: res.status, body: res.status === 204 ? null : await res.json() as { error: string } };
+  };
+  it("are taken as sent, and changed ones are told apart from a used link", async () => {
+    const first = story(newToken());
+    expect(await send(first)).toMatchObject({ status: 204 });
+    expect(await send(first)).toMatchObject({ status: 204 });
+    expect(await send({ ...first, q_what_are_you_most_proud_of: "Eleven years." })).toMatchObject({ status: 409, body: { error: expect.stringMatching(/^We already have the answers you sent/) } });
+    expect(db.prepare("select count(*) as n from spotlight_answers").get()).toEqual({ n: 1 });
+    // Another link opened in the same tab is another person's send.
+    expect(await send(story(newToken()))).toMatchObject({ status: 204 });
+  });
+});
+
 describe("spotlight-received alert", () => {
   it("emails every admin once with who answered and where to read it — and none of the answers", async () => {
     expect((await post(story(newToken(), { q_community_never_do: "private notes" }))).status).toBe(204);

@@ -10,6 +10,7 @@ import { CONSTELLATIONS } from "@/features/directory/constellations";
 import { conOf } from "@/features/directory/people";
 import { toneFor } from "@/features/neighborhoods/tone";
 import { checkLogo } from "./format";
+import { shrinkLogo } from "./mutations";
 import { LogoNotSavedError, useCreateNeighborhood, useUpdateNeighborhood } from "./mutations";
 import { adminNeighborhoodsQuery, type AdminNeighborhood } from "./queries";
 import { MutationError } from "./kit";
@@ -17,19 +18,17 @@ import { errorMessage, meta, NO_CON, pad } from "./kit-shared";
 
 const hoodStyle = (color: string) => ({ "--hood": color }) as React.CSSProperties;
 
-/** A logo picker that checks type and size on pick, before anything is sent. */
+/** A logo picker that checks type and size on pick, before anything is sent: the size of what is sent, once made smaller. */
 function useLogoPick() {
   const [logo, setLogo] = React.useState<File>();
   const [error, setError] = React.useState<string | null>(null);
+  const last = React.useRef<File>(undefined);
   const onFiles = ([file]: File[]) => {
     if (!file) return;
+    last.current = file;
     setLogo(file);
-    try {
-      checkLogo(file);
-      setError(null);
-    } catch (err) {
-      setError(errorMessage(err));
-    }
+    setError(null);
+    void shrinkLogo(file).then((ready) => { if (ready) checkLogo(ready); }).catch((err: unknown) => { if (last.current === file) setError(errorMessage(err)); });
   };
   return { logo, error, onFiles, clearError: () => setError(null), reset: () => (setLogo(undefined), setError(null)) };
 }

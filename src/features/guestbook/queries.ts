@@ -34,7 +34,7 @@ export function useWriteGuestbookNote(slug: string) {
 
 export function useDeleteOwnGuestbookNote() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (id: number) => deleteOwnGuestbookNoteFn({ data: { id } }), onSuccess: () => stale(qc) });
+  return useMutation({ mutationFn: (id: number) => deleteOwnGuestbookNoteFn({ data: { id } }), onSettled: () => stale(qc) });
 }
 
 export function useDecideGuestbookNote(userId: string) {
@@ -55,8 +55,8 @@ export function useSetGuestbookVisibility(userId: string) {
   });
 }
 
-/** Admins: removes any note. */
+/** Admins: removes any note. Settled, not only done: a refused one may be gone already, and then it leaves the page. */
 export function useAdminRemoveGuestbookNote() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (id: number) => adminRemoveGuestbookNoteFn({ data: { id } }), onSuccess: () => stale(qc) });
+  return useMutation({ mutationFn: (id: number) => adminRemoveGuestbookNoteFn({ data: { id } }), onSettled: () => stale(qc) });
 }

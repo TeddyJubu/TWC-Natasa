@@ -176,6 +176,14 @@ describe("an invitation that can't be used any more", () => {
 });
 
 describe("the guest's link", () => {
+  it("answers Accept pressed again from the same page as the first press, and RSVPs her once", async () => {
+    await invite(MAYA);
+    const press = { token: tokenOf(mails()[0]!.body), waiver: WAIVER, attempt: "9".repeat(32) };
+    cal.rsvpInvitedGuest.mockClear();
+    expect(await acceptGuestInvite(as(null), press, "ip-21")).toEqual({ emailed: true });
+    expect(await acceptGuestInvite(as(null), press, "ip-21")).toEqual({ emailed: true });
+    expect(cal.rsvpInvitedGuest).toHaveBeenCalledTimes(1);
+  });
   it("opens the invitation and the waiver, and accepting stores when and the words, then RSVPs her", async () => {
     await invite(MAYA);
     const token = tokenOf(mails()[0]!.body);

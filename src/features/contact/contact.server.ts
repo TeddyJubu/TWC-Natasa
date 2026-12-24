@@ -7,6 +7,7 @@ import { tx, type DB } from "@/server/db";
 import { AccessError } from "@/server/guard";
 import { confirmFooter, confirmSubmitter, firstName, notifyAdmins, oneLine } from "@/server/notify";
 import { bad, isObject } from "@/server/validate";
+import { replays } from "@/server/replays";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { checkEventRequest, type EventRequest } from "./event-request";
 import { eventFacts } from "./inbox-kinds";
@@ -138,6 +139,9 @@ const limits: Record<InboxForm, ReturnType<typeof rateLimit>> = {
   event: rateLimit(5, 10 * 60 * 1000),
 };
 
+/** A message whose answer was lost, sent again, is one message. */
+const once = replays<void>();
+
 /** POST /api/contact, /api/partnerships or /api/event-requests (JSON, ≤ 16 KB): size and the per-IP limit are checked before the body is read. */
 export function inboxRequest(c: Ctx, request: Request, kind: InboxForm): Promise<Response> {
   return respond(async () => {
@@ -149,6 +153,6 @@ export function inboxRequest(c: Ctx, request: Request, kind: InboxForm): Promise
     } catch {
       throw bad("message");
     }
-    receiveMessage(c, kind, input);
+    once(request.headers.get("idempotency-key"), [kind], input, () => receiveMessage(c, kind, input));
   });
 }

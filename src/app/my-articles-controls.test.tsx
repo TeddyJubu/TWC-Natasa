@@ -155,8 +155,11 @@ describe("/my-articles controls", () => {
     await waitFor(() => expect(fake.calls).toHaveLength(1));
     const leave = blocker.opts!.shouldBlockFn({ current: { pathname: "/my-articles", search: { edit: "a1" } }, next: { pathname: "/feed", search: {} } });
     expect(confirmMock).not.toHaveBeenCalled();
+    // Saved, the editor closes at once: it is not there to say the words are saved when the guard looks.
+    navigate.mockImplementation(() => cleanup());
     done({ ...article(), title: "Changed title" });
     expect(await leave).toBe(false);
+    navigate.mockReset();
     expect(confirmMock).not.toHaveBeenCalled();
   });
 

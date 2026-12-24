@@ -5,6 +5,7 @@ import type { Ctx } from "@/server/context.server";
 import { tx, type DB } from "@/server/db";
 import { logAudit } from "@/server/audit-log";
 import { AccessError, requireAdmin } from "@/server/guard";
+import { replays } from "@/server/replays";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { bad, isObject, str } from "@/server/validate";
 import { toCsv, type AnswerEntry } from "@/features/admin/format";
@@ -141,11 +142,16 @@ export function confirmationEmail({ to, name, form }: Confirmation) {
 // Per address: 10 answers to any one form, 30 across forms, so a new slug earns no more tries.
 const limit = rateLimit(30, 10 * 60 * 1000, { perResource: 10 });
 
-/** POST /api/forms/<slug> (JSON, ≤ 64 KB, the old MAX_TEXT): slug shape, size and the limit are checked before the body is read. */
+/** Room for a long form answered at full length in any script (a Chinese character is 3 bytes). */
+const MAX_ANSWERS = 512 * 1024;
+/** Answers sent again because the first answer was lost are one response. */
+const once = replays<void>();
+
+/** POST /api/forms/<slug> (JSON, ≤ 512 KB): slug shape, size and the limit are checked before the body is read. */
 export function formRequest(c: Ctx, request: Request, slug: string): Promise<Response> {
   return respond(async () => {
     if (!SLUG.test(slug)) throw new HttpError("We couldn’t find that form.", 404);
-    checkSize(request, 64 * 1024);
+    checkSize(request, MAX_ANSWERS);
     // Counted per form, not per address: an old slug that still reaches the form shares its count.
     if (!limit(clientIp(request.headers), formBySlug(c.db, slug)?.row.id ?? `unknown ${slug}`)) throw new HttpError("We’ve had several answers from your connection in the last few minutes, so we didn’t save this one. Please wait a few minutes and send it again.", 429);
     let input: unknown;
@@ -155,10 +161,10 @@ export function formRequest(c: Ctx, request: Request, slug: string): Promise<Res
       throw bad("answers");
     }
     // The answer and its confirmation are one transaction: the request answers before the mail is sent.
-    tx(c.db, () => {
+    once(request.headers.get("idempotency-key"), [slug], input, () => tx(c.db, () => {
       const confirmation = submitResponse(c, slug, input);
       if (confirmation) confirmSubmitter(c.db, { kind: "confirmation.form", ...confirmationEmail(confirmation) }, `[forms] ${slug} answer`);
-    });
+    }));
   });
 }
 

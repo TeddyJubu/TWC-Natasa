@@ -12,6 +12,7 @@ import { appUrl } from "@/server/email";
 import { AccessError, isMember, requireAdmin } from "@/server/guard";
 import { decide, firstName, notify, notifyAdmins, oneLine } from "@/server/notify";
 import { retireEmails } from "@/server/outbox";
+import { replays } from "@/server/replays";
 import { checkSize, clientIp, HttpError, rateLimit, respond } from "@/server/request";
 import { bad, isObject, str, type Json } from "@/server/validate";
 import { personalLinkMail } from "./link-email";
@@ -256,6 +257,12 @@ export function alertReview(db: DB, reviewId: string): void {
 // ponytail: 10 per client IP per 10 minutes, in memory (see rateLimit); generous because a link opens once anyway.
 const limit = rateLimit(10, 10 * 60 * 1000);
 
+/** Her link opens once, so a send repeated because its answer was lost is answered as the first was. */
+const once = replays<void>();
+/** The same send with other answers: the first ones are in, and the link is used. */
+export const alreadySent = (what: "review" | "answers") =>
+  new HttpError(`We already have the ${what} you sent a moment ago, without what you’ve changed since. Reply to your invitation email if something needs correcting.`, 409);
+
 /** POST /api/review (JSON, ≤ 32 KB, the old intake's cap): size and the per-IP limit are checked before the body is read. */
 export function reviewRequest(c: Ctx, request: Request): Promise<Response> {
   return respond(async () => {
@@ -268,9 +275,9 @@ export function reviewRequest(c: Ctx, request: Request): Promise<Response> {
       throw bad("review");
     }
     // The review and its admin alert are one transaction: no stored review without its alert (the outbox sends it).
-    tx(c.db, () => {
+    once(request.headers.get("idempotency-key"), [isObject(input) ? String(input.token) : ""], input, () => tx(c.db, () => {
       const id = submitReview(c, input);
       if (id) alertReview(c.db, id);
-    });
+    }), () => { throw alreadySent("review"); });
   });
 }

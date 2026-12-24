@@ -168,7 +168,7 @@ export function ConfirmDialog({ open, title, children, error, confirmLabel, canc
 }) {
   return (
     <Dialog
-      open={open} onClose={onClose} size="sm" alert={!form} closeLabel={false} {...(form && { closeOnOutsidePress: false })} title={title} error={error}
+      open={open} onClose={onClose} busy={busy} size="sm" alert={!form} closeLabel={false} {...(form && { closeOnOutsidePress: false })} title={title} error={error}
       footer={(
         <>
           <DialogClose>{cancelLabel}</DialogClose>

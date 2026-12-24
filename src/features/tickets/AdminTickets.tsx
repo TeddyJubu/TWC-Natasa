@@ -31,7 +31,9 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
   const who = t.name ?? "A removed account";
   const [label, tone] = STATUS[t.status];
   // Part of it may have been given back in Stripe's dashboard already.
-  const part = (t.status === "paid" || t.status === "seated") && t.refundedCents > 0;
+  // A refund made there that failed gave nothing back: the ticket stands, and can be refunded from here.
+  const stands = t.status === "paid" || t.status === "seated" || (t.status === "refund_failed" && t.refundReason === "dashboard");
+  const part = stands && t.refundedCents > 0;
   const ask = async () => {
     if (!why) return;
     const sure = await askConfirm(`Refund ${who}’s ${formatCents(t.cents)} ticket? ${part ? `${formatCents(t.refundedCents)} was refunded already, so Stripe refunds the ${formatCents(t.cents - t.refundedCents)} left` : "Stripe refunds it in full"}, ${t.email ? "her RSVP turns to Can’t go and she is emailed." : "and nobody is emailed: her account and address are gone."}`, "Refund ticket", true);
@@ -46,7 +48,7 @@ function TicketRow({ t, uid }: { t: Awaited<ReturnType<typeof adminTicketsFn>>[n
         <span className="tabular-nums max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-end">{formatCents(t.cents)}{part && `, ${formatCents(t.refundedCents)} refunded`}</span>
         <Chip tone={tone} className="max-sm:col-start-2 max-sm:row-start-1 max-sm:justify-self-end">{label}</Chip>
       </span>
-      {(t.status === "paid" || t.status === "seated") && (
+      {stands && (
         <span className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:flex-nowrap">
           <Select compact className="min-w-0 sm:w-auto" aria-label={`Why refund ${who}’s ticket`} value={why} onValueChange={(v) => setWhy(v as AdminRefundWhy | "")}>
             <option value="">Why refund it?</option>

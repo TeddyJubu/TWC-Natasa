@@ -119,6 +119,20 @@ describe("checkAnswers", () => {
   });
 });
 
+describe("long answers and answers sent again", () => {
+  it("takes every answer at full length in any script, and one response for a send whose answer was lost", async () => {
+    const long: Question[] = Array.from({ length: 6 }, (_, i) => ({ key: `q${i}`, type: "paragraph", label: `Q${i}` }));
+    saveForm(db, { ...DEMO_FORMS[0]!, id: "demo0077", slug: "long-one", questions: long, old_slugs: [] });
+    const body = JSON.stringify({ answers: Object.fromEntries(long.map((q) => [q.key, "字".repeat(4000)])) });
+    const count = () => (db.prepare("select count(*) as n from custom_form_responses where form_id = 'demo0077'").get() as { n: number }).n;
+    for (let i = 0; i < 2; i++) {
+      const { request } = post(body, { "cf-connecting-ip": "192.0.2.88", "idempotency-key": "c".repeat(32) });
+      expect((await formRequest(ctx(), request, "long-one")).status).toBe(204);
+    }
+    expect(count()).toBe(1);
+  });
+});
+
 describe("custom_forms table", () => {
   it.each(["media", "beacon", "admin", "Bad", "-a", "a-", "a--b", "a_b", "x".repeat(41)])("refuses the slug %s", (slug) => {
     expect(() => saveForm(db, { ...DEMO_FORMS[1]!, id: "demo0009", slug })).toThrow(/CHECK/);
@@ -194,10 +208,10 @@ describe("POST /api/forms/<slug>", () => {
     expect(rows()).toEqual([]);
   });
 
-  it("refuses a bad slug, a body over 64 KB and one without a length before reading it", async () => {
+  it("refuses a bad slug, a body over 512 KB and one without a length before reading it", async () => {
     const bad = post("{}");
     expect((await formRequest(ctx(), bad.request, "../x")).status).toBe(404);
-    const big = post(JSON.stringify({ answers: { note: "x".repeat(64 * 1024) } }));
+    const big = post(JSON.stringify({ answers: { note: "x".repeat(512 * 1024) } }));
     expect((await formRequest(ctx(), big.request, "salon-rsvp")).status).toBe(413);
     const unsized = post("{}", { "Content-Length": "" });
     expect((await formRequest(ctx(), unsized.request, "salon-rsvp")).status).toBe(411);

@@ -2,7 +2,7 @@
 // The booking pages' failed reads and Try again: /book, /book/<type>, /booking/<uid> (not-found and outage)
 // and /embed/events.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { renderWithQueries } from "@/test/dom";
 import { fake } from "@/test/fake-fns";
 
@@ -38,6 +38,23 @@ const event = (uid: string, title: string): CalEvent => ({
   host: { name: null, username: null }, goingCount: 0, maybeCount: 0, spotsLeft: null, attendees: [],
 });
 const list = (events: CalEvent[]): EventList => ({ events, total: events.length, categories: [], host: null });
+
+describe("a seat given up in a group session", () => {
+  it("stays on the page as cancelled, though Cal no longer has it", async () => {
+    vi.spyOn(BookingRoute, "useParams").mockReturnValue({ uid: "b1" } as never);
+    vi.spyOn(BookingRoute, "useSearch").mockReturnValue({ seat: "s1" } as never);
+    vi.stubGlobal("fetch", async () => Response.json({ uid: "b1", seatUid: "s1" }));
+    const Page = BookingRoute.options.component as React.ComponentType;
+    renderWithQueries(<Page />, [...seed, [["cal", "booking", "b1", "s1", null], { ...booking, seatUid: "s1" }]]);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel booking" }));
+    fake.results = [new Error("That booking wasn’t found."), new Error("That booking wasn’t found.")];
+    fireEvent.click(within(await screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog"))).getByRole("button", { name: "Cancel booking" }));
+    expect(await screen.findByText("Your booking is cancelled.")).toBeTruthy();
+    expect(screen.getByText("This booking has been cancelled.")).toBeTruthy();
+    expect(screen.queryByText(/We couldn’t find this booking/)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+});
 
 describe("booking routes on a Cal outage", () => {
   it("/book says it couldn’t load the appointments and Try again loads them", async () => {

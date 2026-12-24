@@ -10,9 +10,11 @@ import { fake } from "@/test/fake-fns";
 vi.mock("@/features/admin/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/features/member-links/fns", async (orig) => (await import("@/test/fake-fns")).fakeFns(orig));
 vi.mock("@/app/api", async () => (await import("@/test/fake-fns")).fakeApi);
+// jsdom draws no images: what a pick is made smaller to is the test's (null: as it was).
+const resize = vi.hoisted(() => ({ to: null as File | null, asked: 0 }));
 vi.mock("@/app/resize-image", async (orig) => ({
   ...(await orig<typeof import("@/app/resize-image")>()),
-  resizeImage: (file: File) => Promise.resolve(file),
+  resizeImage: async (file: File) => { resize.asked++; return resize.to ?? file; },
 }));
 vi.mock("@/app/layout/unsaved-guard", () => ({ useUnsavedGuard: () => undefined }));
 vi.mock("@tanstack/react-router", async (orig) => ({ ...(await orig<object>()), ...(await import("@/test/dom")).routerStubs }));
@@ -151,6 +153,22 @@ describe("logged actions remove and restore", () => {
 });
 
 describe("a successful neighborhood logo upload", () => {
+  it("judges a logo by the size it is sent at, never by the photo she picked", async () => {
+    const hood = { slug: "astoria", name: "Astoria", color: "#ff9a1f", logo_path: null, logoUrl: null, active: true, sort_order: 1, created_at: "" };
+    renderPanel(<NeighborhoodsPanel />, { neighborhoods: [hood] });
+    const form = within(screen.getByRole("form", { name: "Add a neighborhood" }));
+    const input = screen.getByLabelText(/Upload a logo/, { selector: "#hood-new-logo" });
+    const big = new File([new Uint8Array(3_000_000)], "big.png", { type: "image/png" });
+    resize.to = new File(["small"], "big.webp", { type: "image/webp" });
+    fireEvent.change(input, { target: { files: [big] } });
+    await waitFor(() => expect(resize.asked).toBe(1));
+    expect(form.getByText("Selected: big.png")).toBeTruthy();
+    expect(form.queryByRole("alert")).toBeNull();
+    // Too big even so (a browser that can't make it smaller): she hears of it on the pick.
+    resize.to = null;
+    fireEvent.change(input, { target: { files: [big] } });
+    expect((await form.findByRole("alert")).textContent).toMatch(/2 MB/);
+  });
   it("creates the neighborhood, posts the logo to /api/neighborhood-logos, and clears the form", async () => {
     const hood = { slug: "astoria", name: "Astoria", color: "#ff9a1f", logo_path: null, logoUrl: null, active: true, sort_order: 1, created_at: "" };
     renderPanel(<NeighborhoodsPanel />, { neighborhoods: [hood] });

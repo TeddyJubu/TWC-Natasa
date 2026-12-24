@@ -5,7 +5,7 @@ import {
   adminBusinessesFn, adminCalBookingsFn, adminCalEventFn, adminCalEventsFn, adminCalEventTypesFn, adminCalRsvpsFn, adminCalWaitlistFn, calBookingFn,
   calEventFn, calEventsFn, calEventTypeFn, calEventTypesFn, calSlotsFn, memberCalEventsFn, memberEventRsvpFn,
 } from "./fns";
-import { postApi } from "@/app/api";
+import { newAttempt, postApi } from "@/app/api";
 import { pinlessOn } from "@/app/site-preview";
 import { shiftMonth } from "./time";
 import type { BookingStatusFilter, EventList, EventTab, GuestRsvpView, RsvpInput, RsvpResult, RsvpStatus } from "./types";
@@ -146,7 +146,7 @@ export const joinWaitlist = (eventUid: string, input: { name: string; email: str
  * One booking's (or one move's) own mark, sent with every press of it: when an answer is lost on the way back and she
  * presses again, the server answers what the first press did instead of "That time was just taken".
  */
-export const newAttempt = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+export { newAttempt };
 export const sendBooking = (input: object) => postCal<{ uid: string; seatUid: string | null }>("/api/book", input);
 export const manageBooking = (uid: string, input: object) =>
   postCal<{ uid: string; seatUid: string | null }>(`/api/booking/${encodeURIComponent(uid)}`, input);

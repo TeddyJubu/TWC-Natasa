@@ -591,7 +591,8 @@ describe("refunds after the seat (slice T3)", () => {
     clock += REFUND_CHECK_MS;
     await run();
     expect(tickets()[0]).toMatchObject({ status: "refund_failed" });
-    expect(ticketStatus(db, ticket)).toBe("refunding");
+    // Nothing came back to her, so her ticket and seat stand.
+    expect(ticketStatus(db, ticket)).toBe("confirmed");
     expect(release).not.toHaveBeenCalled();
     expect(outbox().some((m) => m.subject === "Your ticket was refunded")).toBe(false);
     expect(outbox().filter((m) => m.recipient === "ada@x.test").map((m) => m.subject)).toEqual(["A ticket refund didn't go through"]);
@@ -739,6 +740,32 @@ describe("refunds after the seat (slice T3)", () => {
     fake.events.push({ id: `evt_failed_${refund}`, type: "refund.failed", created: Math.floor(clock / 1000), data: { object: { id: refund, object: "refund", status: "failed", amount, payment_intent: intentOf() } } });
   }
 
+  it("takes a part refunded in the dashboard that failed back off the ticket, tells the admins, and refunds it all later", async () => {
+    admin();
+    const ticket = await seated();
+    const part = await dashboardRefund(1000);
+    await deliver();
+    expect(one("select status, refunded_cents from event_tickets")).toEqual({ status: "seated", refunded_cents: 1000 });
+    refundFailed(part.id, 1000);
+    await deliver();
+    expect(one("select status, refunded_cents from event_tickets")).toEqual({ status: "seated", refunded_cents: 0 });
+    expect(outbox().at(-1)).toMatchObject({ recipient: "ada@x.test", subject: "A refund didn't go through after all", body: expect.stringContaining("A $10 refund (an event ticket) made in Stripe's dashboard has failed") });
+    fake.objects.get(intentOf())!.amount_refunded = 0; // Stripe takes it back off the payment too
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    await run();
+    expect(one("select status, refunded_cents from event_tickets")).toEqual({ status: "refunded", refunded_cents: 3000 });
+    expect(fake.objects.get(intentOf())!.amount_refunded).toBe(3000);
+  });
+
+  it("lets an admin refund a ticket whose dashboard refund failed", async () => {
+    admin();
+    const ticket = await seated();
+    db.prepare("update event_tickets set status = 'refund_failed', refund_reason = 'dashboard'").run();
+    adminRefundTicket(as("adm"), { ticket, why: "host" }, clock);
+    await run();
+    expect(tickets()[0]).toMatchObject({ status: "refunded", refund_reason: "admin" });
+  });
+
   it("keeps a ticket refunded when its first refund fails after a replacement went through", async () => {
     admin();
     const ticket = await seated();
@@ -862,6 +889,9 @@ describe("refunds after the seat (slice T3)", () => {
     clock += REFUND_CHECK_MS;
     await run();
     expect(tickets()[0]).toMatchObject({ status: "refund_failed", refund_reason: "dashboard" });
+    // Her ticket stands meanwhile: the return page says so, and she can't be sold a second one.
+    expect(ticketStatus(db, tickets()[0]!.id)).toBe("confirmed");
+    await expect(buy(rosa)).rejects.toMatchObject({ code: "TICKET_EXISTS" });
     const { told, queued } = refundEventTickets(db, "panel", null, clock);
     expect(told.get("rosa@x.test")).toEqual({ name: "Rosa Diaz", cents: 3000 });
     expect(queued).toEqual({ tickets: 1, cents: 3000 });

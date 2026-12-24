@@ -16,7 +16,7 @@ import { createRefund, paymentsEnabled, retrieveRefund, stripeConfig } from "@/s
 import { CHECKOUT_MS, LEASE_MS, MAX_TRIES, RETRY_MS, listRefunds, markPaid, openCheckout, queueRefund, retryOrGiveUp, runWork, type OneOffRow, type Purpose, type WorkDeps } from "@/features/one-off/one-off.server";
 import { POLICY } from "@/features/billing/plans";
 import { CalError, eventsByUid, releaseTicketSeat, rsvpAnswer, seatTicket, ticketEvent, type RawEvent } from "@/features/cal/cal.server";
-import { expireTicketCheckouts } from "./queue.server";
+import { TICKET_STANDS, expireTicketCheckouts } from "./queue.server";
 import { eventAccess } from "@/features/cal/event-settings.server";
 import { formatCents, isEmail } from "@/features/cal/types";
 import { benefitsOf } from "@/features/membership/plans";
@@ -83,11 +83,11 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
   const outdated: string[] = [];
   const ticket = tx(db, () => {
     db.prepare("update event_tickets set status = 'expired' where event_uid = ? and status = 'open' and expires_at <= ?").run(event.uid, now);
-    let held = db.prepare("select id, status, checkout_url, checkout_session_id, user_id, kind, cents from event_tickets where event_uid = ? and email = ? and status in ('open', 'paid', 'seated')")
+    let held = db.prepare(`select id, status, checkout_url, checkout_session_id, user_id, kind, cents from event_tickets where event_uid = ? and email = ? and (status = 'open' or ${TICKET_STANDS})`)
       .get(event.uid, email) as Pick<Row, "id" | "status" | "checkout_url" | "checkout_session_id" | "user_id" | "kind" | "cents"> | undefined;
     if (held && held.status !== "open") throw refused("You already have a ticket to this event.", 409, "TICKET_EXISTS");
     // A signed-in buyer's ticket whose address the 30-day sweep has cleared (an event moved after it) is still hers.
-    if (actor && db.prepare("select 1 from event_tickets where event_uid = ? and user_id = ? and status in ('paid', 'seated')").get(event.uid, actor.id)) {
+    if (actor && db.prepare(`select 1 from event_tickets where event_uid = ? and user_id = ? and ${TICKET_STANDS}`).get(event.uid, actor.id)) {
       throw refused("You already have a ticket to this event.", 409, "TICKET_EXISTS");
     }
     // Her open page is given back only to her: the same account, or none at the same price, never to whoever types the
@@ -134,9 +134,10 @@ export async function openTicketCheckout(db: DB, actor: Actor, eventId: unknown,
 /** What the return page may know about a ticket: its state, by its unguessable id, and nothing else. */
 export function ticketStatus(db: DB, id: unknown): "confirming" | "confirmed" | "refunding" | "refunded" | "unknown" {
   if (typeof id !== "string" || !/^[\w-]{16,64}$/.test(id)) return "unknown";
-  const row = db.prepare("select status from event_tickets where id = ?").get(id) as { status: TicketStatus } | undefined;
+  const row = db.prepare("select status, refund_reason, seated_at from event_tickets where id = ?").get(id) as { status: TicketStatus; refund_reason: string | null; seated_at: number | null } | undefined;
   if (!row || row.status === "expired") return "unknown";
-  if (row.status === "seated") return "confirmed";
+  // A refund from Stripe's dashboard that failed gave nothing back: her seat stands (TICKET_STANDS).
+  if (row.status === "seated" || (row.status === "refund_failed" && row.refund_reason === "dashboard" && row.seated_at !== null)) return "confirmed";
   // A refund still owed (asked for, pending at Stripe, or left to the admins) is never told as done.
   if (row.status === "refunding" || row.status === "refund_failed") return "refunding";
   if (row.status === "refunded") return "refunded";
@@ -171,7 +172,7 @@ function recordPayment(db: DB, row: Row, intent: string, now: number) {
   // refunded in full, never a second seat (and never a second live ticket, which the database refuses).
   // A page whose 30 minutes are up holds nothing, whether or not Stripe's own expiry has arrived yet.
   db.prepare("update event_tickets set status = 'expired' where event_uid = ? and status = 'open' and expires_at <= ? and id <> ?").run(row.event_uid, now, id);
-  const other = row.email && db.prepare("select 1 from event_tickets where event_uid = ? and email = ? and id <> ? and status in ('open', 'paid', 'seated')").get(row.event_uid, row.email, id);
+  const other = row.email && db.prepare(`select 1 from event_tickets where event_uid = ? and email = ? and id <> ? and (status = 'open' or ${TICKET_STANDS})`).get(row.event_uid, row.email, id);
   if (other) {
     db.prepare("update event_tickets set status = 'refunding', refund_reason = 'duplicate', payment_intent_id = ?, paid_at = ?, next_at = ?, tries = 0, lease_until = null where id = ?").run(intent, now, now, id);
     logAudit(db, { actor: null, kind: "ticket.duplicate", subject: { type: "event", id: row.event_uid }, detail: { ticket: id, cents: row.cents } });
@@ -286,7 +287,7 @@ async function release(db: DB, row: Row, deps: Deps, now: number) {
   const done = () => db.prepare("update event_tickets set next_at = null, lease_until = null, last_error = null where id = ? and status = 'refunded'").run(row.id);
   if (!row.email) return tx(db, done);
   // Her answer now belongs to another ticket she paid for on the event (bought after this one was refunded): it stays.
-  const held = db.prepare("select 1 from event_tickets where event_uid = ? and email = ? and id <> ? and status in ('paid', 'seated')").get(row.event_uid, row.email, row.id);
+  const held = db.prepare(`select 1 from event_tickets where event_uid = ? and email = ? and id <> ? and ${TICKET_STANDS}`).get(row.event_uid, row.email, row.id);
   if (held) return tx(db, done);
   try {
     await deps.release(db, row.event_uid, row.email);
@@ -378,7 +379,7 @@ export async function adminBuyerTickets({ db, actor }: Ctx, input: unknown): Pro
 }
 
 /**
- * Refund ticket: a paid or seated ticket is queued for a full refund (`admin`), logged with the admin and her reason's
+ * Refund ticket: a ticket that stands (paid, seated, or one whose refund in Stripe's dashboard failed) is queued for a full refund (`admin`), logged with the admin and her reason's
  * code; once Stripe says it succeeded, her seat is given back (Can't go) and she is told.
  */
 export function adminRefundTicket({ db, actor }: Ctx, input: unknown, now = Date.now()): void {
@@ -388,10 +389,10 @@ export function adminRefundTicket({ db, actor }: Ctx, input: unknown, now = Date
   const ticket = body.ticket;
   if (typeof ticket !== "string" || !why) throw refused("Choose the ticket and why it is refunded.", 400, "BAD_REQUEST");
   tx(db, () => {
-    const row = db.prepare("select id, event_uid, cents, status from event_tickets where id = ?").get(ticket) as Pick<Row, "id" | "event_uid" | "cents" | "status"> | undefined;
+    const row = db.prepare(`select id, event_uid, cents, ${TICKET_STANDS} as stands from event_tickets where id = ?`).get(ticket) as (Pick<Row, "id" | "event_uid" | "cents"> & { stands: number }) | undefined;
     if (!row) throw refused("That ticket wasn’t found.", 404, "NOT_FOUND");
-    if (row.status !== "paid" && row.status !== "seated") throw refused("Only a paid ticket can be refunded here.", 409, "CONFLICT");
-    db.prepare("update event_tickets set status = 'refunding', refund_reason = 'admin', tries = 0, next_at = ?, lease_until = null, last_error = null where id = ?").run(now, row.id);
+    if (!row.stands) throw refused("Only a paid ticket can be refunded here.", 409, "CONFLICT");
+    db.prepare("update event_tickets set status = 'refunding', refund_reason = 'admin', refund_id = null, refund_asked_at = null, tries = 0, next_at = ?, lease_until = null, last_error = null where id = ?").run(now, row.id);
     logAudit(db, { actor: me.id, kind: "ticket.refund_queued", subject: { type: "event", id: row.event_uid }, detail: { ticket: row.id, cents: row.cents, reason: "admin", why } });
   });
 }

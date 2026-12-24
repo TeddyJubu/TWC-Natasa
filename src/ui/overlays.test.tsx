@@ -51,6 +51,7 @@ describe("Dialog", () => {
     const view = render(ask({ busy: true }));
     fireEvent.click(screen.getByRole("button", { name: "Working…" }));
     expect(onConfirm).not.toHaveBeenCalled();
+    expect((screen.getByRole("button", { name: "Keep it" }) as HTMLButtonElement).disabled).toBe(true);
     view.rerender(ask({ error: "That didn’t work." }));
     expect(screen.getByRole("alert").textContent).toBe("That didn’t work.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel my spot" }));

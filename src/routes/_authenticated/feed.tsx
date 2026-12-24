@@ -8,6 +8,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { cn, type MemberProfile } from "@/index";
 import { AppPage } from "@/app/layout/AppLayout";
+import { useFocusLanding } from "@/app/layout/focus-landing";
 import { ring } from "@/app/layout/app-classes";
 import { Refusal } from "@/app/refusal";
 import { AirShell } from "@/features/account/AirShell";
@@ -87,7 +88,14 @@ function FeedPage() {
   const posts = pages.flatMap((p) => p.posts);
   const head = pages[0];
   const shared = useQuery({ ...feedPostQuery(sharedId ?? ""), enabled: member && !!sharedId });
-  const draw = (p: Post) => <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts} />;
+  // A post removed while she wrote takes its own alert with it, so the page says it, and takes the focus the post held.
+  const [gone, setGone] = React.useState<"like" | "comment" | null>(null);
+  const goneNote = React.useRef<HTMLDivElement>(null);
+  const land = useFocusLanding();
+  const draw = (p: Post) => (
+    <FeedPost key={p.id} post={p} canReply={!viewer.data?.locked?.feedPosts}
+      onGone={p.id === sharedId ? undefined : (lost) => { setGone(lost); land(() => goneNote.current); }} />
+  );
   // The shared post stands above the list, so the list leaves it out, once it is there.
   const listed = shared.data && sharedId ? posts.filter((p) => p.id !== sharedId) : posts;
   // One keyed list, the question in it: a post pushed past it stays the same post, with the reply she is writing.
@@ -135,6 +143,11 @@ function FeedPage() {
               : !viewer.data?.locked?.feedPosts && (filter === "all" ? `${posts.length ? "Add one" : "Be the first"}: share a win, an ask or an offer.` : "Try another filter, or post the first one.")}
           </Empty>
         ))}
+        {gone && (
+          <Notice ref={goneNote} tabIndex={-1} role="alert" tone="danger" className="mb-4 text-sm outline-none">
+            <p>That post has been removed{gone === "comment" ? ", so your comment wasn’t sent" : ""}.</p>
+          </Notice>
+        )}
         <div className="air-feed-list">
           {items}
         </div>

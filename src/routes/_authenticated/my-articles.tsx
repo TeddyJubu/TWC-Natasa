@@ -134,7 +134,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
   // does this page's own way back. A save on its way is waited for, since it can still fail: only then does it ask. Once
   // saved nothing is lost, whether or not this has been drawn again by then. The words hold still meanwhile.
   const saved = React.useRef(false);
-  const saving = React.useRef<Promise<void> | undefined>(undefined);
+  const saving = React.useRef<Promise<boolean> | undefined>(undefined);
   useUnsavedGuard((dirty || preparing) && !save.isSuccess, "this article", (current, next) => !saved.current && current.edit !== next.edit, () => saving.current);
   // The last photo she picked counts, however long an earlier one takes to be made ready.
   const picks = React.useRef(0);
@@ -153,7 +153,7 @@ function Editor({ article, onDone, onClose }: { article?: MyArticles["articles"]
     setProblem(null);
     saving.current = new Promise((settled) => save.mutate({ id: article?.id, title, body, cover, removeCover }, {
       onSuccess: (done) => { saved.current = true; onDone(done.id); },
-      onSettled: () => { saving.current = undefined; settled(); },
+      onSettled: () => { saving.current = undefined; settled(saved.current); },
     }));
   };
   return (

@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { cn } from "@/index";
 import { Refusal } from "@/app/refusal";
-import { calSlotsQuery, invalidateCal, manageBooking, newAttempt, sendBooking } from "./queries";
+import { calBookingQuery, calSlotsQuery, invalidateCal, manageBooking, newAttempt, sendBooking } from "./queries";
 import { browserTimeZone, firstWeekday, formatDay, formatRange, formatTime, monthCells, monthKey, shiftMonth, timeZones } from "./time";
 import { checkBooking, isEmail, MAX_GUESTS, type BookingField, type CalSlot, type PublicBooking, type PublicEventType, type SlotsByDay } from "./types";
 import { useVisitorLocale } from "./locale";
@@ -440,6 +440,7 @@ export function ManageBooking({ booking, business, moved, onChanged }: { booking
     setDone("");
     try {
       const result = await manageBooking(booking.uid, { ...base, ...body });
+      if ("action" in body && body.action === "cancel") queryClient.setQueryData<PublicBooking>(calBookingQuery(booking.uid, booking.seatUid, business).queryKey, { ...booking, status: "cancelled" });
       await invalidateCal(queryClient);
       after(result);
     } catch (error) {
