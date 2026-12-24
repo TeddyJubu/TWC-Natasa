@@ -9,11 +9,12 @@ import { EveBarButton, EveLauncher } from "./EveLauncher";
 
 vi.mock("@eve-chat", () => ({ default: ({ onClose }: { onClose: () => void }) => <button type="button" onClick={onClose}>Close chat</button> }));
 
-// Unmounted while the timers are still fake, then the removal timer is run out, so none is left for a later test.
+// Unmounted while the timers are still fake, then the removal timer is run out, so none is left for a later test. The
+// timer unmounts the dock's own React root: under act, so React's follow-up work is done before the window goes.
 afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
-  vi.runOnlyPendingTimers();
+  act(() => { vi.runOnlyPendingTimers(); });
   vi.useRealTimers();
 });
 
@@ -62,7 +63,7 @@ describe("EveLauncher", () => {
     expect(document.querySelector(".eve-dock")).not.toBeNull();
     view.unmount();
     window.history.replaceState(null, "", "/");
-    vi.advanceTimersByTime(1000);
+    act(() => { vi.advanceTimersByTime(1000); });
     expect(document.querySelector(".eve-dock")).toBeNull();
   });
 
@@ -78,7 +79,7 @@ describe("EveLauncher", () => {
     window.history.replaceState(null, "", "/");
     const again = renderWithQueries(<EveLauncher />);
     again.unmount();
-    vi.advanceTimersByTime(1000);
+    act(() => { vi.advanceTimersByTime(1000); });
     expect(document.querySelector(".eve-dock")).toBeNull();
   });
 });
